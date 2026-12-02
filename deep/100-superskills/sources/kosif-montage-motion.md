@@ -86,7 +86,7 @@ python scripts/kmotion.py new NAME --3d --seconds 10            # 3D: src/main.j
 python scripts/kmotion.py new NAME --canvas --seconds 10        # canvas: one page, window.seek(t)
 python scripts/kmotion.py new NAME --lab --seconds 20 --fps 24 --size 960x540   # product lab: plush 3D + HUD + orbit walk
 python scripts/kmotion.py frames projects/NAME --times 1,4,7    # the 8-second gate: look at keyframes before rendering
-python scripts/kmotion.py preview projects/NAME                 # draft cut, seconds (NAME.draft.mp4)
+python scripts/kmotion.py preview projects/NAME                   # draft cut, seconds (NAME.draft.mp4)
 python scripts/kmotion.py render projects/NAME --engine studio --blur 4   # master; --workers N, --force, --capture png|jpeg
 python scripts/kmotion.py inspect out/NAME.mp4                  # delivery gate
 python scripts/kmotion.py kit-bundle                            # after editing kit/three-kit.js: rebuild window.K3 (esbuild)
