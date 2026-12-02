@@ -86,7 +86,7 @@ python scripts/kmotion.py new NAME --3d --seconds 10            # 3D: src/main.j
 python scripts/kmotion.py new NAME --canvas --seconds 10        # canvas: one page, window.seek(t)
 python scripts/kmotion.py new NAME --lab --seconds 20 --fps 24 --size 960x540   # product lab: plush 3D + HUD + orbit walk
 python scripts/kmotion.py frames projects/NAME --times 1,4,7    # the 8-second gate: look at keyframes before rendering
-python scripts/kmotion.py preview projects/NAME                   # draft cut, seconds (NAME.draft.mp4)
+python scripts/kmotion.py preview projects/NAME                 # draft cut, seconds (NAME.draft.mp4)
 python scripts/kmotion.py render projects/NAME --engine studio --blur 4   # master; --workers N, --force, --capture png|jpeg
 python scripts/kmotion.py inspect out/NAME.mp4                  # delivery gate
 python scripts/kmotion.py kit-bundle                            # after editing kit/three-kit.js: rebuild window.K3 (esbuild)
@@ -141,7 +141,7 @@ python scripts/kmotion.py montage a.mp4 b.mp4 --music track.wav --out M.mp4 # be
 python scripts/kmotion.py grade CLIP.mp4 --preset restore                   # restore · teal_orange · golden_hour · blue_hour · sodium_night · cyberpunk · vintage_film …
 python scripts/kmotion.py captions CLIP.mp4 --spec captions.json            # Arabic karaoke (one ASS event per word)
 ```
-**``direct`` — how it decides** (every decision lands in `projects/NAME/edit.json` / `edit.js`; change it and re-render):
+**`direct` — how it decides** (every decision lands in `projects/NAME/edit.json` / `edit.js`; change it and re-render):
 - the subject of each shot (skin region, else the moving region) → the camera pushes on it; the stack is face →
   keyword → caption, so text never covers the mouth; motifs go on the free side at eye level;
 - one keyword per sentence by **end-focus** (Arabic sentences land on their last content word) + loudness + theme
@@ -155,7 +155,7 @@ python scripts/kmotion.py captions CLIP.mp4 --spec captions.json            # Ar
 adjust `edit.json` (a keyword, a y, the payoff lines, a ring) — render — `inspect` + `sheet` — fix what a reviewer
 would call P0/P1.
 
-**``verse`` — a film of words from sound alone** (`projects/NAME/verse.json` holds every decision; edit and re-render):
+**`verse` — a film of words from sound alone** (`projects/NAME/verse.json` holds every decision; edit and re-render):
 - timing: Whisper's word times; `--text` aligns the true words (lyrics, poem, dua — diacritics, hamza and ASR
   misspellings matched) onto them; no Whisper + `--text` → laid over the voiced spans and reported as *estimated*;
   `--words NAME.words.json` for exact times from elsewhere;
@@ -248,6 +248,19 @@ When Full Pro is mandatory use `--require-full-pro`; the CLI deliberately fails 
 Actual external Full Pro must be invoked separately through KOSIF Think and must produce
 runtime, executor, authorization and QA receipts before it can be described as complete.
 
+### ASR fallback for an existing timecoded transcript
+When Whisper isn't installed, do **not** invent word timestamps. Supply a real
+`*.words.json` created by transcription in another environment or manually timed:
+```bash
+python scripts/kmotion.py reel source.mp4 --out reel.mp4 \
+  --transcript source.words.json --no-decaption --credit '@original_creator'
+```
+The input is validated for monotonic timing, word text and video duration.
+The credit overlay uses a UTF-8 text file instead of unsafe FFmpeg text interpolation;
+it works without a Windows-only font path. By default preserve the original footage
+attribution; never impersonate a speaker, strip ownership without replacing credit,
+or declare a QA gate passed when its result reports failure.
+
 Detailed integration contract: `references/KOSIF_SEE_INTEGRATION.md`.
 
 ## 8. KOSIF Structural Twin (2026-10-08, 3D since v1.3) — SHAPE / JOINT / LOAD / BREAK / SWAP / RANK
@@ -289,7 +302,7 @@ fracture, actual-object dimensions or Full Pro completion from this package.
 
 ## 10. v5.2 Voice2Motion — uploaded voice → semantic motion graphics (`audio2motion`)
 
-Trigger: the user uploads `wav/mp3/m4a` and asks for graphics that follow the *spoken words* — «اعمل موشن جرافيك للصوت»،
+Trigger: the user uploads `wav/mp3/m4a` and asks for graphics that follow the *spoken words* — «اعمل موشن جرافيك للصوت»,
 «حوّل التعليق الصوتي لفيديو». Route here (not to `verse`, which is typographic, and not to beat matching) when the
 **meaning** of each sentence must choose the picture.
 
