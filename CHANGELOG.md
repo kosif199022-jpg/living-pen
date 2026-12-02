@@ -1,0 +1,131 @@
+# Changelog — Living Pen (القلم الحي)
+
+All notable changes to this project are documented here.
+Format follows Keep a Changelog. Dates are in YYYY-MM-DD.
+
+## [Unreleased] — 2026-12-02 — Initial build
+
+### Added
+
+- Living Pen Stage 1 engine in `engine/` — 212 files verified by local `find`
+  (165 Python files), comprising:
+  - `rose.py` CLI (57 subcommands; `rose.py --help` exits 0;
+    `rose.py capabilities` exits 0 with 78 capabilities in valid JSON,
+    per the adoption report re-verification on 2026-12-02).
+  - The `living_pen` package (Stage 1 qalam path, five book schools,
+    science library, numerics library, Magic Ink, and related schools
+    and workers), plus sibling engine modules.
+  - Tests: `test_living_pen_scene.py` (3 of 3 pass) and
+    `test_living_pen_v74.py` (16 of 17 pass — see Known issues);
+    `python3 -m py_compile` on every fetched Python file: 165 of 165 pass
+    (environment: Python 3.12.3, NumPy 1.26.4, Pillow 10.2.0, Linux,
+    offline, via unittest — pytest was not installed).
+  - `rose.py pen stroke` verified: without `--approve-write` exits 3 with
+    no PNG and an approval error; with `--approve-write` exits 0, writes
+    a 340-byte 128x96 PNG whose printed SHA-256 matches the file; a repeat
+    run exits 1 and refuses to overwrite.
+- `docs/` — skill and inventory documentation adopted 2026-12-02 from
+  `kosif199022-jpg/golden-dragon-alloy-private` (branch `main`, path
+  `red-rose` / `red-rose/living_pen`): Living Pen and Red Rose skill docs,
+  `ADOPTION_REPORT.md`, capability inventory, API inventory, entry points,
+  and verified-vs-prose notes.
+- `docs/CAPABILITY_INDEX.md` — capability index for all 27 source repos,
+  final-review reconciled verdicts (ADOPT 1 · INDEX-ONLY 17 ·
+  OUT-OF-SCOPE 6 · BLOCKED 2 · SKIP-SECRET 1), with the 27 cross-reviews
+  under `docs/cross-reviews/` as the evidence base.
+- `docs/skill-adaptations/` — reference adaptations of 100-superskills
+  skills: the 8 verified wave-9 skills plus ranks 1–50 (46 fresh docs +
+  4 ALREADY-COVERED pointers to the wave-9 dirs). Ranks 51–114 are NOT
+  covered.
+- `examples/demo_draw.py` — verified working; sample output frames
+  (`demo_frame_0.png`, `demo_frame_12.png`, `demo_stroke.png`) are local
+  only, in `examples/output/`, and are NOT part of this snapshot.
+- `examples/demo_scene.py`, `examples/draw_rose.py` — second and third
+  demos (rig scene frames 0/6/12; rose frame 0 + Magic Ink motion plan),
+  both verified exit 0 with differing frames (real animation).
+- `scripts/run-pen.sh` — helper that runs `rose.py pen` with the paths set
+  (`sh scripts/run-pen.sh stroke --help` exits 0 and prints pen stroke usage).
+- `requirements.txt` — stdlib plus NumPy >= 1.26 and Pillow >= 10.2 for the
+  tested paths; opencv-python, cairosvg, numba and ffmpeg (system) listed
+  as optional, only for some paths.
+- `.github/workflows/ci.yml` — CI (Python 3.12, py_compile on `engine/`,
+  unit tests, demo run) on push/PR to main; see `docs/CI.md`.
+- `.gitignore` — excludes `__pycache__/`, `*.pyc`, `*.pyo`, `.DS_Store`,
+  `.venv/`, `venv/`, `*.mp4`.
+
+### Changed
+
+- Repository created 2026-12-02 as `kosif199022-jpg/living-pen`, private,
+  `main` branch (README only at creation). The engine snapshot (222 files:
+  engine 212 + docs 7 + demo + run-pen + requirements) was pushed to it
+  and verified on the remote (root listing shows `engine/`, `docs/`,
+  `examples/`, `scripts/`, `requirements.txt`, `.gitignore`, `README.md`).
+  This changelog stages the documentation snapshot (README, capability
+  index, specialist docs, skill adaptations, cross-reviews) on top of it;
+  the docs snapshot itself is staged locally and NOT yet pushed — the
+  final review withheld push sign-off pending the owner's answers (see
+  README "Open questions for the owner").
+
+### Not included
+
+- `sample_salam.png` golden fixture — binary; not carried into this build.
+- `__pycache__` directories and compiled bytecode (excluded by `.gitignore`).
+- `examples/output/` PNGs and specialist demo outputs — generated artifacts,
+  not source.
+- `questions/`, `evals/`, `drafts/`, owner-memory, ledger, kb, and forge
+  material from the source repo.
+- The 5 unlisted nested directories from the source repo
+  (`evals/decoder`, `evals/journey`, `evals/routing`,
+  `questions/owner_1400`, `characters/el-ragel-wel-sit`) — never listed:
+  the GitHub tool returned HTTP 429 during the nested pass and that is a
+  hard stop with no retry.
+- `kosif-atlas` bulk skills.
+- Anything from `CLOUDFLARE_API_TOKEN` or `kosif-atlas-private`.
+- `black-dragon-skill` `BOOT.md` / `SKILL.md` (HELD-PENDING-REVIEW) — no
+  excerpt, paraphrase, or re-implementation.
+- Not fetched from the source repo during adoption: the large
+  `QUESTIONS_1500_AGENT_DRAFT.md` and `ROADMAP_1400_STATUS.json`
+  (skipped by size), the `questions` directory, `evals`, `drafts`, and
+  most root JSON profiles. No `LICENSE` file exists at the source repo root,
+  and none is added here — see README "Open questions", item 1.
+
+### Known issues
+
+- `test_sample` is an **expected error in this tree, not a drift failure**:
+  `sample_salam.png` is absent (deliberately excluded as a binary), so the
+  test errors with `FileNotFoundError` before any comparison runs. At
+  adoption time (2026-12-02), with the fixture present, the same test
+  failed on golden-PNG drift: 102 of 3,499,200 elements differ (0.00291%),
+  maximum absolute difference 28 of 255; shape and dark-pixel assertions
+  passed. That drift was rasterization drift from the Pillow and NumPy
+  versions, not a logic failure. No fix was applied; re-generating the
+  golden file would change a committed fixture. The owner must choose:
+  restore the fixture (expected outcome: return to the 0.00291% drift
+  failure), regenerate it (test should pass, fixture changes), or leave it
+  out with the test documented as expected-error.
+- `pen.video_repaint` not ready: pen capabilities are 13 total, 12 ready;
+  `pen.video_repaint` is the one not ready.
+- Living Pen Stages 2–7 are spec-only (calligraphy, ink and paper physics,
+  inverse painting, mesh animation, audio sync). The files `media.py`,
+  `paper.py`, `calligraphy.py`, `plan.py`, `inverse.py`, `animate.py` and
+  `audio_sync.py` do not exist in the source repo. Only Stage 1 is treated
+  as built; the V74 spec is headed "not built yet".
+- GitHub rate limit blocked part of the 27-repo inventory: the first bulk
+  fetch hit HTTP 429 nine times (succeeded on retry after 20-second
+  sleeps); a second bulk fetch hit 429 once (succeeded on retry); the
+  nested pass then hit 429 and stopped, leaving the 5 directories above
+  unlisted. Level 4 and deeper directories were not listed.
+- Source docs conflict on counts (adapter counts, test counts, fused-unit
+  counts appear differently at different snapshots); the live
+  `capabilities` output (78) is the only count verified here.
+- `RELEASE_MANIFEST.json` is stale (version 11 only, 35 early files,
+  58 tests) and does not describe the current tree;
+  `RELEASE_MANIFEST_V19.json` is referenced but does not exist at the
+  source repo root.
+- The 1400 questions are not presented as complete: the verbatim texts
+  were never recovered, and the reported 1398-of-1400 figure comes from an
+  owner ZIP described as a new redrafting, not verbatim texts.
+- Smoke tests: 73 ran, 70 pass, 3 report FAIL on a manifests-only staging
+  criterion (kosif-wow, kosif-atlas-private, CLOUDFLARE_API_TOKEN) — all
+  three are extra local working files (USAGE.md, smoke script, extractor/
+  review reports), not ported code and not secrets.
