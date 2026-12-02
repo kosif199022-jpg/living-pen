@@ -237,7 +237,7 @@ metadata:
 | `ingesting-into-data-lake` | 366-aws-data-analytics | Apache-2.0 | [الأطلس](https://github.com/kosif199022-jpg/kosif-atlas/tree/main/skills/366-aws-data-analytics) |
 | `ga4-data-api-query` | 1859-ga4-pack | MIT | [الأطلس](https://github.com/kosif199022-jpg/kosif-atlas/tree/main/skills/1859-ga4-pack) |
 | `validate-data` | 317-data | Apache-2.0 | [الأطلس](https://github.com/kosif199022-jpg/kosif-atlas/tree/main/skills/317-data) |
-| `connecting-to-data-source` | 366-aws-data-analytics | MIT | [الأطلس](https://github.com/kosif199022-jpg/kosif-atlas/tree/main/skills/366-aws-data-analytics) |
+| `connecting-to-data-source` | 366-aws-data-analytics | Apache-2.0 | [الأطلس](https://github.com/kosif199022-jpg/kosif-atlas/tree/main/skills/366-aws-data-analytics) |
 
 ## قواعد عامة
 
