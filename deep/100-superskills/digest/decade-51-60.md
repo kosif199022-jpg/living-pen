@@ -456,7 +456,7 @@ user themselves in the browser pane. Keep `fetch-credits.json`. Never post/publi
 | audio_only | صوت فقط | audiolab, audio-mastering-analysis, kosif-audio, kosif-voice |
 | ui_web_motion | حركة مواقع وتطبيقات | ui-motion-microinteractions, website-design-system |
 | social_content | سوشيال ميديا: بوستات وخطة نشر | kosif-social (pack/check, carousel, calendar, besttim
-
+[TRUNCATED — full file 10401 bytes, read separately]
 
 ===== RANK 59: kosif-social (6436 bytes) =====
 ---FRONTMATTER---
