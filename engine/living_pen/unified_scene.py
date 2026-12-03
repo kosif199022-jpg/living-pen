@@ -14,7 +14,6 @@ from .five_books.motion_bridge import CLIPS, motion_plan
 from .story_painter import apply_mark
 from .strokes import Stroke, number
 from .global_media import MEDIA, pigment_field
-from .paper_surface import PROFILES, make_surface
 
 def keys(obj, allowed, required=()):
     if not isinstance(obj, dict) or set(obj)-set(allowed) or not set(required)<=set(obj):
@@ -49,18 +48,13 @@ def rotate(p, angle):
 class LivingPenScene:
     """A bounded scene with persistent object/stroke IDs; depth is painter order."""
     def __init__(self,spec):
-        keys(spec,("version","width","height","fps","frames","seed","background","layers","rigs","rain","moon","camera","toon_finish","paper"),("version","width","height","fps","frames","layers"))
+        keys(spec,("version","width","height","fps","frames","seed","background","layers","rigs","rain","moon","camera","toon_finish"),("version","width","height","fps","frames","layers"))
         if type(spec["version"]) is not int or spec["version"]!=1: raise ValueError("scene version must be 1")
         self.w=integer(spec["width"],32,768); self.h=integer(spec["height"],32,768)
         self.fps=integer(spec["fps"],12,60); self.n=integer(spec["frames"],12,240)
         if not self.fps<=self.n<=30*self.fps: raise ValueError("duration must be 1..30 seconds")
         self.seed=integer(spec.get("seed",17),0,2**32-1)
-        self.paper = spec.get("paper")
-        if self.paper is not None and (not isinstance(self.paper,str) or self.paper not in PROFILES):
-            raise ValueError("unknown paper profile")
-        default_bg = PROFILES[self.paper].rgb if self.paper else (18,31,56)
-        self.bg = color(spec.get("background",default_bg))
-        self.reveals = {}
+        self.bg=color(spec.get("background",[18,31,56]))
         camera=spec.get("camera",[0,0])
         if isinstance(camera,dict):
             from .five_books.motion_bridge import camera_offset
@@ -90,17 +84,10 @@ class LivingPenScene:
             if not isinstance(rows,list) or not rows: raise ValueError("empty layer")
             parsed=[]
             for row in rows:
-                keys(row,("id","points","color","radius","opacity","pressure","medium","travel","rig","joint","end_joint","reveal"),("id","points","color"))
+                keys(row,("id","points","color","radius","opacity","pressure","medium","travel","rig","joint","end_joint"),("id","points","color"))
                 sid=ident(row["id"])
                 if sid in seen: raise ValueError("duplicate stroke ID")
                 seen.add(sid); total+=1
-                if "reveal" in row:
-                    reveal = row["reveal"]
-                    if not isinstance(reveal,(list,tuple)) or len(reveal)!=2:
-                        raise ValueError("reveal requires [first_frame,last_frame]")
-                    first = integer(reveal[0],0,self.n-2)
-                    last = integer(reveal[1],first+1,self.n-1)
-                    self.reveals[sid] = (first,last)
                 if total>128: raise ValueError("stroke budget")
                 pts=row["points"]
                 if not isinstance(pts,list) or not 2<=len(pts)<=64: raise ValueError("point budget")
@@ -130,8 +117,6 @@ class LivingPenScene:
         if pigment_count*self.n*self.w*self.h>50_000_000: raise ValueError("pigment budget")
         rng=np.random.default_rng(self.seed)
         self.drops=rng.random((self.rain,3))
-        self.paper_surface = (make_surface(self.w,self.h,self.paper,self.seed,background=self.bg)
-                              if self.paper is not None else None)
 
     def _transform(self,row,frame):
         sid,pts,xy,tan,col,r,alpha,pressure,medium,travel,rig,joint,end=row
@@ -142,31 +127,9 @@ class LivingPenScene:
             angle=math.atan2(d[1],d[0]); offset=offset+origin+scale*a
         return rotate(xy*scale,angle)+offset,rotate(tan,angle),rotate(pts*scale,angle)+offset
 
-    def stroke_geometry(self,row,frame):
-        """Same camera, rig and progressive path for raster and vector outputs."""
-        timing = self.reveals.get(row[0])
-        if timing is not None and frame <= timing[0]:
-            return None
-        xy,tan,pts = self._transform(row,frame)
-        if timing is None or frame >= timing[1]:
-            return xy,tan,pts
-        pos=(len(xy)-1)*(frame-timing[0])/(timing[1]-timing[0])
-        stop=int(pos)
-        fraction=pos-stop
-        pts=xy[:stop+1]
-        dirs=tan[:stop+1]
-        if fraction:
-            tip=xy[stop]+fraction*(xy[stop+1]-xy[stop])
-            pts=np.vstack((pts,tip))
-            dirs=np.vstack((dirs,tan[stop]))
-        return (pts,dirs,pts) if len(pts)>=2 else None
-
     def render_frame(self,frame):
         integer(frame,0,self.n-1)
-        if self.paper_surface is None:
-            canvas=np.empty((self.h,self.w,3),np.float32); canvas[:]=self.bg
-        else:
-            canvas=self.paper_surface.canvas.copy()
+        canvas=np.empty((self.h,self.w,3),np.float32); canvas[:]=self.bg
         if self.moon is not None:
             yy,xx=np.ogrid[:self.h,:self.w]; d=np.hypot(xx-self.moon[0],yy-self.moon[1])
             glow=(.22*np.exp(-d*d/1800)+.78*np.clip(13-d,0,1))[...,None]
@@ -175,10 +138,7 @@ class LivingPenScene:
         for _,_,rows in self.layers:
             for row in rows:
                 sid,_,_,_,col,r,alpha,pressure,medium,*_=row
-                shown=self.stroke_geometry(row,frame)
-                if shown is None:
-                    continue
-                xy,tan,pts=shown
+                xy,tan,pts=self._transform(row,frame)
                 if medium=="toon":
                     from PIL import Image, ImageDraw
                     from .toon_ink import ink_polygon
@@ -190,8 +150,7 @@ class LivingPenScene:
                     marks+=len(xy)
                 elif medium!="swept":
                     seed=int.from_bytes(hashlib.sha256(f"{self.seed}:{sid}".encode()).digest()[:4],"big")
-                    field=pigment_field(Stroke(pts,pressure=pressure,pigment=col),self.w,self.h,medium,r,seed,
-                                        mobility=self.paper_surface.mobility if self.paper_surface is not None else None)
+                    field=pigment_field(Stroke(pts,pressure=pressure,pigment=col),self.w,self.h,medium,r,seed)
                     canvas+=(np.asarray(col)-canvas)*((1-np.exp(-field))*alpha)[...,None]
                     marks+=len(xy)
                 else:

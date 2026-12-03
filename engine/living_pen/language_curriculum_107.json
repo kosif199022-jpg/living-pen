@@ -323,17 +323,13 @@
       "name": "C",
       "stage": "animation",
       "exercise": "body movement easing",
-      "status": "implemented_lesson",
-      "lesson": "dodge",
-      "entrypoint": "native-wave2"
+      "status": "proposed_exercise"
     },
     {
       "name": "C++",
       "stage": "animation",
       "exercise": "joint movement easing",
-      "status": "implemented_lesson",
-      "lesson": "pounce",
-      "entrypoint": "native-wave2"
+      "status": "proposed_exercise"
     },
     {
       "name": "C#",
@@ -363,9 +359,7 @@
       "name": "Dart",
       "stage": "animation",
       "exercise": "threat palette shift",
-      "status": "implemented_lesson",
-      "lesson": "grade",
-      "entrypoint": "native-wave2"
+      "status": "proposed_exercise"
     },
     {
       "name": "Ezhil",
@@ -389,9 +383,7 @@
       "name": "Janet",
       "stage": "animation",
       "exercise": "dodge dust",
-      "status": "implemented_lesson",
-      "lesson": "dust",
-      "entrypoint": "native-wave2"
+      "status": "proposed_exercise"
     },
     {
       "name": "Kotlin",
@@ -427,9 +419,7 @@
       "name": "mruby",
       "stage": "animation",
       "exercise": "fin flick",
-      "status": "implemented_lesson",
-      "lesson": "fin",
-      "entrypoint": "native-wave2"
+      "status": "proposed_exercise"
     },
     {
       "name": "Nim",
@@ -459,9 +449,7 @@
       "name": "Raku",
       "stage": "animation",
       "exercise": "second attack dust",
-      "status": "implemented_lesson",
-      "lesson": "impact",
-      "entrypoint": "native-wave2"
+      "status": "proposed_exercise"
     },
     {
       "name": "Rust",
@@ -515,9 +503,7 @@
       "name": "Zig",
       "stage": "animation",
       "exercise": "foam glint",
-      "status": "implemented_lesson",
-      "lesson": "foam",
-      "entrypoint": "native-wave2"
+      "status": "proposed_exercise"
     },
     {
       "name": "APL",
