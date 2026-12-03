@@ -17,16 +17,16 @@
 | 2 | Anatomy for Artists — Barcsay | ~330 | doc 701995601 | READABLE |
 | 3 | The Human Figure — Vanderpoel | 148 | doc 559176852 | READABLE (1,690/1,690 سطرًا) |
 | 4 | Anatomy for the Artist — Simblet (OCR) | 266 | doc 736994949 (وأيضًا 346821261) | READABLE |
-| 5 | Human Anatomy and Figure Drawing — Kramer | ~240 | doc 340353517 | READABLE |
-| 6 | Anatomy for Artists: A Visual Guide — 3dtotal | ~300 | (في التقرير) | READABLE |
+| 5 | Human Anatomy and Figure Drawing — Kramer | ~240 | doc 340353517 | DONE (W10-100, 40/10, QA73 PASS, counted 2026-12-03) |
+| 6 | Anatomy for Artists: A Visual Guide — 3dtotal | ~300 | (في التقرير) | **COUNTED 2026-12-03 (W10-89, QA70 CONDITIONAL PASS → FIX-60, PROGRESS §343 — 40 rules / 10 exercises)** |
 | 7 | Human Anatomy for Art Students — Fripp & Thompson | ~290 | doc 2099… | READABLE |
 | 8 | FORCE: Heads, Hands and Feet — Mattesi (2026) | 235 | doc 1011789742 | READABLE |
-| 9 | Figure Drawing Principles and Techniques — Gist | ~100+ | doc 670342923 | READABLE (1,307/1,307 سطرًا) |
+| 9 | Figure Drawing Principles and Techniques — Gist | ~100+ | doc 670342923 | READABLE (1,307/1,307 سطرًا) — COUNTED 34 rules / 11 ex. (Wave-10 delta +1 ex. foreshortening, PROGRESS §274; Wave-10 re-read archived as duplicate, not counted) |
 | 10 | Figure It Out! Human Proportions — Hart | 148 | doc 465503949 | READABLE |
 | 11 | New Artistic Anatomy: Female Morphology — Richer | ~300+ | doc 852299124 | READABLE (فهرس بحث فقط — فتحه أعاد 429) |
 | 12 | The Practice and Science of Drawing — Speed | ~350 | doc 2285928 | READABLE |
 | 13 | Mastering Human Figure Drawing Techniques — Parramón | 160 | doc 95417409 | READABLE |
-| 14 | Studies of the Human Figure — Ellwood & Yerbury | ~200+ | doc 434025727 | READABLE |
+| 14 | Studies of the Human Figure — Ellwood & Yerbury | ~200+ | doc 434025727 | **COUNTED 2026-12-03 (W10-96, QA69 CONDITIONAL PASS → FIX-59, PROGRESS §343 — 40 rules / 10 exercises)** |
 | 15 | Facial Expressions: Artist's Guide — Sin (2024) | ~180 | doc 879584658 | READABLE (4,078/4,078 سطرًا) |
 | 16 | Action Analysis for Animators — Webster | ~300+ | doc 238146698 | READABLE (25,000+ سطرًا) |
 | 17 | Drawing: A Complete Guide — Civardi | ~440 | doc 779212893 | READABLE |
