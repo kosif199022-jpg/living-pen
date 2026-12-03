@@ -1,5 +1,10 @@
 # Composition — Arthur Wesley Dow (7th ed., 1913)
 
+**Status: COMPLETE (2026-12-03, Wave 10 completion worker W10-74).** The whole
+book is now read in full from the Scribd text layer (5,500 lines, 0–5499) —
+47 rules in total (28 from the first pass + 19 added in this completion),
+13 exercises, 7 demo figures.
+
 **Source:** Arthur Wesley Dow, *Composition: A Series of Exercises in Art Structure
 for the Use of Students and Teachers*, 7th edition revised and enlarged,
 Doubleday, Page & Company, Garden City, New York, 1913 (first edition 1899).
@@ -163,6 +168,213 @@ Kano Tanyu, Kano Naonobu).
   independent of meaning** — geometric patterns or blotty ink sketches prove it.
   A grove of dark trees on a light hillside feels "picturesque" for the same
   reason a pattern does: musical harmony of masses.
+
+### Two values in pictures and sculpture (ch. X–XI)
+
+- **Notan is not light-and-shade.** Modelling of solid form by gradation is
+  only one effect of external nature, one accident among others. In a picture
+  it must be translated into art-form, like any other fact. A student who
+  records every accidental shadow exactly as it falls may be faithful in a
+  study yet wrong in a picture: no accident enters a picture; every line,
+  light and dark must belong to a deliberate design. Accuracy of record is
+  right in studies and sketches; in a finished picture it can be a fault.
+- **Flat tone is structure, not decoration.** The academic habit calls flat
+  relations of tone "decorative", as if anything not standing out in full
+  relief belonged to decoration. Dow rejects the word: lines, tones and
+  colors may decorate something, but they may also simply be beautiful in
+  themselves — no more decorative than music or poetry. Flat relations of
+  tone and color are the structural frame; gradation and shading are the
+  finish.
+- **Modelling is secondary in painting.** Painting is the art of two
+  dimensions; roundness and solidity belong to the sculptor's province. In
+  the great early masters modelling stays subordinate to proportion and
+  dark-and-light. In mural painting extreme roundness is a fatal defect: a
+  wall painting must remain a mosaic of colored spaces that beautifies the
+  wall, and its charm of color, tone and poetry reaches the beholder before
+  any thought of the subject.
+- **Spotting — the notan of pictures.** Sketch the masses of dark and light
+  in masterpieces, blotting in the darks in broad flat tones: this reveals
+  each picture's general notan-scheme. But hunting for a secret scheme — some
+  rule, ornament or line common to all good pictures — is a vain search: no
+  two works can have the same plan, each has its own individual line and
+  tone. Study the masters' plans to appreciate harmony, not to imitate a
+  formula.
+- **Original work in two values.** Brush-and-ink sketching from nature
+  forces selection: keep only the essentials, let a few vigorous strokes
+  carry form and complexity. It trains appreciation of texture and character,
+  and it has direct practical value — in illustration such sketches reproduce
+  well, and on pottery it is almost the only method, since absorbent glaze
+  admits no gradation or erasure and the touch must be decisive and
+  characterful.
+- **Sculpture and notan.** Sculpture is a line-art, but when designed to
+  enrich architectural space it gains notan through relief and shadow. The
+  Greek pediment owed as much to notan as to line. In Gothic work the church
+  chose the themes, but the sculptor was free in form and expression: old
+  conventions were abandoned, and the stone-cutter stayed an artist as long
+  as his restraint was self-imposed, unity of the whole was held, details
+  kept their place, and he carved harmonies rather than mere stories. Study
+  Gothic sculpture from photographs and from the comparative museum's
+  reproductions, sketching the masses in two values on gray or low-toned
+  paper.
+- **Japanese design books.** Japanese artists knew no split between
+  representative and decorative: painting was the art of two dimensions, of
+  rhythm and harmony, and their education rested on composition — spacing,
+  rhythm and notan gave the artist utmost freedom. They loved nature and went
+  to her for subjects, not to imitate: a brook with wild iris, a landscape,
+  became material to translate into line, dark-and-light or color. A common
+  Japanese practice — dividing a page into equal sections with a different
+  design in each — shows space-filling and notan at once, and hints at
+  infinite invention. Copy the best examples enlarged, then make original
+  designs of similar motives; seek genuine works of the best periods and
+  avoid hasty modern reproductions made for the foreign market.
+- **Principle before application.** Two-value notan applies everywhere —
+  printing (florets, seals, initials, posters), textiles (blue-and-white
+  towels, quilts, lace, embroidery, rugs), ceramics (one color on a ground of
+  different value), perforated metal, fret-saw woodwork. But study the
+  principle first: knowing line, mass and color as the material of creation,
+  before any definite application, gives fuller control and greater powers of
+  invention. Attention fixed on one particular craft loses the larger view.
+
+### Three values and more (ch. XII–XIII)
+
+- **The middle gray.** Black against clear white is a strong contrast, and
+  even the best such work keeps some harshness despite its sparkling
+  brilliancy. A gray midway between the extremes changes their relations and
+  opens a whole new field: three notes — white, middle gray, black — are the
+  basis of mezzotint, aquatint, charcoal sketch and wash drawing, and the old
+  masters drew on gray paper with black and white.
+- **What "values" means.** A value is a mass's degree of light or dark in
+  relation to its neighbors. It is not aerial perspective: the property by
+  which painted shapes seem to take their places one beyond another is a
+  quality of representation, often a pleasing deception, and those who cannot
+  feel tone harmony demand that objects stand out as if real. A portrait
+  that seems to jut out past its frame has failed as a picture.
+- **Mixing and laying the middle tone.** The student must mix the middle
+  value and judge when it is of the right depth — here, for the first time,
+  he begins to paint. Needed: white dishes for mixing, flat Japanese brushes,
+  well-sized Japanese paper. Take a simple line pattern, decide which parts
+  stay white, wash the middle gray over the rest, and when dry paint in the
+  blacks. A flat wash matters because the value of a whole space is judged
+  better when it is even; a sloppy, uneven wash loses force and interest.
+  Paper must be stretched smooth, tools clean.
+- **Three-grays scale.** Mix three values — light, medium, dark — in three
+  dishes and test the intervals by painting the spaces of a simple scale;
+  three brush-strokes suffice, no outline needed. Apply the tones to a
+  design, making several arrangements to discover the possibilities in three
+  values, and copy masterpieces of design and pictorial art translated into
+  three values.
+- **Three values in landscape and the book page.** Charcoal suits landscape:
+  cover the paper with a sketchy tone, pass a stump lightly over it, never
+  grind the black into the paper; when a luminous middle gray is obtained,
+  sketch in the darks and take out the lights with bread or rubber — an
+  effect like mezzotint. The usual illustrated page is itself an arrangement
+  in three tones — white paper, gray type, dark picture — so size and
+  placing, margins and the disposition of type belong to line composition,
+  while the choice of type and the tone of the illustration belong to notan.
+  Design pages in ink, charcoal or oil, composing picture, title, initial
+  letter and body of type into one harmony; look to early printing, to
+  Morris, and to the best modern printing.
+- **Oil in three values.** Mix the three tones in quantity: ivory black and
+  burnt sienna give a good neutral gray; for blue china or the Abruzzi
+  towels, Prussian blue, black and white. Thin with linseed oil and
+  turpentine half and half, use large flat bristle brushes; rough canvas is
+  best, and a smooth surface needs a ground of thick paint left with
+  brush-marks. Once the principle is demonstrated and the student can feel
+  definite intervals of tone, allow great freedom — not even limiting to
+  three notes, but adding one or two more if good expression needs them.
+- **Scales of five and seven values.** Construct a scale of white, black and
+  three grays, then one of seven values, to introduce more delicate relations
+  of tone and finer judgment of intervals. The values are only approximate —
+  perfect accuracy cannot be had by the half-tone process — and the scale is
+  only an exercise: harmony of dark-and-light does not depend on fixed
+  intervals, and the composer will not adhere to any scale in original
+  creative work. Try the tones on half a dozen tracings at once and choose
+  the best.
+- **Original composition in many values.** After experience with five or
+  seven tones, undertake original composition: pure landscape first, then
+  landscape with figures, groups of figures against landscape, figures in
+  interiors, and portrait sketches. Compose for a book page using one light
+  gray value for the type, and paint freely, letting gradations enter where
+  finer effect needs them. Advanced composition is only simple elements
+  worked out into more complex interrelations — lines running, intersecting
+  and interweaving like a musical movement, tones and colors arranged to
+  enrich one another.
+- **Etching, pen and pencil are line-arts.** The needle, pen and lead pencil
+  are tools for drawing lines, and tone and shading should not be attempted
+  with them. The tool always gives character to the work, and the best
+  results come when the possibilities of tool and material are fully
+  appreciated. Even so, etchers are tempted toward tone by wiping the plate,
+  and masters from Rembrandt down have worked in tone more than in line. Pen
+  drawing is dry and hard but reproduces easily; its usual failure lies in
+  handling — one pen, all textures alike, uniform cross-hatching — where
+  every texture should have its own handling. The soft pencil has many
+  qualities of charcoal and may even resemble ink wash; the most successful
+  pencil work keeps line as the main thing, builds tone by laying lines side
+  by side rather than cross-hatching, and stays off-hand, brilliant and
+  characterful.
+- **Ink painting.** Supreme excellence in ink was reached by the Chinese and
+  Japanese masters; suggestiveness was prized in China a thousand years ago,
+  long before modern Impressionism. The painter puts on paper the fewest
+  possible lines and tones — just enough for form, texture and effect to be
+  felt — and the beholder creates with him. Every brush-touch must be
+  charged with meaning and useless detail eliminated: simplicity, unity,
+  powerful handling, and that mysterious force that lays hold on the
+  imagination. The Zen priest-painters — Mokkei, Kakei and Bayen in China;
+  Shubun and Sesshu in Japan, with pupils Sesson, Soami, Motonobu and Tanyu
+  — made landscape painting a religious art, parallel to Greek and Gothic
+  sculpture and Italian painting. The method: start on low-toned paper, play
+  gradations, sharp-edged strokes, drops of black and vibrating washes over an
+  atmospheric undertone, only touching forms while marking planes of aerial
+  perspective. Sketch lightly in charcoal, dust it off, draw the main lines
+  in pale thin vermilion, wash in the broad masses, strengthen by many
+  overtones, and put the darks in last, never too sharp-edged. The
+  recommended paper is called "toshi"; sized manila is a substitute. Even
+  without perfect mastery of Japanese materials, the study trains
+  appreciation of tone-composition and better handling of watercolor and oil.
+
+### Applications and conclusion (ch. XVII, Conclusion)
+
+- **Wood-block printing and stencilling.** In wood-block printing the baren
+  — a bamboo leaf stretched over a pasteboard disk holding a coiled fibre
+  mat — draws the ink up into damp Japanese paper with a clear, rich, soft
+  line. Accurate registry comes from two marks at the top of the board and
+  one at the side, and the paper must stay at the same moisture or later
+  impressions shrink out of register. A stencil is perforated waterproof
+  paper or metal laid on paper or cloth and scrubbed with a thick brush;
+  openings are bridged with ties and shaped so their edges stay flat under
+  the brush, and too much pigment scrapes under the edges and spoils the
+  print. Stencil units are usually large, offering good chances for
+  subordination, symmetry and proportion: a unit must be complete in itself
+  and harmonize with itself in repetition.
+- **Colored charcoal, water color, oil.** Colored charcoal extends the
+  charcoal method: lay the picture in light values, remembering that color
+  washes darken every tone — too much stump-rubbing gives muddiness, too
+  little charcoal a washed-out effect — and let thin washes show the charcoal
+  texture through. Water color takes many forms — thin transparent stain,
+  opaque color with wash, flat wash filling outlines, opaque pastel-like
+  strokes on gray paper, premier-coup painting with no outline — but in all
+  of them line is the basis, whether actually drawn or only felt, and the
+  best painting has form and character in every brush-touch. Oil painting is
+  usually taught as drawing in paint; the methods reduce to thin wash on
+  prepared canvas or thick opaque touches, and in either case the aim is
+  depth, vibration and the illusion of light and color. A brushstroke left
+  intact must have shape and meaning; in a thin wash, value, gradation, hue
+  and texture are the main points, and they belong to structural harmony.
+  How an effect is got matters: the greatest painters get their effects in a
+  fine way.
+- **Painting in full color and the conclusion.** The point of painting in full
+  color is not so much how to paint as how to paint well: expression of an
+  idea or emotion depends on appreciation of art structure. Mural painting is
+  the highest form of the art, demanding perfect mastery of composition: the
+  subject takes visible form in line, then comes the mystery, the dramatic
+  counter-play of notan, and the illumination of color. Dow closes by saying
+  he did not try to overthrow old systems but to point out their faults while
+  presenting a consistent scheme — revealing the sources of power, teaching
+  the student to look within and not lean too much on externals. Each subject
+  was treated suggestively rather than exhaustively, pointing to ways of
+  enlargement. The book has done its purpose if the student sees that out of
+  a harmony of two lines a great pediment or a great statue may grow — that
+  anything in art is possible when freedom is given to appreciation.
 
 ### Color: hue, notan, intensity (ch. XIV–XVI)
 
@@ -351,12 +563,93 @@ printing and textiles, and study trips to Japan, India and Egypt in 1903–04.
     your own design. Contact with the best examples is the sharpest teacher of
     color perception.
 
+### G. Notan in two values — pictures and sculpture (ch. X–XI)
+
+29. **Notan is not light-and-shade.** Modelling by gradation is one effect of
+    nature, not the structure of a picture. Translate every fact of light and
+    shadow into art-form; judge a picture by its flat relations of tone.
+30. **No accidents in a picture.** An accurate record of shadows is right in a
+    study and may be wrong in a picture. Nothing enters a finished picture by
+    chance: each stroke, tone and mass must serve the design the painter intended.
+31. **Flat tone is structure, not decoration.** Do not call flat tone relations
+    "decorative" as if they were lesser than relief. They are the structural
+    frame; gradation and shading are the finish.
+32. **Modelling is secondary; in murals it is fatal.** Painting is the art of
+    two dimensions. Keep modelling subordinate to proportion and dark-and-light,
+    and in wall painting never let figures stand out in solid relief — the wall
+    must stay a mosaic of colored spaces.
+33. **Spot the masters, but seek no secret formula.** Blot in the darks of
+    masterpieces in two values to learn each picture's notan-scheme — then
+    remember no two works share a plan. Study plans of composition to appreciate
+    harmony, never to copy a scheme.
+34. **Sketch from nature in brush and ink: select, reject, keep essentials.**
+    A few vigorous strokes must carry form and complexity. The decisive touch
+    this trains is the same one pottery demands, where glaze admits no gradation
+    or erasure.
+35. **In sculpture, notan lives in relief and shadow.** A Greek pediment owes
+    as much to notan as to line; a Gothic carver stays an artist while his
+    restraint is self-imposed, unity is held, details keep their place, and he
+    carves harmonies, not mere stories.
+36. **Study Japanese design books as composition, not as style.** Copy the best
+    examples enlarged, then invent original designs of similar motives. The
+    Japanese knew no split between picture and pattern: nature was material to
+    translate into line, dark-and-light or color, never a model to imitate.
+37. **Principle before application.** Learn line, mass and color as the material
+    of creation before applying them to printing, textiles, ceramics, metal or
+    wood. A craft learned first narrows the view; a principle learned first
+    enlarges invention.
+
+### H. Three values and more (ch. XII–XIII)
+
+38. **A middle gray changes everything.** Between black and white, one gray
+    softens harsh contrast and opens a new field of tone. Value is a mass's
+    degree of light or dark against its neighbors — nothing more.
+39. **Aerial perspective is not values.** Do not confuse a shape seeming to
+    stand out, or to sit beyond another, with tone harmony. The wish to see
+    things stand out as if real is a failure of appreciation, not a standard.
+40. **Decide the whites, wash the gray, add the blacks last.** Mix the middle
+    value until its depth is right, lay it flat over everything but the whites,
+    and paint the blacks only when it is dry. A flat, even wash lets the value
+    of a whole space be judged; a sloppy wash loses force.
+41. **A book page is a three-tone composition.** White paper, gray type, dark
+    picture: compose picture, title, initial and body of type into one harmony.
+    Size, placing and margins are line composition; choice of type and tone of
+    illustration are notan.
+42. **Build scales of five, then seven values — then forget them.** Scales train
+    finer judgment of intervals, but harmony does not depend on fixed intervals.
+    Try the tones on half a dozen tracings at once, choose the best, and never
+    let a scale rule original work.
+43. **Let the line-tool speak as a line-tool.** Etching needle, pen and hard
+    pencil draw lines; do not force tone and shading through them. Give every
+    texture its own handling, never a uniform system of cross-hatching, and
+    build tone by laying lines side by side.
+44. **Ink painting: the fewest strokes, each charged with meaning.** Put down
+    only enough lines and tones for form, texture and effect to be felt, and let
+    the beholder create with you. Work darks last, never too sharp-edged, over
+    a low-toned paper washed with gradations and vibrating washes.
+
+### I. Applications and conclusion (ch. XVII, Conclusion)
+
+45. **Craft rules serve composition.** In wood-block printing keep registry
+    marks and even paper moisture, or impressions drift; in stencilling bridge
+    openings with ties and keep edges flat, or pigment spoils the print. A
+    stencil unit must be complete in itself and harmonize with itself in
+    repetition.
+46. **In full color, the question is how to paint well, not how to paint.** Oil,
+    watercolor and charcoal all rest on the same structure: line first, then
+    notan's counter-play, then color's illumination. Mural painting, the highest
+    form, demands mastery of all three at once.
+47. **Two lines can grow into anything.** A harmony of two lines may grow into
+    a pediment, a tea-bowl, a statue. Anything in art is possible when freedom
+    is given to appreciation — and appreciation, not rule or imitation, is the
+    gift the whole system serves.
+
 ---
 
 ## CODE
 
 Executable demos in `composition_dow.py` (Python 3 + Pillow, no other
-dependencies). Run it and it regenerates all five figures next to the script:
+dependencies). Run it and it regenerates all seven figures next to the script:
 
 ```
 python3 composition_dow.py
@@ -376,9 +669,17 @@ python3 composition_dow.py
 - `composition_dow_fig5_landscape_line_idea.png` — one landscape reduced to
   its line-idea, set in a square-ish, a tall vertical and a long horizontal
   rectangle (Rules 18, 19).
+- `composition_dow_fig6_value_scales.png` — NEW (completion 2026-12-03):
+  scales of three, five and seven values, plus one design in three values
+  against the same design in five values, and a "spotting" panel blotting in
+  the darks of a landscape in two values (Rules 33, 38, 42).
+- `composition_dow_fig7_book_page_ink.png` — NEW (completion 2026-12-03): a
+  book page composed in three tones — white paper, gray type, dark picture —
+  with title, initial letter and body of type; beside it an ink-painting
+  landscape on low-toned paper, few strokes, darks last (Rules 41, 44).
 
-The script was run and all five figures generated and verified as valid PNGs
-(2026-12-02). The demo code is intentionally simple and deterministic: it
+The script was run and all seven figures generated and verified as valid PNGs
+(2026-12-02 for figs 1–5; 2026-12-03 for figs 6–7). The demo code is intentionally simple and deterministic: it
 models Dow's exercises (cut a space, vary the arrangement, choose the best)
 rather than imitating any picture.
 
@@ -433,6 +734,22 @@ rather than imitating any picture.
     of a Japanese print or a textile (isolate a passage with a paper window),
     then apply those same colors to three tracings of one of your own designs
     and note how changing the *quantities* changes the harmony.
+11. **Spotting masterpieces (ch. X).** Choose six masterpieces, ancient and
+    modern. Blot in the darks of each in broad flat tones on separate sheets.
+    Pin them up: what is each picture's notan-scheme, and what is different
+    between any two? Write one sentence per picture; never look for a common
+    formula.
+12. **Three-value wash + book page (ch. XII).** Mix light, medium and dark
+    grays in three dishes. Take a simple line pattern, keep the whites, wash
+    the middle gray over the rest, add the blacks when dry — flat and even.
+    Then design a book page: picture, title, initial letter and a block of
+    type in three tones, composed as one harmony.
+13. **Five-value scale + ink painting (ch. XIII).** Paint a scale of five
+    values, then of seven. Choose a design or textile with varied spaces and
+    try the tones from the scale on six tracings at once; choose the best.
+    Then make an ink painting from nature: sketch lightly in charcoal, draw
+    the main lines in pale vermilion, wash in the broad masses, strengthen by
+    overtones, darks last — fewest strokes, each charged with meaning.
 
 ---
 
@@ -455,16 +772,25 @@ rather than imitating any picture.
   (4282–4621); ch. XV Color Derived from Notan (4622–4797); ch. XVI Color
   Schemes from Japanese Prints and Textiles (4798–5013); ch. XVII Composition
   in Design and Painting, wood-block printing (5014–5191).
-- **NOT read in full text:** ch. X Two Values, Landscape and Pictures;
-  ch. XI Two Values, Gothic Sculpture, Japanese Design Books; ch. XII Three
-  Values; ch. XIII More than Three Values (book pp. 69–99, roughly lines
-  2935–4281 of the fetch). Their subjects are known from the contents list
-  and from cross-references in the chapters that were read (e.g. Hokusai
-  three-value landscapes, spotting/notan of pictures), and Rule 24 states only
-  what the contents and the surrounding chapters establish — the detailed
-  teaching of those four chapters is **not** claimed here. The closing pages
-  (lines 5192–5500: printing on cloth, stencilling, conclusion) were also not
-  read.
+- **COMPLETED 2026-12-03 (Wave 10, worker W10-74) — the remaining chapters
+  read in full from the same Scribd document 346497486 (no 429 hit; fetches
+  sequential, seconds apart):** ch. X Two Values, Landscape and Pictures
+  (book pp. 68–73, Scribd lines 3094–3327); ch. XI Two Values, Gothic
+  Sculpture, Japanese Design Books (pp. 74–80, lines 3328–3604); ch. XII
+  Three Values (pp. 81–87, lines 3604–3847); ch. XIII More than Three Values
+  (pp. 88–99, lines 3850–4278); and the closing pages — wood-block printing,
+  stencilling, colored charcoal, water color, oil color, painting in full
+  color, and the Conclusion (pp. 124–128, lines 5192–5486, ending "THE END").
+  Rules 29–47, Knowledge sections G–I and Exercises 11–13 come from these
+  pages only. Lines 5487–5500 are not book text (library pocket card +
+  Scribd page metadata). Cross-checked against the same 7th edition on
+  archive.org (compositionserie00dowauoft_djvu.txt, 5,600 lines): the
+  Spotting passage, the Conclusion and "THE END" p. 128 match.
+- **Nothing remains unread.** Every chapter (I–XVII) and the Conclusion have
+  now been read in full text from the Scribd layer. Dow's plates (Nos. 1–69)
+  were seen only as garbled captions in the OCR text, not as images — the
+  figures in this lesson remain our own demonstrations, not reproductions
+  of the plates.
 - **OCR noise:** the fetched text is a scanned-book OCR layer — words are
   occasionally split across the two columns, letters misread ("tha t", "N?^"),
   and figure captions/numbers are garbled. All rules above were cross-checked
