@@ -12,10 +12,11 @@ import shutil
 import subprocess
 
 from .language_workers import _environment
+from . import workforce_batch3 as more
 
 CURVE = ((10,12),(25,70),(75,70),(90,12))
-PNG_PROBES = ("TypeScript","METAFONT","MetaPost","Rough.js","Perfect Freehand","Rust")
-RENDER_TOOLS = ("resvg",)
+PNG_PROBES = ("TypeScript","METAFONT","MetaPost","Rough.js","Perfect Freehand","Rust")+more.GEOMETRY
+RENDER_TOOLS = ("resvg","Skia")
 NPM = {
     "TypeScript": ("typescript","5.9.3"),
     "Rough.js": ("roughjs","4.6.6"),
@@ -41,8 +42,9 @@ def bezier(points,t):
     return [u**3*a+3*u*u*t*b+3*u*t*t*c+t**3*d for a,b,c,d in zip(*points)]
 
 
-def verify_curve(points):
-    targets=[bezier(CURVE,i/16) for i in range(17)]
+def verify_curve(points, targets=None):
+    if targets is None:
+        targets=[bezier(CURVE,i/16) for i in range(17)]
     if not isinstance(points,list) or len(points)!=len(targets) or any(
         not isinstance(p,list) or len(p)!=2 or any(
             type(x) not in (float,int) or not math.isfinite(x) or abs(x-y)>.005
@@ -188,13 +190,17 @@ const image=new Resvg(input,{font:{loadSystemFonts:false}}).render();
 process.stdout.write(Buffer.from(image.asPng()));
 '''
     raw=invoke([executable("node"),"-e",script,str(folder)],root,data=svg)
+    validate_raster(raw,width,height)
+    return raw,version
+
+
+def validate_raster(raw,width,height):
     if len(raw)>1_000_000:raise ValueError("oversized raster output")
     from PIL import Image
     with Image.open(BytesIO(raw)) as im:
         if im.format!="PNG" or im.size!=(width,height):raise ValueError("invalid resvg output")
         rgb=im.convert("RGB")
-        if len(rgb.getcolors(maxcolors=10_000) or [0,1])<2:raise ValueError("blank resvg output")
-    return raw,version
+        if len(rgb.getcolors(maxcolors=10_000) or [0,1])<2:raise ValueError("blank raster output")
 
 
 def native_geometry(name, root, profiles):
@@ -206,6 +212,12 @@ def native_geometry(name, root, profiles):
         points,version=rust(root)
     elif name in ("Rough.js","Perfect Freehand"):
         points,version=sketch(name,root,profiles)
+    elif name in more.GEOMETRY:
+        raw,version=more.geometry(name,root,profiles)
+        # Bullet uses fixed-step semi-implicit Euler, with an independent discrete oracle.
+        targets=([[10+140*i/32,12+40*(3*i/32-9.8*i*(i+1)/(2*32**2))] for i in range(17)]
+                 if name=="Bullet" else None)
+        points=verify_curve(raw,targets)
     else:
         raise ValueError("unknown fixed worker")
     return points,dict(executed=name,version=version,points=len(points),fallback=False,

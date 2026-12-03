@@ -12,7 +12,7 @@ import sys
 
 from . import (compiled_curve, frame_exchange, global_drawing, go_physics,
                language_lab, language_workers, nadesiko_worker, unified_scene,
-               workforce_catalog, workforce_extras)
+               workforce_catalog, workforce_extras, workforce_batch3)
 
 SCHEMA = "living-pen.workforce-proof.v1"
 HERE = Path(__file__).resolve().parent
@@ -195,10 +195,14 @@ def run_png(name, root, *, profiles_root, nadesiko_dir, tonyu_dir, extension_pro
 
 def run_tool(name, root, extension_profiles):
     scene=unified_scene.LivingPenScene(SPEC)
-    if name=="resvg":
+    if name in workforce_extras.RENDER_TOOLS:
         svg=frame_exchange.svg_bytes(frame_exchange.make_packet(scene,7))
-        raw,v=workforce_extras.render_resvg(svg,root,extension_profiles,96,96)
-        out=root/"resvg.png"
+        if name=="Skia":
+            raw,v=workforce_batch3.python_script(name,workforce_batch3.SKIA,root,extension_profiles,data=svg)
+            workforce_extras.validate_raster(raw,96,96)
+        else:
+            raw,v=workforce_extras.render_resvg(svg,root,extension_profiles,96,96)
+        out=root/(name.lower()+".png")
         out.write_bytes(raw)
         return "verified_raster",dict(executed=name,version=v,artifact=out.name,
                                      artifact_sha256=digest(raw),input_sha256=digest(svg),fallback=False)
@@ -245,7 +249,7 @@ def qualify(only=None, *, out, approved=False, profiles_root=None, nadesiko_dir=
         import tempfile
         try:
             with tempfile.TemporaryDirectory(prefix="pen-qualification-") as tmp:
-                if name in ("FFmpeg","Blender","resvg"):
+                if name in ("FFmpeg","Blender")+workforce_extras.RENDER_TOOLS:
                     verification,evidence=run_tool(name,Path(tmp),extension_profiles)
                     with (target/evidence["artifact"]).open("xb") as f:
                         f.write((Path(tmp)/evidence["artifact"]).read_bytes())
@@ -282,7 +286,7 @@ def register(actions):
     p.add_argument("--profiles-root",type=Path,help="trusted installed global worker profiles")
     p.add_argument("--nadesiko-dir",type=Path)
     p.add_argument("--tonyu-dir",type=Path)
-    p.add_argument("--extension-profiles",type=Path,help="trusted isolated Node profile for additional probes")
+    p.add_argument("--extension-profiles",type=Path,help="trusted isolated Node/Python profile for additional probes")
     p.add_argument("--approve-run",action="store_true")
     p.add_argument("--approve-write",action="store_true")
     p.add_argument("--require-all",action="store_true",help="return nonzero if a selected probe is unavailable")

@@ -34,3 +34,22 @@ class Extensions(unittest.TestCase):
     def test_wrong_shape_cannot_become_verified(self):
         with self.assertRaises(ValueError):
             extra.verify_curve([[0,0] for _ in range(17)])
+
+    def test_next_native_workers_are_qualified_only_with_runtimes(self):
+        names=("CoffeeScript","LiveScript","Zig","Taichi","Bullet","Skia","GLSL")
+        rows={r["name"]:r for r in proof.inventory()["entries"]}
+        for name in names:
+            self.assertTrue(rows[name]["registered_probe"], name)
+        with tempfile.TemporaryDirectory() as d:
+            p=proof.qualify(names,out=Path(d)/"r",extension_profiles=Path(d)/"absent",approved=True)
+            report={r["name"]:r for r in p["entries"]}
+            for name in ("CoffeeScript","LiveScript","Taichi","Bullet","Skia","GLSL"):
+                self.assertEqual(report[name]["verification"],"unavailable",name)
+
+    def test_native_glsl_checks_pixels_and_swatch(self):
+        from io import BytesIO
+        from PIL import Image
+        png=BytesIO()
+        Image.new("RGB",(96,96),"white").save(png,"PNG")
+        with self.assertRaises(ValueError):
+            extra.validate_raster(png.getvalue(),96,96)
