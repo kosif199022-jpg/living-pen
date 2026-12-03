@@ -119,7 +119,7 @@ fn main() {
  println!("]");
 }
 ''',encoding="ascii")
-    invoke([exe,str(src),"-o",str(out)],root,80)
+    invoke([exe,str(src),"-o",str(out)],root,seconds=80)
     return verify_curve(json.loads(invoke([str(out)],root))),invoke([exe,"--version"],root).decode().strip()[:120]
 
 
