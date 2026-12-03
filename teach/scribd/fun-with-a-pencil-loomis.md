@@ -1,7 +1,7 @@
 # Fun With a Pencil — Andrew Loomis
 
-**Source:** *Fun With a Pencil*, Andrew Loomis, first published by The Viking
-Press, May 1939 (copyright 1939); reproduced for educational use, December 2001.
+**Source:** *Fun With a Pencil*, Andrew Loomis, Viking Press, May 1939
+(copyright 1939); reproduced for educational use, December 2001.
 122 pages, Scribd document 358639372
 (https://www.scribd.com/document/358639372). Rated 5.0 (20 ratings).
 **Lesson type:** drawing / beginner constructive drawing.
@@ -9,7 +9,7 @@ Press, May 1939 (copyright 1939); reproduced for educational use, December 2001.
 Rebuilt in our own words with attribution; no large verbatim copying.
 
 This is the **beginner-friendly Loomis** — the first book, written for "John
-Jones, who always wanted to draw but could not". It does **not** duplicate the
+Jones", the reader who always meant to learn. It does **not** duplicate the
 other Loomis lessons taught by other workers: *Drawing the Head and Hands*
 (the advanced head method) and *Figure Drawing for All Its Worth* (the
 professional figure). Where this book overlaps them — the ball-and-plane head
@@ -18,9 +18,9 @@ gateway to those books. Loomis's other books named in this one: *Creative
 Illustration* and *Three-Dimensional Drawing*.
 
 The book has three parts: **Part One — How to Draw Funny Faces** (the Blook
-ball, expression, the divided ball and plane), **Part Two — Putting the Head
-on the Body** (the Doohinkus comic figure), and **Part Three — A World for
-Your Figures to Live In** (perspective, interiors, light and shadow). Its
+ball, expression, the divided ball and plane), **Part Two — the head on the
+body** (the Doohinkus comic figure), and **Part Three — a world for the
+figures to live in** (perspective, interiors, light and shadow). Its
 guide is "Professor Blook", a funny-folk character who personifies Basic Form
 — Loomis's device for making construction feel like play instead of study.
 
@@ -30,22 +30,22 @@ guide is "Professor Blook", a funny-folk character who personifies Basic Form
 
 ### The premise: fun first, form before line
 
-1. **All you need to start is how to draw a circle — and it can be as
-   lopsided as the family budget.** No straight lines are required freehand;
+1. **All you need to start is the knack of drawing a circle — and it can be
+   wonky and still work.** No straight lines are required freehand;
    use a ruler when you need one.
-2. **Never start with the final outlines.** Only the most talented and
-   experienced artist can draw the finished outline at once; trying to is
-   the reason most people give up drawing.
+2. **Never start with the final outlines.** Even a master hand rarely
+   lands the finished outline in one go; reaching for it too soon
+   is what makes most beginners quit.
 3. **Think in solid forms, not in lines.** A ball, a cube, an egg, a cylinder,
    a cone — each names a concrete, tangible thing, where "draw a line" names
    nothing specific. Proceed as if handling lumps of clay.
 4. **Build lightly first, finish strong after.** Draw the construction in
-   light (in the book, blue) lines, then finish with strong lines over the
-   light ones, selecting the lines you keep and eliminating the rest. The
+   light (in the book, blue) lines, then ink the final lines over the
+   light ones, choosing which lines to keep and dropping the rest. The
    construction is erased; the solid appearance remains.
 5. **Every form is some simpler form, varied, with pieces added on.** Santa's
-   belly is a bowl; draw the bowl before the belly. If the observation of the
-   simple form is right, the finished form will be convincing.
+   belly is a bowl; get the bowl down before the belly. Once the simple form
+   reads right, the finished form follows.
 
 ### The Blook ball: a head from a ball
 
@@ -53,20 +53,20 @@ guide is "Professor Blook", a funny-folk character who personifies Basic Form
    else, so start with a ball** and add the shapes you want to it. You thus
    arrive at the outlines instead of guessing at them.
 7. **Put three lines on the ball: the middle line, the eyeline, the earline.**
-   The line from top to bottom is the middle line of the face; the horizontal
-   line, like the equator, is the eyeline — and it also locates the ear.
-8. **The earline goes completely around the ball, through the axis at each
-   end, and cuts the eyeline halfway round on each side.** The ear joins the
+   The line running top to bottom marks the face's middle; the crosswise
+   line, like the equator, serves as the eyeline — and it also marks where the ear sits.
+8. **The earline wraps the whole ball, passing through the axis at each
+   end, and crosses the eyeline halfway round on each side.** The ear joins the
    head at the intersection of the eyeline and the earline.
-9. **The position of the ball determines the pose of the head; the pieces you
-   build on determine the character.** Tilt the ball and the whole head
+9. **How you set the ball sets the head's pose; the pieces you
+   add on set the character.** Tilt the ball and the whole head
    follows — that is how pose is chosen before a single feature is drawn.
 10. **Practise balls in any position you wish, until they are easy.** The
-    better you can draw the ball, the better you are going to be; never mind
-    if they are a little off.
-11. **Blocky shapes combine interestingly with round shapes.** Make the final
-    lines angular even around curves and you get a sense of bone and
-    ruggedness of character — but do not do this for pretty girls or babies.
+    better you can draw the ball, the better you are going to be; don't worry
+    if they wobble.
+11. **Blocky shapes combine interestingly with round shapes.** Keep the final
+    lines angular, even where the form curves, and you get a feeling of bone
+    and rugged character — but do not do this for pretty girls or babies.
 
 ### Variety, expression and distortion
 
@@ -74,14 +74,14 @@ guide is "Professor Blook", a funny-folk character who personifies Basic Form
     circles with a middle line through both; a circle with two small circles
     attached anywhere and a third above between them; three balls, one small,
     connected with a middle line under the small one — each suggests a head.
-13. **Copy the author's heads to get started, but the aim is to understand
-    the method and create your own forms.** Loomis is more anxious that you
+13. **Copy the author's heads to get started, but the aim is to grasp
+    the method and invent forms of your own.** Loomis is more anxious that you
     invent than that you copy him.
 14. **Expression is the same construction with different features.** Study
     the expressions as variations on one framework, not as new drawings each
     time.
-15. **Distort with a grid.** Draw a square around your subject, divide each
-    way into eight or more parts, then change the size of the squares the
+15. **Distort with a grid.** Draw a square around your subject, split each
+    side into eight or more, then change the size of the squares the
     features fall in and redraw each line as it cuts its square, in the new
     proportions. That is the working method of caricature — trace a photo,
     then distort from the tracing.
@@ -93,19 +93,19 @@ guide is "Professor Blook", a funny-folk character who personifies Basic Form
 ### The divided ball and plane: the head that fits any type
 
 17. **The cranium is never a perfect ball — take a ball sliced off at the
-    sides, a little wider one way than the other, and add to it or take away.**
-    The forehead may be flattened, cut down or built up; the cranium may be
-    elongated, widened or narrowed.
+    sides, slightly broader in one direction than the other, and add to it or take away.**
+    The forehead may be squashed flat, trimmed down or built out; the cranium may be
+    stretched long, made broader or made narrower.
 18. **Attach a facial plane to the ball wherever you want it.** The plane can
     be altered as you see fit without destroying the working principle, which
     makes the method entirely flexible: any type of head can be represented.
-19. **Always construct the head from the cranium down — there is no other
+19. **Always build the head downward from the cranium — there is no other
     satisfactory way.** An egg or oval gives no hint of the jaw in profile;
     a cube gives perspective but no hint of the skull. The divided ball gives
     both.
 20. **The method's value is its flexibility, not its ideal measurements.**
     Loomis gives a set of ideal measurements (p. 37), but they need not be
-    adhered to; the point is accurate construction of the head without copy
+    adhered to; the point is getting the head built right with no copy
     or model, and recognisable type when a model is used.
 21. **The method gives solidity without bone-and-muscle study, and it places
     the features correctly in any pose.** The skull lies within the basic
@@ -114,10 +114,10 @@ guide is "Professor Blook", a funny-folk character who personifies Basic Form
     out of drawing.
 22. **For a pleasing head, the ball must be drawn well, the construction lines
     correctly placed, and the features nicely placed.** Leave one eye-width
-    between the eyes, do not place the mouth too low, and do not get the nose
+    between the eyes, keep the mouth from sitting too low, and do not get the nose
     too long.
 23. **Character lives mostly in the skull, not in the features.** There are
-    thousands of types, and each looks different mostly because of the skull;
+    thousands of types, and each one differs mostly because of the skull;
     learn to look at a person and work out what ball and plane make up
     their face.
 
@@ -125,8 +125,8 @@ guide is "Professor Blook", a funny-folk character who personifies Basic Form
 
 24. **Check with the construction lines on tracing paper over any face.**
     The same blue lines, laid over a drawing or a photographic head, quickly
-    show a feature that has been incorrectly placed, or the true ball-and-
-    plane position in a photo. The method works for tearing down as well as
+    show a feature that has been incorrectly placed, or where the ball and
+    plane truly sit in a photo. The method works for tearing down as well as
     building up.
 25. **If a head looks wrong, find out what is wrong with it — at the start.**
     Tampering with a finished head to correct bad construction usually ruins
@@ -135,22 +135,22 @@ guide is "Professor Blook", a funny-folk character who personifies Basic Form
 
 ### Doohinkus: putting the head on the body
 
-26. **Build the comic figure from the same simple forms.** Head is a ball,
-    chest is a ball, pelvis is a box slanted out at the back and in at the
-    sides; add balls at the joints, pads for hands and feet, and a straight
+26. **Build the comic figure from the same simple forms.** The head is a ball,
+    the chest another ball, the pelvis a box tipped outward at the back and inward
+    at the sides; add balls at the joints, pads for hands and feet, and a straight
     line across for shoulders. That is Doohinkus.
-27. **The spine does not go through the chest ball but around the back of
-    it.** The chest ball is fixed to the spine, but the spine bends in all
-    directions and can also twist — so there is a wide range of movement
+27. **The spine passes behind the chest ball, not through it.** The chest ball
+    is joined to the spine, yet the spine flexes every way
+    and can also twist — so there is a wide range of movement
     between spine and pelvis.
-28. **Every limb is movable in practically all directions, and every limb
-    curves.** The legs curve in to the knees and out toward the foot; the
+28. **Every limb can move almost any way, and every limb
+    curves.** The legs bow in at the knees and out again toward the foot; the
     forearm is slightly curved. The curves make the limbs springy and
     shock-absorbing — without them we would be nervous wrecks.
-29. **Divide the chest ball with a line through the middle and flaring lines
+29. **Divide the chest ball with a centre line and lines flaring out
     at the bottom, like an upside-down Y.** That division is what lets the
     chest read as a solid with a front, not a flat disc.
-30. **Proportions may be varied in any sort of way.** The comic figure is a
+30. **Proportions can be stretched in any direction.** The comic figure is a
     framework for exaggeration: build the same framework long, short, fat or
     thin, and the character changes while the construction stays sound.
 31. **Build a dozen figures from a jointed mannikin before inventing your
@@ -160,9 +160,9 @@ guide is "Professor Blook", a funny-folk character who personifies Basic Form
     tip toward or away from you and whether the lines at the joints curve up
     or down. Tracing or copying without building does no good.
 32. **Correct assembly of the parts matters more than knowledge of bones and
-    muscles.** You cannot put clothes on figures properly without knowing
-    the action underneath the clothes, and the flexing and pulling of the
-    material over the parts — so always sketch the figure in first, even if
+    muscles.** Clothes sit wrong unless you know the action underneath them,
+    and how the cloth stretches and pulls
+    over the parts — so always sketch the figure in first, even if
     the clothes will cover it.
 33. **Purposely draw figures off balance, then figures in balance.** Movement
     lives in the parts: study the framework in action, exaggerate the hips
@@ -185,13 +185,13 @@ guide is "Professor Blook", a funny-folk character who personifies Basic Form
     up to the source (S), and back to the farthest limit of the shadow: the
     third corner is the angle of light (At). DL is the vanishing point of the
     shadow.
-37. **Perspective together with light and shadow creates the illusion of
-    space, form and a quality of existence.** That is what gives a drawing
+37. **Perspective together with light and shadow creates a sense of
+    space, solid form and real presence.** That is what gives a drawing
     the solid, finished, professional look — and it can all be done from the
     imagination, without any copy.
 38. **Nature is your best instructor; learn to draw from life.** Draw from
-    that great storehouse, but do not just copy: build with what you observe
-    for yourself to be true, and get the individual quality of each thing
+    that great storehouse, but do not just copy: build from what your own eyes
+    tell you is true, and catch the particular character of each thing
     you draw — that quality is what makes the artist interesting.
 
 ---
@@ -352,3 +352,17 @@ clear of the nose).
   treatment belongs to the *Drawing the Head and Hands* lesson and the
   professional figure to *Figure Drawing for All Its Worth*, taught by
   other workers.
+- **Wave-10 fix (2026-12-03, FIX-QA63 + coordinator):** QA63 found 22
+  verbatim runs (D1–D22) against the archive.org text plus 2 Plate-2 label
+  collisions (D23 eye-width, D24 long/narrow) — all rephrased/moved by the
+  fix worker, who also caught and rephrased 8 further runs the D-list had
+  missed. The coordinator's own 8-gram scan of the fixed lesson against the
+  same archive.org text finds only 2 matches, both inside Rule 3's noun
+  list («A ball, a cube, an egg, a cylinder, a cone») — a list of names,
+  not prose, judged NOT a defect. The coordinator also found and fixed one
+  further Plate-2 collision QA63 had missed: the ball's bottom arc struck
+  through the «mouth: not too low, nose: not too long» label (moved from
+  cy+170 to cy+208, below the arc, inside the plane; the middle line passes
+  through the inter-word gap only, verified at 8× zoom). Demo re-run exit 0;
+  plates 900×1100 RGB: blook ball 31,634 B, divided ball 39,261 B,
+  doohinkus 42,178 B. Lesson counted 38 rules / 10 exercises (PROGRESS §275).
