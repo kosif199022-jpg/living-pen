@@ -127,3 +127,30 @@ Ghostscript في وضع `SAFER` لإنتاج PNG وفحص البكسلات. اس
 
 يستعمل مسار Atrament الحزمة `atrament@4.0.0` في `web-native` نفسه؛
 ترسم واجهته الأصلية الضربات في Chromium، ثم يفحص التقرير الخلفية ومواقع النقاط.
+
+## لغات إضافية وهندسة ورسم إجرائي
+
+كل ملف تشغيل هنا اختياري ومنفصل تحت `--extension-profiles`:
+
+| الملف الفرعي | المسارات في هذه الدفعة |
+|---|---|
+| `shader-bin/slang/bin/slangc` و`shader-python` | Slang 2026.17.1 يترجم إلى SPIR-V ويحسب المسار في wgpu. |
+| `osl-native/blender-4.3.2-linux-x64` | OSL أصلي في Cycles CPU من Blender الرسمي، مع مقارنة عينات EXR ثم رسم الناتج بالقلم. |
+| `compiler-b5-native` | Kotlin 2.1.20 وScala 2.13.17 على JVM، وHaxe 4.3.7 يترجم إلى JS ويشغله Node. ينتج كل مترجم هندسة الورقة من مصدر مستقل. |
+| `interpreters-native` | mruby 3.3.0، Clojure 1.12.0، Racket 8.16، Fennel 1.5.3، Gforth 0.7.3، MoonScript من إصدار المصدر v0.6.0، وJanet 1.42.1. تستعمل Fennel وMoonScript مفسر Lua 5.4 الأصلي. |
+| `b5-geometry` | OpenCascade عبر OCP 7.8.1.1 وSpiro عبر libspiro 1.5. تعاد مقارنة العينات بأقواس مرجعية مستقلة. |
+| `logo-native/jslogo/logo.js` | مفسر [JSLogo](https://github.com/inexorabletash/jslogo/tree/26dfcac41daa4477182ce7c1a00acbd913ab5fd5) المثبت ببصمة المصدر. يحسب برنامج Logo وردة هندسية عبر التكرار والدوال المثلثية قبل رسمها بالقلم. |
+| `art-native` | [FishDraw](https://github.com/LingDong-/fishdraw/tree/a514372de1d05b4aa32a9e35aadec9a5299689a2) يولّد خطوط سمكة، و[LineDraw](https://github.com/LingDong-/linedraw/tree/3aedc2f61d0ef3a3eb2e1ba18b933cbcd95a44ad) يستخرج خطوطًا من رسمة ثابتة للقلم. يرسم القلم هندسة الأداتين ويقيد عدد نقاطها. |
+
+تحدد الوحدات `workforce_b5_*.py` تخطيط المسار والملفات المطلوبة
+والبصمات. لا يحتاج اختبار المخزون إلى تثبيت هذه الحزم. عند غيابها،
+يُسجّل البند `unavailable` وليس نجاحًا.
+
+في `b5-numeric` جهّز Halide 22.1.0 في `halide-python` وJ 9.6.3 في
+`bin/j64/jconsole` وUiua 0.19.1 في `bin/uiua`. Halide يشغّل نواة CPU
+أصلية، وJ وUiua ينفّذان البرنامج عبر بيئتيهما الفعليتين. تُطابق العينات
+بخوارزمية Bézier مرجعية مستقلة قبل رسمها.
+
+في `art-native` أيضًا يلزم ملف Maven الرسمي لمعالج Processing
+Core 4.3.1. يُرسم إطار قلم متعدد الضربات بمصيّر Processing JAVA2D
+دون شاشة، وتُفحص مواقع نقاط الرسم في الصورة الناتجة قبل اعتمادها.

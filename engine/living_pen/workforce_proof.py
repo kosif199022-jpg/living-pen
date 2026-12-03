@@ -15,7 +15,10 @@ from . import (compiled_curve, frame_exchange, global_drawing, go_physics,
                workforce_catalog, workforce_extras, workforce_batch3,
                workforce_numeric_native, workforce_numeric_cli, workforce_three_native,
                workforce_compiler_native, workforce_shader_native, workforce_typeset,
-               workforce_asymptote, workforce_visual_web, workforce_atrament)
+               workforce_asymptote, workforce_visual_web, workforce_atrament,
+               workforce_b5_shader, workforce_b5_osl, workforce_b5_compiler,
+               workforce_b5_interpreters, workforce_b5_geometry, workforce_b5_logo,
+               workforce_b5_art, workforce_b5_numeric)
 
 SCHEMA = "living-pen.workforce-proof.v1"
 HERE = Path(__file__).resolve().parent
@@ -24,11 +27,20 @@ PROBES = ("Python","JavaScript","Ruby","Wenyan","Lua","HSP","Paper.js","Nadesiko
 NATIVE_CURVES = {**dict.fromkeys(workforce_numeric_native.NUMERIC_PROBES,workforce_numeric_native.geometry),
                  **dict.fromkeys(workforce_numeric_cli.NUMERIC_CLI_PROBES,workforce_numeric_cli.geometry),
                  **dict.fromkeys(workforce_three_native.GEOMETRY,workforce_three_native.geometry)}
+EXTENSION_GEOMETRY = {
+    **dict.fromkeys(workforce_b5_shader.GEOMETRY,workforce_b5_shader.geometry),
+    **dict.fromkeys(workforce_b5_osl.GEOMETRY,workforce_b5_osl.geometry),
+    **dict.fromkeys(workforce_b5_compiler.NAMES,workforce_b5_compiler.geometry),
+    **dict.fromkeys(workforce_b5_interpreters.NAMES,workforce_b5_interpreters.geometry),
+    **dict.fromkeys(workforce_b5_geometry.NAMES,workforce_b5_geometry.geometry),
+    **dict.fromkeys(workforce_b5_logo.NAMES,workforce_b5_logo.geometry),
+    **dict.fromkeys(workforce_b5_numeric.NAMES,workforce_b5_numeric.geometry),
+}
 WEB_RASTERS = {'p5.js':workforce_visual_web.render_p5, 'Atrament':workforce_atrament.render_atrament}
 EXTERNAL_RASTERS = workforce_typeset.NAMES + ('Asymptote',) + tuple(WEB_RASTERS)
 PROBES += (tuple(NATIVE_CURVES) + tuple(workforce_three_native.RENDER) + workforce_compiler_native.NAMES
-           + workforce_shader_native.GEOMETRY + EXTERNAL_RASTERS)
-TOOLS = ('FFmpeg','Blender') + workforce_extras.RENDER_TOOLS + tuple(workforce_three_native.RENDER) + EXTERNAL_RASTERS
+           + workforce_shader_native.GEOMETRY + tuple(EXTENSION_GEOMETRY) + EXTERNAL_RASTERS + workforce_b5_art.NAMES)
+TOOLS = ('FFmpeg','Blender') + workforce_extras.RENDER_TOOLS + tuple(workforce_three_native.RENDER) + EXTERNAL_RASTERS + workforce_b5_art.NAMES
 GLOBAL = {"Wenyan":"wenyan","Lua":"lua","HSP":"hsp","Paper.js":"paper"}
 SPEC = dict(version=1,width=96,height=96,fps=12,frames=12,background=[245,238,221],layers=[
     dict(id="ink",strokes=[dict(id="probe",points=[[9,55],[43,28],[83,59]],color=[130,27,55],travel=[9,0])])])
@@ -149,6 +161,9 @@ def run_png(name, root, *, profiles_root, nadesiko_dir, tonyu_dir, extension_pro
         compiler_profile=Path(extension_profiles)/"compiler-native" if extension_profiles else None
         points,meta=workforce_compiler_native.geometry(name,root,compiler_profile)
         return plan_points(points),meta
+    if name in EXTENSION_GEOMETRY:
+        points,meta=EXTENSION_GEOMETRY[name](name,root,extension_profiles)
+        return plan_points(points),meta
     if name in workforce_shader_native.GEOMETRY:
         points,meta=workforce_shader_native.geometry(name,root,extension_profiles)
         return plan_points(points),meta
@@ -217,6 +232,8 @@ def run_png(name, root, *, profiles_root, nadesiko_dir, tonyu_dir, extension_pro
 
 
 def run_tool(name, root, extension_profiles):
+    if name in workforce_b5_art.NAMES:
+        return workforce_b5_art.tool(name,root,extension_profiles)
     scene=unified_scene.LivingPenScene(SPEC)
     if name in workforce_three_native.RENDER:
         return workforce_three_native.tool(name,root,frame_exchange.make_packet(scene,7))
