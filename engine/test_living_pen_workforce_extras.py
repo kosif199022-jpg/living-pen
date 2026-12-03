@@ -53,3 +53,14 @@ class Extensions(unittest.TestCase):
         Image.new("RGB",(96,96),"white").save(png,"PNG")
         with self.assertRaises(ValueError):
             extra.validate_raster(png.getvalue(),96,96)
+
+    def test_parallel_probes_have_unique_catalogue_entries(self):
+        rows=proof.inventory()["entries"]
+        names=[r["name"] for r in rows if r["registered_probe"]]
+        self.assertEqual(sorted(names), sorted(set(proof.PROBES)))
+        self.assertEqual(len(proof.PROBES),len(set(proof.PROBES)))
+        self.assertEqual(len(rows),173)
+        for name in ("Futhark","Julia","Dr.Jit","NVIDIA Warp","Grease Pencil","Godot",
+                     "GDScript","OCaml","Nim","D","HLSL","WGSL","Typst","CeTZ",
+                     "Asymptote","p5.js","Atrament"):
+            self.assertIn(name,names)

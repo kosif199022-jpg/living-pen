@@ -12,12 +12,23 @@ import sys
 
 from . import (compiled_curve, frame_exchange, global_drawing, go_physics,
                language_lab, language_workers, nadesiko_worker, unified_scene,
-               workforce_catalog, workforce_extras, workforce_batch3)
+               workforce_catalog, workforce_extras, workforce_batch3,
+               workforce_numeric_native, workforce_numeric_cli, workforce_three_native,
+               workforce_compiler_native, workforce_shader_native, workforce_typeset,
+               workforce_asymptote, workforce_visual_web, workforce_atrament)
 
 SCHEMA = "living-pen.workforce-proof.v1"
 HERE = Path(__file__).resolve().parent
 PROBES = ("Python","JavaScript","Ruby","Wenyan","Lua","HSP","Paper.js","Nadesiko",
           "Java","Go","C","C++","Tonyu","Blender","FFmpeg")+workforce_extras.PNG_PROBES+workforce_extras.RENDER_TOOLS
+NATIVE_CURVES = {**dict.fromkeys(workforce_numeric_native.NUMERIC_PROBES,workforce_numeric_native.geometry),
+                 **dict.fromkeys(workforce_numeric_cli.NUMERIC_CLI_PROBES,workforce_numeric_cli.geometry),
+                 **dict.fromkeys(workforce_three_native.GEOMETRY,workforce_three_native.geometry)}
+WEB_RASTERS = {'p5.js':workforce_visual_web.render_p5, 'Atrament':workforce_atrament.render_atrament}
+EXTERNAL_RASTERS = workforce_typeset.NAMES + ('Asymptote',) + tuple(WEB_RASTERS)
+PROBES += (tuple(NATIVE_CURVES) + tuple(workforce_three_native.RENDER) + workforce_compiler_native.NAMES
+           + workforce_shader_native.GEOMETRY + EXTERNAL_RASTERS)
+TOOLS = ('FFmpeg','Blender') + workforce_extras.RENDER_TOOLS + tuple(workforce_three_native.RENDER) + EXTERNAL_RASTERS
 GLOBAL = {"Wenyan":"wenyan","Lua":"lua","HSP":"hsp","Paper.js":"paper"}
 SPEC = dict(version=1,width=96,height=96,fps=12,frames=12,background=[245,238,221],layers=[
     dict(id="ink",strokes=[dict(id="probe",points=[[9,55],[43,28],[83,59]],color=[130,27,55],travel=[9,0])])])
@@ -134,6 +145,18 @@ def global_version(key, profiles_root, temporary):
 
 
 def run_png(name, root, *, profiles_root, nadesiko_dir, tonyu_dir, extension_profiles):
+    if name in workforce_compiler_native.NAMES:
+        compiler_profile=Path(extension_profiles)/"compiler-native" if extension_profiles else None
+        points,meta=workforce_compiler_native.geometry(name,root,compiler_profile)
+        return plan_points(points),meta
+    if name in workforce_shader_native.GEOMETRY:
+        points,meta=workforce_shader_native.geometry(name,root,extension_profiles)
+        return plan_points(points),meta
+    if name in NATIVE_CURVES:
+        raw,version=NATIVE_CURVES[name](name,root,extension_profiles)
+        points=workforce_extras.verify_curve(raw)
+        return plan_points(points),dict(executed=name,version=version,points=len(points),
+            geometry_sha256=digest(json.dumps(points,separators=(",",":")).encode()),fallback=False)
     if name in workforce_extras.PNG_PROBES:
         points,m=workforce_extras.native_geometry(name,root,extension_profiles)
         return plan_points(points),m
@@ -195,6 +218,21 @@ def run_png(name, root, *, profiles_root, nadesiko_dir, tonyu_dir, extension_pro
 
 def run_tool(name, root, extension_profiles):
     scene=unified_scene.LivingPenScene(SPEC)
+    if name in workforce_three_native.RENDER:
+        return workforce_three_native.tool(name,root,frame_exchange.make_packet(scene,7))
+    if name in EXTERNAL_RASTERS:
+        packet=frame_exchange.make_packet(scene,7)
+        if name in workforce_typeset.NAMES+('Asymptote',):
+            profile=Path(extension_profiles)/'typeset-native' if extension_profiles else None
+            raw,v=(workforce_asymptote.render(packet,root,profile) if name=='Asymptote'
+                   else workforce_typeset.render(name,packet,root,profile))
+        else:
+            profile=Path(extension_profiles)/'web-native' if extension_profiles else None
+            raw,v=WEB_RASTERS[name](packet,root,profile)
+        out=root/(name.lower()+'.png')
+        out.write_bytes(raw)
+        return 'verified_raster',dict(executed=name,version=v,artifact=out.name,
+                    artifact_sha256=digest(raw),input_sha256=digest(frame_exchange.json_bytes(packet)),fallback=False)
     if name in workforce_extras.RENDER_TOOLS:
         svg=frame_exchange.svg_bytes(frame_exchange.make_packet(scene,7))
         if name=="Skia":
@@ -249,7 +287,7 @@ def qualify(only=None, *, out, approved=False, profiles_root=None, nadesiko_dir=
         import tempfile
         try:
             with tempfile.TemporaryDirectory(prefix="pen-qualification-") as tmp:
-                if name in ("FFmpeg","Blender")+workforce_extras.RENDER_TOOLS:
+                if name in TOOLS:
                     verification,evidence=run_tool(name,Path(tmp),extension_profiles)
                     with (target/evidence["artifact"]).open("xb") as f:
                         f.write((Path(tmp)/evidence["artifact"]).read_bytes())
