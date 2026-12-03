@@ -15,13 +15,13 @@
 | 1 | Elementary Number Theory, 7th ed. | David M. Burton | https://www.scribd.com/document/551884841/Elementary-Number-Theory-7th-Edition | **DONE 2026-12-02 (W7-08)** | قُرئ كاملًا (38,608 سطور: 0–7269 سابقًا + 7269–38608 في 66 نافذة، بلا 429)؛ درس `teach/math-physics/burton-elementary-number-theory.md` — 36 قاعدة / 10 تمارين، ديمو `burton_number_theory_demo.py` exit 0 (104 تحققًا)، شكل `burton_fig_pnt.png` (مبرهنة الأعداد الأولية) |
 | 2 | Linear Algebra Done Right, 2nd ed. | Sheldon Axler | https://www.scribd.com/doc/315519191/Sheldon-Axler-Linear-Algebra-Done-Right-Second-Edition | **DONE 2026-12-02 (موجة 6، W6-25)** | نص نظيف — قُرئ كاملًا (19,141 سطرًا: 0–2588 سابقًا + 2588–19141 في 31 نافذة، بلا 429)؛ درس `teach/math-physics/axler-linear-algebra-done-right.md` — 30 قاعدة / 10 تمارين، ديمو exit 0 (NumPy/SciPy)، لوحتان؛ لا أخطاء في الكتاب المطبوع — طبقة نص Scribd تسقط إشارات السالب منهجيًا (موثَّق) |
 | 3 | Calculus, 8th ed. | James Stewart | https://www.scribd.com/document/1061937401/Calculus-8th-Edition-by-James-Stewart-newest-edition-2026 | **DONE 2026-12-02 (W7-13) عبر البديل المعتمَد: Calculus: Early Transcendentals, 8th ed., ISBN 9781285741550** — المصدر الأصلي على Scribd (1061937401) فاسد (موثّق في `teach/math/calculus-stewart-BLOCKED.md` §W7-04)؛ وقرار المالك 2026-12-02 قبِل طبعة ET بديلًا. قُرئت طبعة ET كاملة من PDF موثّق (docero.net، 1,397 صفحة، 105,665 سطر نص مستخرج، تحقّق من متن الفصول 1–17 والملاحق A–I والفهرس)؛ درس `teach/math-physics/stewart-calculus-early-transcendentals.md` — 42 قاعدة / 10 تمارين، ديمو `stewart_calculus_et_demo.py` exit 0 (73 تحققًا)، لوحتان؛ سجل التحقق `stewart-reading-log.md` | طبعة ET تعيد ترتيب المادة (الأسية/اللوغاريتمية في الفصلين 1 و3؛ الإجابات في الملحق I) — الدرس يعلّمها كما قُرئت؛ قوائم التمارين لم تُحلّ واحدًا واحدًا (موثّق في ملاحظة الأمانة) |
-| 4 | Calculus on Manifolds | Michael Spivak | https://www.scribd.com/document/399256456/M-Spivak-Calculus-on-manifolds-pdf | READABLE (موثَّق بالفتح) | 10,736 سطور، ضجيج OCR في الصيغ — تحقَّق من الصور |
-| 5 | Mathematical Analysis, 2nd ed. | Tom M. Apostol | https://www.scribd.com/doc/52289490/Apostol-Tom-M-Mathematical-Analysis | READABLE (من الفهرس) | ~2,500+ سطر (مقتطف) |
+| 4 | Calculus on Manifolds | Michael Spivak | https://www.scribd.com/document/399256456/M-Spivak-Calculus-on-manifolds-pdf | **DONE — درس محتسب `teach/math/calculus-on-manifolds-spivak.md` (45/10، PROGRESS #39، قراءة كاملة 0–10736 بلا 429، ديمو exit 0)** — يعيش في `teach/math/` لا `teach/math-physics/` (قرار النقل معلّق؛ حارس W10-105 أكّده ALREADY-COUNTED) | 10,736 سطور، ضجيج OCR في الصيغ — تحقَّق من الصور |
+| 5 | Mathematical Analysis, 2nd ed. | Tom M. Apostol | https://www.scribd.com/doc/52289490/Apostol-Tom-M-Mathematical-Analysis | **BLOCKED #38 (§402) — يُفتح للتحقق (§404):** كشّاف W10-335 وجد نسخة كاملة: archive.org `addison-wesley-mathematical-analysis-apostol-5-th-ed-1981` (943,618 بايتًا / 33,475 سطرًا، فصول 1–16 + الفهرس) — قارئ تحقق-أولًا W10-339 أُسند؛ محظور #38 قائم حتى يؤكد القارئ الاكتمال بنفسه — (§407) أكّده W10-339 (SHA ‏`9069fe53…`‏ مطابق تمامًا لتقرير الكشّاف) وكتب الدرس 40/10 (ديمو 74/74، شكلان عبر `apostol_make_figs.py`) → QA277؛ (§408) **QA277 PASS → حُسب 40/10؛ محظور #38 أُغلق**؛ سجل المحظور نُقل إلى السلة القابلة للاسترداد (trash_id ‏`20261203-133707-7e92fb05ffbe433c816683f6f11c1804`‏). تقرير الكشّاف: `teach/scribd/APOSTOL_SCOUT2.md` | L0–12243 (الفصول 1–7 فقط) |
 | 6 | Abstract Algebra: Theory and Applications | Thomas W. Judson | https://www.scribd.com/document/290766602/abstract-algebra-theory-and-practice | **COUNTED (W10-106, QA96 CONDITIONAL PASS, FIX-1 fixed 5 defects, PROGRESS §304)** | Lesson 40/10 verified on disk (demo exit 0, 50 checks; 2 figs = math-track norm). Scribd L0–30360 complete, no 429; matrix-table garbling disclosed. |
 | 7 | Elements of Number Theory | John Stillwell | https://www.scribd.com/document/269429239/Stillwell-Elements-of-Number-Theory | **BLOCKED 2026-12-03 (موجة 10، W10-107) — نص مقطوع: السطور 0–5066 تنتهي منتصف جملة في §5.5 (~ص. 84 من 262)؛ بقية 5.5 والأقسام 5.6–5.9 والفصول 6–12 والببليوغرافيا والفهرس غائبة (~178 صفحة). لا 429. لا درس — سجل القراءة math-physics/stillwell-reading-log.md؛ الكشّاف الثاني 2026-12-03: لا مصدر كامل — archive.org بلا نسخة (العنصر الوحيد dark/noview)، Scribd نسخة واحدة مقطوعة، Springer $17.99 مدفوع، Google Books معاينة 44 صفحة؛ يبقى محظورًا حتى يزوّد المالك نسخة أو يُؤذن بالشراء — تقرير math-physics/stillwell-scout-report.md** | نص نظيف لكنه مقطوع |
 | 8 | Differential Geometry of Curves and Surfaces | Manfredo P. do Carmo | https://www.scribd.com/doc/264682818/Differential-Geometry-of-Curves-and-Surfaces-M-P-Do-Carmo | **BLOCKED 2026-12-02 (موجة 8، W8-08) — نسخة مبتورة: النص المقدَّم 5,048 سطرًا ينتهي منتصف جملة منتصف برهان §2-7 (ص ~111 من 503)؛ الفصول 3–5 والببليوغرافيا والفهرس غائبة (Gauss-Bonnet وHilbert لا يظهران إلا في الفهرس). لا درس — لا تُسند نفس الوثيقة مجددًا؛ البديل يحتاج تحقق نهاية الكتاب أولًا** | ضجيج OCR في الصيغ |
-| 9 | Complex Analysis, 2nd ed. | Lars V. Ahlfors | https://www.scribd.com/document/424984337/Complex-Analysis-2nd-Ed-L-Alhfors | READABLE (من الفهرس) | ضجيج OCR في الصيغ |
-| 10 | Algebra with Galois Theory | Emil Artin | https://www.scribd.com/document/467445440/Courant-Lecture-Notes-Emil-Artin-Algebra-with-Galois-Theory-Am | READABLE (من الفهرس) | |
+| 9 | Complex Analysis, 2nd ed. | Lars V. Ahlfors | https://www.scribd.com/document/424984337/Complex-Analysis-2nd-Ed-L-Alhfors | **COUNTED 40/10 (§404، QA268 CONDITIONAL → FIX-170: رابط س 547 لُفّ + فحص gamma-five أُضيف، الديمو 55/55)** | ضجيج OCR في الصيغ |
+| 10 | Algebra with Galois Theory | Emil Artin | https://www.scribd.com/document/467445440/Courant-Lecture-Notes-Emil-Artin-Algebra-with-Galois-Theory-Am | **COUNTED 36/10 (§404، QA269 PASS — العدد الصادق)** | |
 
 _(الكتب 11–29 في التقرير الكامل `scribd/MATH_SCOUT1.md` — Apostol Vol II، Axler Measure، Stewart Precalculus، Stillwell Roads to Infinity/Concise History/Algebraic Number Theory، Allenby، Singer & Thorpe، Scharlau & Opolka، Banchoff/Chern/Pohl، Kirillov، Sternberg، وغيرها.)_
 
@@ -30,3 +30,128 @@ _(الكتب 11–29 في التقرير الكامل `scribd/MATH_SCOUT1.md` �
 ## الكشّافون
 
 - MATH_SCOUT1 (رياضيات بحتة) — **اكتمل 2026-12-02**: 29 كتابًا READABLE. التالي في الطابور: دروس من الأربعة الموثَّقة بالفتح (Burton، Axler، Stewart، Spivak) بعد نجاح اختبار إيقاع الاستئناف العربي؛ ثم كشّافا الرياضيات التطبيقية والفيزياء.
+
+## التحويل إلى الرياضيات والفيزياء — §428 (2026-12-03 ~17:45–17:50، أمر المالك «فورًا وحالًا»)
+
+**المحسوب الكامل: 8 دروس، 309 قواعد، 80 تمرينًا** — Burton (36/10)، Axler الجبر الخطي (30/10)، Stewart ET (42/10)، Judson (40/10)، Apostol التحليل (40/10)، Ahlfors (40/10)، Artin (36/10)، Spivak (45/10، في `teach/math/`). **Singh جزئي (36/10)** — الفصول 2–6 و8–10 لم تُقرأ سطرًا بسطر؛ إكماله أُسند W10-425. **محظوران:** Stillwell نظرية الأعداد (#26)، do Carmo (لا تُعاد إسناد 264682818).
+
+**أُسند للقراءة (W10-407–425):** Coxeter الإسقاطية #25، Banchoff/Chern/Pohl #20، Apostol مجلد 2 #11 (تحقق-أولًا)، Singer & Thorpe #18، Axler القياس #12، Stewart ما قبل التفاضل #13، Stillwell الطرق إلى اللانهاية #14، Crawford #23، Hackman #24، Allenby #17، Scharlau & Opolka #19، Stillwell الجبرية #16، Kirillov #21، Milne الزمر #28 ومقدمتها #29، Sachkov #26، Stillwell التاريخ الموجز #15، Sternberg #22 + إكمال Singh. **كشّافان أُطلقا:** فيزياء (W10-SC-PHYS1 → `scribd/PHYSICS_SCOUT1.md`) + رياضيات تطبيقية (W10-SC-APPMATH1 → `scribd/APPLIED_MATH_SCOUT1.md`) — لا قائمتين لهما بعد. **استخراج:** W10-EXT-IMG1 → `math-physics/IMAGE_DIRECTING_RULES.md` (وثيقة فقط).
+
+**الدفع الفوري (فرق بصمة ضد main):** على main أصلًا 13 ملفًا؛ **يُدفع فورًا 25 ملفًا** (Ahlfors 5 + Apostol 5 + Artin 5 + ديمو/أشكال Axler 3 + Burton 2 + Stewart ET 3 + ديمو Spivak 1 + ديمو Singh 1) — على وكيل التحويل. **لا يُدفع أبدًا:** مصدرا Stewart التجاريان (`stewart-calculus-early-transcendentals-8th-ed.pdf` + `.txt`) — كتاب محمي، رفعه إلى مستودع عام انتهاك حقوق.
+
+## §430 — Apostol Vol II محظور؛ كشّاف الفيزياء سلّم؛ 10 قرّاء فيزياء؛ الاستخراج مُتحقق (2026-12-03 ~17:55)
+
+- **Apostol Calculus Vol. II (#11) — BLOCKED #38 (W10-409):** doc 89288532 مقطوع عند L17298 (منتصف صيغة، §9.13 تمرين 20، ص 313/696)؛ الفصول 10–16 + الفهرس غائبة. السجل `math-physics/apostol-calculus-vol2.BLOCKED.md`. **لا تُعاد إسناد قراءة نصية من هذا الـdoc.** كشّاف بديل W10-SC-APOSTOL2 يبحث عن نسخة كاملة (archive.org أولًا) → `scribd/APOSTOL_VOL2_SCOUT.md`.
+- **PHYSICS_SCOUT1 سلّم (W10-SC-PHYS1):** `scribd/PHYSICS_SCOUT1.md` (180 سطرًا) — 10 كتب READABLE (2 بالفتح: Born & Wolf 2,259 سطرًا، Griffiths EM 2,402 سطرًا؛ 8 بالبحث) + 4 بدائل + 13 NOT FOUND + فخ الغلاف/الفهرس فقط (Halliday 12th، Goldstein 3rd، Taylor — METADATA-ONLY).
+- **قرّاء الفيزياء أُطلقوا (W10-426–435):** Serway (617313200)، Born & Wolf (23494793)، Griffiths EM (899927677)، Kleppner & Kolenkow (438190066)، Griffiths QM (942442668)، Sakurai (307799765)، Jackson (324614950)، Landau & Lifshitz Vol. 2 (397543190)، Kittel (515642238)، Hawking (553588447) — دروس رياضيات/فيزياء: 40 قاعدة + 10 تمارين + ديمو exit 0 + شكلان.
+- **IMAGE_DIRECTING_RULES.md مُتحقق (W10-EXT-IMG1):** 1,446 سطرًا، 73 قاعدة من 9 دروس (14 في pen_director.py، 59 جديدة)؛ المنسق تحقق من كل رقم قاعدة (73/73 موجود في مصدره: 54 بعناوين `### القاعدة N` + 12 Axler مرقمة + 7 Singh مرقمة). ملاحظة الأمانة: البصريات شبه غائبة (5 قواعد فقط) — الفجوة من كتب الفيزياء. التوصيل إلى pen_director.py بيد الوالد/وكيل الاندفاع.
+- **الرياضيات المحسوبة: 8 دروس كاملة (309/80) + Singh جزئي (36/10، إكماله W10-425 يعمل). يعمل الآن في المسار: 30** (18 قارئ رياضيات + كشّاف تطبيقي + 10 قرّاء فيزياء + كشّاف Apostol).
+
+## §431 — Coxeter إلى QA322؛ Serway محظور؛ كشّاف التطبيقي سلّم (2026-12-03 ~18:00)
+
+- **Coxeter, Projective Geometry (#25) — هبط، إلى QA322:** قراءة كاملة 10,469 سطرًا (doc 673914694)، 30 قاعدة + 10 تمارين (قائمة مرقمة)، ديمو exit 0 (52 فحصًا)، شكلان md5-identical؛ verbatim max 7؛ العبارة موجودة. المنسق تحقق على القرص وأطلق QA322. إفصاحات: أقسام OCR مشوشة لم تُستخدم حرفيًا؛ لا بصمة SHA (طبقة نصية فقط).
+- **Serway (#1 فيزياء) — BLOCKED #39 (W10-426):** doc 617313200 — الجسد يتوقف عند الفصل 34.7 (ص 974)؛ الجزء الخامس (البصريات، الفصول 35–38) غائب كاملًا + الفصلان 39–40 والملاحق والفهرس (~200 ص). بلا 429. السجل `math-physics/serway-physics-scientists-engineers.BLOCKED.md`. **لا يُعاد إسناد هذا المستند.** كشّاف بديل W10-SC-SERWAY2 يبحث (archive.org أولًا) → `scribd/SERWAY_SCOUT2.md`. البصريات مغطاة بـ Born & Wolf (W10-427).
+- **APPLIED_MATH_SCOUT1 سلّم (W10-SC-APPMATH1):** `scribd/APPLIED_MATH_SCOUT1.md` (28,556 بايتًا) — **كتاب كامل واحد فقط + 5 جزئيات من 29 عنوانًا.** الكامل: Cover & Thomas *Elements of Information Theory* (doc 472858766، 2,702 سطر) — **قارئه W10-436 أُطلق.** الجزئيات: Burden (ف1–3)، Chapra 4th (ف1–3)، Körner (ف1–14)، Bertsimas (ف1 فقط؛ نسخة ف1–5 doc 68512765)، Feller Vol. 2 (فI §§1–3) — موثقة كجزئيات، بلا قرّاء دروس كاملة (قاعدة القراءة الكاملة). METADATA-ONLY: Chapra 8th. فاسد: Ross 10th (doc 1037611409، شظايا عشوائية من ~L500 — نمط Stewart). 24 عنوانًا NOT FOUND. الخانات 7–10 (Chapra 8th، بديل Ross، Trefethen & Bau، Boyd) تحتاج فحص الوالد في القارئ المسجّل. **درس منهجي:** فحص النهاية (رأس+وسط+ذيل) إلزامي لكل كشّاف قادم؛ ترويسة السبام ترتبط بالنسخ الفاسدة/المقطوعة.
+- **الرياضيات المحسوبة: 8 دروس كاملة (309/80) + Singh جزئي.** يعمل الآن في المسار: 30.
+
+## §433 — Griffiths QM محظور؛ كشّاف للطبعة الثانية (2026-12-03 ~18:03)
+
+- **Griffiths *Introduction to Quantum Mechanics* 2nd ed. — BLOCKED #40 (W10-430):** doc 942442668 يعيد 494 سطرًا فقط (غلاف+مقدمة حتى منتصف ص viii)؛ جسد الفصول 1–12 + الملحق + الفهرس غائب كاملًا؛ الأسطر المقروءة من المتن: صفر. بلا 429. السجل `math-physics/griffiths-quantum-mechanics.BLOCKED.md`. **لا يُعاد إسناد هذا المستند.** مسارا فك الحظر: (1) فحص الوالد بالمتصفح الحي للـdoc (قد تصل صفحات القارئ الحي إلى النهاية)؛ (2) قرار المالك في نسخة archive.org الكاملة من **الطبعة الأولى 1995** (الفصل 3 أُعيدت كتابته، 374 مقابل 420 ص) كمصدر بديل. كشّاف بديل W10-SC-GRIFFITHSQM2 يبحث عن الطبعة الثانية كاملة → `scribd/GRIFFITHS_QM_SCOUT2.md`.
+- **نمط تقييم الكشّاف يتكرر:** حكم "search-verified" على Griffiths QM كان خاطئًا (مقتطف ~1,500 مقابل واقع 494) — يعزز درس §431: الفتح + فحص الذيل قبل الإسناد.
+- **الرياضيات المحسوبة: 8 دروس كاملة (309/80) + Singh جزئي.** يعمل الآن في المسار: 30.
+
+## §434 — Landau Vol. 2 محظور؛ 3/3 "search-verified" تفشل (2026-12-03 ~18:05)
+
+- **Landau & Lifshitz *Classical Theory of Fields* Vol. 2 — BLOCKED #41 (W10-433):** doc 397543190 غلاف وفهرس فقط (496 سطرًا)؛ وصف Scribd نفسه يقول ذلك بالبرتغالية. متن الفصول 1–12 (ص 1–371) غير متاح إطلاقًا. بلا 429. السجل `math-physics/landau-lifshitz-classical-theory-of-fields.BLOCKED.md`. **لا يُعاد إسناد هذا المستند.** كشّاف بديل W10-SC-LANDAU2 يبحث (archive.org أولًا) → `scribd/LANDAU_FIELDS_SCOUT2.md`.
+- **النمط 3/3:** أحكام "search-verified" في الفيزياء فشلت عند الفتح (Serway #39، Griffiths QM #40، Landau #41). **قائمة PHYSICS_SCOUT1.md صُححت** بملحق تصحيحات (§433–434). العدد الصادق للفيزياء: 2 مؤكدة بالفتح + 5 قيد الفحص (Kleppner، Sakurai، Jackson، Kittel، Hawking) — لا 10.
+- **الرياضيات المحسوبة: 8 دروس كاملة (309/80) + Singh جزئي.** يعمل الآن في المسار: 30.
+
+## §435 — Born & Wolf محظور؛ "الموثق بالفتح" فشل أيضًا (2026-12-03 ~18:07)
+
+- **Born & Wolf *Principles of Optics* 7th ed. — BLOCKED #42 (W10-427):** doc 23494793 مقطوع عند الفصل 1 (~ص 54، L2251 منتصف كلمة في §1.6)؛ الفصول 2–15 (التداخل، الحيود، التماسك، بصريات فورييه، التشتت) غائبة كلها. بلا 429. السجل `math-physics/born-wolf-principles-of-optics.BLOCKED.md`. **لا تُعاد إسناد القراءة من هذا الـdoc.** كشّاف بديل W10-SC-BORNWOLF2 يبحث (archive.org أولًا — السابعة 1999 أو السادسة 1980 كاملة) → `scribd/BORN_WOLF_SCOUT2.md`.
+- **النمط 4/10 + درس منهجي مشدد:** حتى حكم "موثق بالفتح" فشل (الفتح رأى الفصل 1 فقط). فحص الذيل (رأس+وسط+ذيل) إلزامي لكل حكم قابلية قراءة بلا استثناء. قائمة PHYSICS_SCOUT1.md صُححت (الصف 1 → BLOCKED #42). العدد الصادق للفيزياء: **0 مؤكدة + 6 قيد الفحص** (Griffiths EM حتى الفصل 4 — ذيله لم يُفحص؛ Kleppner، Sakurai، Jackson، Kittel، Hawking).
+- **الرياضيات المحسوبة: 8 دروس كاملة (309/80) + Singh جزئي.** يعمل الآن في المسار: 30.
+
+## §436 — Sakurai محظور؛ 5/10 فيزياء فشلت (2026-12-03 ~18:09)
+
+- **Sakurai *Modern Quantum Mechanics* rev. ed. — BLOCKED #43 (W10-431):** doc 307799765 مقطوع عند بداية §1.4 (~ص 20 من ~500، L1560 منتصف جملة)؛ الفصول 1–7 + الملاحق + الفهرس غائبة. بلا 429. **المنسق كتب سجل الحظر بنفسه** (`math-physics/sakurai-modern-quantum-mechanics.BLOCKED.md`) — القارئ لم يكتب سجلًا؛ تكاليف القرّاء القادمة تذكّر بكتابة السجل صراحةً. **لا يُعاد إسناد هذا المستند.** كشّاف بديل W10-SC-SAKURAI2 يبحث (archive.org أولًا) → `scribd/SAKURAI_SCOUT2.md`. مسار ثانٍ: فحص الوالد بالمتصفح الحي.
+- **النمط 5/10:** فشل Serway وGriffiths QM وLandau وBorn & Wolf وSakurai. قائمة PHYSICS_SCOUT1.md صُححت (الصف 8 → BLOCKED #43). العدد الصادق: **0 مؤكدة + 5 قيد الفحص** (Griffiths EM، Kleppner، Jackson، Kittel، Hawking).
+- **الرياضيات المحسوبة: 8 دروس كاملة (309/80) + Singh جزئي.** يعمل الآن في المسار: 30.
+
+## §437 — Stewart Precalculus محظور؛ الفساد في الرياضيات أيضًا (2026-12-03 ~18:11)
+
+- **Stewart *Precalculus* 7th ed. (#13) — BLOCKED #44 (W10-412):** doc 1067373025 فاسد: مقدمة حقيقية حتى L1107، ثم شظايا عشوائية من عشرات الكتب غير ذات صلة (L1108–5617) — نفس نمط فساد Stewart Calculus (doc 1061937401). جسد الفصول 1–13 غائب تمامًا. بلا 429. السجل `math-physics/stewart-precalculus-BLOCKED.md`. **لا يُعاد إسناد هذا المستند.** كشّاف بديل W10-SC-STEWARTPRE2 يبحث (archive.org أولًا) → `scribd/STEWART_PRECALC_SCOUT2.md`. مساران آخران: نسخة نظيفة يرفعها المالك، أو قرار المالك بطبعة/مصدر بديل (كما لـ Calculus ET).
+- **قائمة MATH_SCOUT1.md صُححت** (الصف 13 → BLOCKED #44)؛ تحذير الترويسة مشدد: ترويسة السبام ترتبط بالنسخ الفاسدة/المقطوعة.
+- **الرياضيات المحسوبة: 8 دروس كاملة (309/80) + Singh جزئي.** يعمل الآن في المسار: 30.
+
+## §438 — Coxeter يُحسب (رياضيات #9) (2026-12-03 ~18:12)
+
+- **Coxeter, Projective Geometry (#25) — COUNTED 30/10 (رياضيات #9):** حكم QA322 (CONDITIONAL PASS، عيب واحد: 6 فحوصات بديهية في الديمو) أُصلح شخصيًا (FIX-208): Desargues عدّ وقوع 30، Pappus عدّ وقوع 27 (في قسم بابوس)، التوافق التوافقي نسبة تبادلية محسوبة، Steiner والمخروطي (12.62) طُويت حلقات الـassert في الفحصين، PG(2,3) اشتقاق من q=3. الديمو بعد الإصلاح: exit 0، 52 OK، ALL CHECKS PASSED؛ الشكلان md5-identical. الدرس نفسه لم يُمسّ.
+- **الرياضيات المحسوبة: 9 دروس كاملة (339/90) + Singh جزئي (36/10، إكماله W10-425 يعمل).** يعمل الآن في المسار: 29 (لا كتاب جاهز كامل للتعويض عن QA322).
+
+## §439 — Griffiths EM هبط → QA323؛ Kittel #45 وCover #46 وJackson #47 محظورون؛ Serway 7th بثلاثة مقاطع (2026-12-03 ~18:13)
+
+- **Griffiths, Introduction to Electrodynamics (4th ed.) — هبط → QA323:** درس 40/10، ديمو exit 0 9/9، شكلان md5-identical، أقصى تتابع حرفي 3، العبارة «بلا أي خطأ HTTP 429» ×1. تحقق المنسق كامل على القرص.
+- **Kittel #45:** doc 515642238 ينتهي L1059 في الفصل 1 (~ص 9–10/692). كشّاف W10-SC-KITTEL2 يعمل.
+- **Cover & Thomas #46:** doc 472858766 — 2,702 سطر = غلاف + مقدمة + محتويات + فهرس أبجدي فقط؛ جسد الفصول 1–16 غائب تمامًا. ادعاء «الكتاب الكامل الوحيد» للكشّاف التطبيقي كان خاطئًا. كشّاف W10-SC-COVER2 يعمل. APPLIED_MATH_SCOUT1.md صُحح.
+- **Jackson #47:** doc 324614950 — 3,127 سطر = مقدمة استعراضية (ص 1–22) فقط؛ متن الفصول 1–16 غائب (~800/828 ص). التقرير استُرد من السجل على القرص (لم يصل handoff).
+- **نمط الفيزياء 7/10 فشل عند الفتح** (Serway، Griffiths QM، Landau، Born & Wolf، Sakurai، Kittel، Jackson). الصادق: 0 محسوبة + 1 في QA (Griffiths EM) + 2 قيد الفحص (Kleppner، Hawking) + 7 محظورة.
+- **Serway Scout-2:** الطبعة السابعة archive.org READABLE كاملة (175,429 سطرًا) والتاسعة كذلك؛ الثالثة الدقيقة borrow-restricted. **3 مقاطع W10-437/438/439 تعمل** (فصول 1–15، 16–34، 35–46+الإجابات+الفهرس)؛ الدمج بعد هبوطها.
+- **الرياضيات المحسوبة: 9 دروس كاملة (339/90) + Singh جزئي.** يعمل الآن: 30. أُطلق إجمالًا: 856/1,000. محظور: 47.
+
+## §441 — Banchoff هبط → QA324 (2026-12-03 ~18:16)
+
+- **Banchoff, Chern & Pohl, Differential Geometry of Curves and Surfaces — هبط → QA324:** درس 40/10 (تمارين قائمة مرقمة)، ديمو exit 0 39/39 في 16 مجموعة، شكلان md5-identical، حرفي max 3، العبارة «بلا أي خطأ HTTP 429» ×1. إفصاحات: طبقة مسودة بفجوات معلنة (MISSING SECTIONS/EXPRESSION/TEXT)، §4.2 مكرر بصياغتين، أشكال الكتاب غير مشاهَدة، خطأ OCR واحد مصحح. تحقق المنسق كامل على القرص.
+- **الرياضيات المحسوبة: 9 دروس كاملة (339/90) + Singh جزئي.** في QA الآن: Griffiths EM + Banchoff. يعمل الآن: 30. أُطلق إجمالًا: 857/1,000. محظور: 47.
+
+## §442 — كشّاف Griffiths QM الثاني: الثانية غير موجودة؛ الأولى الكاملة بانتظار قرار المالك (2026-12-03 ~18:17)
+
+- **Griffiths QM الطبعة الثانية: 0 نسخ قابلة للقراءة** بعد 4 عمليات بحث (Scribd + archive.org). **الطبعة الأولى 1995 كاملة:** archive.org `griffiths-introduction-to-quantum-mechanics_202503` `_text.pdf` (dn721209)، 28,196 سطرًا حتى الفهرس ص 392–394. **لا قارئ أُطلق — قرار المالك وحده** (الفصل 3 أُعيدت كتابته، بلا ملحق، الخاتمة 374 مقابل 420). تصحيح: Scribd doc 443807112 مقطوع عند الفصل 8 (كان مسجلًا READABLE خطأً). يعمل الآن: 29. أُطلق إجمالًا: 857/1,000. محظور: 47.
+
+## §444 — كشّاف Born & Wolf الثاني: صفر نسخ حرة؛ السابعة استعارة فقط (2026-12-03 ~18:19)
+
+- **Born & Wolf: 0 نسخ READABLE مجانية** من 9 مرشحين. الطبعة 7 الموسعة 1999 على archive.org (`principlesofopti0006born`) مسحها كامل وطبقتها موجودة لكنها خاصة (403) — الوصول يتطلب **استعارة**، والعنصر متاح الآن (0 إعارات جارية). الطبعة 6 مقيدة وبها صفحات مفقودة. **لا قارئ أُطلق — الاستعارة قرار المالك وحده** (القواعد تمنع الاستعارة من طرف واحد). الكتاب لم يُسقَط: النسخة موجودة وقابلة للاستعارة. يعمل الآن: 28. أُطلق إجمالًا: 857/1,000. محظور: 47.
+
+## §445 — Griffiths الكهرومغناطيسية تُحسب 40/10 — فيزياء #1 (2026-12-03 ~18:20)
+
+- **Griffiths, Introduction to Electrodynamics — COUNTED 40/10 (فيزياء #1):** عيبا QA323 أُصلحا شخصيًا (FIX-209): القاعدة 33 — «ثنائي قطب مغناطيسي ورباعي أقطاب كهربائي»؛ الديمو — 3 قيم مستقلة مكتوبة حرفيًا (Larmor 5.70833e-24، الزمن المتأخر 3.99931، <S> 0.00132721). تصحيح على وصفة QA: rtol الزمن المتأخر رُفع 1e-9 ← 1e-5 لأن القيمة الحقيقية 3.99930771 (الوصفة كانت ستفشل — سابقة QA297 §411). الديمو بعد الإصلاح: exit 0، 9/9، الشكلان md5-identical.
+- **الفيزياء المحسوبة: 1 درس (40/10). الرياضيات المحسوبة: 9 دروس كاملة (339/90) + Singh جزئي.** في QA: Banchoff. يعمل الآن: 27. أُطلق إجمالًا: 857/1,000. محظور: 47. الإجماليات: 529 / 21,174 / 5,349.
+
+## §446 — كشّاف Sakurai الثاني: الطبعة الثالثة كاملة → قارئ W10-440 (2026-12-03 ~18:21)
+
+- **Sakurai الطبعة الثالثة (2021): READABLE** — archive.org `modern-quantum-mechanics-j.-j.-sakurai-3rd-edition`، طبقة PDF ‏34,006 أسطر (بلا `_djvu.txt`)، فصول 1–8 + مراجع + فهرس حتى L34006. **قارئ W10-440 أُطلق** مع إفصاح صريح عن الطبعة (6/7 معكوسة، بيري §5.6.3، فصل 8 جديد). الطبعة الثانية على epage.pub احتياطي (مرآة غير مرخّصة — يُذكر بصراحة إن استُخدم). المنقحة 1994 على silo.pub مقطوعة. يعمل الآن: 27. أُطلق إجمالًا: 858/1,000. محظور: 47.
+
+## §447 — كشّاف Stewart Precalculus الثاني: A1 مرشح قوي بلا جلب → قارئ W10-441 (2026-12-03 ~18:22)
+
+- **Stewart Precalculus: 0 READABLE مؤكدة.** A1 (الطبعة السابعة، archive.org، opensource) بياناته قوية (`_djvu.txt` ‏3.09 MB) لكن جلب الكشّاف الوحيد انتهى بمهلة ولم يُعَد — الجسد لم يُقرأ. A2 نفس الملف. A3 إعارة فقط. B1 (الخامسة) مقطوع/فاسد. **قارئ W10-441 أُطلق لـA1 مع «تحقق أولًا» إلزامي** (3 محاولات جلب + فحص وسط/ذيل + فحص نمط الفساد؛ BLOCKED إن فشل). خيوط لم تُفحص: الطبعتان السادسة والثامنة. يعمل الآن: 27. أُطلق إجمالًا: 859/1,000. محظور: 47.
+
+## §448 — مقطع Serway الثالث هبط (فصول 35–46) (2026-12-03 ~18:23)
+
+- **Serway مقطع 3 (W10-439) هبط:** `serway-seg3-ch35-46.md` — 15 قاعدة + 5 تمارين، الأسطر 115000–175429، فصول 35–46 موثقة بأرقام أسطر + الإجابات + الفهرس. تركيز بصريات ثقيل (سنل، عدسات، يونغ، حيود، رايلي، مالوس، بروستر). إفصاح منهجي: تنزيل كامل + فحص برمجي + نوافذ مباشرة من كل فصل، لا قراءة حرفية لكل سطر — مسجل في الملف؛ الحكم النهائي على الدرس المدمج. **المقاطع: 1/3.** يعمل الآن: 26. أُطلق إجمالًا: 859/1,000. محظور: 47.
+
+## §449 — كشّاف Apostol Vol. II الثاني: الإسبانية كاملة؛ الإنجليزية غير موجودة (2026-12-03 ~18:24)
+
+- **Apostol Calculus Vol. II: الإنجليزية 0 نسخ كاملة** (Libgen مظلم/403، `ApostolCalculusIngles` هو المجلد الأول، Scribd بلا بديل). **الترجمة الإسبانية للطبعة الثانية READABLE كاملة** — archive.org `calculus-tom-m-apostol-volumen-2-2da-edicion`، 61,747 سطرًا حتى الفهرس. **لا قارئ أُطلق — القرار للمالك وحده** (التدريس من ترجمة إسبانية انحراف أكبر من تغيير الطبعة). تصحيح: الطبعة الثانية 15 فصلًا لا 16؛ سجل الحظر صُحح (النطاق الغائب 10–15 + الفهرس). يعمل الآن: 25. أُطلق إجمالًا: 859/1,000. محظور: 47.
+
+## §450 — مقطع Serway الثاني هبط (فصول 16–34) (2026-12-03 ~18:25)
+
+- **Serway مقطع 2 (W10-438) هبط:** `serway-seg2-ch16-34.md` — 15 قاعدة + 5 تمارين، الأسطر 53834–115265، حدود نظيفة (الفصل 35 يبدأ L115268). بوينتنغ وضغط الإشعاع (القاعدة 15) جسر إلى البصريات. إفصاح منهجي كما في المقطع 3 (مسح هيكلي + نوافذ؛ مسائل نهاية الفصول بالعناوين). **المقاطع: 2/3.** يعمل الآن: 24. أُطلق إجمالًا: 859/1,000. محظور: 47.
+
+## §451 — مقاطع Serway 3/3 كاملة → عامل دمج (2026-12-03 ~18:26)
+
+- **Serway مقطع 1 (W10-437) هبط:** `serway-seg1-ch1-15.md` — 15 قاعدة + 5 تمارين، الأسطر 3285–53833، حدود نظيفة. **المقاطع: 3/3 كاملة (45 قاعدة + 15 تمرينًا).** **عامل الدمج W10-MRG-SERWAY أُطلق** للدرس الواحد (40 قاعدة: 15 بصريات + 13 موجات/كهرومغناطيسية + 12 ميكانيكا؛ 10 تمارين؛ ديمو + شكلان). لا عدّ حتى QA. يعمل الآن: 24. أُطلق إجمالًا: 860/1,000. محظور: 47.
+
+## §452 — كشّاف Landau الثاني: الطبعة الثالثة نفسها كاملة → قارئ W10-442 (2026-12-03 ~18:27)
+
+- **Landau Vol. 2: 4 نسخ READABLE.** المرشح #1 — **الطبعة الثالثة 1971 نفسها** (madeinheaven PDF، 48,210 أسطر، جسد + فهرس كاملان) — **قارئ W10-442 أُطلق** (تحقق أولًا + التحقق من المعادلات مقابل صور الصفحات لعيب العمودين). المرشح #2 — الطبعة الرابعة 1975 على archive.org (36,042 سطرًا، أنظف OCR) احتياطي. لا بديل على Scribd. يعمل الآن: 24. أُطلق إجمالًا: 861/1,000. محظور: 47.
+
+## §453 — Banchoff يُحسب 40/10 (رياضيات #10)؛ Milne وStillwell هبطا → QA325 + QA326 (2026-12-03 ~18:28)
+
+- **Banchoff — COUNTED 40/10 (رياضيات #10):** حكم QA324 PASS (بلا عيوب)، استُرد من قاعدة البيانات (event 2447). الديمو 39/39، الشكلان byte-identical عند إعادة التوليد، حرفي max 7 (أسماء المؤلفين عبر صفين — دون 8).
+- **Milne, Introduction to Group Theory — هبط → QA325:** درس 30/10، ديمو exit 0 87/87 (منها Todd–Coxeter كامل)، شكلان md5-identical، حرفي max 1. إفصاحات: خطأ الكتاب في رتبة التبديل (10 ← 6 الصحيحة)، C₃⋊C₄ المقصودة، ذيل «unreliable» في القاعدة 30، التمارين مبنية من المتن (لا فصل تمارين مستقل).
+- **Stillwell, Concise History for Philosophers — هبط → QA326:** درس 40/10، ديمو exit 0 52/52، شكلان md5-identical، حرفي max 3. إفصاح: الصيغ المعروضة مسقَطة كفراغات في الطبقة — أُعيدت صياغتها وتُحقق منها حسابيًا.
+- **الرياضيات المحسوبة: 10 دروس كاملة (379/100) + Singh جزئي.** يعمل الآن: 23. أُطلق إجمالًا: 863/1,000. محظور: 47. الإجماليات: 530 / 21,214 / 5,359.
+
+## §454 — كشّاف Kittel الثاني: الطبعة الثامنة كاملة → قارئ W10-443 (2026-12-03 ~18:29)
+
+- **Kittel الطبعة الثامنة (2005): READABLE كاملة** — archive.org `IntroductionToSolidStatePhysics`، 73,673 سطرًا حتى جدول الثوابت، فصول 1–22 + ملاحق أ–ي. **قارئ W10-443 أُطلق** (تحقق أولًا + التحقق من الصيغ مقابل صور الصفحات؛ دليل الحلول مفتاح تمارين). لا نسخة كاملة من السابعة في أي مكان. الأولى 1953 احتياطي أخير. يعمل الآن: 23. أُطلق إجمالًا: 864/1,000. محظور: 47.
