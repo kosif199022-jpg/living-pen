@@ -184,3 +184,5 @@ def register(sub):
     register_disney_study(actions)
     from .disney_acting import register as register_disney_acting
     register_disney_acting(actions)
+    from .kosif_fusion_bridge import register as register_kosif_fusion
+    register_kosif_fusion(actions)
