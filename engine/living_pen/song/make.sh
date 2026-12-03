@@ -18,6 +18,8 @@ json.dump([round(float(x),3) for x in b],open('$W/beats.json','w'))" || echo '[]
 # frames cover the whole audio so -shortest never cuts the song
 N=$(python3 -c "import subprocess,math;print(math.ceil(float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0','$A']))*30))")
 cd "$J"; [ -e node_modules ] || ln -sfn "$(npm root -g)" node_modules
+# a changed song.json / image must not reuse old frames: start clean unless RESUME=1 (same inputs, interrupted run)
+[ "${RESUME:-0}" = 1 ] || rm -rf "$J/frames"
 cp "$HERE/render.mjs" "$J/render.mjs"; node "$J/render.mjs" "$W" "$J/frames" 0-$((N-1)) "$NW"
 ffmpeg -nostdin -v error -y -framerate 30 -start_number 0 -i "$J/frames/f%04d.jpg" -i "$A" -map 0:v -map 1:a \
   -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -c:a copy -shortest -movflags +faststart "$OUT"

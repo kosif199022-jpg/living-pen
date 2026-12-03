@@ -1,11 +1,17 @@
 // usage: node render.mjs <webdir> <outdir> <frames "a-b" or "1,2,3"> [workers]
+// Resumable: frames already in <outdir> are kept. make.sh empties <outdir> unless RESUME=1.
 import { chromium } from 'playwright'; import http from 'http'; import fs from 'fs'; import path from 'path';
 const [,, web, outdir, spec, nw = '1'] = process.argv;
 fs.mkdirSync(outdir, { recursive: true });
 let frames = []; for (const part of spec.split(',')) { if (part.includes('-')) { const [a, b] = part.split('-').map(Number); for (let f = a; f <= b; f++) frames.push(f); } else frames.push(+part); }
 frames = frames.filter(f => !fs.existsSync(path.join(outdir, `f${String(f).padStart(4, '0')}.jpg`)));
 const types = { '.js': 'text/javascript', '.html': 'text/html', '.ttf': 'font/ttf', '.jpg': 'image/jpeg' };
-const srv = http.createServer((q, s) => { const p = path.join(web, decodeURIComponent(q.url.split('?')[0])); if (!fs.existsSync(p)) { s.writeHead(404); return s.end(); } s.writeHead(200, { 'Content-Type': types[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(s); }).listen(0);
+const root = path.resolve(web);
+const srv = http.createServer((q, s) => {
+  const p = path.resolve(root, '.' + decodeURIComponent(q.url.split('?')[0]));
+  if (!p.startsWith(root + path.sep) || !fs.existsSync(p)) { s.writeHead(404); return s.end(); }   // only files inside webdir
+  s.writeHead(200, { 'Content-Type': types[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(s);
+}).listen(0, '127.0.0.1');                                                                          // local only
 await new Promise(r => srv.on('listening', r));
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const t0 = Date.now(); let done = 0;
