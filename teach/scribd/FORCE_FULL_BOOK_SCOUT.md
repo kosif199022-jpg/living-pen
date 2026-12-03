@@ -28,7 +28,7 @@ The complete 2006 second edition (*Force: Dynamic Life Drawing for Animators*, F
 
 ## Route 3 (PARTIAL — cross-check only) — archive.org, 2017 10th Anniversary Edition (free download)
 
-- **Identifier:** `8611f-9aa-3604-4838-91f-3-46690ba-3073e` (collection: `opensource`, no access restriction)
+- **Identifier:** `8611f9aa-3604-4838-91f3-46690ba3073e` (collection: `opensource`, no access restriction) — corrected 2026-12-03 (QA W9-QA5): the scout's original dashed form `8611f-9aa-3604-4838-91f-3-46690ba-3073e` 404s; the real identifier is the undashed form, as the `_djvu.txt` filename itself shows.
 - **Mirror identifier:** `force-drawing-series-force-dynamic-life-drawing-10th-anniversary-edition` (identical file, 25,242,689-byte PDF)
 - **Verified:** PDF directly downloadable (HTTP 206 Partial Content, `application/pdf`); `_djvu.txt` downloaded in full (157,139 bytes) and contains Ch 1 Seeing Life, Ch 2 FORCEFUL Form, Ch 3 FORCEFUL Shape, Glossary, Index.
 - **Limitation — NOT the 2006 book:** the 2017 edition has only **3 chapters** (no Clothing, no On Location, no Animals) and reworked text (e.g. new "FORCE Blob" section). It can corroborate 2006 Ch 1–3 but **cannot** supply Ch 4–6. Do not count it as the 2006 completion source.

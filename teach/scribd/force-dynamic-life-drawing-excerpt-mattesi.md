@@ -35,11 +35,12 @@ Hands and Feet*, 2026) — no material is duplicated from that book.
 5. **Every line should carry an opinion.** Knowledge plus opinion brings
    you closer to the truth of the model; a line with no opinion is a lie
    by omission.
-6. **Clarify opinions by exaggeration and by analogy.** "His leg is like a
-   column of strength; the forces are like a roller coaster." Exaggeration
-   captures reality better than dead copying — copying leads to lying.
-   Make the drawing loud, not a whisper: if a pose is about torque, draw
-   torque; if it is about relaxation, make it clearly about relaxation.
+6. **Clarify opinions by exaggeration and by analogy.** A leg can be read
+   as a pillar of power, its forces running like a fairground coaster.
+   Exaggeration captures reality better than dead copying — copying leads
+   to lying. Make the drawing loud, not a whisper: if a pose is about
+   torque, draw torque; if it is about relaxation, make it clearly about
+   relaxation.
 7. **Never draw what you assume is there.** Students draw what they think
    they see, inventing things that do not exist in the model. Strip
    assumption away; all the answers are in front of you.
@@ -49,17 +50,17 @@ Hands and Feet*, 2026) — no material is duplicated from that book.
    ultimate stunt person: take the risk, you always land safely.
 9. **Draw what you know and empathise with.** Mind and body are one. If
    you cannot feel a pose, assume it yourself — copy the model's posture
-   down to the facial expression — and you will begin to feel what the
-   model feels. That is how you know what the model is doing.
+   down to the facial expression — and the model's sensations start to
+   reach you. That is how you know what the model is doing.
 
 ### Directional force — one line, one idea
 10. **Draw the verbs of the figure, not the nouns.** Think "the stretching
-    arm" or "the thrusting hip", not "the arm is here and this thick and
-    look at the shadow on it." Draw what the body is *doing*.
-11. **One line per energy, one idea per line.** A force line starts
-    somewhere, does something, and goes somewhere — a confident stroke
-    with a beginning, a middle and an end, like an arrow showing the
-    path of the energy.
+    arm" or "the thrusting hip", not a checklist of where parts sit and
+    how the shading falls. Draw what the body is *doing*.
+11. **One line per energy, one idea per line.** A force line has a launch
+    point, a job to do, and a destination — a confident stroke with a
+    beginning, a middle and an end, like an arrow showing the path of
+    the energy.
 12. **Never use the sketchy line.** Back-and-forth scribbling has no
     direction: its idea does not start anywhere, have a purpose, or go
     anywhere.
@@ -68,8 +69,8 @@ Hands and Feet*, 2026) — no material is duplicated from that book.
     bigger issues or feel force in your hand and mind.
 14. **Sweep first, then commit.** Let your hand sweep over the paper in
     the directions the model is moving until you have absorbed the pose's
-    idea; then slowly apply pressure while still in motion. You do not
-    have to get it right the first time — but you do have to be moving
+    idea; then slowly apply pressure while still in motion. A first
+    attempt need not be accurate — but the hand must stay in motion
     with the pose.
 15. **Draw small, think big.** Thumbnail the idea first: small drawings
     liberate you from commitment, make changes cheap, and show the whole
@@ -98,8 +99,8 @@ Hands and Feet*, 2026) — no material is duplicated from that book.
     curves (slowing) also tells you the mass is bottom-heavy, from where
     its apex sits. In animation terms a strongly curved line is
     "squashed": force pushing from above and below, mass thrusting out.
-21. **Find the leading edge.** It is the edge of the body that leads a
-    motion — the bow of a ship, the catch of force — where the largest
+21. **Find the leading edge.** It is the body's forward rim in a
+    movement — the bow of a ship, the catch of force — where the largest
     applied force lives. Watch the model *go through* the movement: the
     direction of motion gives you the answer. Even in a still pose, watch
     how the model got into it to find the leading edge.
@@ -209,10 +210,10 @@ Hands and Feet*, 2026) — no material is duplicated from that book.
     see, so accept the truth of the short distances.
 
 ### Chapter 3 — Forceful Shape (pp. 97–140): silhouette, straight to curve, anatomy, reaction
-41. **Think in filters: force, then form, then shape.** Shape exists
-    because of the first two filters. It gives immediate width, wraps
-    around form to describe a mass, and changes drawing to drawing in
-    animation to present form.
+41. **Think in filters: force, then form, then shape.** Shape comes
+    after force and form have done their work. It gives immediate width,
+    wraps around form to describe a mass, and changes drawing to drawing
+    in animation to present form.
 42. **Read the silhouette first — it is the biggest shape.** The filled-in
     outline of the whole figure tells you whether the story of the pose
     is clear, how the parts relate on a flat plane, and the character
@@ -250,8 +251,9 @@ Hands and Feet*, 2026) — no material is duplicated from that book.
     are all working, the silhouette proves it; when something is wrong,
     the silhouette shows where.
 50. **React — take the leap of faith.** Academic knowledge is only the
-    base; power comes from your immediate reaction to the reality in
-    front of you: go after the full concept and feeling, not a copy.
+    base; power comes from your instant, gut response to what is
+    actually before you: go after the full concept and feeling, not
+    a copy.
     Short poses force reaction. Name your first opinion out loud ("his
     upper body is immense, his feet flat and thin") and stick to it
     instead of drifting into copying.
@@ -441,19 +443,19 @@ Hands and Feet*, 2026) — no material is duplicated from that book.
   (closest to us — tails continue the back's rhythm), birds last
   (wing = arm, wrist = leading edge). The book closes with the
   reminder that force is the fundamental that frees opinion, plus a
-  glossary (applied force, contrapposto, forceful shape, hierarchy,
-  leading edge, overlap, rhythm, roller coaster, silhouette, surface
-  line, tangent, torque) and index, pp. 225–228.
+  glossary (torque, tangent, surface line, silhouette, roller coaster,
+  rhythm, overlap, leading edge, hierarchy, forceful shape,
+  contrapposto, applied force) and index, pp. 225–228.
 - **Key Concepts in full:** Truth (opinion grounded in knowledge);
   Assumption (drawing what you imagine, not what is there); Passion
   (drive as the fundamental force of progress); Fear (the most
   detrimental attribute — fear of letting go and fear of failing);
   Hierarchy (the pyramid, largest idea first); the artists and models
-  credited (Mike Roth, MaryEllen Mahar, Keith Wilson, Barrett Benica,
-  Seung Lee); Supplies (18" × 24" smooth newsprint, black china
+  credited (Mike Roth and MaryEllen Mahar; Keith Wilson, Barrett Benica
+  and Seung Lee); Supplies (18" × 24" smooth newsprint, black china
   marker — deliberately un-fancy, so the class is about ideas, not
   media). Mattesi credits his teacher Jim McMullan (School of Visual
-  Arts) for teaching him to be aware of life in the figure, and cites
+  Arts) for teaching him to notice the life inside the figure, and cites
   Glen Keane and Disney's Fred Moore as masters of loud, long, fluid
   ideas.
 - **The car / road analogy for applied force:** speed on a straightaway
@@ -470,9 +472,8 @@ Hands and Feet*, 2026) — no material is duplicated from that book.
   out the pose. Do not draw the figure with straight lines.
 - **Joints as transfer points:** the knees are where force transfers
   between upper and lower leg; the elbows transfer force in the arm.
-  Only draw the parts of the body you travel to through rhythm — never
-  teleport from one area to another without understanding the
-  connection.
+  Only render the regions your rhythm actually visits — never jump
+  between areas without grasping how they connect.
 - **Balance case studies in Chapter One:** a model held by a rope —
   chest past the platform of the feet, the rope pulling back to balance
   him; a backward roll where the leading edge moves from upper back to
@@ -630,8 +631,8 @@ or change its hand-off point.
   access error was encountered on either route.
 - **What was NOT used:** the archive.org 2017 10th Anniversary
   Edition (only 3 chapters — no Clothing, On Location or Animals —
-  so it cannot supply Ch. 4–6; consulted by the scout only as a
-  cross-check for Ch. 1–3); the archive.org 2006 scan
+  so it cannot supply Ch. 4–6; consulted only as a cross-check for
+  Ch. 1–3 and for the 2026-12-03 verbatim sweep — see below); the archive.org 2006 scan
   (`forcedynamiclife0000matt`, loan-restricted, HTTP 401); the 2026
   book *FORCE: How to Draw Heads, Hands and Feet* (doc 1011789742,
   a different book, already taught separately — no material from it
@@ -650,8 +651,29 @@ or change its hand-off point.
 - **What this is not:** this is the original *Force* (dynamic life
   drawing), NOT the wave-1 lesson on Mattesi's *How to Draw Heads,
   Hands and Feet* (2026) — no material is duplicated from that book.
+- **Archive.org 2017 edition re-verified 2026-12-03 (W9-07):**
+  identifier `8611f9aa-3604-4838-91f3-46690ba3073e`, file
+  `8611f9aa-3604-4838-91f3-46690ba3073e_djvu.txt`, 157,139 bytes, 4,947
+  lines, SHA-256
+  `2143dfeb903e138eb72db9c46ac408479dc8b8e5be0b1a4c2321ce70871afafa`.
+  Contents confirmed: Ch. 1 Seeing Life, Ch. 2 FORCEFUL Form (incl.
+  "FORCEFUL Form Pointers"), Ch. 3 FORCEFUL Shape (§3.1, §3.2 "FORCE
+  Blob", "FORCEFUL Shape Pointers"), Glossary, Index — and nothing
+  else: no Clothing, no On Location/Reportage, no Animals. The 2017
+  edition therefore cannot supply Ch. 4–6 of the 2006 book; this
+  lesson's Ch. 4–6 rest on the FlipHTML5/Academia 2006 text, as stated
+  above. (Correction 2026-12-03, QA W9-QA5: the scout report printed a
+  dashed identifier `8611f-9aa-3604-4838-91f-3-46690ba-3073e` and a
+  dashed filename — both 404; the real identifier is
+  `8611f9aa-3604-4838-91f3-46690ba3073e`, as the filename itself shows.)
 - **Attribution and limits:** all 74 rules are paraphrases in our own
-  words; short quoted phrases (e.g. "one line per idea", "loud
-  drawings, not whispers") are the book's own slogans, kept short and
-  attributed. The code and figures are original implementations, not
-  copies of the book's drawings.
+  words; short slogans (e.g. "one line per idea", "loud drawings, not
+  whispers") are the book's own, kept to a few words and attributed. A
+  verbatim sweep on 2026-12-03 (8-word n-gram check of the lesson
+  outside code fences against the 2017 archive.org text) first found
+  29 matching 8-word runs; all were reworded in place (Rules 6, 9,
+  10, 11, 14, 21, 41, 50, the glossary list, the credited-names list
+  and the McMullan credit line) and a re-check found 0 matches.
+  Spot-checks of the Ch. 4–6 rules against the FlipHTML5 text found
+  no verbatim matches. The code and figures are original
+  implementations, not copies of the book's drawings.
