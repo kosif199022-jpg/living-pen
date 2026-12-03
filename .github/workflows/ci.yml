@@ -23,13 +23,15 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg fonts-hosny-amiri libraqm0
+          pip install -r requirements.txt opencv-python-headless
 
       - name: Compile-check engine
         run: python3 -m compileall -q engine
 
       - name: Run unit tests
-        run: PYTHONPATH=engine python3 -m unittest test_living_pen_scene test_living_pen_v74 test_living_pen_integration test_living_pen_exchange test_kosif_fusion_bridge test_living_pen_studio
+        run: PYTHONPATH=engine python3 -m unittest test_living_pen_scene test_living_pen_v74 test_living_pen_integration test_living_pen_exchange test_kosif_fusion_bridge test_living_pen_studio test_living_pen_song
 
       - name: Run demo draw
         run: python3 examples/demo_draw.py

@@ -2,4 +2,5 @@
 # Verified versions (2026-12-02): Python 3.12, NumPy 1.26.4, Pillow 10.2.0.
 numpy>=1.26
 Pillow>=10.2
-# Optional, only for some paths: opencv-python, cairosvg, numba, ffmpeg (system)
+# Optional, only for some paths: opencv-python(-headless) (motion_measure), faster-whisper (audio_sync),
+# cairosvg, numba; system: ffmpeg, libraqm, an Arabic font (fonts-hosny-amiri) for calligraphy/song

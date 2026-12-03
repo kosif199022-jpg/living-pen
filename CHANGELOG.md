@@ -3,6 +3,31 @@
 All notable changes to this project are documented here.
 Format follows Keep a Changelog. Dates are in YYYY-MM-DD.
 
+## [Unreleased] — 2026-12-03 — Song engine, typesetting, lyric timing, camera measure
+
+### Added
+
+- `engine/living_pen/motion_measure.py`: camera pan / zoom per second (OpenCV ECC, each sample
+  starts from the previous one) and a `still_photo` verdict from the aligned residual on the area
+  frame 0 also showed. Real reel: 4.98 px/s at 720 wide, residual 1.2/255.
+- `engine/living_pen/audio_sync.py` (Stage 7, real part): caption windows (a window ends when text
+  leaves, added rows stay in it), stacked-row on/full/out/off, optional faster-whisper word onsets,
+  `align_lines`, approved-only caption crops.
+- `engine/living_pen/calligraphy.py` (Stage 2, partial): typeset Naskh via PIL + libraqm with an
+  `arabic_shape` fallback, kashida slots, right-to-left word sprites, `line_at` reveal, `stack`.
+  Honest scope: typesetting, not Ibn Muqla calligraphy. No fonts shipped.
+- `engine/living_pen/song/`: the «الراجل والست» lyric-motion engine moved from the owner's private
+  repo under MIT (`web/main.js`, `render.mjs`, `make.sh`, `poll.py`), a generic `gen.py` (refs by
+  `--ref`, `--dry-run`, no private links) and `remake.py` (still-photo exact remake, audio `-c:a copy`).
+  Example song uses placeholder words, not lyrics.
+- `engine/living_pen/cast/`: cast registry; `el-ragel-wel-sit` holds prompt words and lessons only.
+- `engine/test_living_pen_song.py`: 8 tests, added to CI with ffmpeg, OpenCV and Amiri.
+
+### Changed
+
+- README: the "no motion graphics" directive now applies to dua / dhikr typography; the song engine
+  is the owner-approved exception. Status box and `docs/verified-vs-prose.md` updated.
+
 ## [Unreleased] — 2026-12-02 — Initial build
 
 ### Added
