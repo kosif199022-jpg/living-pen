@@ -186,3 +186,5 @@ def register(sub):
     register_disney_acting(actions)
     from .kosif_fusion_bridge import register as register_kosif_fusion
     register_kosif_fusion(actions)
+    from .native_wave2 import register as register_native_wave2
+    register_native_wave2(actions)
