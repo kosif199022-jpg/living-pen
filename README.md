@@ -43,6 +43,10 @@
 
 ---
 
+## برنامج التشغيل وتثبيت الوكلاء / Studio and agent kit
+
+شغّل `python scripts/install-living-pen.py` مرة واحدة، ثم `python scripts/start-studio.py` لفتح الاستوديو المحلي. Codex وClaude Code يقدرا يشغّلوا المحرك عبر MCP محلي. [دليل التثبيت والتوافق](INSTALL_LIVING_PEN.md).
+
 ## البدء السريع / Quickstart
 
 ```bash
