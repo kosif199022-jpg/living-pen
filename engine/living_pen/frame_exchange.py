@@ -19,7 +19,10 @@ def make_packet(scene, frame):
     for _, layer, rows in scene.layers:
         for row in rows:
             sid, _, _, _, color, radius, opacity, pressure, medium, *_ = row
-            points, _, _ = scene._transform(row, frame)
+            visible = scene.stroke_geometry(row, frame)
+            if visible is None:
+                continue
+            points, _, _ = visible
             if medium != "swept":
                 limitations.add("medium:" + medium)
             paths.append(dict(
@@ -32,6 +35,8 @@ def make_packet(scene, frame):
         value = getattr(scene, key)
         if value is not None and (key == "moon" or value):
             limitations.add(key)
+    if scene.paper:
+        limitations.add("paper:" + scene.paper)
     return dict(schema=SCHEMA, width=scene.w, height=scene.h, fps=scene.fps,
                 frame=frame, frame_count=scene.n, background=list(scene.bg),
                 coordinate_unit="millipixel", axes="x-right,y-down",

@@ -14,10 +14,11 @@ import subprocess
 import sys
 import tempfile
 import threading
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 import webbrowser
 
 from . import frame_exchange, unified_scene
+from .paper_surface import PROFILES
 
 VERSION = "1.0.0"
 MAX_INPUT = 1_000_000
@@ -27,8 +28,9 @@ FORMATS = {
 }
 
 
-def sample():
-    return json.loads((HERE / "sample_unified_scene.json").read_text(encoding="utf-8"))
+def sample(style=""):
+    fname = "sample_paper_rose.json" if style == "wash" else "sample_unified_scene.json"
+    return json.loads((HERE / fname).read_text(encoding="utf-8"))
 
 
 def status():
@@ -36,7 +38,7 @@ def status():
     from PIL import __version__ as pillow
     ffmpeg, ffprobe = bool(shutil.which("ffmpeg")), bool(shutil.which("ffprobe"))
     return dict(version=VERSION, python=sys.version.split()[0], numpy=numpy.__version__,
-                pillow=pillow, ffmpeg=ffmpeg, ffprobe=ffprobe,
+                pillow=pillow, ffmpeg=ffmpeg, ffprobe=ffprobe, paper_profiles=list(PROFILES),
                 formats=["png","svg","json"] + (["mp4"] if ffmpeg and ffprobe else []))
 
 
@@ -126,7 +128,15 @@ class StudioHandler(BaseHTTPRequestHandler):
             self.reply(200,mime,(HERE/"studio_ui"/filename).read_bytes())
         elif path in ("/api/sample","/api/status"):
             if self.permitted(api=True):
-                self.json_reply(200, sample() if path.endswith("sample") else status())
+                if path.endswith("sample"):
+                    try:
+                        style = parse_qs(urlsplit(self.path).query,max_num_fields=8).get("style",[""])[0]
+                    except ValueError:
+                        self.json_reply(400, {"error":"Invalid sample query"})
+                        return
+                    self.json_reply(200,sample(style))
+                else:
+                    self.json_reply(200,status())
         else:
             self.json_reply(404, {"error":"Not found"})
 

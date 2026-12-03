@@ -25,7 +25,7 @@ def load(path):
             or p.get("coordinate_unit") != "millipixel" or p.get("axes") != "x-right,y-down"
             or not between(p.get("width"), 32, 768) or not between(p.get("height"), 32, 768)
             or not rgb(p.get("background")) or not isinstance(p.get("paths"), list)
-            or not 1 <= len(p["paths"]) <= 128):
+            or not 0 <= len(p["paths"]) <= 128):
         raise ValueError("invalid frame header")
     names = set()
     total = 0
