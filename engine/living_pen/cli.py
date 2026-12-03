@@ -98,6 +98,8 @@ def register(sub):
     actions = p.add_subparsers(dest="pen_action", required=True)
     from .scene import register as register_scene
     register_scene(actions)
+    from .frame_exchange import register as register_frame_exchange
+    register_frame_exchange(actions)
     from .story_commands import register as register_story
     register_story(actions)
     from .magic_ink import register as register_magic_ink
