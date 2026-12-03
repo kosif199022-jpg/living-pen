@@ -19,11 +19,16 @@
 </section>
 <section class="editor" aria-labelledby="scene-title">
 <h2 id="scene-title">المشهد</h2><p>افتح مثال أو مشروع JSON. عدّل نقاط الرسم والألوان والتوقيت، واحفظ المشروع قبل إغلاق الصفحة.</p>
-<div class="bar"><button id="sample">افتح مثال</button><button id="load">افتح ملف JSON</button><button id="save">احفظ المشروع</button></div>
+<div class="bar"><button id="sample">افتح مثال</button><button id="paper-example">مثال الورق والحبر</button><button id="load">افتح ملف JSON</button><button id="save">احفظ المشروع</button></div>
 <input id="file" type="file" accept=".json,application/json" hidden>
+<label class="paper-control">نوع الورق <select id="paper" aria-label="نوع الورق">
+<option value="">بدون نسيج ورق</option><option value="parchment">رقّ</option>
+<option value="cold_press">ورق خشن</option><option value="washi">واشي</option>
+<option value="hot_press">ورق ناعم</option><option value="midnight_vellum">رقّ داكن</option>
+</select></label>
 <label class="sr" for="scene">محرر مشهد JSON</label>
 <textarea id="scene" dir="ltr" spellcheck="false" wrap="off" placeholder="{ &quot;version&quot;: 1, … }"></textarea>
-<p class="hint">PNG بيعرض الرسم الفعلي. SVG وJSON للهندسة من غير تأثيرات الحبر والمطر.</p>
+<p class="hint">PNG بيعرض الرسم الفعلي. SVG وJSON للهندسة من غير نسيج الورق وتأثيرات الحبر والمطر.</p>
 </section>
 </main><footer>تشغيل محلي • ملفاتك تفضل على الجهاز</footer>
 </body></html>

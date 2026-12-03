@@ -6,7 +6,7 @@
     function validate(p) {
         if (!p || p.schema !== "living-pen.stroke-frame.v1" || p.coordinate_unit !== "millipixel" ||
             p.axes !== "x-right,y-down" || !int(p.width,32,768) || !int(p.height,32,768) ||
-            !rgb(p.background) || !Array.isArray(p.paths) || !int(p.paths.length,1,128)) {
+            !rgb(p.background) || !Array.isArray(p.paths) || !int(p.paths.length,0,128)) {
             throw Error("invalid stroke-frame header");
         }
         const seen = new Set();

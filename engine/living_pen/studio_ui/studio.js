@@ -20,6 +20,7 @@ async function api(path,payload){
 }
 function available() {
     $("render").disabled=inflight||!ready;
+    $("paper").disabled=inflight||!ready;
     for(const b of buttons) b.disabled=inflight||!ready||!formats.includes(b.dataset.export);
 }
 function download(blob,name) {
@@ -33,6 +34,7 @@ function setScene(s) {
     $("scene").value=JSON.stringify(s,null,2);
     $("frame").value="0";
     $("frame").max=String(Math.max(0,(s.frames||1)-1));
+    $("paper").value=s.paper||"";
 }
 function scene() {
     const value=JSON.parse($("scene").value);
@@ -59,11 +61,20 @@ async function output(format, preview=false) {
     }catch(e){message("تعذّر التصيير: "+e.message,true);}
     finally{inflight=false;available();}
 }
-async function openSample(){
-    try {setScene(await (await api("/api/sample")).json());message("تم فتح مثال جاهز للتعديل.");}
+async function openSample(style=""){
+    try {setScene(await (await api("/api/sample"+(style==="wash"?"?style=wash":""))).json());message("تم فتح مثال جاهز للتعديل.");}
     catch(e){message(e.message,true);}
 }
-$("sample").addEventListener("click",openSample);
+$("sample").addEventListener("click",()=>openSample());
+$("paper-example").addEventListener("click",async()=>{await openSample("wash");$("frame").value=$("frame").max;await output("png",true);});
+$("paper").addEventListener("change",async()=>{
+    try{
+        const s=scene(), profile=$("paper").value;
+        if(profile)s.paper=profile;else delete s.paper;
+        $("scene").value=JSON.stringify(s,null,2);
+        await output("png",true);
+    }catch(e){message("راجع JSON المشهد: "+e.message,true);}
+});
 $("render").addEventListener("click",()=>output("png",true));
 $("load").addEventListener("click",()=>$("file").click());
 $("file").addEventListener("change",async e=>{
