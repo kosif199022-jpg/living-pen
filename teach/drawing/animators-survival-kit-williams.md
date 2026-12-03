@@ -10,7 +10,8 @@
 
 | المصدر | التفاصيل |
 |---|---|
-| الكتاب | Richard Williams, *The Animator's Survival Kit* (2001)، Faber and Faber، 342 صفحة |
+| الكتاب | Richard Williams, *The Animator's Survival Kit* (2001)، 342 صفحة |
+| الناشر | Faber and Faber |
 | الملف على Scribd | وثيقة Scribd رقم 439950339 («the-animators-survival-kit-pdf») |
 | طريقة القراءة | قراءة نصية كاملة عبر قارئ Scribd: الأسطر 0–11020 كلها، في نوافذ متتابعة بلا فجوات، من صفحة الغلاف حتى الشكر والصفحة 342 |
 | النسخة الاحتياطية | وثيقة Scribd رقم 32908887 هي النسخة نفسها من الكتاب — لم تُقرأ منفصلة ولم تُحتسب درسًا ثانيًا |
@@ -577,10 +578,10 @@
 animators_survival_kit_williams demo
 figures: 5
 OK animators_survival_kit_fig1_bounce.png 42506 bytes
-OK animators_survival_kit_fig2_spacing.png 27927 bytes
-OK animators_survival_kit_fig3_walk.png 48430 bytes
+OK animators_survival_kit_fig2_spacing.png 27574 bytes
+OK animators_survival_kit_fig3_walk.png 48442 bytes
 OK animators_survival_kit_fig4_anticipation.png 37996 bytes
-OK animators_survival_kit_fig5_squash.png 30462 bytes
+OK animators_survival_kit_fig5_squash.png 30437 bytes
 CHECKS: bounce impacts marked; even vs eased spacing differ; walk down after contact / up after passing; anticipation slow, action fast; squash keeps volume
 ALL CHECKS PASSED
 ```

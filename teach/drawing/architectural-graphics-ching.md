@@ -590,10 +590,10 @@ figures generated:
   OK architectural_graphics_ching_fig1_plan.png 35365 bytes
   OK architectural_graphics_ching_fig2_isometric.png 51473 bytes
   OK architectural_graphics_ching_fig3_one_point.png 76026 bytes
-  OK architectural_graphics_ching_fig4_tone.png 118735 bytes
-  OK architectural_graphics_ching_fig5_contours.png 147334 bytes
-  OK architectural_graphics_ching_fig6_shadow.png 34207 bytes
-total: 6 figures, 463140 bytes
+  OK architectural_graphics_ching_fig4_tone.png 85935 bytes
+  OK architectural_graphics_ching_fig5_contours.png 145080 bytes
+  OK architectural_graphics_ching_fig6_shadow.png 34369 bytes
+total: 6 figures, 428248 bytes
 checks: all figures non-blank (pixel std > 5), all files > 5000 bytes
 exit: 0
 ```

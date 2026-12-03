@@ -474,7 +474,7 @@
 figures: 6
 perspective_for_artists_cole_fig1_glass.png 37147 bytes, dark px: 7137
 perspective_for_artists_cole_fig2_diagonals.png 76679 bytes, dark px: 7521
-perspective_for_artists_cole_fig3_circle.png 56457 bytes, dark px: 10671
+perspective_for_artists_cole_fig3_circle.png 55821 bytes, dark px: 10079
 perspective_for_artists_cole_fig4_steps.png 61053 bytes, dark px: 9587
 perspective_for_artists_cole_fig5_reflection.png 42397 bytes, dark px: 10774
 perspective_for_artists_cole_fig6_shadows.png 49198 bytes, dark px: 8779
@@ -547,8 +547,11 @@ checks passed
   والمقدمة وفهرس المحتويات وقائمة الصور والفصول الثلاثة والعشرون
   كاملة (ص 17–266) والملحق بأربع ملاحظات (ص 267–269) وقائمة
   المراجع (ص 271–273) والفهرس (ص 275–279) وبيانات الطباعة.
-- أول سطر محتوى: `CORNELL UNIVERSITY LIBRARY`؛ وآخر سطر:
+- أول سطور المحتوى ثلاثة أسطر منفصلة: `CORNELL` ثم `UNIVERSITY` ثم
+  `LIBRARY` (الأسطر 1 و3 و4 من الملف)؛ وآخر سطر:
   `The Mayflower Press, Plymouth, England. William Brendon & Son, Ltd. 1920`.
+- تحقّق عدد الأسطر والبصمة على الملف المنزّل على القرص بأمري `wc -l`
+  و`sha256sum`: 16,247 سطرًا، والبصمة هي المذكورة في جدول المصادر أعلاه.
 - بحث Scribd أُجري أولًا كما طُلب: لم يظهر الكتاب نفسه كوثيقة
   Scribd، وظهرت نسخة Everand رقم 1079608231 ولم تُستخدم.
 
