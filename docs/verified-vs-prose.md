@@ -22,16 +22,19 @@
 - Camera measure (`living_pen/motion_measure.py`, 2026-12-03): ECC affine pan/zoom per second and a still-photo verdict. Tested on synthetic pan (12.0 px/s exact) and on a real reel (4.98 px/s, residual 1.2/255).
 - Song engine (`living_pen/song/`): `remake.py` tested; `make.sh` + `web/main.js` + `render.mjs` copied from delivered work and not run in CI; `gen.py` paid, CI runs `--dry-run` only. Cast registry `living_pen/cast/` holds prompt words and lessons, no face images or private links.
 
-- Mixed-media presets: six approximate presets in global_media.py. Not calibrated material simulations. Full capillary and Kubelka-Munk solver not implemented.
-- Mesh animation: prototype only in attached_motion.py as a bilinear cage.
+- Mixed-media presets: six approximate presets in global_media.py. Not calibrated material simulations.
+- Paper and wet media (`paper.py`, `media.py`, 2026-12-03): procedural sheet (height, absorbency, fibres), wet-area diffusion, capillary creep, rim-weighted evaporation (edge darkening), granulation into valleys, Kubelka-Munk layer optics in 3 bands. Mass conserved. Tested in `test_living_pen_media`.
+- Inverse painting (`inverse.py`, 2026-12-03): greedy coarse-to-fine straight strokes after Hertzmann 1998, exact replay. Tested.
+- Stroke plan (`plan.py`, 2026-12-03): kind order, nearest-neighbour pen travel, RTL writing order, timeline. Tested.
+- Mesh animation: `attached_motion.py` bilinear cage, and `animate.py` (2026-12-03): triangle mesh, 2D ARAP local-global with cotangent weights, per-triangle affine warp, flicker metric, Farneback flow (cv2). Tested.
 - Five books: lesson cards with page references, not ingested book text. Rights review required before redistributing or claiming the books were ingested.
 
 ## Prose-only
 
 - Hand calligraphy in Arabic scripts with Ibn Muqla dot proportions. `calligraphy.py` (2026-12-03) is typesetting only: font shaping, kashida, word-by-word layout. Only a six-stroke sample_salam.json exists for drawn strokes.
-- Ink and paper physics: wicking, drying, Kubelka-Munk with 16 plus bands, Cosserat bristles. No media.py or paper.py exists.
-- Inverse painting and differentiable rasterisation. No inverse.py exists.
-- Full mesh animation with ARAP, optical flow and flicker metric. No animate.py exists.
+- Ink physics beyond media.py: shallow-water velocity solver, back-runs and blooms, Kubelka-Munk with 16 plus bands, Cosserat bristles.
+- Differentiable rasterisation and gradient-based stroke optimisation (inverse.py is greedy only).
+- Igarashi two-step ARAP, automatic skinning from a skeleton, temporal coherence of re-drawn lines.
 - Teacher, student and examiner multi-agent system. Checklists and deterministic roles only.
 - Continuous and autonomous learning and model training. Explicitly not in code.
 - magic_pen as an engine. One SKILL.md file only, a production workflow.
