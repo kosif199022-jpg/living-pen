@@ -67,6 +67,10 @@ python3 examples/demo_draw.py
 
 ---
 
+## التحقق من ربط اللغات والأدوات
+
+`pen workforce-verify` يفرّق بين الفهرسة، غياب التبعيات، والتشغيل المثبت بملفات أصلية وبصمة SHA-256. [الأوامر وحدود التحقق](docs/WORKFORCE_VERIFICATION.md).
+
 ## تبادل الإطارات / Frame exchange
 
 صدّر هندسة إطار واحد إلى JSON أو SVG أو HTML Canvas، أو استوردها كمنحنيات Blender قابلة للتحرير. لا ينقل التصدير مؤثرات الحبر النقطية. [التوثيق والأوامر](docs/FRAME_EXCHANGE.md).
