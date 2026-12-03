@@ -3,6 +3,22 @@
 All notable changes to this project are documented here.
 Format follows Keep a Changelog. Dates are in YYYY-MM-DD.
 
+## [Unreleased] — 2026-12-03 — Stages 3–6, real parts
+
+### Added
+
+- `engine/living_pen/paper.py`: procedural paper (height, absorbency, fibres; cold-press, hot-press, rice), lit preview.
+- `engine/living_pen/media.py`: wet media after Curtis et al. 1997, simplified: wet-area diffusion, capillary creep,
+  rim-weighted evaporation (edge darkening), granulation, drying; Kubelka-Munk layer optics and mixing (RGB, 8 pigments).
+- `engine/living_pen/inverse.py`: greedy coarse-to-fine inverse painting (Hertzmann 1998, straight strokes), replay.
+- `engine/living_pen/animate.py`: triangle mesh, 2D ARAP (Sorkine & Alexa 2007), per-triangle warp, flicker, optical flow.
+- `engine/living_pen/plan.py`: stroke order (kind, pen travel, RTL writing) and timeline.
+- `engine/test_living_pen_media.py`: 10 tests, in CI.
+
+### Still prose
+
+- Shallow-water velocity solver, blooms, 16-band spectra, differentiable rasterisation, Igarashi solver, skinning.
+
 ## [Unreleased] — 2026-12-03 — Song engine, typesetting, lyric timing, camera measure
 
 ### Added
