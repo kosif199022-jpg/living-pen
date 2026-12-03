@@ -1,0 +1,36 @@
+from pathlib import Path
+import shutil
+import csv
+import tempfile
+import unittest
+
+from living_pen import workforce_proof as proof, workforce_extras as extra
+
+class Extensions(unittest.TestCase):
+    def test_coverage_matrix_has_no_fake_executables(self):
+        rows={r["name"]:r for r in proof.inventory()["entries"]}
+        for name in ("TypeScript","METAFONT","MetaPost","Rough.js","Perfect Freehand","resvg"):
+            self.assertTrue(rows[name]["registered_probe"])
+        for name in ("JoSTC","LayerInbetween","SketchiMo","Meander"):
+            self.assertEqual(rows[name]["execution_route"],"research-reference")
+            self.assertFalse(rows[name]["registered_probe"])
+
+    def test_missing_optional_profile_is_not_a_pass(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=proof.qualify(["resvg","TypeScript"],out=Path(d)/"r",approved=True)
+            self.assertEqual(p["summary"]["unavailable"],2)
+            self.assertNotIn("verified_png",p["summary"])
+            with (Path(d)/"r"/"verification.csv").open(encoding="utf-8-sig") as f:
+                rows=list(csv.DictReader(f))
+            self.assertEqual(len(rows),p["candidate_count"])
+            self.assertTrue(any(r["name"]=="Meander" and r["verification"]=="reference_only" for r in rows))
+
+    @unittest.skipUnless(shutil.which("mpost") and shutil.which("mf"),"TeX drawing tools unavailable")
+    def test_native_siblings_render_through_living_pen(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=proof.qualify(["MetaPost","METAFONT"],out=Path(d)/"r",approved=True)
+            self.assertEqual(p["summary"]["verified_png"],2)
+
+    def test_wrong_shape_cannot_become_verified(self):
+        with self.assertRaises(ValueError):
+            extra.verify_curve([[0,0] for _ in range(17)])

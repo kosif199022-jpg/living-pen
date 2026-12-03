@@ -1,5 +1,6 @@
 """Run fixed artistic worker probes and prove that Living Pen consumed the outputs."""
 
+import csv
 import hashlib
 import json
 import os
@@ -11,12 +12,12 @@ import sys
 
 from . import (compiled_curve, frame_exchange, global_drawing, go_physics,
                language_lab, language_workers, nadesiko_worker, unified_scene,
-               workforce_catalog)
+               workforce_catalog, workforce_extras)
 
 SCHEMA = "living-pen.workforce-proof.v1"
 HERE = Path(__file__).resolve().parent
 PROBES = ("Python","JavaScript","Ruby","Wenyan","Lua","HSP","Paper.js","Nadesiko",
-          "Java","Go","C","C++","Tonyu","Blender","FFmpeg")
+          "Java","Go","C","C++","Tonyu","Blender","FFmpeg")+workforce_extras.PNG_PROBES+workforce_extras.RENDER_TOOLS
 GLOBAL = {"Wenyan":"wenyan","Lua":"lua","HSP":"hsp","Paper.js":"paper"}
 SPEC = dict(version=1,width=96,height=96,fps=12,frames=12,background=[245,238,221],layers=[
     dict(id="ink",strokes=[dict(id="probe",points=[[9,55],[43,28],[83,59]],color=[130,27,55],travel=[9,0])])])
@@ -35,7 +36,10 @@ def inventory():
     return dict(schema=SCHEMA,candidate_count=current["count"],prior_sources=SOURCE_PINS,
                 mode="inventory-only",
                 entries=[dict(x,verification="probe_available" if x["name"] in PROBES else
-                              "not_qualified",registered_probe=x["name"] in PROBES) for x in current["entries"]],
+                              "reference_only" if x["proposed_job"]=="research methods" else "not_qualified",
+                              execution_route="fixed-probe" if x["name"] in PROBES else
+                              "research-reference" if x["proposed_job"]=="research methods" else "no-validated-adapter",
+                              registered_probe=x["name"] in PROBES) for x in current["entries"]],
                 warning="A catalogue row, installed binary, or prior historical run is not qualification.")
 
 
@@ -129,7 +133,10 @@ def global_version(key, profiles_root, temporary):
     return None
 
 
-def run_png(name, root, *, profiles_root, nadesiko_dir, tonyu_dir):
+def run_png(name, root, *, profiles_root, nadesiko_dir, tonyu_dir, extension_profiles):
+    if name in workforce_extras.PNG_PROBES:
+        points,m=workforce_extras.native_geometry(name,root,extension_profiles)
+        return plan_points(points),m
     if name in ("Python","JavaScript","Ruby"):
         worker=name.lower()
         spec,m=language_workers.plan(8,worker,256)
@@ -186,8 +193,15 @@ def run_png(name, root, *, profiles_root, nadesiko_dir, tonyu_dir):
     raise ValueError("no PNG adapter")
 
 
-def run_tool(name, root):
+def run_tool(name, root, extension_profiles):
     scene=unified_scene.LivingPenScene(SPEC)
+    if name=="resvg":
+        svg=frame_exchange.svg_bytes(frame_exchange.make_packet(scene,7))
+        raw,v=workforce_extras.render_resvg(svg,root,extension_profiles,96,96)
+        out=root/"resvg.png"
+        out.write_bytes(raw)
+        return "verified_raster",dict(executed=name,version=v,artifact=out.name,
+                                     artifact_sha256=digest(raw),input_sha256=digest(svg),fallback=False)
     if name=="FFmpeg":
         exe=binary("ffmpeg")
         binary("ffprobe")
@@ -212,7 +226,7 @@ def run_tool(name, root):
     raise ValueError("no tool adapter")
 
 
-def qualify(only=None, *, out, approved=False, profiles_root=None, nadesiko_dir=None, tonyu_dir=None):
+def qualify(only=None, *, out, approved=False, profiles_root=None, nadesiko_dir=None, tonyu_dir=None, extension_profiles=None):
     if approved is not True:
         raise PermissionError("--approve-run and --approve-write required")
     selected=set(PROBES if only is None else only)
@@ -231,13 +245,13 @@ def qualify(only=None, *, out, approved=False, profiles_root=None, nadesiko_dir=
         import tempfile
         try:
             with tempfile.TemporaryDirectory(prefix="pen-qualification-") as tmp:
-                if name in ("FFmpeg","Blender"):
-                    verification,evidence=run_tool(name,Path(tmp))
+                if name in ("FFmpeg","Blender","resvg"):
+                    verification,evidence=run_tool(name,Path(tmp),extension_profiles)
                     with (target/evidence["artifact"]).open("xb") as f:
                         f.write((Path(tmp)/evidence["artifact"]).read_bytes())
                 else:
                     spec,meta=run_png(name,Path(tmp),profiles_root=profiles_root,
-                                      nadesiko_dir=nadesiko_dir,tonyu_dir=tonyu_dir)
+                                      nadesiko_dir=nadesiko_dir,tonyu_dir=tonyu_dir,extension_profiles=extension_profiles)
                     evidence=dict(meta,**write_png(spec,target/(name.lower().replace(".","-").replace("+","p")+".png")))
                     verification="verified_png"
             row.update(verification=verification,**evidence)
@@ -249,6 +263,15 @@ def qualify(only=None, *, out, approved=False, profiles_root=None, nadesiko_dir=
     p["summary"]={k:sum(r["verification"]==k for r in p["entries"]) for k in sorted(keys)}
     with (target/"verification.json").open("x",encoding="utf-8") as f:
         json.dump(p,f,ensure_ascii=False,indent=2)
+    fields=("name","proposed_job","execution_route","verification","version","reason","artifact","artifact_sha256")
+    def spreadsheet_value(value):
+        v=str(value) if value is not None else ""
+        return "'" + v if v.lstrip().startswith(("=","+","-","@")) else v
+    with (target/"verification.csv").open("x",encoding="utf-8-sig",newline="") as f:
+        writer=csv.writer(f)
+        writer.writerow(fields)
+        for row in p["entries"]:
+            writer.writerow([spreadsheet_value(row.get(k)) for k in fields])
     return p
 
 
@@ -259,6 +282,7 @@ def register(actions):
     p.add_argument("--profiles-root",type=Path,help="trusted installed global worker profiles")
     p.add_argument("--nadesiko-dir",type=Path)
     p.add_argument("--tonyu-dir",type=Path)
+    p.add_argument("--extension-profiles",type=Path,help="trusted isolated Node profile for additional probes")
     p.add_argument("--approve-run",action="store_true")
     p.add_argument("--approve-write",action="store_true")
     p.add_argument("--require-all",action="store_true",help="return nonzero if a selected probe is unavailable")
@@ -267,7 +291,7 @@ def register(actions):
         try:
             r=inventory() if not a.out and not a.approve_run else qualify(a.only,out=a.out,
                approved=a.approve_run and a.approve_write,profiles_root=a.profiles_root,
-               nadesiko_dir=a.nadesiko_dir,tonyu_dir=a.tonyu_dir)
+               nadesiko_dir=a.nadesiko_dir,tonyu_dir=a.tonyu_dir,extension_profiles=a.extension_profiles)
             print(json.dumps(r,ensure_ascii=False))
             if any(x["verification"]=="failed" or (a.require_all and x["verification"]=="unavailable") for x in r["entries"]):
                 return 1
