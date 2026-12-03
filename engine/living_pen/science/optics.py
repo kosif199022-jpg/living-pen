@@ -115,7 +115,10 @@ def selftest():
     tir = refract(_unit([1, -0.2]), [0, 1], N_WATER / N_AIR)
     mu = np.linspace(1e-4, 1, 20001)
     alpha = 0.3
-    integral = float(np.trapezoid(ggx_D(mu, alpha) * mu, mu) * 2 * math.pi)
+    # Local compat patch 2026-12-03: np.trapezoid needs NumPy >= 2.0; this
+    # machine has NumPy 1.26.4, where the identical rule is np.trapz.
+    _trapezoid = getattr(np, "trapezoid", np.trapz)
+    integral = float(_trapezoid(ggx_D(mu, alpha) * mu, mu) * 2 * math.pi)
     flux = [inverse_square(100, r) * 4 * math.pi * r * r for r in (1, 2, 7)]
     out = {"schlick_max_err": float(max(errs)), "R0_water": fresnel_exact(1.0),
            "snell_err": abs(N_AIR * sin_i - N_WATER * sin_t), "tir_detected": tir is None,
