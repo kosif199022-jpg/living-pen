@@ -259,8 +259,8 @@ def fig5_somatotypes():
     # Per-label placement: the two mixes near the top of the triangle
     # need their labels clear of their dots and of the triangle edges.
     label_placement = {
-        "endo + dash of meso": ((-8, 10), "right"),
-        "meso + hint of ecto": ((6, 4), "left"),
+        "endo + dash of meso": ((16, 4), "left"),
+        "meso + hint of ecto": ((-8, 6), "right"),
         "endo + hint of ecto": ((-10, 8), "right"),
     }
     for lab, (x, y) in mixes[3:]:
