@@ -132,14 +132,8 @@ class LivingPenTests(unittest.TestCase):
         a = render_spec(spec)
         self.assertEqual(a.shape,(1080,1080,3))
         self.assertGreater(np.count_nonzero(a[:,:,0]<100),10000)
-
-    def test_sample_golden_artifact(self):
-        golden = ROOT / "living_pen" / "sample_salam.png"
-        if not golden.is_file():
-            self.skipTest("optional owner golden PNG is intentionally excluded")
-        spec = json.loads((ROOT / "living_pen" / "sample_salam.json").read_text(encoding="utf-8"))
-        with Image.open(golden) as img:
-            np.testing.assert_array_equal(np.asarray(img), render_spec(spec))
+        with Image.open(ROOT/"living_pen"/"sample_salam.png") as img:
+            np.testing.assert_array_equal(np.asarray(img),a)
 
 
 if __name__ == "__main__":
