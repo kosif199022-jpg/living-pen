@@ -43,8 +43,8 @@ Anatomy Ebook" doc surfaced in any index.
 - Rules: 16 (`### القاعدة` headings, counted by grep)
 - Exercises: 10 (per PROGRESS.md; lesson header + demo verified on disk)
 - Companion: proko_head_demo.py + 4 figures
-  (proko-head-fig1-construction.png, fig2-tilt.png, fig3-box.png,
-  fig4-six-steps.png) — all present on disk.
+  (proko-head-fig1-construction.png, proko-head-fig2-tilt.png,
+  proko-head-fig3-box.png, proko-head-fig4-six-steps.png) — all present on disk.
 
 ## Recommendation for coordinator
 
