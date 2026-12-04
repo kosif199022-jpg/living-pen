@@ -8,6 +8,8 @@ Run:  PYTHONPATH=engine python3 -m unittest test_living_pen_integration -v
 
 import json
 import math
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,6 +22,20 @@ import delivery
 import deterministic
 import risk_gate
 from risk_gate import CheckpointRequired, RiskLevel
+
+
+class PenCLIRegistrationTests(unittest.TestCase):
+    def test_pen_cli_preserves_merged_commands(self):
+        cli = Path(__file__).with_name("rose.py")
+        for command in ("frame-exchange", "kosif-fusion", "native-wave2",
+                        "workforce-verify"):
+            with self.subTest(command=command):
+                result = subprocess.run(
+                    [sys.executable, str(cli), "pen", command, "--help"],
+                    capture_output=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"pen {command}".encode(), result.stdout)
 
 
 class RiskGateTests(unittest.TestCase):

@@ -18,7 +18,8 @@ from . import (compiled_curve, frame_exchange, global_drawing, go_physics,
                workforce_asymptote, workforce_visual_web, workforce_atrament,
                workforce_b5_shader, workforce_b5_osl, workforce_b5_compiler,
                workforce_b5_interpreters, workforce_b5_geometry, workforce_b5_logo,
-               workforce_b5_art, workforce_b5_numeric)
+               workforce_b5_art, workforce_b5_numeric, workforce_wake_cgal,
+               workforce_wake_mypaint)
 
 SCHEMA = "living-pen.workforce-proof.v1"
 HERE = Path(__file__).resolve().parent
@@ -35,9 +36,10 @@ EXTENSION_GEOMETRY = {
     **dict.fromkeys(workforce_b5_geometry.NAMES,workforce_b5_geometry.geometry),
     **dict.fromkeys(workforce_b5_logo.NAMES,workforce_b5_logo.geometry),
     **dict.fromkeys(workforce_b5_numeric.NAMES,workforce_b5_numeric.geometry),
+    **dict.fromkeys(workforce_wake_cgal.NAMES,workforce_wake_cgal.geometry),
 }
 WEB_RASTERS = {'p5.js':workforce_visual_web.render_p5, 'Atrament':workforce_atrament.render_atrament}
-EXTERNAL_RASTERS = workforce_typeset.NAMES + ('Asymptote',) + tuple(WEB_RASTERS)
+EXTERNAL_RASTERS = workforce_typeset.NAMES + ('Asymptote','libmypaint') + tuple(WEB_RASTERS)
 PROBES += (tuple(NATIVE_CURVES) + tuple(workforce_three_native.RENDER) + workforce_compiler_native.NAMES
            + workforce_shader_native.GEOMETRY + tuple(EXTENSION_GEOMETRY) + EXTERNAL_RASTERS + workforce_b5_art.NAMES)
 TOOLS = ('FFmpeg','Blender') + workforce_extras.RENDER_TOOLS + tuple(workforce_three_native.RENDER) + EXTERNAL_RASTERS + workforce_b5_art.NAMES
@@ -243,6 +245,9 @@ def run_tool(name, root, extension_profiles):
             profile=Path(extension_profiles)/'typeset-native' if extension_profiles else None
             raw,v=(workforce_asymptote.render(packet,root,profile) if name=='Asymptote'
                    else workforce_typeset.render(name,packet,root,profile))
+        elif name=='libmypaint':
+            profile=Path(extension_profiles)/'libmypaint-native' if extension_profiles else None
+            raw,v=workforce_wake_mypaint.render_libmypaint(packet,root,profile)
         else:
             profile=Path(extension_profiles)/'web-native' if extension_profiles else None
             raw,v=WEB_RASTERS[name](packet,root,profile)
@@ -341,7 +346,7 @@ def register(actions):
     p.add_argument("--profiles-root",type=Path,help="trusted installed global worker profiles")
     p.add_argument("--nadesiko-dir",type=Path)
     p.add_argument("--tonyu-dir",type=Path)
-    p.add_argument("--extension-profiles",type=Path,help="trusted isolated Node/Python profile for additional probes")
+    p.add_argument("--extension-profiles",type=Path,help="trusted isolated runtime profiles for additional probes")
     p.add_argument("--approve-run",action="store_true")
     p.add_argument("--approve-write",action="store_true")
     p.add_argument("--require-all",action="store_true",help="return nonzero if a selected probe is unavailable")

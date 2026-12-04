@@ -154,3 +154,24 @@ Ghostscript في وضع `SAFER` لإنتاج PNG وفحص البكسلات. اس
 في `art-native` أيضًا يلزم ملف Maven الرسمي لمعالج Processing
 Core 4.3.1. يُرسم إطار قلم متعدد الضربات بمصيّر Processing JAVA2D
 دون شاشة، وتُفحص مواقع نقاط الرسم في الصورة الناتجة قبل اعتمادها.
+
+## CGAL وlibmypaint على Linux x86-64
+
+فك حزم Debian trixie الرسمية في ملف تعريف موثوق خارج المستودع دون
+تثبيتها على النظام. تحقّق من البصمات في فهرس Debian الموقّع قبل الفك.
+
+| المجلد داخل ملف الإضافات | الحزم وبصماتها SHA-256 (Debian amd64) |
+|---|---|
+| `wake-cgal` | `libcgal-dev_6.0.1-1`: `462110b9e0779ff7a214bb4c1048c0dee475c1522a0ba293d9fd6c7600ace777`؛ `libboost1.83-dev_1.83.0-4.2`: `1f11fc6fb2ffe9378a0f0ebc8f2fd9223fb958b4a40bb9381c67a8857d947ca3`. الترويسات تحت `wake-cgal/usr/include`؛ يلزم `g++` موثوق. |
+| `libmypaint-native` | `libmypaint-1.5-1_1.6.0-4`: `5cb3cc094c282afc4e468cc53e4edae0839997faebc55a1d125f0c7b8fadc680`. يفحص العامل أيضًا بصمة المكتبة نفسها قبل تحميلها. |
+
+```sh
+PYTHONPATH=engine python engine/rose.py pen workforce-verify \
+  --only CGAL --only libmypaint --extension-profiles /trusted/profiles \
+  --out /tmp/pen-native-proof --approve-run --approve-write --require-all
+```
+
+يحسب CGAL غلافًا محدبًا أصليًا، يقارنه بمرجع ثابت، ثم يرسم القلم النقاط
+المتحققة (`verified_png`). أما libmypaint فيرسم إطار القلم بفرشاته
+الأصلية، مع فحص مواضع الضربات على الخلفية (`verified_raster`).
+الاختباران محدودان ولم يُشغّلا على ويندوز.

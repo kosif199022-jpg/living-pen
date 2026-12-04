@@ -14,16 +14,32 @@ def bounded(v, name, lo, hi):
         raise ValueError(f"{name} outside bounds")
     return v
 
-def diffuse(mass, rate=0.18, steps=4):
+def diffuse(mass, rate=0.18, steps=4, *, mobility=None):
     rate = bounded(rate, "rate", 0, .25)
     if type(steps) is not int or not 0 <= steps <= 64:
         raise ValueError("steps must be 0..64")
     u = np.asarray(mass, dtype=float).copy()
     if u.ndim != 2 or not u.size or u.size > 4_194_304 or not np.isfinite(u).all() or np.any(u < 0):
         raise ValueError("invalid mass field")
+    if mobility is None:
+        for _ in range(steps):
+            v = np.pad(u, 1, mode="edge")
+            u = (1-4*rate)*u + rate*(v[:-2,1:-1]+v[2:,1:-1]+v[1:-1,:-2]+v[1:-1,2:])
+        return u
+    m = np.asarray(mobility, dtype=float)
+    if m.shape != u.shape or not np.isfinite(m).all() or np.any((m < 0) | (m > 1)):
+        raise ValueError("invalid pigment mobility map")
+    # Equal and opposite flux on shared cell faces. No edge flux; nonnegative
+    # weights for r <= 1/4 and mobility <= 1 preserve total pigment.
+    x = .5 * rate * (m[:,1:] + m[:,:-1])
+    y = .5 * rate * (m[1:,:] + m[:-1,:])
     for _ in range(steps):
-        v = np.pad(u, 1, mode="edge")
-        u = (1-4*rate)*u + rate*(v[:-2,1:-1]+v[2:,1:-1]+v[1:-1,:-2]+v[1:-1,2:])
+        east = x*(u[:,1:]-u[:,:-1])
+        south = y*(u[1:,:]-u[:-1,:])
+        u[:,:-1] += east
+        u[:,1:] -= east
+        u[:-1,:] += south
+        u[1:,:] -= south
     return u
 
 MEDIA = {
@@ -35,7 +51,7 @@ MEDIA = {
     "bristle": (.9,.04,1,.25),
 }
 
-def pigment_field(stroke, width, height, medium="ink", radius=5., seed=0):
+def pigment_field(stroke, width, height, medium="ink", radius=5., seed=0, *, mobility=None):
     if not isinstance(stroke, Stroke) or medium not in MEDIA:
         raise ValueError("invalid stroke or medium")
     if type(width) is not int or type(height) is not int or not 1<=width<=2048 or not 1<=height<=2048:
@@ -72,7 +88,7 @@ def pigment_field(stroke, width, height, medium="ink", radius=5., seed=0):
             field[y0:y1,x0:x1]+=w*(load*p*remaining/total)
         if medium in ("ink","bristle"):
             remaining=max(.15,remaining-.0008*p)
-    return diffuse(field,rate,steps)
+    return diffuse(field,rate,steps,mobility=mobility)
 
 def render_media(spec):
     if not isinstance(spec,dict) or set(spec)-{"width","height","background","strokes","medium","radius","seed"}:
