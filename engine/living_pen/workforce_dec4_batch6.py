@@ -121,12 +121,17 @@ def _casteljau(ctrl, t):
 
 
 def validate_csharp(raw):
+    return validate_leaf(raw, CS_MARKER, "C#")
+
+
+def validate_leaf(raw, marker, label):
+    """Two 33-point integer Bezier curves, exact against the Fraction oracle."""
     if len(raw) > 8192:
-        raise ValueError("oversized native C# result")
+        raise ValueError(f"oversized native {label} result")
     text = raw.decode("utf-8").splitlines()
-    if text.count(CS_MARKER) != 1 or text.count("END") != 2:
-        raise ValueError("missing native C# result markers")
-    body = text[text.index(CS_MARKER) + 1:]
+    if text.count(marker) != 1 or text.count("END") != 2:
+        raise ValueError(f"missing native {label} result markers")
+    body = text[text.index(marker) + 1:]
     strokes, current = [], []
     for row in body:
         if row == "END":
@@ -135,14 +140,14 @@ def validate_csharp(raw):
             continue
         m = re.fullmatch(r"P ([0-9]{3,5}) ([0-9]{3,5})", row)
         if not m:
-            raise ValueError("invalid native C# point")
+            raise ValueError(f"invalid native {label} point")
         current.append(tuple(map(int, m.groups())))
     if [len(s) for s in strokes] != [POINTS, POINTS]:
-        raise ValueError("unexpected native C# point count")
+        raise ValueError(f"unexpected native {label} point count")
     for ctrl, got in zip(CS_CURVES, strokes):
         oracle = [_casteljau(ctrl, Fraction(i, POINTS - 1)) for i in range(POINTS)]
         if got != oracle:
-            raise ValueError("native C# geometry differs from exact De Casteljau oracle")
+            raise ValueError(f"native {label} geometry differs from exact De Casteljau oracle")
     return [[[x / 10000, y / 10000] for x, y in s] for s in strokes]
 
 

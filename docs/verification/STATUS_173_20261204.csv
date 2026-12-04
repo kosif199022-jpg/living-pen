@@ -36,7 +36,7 @@ TTSneo,Japanese and regional drawing,محتاج اعتماد أو محوّل,nee
 Sumire,Japanese and regional drawing,محتاج اعتماد أو محوّل,needs_runtime_or_adapter,,,,,,no validated adapter yet
 Wa,Japanese and regional drawing,محتاج اعتماد أو محوّل,needs_runtime_or_adapter,,,,,,no validated adapter yet
 Wenyan,Japanese and regional drawing,شغّال حاليًا,working_now,verified_png,0.3.4,wenyan.png,c5d98b77500e6aab7b56d2396f381cb0d0297a8ac80f46f0fc492dffe26a1596,linux@ba7b80f (reported in docs/WORKFORCE_VERIFICATION.md; not re-run here),
-Ezhil,Japanese and regional drawing,محتاج اعتماد أو محوّل,needs_runtime_or_adapter,,,,,,no validated adapter yet
+Ezhil,Japanese and regional drawing,شغّال حاليًا,working_now,verified_png,Ezhil 1.0rc0 @ d70279e4e663 (open-tamil 1.1),ezhil.png,38f13f240e23431599121b15da3d8d1235be638817730d84ed012f13cebbeed8,,
 Kojo,Japanese and regional drawing,محتاج اعتماد أو محوّل,needs_runtime_or_adapter,,,,,,no validated adapter yet
 Saesark,Japanese and regional drawing,محتاج اعتماد أو محوّل,needs_runtime_or_adapter,,,,,,no validated adapter yet
 Yaksok,Japanese and regional drawing,محتاج اعتماد أو محوّل,needs_runtime_or_adapter,,,,,,no validated adapter yet
@@ -69,12 +69,12 @@ MoonScript,native computation and control,شغّال حاليًا,working_now,un
 Vala,native computation and control,شغّال حاليًا,working_now,unavailable,,,,linux@ba7b80f (reported in docs/WORKFORCE_VERIFICATION.md; not re-run here),Vala requires the trusted Linux vala-native profile
 Modula-3,native computation and control,محتاج اعتماد أو محوّل,needs_runtime_or_adapter,,,,,,no validated adapter yet
 Forth,native computation and control,شغّال حاليًا,working_now,unavailable,,,,linux@ba7b80f (reported in docs/WORKFORCE_VERIFICATION.md; not re-run here),pinned Gforth image and libraries not found
-Factor,native computation and control,محتاج اعتماد أو محوّل,needs_runtime_or_adapter,,,,,,no validated adapter yet
+Factor,native computation and control,شغّال حاليًا,working_now,verified_png,Factor 0.100 (windows-x86-64),factor.png,38f13f240e23431599121b15da3d8d1235be638817730d84ed012f13cebbeed8,,
 Raku,native computation and control,شغّال حاليًا,working_now,unavailable,,,,linux@ba7b80f (reported in docs/WORKFORCE_VERIFICATION.md; not re-run here),Raku requires the trusted Linux raku-native profile
 CoffeeScript,native computation and control,شغّال حاليًا,working_now,unavailable,,,,linux@ba7b80f (reported in docs/WORKFORCE_VERIFICATION.md; not re-run here),[Errno 2] No such file or directory: 'C:\\Users\\cinde\\OneDrive\\Desktop\\New folder\\lp_work\\profiles\\node_modules\\coffeescript\\package.json'
 LiveScript,native computation and control,شغّال حاليًا,working_now,unavailable,,,,linux@ba7b80f (reported in docs/WORKFORCE_VERIFICATION.md; not re-run here),[Errno 2] No such file or directory: 'C:\\Users\\cinde\\OneDrive\\Desktop\\New folder\\lp_work\\profiles\\node_modules\\livescript\\package.json'
 Swift,native computation and control,محتاج اعتماد أو محوّل,needs_runtime_or_adapter,,,,,,no validated adapter yet
-Dart,native computation and control,محتاج اعتماد أو محوّل,needs_runtime_or_adapter,,,,,,no validated adapter yet
+Dart,native computation and control,شغّال حاليًا,working_now,verified_png,Dart SDK 3.14.2 (windows_x64),dart.png,38f13f240e23431599121b15da3d8d1235be638817730d84ed012f13cebbeed8,,
 Scala,native computation and control,شغّال حاليًا,working_now,unavailable,,,,linux@ba7b80f (reported in docs/WORKFORCE_VERIFICATION.md; not re-run here),trusted Linux compiler-b5-native profile required
 Julia,native computation and control,شغّال حاليًا,working_now,unavailable,,,,linux@ba7b80f (reported in docs/WORKFORCE_VERIFICATION.md; not re-run here),Julia executable is missing in the isolated numeric profile
 Racket,native computation and control,شغّال حاليًا,working_now,unavailable,,,,linux@ba7b80f (reported in docs/WORKFORCE_VERIFICATION.md; not re-run here),pinned interpreter executable not available: Racket

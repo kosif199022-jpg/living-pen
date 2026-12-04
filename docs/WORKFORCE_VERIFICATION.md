@@ -234,3 +234,20 @@ Free Pascal؛ هذا عطل بيئة وليس في المحوّل. بتقديم 
 وكشف الحالة الموحد: `scripts/workforce_status_173.py`.
 
 الأدلة: `docs/verification/20261204-windows/` (JSON الفحص الكامل، صور الدفعة، إيصال المشهد)، والكشف `docs/verification/STATUS_173_20261204.csv`.
+
+## الدفعة السابعة: Dart وFactor وEzhil (ويندوز 11، 2026-12-04)
+
+`workforce_dec4_batch7.py`: كل لغة تشغّل برنامجًا ثابتًا يحسب نفس منحنيي ورقة C#
+بأعداد صحيحة. تُطابق النقاط الـ٦٦ حساب De Casteljau الدقيق قبل أن يرسمها القلم.
+خرجت صورة القلم متطابقة بالبايت للغات الأربع (`38f13f24…`)، فهي تحقق متبادل بين
+أربعة محركات مستقلة.
+
+| البند | الملف تحت `--extension-profiles` | الأصل والبصمة |
+|---|---|---|
+| Dart | `dart-native/dart-sdk` من `dartsdk-windows-x64-release.zip` 3.14.2 | الأرشيف يطابق ملف `.sha256sum` الرسمي `8b30218b…`؛ `dart run` (VM). |
+| Factor | `factor-native/factor` من `factor-windows-x86-64-0.100.zip` | لا ينشر factorcode.org بصمة؛ ثُبّتت بصمة أول تنزيل `547fa409…` وبصمتا `factor.com` و`factor.image`. |
+| Ezhil | `ezhil-native/venv` (بيئة Python معزولة) وأرشيف المصدر `d70279e4e663` | لغة برمجة بكلمات تاميلية. إصدار PyPI ‏0.99 يستورد `time.clock` الذي حُذف في Python 3.8، فلا يعمل على 3.12؛ استُعمل فرع `main` الرسمي (1.0rc0) دون تعديل. الترخيص GPL-3.0. |
+
+المسارات الثلاثة ويندوز x64 فقط في هذه الدفعة.
+
+الأدلة: `docs/verification/20261204-windows/verification_batch7.json`، والكشف بعد الدفعة: ٨٣ شغّال حاليًا، ٨٦ محتاج اعتماد أو محوّل، ٤ مراجع بحثية.
