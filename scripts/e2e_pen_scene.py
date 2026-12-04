@@ -111,7 +111,7 @@ def main(argv=None):
     lib_version = subprocess.run([a.audio_python, "-c", "import librosa;print(librosa.__version__)"],
                                  capture_output=True, text=True, check=True).stdout.strip()
     receipt["steps"].append(dict(step="beat-timing", tool="Librosa", version=lib_version,
-                                 tempo=report.get("tempo"), beat_frames=beat_frames, kanji_reveals=reveals))
+                                 estimated_bpm=report["estimated_bpm"], beat_frames=beat_frames, kanji_reveals=reveals))
     scene_path = out / "scene_timed.json"
     scene_path.write_text(json.dumps(timed, ensure_ascii=False, indent=1), encoding="utf-8")
 

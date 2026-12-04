@@ -41,7 +41,7 @@
       "step": "beat-timing",
       "tool": "Librosa",
       "version": "0.11.0",
-      "tempo": null,
+      "estimated_bpm": 120.185,
       "beat_frames": [
         18,
         30,
@@ -83,7 +83,7 @@
       "tool": "Blender",
       "version": "5.2.3 LTS",
       "native_reopened": true,
-      "sha256": "c60862649cde2247cec7e1d06e7f2d633b64a56fb6a4154acc9ed93b7c4eb7b2",
+      "sha256": "4e80083681dc71974cb463350e40f9a1917ef80f8947c77af88eda190511c18a",
       "editable_objects": 35
     },
     {
@@ -102,7 +102,7 @@
     "scene_timed.json": "fbfe04599c537a90a4759c048ce691cbe1e108b6fef7afd436ddde698a152ce9",
     "click_120bpm.wav": "4b5b9cce955a03ddfae7eb235ea5589fb7cbe4fe64b84b89ed0fa87fc3665296",
     "beats.json": "22a9e4d3ad5fb635e1fb192bd90c0431b8e830c74cc3fb1eefa7dd442fb00604",
-    "scene_last_frame.blend": "c60862649cde2247cec7e1d06e7f2d633b64a56fb6a4154acc9ed93b7c4eb7b2",
+    "scene_last_frame.blend": "4e80083681dc71974cb463350e40f9a1917ef80f8947c77af88eda190511c18a",
     "scene.mp4": "23a009347b7aca9b43d6443d6ca26e5ea50dc91cb6bcac9618dd92c743135191"
   },
   "platform": "win32"

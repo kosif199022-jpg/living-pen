@@ -4,8 +4,8 @@
 
 Each RUN_DIR is a workforce-verify output (verification.json). A later run wins
 over an earlier one for the same row when it verified the row. The Linux
-follow-up result (ba7b80f, 75 rows) is not re-run here: it is listed as the
-documented status of every registered probe except HSP, and marked as such.
+follow-up result (ba7b80f, 75 rows) is not re-run here: only the probes that
+existed at ba7b80f (LINUX_75) carry that reference, marked as reported.
 """
 import csv
 import json
@@ -13,8 +13,88 @@ from pathlib import Path
 import sys
 
 LINUX_REF = "linux@ba7b80f (reported in docs/WORKFORCE_VERIFICATION.md; not re-run here)"
-# Pre-existing registered probes at ba7b80f minus HSP = the documented 75.
-BATCH6 = ("C#", "AnimCJK", "Shan Shui", "Pymo")
+# Exactly the 76 probes registered in the workforce_proof of ba7b80f, minus HSP
+# (Windows-only profile): the 75 the follow-up branch reports as verified on Linux.
+# Extracted with workforce_proof.inventory() from a ba7b80f checkout; probes added
+# later are never attributed to that run.
+LINUX_75 = frozenset((
+    'OCaml',
+    'METAFONT',
+    'MetaPost',
+    'Asymptote',
+    'Typst',
+    'CeTZ',
+    'CFDG',
+    'Logo',
+    'Nadesiko',
+    'Tonyu',
+    'OpenHSP',
+    'Wenyan',
+    'Python',
+    'Ruby',
+    'mruby',
+    'JavaScript',
+    'TypeScript',
+    'C',
+    'C++',
+    'Rust',
+    'Go',
+    'Zig',
+    'D',
+    'Nim',
+    'Java',
+    'Kotlin',
+    'Lua',
+    'Haxe',
+    'Fennel',
+    'Janet',
+    'MoonScript',
+    'Vala',
+    'Forth',
+    'Raku',
+    'CoffeeScript',
+    'LiveScript',
+    'Scala',
+    'Julia',
+    'Racket',
+    'Clojure',
+    'J',
+    'Uiua',
+    'Taichi',
+    'Halide',
+    'Futhark',
+    'GLSL',
+    'HLSL',
+    'WGSL',
+    'Slang',
+    'OSL',
+    'Pyxel',
+    'Skia',
+    'Processing',
+    'LÖVE',
+    'resvg',
+    'FFmpeg',
+    'p5.js',
+    'Paper.js',
+    'Rough.js',
+    'Perfect Freehand',
+    'Atrament',
+    'libmypaint',
+    'Anti-Grain Geometry',
+    'LineDraw',
+    'FishDraw',
+    'Blender',
+    'Grease Pencil',
+    'Godot',
+    'GDScript',
+    'Spiro',
+    'CGAL',
+    'OpenCascade',
+    'Dr.Jit',
+    'NVIDIA Warp',
+    'Bullet',
+))
+assert len(LINUX_75) == 75
 # Named blockers found on the Windows machine (2026-12-04).
 KNOWN = {"Dolittle": "local runtime-profiles/dolittle-3.31.zip is not a valid zip (SHA-256 45604591...b662); no adapter"}
 
@@ -45,7 +125,7 @@ def main(out, *runs):
             e = rows[name]
             v = e["verification"]
             win_ok = v.startswith("verified")
-            linux = ("verified" if e["registered_probe"] and name not in ("HSP",) + BATCH6 else "")
+            linux = "verified" if name in LINUX_75 else ""
             if e["proposed_job"] == "research methods":
                 status, ar = "research_reference", "مرجع بحثي"
             elif win_ok or linux:
