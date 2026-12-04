@@ -216,7 +216,9 @@ def fig_perspective():
     # every horizontal edge of the box must point at a vanishing point:
     for p, vp in ((left_top, vp1), (right_top, vp2)):
         edge = vp - p
-        assert abs(np.cross(edge, vp - np.array([cx, y1]))) > 0  # non-degenerate
+        d = vp - np.array([cx, y1])
+        # 2-D cross product (np.cross rejects 2-D vectors since NumPy 2.0)
+        assert abs(edge[0] * d[1] - edge[1] * d[0]) > 0  # non-degenerate
     house = Polygon([(3.4, 1.2), (5.0, 1.2), (6.6, 1.2), (6.6, 3.35),
                      (5.0, 3.9), (3.4, 3.35)], closed=True,
                     fc="#f0c98a", ec="#333", lw=2)
