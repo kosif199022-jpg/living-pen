@@ -170,7 +170,7 @@ def main(argv=None):
             result=run_capability(db,action,params,approve_write=getattr(args,'approve_write',False))
         print(json.dumps(result,ensure_ascii=False));return
     if args.command in ('flat-check','color-stats','color-match','line-times'):
-        import reel_tools_v32 as rt
+        import reel_tools as rt
         if args.command=='flat-check': result=rt.flat_check(args.video,args.step,args.threshold)
         elif args.command=='color-stats': result=rt.color_stats(args.video,args.start,args.duration)
         elif args.command=='color-match': result=rt.color_match(args.reference,args.clip,args.out,args.start,args.duration,args.strength,args.lift,args.approve_write)
@@ -305,8 +305,8 @@ def main(argv=None):
         if not result.get('ok'): raise SystemExit(1)
         return
     if args.command=='toolbox':
-        import toolbox_v33
-        result={'ok':True,'fonts':toolbox_v33.fonts()} if args.fonts else toolbox_v33.summary(args.domain,args.find,args.missing)
+        import toolbox
+        result={'ok':True,'fonts':toolbox.fonts()} if args.fonts else toolbox.summary(args.domain,args.find,args.missing)
         print(json.dumps(result,ensure_ascii=False)); return
     if args.command=='speech-sync':
         import speech_sync_v31
