@@ -96,6 +96,8 @@ def handle(args):
 def register(sub):
     p = sub.add_parser("pen", help="Living Pen: native drawing, academy and story painting")
     actions = p.add_subparsers(dest="pen_action", required=True)
+    from .creative_tools import register as register_creative_tools
+    register_creative_tools(actions)
     from .scene import register as register_scene
     register_scene(actions)
     from .frame_exchange import register as register_frame_exchange
