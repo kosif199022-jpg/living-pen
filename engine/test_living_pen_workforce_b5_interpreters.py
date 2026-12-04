@@ -19,6 +19,15 @@ class InterpreterProbes(unittest.TestCase):
                 with self.subTest(name=name), self.assertRaises(FileNotFoundError):
                     worker.geometry(name, Path(d), None)
 
+    def test_clojure_probe_loads_clojure_string(self):
+        # Regression: the Clojure probe calls clojure.string/join, so the
+        # namespace must be loaded first or selecting Clojure fails at
+        # runtime ("No such namespace: clojure.string").
+        _filename, source = worker.SOURCES["Clojure"]
+        self.assertIn("(require 'clojure.string)", source)
+        self.assertLess(source.index("(require 'clojure.string)"),
+                        source.index("clojure.string/join"))
+
     @unittest.skipUnless(os.environ.get("LIVING_PEN_INTERPRETER_PROFILE"),
                          "pinned optional interpreters not supplied")
     def test_native_receipts_pass_real_living_pen_raster(self):
