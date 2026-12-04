@@ -175,3 +175,33 @@ PYTHONPATH=engine python engine/rose.py pen workforce-verify \
 المتحققة (`verified_png`). أما libmypaint فيرسم إطار القلم بفرشاته
 الأصلية، مع فحص مواضع الضربات على الخلفية (`verified_raster`).
 الاختباران محدودان ولم يُشغّلا على ويندوز.
+
+## دفعة الرسم واللغات التالية على Linux x86-64
+
+استخرج الحزم الموثوقة محليًا خارج المستودع بعد التحقق من فهرس Debian
+trixie الموقّع؛ الأدوات لا تثبّت شيئًا. هذه ملفات إضافية اختيارية
+داخل المجلد الذي تمرّره إلى `--extension-profiles`:
+
+| الإضافة | مسار الملف الاختياري | ما يُفحص |
+|---|---|---|
+| Raku | `raku-native`، حزم rakudo وMoarVM وNQP من Debian | ٣٣ نقطة لورقة رسم، تُراجع بحساب De Casteljau مستقل. |
+| Vala | `vala-native`، مترجم Vala 0.56.18 ومكتبات التطوير؛ يلزم GCC وGLib موثوقان | هندسة وردة من برنامج Vala مترجم إلى C ثم إلى ملف تنفيذي محلي، وتُراجع عيناته حسابيًا. |
+| CFDG | `wake-vector`، `cfdg 3.4.2` و`libagg2t64` و`libagg-dev` | ثماني بتلات يولّدها Context Free؛ تُراجع مصفوفاتها ثم يرسمها القلم. |
+| Anti-Grain Geometry | `wake-vector` نفسه؛ يلزم G++ | مصيّر AGG الأصلي يرسم نقاط إطار القلم؛ تُراجع الخلفية ومواضع الخط. |
+| OpenHSP | `openhsp-native`، المصدر الرسمي عند `3dbb8729dad53ee876fc681696c8fe542698860b`، مترجم `hspcmp` ومحرك `hsp3cl` على Linux وملحقاتهما المعزولة | يشغّل ملف الكائن الأصلي ويُراجع ٣٣ نقطة. هذا بند مستقل عن HSP على ويندوز. |
+| Pyxel | `pyxel-native`، مكتبة Pyxel 3.0.6 من عجلة Linux x86-64 المطابقة للبصمة المعلنة على PyPI | يرسم إطار القلم بألوان لوحة Pyxel دون واجهة عرض؛ تُفحص مواقع البكسلات. |
+| LÖVE | `love-native`، حزمة Debian LÖVE 11.5 وLuaJIT المعزولان، مع SDL offscreen وMesa llvmpipe | يرسم إطار القلم إلى Native Canvas فعلي ويتحقق من البكسلات ومسار الخط. |
+
+عجلة Pyxel التي استُخدمت لها SHA-256:
+`c15e9e4ff4bc63e3525270ca1f6236ed745c48531e3f726f36292290585cd97f`.
+يمكن أيضًا استدعاء Ruby وRust الموجودَين على `PATH`. أُعيد اختبار
+Ruby 3.3.14 وRust 1.85.1 من حزم Debian موثوقة معزولة، تفعيلًا
+للمحوّلات الموجودة سلفًا. هذا لا يغيّر نتائج الاختبار السابق على ويندوز.
+
+```sh
+PYTHONPATH=engine python engine/rose.py pen workforce-verify \
+  --only Ruby --only Rust --only Raku --only Vala --only CFDG \
+  --only 'Anti-Grain Geometry' --only Pyxel --only 'LÖVE' --only OpenHSP \
+  --extension-profiles /trusted/profiles \
+  --out /tmp/pen-native-followup --approve-run --approve-write --require-all
+```
