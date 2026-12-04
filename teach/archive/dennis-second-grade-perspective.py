@@ -273,7 +273,9 @@ save(fig, "dennis-fig4-squares-plate-a.png")
 
 # check: each diagonal of the ground square passes through its DP
 def on_line(p, a, b):
-    return abs(np.cross(b - a, p - a)) / np.linalg.norm(b - a)
+    # 2-D cross product (np.cross rejects 2-D vectors since NumPy 2.0)
+    u, v = b - a, p - a
+    return abs(u[0] * v[1] - u[1] * v[0]) / np.linalg.norm(u)
 
 assert on_line(d2_4, fl, br) < 1e-9
 assert on_line(d1_4, fr, bl) < 1e-9

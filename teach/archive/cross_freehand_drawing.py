@@ -264,8 +264,14 @@ def main():
     fig_cylinder_cone()
     gaps = fig_equal_spaces()
     fig_concentric()
-    files = sorted(os.listdir(FIG))
-    assert len(files) == 6, files
+    # The figures/ dir is shared with other archive lessons, so count only
+    # this script's own six figures (a bare len(os.listdir(FIG)) == 6 broke
+    # once other lessons wrote figures here too).
+    expected = ["fig1_masses.png", "fig2_two_point_cube.png",
+                "fig3_circle_ellipse.png", "fig4_cylinder_cone.png",
+                "fig5_equal_spaces.png", "fig6_concentric.png"]
+    files = sorted(f for f in os.listdir(FIG) if f in expected)
+    assert files == expected, files
     print("OK: 6 figures written to", FIG)
     for f in files:
         print("  -", f, os.path.getsize(os.path.join(FIG, f)), "bytes")

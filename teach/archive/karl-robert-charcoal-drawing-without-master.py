@@ -48,7 +48,7 @@ def soft_mass(ax, x0, x1, y0, y1, dark=0.45, light=0.85, seed=1,
     """كتلة فحمية ناعمة: حقل عشوائي خشن يُنعَّم بالاستيفاء الثنائي."""
     r = np.random.default_rng(seed)
     field = r.random((9, 13))
-    field = light - (light - dark) * (field - field.min()) / (field.ptp() + 1e-9)
+    field = light - (light - dark) * (field - field.min()) / (np.ptp(field) + 1e-9)
     ax.imshow(field, extent=(x0, x1, y0, y1), cmap="gray",
               vmin=0.0, vmax=1.0, aspect="auto",
               interpolation="bilinear", alpha=alpha, zorder=zorder)
@@ -126,7 +126,7 @@ soft_mass(ax, 0, 10, 3.6, 4.4, dark=0.30, light=0.55, seed=31, zorder=2)
 # ماء: أغمق من السماء، سطح مموّه ناعم بلا خطوط منتظمة
 r3 = np.random.default_rng(33)
 wfield = r3.random((12, 30))
-wfield = 0.52 + 0.28 * (wfield - wfield.min()) / (wfield.ptp() + 1e-9)
+wfield = 0.52 + 0.28 * (wfield - wfield.min()) / (np.ptp(wfield) + 1e-9)
 ax.imshow(wfield, extent=(0, 10, 0.4, 3.6), cmap="gray",
           vmin=0.0, vmax=1.0, aspect="auto",
           interpolation="bilinear", zorder=2)
