@@ -155,7 +155,7 @@ th = np.linspace(0, np.pi, nth)
 ph = np.linspace(0, 2 * np.pi, nph)
 dth, dph = th[1] - th[0], ph[1] - ph[0]
 Er = E_ESU / R**2
-flux = Er * R**2 * np.trapz(np.sin(th), th) * 2 * math.pi
+flux = Er * R**2 * np.trapezoid(np.sin(th), th) * 2 * math.pi
 check("gauss-law", close(flux, 4 * math.pi * E_ESU, 1e-2),
       f"flux={flux:.4e} vs 4pi e={4*math.pi*E_ESU:.4e}")
 
@@ -286,7 +286,7 @@ check("larmor-power", close(P_larmor, 5.71e-15, 1e-2),
       f"P={P_larmor:.4e} erg/s")
 # dI/dOmega = |d_ddot|^2 sin^2 th / (4 pi c^3); integral = 2|d_ddot|^2/(3c^3)
 th = np.linspace(0, np.pi, 20001)
-integ = np.trapz(np.sin(th) ** 2 * 2 * np.pi * np.sin(th), th)
+integ = np.trapezoid(np.sin(th) ** 2 * 2 * np.pi * np.sin(th), th)
 check("dipole-angular-integral", close(integ, 8 * math.pi / 3, 1e-6),
       "int sin^2 th dOmega = 8pi/3")
 

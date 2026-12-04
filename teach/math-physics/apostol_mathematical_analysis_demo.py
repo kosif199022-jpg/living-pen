@@ -134,7 +134,7 @@ grid = np.linspace(0, 1, 10001)
 tv = float(np.sum(np.abs(np.diff(grid ** 2))))
 check("total-variation", abs(tv - 1.0) < 1e-9, f"V={tv:.9f}")
 xs2 = np.linspace(0, 1, 200001)
-arc = float(np.trapz(np.sqrt(1 + 4 * xs2 ** 2), xs2))
+arc = float(np.trapezoid(np.sqrt(1 + 4 * xs2 ** 2), xs2))
 check("arc-length-parabola", abs(arc - 1.4789428575) < 1e-6, f"L={arc:.8f}")
 
 # ---------- 17. Riemann-Stieltjes: int_0^1 x d(x^2) = 2/3 ----------------------
@@ -150,7 +150,7 @@ n10 = 10
 H10 = sum(1 / k for k in range(1, n10 + 1))
 xs4 = np.linspace(1, 10, 2000001)
 frac = xs4 - np.floor(xs4)
-corr = float(np.trapz((frac - 0.5) * (-1 / xs4 ** 2), xs4))
+corr = float(np.trapezoid((frac - 0.5) * (-1 / xs4 ** 2), xs4))
 rhs = math.log(10) + (1 + 0.1) / 2 + corr
 check("euler-summation", abs(H10 - rhs) < 1e-5, f"H10={H10:.8f} rhs={rhs:.8f}")
 
@@ -221,7 +221,7 @@ check("abel-limit", abs(s26 - math.log(2)) < 0.005, f"S(0.999)={s26:.6f}")
 
 # ---------- 27. Step function integral = 1.5; int_0^1 x dx = 1/2 ---------------
 check("step-integral", close(0.5 * 1 + 0.5 * 2, 1.5), "0.5*1 + 0.5*2 = 1.5")
-check("riemann-vs-lebesgue", close(float(np.trapz(np.linspace(0, 1, 10001),
+check("riemann-vs-lebesgue", close(float(np.trapezoid(np.linspace(0, 1, 10001),
                                                   np.linspace(0, 1, 10001))), 0.5, 1e-9))
 
 # ---------- 28. Levi monotone: sum 2^-n = 1; 1/101 < 0.01 -----------------------
@@ -235,9 +235,9 @@ check("dominated-exp", abs((1 - math.exp(-100)) / 100) < 0.011,
 
 # ---------- 30. L^2 norms -------------------------------------------------------
 xs6 = np.linspace(0, 2 * math.pi, 200001)
-norm_sin = math.sqrt(float(np.trapz(np.sin(xs6) ** 2, xs6)))
+norm_sin = math.sqrt(float(np.trapezoid(np.sin(xs6) ** 2, xs6)))
 check("l2-sin", abs(norm_sin - math.sqrt(math.pi)) < 1e-6, f"||sin||_2={norm_sin:.8f}")
-check("l2-one", close(float(np.trapz(np.ones(10001), np.linspace(0, 1, 10001))) ** 0.5, 1.0, 1e-9))
+check("l2-one", close(float(np.trapezoid(np.ones(10001), np.linspace(0, 1, 10001))) ** 0.5, 1.0, 1e-9))
 
 # ---------- 31. Fourier coefficients of the square wave -------------------------
 check("fourier-b1", close(4 / math.pi, 1.2732395447, 1e-9))
@@ -256,10 +256,10 @@ check("fejer-cesaro", abs(ces) < 0.01, f"Cesaro mean={ces:.6f}")
 # ---------- 33. Fourier transform of the Gaussian -------------------------------
 xs7 = np.linspace(-8, 8, 200001)
 p = 1.0
-ft = float(np.trapz(np.exp(-xs7 ** 2) * np.cos(p * xs7), xs7))
+ft = float(np.trapezoid(np.exp(-xs7 ** 2) * np.cos(p * xs7), xs7))
 check("fourier-gaussian", abs(ft - math.sqrt(math.pi) * math.exp(-p ** 2 / 4)) < 1e-6,
       f"F(1)={ft:.8f} sqrt(pi) e^-1/4={math.sqrt(math.pi)*math.exp(-0.25):.8f}")
-check("gaussian-integral", abs(float(np.trapz(np.exp(-xs7 ** 2), xs7)) - math.sqrt(math.pi)) < 1e-6)
+check("gaussian-integral", abs(float(np.trapezoid(np.exp(-xs7 ** 2), xs7)) - math.sqrt(math.pi)) < 1e-6)
 
 # ---------- 34. Jacobian of (x^2-y^2, 2xy) at (1,2) -----------------------------
 def f34(x, y):
@@ -329,32 +329,32 @@ inside = (xx ** 2 + yy ** 2) <= 1
 area = float(inside.sum()) * (2 / (n39 - 1)) ** 2
 check("jordan-disk-area", abs(area - math.pi) < 0.02, f"area={area:.4f} pi={math.pi:.4f}")
 xs39b = np.linspace(0, 1, 2001)
-fub = float(np.trapz([float(np.trapz(x * xs39b, xs39b)) for x in xs39b], xs39b))
+fub = float(np.trapezoid([float(np.trapezoid(x * xs39b, xs39b)) for x in xs39b], xs39b))
 check("fubini-xy-numeric", abs(fub - 0.25) < 1e-9, f"double integral={fub:.10f}")
 
 # ---------- 40a. Fubini both orders + polar Gaussian = pi ------------------------
-fub2 = float(np.trapz([float(np.trapz(y * xs39b, xs39b)) for y in xs39b], xs39b))
+fub2 = float(np.trapezoid([float(np.trapezoid(y * xs39b, xs39b)) for y in xs39b], xs39b))
 check("fubini-both-orders", abs(fub2 - 0.25) < 1e-9, f"reversed={fub2:.10f}")
 rs = np.linspace(0, 12, 200001)
-polar = float(np.trapz(np.exp(-rs ** 2) * 2 * math.pi * rs, rs))
+polar = float(np.trapezoid(np.exp(-rs ** 2) * 2 * math.pi * rs, rs))
 check("polar-gaussian", abs(polar - math.pi) < 1e-8, f"integral={polar:.10f}")
 
 # ---------- 40b. Cauchy integral formula; closed contour of z^3 is 0 ------------
 ts = np.linspace(0, 2 * math.pi, 200001)
 zs = np.exp(1j * ts)
-val = np.trapz(np.exp(zs) / zs * (1j * zs), ts) / (2j * math.pi)
+val = np.trapezoid(np.exp(zs) / zs * (1j * zs), ts) / (2j * math.pi)
 check("cauchy-formula", close(val, 1, 1e-6), f"(1/2pi i) int e^z/z = {val:.8f}")
-val0 = np.trapz(zs ** 3 * (1j * zs), ts)
+val0 = np.trapezoid(zs ** 3 * (1j * zs), ts)
 check("cauchy-closed-zero", close(val0, 0, 1e-9), f"int z^3 dz = {val0:.2e}")
 
 # ---------- 40c. Residue theorem: int_{|z|=2} e^z/z^2 dz = 2 pi i ---------------
 zs2 = 2 * np.exp(1j * ts)
-val2 = np.trapz(np.exp(zs2) / zs2 ** 2 * (2j * np.exp(1j * ts)), ts)
+val2 = np.trapezoid(np.exp(zs2) / zs2 ** 2 * (2j * np.exp(1j * ts)), ts)
 check("residue-ez-z2", close(val2, 2j * math.pi, 1e-5), f"integral={val2:.8f}")
 
 # ---------- 40d. Real integral by residues: int dx/(1+x^2) = pi ----------------
 xs8 = np.linspace(-400, 400, 400001)
-val8 = float(np.trapz(1 / (1 + xs8 ** 2), xs8)) + 2 * (math.pi / 2 - math.atan(400))
+val8 = float(np.trapezoid(1 / (1 + xs8 ** 2), xs8)) + 2 * (math.pi / 2 - math.atan(400))
 check("residue-real-integral", abs(val8 - math.pi) < 1e-6, f"integral={val8:.8f}")
 
 # ---------- 40e. Gauss sum for p=5 equals sqrt(5) --------------------------------

@@ -74,7 +74,8 @@ def poincare_geodesic(p, q):
     circular arc orthogonal to the unit circle)."""
     p = np.asarray(p, dtype=float)
     q = np.asarray(q, dtype=float)
-    if abs(np.cross(p, q)) < 1e-9:
+    # 2-D cross product (np.cross rejects 2-D vectors since NumPy 2.0)
+    if abs(p[0] * q[1] - p[1] * q[0]) < 1e-9:
         # diameter: straight line through the origin in direction of p
         d = p / max(np.linalg.norm(p), 1e-9)
         t = np.linspace(-0.99, 0.99, 200)

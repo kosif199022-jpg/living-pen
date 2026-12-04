@@ -51,7 +51,7 @@ P_dip = MU0 * p0**2 * omega**4 / (12.0 * np.pi * C)
 # independent check: integrate dP/dOmega = mu0 p0^2 omega^4 sin^2(theta)/(32 pi^2 c)
 theta = np.linspace(0.0, np.pi, 200001)
 dP_dOmega = MU0 * p0**2 * omega**4 * np.sin(theta) ** 2 / (32.0 * np.pi**2 * C)
-P_num = np.trapz(dP_dOmega * 2.0 * np.pi * np.sin(theta), theta)
+P_num = np.trapezoid(dP_dOmega * 2.0 * np.pi * np.sin(theta), theta)
 check("dipole power (analytic vs numeric integral)", P_num, P_dip, rtol=1e-6)
 
 # 3. Larmor formula for an electron oscillating with a = 1e15 m/s^2

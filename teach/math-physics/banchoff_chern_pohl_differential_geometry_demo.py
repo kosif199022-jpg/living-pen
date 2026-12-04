@@ -59,7 +59,7 @@ circle = lambda t: np.array([3.0 * np.cos(t), 3.0 * np.sin(t), 0.0])
 tt = np.linspace(0, 2 * np.pi, 2001)
 kaps = np.array([curvature_torsion(circle, t)[0] for t in tt])
 speed = np.linalg.norm(num_deriv(circle, 0.0)[0])
-total_k = np.trapz(kaps * speed, tt)
+total_k = np.trapezoid(kaps * speed, tt)
 check("انحناء كلي للدائرة = 2pi", abs(total_k - 2 * np.pi) < 1e-6, f"∫k ds={total_k:.8f}")
 check("انحناء الدائرة = 1/R", abs(kaps[0] - 1 / 3.0) < 1e-6, f"kappa={kaps[0]:.8f}")
 
@@ -91,7 +91,7 @@ check("k عند (0,b) = b/a^2", abs(ke[1000] - b_e / a_e ** 2) < 1e-4, f"k={ke[1
 print("== 7) متباينة الأيزوبيريمتر: L^2 - 4 pi A >= 0 ==")
 L_c, A_c = 2 * np.pi * 3.0, np.pi * 9.0
 check("الدائرة: المساواة", abs(L_c ** 2 - 4 * np.pi * A_c) < 1e-9, "L^2-4piA=0")
-L_e = np.trapz(np.linalg.norm(np.array([num_deriv(ell, t)[0] for t in te[::40]]), axis=1), te[::40])
+L_e = np.trapezoid(np.linalg.norm(np.array([num_deriv(ell, t)[0] for t in te[::40]]), axis=1), te[::40])
 A_e = np.pi * a_e * b_e
 check("القطع الناقص: التفاوت صارم", L_e ** 2 - 4 * np.pi * A_e > 0,
       f"L^2-4piA={L_e**2 - 4*np.pi*A_e:.4f}")
@@ -146,7 +146,7 @@ print("== 10) مبرهنة غاوس–بونيه للكرة: ∫K dA = 4pi ==")
 uu = np.linspace(0.01, np.pi - 0.01, 400)
 vv = np.linspace(0, 2 * np.pi, 400)
 dA = R * R * np.sin(uu)
-intK = np.trapz((1 / R ** 2) * dA, uu) * 2 * np.pi
+intK = np.trapezoid((1 / R ** 2) * dA, uu) * 2 * np.pi
 check("∫K dA على الكرة", abs(intK - 4 * np.pi) < 1e-3, f"={intK:.6f} ≈ 4pi")
 
 print("== 11) الطورس: K موجبة خارجًا وسالبة داخلًا ==")
