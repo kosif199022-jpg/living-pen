@@ -117,7 +117,7 @@ def selftest():
     alpha = 0.3
     # Local compat patch 2026-12-03: np.trapezoid needs NumPy >= 2.0; this
     # machine has NumPy 1.26.4, where the identical rule is np.trapz.
-    _trapezoid = getattr(np, "trapezoid", np.trapz)
+    _trapezoid = getattr(np, "trapezoid", None) or np.trapz
     integral = float(_trapezoid(ggx_D(mu, alpha) * mu, mu) * 2 * math.pi)
     flux = [inverse_square(100, r) * 4 * math.pi * r * r for r in (1, 2, 7)]
     out = {"schlick_max_err": float(max(errs)), "R0_water": fresnel_exact(1.0),

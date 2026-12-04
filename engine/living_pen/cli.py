@@ -96,8 +96,12 @@ def handle(args):
 def register(sub):
     p = sub.add_parser("pen", help="Living Pen: native drawing, academy and story painting")
     actions = p.add_subparsers(dest="pen_action", required=True)
+    from .creative_tools import register as register_creative_tools
+    register_creative_tools(actions)
     from .scene import register as register_scene
     register_scene(actions)
+    from .frame_exchange import register as register_frame_exchange
+    register_frame_exchange(actions)
     from .story_commands import register as register_story
     register_story(actions)
     from .magic_ink import register as register_magic_ink
@@ -184,3 +188,7 @@ def register(sub):
     register_disney_study(actions)
     from .disney_acting import register as register_disney_acting
     register_disney_acting(actions)
+    from .kosif_fusion_bridge import register as register_kosif_fusion
+    register_kosif_fusion(actions)
+    from .native_wave2 import register as register_native_wave2
+    register_native_wave2(actions)

@@ -18,7 +18,9 @@ from . import (compiled_curve, frame_exchange, global_drawing, go_physics,
                workforce_asymptote, workforce_visual_web, workforce_atrament,
                workforce_b5_shader, workforce_b5_osl, workforce_b5_compiler,
                workforce_b5_interpreters, workforce_b5_geometry, workforce_b5_logo,
-               workforce_b5_art, workforce_b5_numeric)
+               workforce_b5_art, workforce_b5_numeric, workforce_wake_cgal,
+               workforce_wake_mypaint, workforce_dec4_lang, workforce_dec4_vector,
+               workforce_dec4_art, workforce_dec4_regional, workforce_dec4_batch6)
 
 SCHEMA = "living-pen.workforce-proof.v1"
 HERE = Path(__file__).resolve().parent
@@ -35,11 +37,14 @@ EXTENSION_GEOMETRY = {
     **dict.fromkeys(workforce_b5_geometry.NAMES,workforce_b5_geometry.geometry),
     **dict.fromkeys(workforce_b5_logo.NAMES,workforce_b5_logo.geometry),
     **dict.fromkeys(workforce_b5_numeric.NAMES,workforce_b5_numeric.geometry),
+    **dict.fromkeys(workforce_wake_cgal.NAMES,workforce_wake_cgal.geometry),
+    **dict.fromkeys(workforce_dec4_lang.NAMES,workforce_dec4_lang.geometry),
+    **dict.fromkeys(workforce_dec4_regional.NAMES,workforce_dec4_regional.geometry),
 }
 WEB_RASTERS = {'p5.js':workforce_visual_web.render_p5, 'Atrament':workforce_atrament.render_atrament}
-EXTERNAL_RASTERS = workforce_typeset.NAMES + ('Asymptote',) + tuple(WEB_RASTERS)
+EXTERNAL_RASTERS = workforce_typeset.NAMES + ('Asymptote','libmypaint','Anti-Grain Geometry','Pyxel','LÖVE') + tuple(WEB_RASTERS)
 PROBES += (tuple(NATIVE_CURVES) + tuple(workforce_three_native.RENDER) + workforce_compiler_native.NAMES
-           + workforce_shader_native.GEOMETRY + tuple(EXTENSION_GEOMETRY) + EXTERNAL_RASTERS + workforce_b5_art.NAMES)
+           + workforce_shader_native.GEOMETRY + tuple(EXTENSION_GEOMETRY) + EXTERNAL_RASTERS + workforce_b5_art.NAMES + ("CFDG",) + workforce_dec4_batch6.NAMES)
 TOOLS = ('FFmpeg','Blender') + workforce_extras.RENDER_TOOLS + tuple(workforce_three_native.RENDER) + EXTERNAL_RASTERS + workforce_b5_art.NAMES
 GLOBAL = {"Wenyan":"wenyan","Lua":"lua","HSP":"hsp","Paper.js":"paper"}
 SPEC = dict(version=1,width=96,height=96,fps=12,frames=12,background=[245,238,221],layers=[
@@ -156,7 +161,18 @@ def global_version(key, profiles_root, temporary):
     return None
 
 
+def plan_strokes(strokes, ink=False):
+    from .description_plan import compile_plan
+    palette=([38,34,40],) if ink else ([133,32,62],[28,64,110],[46,94,52],[150,92,20])
+    return compile_plan(256,256,{},[dict(points=s,width=2 if ink else 3,rgb=palette[i%len(palette)]) for i,s in enumerate(strokes)])
+
+
 def run_png(name, root, *, profiles_root, nadesiko_dir, tonyu_dir, extension_profiles):
+    if name in workforce_dec4_batch6.NAMES:
+        strokes,meta=workforce_dec4_batch6.strokes(name,root,extension_profiles)
+        return plan_strokes(strokes,ink=name=="Shan Shui"),meta
+    if name=="CFDG":
+        return workforce_dec4_vector.cfdg_plan(name,root,extension_profiles)
     if name in workforce_compiler_native.NAMES:
         compiler_profile=Path(extension_profiles)/"compiler-native" if extension_profiles else None
         points,meta=workforce_compiler_native.geometry(name,root,compiler_profile)
@@ -243,10 +259,21 @@ def run_tool(name, root, extension_profiles):
             profile=Path(extension_profiles)/'typeset-native' if extension_profiles else None
             raw,v=(workforce_asymptote.render(packet,root,profile) if name=='Asymptote'
                    else workforce_typeset.render(name,packet,root,profile))
+        elif name=='LÖVE':
+            profile=Path(extension_profiles)/'love-native' if extension_profiles else None
+            raw,v=workforce_dec4_art.render_love(packet,root,profile)
+        elif name=='Pyxel':
+            profile=Path(extension_profiles)/'pyxel-native' if extension_profiles else None
+            raw,v=workforce_dec4_art.render_pyxel(packet,root,profile)
+        elif name=='Anti-Grain Geometry':
+            raw,v=workforce_dec4_vector.render_agg(packet,root,extension_profiles)
+        elif name=='libmypaint':
+            profile=Path(extension_profiles)/'libmypaint-native' if extension_profiles else None
+            raw,v=workforce_wake_mypaint.render_libmypaint(packet,root,profile)
         else:
             profile=Path(extension_profiles)/'web-native' if extension_profiles else None
             raw,v=WEB_RASTERS[name](packet,root,profile)
-        out=root/(name.lower()+'.png')
+        out=root/({'Anti-Grain Geometry':'anti-grain-geometry.png','LÖVE':'love.png'}.get(name, name.lower()+'.png'))
         out.write_bytes(raw)
         return 'verified_raster',dict(executed=name,version=v,artifact=out.name,
                     artifact_sha256=digest(raw),input_sha256=digest(frame_exchange.json_bytes(packet)),fallback=False)
@@ -311,7 +338,7 @@ def qualify(only=None, *, out, approved=False, profiles_root=None, nadesiko_dir=
                 else:
                     spec,meta=run_png(name,Path(tmp),profiles_root=profiles_root,
                                       nadesiko_dir=nadesiko_dir,tonyu_dir=tonyu_dir,extension_profiles=extension_profiles)
-                    evidence=dict(meta,**write_png(spec,target/(name.lower().replace(".","-").replace("+","p")+".png")))
+                    evidence=dict(meta,**write_png(spec,target/(name.lower().replace(".","-").replace("+","p").replace("#","sharp").replace(" ","-")+".png")))
                     verification="verified_png"
             row.update(verification=verification,**evidence)
         except FileNotFoundError as exc:
@@ -341,7 +368,7 @@ def register(actions):
     p.add_argument("--profiles-root",type=Path,help="trusted installed global worker profiles")
     p.add_argument("--nadesiko-dir",type=Path)
     p.add_argument("--tonyu-dir",type=Path)
-    p.add_argument("--extension-profiles",type=Path,help="trusted isolated Node/Python profile for additional probes")
+    p.add_argument("--extension-profiles",type=Path,help="trusted isolated runtime profiles for additional probes")
     p.add_argument("--approve-run",action="store_true")
     p.add_argument("--approve-write",action="store_true")
     p.add_argument("--require-all",action="store_true",help="return nonzero if a selected probe is unavailable")

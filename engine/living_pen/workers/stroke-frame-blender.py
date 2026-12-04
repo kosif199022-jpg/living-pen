@@ -96,7 +96,7 @@ def main():
     with out.open("xb"):
         pass
     try:
-        result = bpy.ops.wm.save_as_mainfile(filepath=str(out), check_existing=False)
+        result = bpy.ops.wm.save_as_mainfile(filepath=str(out), check_existing=False, compress=False)
         if "FINISHED" not in result or not out.stat().st_size:
             raise RuntimeError("failed to save Blender scene")
     except BaseException:

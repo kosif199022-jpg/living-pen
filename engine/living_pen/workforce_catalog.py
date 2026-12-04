@@ -50,8 +50,8 @@ def inventory(nadesiko_dir=None,tonyu_dir=None):
             elif name in ("Wenyan","Lua","HSP","Paper.js"):
                 from .global_drawing import PROFILES, root_default
                 key={"Wenyan":"wenyan","Lua":"lua","HSP":"hsp","Paper.js":"paper"}[name]
-                profile,job=PROFILES[key]
-                row.update(status="bounded-global-geometry",implemented_job=job,
+                profile,profile_job=PROFILES[key]
+                row.update(status="bounded-global-geometry",implemented_job=profile_job,
                            profile=profile,profile_present=(root_default()/profile).is_dir(),
                            command="global-draw --worker "+key)
             elif name=="Blender":

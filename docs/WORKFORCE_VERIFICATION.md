@@ -154,3 +154,83 @@ Ghostscript في وضع `SAFER` لإنتاج PNG وفحص البكسلات. اس
 في `art-native` أيضًا يلزم ملف Maven الرسمي لمعالج Processing
 Core 4.3.1. يُرسم إطار قلم متعدد الضربات بمصيّر Processing JAVA2D
 دون شاشة، وتُفحص مواقع نقاط الرسم في الصورة الناتجة قبل اعتمادها.
+
+## CGAL وlibmypaint على Linux x86-64
+
+فك حزم Debian trixie الرسمية في ملف تعريف موثوق خارج المستودع دون
+تثبيتها على النظام. تحقّق من البصمات في فهرس Debian الموقّع قبل الفك.
+
+| المجلد داخل ملف الإضافات | الحزم وبصماتها SHA-256 (Debian amd64) |
+|---|---|
+| `wake-cgal` | `libcgal-dev_6.0.1-1`: `462110b9e0779ff7a214bb4c1048c0dee475c1522a0ba293d9fd6c7600ace777`؛ `libboost1.83-dev_1.83.0-4.2`: `1f11fc6fb2ffe9378a0f0ebc8f2fd9223fb958b4a40bb9381c67a8857d947ca3`. الترويسات تحت `wake-cgal/usr/include`؛ يلزم `g++` موثوق. |
+| `libmypaint-native` | `libmypaint-1.5-1_1.6.0-4`: `5cb3cc094c282afc4e468cc53e4edae0839997faebc55a1d125f0c7b8fadc680`. يفحص العامل أيضًا بصمة المكتبة نفسها قبل تحميلها. |
+
+```sh
+PYTHONPATH=engine python engine/rose.py pen workforce-verify \
+  --only CGAL --only libmypaint --extension-profiles /trusted/profiles \
+  --out /tmp/pen-native-proof --approve-run --approve-write --require-all
+```
+
+يحسب CGAL غلافًا محدبًا أصليًا، يقارنه بمرجع ثابت، ثم يرسم القلم النقاط
+المتحققة (`verified_png`). أما libmypaint فيرسم إطار القلم بفرشاته
+الأصلية، مع فحص مواضع الضربات على الخلفية (`verified_raster`).
+الاختباران محدودان ولم يُشغّلا على ويندوز.
+
+## دفعة الرسم واللغات التالية على Linux x86-64
+
+استخرج الحزم الموثوقة محليًا خارج المستودع بعد التحقق من فهرس Debian
+trixie الموقّع؛ الأدوات لا تثبّت شيئًا. هذه ملفات إضافية اختيارية
+داخل المجلد الذي تمرّره إلى `--extension-profiles`:
+
+| الإضافة | مسار الملف الاختياري | ما يُفحص |
+|---|---|---|
+| Raku | `raku-native`، حزم rakudo وMoarVM وNQP من Debian | ٣٣ نقطة لورقة رسم، تُراجع بحساب De Casteljau مستقل. |
+| Vala | `vala-native`، مترجم Vala 0.56.18 ومكتبات التطوير؛ يلزم GCC وGLib موثوقان | هندسة وردة من برنامج Vala مترجم إلى C ثم إلى ملف تنفيذي محلي، وتُراجع عيناته حسابيًا. |
+| CFDG | `wake-vector`، `cfdg 3.4.2` و`libagg2t64` و`libagg-dev` | ثماني بتلات يولّدها Context Free؛ تُراجع مصفوفاتها ثم يرسمها القلم. |
+| Anti-Grain Geometry | `wake-vector` نفسه؛ يلزم G++ | مصيّر AGG الأصلي يرسم نقاط إطار القلم؛ تُراجع الخلفية ومواضع الخط. |
+| OpenHSP | `openhsp-native`، المصدر الرسمي عند `3dbb8729dad53ee876fc681696c8fe542698860b`، مترجم `hspcmp` ومحرك `hsp3cl` على Linux وملحقاتهما المعزولة | يشغّل ملف الكائن الأصلي ويُراجع ٣٣ نقطة. هذا بند مستقل عن HSP على ويندوز. |
+| Pyxel | `pyxel-native`، مكتبة Pyxel 3.0.6 من عجلة Linux x86-64 المطابقة للبصمة المعلنة على PyPI | يرسم إطار القلم بألوان لوحة Pyxel دون واجهة عرض؛ تُفحص مواقع البكسلات. |
+| LÖVE | `love-native`، حزمة Debian LÖVE 11.5 وLuaJIT المعزولان، مع SDL offscreen وMesa llvmpipe | يرسم إطار القلم إلى Native Canvas فعلي ويتحقق من البكسلات ومسار الخط. |
+
+عجلة Pyxel التي استُخدمت لها SHA-256:
+`c15e9e4ff4bc63e3525270ca1f6236ed745c48531e3f726f36292290585cd97f`.
+يمكن أيضًا استدعاء Ruby وRust الموجودَين على `PATH`. أُعيد اختبار
+Ruby 3.3.14 وRust 1.85.1 من حزم Debian موثوقة معزولة، تفعيلًا
+للمحوّلات الموجودة سلفًا. هذا لا يغيّر نتائج الاختبار السابق على ويندوز.
+
+```sh
+PYTHONPATH=engine python engine/rose.py pen workforce-verify \
+  --only Ruby --only Rust --only Raku --only Vala --only CFDG \
+  --only 'Anti-Grain Geometry' --only Pyxel --only 'LÖVE' --only OpenHSP \
+  --extension-profiles /trusted/profiles \
+  --out /tmp/pen-native-followup --approve-run --approve-write --require-all
+```
+
+## الدفعة السادسة: C# وAnimCJK وShan Shui وPyMO (ويندوز 11، 2026-12-04)
+
+المسارات في `workforce_dec4_batch6.py`. كل بند يشغّل الأصل بمدخل ثابت، ويراجع
+ناتجه بحساب مستقل، ثم يمرّره للقلم الذي يرسم PNG (`verified_png`). ملفات المصدر
+تُفحص ببصمة SHA-256 قبل الاستعمال، والمتصفح يعمل محليًا والشبكة مغلقة.
+
+| البند | الملف تحت `--extension-profiles` | ما يُفحص |
+|---|---|---|
+| C# | لا شيء؛ `csc.exe` من .NET Framework 4.x على ويندوز | برنامج C# مترجم يحسب منحنيين بيزيه بأعداد صحيحة؛ تُطابق ٦٦ نقطة بخوارزمية De Casteljau بكسور دقيقة. |
+| AnimCJK | `animcjk-native/27704.svg` من الالتزام `5bcfadee2ecd` | يقرأ خطوط 永 الخمسة بترتيبها (`--d:1s…5s`)، ويشغّل حركة CSS الأصلية في Chromium: لا حبر قبل الضربة الأولى، وكل منتصفات الخطوط مغطاة بعد الأخيرة. |
+| Shan Shui | `shanshui-native/index.html` من الالتزام `9f754d2b2e73` | المولّد الأصلي بالبذرة 1729، يُشغَّل مرتين، ويجب أن يتطابق SVG حرفيًا؛ ثم عينة ثابتة من خطوطه داخل إطار قص يرسمها القلم بحبر واحد. |
+| Pymo | `pymo-native/src` و`source-commit.txt` = `ba24f5f8d891` | `BVHParser` و`MocapParameterizer('position')` على ملف المشي الأصلي (1064 إطارًا)؛ يُشترط بقاء طول عظمة الساعد-اليد ثابتًا ومساويًا لإزاحة BVH. يرسم القلم ست وضعيات للهيكل. |
+
+```sh
+PYTHONPATH=engine python engine/rose.py pen workforce-verify \
+  --only 'C#' --only AnimCJK --only 'Shan Shui' --only Pymo \
+  --extension-profiles /trusted/profiles --out pen-batch6 --approve-run --approve-write --require-all
+```
+
+ملاحظات ويندوز من نفس اليوم: HSP أعيد اختباره بنجاح بملف `hsp-3.7` على النسخة
+الحالية. بند C يفشل إذا كان أول `gcc` على `PATH` هو مترجم i386 القديم المرفق مع
+Free Pascal؛ هذا عطل بيئة وليس في المحوّل. بتقديم WinLibs GCC 16.2.0 على `PATH` نجح C (`verified_png`). ملف `dolittle-3.31.zip` المحلي تالف
+(ليس أرشيف zip صالحًا)، فبقي Dolittle دون إثبات.
+
+مشهد كامل مترابط: `scripts/e2e_pen_scene.py` (AnimCJK ← PyMO ← Librosa ← Blender + MP4)،
+وكشف الحالة الموحد: `scripts/workforce_status_173.py`.
+
+الأدلة: `docs/verification/20261204-windows/` (JSON الفحص الكامل، صور الدفعة، إيصال المشهد)، والكشف `docs/verification/STATUS_173_20261204.csv`.
