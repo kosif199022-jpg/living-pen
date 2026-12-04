@@ -13,6 +13,14 @@ from living_pen.frame_exchange import make_packet
 from living_pen.unified_scene import LivingPenScene
 
 
+def _pinned_librosa():
+    """The audio profile is pinned; another installed librosa is not that profile."""
+    if not importlib.util.find_spec("librosa"):
+        return False
+    from importlib.metadata import version
+    return version("librosa") == "0.11.0"
+
+
 def write_track(path, bpm=120, silence=False):
     rate = 22050
     samples = np.zeros(rate * 10)
@@ -50,7 +58,7 @@ class BeatTimelineTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not enough"):
             apply_reveals(s, {"fps": 24, "beats": []})
 
-    @unittest.skipUnless(importlib.util.find_spec("librosa"), "requires optional librosa profile")
+    @unittest.skipUnless(_pinned_librosa(), "requires optional librosa==0.11.0 profile")
     def test_librosa_tracks_known_120_bpm_opposite_phase_stereo(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "click.wav"
@@ -78,7 +86,7 @@ class BeatTimelineTest(unittest.TestCase):
             self.assertEqual(payload["reveal_scene"]["layers"][0]["strokes"][0]["reveal"], beat_frames[:2])
             self.assertEqual(args.ext_func(args), 1)
 
-    @unittest.skipUnless(importlib.util.find_spec("librosa"), "requires optional librosa profile")
+    @unittest.skipUnless(_pinned_librosa(), "requires optional librosa==0.11.0 profile")
     def test_silent_audio_and_frame_bound(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "silent.wav"

@@ -1,4 +1,5 @@
 """Contract and optional native integration checks for the libmypaint worker."""
+import sys
 import hashlib
 import io
 import os
@@ -32,7 +33,9 @@ class MyPaintTests(unittest.TestCase):
             fake = profile / LIB
             fake.parent.mkdir(parents=True)
             fake.write_bytes(b"not a runtime")
-            with self.assertRaisesRegex(ValueError, "unrecognized"):
+            # Off Linux x86-64 the Debian profile is refused before the library is read.
+            expected = (ValueError, "unrecognized") if sys.platform.startswith("linux") else (FileNotFoundError, "Debian amd64")
+            with self.assertRaisesRegex(*expected):
                 render_libmypaint(packet, tmp, profile)
 
     def test_blank_and_out_of_bounds_rejected(self):

@@ -20,7 +20,7 @@ from . import (compiled_curve, frame_exchange, global_drawing, go_physics,
                workforce_b5_interpreters, workforce_b5_geometry, workforce_b5_logo,
                workforce_b5_art, workforce_b5_numeric, workforce_wake_cgal,
                workforce_wake_mypaint, workforce_dec4_lang, workforce_dec4_vector,
-               workforce_dec4_art, workforce_dec4_regional)
+               workforce_dec4_art, workforce_dec4_regional, workforce_dec4_batch6)
 
 SCHEMA = "living-pen.workforce-proof.v1"
 HERE = Path(__file__).resolve().parent
@@ -44,7 +44,7 @@ EXTENSION_GEOMETRY = {
 WEB_RASTERS = {'p5.js':workforce_visual_web.render_p5, 'Atrament':workforce_atrament.render_atrament}
 EXTERNAL_RASTERS = workforce_typeset.NAMES + ('Asymptote','libmypaint','Anti-Grain Geometry','Pyxel','LÖVE') + tuple(WEB_RASTERS)
 PROBES += (tuple(NATIVE_CURVES) + tuple(workforce_three_native.RENDER) + workforce_compiler_native.NAMES
-           + workforce_shader_native.GEOMETRY + tuple(EXTENSION_GEOMETRY) + EXTERNAL_RASTERS + workforce_b5_art.NAMES + ("CFDG",))
+           + workforce_shader_native.GEOMETRY + tuple(EXTENSION_GEOMETRY) + EXTERNAL_RASTERS + workforce_b5_art.NAMES + ("CFDG",) + workforce_dec4_batch6.NAMES)
 TOOLS = ('FFmpeg','Blender') + workforce_extras.RENDER_TOOLS + tuple(workforce_three_native.RENDER) + EXTERNAL_RASTERS + workforce_b5_art.NAMES
 GLOBAL = {"Wenyan":"wenyan","Lua":"lua","HSP":"hsp","Paper.js":"paper"}
 SPEC = dict(version=1,width=96,height=96,fps=12,frames=12,background=[245,238,221],layers=[
@@ -161,7 +161,16 @@ def global_version(key, profiles_root, temporary):
     return None
 
 
+def plan_strokes(strokes, ink=False):
+    from .description_plan import compile_plan
+    palette=([38,34,40],) if ink else ([133,32,62],[28,64,110],[46,94,52],[150,92,20])
+    return compile_plan(256,256,{},[dict(points=s,width=2 if ink else 3,rgb=palette[i%len(palette)]) for i,s in enumerate(strokes)])
+
+
 def run_png(name, root, *, profiles_root, nadesiko_dir, tonyu_dir, extension_profiles):
+    if name in workforce_dec4_batch6.NAMES:
+        strokes,meta=workforce_dec4_batch6.strokes(name,root,extension_profiles)
+        return plan_strokes(strokes,ink=name=="Shan Shui"),meta
     if name=="CFDG":
         return workforce_dec4_vector.cfdg_plan(name,root,extension_profiles)
     if name in workforce_compiler_native.NAMES:
@@ -329,7 +338,7 @@ def qualify(only=None, *, out, approved=False, profiles_root=None, nadesiko_dir=
                 else:
                     spec,meta=run_png(name,Path(tmp),profiles_root=profiles_root,
                                       nadesiko_dir=nadesiko_dir,tonyu_dir=tonyu_dir,extension_profiles=extension_profiles)
-                    evidence=dict(meta,**write_png(spec,target/(name.lower().replace(".","-").replace("+","p")+".png")))
+                    evidence=dict(meta,**write_png(spec,target/(name.lower().replace(".","-").replace("+","p").replace("#","sharp").replace(" ","-")+".png")))
                     verification="verified_png"
             row.update(verification=verification,**evidence)
         except FileNotFoundError as exc:

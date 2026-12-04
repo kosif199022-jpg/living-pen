@@ -54,7 +54,7 @@ def build(packet, out):
     with out.open("xb"):
         pass
     try:
-        if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=str(out), check_existing=False) or not out.stat().st_size:
+        if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=str(out), check_existing=False, compress=False) or not out.stat().st_size:
             raise RuntimeError("native blend was not saved")
     except BaseException:
         out.unlink(missing_ok=True)

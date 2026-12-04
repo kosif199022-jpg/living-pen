@@ -205,3 +205,32 @@ PYTHONPATH=engine python engine/rose.py pen workforce-verify \
   --extension-profiles /trusted/profiles \
   --out /tmp/pen-native-followup --approve-run --approve-write --require-all
 ```
+
+## الدفعة السادسة: C# وAnimCJK وShan Shui وPyMO (ويندوز 11، 2026-12-04)
+
+المسارات في `workforce_dec4_batch6.py`. كل بند يشغّل الأصل بمدخل ثابت، ويراجع
+ناتجه بحساب مستقل، ثم يمرّره للقلم الذي يرسم PNG (`verified_png`). ملفات المصدر
+تُفحص ببصمة SHA-256 قبل الاستعمال، والمتصفح يعمل محليًا والشبكة مغلقة.
+
+| البند | الملف تحت `--extension-profiles` | ما يُفحص |
+|---|---|---|
+| C# | لا شيء؛ `csc.exe` من .NET Framework 4.x على ويندوز | برنامج C# مترجم يحسب منحنيين بيزيه بأعداد صحيحة؛ تُطابق ٦٦ نقطة بخوارزمية De Casteljau بكسور دقيقة. |
+| AnimCJK | `animcjk-native/27704.svg` من الالتزام `5bcfadee2ecd` | يقرأ خطوط 永 الخمسة بترتيبها (`--d:1s…5s`)، ويشغّل حركة CSS الأصلية في Chromium: لا حبر قبل الضربة الأولى، وكل منتصفات الخطوط مغطاة بعد الأخيرة. |
+| Shan Shui | `shanshui-native/index.html` من الالتزام `9f754d2b2e73` | المولّد الأصلي بالبذرة 1729، يُشغَّل مرتين، ويجب أن يتطابق SVG حرفيًا؛ ثم عينة ثابتة من خطوطه داخل إطار قص يرسمها القلم بحبر واحد. |
+| Pymo | `pymo-native/src` و`source-commit.txt` = `ba24f5f8d891` | `BVHParser` و`MocapParameterizer('position')` على ملف المشي الأصلي (1064 إطارًا)؛ يُشترط بقاء طول عظمة الساعد-اليد ثابتًا ومساويًا لإزاحة BVH. يرسم القلم ست وضعيات للهيكل. |
+
+```sh
+PYTHONPATH=engine python engine/rose.py pen workforce-verify \
+  --only 'C#' --only AnimCJK --only 'Shan Shui' --only Pymo \
+  --extension-profiles /trusted/profiles --out pen-batch6 --approve-run --approve-write --require-all
+```
+
+ملاحظات ويندوز من نفس اليوم: HSP أعيد اختباره بنجاح بملف `hsp-3.7` على النسخة
+الحالية. بند C يفشل إذا كان أول `gcc` على `PATH` هو مترجم i386 القديم المرفق مع
+Free Pascal؛ هذا عطل بيئة وليس في المحوّل. بتقديم WinLibs GCC 16.2.0 على `PATH` نجح C (`verified_png`). ملف `dolittle-3.31.zip` المحلي تالف
+(ليس أرشيف zip صالحًا)، فبقي Dolittle دون إثبات.
+
+مشهد كامل مترابط: `scripts/e2e_pen_scene.py` (AnimCJK ← PyMO ← Librosa ← Blender + MP4)،
+وكشف الحالة الموحد: `scripts/workforce_status_173.py`.
+
+الأدلة: `docs/verification/20261204-windows/` (JSON الفحص الكامل، صور الدفعة، إيصال المشهد)، والكشف `docs/verification/STATUS_173_20261204.csv`.
