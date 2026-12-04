@@ -44,6 +44,7 @@ rows=(0..16).map {|i| "[#{curve(10,25,75,90,i)},#{curve(12,70,70,12,i)}]"}
 puts "[" + rows.join(",") + "]"
 """),
     "Clojure": ("curve.clj", """
+(require 'clojure.string)
 (defn blend [a b i] (+ (* a (- 16 i)) (* b i)))
 (defn curve [a b c d i]
   (let [ab (blend a b i), bc (blend b c i), cd (blend c d i)]
