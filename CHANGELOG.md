@@ -3,6 +3,33 @@
 All notable changes to this project are documented here.
 Format follows Keep a Changelog. Dates are in YYYY-MM-DD.
 
+## [Unreleased] — 2026-12-05 — Living Pen Pro
+
+### Added
+
+- `engine/living_pen/pro/`: `brushes.py` (16 pressure brushes: grain, bristles, buildup, erase, smudge),
+  `layers.py` (ten blend modes, OpenRaster export and import), `smart.py` (stabilisers, simplify, simulated
+  pressure, shape recognition, symmetry, perspective snap), `fill.py` (gap-closing bucket fill, gradients),
+  `vector.py` (SVG path / shape / transform import, pressure-width SVG export), `book_tools.py` (hatching, value
+  study, gamut mask, perspective, figure scale, screen divisions, copperplate guides; each cites its lesson file
+  and rule numbers), `knowledge.py` (search over the `teach/` rules), `document.py` (one JSON document for a
+  drawing), `cli.py` (`rose.py pen pro ...`).
+- `inverse.paint_curved`: curved strokes along isophotes (Hertzmann 1998); `replay` draws both stroke kinds.
+- Studio: live drawing page at `/draw` (`studio_ui/draw.*`), API routes `/api/pro/*`.
+- MCP: `living_pen_pro_brushes`, `living_pen_pro_sample`, `living_pen_pro_draw`, `living_pen_pro_recognize`,
+  `living_pen_pro_advise`. Server version 1.1.0.
+- `engine/test_living_pen_pro.py`: 26 tests, in CI. `examples/pro_demo.py`, `docs/LIVING_PEN_PRO.md`.
+
+### Changed
+
+- `scripts/install-living-pen.py`: the smoke test checks the tools by name (no longer "exactly three") and
+  also renders a Pro drawing.
+
+### Known limits
+
+- Shape recognition reads a hand-drawn hexagon as a circle more often than not (42% correct in 300 trials).
+- ORA files are checked by reading them back and against the spec layout, not yet opened in Krita or GIMP.
+
 ## [Unreleased] — 2026-12-03 — Stages 3–6, real parts
 
 ### Added

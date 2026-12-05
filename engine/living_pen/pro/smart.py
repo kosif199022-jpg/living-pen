@@ -200,7 +200,7 @@ def recognize(points, tolerance=0.06):
     ax = np.sqrt(2 * np.maximum(evals, 1e-12))
     rot = math.atan2(evecs[1, 1], evecs[0, 1])
     ell = _circle_points(p.mean(0), ax[1], ax[0], rot)
-    cands.append((_poly_error(p, ell) / size * 1.15, "ellipse", ell,
+    cands.append((_poly_error(p, ell) / size, "ellipse", ell,
                   dict(center=p.mean(0).round(2).tolist(), rx=round(float(ax[1]), 2), ry=round(float(ax[0]), 2),
                        rotation=round(math.degrees(rot), 2))))
     # polygon: corners from RDP on the closed loop, started at the point farthest from the centroid
@@ -227,7 +227,8 @@ def recognize(points, tolerance=0.06):
                 kind = "rectangle"
                 params = dict(center=m.round(2).tolist(), width=round(2 * hw, 2), height=round(2 * hh, 2),
                               rotation=round(math.degrees(math.atan2(u[1], u[0])), 2))
-        cands.append((_poly_error(p, shape) / size * (0.8 if k <= 4 else 1.0), kind, shape, params))
+        # many-cornered polygons also fit round shapes, so they must win clearly
+        cands.append((_poly_error(p, shape) / size * (0.85 if k <= 4 else 1.35), kind, shape, params))
     if ratio > 0.9:
         cands = [x for x in cands if x[1] != "ellipse"] or cands
     err, kind, shape, params = min(cands, key=lambda x: x[0])
