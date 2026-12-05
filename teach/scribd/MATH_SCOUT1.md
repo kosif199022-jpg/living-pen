@@ -145,3 +145,8 @@ Notes on the gaps:
 - Line counts from `browser.open` are exact totals of the fetched text; line counts from search snippets are lower bounds (the index shows only a window).
 - No lesson files were written. No dua-reel or lyric-video work was touched.
 - No archive.org reads were used or presented as Scribd reads in this round.
+
+## تصحيحات المنسق (§437) — حكم "search-verified" ثبت خطؤه عند الفتح
+
+- **Stewart Precalculus, 7th ed. (الصف 13) — BLOCKED #44:** doc 1067373025 فاسد: مقدمة حقيقية حتى L1107، ثم شظايا عشوائية من عشرات الكتب غير ذات صلة (L1108–5617) — نفس نمط فساد Stewart Calculus (doc 1061937401). السجل `math-physics/stewart-precalculus-BLOCKED.md`. كشّاف بديل W10-SC-STEWARTPRE2 يعمل.
+- **تحذير مشدد على تحذير الترويسة (سطر 139):** ترويسة السبام («eBook PDF download — pay for instant download») لا تعني فقط "تجاهل الترويسة" — بل **ترتبط بالنسخ الفاسدة/المقطوعة** (ثبت في Stewart Calculus وStewart Precalculus وRoss)؛ أي مستند يحملها يحتاج فحص ذيل قبل أي حكم قابلية قراءة.
