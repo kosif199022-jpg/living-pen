@@ -161,6 +161,68 @@ def _poly_error(p, corners):
     return float(np.sqrt(np.mean(np.min(((p[:, None, :] - proj) ** 2).sum(-1), axis=1))))
 
 
+def _corner_polygon(loop):
+    """Corners from peaks of the turning angle on a closed loop (no repeated end point).
+
+    Returns (vertices as a closed polyline, concentration) or (None, 0). Each side is refit by
+    least squares and neighbouring sides are intersected, so hand wobble does not move corners.
+    `concentration` is the share of the total turning that happens at the corners: near 1 for
+    polygons, low for circles and ellipses, whose turning is spread evenly.
+    """
+    n = len(loop)
+    if n < 24:
+        return None, 0.0
+    w = max(3, n // 24)
+    raw = loop
+    loop = sum(np.roll(raw, o, 0) for o in range(-2, 3)) / 5.0     # calm hand jitter first
+    a = np.roll(loop, w, 0); b = np.roll(loop, -w, 0)
+    d1, d2 = loop - a, b - loop
+    turn = np.abs(np.arctan2(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0], (d1 * d2).sum(1)))
+    total = float(turn.sum()) or 1e-9
+    thr = max(float(np.median(turn)) * 2.5, 0.3)
+    peaks = []
+    for i in np.argsort(-turn):
+        if turn[i] < thr:
+            break
+        if all(min(abs(i - j), n - abs(i - j)) > 2 * w for j in peaks):
+            peaks.append(int(i))
+    if not 3 <= len(peaks) <= 12:
+        return None, 0.0
+    peaks.sort()
+
+    def fit_sides(pk):
+        out = []
+        for s0, s1 in zip(pk, pk[1:] + [pk[0] + n]):
+            idx = [(s0 + w + o) % n for o in range(max(1, s1 - s0 - 2 * w))]
+            seg = raw[idx] if len(idx) >= 2 else raw[[s0 % n, s1 % n]]
+            m = seg.mean(0)
+            _, _, vt = np.linalg.svd(seg - m)
+            out.append((m, vt[0]))
+        return out
+
+    lines = fit_sides(peaks)
+    while len(peaks) > 3:                       # a "corner" between two parallel sides is a wobble
+        bends = [abs(float(lines[i - 1][1] @ lines[i][1])) for i in range(len(peaks))]
+        i = int(np.argmax(bends))
+        if bends[i] < math.cos(math.radians(22)):
+            break
+        peaks.pop(i)
+        lines = fit_sides(peaks)
+    k = len(peaks)
+    if not 3 <= k <= 8:
+        return None, 0.0
+    conc = sum(float(turn[[(j + o) % n for o in range(-w, w + 1)]].sum()) for j in peaks) / total
+    verts = []
+    for (m1, u1), (m2, u2) in zip([lines[-1]] + lines[:-1], lines):
+        A = np.c_[u1, -u2]
+        if abs(np.linalg.det(A)) < 1e-6:
+            return None, 0.0
+        t = np.linalg.solve(A, m2 - m1)
+        verts.append(m1 + u1 * t[0])
+    verts = np.array(verts)
+    return np.r_[verts, verts[:1]], conc
+
+
 def recognize(points, tolerance=0.06):
     """Guess the shape the hand meant. Returns dict(kind, score, points, params).
 
@@ -208,27 +270,33 @@ def recognize(points, tolerance=0.06):
     loop = np.r_[p[:-1][start:], p[:-1][:start], p[:-1][start:start + 1]]
     corners = simplify(loop, tolerance=size * 0.07)
     k = len(corners) - 1
-    if 3 <= k <= 8:
-        kind, shape, params = ("triangle" if k == 3 else "polygon"), corners, dict(corners=k)
-        if k == 4:
-            v = corners[:-1]
-            e1 = [v[(i + 1) % 4] - v[i] for i in range(4)]
-            angs = [abs(math.degrees(math.acos(np.clip(-(e1[i] @ e1[i - 1]) / (np.linalg.norm(e1[i]) * np.linalg.norm(e1[i - 1])), -1, 1)))) for i in range(4)]
-            if all(abs(a - 90) < 20 for a in angs):                 # snap to a true rectangle
-                u = e1[0] / np.linalg.norm(e1[0])
-                if abs(u[0]) > 0.97 or abs(u[1]) > 0.97:             # nearly axis-aligned: make it exact
-                    u = np.array([1.0, 0.0]) if abs(u[0]) > abs(u[1]) else np.array([0.0, 1.0])
-                n_ = np.array([-u[1], u[0]])
-                a_, b_ = (v - v.mean(0)) @ u, (v - v.mean(0)) @ n_
-                hw, hh = float(np.abs(a_).mean()), float(np.abs(b_).mean())
-                m = v.mean(0)
-                shape = np.array([m - u * hw - n_ * hh, m + u * hw - n_ * hh, m + u * hw + n_ * hh,
-                                  m - u * hw + n_ * hh, m - u * hw - n_ * hh])
-                kind = "rectangle"
-                params = dict(center=m.round(2).tolist(), width=round(2 * hw, 2), height=round(2 * hh, 2),
-                              rotation=round(math.degrees(math.atan2(u[1], u[0])), 2))
-        # many-cornered polygons also fit round shapes, so they must win clearly
-        cands.append((_poly_error(p, shape) / size * (0.85 if k <= 4 else 1.35), kind, shape, params))
+    turned, conc = _corner_polygon(p[:-1])
+    corner_sets = [(corners, 0.0)]
+    if turned is not None and conc > 0.55:                          # turning gathers at corners
+        corner_sets.append((turned, conc))
+    for corners, conc in corner_sets:
+        k = len(corners) - 1
+        if 3 <= k <= 8:
+            kind, shape, params = ("triangle" if k == 3 else "polygon"), corners, dict(corners=k)
+            if k == 4:
+                v = corners[:-1]
+                e1 = [v[(i + 1) % 4] - v[i] for i in range(4)]
+                angs = [abs(math.degrees(math.acos(np.clip(-(e1[i] @ e1[i - 1]) / (np.linalg.norm(e1[i]) * np.linalg.norm(e1[i - 1])), -1, 1)))) for i in range(4)]
+                if all(abs(a - 90) < 20 for a in angs):                 # snap to a true rectangle
+                    u = e1[0] / np.linalg.norm(e1[0])
+                    if abs(u[0]) > 0.97 or abs(u[1]) > 0.97:             # nearly axis-aligned: make it exact
+                        u = np.array([1.0, 0.0]) if abs(u[0]) > abs(u[1]) else np.array([0.0, 1.0])
+                    n_ = np.array([-u[1], u[0]])
+                    a_, b_ = (v - v.mean(0)) @ u, (v - v.mean(0)) @ n_
+                    hw, hh = float(np.abs(a_).mean()), float(np.abs(b_).mean())
+                    m = v.mean(0)
+                    shape = np.array([m - u * hw - n_ * hh, m + u * hw - n_ * hh, m + u * hw + n_ * hh,
+                                      m - u * hw + n_ * hh, m - u * hw - n_ * hh])
+                    kind = "rectangle"
+                    params = dict(center=m.round(2).tolist(), width=round(2 * hw, 2), height=round(2 * hh, 2),
+                                  rotation=round(math.degrees(math.atan2(u[1], u[0])), 2))
+            # many-cornered polygons also fit round shapes, so they must win clearly; each extra corner costs a little
+            cands.append((_poly_error(p, shape) / size * (0.85 if (k <= 4 or conc > 0.55) else 1.35) * (1 + 0.015 * (k - 3)), kind, shape, params))
     if ratio > 0.9:
         cands = [x for x in cands if x[1] != "ellipse"] or cands
     err, kind, shape, params = min(cands, key=lambda x: x[0])

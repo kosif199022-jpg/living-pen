@@ -107,6 +107,14 @@ class LayerTests(unittest.TestCase):
 
 
 class SmartTests(unittest.TestCase):
+    def test_pentagons_and_hexagons_keep_their_corners(self):
+        rng = np.random.default_rng(3)
+        for k in (5, 6):
+            v = [(200 + 100 * math.cos(2 * math.pi * i / k + 0.3), 200 + 100 * math.sin(2 * math.pi * i / k + 0.3)) for i in range(k)]
+            pts = smart.resample(v + [v[0]], n=200)
+            hits = sum(smart.recognize(pts + rng.normal(0, 2, pts.shape))["params"].get("corners") == k for _ in range(10))
+            self.assertGreaterEqual(hits, 8, k)
+
     def test_shapes_are_recognised_from_shaky_input(self):
         t = np.linspace(0.1, 2 * math.pi + 0.05, 70)
         cases = {
