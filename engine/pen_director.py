@@ -24,6 +24,14 @@ Rule sources actually read (rule ids are traceable to these files):
   (Bargue drawing course).
 - GURNEY-*  : teach/drawing/color-and-light-gurney.md
   (Gurney, Color and Light).
+- WHITE / PROMPT-* : teach/prompt-writing/prompt-patterns-white.md
+  (White et al., Prompt Patterns for Effective LLM Use — full read,
+  Scribd doc 753537702; 6 pattern rules + 6 checks, applied 2026-12-05).
+- DIRECTOR-RULE-PROMPT-ANATOMY : teach/prompt-writing/
+  google-prompt-engineering-guide.md (Google, Prompt Engineering, Feb
+  2025 — full read, Scribd doc 846554774; prompt anatomy: role/context
+  first, then action, composition, format + aspect ratio, positive
+  instructions with at most one negative constraint; applied 2026-12-05).
 - AHLFORS-* : teach/math-physics/ahlfors-complex-analysis.md
   (Ahlfors, Complex Analysis, 2nd ed. — stereographic projection,
   conformal maps and Mobius transformations).
@@ -58,7 +66,9 @@ Red Rose 2.5D cinema renderer, imported by ``storyboard.py``), so this
 module lives in ``pen_director.py`` and does not touch it.
 """
 
-__all__ = ["direct", "critique", "RULES", "KINDS"]
+import re
+
+__all__ = ["direct", "critique", "check_prompt_anatomy", "RULES", "KINDS"]
 
 KINDS = ("portrait", "landscape", "figure", "still_life")
 
@@ -135,6 +145,30 @@ RULES = {
     "GURNEY-23": ("color-and-light-gurney.md",
                   "خريطة الجاموت: مثلث يحدد ما يجوز",
                   ("portrait", "landscape", "figure", "still_life")),
+    # --- White et al., prompt patterns (prompt-patterns-white.md) ---
+    "PROMPT-PERSONA": ("prompt-patterns-white.md",
+                       "الدور يحدّد الذوق قبل التفاصيل",
+                       ("portrait", "landscape", "figure", "still_life")),
+    "PROMPT-TEMPLATE": ("prompt-patterns-white.md",
+                        "قالب ثابت بخانات بأحرف كبيرة",
+                        ("portrait", "landscape", "figure", "still_life")),
+    "PROMPT-FACTCHECK": ("prompt-patterns-white.md",
+                         "قائمة حقائق قابلة للفحص في نهاية البرومبت",
+                         ("portrait", "figure")),
+    "PROMPT-REFLECTION": ("prompt-patterns-white.md",
+                          "تبرير واحد للزاوية والإضاءة",
+                          ("portrait", "landscape", "figure", "still_life")),
+    "PROMPT-CONTEXT": ("prompt-patterns-white.md",
+                       "قائمتا ضمّن واستبعد صراحة",
+                       ("portrait", "landscape", "figure", "still_life")),
+    "PROMPT-ALTERNATIVES": ("prompt-patterns-white.md",
+                            "بديل واحد قبل تثبيت الاختيار",
+                            ("portrait", "landscape", "figure")),
+    # --- Google, Prompt Engineering (google-prompt-engineering-guide.md) ---
+    "DIRECTOR-RULE-PROMPT-ANATOMY": (
+        "google-prompt-engineering-guide.md",
+        "البرومبت له تشريح: دور وسياق ثم فعل ثم تكوين ثم صيغة ونسبة أبعاد",
+        ("portrait", "landscape", "figure", "still_life")),
     # --- Ahlfors, complex analysis: projection & conformal maps ---
     "AHLFORS-4": ("ahlfors-complex-analysis.md",
                   "الكرة الريمانية والإسقاط المجسّم",
@@ -223,8 +257,8 @@ _DEFAULT_PLANS = {
         "palette": "limited harmonious palette within one gamut triangle: "
                    "warm skin tones against muted greys; warm light makes "
                    "cool shadows",
-        "background": "plain dark unobtrusive background that never "
-                      "competes with the face",
+        "background": "plain dark unobtrusive background that stays "
+                      "behind the face",
         "style": "classical oil portrait painting, in the manner of "
                  "John Collier",
         "mood": "calm and dignified, natural expression",
@@ -273,7 +307,7 @@ _DEFAULT_PLANS = {
                  "before any modelling",
         "mood": "quiet and studied",
         "composition": "shadow boundary first, then modelling; half-tones "
-                       "left as soft transitions, never outlined",
+                       "left as soft transitions",
     },
 }
 
@@ -309,6 +343,58 @@ def _contains_unnegated(text, phrase):
         if not any(neg in before for neg in _NEGATIONS):
             return True
         start = idx + len(phrase)
+
+
+# --- Prompt-anatomy check (Google, Prompt Engineering) ---
+# Unlike the image checks in _CHECKS, this one reads the prompt text
+# itself (direction["image_prompt"]), not an observation note: a prompt
+# has an anatomy — role/context first, then the action, then the
+# composition, then the output format and aspect ratio — and it uses
+# positive instructions with at most one negative constraint.
+_PROMPT_ANATOMY_RULE = "DIRECTOR-RULE-PROMPT-ANATOMY"
+_PROMPT_NEGATIVES_RE = re.compile(
+    r"\b(?:no|not|never|without|don't|avoid|can't|cannot)\b")
+_PROMPT_COMPOSITION_PHRASES = (
+    "close-up", "wide shot", "centered", "centered", "full body",
+    "full figure", "head and shoulders", "wide framing",
+    "off-centre", "off-center", "fills the frame", "fill the frame")
+_PROMPT_COMPOSITION_WORDS_RE = re.compile(r"\b(?:left|right)\b")
+_PROMPT_ROLE_MARKERS = ("in the manner of", "painting", "drawing",
+                        "photograph", "cinematic", "as a ")
+_PROMPT_RATIO_TOKENS = ("9:16", "9 : 16", "vertical",
+                        "portrait orientation")
+
+
+def check_prompt_anatomy(prompt):
+    """Check a prompt's anatomy (Google rule).
+
+    Returns a dict with ``status`` ("pass"/"fail"), ``missing`` (the
+    layers that are absent, named), ``negatives`` (count of negative
+    constraints found) and ``note`` (one-line human-readable summary).
+    """
+    text = str(prompt).casefold()
+    missing = []
+    first_sentence = text.split(".")[0]
+    if not any(m in first_sentence for m in _PROMPT_ROLE_MARKERS):
+        missing.append("role/context clause before the action")
+    if not any(t in text for t in _PROMPT_RATIO_TOKENS):
+        missing.append("explicit aspect ratio (9:16 vertical)")
+    if (not any(p in text for p in _PROMPT_COMPOSITION_PHRASES)
+            and not _PROMPT_COMPOSITION_WORDS_RE.search(text)):
+        missing.append("concrete composition (framing/placement)")
+    negatives = len(_PROMPT_NEGATIVES_RE.findall(text))
+    if negatives > 1:
+        missing.append("at most one negative constraint "
+                       "(found %d)" % negatives)
+    if missing:
+        return {"status": "fail", "missing": missing,
+                "negatives": negatives,
+                "note": "prompt anatomy incomplete: " + "; ".join(missing)}
+    return {"status": "pass", "missing": [], "negatives": negatives,
+            "note": "prompt anatomy complete: role/context, aspect ratio, "
+                    "composition, at most one negative constraint"}
+
+
 _CHECKS = {
     "likeness": (
         "COLLIER-1",
@@ -419,6 +505,65 @@ _CHECKS = {
         "draw the shadow boundary before any modelling; it is the most "
         "important edge after the outline",
     ),
+    # --- White et al., prompt patterns (observation notes describe the
+    # prompt the direction issued, e.g. "prompt states role as ...") ---
+    "prompt_role": (
+        "PROMPT-PERSONA",
+        ("as a classical portrait painter", "as a cinematographer",
+         "act as a", "in the role of"),
+        ("no role", "generic style", "any style"),
+        "state one explicit artistic role at the start of the prompt; "
+        "the role sets taste, light and composition",
+    ),
+    "prompt_template": (
+        "PROMPT-TEMPLATE",
+        ("composition:", "light:", "background:", "pose:"),
+        ("no template", "free-form paragraph", "missing background"),
+        "rewrite the prompt into the fixed template COMPOSITION / LIGHT / "
+        "POSE / BACKGROUND / STYLE with every slot filled",
+    ),
+    "prompt_factcheck": (
+        "PROMPT-FACTCHECK",
+        ("fact check", "check the proportions", "verify the"),
+        ("no facts to check", "unchecked details"),
+        "append a short checkable fact list (proportions, fingers, light "
+        "direction, clothing colours) to verify the image against",
+    ),
+    "prompt_reflection": (
+        "PROMPT-REFLECTION",
+        ("because the light", "chosen because",
+         "this angle works because"),
+        ("no reason given", "arbitrary choice"),
+        "add one sentence justifying the chosen angle and lighting",
+    ),
+    "prompt_context": (
+        "PROMPT-CONTEXT",
+        ("include:", "exclude:", "no third character",
+         "no text in the image"),
+        ("extra character", "text in the image", "unwanted object"),
+        "add explicit include/exclude lists; exclude any third character "
+        "and any text inside the image",
+    ),
+    "prompt_alternatives": (
+        "PROMPT-ALTERNATIVES",
+        ("alternative:", "instead of", "compared with"),
+        ("only option", "no alternative considered"),
+        "consider at least one alternative angle or lighting setup and "
+        "compare it briefly before fixing the choice",
+    ),
+    # --- Google, prompt anatomy: checked against the prompt text itself
+    # (see check_prompt_anatomy), not against an observation note. The
+    # expected/contradicting slots are unused; the fix is what critique
+    # appends when the prompt fails its anatomy. ---
+    "prompt_anatomy": (
+        "DIRECTOR-RULE-PROMPT-ANATOMY",
+        (),
+        (),
+        "rewrite the prompt in layers — role/context first, then the "
+        "action with the subject, then the composition, then the output "
+        "format and aspect ratio (9:16 vertical); use positive "
+        "instructions and keep at most one negative constraint",
+    ),
     # --- Math/physics checks (not in portrait: its conforming test
     # requires every check to pass, and these need their own notes) ---
     "golden_ratio": (
@@ -455,15 +600,26 @@ _CHECKS = {
 KIND_CHECKS = {
     "portrait": ("likeness", "character", "usual_appearance", "caricature",
                  "dignity", "framing", "view", "background", "light",
-                 "value_separation", "shadow", "gamut"),
+                 "value_separation", "shadow", "gamut",
+                 "prompt_role", "prompt_template", "prompt_factcheck",
+                 "prompt_reflection", "prompt_context",
+                 "prompt_alternatives", "prompt_anatomy"),
     "landscape": ("one_light_plan", "value_separation", "shadow", "gamut",
                   "shadow_boundary", "golden_ratio", "motion_curve",
-                  "symmetry"),
+                  "symmetry",
+                  "prompt_role", "prompt_template", "prompt_reflection",
+                  "prompt_context", "prompt_alternatives",
+                  "prompt_anatomy"),
     "figure": ("caricature", "dignity", "view", "light",
                "value_separation", "shadow", "gamut", "shadow_boundary",
-               "golden_ratio", "motion_curve", "symmetry"),
+               "golden_ratio", "motion_curve", "symmetry",
+               "prompt_role", "prompt_template", "prompt_factcheck",
+               "prompt_reflection", "prompt_context",
+               "prompt_alternatives", "prompt_anatomy"),
     "still_life": ("light", "value_separation", "shadow", "gamut",
-                   "shadow_boundary", "golden_ratio", "symmetry"),
+                   "shadow_boundary", "golden_ratio", "symmetry",
+                   "prompt_role", "prompt_template", "prompt_reflection",
+                   "prompt_context", "prompt_anatomy"),
 }
 
 
@@ -480,8 +636,8 @@ def _build_prompt(kind, brief, plan):
             "{style}: a faithful, recognizable likeness of {brief}, "
             "{subject}, {framing}, in {view}, {mood}. "
             "{light}, with a clear five-step value separation between "
-            "light and shadow; shadows transparent with reflected light, "
-            "never flat black. {background}. {palette}."
+            "light and shadow; shadows transparent with reflected light. "
+            "{background}. {palette}."
         ).format(style=plan["style"], brief=brief, subject=plan["subject"],
                  framing=plan["framing"], view=plan["view"],
                  mood=plan["mood"], light=plan["light"],
@@ -538,6 +694,9 @@ def _build_prompt(kind, brief, plan):
                  "local angles are preserved (conformal), circles map "
                  "to circles; areas scale by the Jacobian; the group "
                  "sits at a golden-ratio division.")
+    # Format is part of the prompt itself (Google anatomy rule): every
+    # prompt the Pen writes states its output format and aspect ratio.
+    body += " Format: 9:16 vertical (1080×1920)."
     return body
 
 
@@ -631,6 +790,23 @@ def critique(observations, direction):
                 expected, contradicts = (("profile",),
                                          ("three-quarter", "three quarter",
                                           "frontal", "front view"))
+        # The prompt-anatomy check reads the prompt text itself, not an
+        # observation note (Google rule): role/context, aspect ratio,
+        # composition, at most one negative constraint.
+        if aspect == "prompt_anatomy":
+            anatomy = check_prompt_anatomy(
+                direction.get("image_prompt") or "")
+            if anatomy["status"] == "fail":
+                checks.append({"rule": _PROMPT_ANATOMY_RULE,
+                               "aspect": aspect, "status": "fail",
+                               "note": "prompt violates the rule: %s"
+                                       % anatomy["note"]})
+                failed.append(aspect)
+            else:
+                checks.append({"rule": _PROMPT_ANATOMY_RULE,
+                               "aspect": aspect, "status": "pass",
+                               "note": anatomy["note"]})
+            continue
         note = observations.get(aspect)
         if note is None or not str(note).strip():
             checks.append({"rule": rule_id, "aspect": aspect,

@@ -9,7 +9,8 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from pen_director import direct, critique, RULES, KINDS  # noqa: E402
+from pen_director import (direct, critique, check_prompt_anatomy,  # noqa: E402
+                          RULES, KINDS)
 
 
 def test_portrait_defaults_apply_collier_rules():
@@ -73,6 +74,17 @@ def test_critique_passes_conforming_observations():
         "value_separation": "clear value separation, five-step gap",
         "shadow": "transparent shadow with reflected light in shadow",
         "gamut": "limited palette, harmonious, within gamut",
+        "prompt_role": "prompt states role as a classical portrait painter",
+        "prompt_template": "prompt follows the fixed template: "
+                           "composition: light: background: pose: style:",
+        "prompt_factcheck": "fact check list appended: proportions, "
+                            "fingers, light direction",
+        "prompt_reflection": "three-quarter angle chosen because the "
+                             "light flatters the sitter",
+        "prompt_context": "include: sitter, plain background; exclude: "
+                          "no third character, no text in the image",
+        "prompt_alternatives": "alternative: frontal view considered "
+                               "instead of three-quarter",
     }
     result = critique(obs, d)
     assert result["verdict"] == "pass", result["checks"]
@@ -229,11 +241,14 @@ def test_math_physics_critique_checks():
 
 
 def test_portrait_conforming_observations_still_pass_with_math_rules():
-    # Design guard: portrait applies the new math rules but carries NO
-    # new critique checks, so the conforming-observations pass is kept.
+    # Design guard: portrait applies the new math rules and the prompt
+    # rules (White patterns + Google anatomy); the conforming
+    # observations now cover the prompt aspects too, so the pass holds.
     d = direct("a man in his everyday grey shirt")
     assert "AHLFORS-34" in d["rules_applied"]
     assert "APOSTOL-30" in d["rules_applied"]
+    assert "PROMPT-PERSONA" in d["rules_applied"]
+    assert "DIRECTOR-RULE-PROMPT-ANATOMY" in d["rules_applied"]
     obs = {
         "likeness": "recognizable, faithful likeness of the sitter",
         "character": "distinctive features kept, character kept",
@@ -247,10 +262,96 @@ def test_portrait_conforming_observations_still_pass_with_math_rules():
         "value_separation": "clear value separation, five-step gap",
         "shadow": "transparent shadow with reflected light in shadow",
         "gamut": "limited palette, harmonious, within gamut",
+        "prompt_role": "prompt states role as a classical portrait painter",
+        "prompt_template": "prompt follows the fixed template: "
+                           "composition: light: background: pose: style:",
+        "prompt_factcheck": "fact check list appended: proportions, "
+                            "fingers, light direction",
+        "prompt_reflection": "three-quarter angle chosen because the "
+                             "light flatters the sitter",
+        "prompt_context": "include: sitter, plain background; exclude: "
+                          "no third character, no text in the image",
+        "prompt_alternatives": "alternative: frontal view considered "
+                               "instead of three-quarter",
     }
     result = critique(obs, d)
     assert result["verdict"] == "pass", result["checks"]
     assert all(c["status"] == "pass" for c in result["checks"])
+
+
+def test_director_prompt_patterns():
+    # White et al., prompt patterns (2026-12-05): the six pattern rules
+    # are registered and their six checks pass on conforming notes and
+    # fail on violating notes.
+    d = direct("a girl with a long braid standing in the rain")
+    for rid in ("PROMPT-PERSONA", "PROMPT-TEMPLATE", "PROMPT-FACTCHECK",
+                "PROMPT-REFLECTION", "PROMPT-CONTEXT", "PROMPT-ALTERNATIVES"):
+        assert rid in d["rules_applied"], rid
+    ok = critique({
+        "prompt_role": "prompt states role as a classical portrait painter",
+        "prompt_template": "prompt follows the fixed template: "
+                           "composition: light: background: pose: style:",
+        "prompt_factcheck": "fact check list appended: proportions, "
+                            "fingers, light direction",
+        "prompt_reflection": "three-quarter angle chosen because the "
+                             "light flatters the sitter",
+        "prompt_context": "include: sitter, plain background; exclude: "
+                          "no third character, no text in the image",
+        "prompt_alternatives": "alternative: frontal view considered "
+                               "instead of three-quarter",
+    }, d)
+    by_aspect = {c["aspect"]: c["status"] for c in ok["checks"]}
+    for aspect in ("prompt_role", "prompt_template", "prompt_factcheck",
+                   "prompt_reflection", "prompt_context",
+                   "prompt_alternatives"):
+        assert by_aspect[aspect] == "pass", (aspect, by_aspect)
+    assert ok["verdict"] == "pass", ok["checks"]
+    bad = critique({
+        "prompt_role": "generic style, no role stated",
+        "prompt_context": "extra character in the background, "
+                          "text in the image",
+    }, d)
+    assert bad["verdict"] == "revise"
+    assert set(bad["failed_aspects"]) == {"prompt_role", "prompt_context"}
+
+
+def test_director_prompt_anatomy_layers():
+    # Google, Prompt Engineering (2026-12-05): direct() writes prompts
+    # with a role/context, an explicit aspect ratio, a composition token
+    # and at most one negative constraint.
+    d = direct("a girl with a long braid standing in the rain")
+    assert "DIRECTOR-RULE-PROMPT-ANATOMY" in d["rules_applied"]
+    prompt = d["image_prompt"]
+    assert "9:16" in prompt, prompt
+    anatomy = check_prompt_anatomy(prompt)
+    assert anatomy["status"] == "pass", anatomy
+    assert anatomy["negatives"] <= 1
+
+
+def test_critique_rejects_prompt_without_aspect_ratio():
+    direction = {"kind": "portrait",
+                 "image_prompt": "a classical oil portrait painting of a "
+                                 "girl with a long braid, head and "
+                                 "shoulders, three-quarter view",
+                 "shot_plan": {"view": "three-quarter view"}}
+    result = critique({}, direction)
+    by_aspect = {c["aspect"]: c for c in result["checks"]}
+    assert by_aspect["prompt_anatomy"]["status"] == "fail"
+    assert "aspect ratio" in by_aspect["prompt_anatomy"]["note"]
+    assert result["verdict"] == "revise"
+    assert "DIRECTOR-RULE-PROMPT-ANATOMY" in result["revised_prompt"]
+
+
+def test_critique_rejects_two_negative_constraints():
+    direction = {"kind": "portrait",
+                 "image_prompt": "a classical oil portrait painting, 9:16 "
+                                 "vertical, head and shoulders, no rain, "
+                                 "without text",
+                 "shot_plan": {"view": "three-quarter view"}}
+    result = critique({}, direction)
+    by_aspect = {c["aspect"]: c for c in result["checks"]}
+    assert by_aspect["prompt_anatomy"]["status"] == "fail"
+    assert "negative constraint" in by_aspect["prompt_anatomy"]["note"]
 
 
 _TESTS = [v for k, v in sorted(globals().items())
