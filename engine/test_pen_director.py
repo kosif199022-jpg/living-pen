@@ -10,7 +10,44 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from pen_director import (direct, critique, check_prompt_anatomy,  # noqa: E402
-                          RULES, KINDS)
+                          RULES, KINDS,
+                          check_workflow_4q,
+                          check_programming_prompt_anatomy_6,
+                          check_prompt_anatomy_6, check_asking_anatomy,
+                          score_prompt_anatomy,
+                          check_role_precision_context,
+                          check_dev_prompt_discipline,
+                          check_steele_four_ingredients, check_prompteng_34,
+                          check_copy_chain_a_b, check_prompt_formula,
+                          check_create_slots, check_domain_pack_complete,
+                          check_enterprise_prompt_structure,
+                          check_explicit_constraint,
+                          check_prompt_prescriptive_structure,
+                          check_arabic_500_shape,
+                          check_microsoft_anatomy_complete,
+                          check_creator_prompt_complete, check_vault_slots_8,
+                          check_funnel_image_brief, check_profit_prompt_slots,
+                          check_educational_prompt_slots,
+                          check_midjourney_four_slot_structure,
+                          check_midjourney_prompt_formula,
+                          check_midjourney_three_parts, check_mj_v5_params,
+                          check_sref_style_lock, check_midjourney_craft_11,
+                          check_image_formula_10,
+                          check_photoreal_prompt_slots,
+                          check_fantasy_prompt_world,
+                          check_abstract_prompt_slots,
+                          check_dalle_photo_variables,
+                          check_sd_two_structures, check_sd_prompt_anatomy,
+                          check_leonardo_prompt_formula,
+                          check_leonardo_generator_two_structures,
+                          check_leonardo_examples_two_modes,
+                          check_dalle_prompt_ladder,
+                          check_letsenhance_three_part_prompt,
+                          check_knight_dragon_identity_lock,
+                          check_illustration_prompt_ladder,
+                          check_ugc_ad_five_step_prompt,
+                          check_faceless_fitness_workflow,
+                          repair_midjourney_four_slot)
 
 
 def test_portrait_defaults_apply_collier_rules():
@@ -85,6 +122,16 @@ def test_critique_passes_conforming_observations():
                           "no third character, no text in the image",
         "prompt_alternatives": "alternative: frontal view considered "
                                "instead of three-quarter",
+        "schmidt_elicit": "specifications elicited by questions asked "
+                          "before fixing",
+        "schmidt_stop": "explicit stop condition: stop when the likeness "
+                        "is faithful",
+        "schmidt_contradiction": "checked for contradictions; "
+                                 "specifications consistent",
+        "schmidt_derive": "derived from a general pattern; pattern applied",
+        "schmidt_quality": "quality attributes named: maintainable and "
+                           "reliable",
+        "schmidt_narrow": "alternatives considered; options kept open",
     }
     result = critique(obs, d)
     assert result["verdict"] == "pass", result["checks"]
@@ -273,6 +320,16 @@ def test_portrait_conforming_observations_still_pass_with_math_rules():
                           "no third character, no text in the image",
         "prompt_alternatives": "alternative: frontal view considered "
                                "instead of three-quarter",
+        "schmidt_elicit": "specifications elicited by questions asked "
+                          "before fixing",
+        "schmidt_stop": "explicit stop condition: stop when the likeness "
+                        "is faithful",
+        "schmidt_contradiction": "checked for contradictions; "
+                                 "specifications consistent",
+        "schmidt_derive": "derived from a general pattern; pattern applied",
+        "schmidt_quality": "quality attributes named: maintainable and "
+                           "reliable",
+        "schmidt_narrow": "alternatives considered; options kept open",
     }
     result = critique(obs, d)
     assert result["verdict"] == "pass", result["checks"]
@@ -352,6 +409,520 @@ def test_critique_rejects_two_negative_constraints():
     by_aspect = {c["aspect"]: c for c in result["checks"]}
     assert by_aspect["prompt_anatomy"]["status"] == "fail"
     assert "negative constraint" in by_aspect["prompt_anatomy"]["note"]
+
+
+# --- New Director rules (2026-12-05 merge of all prompt lessons) ---
+# Each test: the engine's own output passes the check, and a prompt
+# missing the rule's core element fails it.
+
+_PORTRAIT_BRIEF = "a girl with a long braid standing in the rain"
+_LANDSCAPE_BRIEF = "a valley at golden hour"
+
+
+def test_director_workflow_4q_complete():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_workflow_4q(d["image_prompt"], d)["status"] == "pass"
+    assert check_workflow_4q("a girl", {})["status"] == "fail"
+
+
+def test_director_programming_prompt_anatomy_6():
+    d = direct(_PORTRAIT_BRIEF)
+    result = check_programming_prompt_anatomy_6(d["image_prompt"], d)
+    assert result["status"] == "pass", result
+    assert check_programming_prompt_anatomy_6(
+        "a girl", {})["status"] == "fail"
+
+
+def test_director_prompt_anatomy_6_complete():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_prompt_anatomy_6(d["image_prompt"], d)["status"] == "pass"
+    assert check_prompt_anatomy_6("a girl", {})["status"] == "fail"
+
+
+def test_director_asking_anatomy_score():
+    d = direct(_PORTRAIT_BRIEF)
+    scored = score_prompt_anatomy(d["image_prompt"], d)
+    assert scored["score"] == 7, scored
+    assert check_asking_anatomy(d["image_prompt"], d)["status"] == "pass"
+    # The bare-topic prompt scores far below the 80/100 bar (7 points).
+    assert score_prompt_anatomy("a girl")["score"] <= 2
+    assert check_asking_anatomy("a girl", {})["status"] == "fail"
+
+
+def test_director_role_precision_context():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_role_precision_context(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_role_precision_context("a girl", {})["status"] == "fail"
+
+
+def test_director_dev_prompt_discipline():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_dev_prompt_discipline(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_dev_prompt_discipline("a girl", {})["status"] == "fail"
+
+
+def test_director_steele_four_ingredients():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_steele_four_ingredients(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_steele_four_ingredients("a girl", {})["status"] == "fail"
+
+
+def test_director_prompteng_34():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_prompteng_34(d["image_prompt"], d)["status"] == "pass"
+    assert check_prompteng_34("a girl", {})["status"] == "fail"
+
+
+def test_director_copy_chain_a_b():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_copy_chain_a_b(d["image_prompt"], d)["status"] == "pass"
+    # An unkeepable claim ("No. 1", "best") fails the chain.
+    assert check_copy_chain_a_b(
+        "Paint the best portrait in the world, No. 1, for everyone",
+        {})["status"] == "fail"
+
+
+def test_director_prompt_formula():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_prompt_formula(d["image_prompt"], d)["status"] == "pass"
+    assert check_prompt_formula("a girl", {})["status"] == "fail"
+
+
+def test_director_create_slots():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_create_slots(d["image_prompt"], d)["status"] == "pass"
+    assert check_create_slots("a girl", {})["status"] == "fail"
+
+
+def test_director_domain_pack_complete():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_domain_pack_complete(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_domain_pack_complete("a girl", {})["status"] == "fail"
+
+
+def test_director_enterprise_prompt_structure():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_enterprise_prompt_structure(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_enterprise_prompt_structure(
+        "a girl", {})["status"] == "fail"
+
+
+def test_director_explicit_constraint():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_explicit_constraint(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_explicit_constraint("a girl", {})["status"] == "fail"
+
+
+def test_director_prompt_prescriptive_structure():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_prompt_prescriptive_structure(
+        d["image_prompt"], d)["status"] == "pass"
+    # Prescriptive rule (e): two previous failures rebuild the prompt
+    # from anatomy instead of patching the failed text.
+    failing = direct(_PORTRAIT_BRIEF, failures=2)
+    result = critique({"view": "profile view"}, failing)
+    assert result["verdict"] == "revise"
+    assert "Rebuilt from anatomy" in result["revised_prompt"]
+
+
+def test_director_arabic_500_shape_complete():
+    for kind in KINDS:
+        brief = _LANDSCAPE_BRIEF if kind == "landscape" else _PORTRAIT_BRIEF
+        d = direct(brief, kind=kind)
+        assert check_arabic_500_shape(
+            d["image_prompt"], d)["status"] == "pass", kind
+    # Two medium tokens fail the one-medium rule.
+    assert check_arabic_500_shape(
+        "Paint a portrait in oil painting and charcoal drawing, "
+        "three-quarter view, 9:16 vertical", {})["status"] == "fail"
+
+
+def test_microsoft_prompt_anatomy_complete():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_microsoft_anatomy_complete(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_microsoft_anatomy_complete(
+        "a girl", {})["status"] == "fail"
+
+
+def test_director_creator_prompt_complete():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_creator_prompt_complete(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_creator_prompt_complete("a girl", {})["status"] == "fail"
+
+
+def test_director_vault_slots_8():
+    d = direct(_PORTRAIT_BRIEF)
+    assert check_vault_slots_8(d["image_prompt"], d)["status"] == "pass"
+    # The honesty filter: a likeness of a named real person is refused.
+    fake = ("Paint a likeness of Brad Pitt in oil painting, 9:16 "
+            "vertical, subject Brad Pitt, style classical, light soft, "
+            "mood calm, setting studio, background plain.")
+    result = check_vault_slots_8(fake, {"brief": "a portrait"})
+    assert result["status"] == "fail", result
+    assert "fake likeness" in result["note"]
+
+
+def test_director_funnel_image_brief():
+    d = direct(_PORTRAIT_BRIEF, purpose="funnel",
+               pain="wasting time on weak prompts",
+               benefit="save time and get better results",
+               formula="AIDA", focal_action="one hero shot")
+    assert check_funnel_image_brief(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_funnel_image_brief(
+        "Paint a portrait for a funnel", {"purpose": "funnel"}
+        )["status"] == "fail"
+
+
+def test_director_profit_prompt_slots():
+    d = direct(_PORTRAIT_BRIEF, purpose="profit")
+    assert check_profit_prompt_slots(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_profit_prompt_slots(
+        "how to earn money fast", {"purpose": "profit"}
+        )["status"] == "fail"
+
+
+def test_director_educational_prompt_slots():
+    good = ("Role: I am a math teacher for grade 5. Topic: fractions. "
+            "Output: lesson plan - objectives, introduction, explanation, "
+            "activity, assessment questions. Audience: students. Tone: "
+            "simple and engaging. Assessment: 10 questions with an "
+            "answer key.")
+    assert check_educational_prompt_slots(
+        good, {"purpose": "educational"})["status"] == "pass"
+    assert check_educational_prompt_slots(
+        "Write a lesson plan about fractions.",
+        {"purpose": "educational"})["status"] == "fail"
+    # A non-educational prompt does not apply.
+    assert check_educational_prompt_slots(
+        "Paint a portrait", {})["status"] == "unknown"
+
+
+def test_midjourney_four_slot_structure():
+    d = direct(_PORTRAIT_BRIEF, engine="midjourney")
+    result = check_midjourney_four_slot_structure(d["image_prompt"], d)
+    assert result["status"] == "pass", result
+    # Nine or more comma slots fail.
+    many = ("Create a portrait of a girl, with three-quarter view, head "
+            "and shoulders, cinematic effect, calm mood, at golden hour, "
+            "Kodak Portra 400 film, contemporary era, soft light, "
+            "85mm lens --ar 9:16 --v 6")
+    assert check_midjourney_four_slot_structure(many, {})["status"] == "fail"
+    # The repair moves the style after the subject and the lens last.
+    broken = ("85mm f/1.8 lens, in the manner of John Collier, Create a "
+              "portrait of a girl, with three-quarter view "
+              "--ar 9:16 --v 6")
+    repaired = repair_midjourney_four_slot(broken)
+    assert repaired.index("Create a portrait") < repaired.index(
+        "in the manner of")
+    assert repaired.index("in the manner of") < repaired.index("85mm")
+
+
+def test_midjourney_prompt_formula():
+    d = direct(_PORTRAIT_BRIEF, engine="midjourney")
+    assert check_midjourney_prompt_formula(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_midjourney_prompt_formula(
+        "Create a portrait of a girl, with three-quarter view, "
+        "in oil painting", {})["status"] == "fail"
+
+
+def test_midjourney_three_parts():
+    d = direct(_PORTRAIT_BRIEF, engine="midjourney")
+    assert check_midjourney_three_parts(
+        d["image_prompt"], d)["status"] == "pass"
+    # A linguistic negation in the subject part fails.
+    assert check_midjourney_three_parts(
+        "Create a portrait of a girl without a hat, in oil painting "
+        "--ar 9:16 --v 6 --stylize 300", {})["status"] == "fail"
+
+
+def test_mj_v5_params():
+    d = direct(_PORTRAIT_BRIEF, engine="midjourney", version="5")
+    assert check_mj_v5_params(d["image_prompt"], d)["status"] == "pass"
+    d6 = direct(_PORTRAIT_BRIEF, engine="midjourney")
+    assert check_mj_v5_params(d6["image_prompt"], d6)["status"] == "unknown"
+
+
+def test_sref_style_lock():
+    d = direct(_PORTRAIT_BRIEF, engine="midjourney",
+               sref="123456789", sw=200)
+    assert check_sref_style_lock(d["image_prompt"], d)["status"] == "pass"
+    assert "--sw 200" in d["image_prompt"]
+    # --sw 100 is the default and is not written.
+    d100 = direct(_PORTRAIT_BRIEF, engine="midjourney",
+                  sref="123456789", sw=100)
+    assert "--sw" not in d100["image_prompt"]
+    assert check_sref_style_lock(
+        d100["image_prompt"], d100)["status"] == "pass"
+    # Four references fail the three-reference cap.
+    assert check_sref_style_lock(
+        "Create a portrait --sref 111 222 333 444 --sw 200 --v 6 "
+        "--ar 9:16 --stylize 300", {})["status"] == "fail"
+    # --sw above 400 without a stated role fails.
+    assert check_sref_style_lock(
+        "Create a portrait --sref 111 --sw 500 --v 6 --ar 9:16 "
+        "--stylize 300", {})["status"] == "fail"
+
+
+def test_midjourney_craft_11():
+    d = direct(_PORTRAIT_BRIEF, engine="midjourney")
+    assert check_midjourney_craft_11(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_midjourney_craft_11(
+        "Create a portrait of a girl, with three-quarter view, "
+        "in oil painting", {})["status"] == "fail"
+
+
+def test_image_formula_10():
+    d = direct(_PORTRAIT_BRIEF, engine="midjourney")
+    assert check_image_formula_10(d["image_prompt"], d)["status"] == "pass"
+    # Exactly one mood word: a second mood fails.
+    assert check_image_formula_10(
+        d["image_prompt"] + ", dramatic mood", d)["status"] == "fail"
+
+
+def test_photoreal_prompt_slots():
+    d = direct(_PORTRAIT_BRIEF, engine="midjourney")
+    assert check_photoreal_prompt_slots(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_photoreal_prompt_slots(
+        "Create a photorealistic portrait of a girl, with "
+        "three-quarter view, in oil painting", {})["status"] == "fail"
+
+
+def test_fantasy_prompt_world():
+    d = direct(_PORTRAIT_BRIEF, engine="midjourney", fantasy=True,
+               archetype="warrior", motive="steadfast")
+    assert check_fantasy_prompt_world(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_fantasy_prompt_world(
+        "Create a portrait of a girl, with a steadfast motive, soft "
+        "light, in oil painting --ar 9:16",
+        {"fantasy": True, "motive": "steadfast"})["status"] == "fail"
+
+
+def test_abstract_prompt_slots():
+    d = direct(_PORTRAIT_BRIEF, engine="midjourney", abstract=True)
+    assert check_abstract_prompt_slots(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_abstract_prompt_slots(
+        "Create an abstract composition of a girl, muted palette, "
+        "plain background, three-quarter view, calm mood, 85mm lens, "
+        "rendered in Midjourney --ar 9:16 --v 6",
+        {"abstract": True,
+         "style_family": "geometric abstraction"})["status"] == "fail"
+
+
+def test_dalle_photo_variables():
+    d = direct(_PORTRAIT_BRIEF, engine="dalle")
+    assert check_dalle_photo_variables(
+        d["image_prompt"], d)["status"] == "pass"
+    # The five variables out of order fail.
+    assert check_dalle_photo_variables(
+        "Create a photorealistic portrait, Kodak Portra 400 film, at "
+        "golden hour, three-quarter view, cinematic effect, "
+        "contemporary era", {"brief": "a girl"})["status"] == "fail"
+
+
+def test_sd_two_structures_complete_and_guarded():
+    d = direct(_PORTRAIT_BRIEF, engine="stable-diffusion")
+    assert check_sd_two_structures(d["image_prompt"], d)["status"] == "pass"
+    assert check_sd_prompt_anatomy(d["image_prompt"], d)["status"] == "pass"
+    # A weight outside 0.1-2.0 fails.
+    bad_weight = d["image_prompt"].replace("(burgundy:1.2)",
+                                          "(burgundy:3.0)")
+    assert check_sd_two_structures(
+        bad_weight, d)["status"] == "fail"
+    # A named real person in a face context is refused.
+    real_person = d["image_prompt"] + ", Brad Pitt"
+    assert check_sd_prompt_anatomy(
+        real_person, d)["status"] == "fail"
+
+
+def test_sd_prompt_anatomy_complete_and_weighted():
+    d = direct(_PORTRAIT_BRIEF, engine="stable-diffusion")
+    assert check_sd_prompt_anatomy(d["image_prompt"], d)["status"] == "pass"
+    # No separate negative-prompt field fails.
+    assert check_sd_prompt_anatomy(
+        d["image_prompt"], {})["status"] == "fail"
+
+
+def test_leonardo_prompt_formula_complete_and_ordered():
+    d = direct(_PORTRAIT_BRIEF, engine="leonardo")
+    assert check_leonardo_prompt_formula(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_leonardo_generator_two_structures(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_leonardo_examples_two_modes(
+        d["image_prompt"], d)["status"] == "pass"
+    # The paragraph mode does not apply to the five-slot formula.
+    p = direct(_PORTRAIT_BRIEF, engine="leonardo",
+               leonardo_mode="paragraph")
+    assert check_leonardo_prompt_formula(
+        p["image_prompt"], p)["status"] == "unknown"
+    assert check_leonardo_examples_two_modes(
+        p["image_prompt"], p)["status"] == "pass"
+
+
+def test_leonardo_generator_two_structures():
+    d = direct(_PORTRAIT_BRIEF, engine="leonardo")
+    assert check_leonardo_generator_two_structures(
+        d["image_prompt"], d)["status"] == "pass"
+    # No {} details fail.
+    assert check_leonardo_generator_two_structures(
+        "a portrait of a girl in oil painting style, three-quarter "
+        "view, 85mm lens, highly detailed render, 8k",
+        {"engine": "leonardo"})["status"] == "fail"
+
+
+def test_leonardo_examples_two_modes_complete():
+    d = direct(_PORTRAIT_BRIEF, engine="leonardo")
+    assert check_leonardo_examples_two_modes(
+        d["image_prompt"], d)["status"] == "pass"
+    # Midjourney parameters are refused in Leonardo prompts.
+    assert check_leonardo_examples_two_modes(
+        d["image_prompt"] + " --ar 9:16",
+        d)["status"] == "fail"
+
+
+def test_dalle_prompt_ladder_complete_and_ordered():
+    d = direct(_PORTRAIT_BRIEF, engine="dalle")
+    assert check_dalle_prompt_ladder(
+        d["image_prompt"], d)["status"] == "pass"
+    assert check_dalle_photo_variables(
+        d["image_prompt"], d)["status"] == "pass"
+    # A living-artist style is refused.
+    assert check_dalle_prompt_ladder(
+        d["image_prompt"].replace("classical portraiture", "Banksy"),
+        d)["status"] == "fail"
+    # A fusion with no link fails.
+    assert check_dalle_prompt_ladder(
+        "A girl and a dragon standing in the rain, three-quarter view, "
+        "cinematic effect, at golden hour, Kodak Portra 400 film, "
+        "contemporary era, soft light, 85mm lens, in the style of "
+        "classical portraiture, vertical 9:16 portrait orientation, "
+        "vivid colours, highly detailed, photorealistic",
+        {"engine": "dalle", "brief": _PORTRAIT_BRIEF})["status"] == "fail"
+
+
+def test_letsenhance_three_part_prompt_complete_and_routed():
+    d = direct(_PORTRAIT_BRIEF, engine="letsenhance",
+               length_band="medium")
+    assert check_letsenhance_three_part_prompt(
+        d["image_prompt"], d)["status"] == "pass"
+    words = len(d["image_prompt"].split())
+    assert 30 <= words <= 50, words
+    # The same sentence in the short band (10-20 words) fails.
+    short = direct(_PORTRAIT_BRIEF, engine="letsenhance",
+                   length_band="short")
+    assert check_letsenhance_three_part_prompt(
+        short["image_prompt"], short)["status"] == "fail"
+
+
+def test_knight_dragon_identity_lock_complete_and_guarded():
+    d = direct(_PORTRAIT_BRIEF, engine="knight-dragon")
+    assert check_knight_dragon_identity_lock(
+        d["image_prompt"], d)["status"] == "pass"
+    dragon = direct(_PORTRAIT_BRIEF, engine="knight-dragon",
+                    shot="dragon", video=True)
+    assert check_knight_dragon_identity_lock(
+        dragon["image_prompt"], dragon)["status"] == "pass"
+    assert "16:9" in dragon["image_prompt"]
+    # Two declared changes fail the one-change rule.
+    assert check_knight_dragon_identity_lock(
+        d["image_prompt"] + " Change: also the coat colour.",
+        d)["status"] == "fail"
+
+
+def test_illustration_prompt_ladder_complete_and_staged():
+    d = direct(_PORTRAIT_BRIEF, engine="illustration")
+    assert check_illustration_prompt_ladder(
+        d["image_prompt"], d)["status"] == "pass"
+    assert len(d["illustration_stages"]) >= 2
+    # One stage only fails.
+    one_stage = dict(d)
+    one_stage["illustration_stages"] = [{"stage": 1, "adds": "short"}]
+    assert check_illustration_prompt_ladder(
+        d["image_prompt"], one_stage)["status"] == "fail"
+
+
+def test_ugc_ad_five_step_prompt_complete():
+    d = direct(_PORTRAIT_BRIEF, engine="ugc")
+    assert check_ugc_ad_five_step_prompt(
+        d["image_prompt"], d)["status"] == "pass"
+    assert len(d["image_prompt"].split()) >= 100
+    # No dialogue section fails.
+    no_dialogue = d["image_prompt"].split(" Dialogue:")[0]
+    assert check_ugc_ad_five_step_prompt(
+        no_dialogue, d)["status"] == "fail"
+
+
+def test_faceless_fitness_workflow_complete_and_consistent():
+    d = direct(_PORTRAIT_BRIEF, engine="faceless")
+    assert check_faceless_fitness_workflow(
+        d["image_prompt"], d)["status"] == "pass"
+    # A framing outside the closed list fails.
+    bad = direct(_PORTRAIT_BRIEF, engine="faceless",
+                 framing="extreme close-up")
+    assert check_faceless_fitness_workflow(
+        bad["image_prompt"], bad)["status"] == "fail"
+
+
+def test_director_engine_outputs_pass_critique():
+    # Every engine's output passes critique() with no failing check,
+    # for every kind (observation notes are empty, so observation
+    # checks stay "unknown" and only prompt-text checks decide).
+    briefs = {"portrait": _PORTRAIT_BRIEF,
+              "landscape": _LANDSCAPE_BRIEF,
+              "figure": "a dancer standing in a studio",
+              "still_life": "a bowl of fruit on a wooden table"}
+    engines = [("prose", {}), ("midjourney", {}),
+               ("midjourney", {"version": "5"}),
+               ("midjourney", {"sref": "123456789", "sw": 200}),
+               ("midjourney", {"fantasy": True, "archetype": "warrior",
+                               "motive": "steadfast"}),
+               ("midjourney", {"abstract": True}),
+               ("stable-diffusion", {}), ("leonardo", {}),
+               ("leonardo", {"leonardo_mode": "paragraph"}),
+               ("dalle", {}), ("letsenhance", {"length_band": "medium"}),
+               ("illustration", {}), ("ugc", {}), ("knight-dragon", {}),
+               ("knight-dragon", {"shot": "dragon", "video": True}),
+               ("faceless", {})]
+    for kind, brief in briefs.items():
+        for engine, opts in engines:
+            d = direct(brief, kind=kind, engine=engine, **opts)
+            result = critique({}, d)
+            failed = [c for c in result["checks"]
+                      if c["status"] == "fail"]
+            assert not failed, (kind, engine, opts, failed)
+            assert result["verdict"] == "pass", (kind, engine, opts)
+
+
+def test_director_schmidt_observations_fail_on_violation():
+    d = direct(_PORTRAIT_BRIEF)
+    bad = critique({
+        "schmidt_elicit": "fixed without asking, assumed specifications",
+        "schmidt_stop": "no stop condition, keeps going forever",
+        "schmidt_contradiction": "contradictory specifications kept",
+        "schmidt_derive": "no pattern, built from scratch each time",
+        "schmidt_quality": "unmaintainable and unreliable",
+        "schmidt_narrow": "narrowed to the first option immediately",
+    }, d)
+    failed = {c["aspect"] for c in bad["checks"]
+              if c["status"] == "fail"}
+    assert {"schmidt_elicit", "schmidt_stop", "schmidt_contradiction",
+            "schmidt_derive", "schmidt_quality",
+            "schmidt_narrow"} <= failed, failed
 
 
 _TESTS = [v for k, v in sorted(globals().items())
