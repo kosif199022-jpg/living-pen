@@ -251,3 +251,43 @@ Free Pascal؛ هذا عطل بيئة وليس في المحوّل. بتقديم 
 المسارات الثلاثة ويندوز x64 فقط في هذه الدفعة.
 
 الأدلة: `docs/verification/20261204-windows/verification_batch7.json`، والكشف بعد الدفعة: ٨٣ شغّال حاليًا، ٨٦ محتاج اعتماد أو محوّل، ٤ مراجع بحثية.
+
+## تحقق إضافي على Linux x86-64: ٥ ديسمبر ٢٠٢٦
+
+يُعاد تشغيل هذه الأدوات من مصادر ثابتة في وقت الاختبار؛ لا ينزّل المحرك
+برامج تلقائيًا ولا يستقبل كودًا من المشروع. استعمل صفحة المصدر للتحقق من
+الإصدار وجهّز ملفات التشغيل في مجلد معزول خارج المستودع.
+
+| البند | ملف التشغيل | ما اختُبر |
+|---|---|---|
+| BQN | `dec5-bqn/BQN` من [CBQN v0.12.0](https://github.com/dzaima/CBQN/tree/v0.12.0) | برنامج مصفوفات BQN أصلي يحسب منحنيين (٦٦ نقطة). تُقارن النقاط بحساب De Casteljau مستقل قبل التصيير. |
+| Wa | `wa-native/wa.zip` من [Wa v1.8.0](https://github.com/wa-lang/wa/releases/tag/v1.8.0) | ترجمة برنامج Wa فعلي إلى WebAssembly وتشغيل الناتج والتحقق من ٦٦ نقطة. `Wa` و`WaPEN` بندان مستقلان. |
+| Ezhil | `ezhil-native/`، أرشيف [Ezhil](https://github.com/Ezhil-Language-Foundation/Ezhil-Lang) المثبّت في الدفعة السابعة و[Open-Tamil 1.1](https://pypi.org/project/Open-Tamil/1.1/) | تشغيل اختبار Tamil نفسه على Linux؛ لا يُحسب بندًا إضافيًا فوق نتيجته التاريخية على Windows. |
+| Enoki | `dec5-enoki/source/include` من [Enoki v0.1.0](https://github.com/mitsuba-renderer/enoki/tree/v0.1.0) | يترجم G++ برنامجًا بـ Enoki Float4 وSSE4.2، يتطابق مع مرجع عددي لوردة من ٦٥ نقطة ويصيّرها القلم. |
+
+بناء CBQN المفحوص على Debian x86-64 مع GCC 14.2.0، دون تثبيت نظامي:
+
+```sh
+git clone --depth 1 --branch v0.12.0 https://github.com/dzaima/CBQN.git /tmp/CBQN
+cd /tmp/CBQN
+git rev-parse HEAD  # b4db324a99d6590d91b9b09bc36847f3254c1543
+git submodule update --init build/bytecodeSubmodule
+git -C build/bytecodeSubmodule rev-parse HEAD  # 156b47caf895f6706811c5c34bbbbaf192b8018b
+make c-makeonly FFI=0 REPLXX=0 j=3
+sha256sum BQN  # 9bc69dc6894deda1001081332fcb3b84164969a5c7f4e7f6bcfaad2d78d53569
+```
+
+لا تُنفّذ نسخة أخرى ببصمة مختلفة؛ قد يختلف الملف التنفيذي مع مترجم أو
+إعداد بناء آخر، ويحتاج عندها إلى إعادة تحقق بدل تعطيل فحص البصمة. الإصدار
+الأكثر صرامة يربط Wa بأرشيف GitHub Linux amd64 وملفه التنفيذي ذوي البصمتين
+في وحدة العمل. يتحقق اختبار Enoki من بصمة شجرة الترويسات الأصلية.
+
+```sh
+PYTHONPATH=engine python engine/rose.py pen workforce-verify \
+  --only BQN --only Wa --only Enoki --only Ezhil --extension-profiles /trusted/profiles \
+  --out /tmp/pen-dec5-proof --approve-run --approve-write --require-all
+```
+
+قد تتطابق صور Wa وBQN لأنهما ينفّذان نفس هندسة الاختبار؛ دليل كل مسار
+هو التنفيذ المستقل ونتائجه العددية وبصمته الخاصة، لا مجرد اختلاف ملف الصورة.
+هذه أدلة لمهام فنية محددة، لا اعتماد لكل قدرات الأداة.
