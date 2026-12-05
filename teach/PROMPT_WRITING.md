@@ -18,6 +18,9 @@
 - مجلد الدروس: `teach/prompt-writing/` — دروس برومبتات النصوص؛ ودروس برومبتات
   الصور في `teach/prompt-image/` وقايمتها في `teach/PROMPT_IMAGE.md`
   (توسيع 2026-12-05 10:20: +8 كتب صور جديدة؛ الإجمالي المميز للمسارين 23).
+- **القايمة النهائية الـ50 للعرض على المالك: `teach/PROMPT_50_LIST.md`**
+  (اكتملت 2026-12-05 ~10:40: 50 كتابًا مميزًا مؤكدًا بأرقام مستندات حقيقية
+  + احتياطي + مستبعد + لم تُعثر).
   (اتأكدنا 2026-12-05: grep عن "prompt" في teach/ لقى إشارات عابرة بس، مفيش درس
   عن كتابة البرومنتات؛ أقرب حاجة درس `montage/mastering-google-veo3.md` عن Veo 3
   ودرس `external/dspy-reasoning.md` عن DSPy — ولا واحد فيهم درس كتابة برومبتات).
@@ -71,7 +74,8 @@ Ziegler وNathan Hunter) **مش موجودة على Scribd** حسب البحث (
 - Prompt Engineering for Generative AI — James Phoenix & Mike Taylor، O'Reilly 2024 — موجود PDF كامل على GitHub (PratyushDS/AI-Books) كمصدر بديل لو المالك وافق على القراءة من غير Scribd؛ مقتبس في شرائح كورسات على Scribd بس مش الكتاب نفسه.
 - Prompt Engineering for LLMs — John Berryman & Albert Ziegler، O'Reilly 2024 — مش موجود على Scribd.
 - The Art of Prompt Engineering with ChatGPT — Nathan Hunter — مش موجود على Scribd.
-- Prompt Engineering for Everyone — Apress 2026؛ Unlocking the Secrets of Prompt Engineering — Packt 2024؛ Prompt Engineering in Practice — Manning 2026؛ AI Prompt Engineering Absolute Beginner's Guide — Michael Miller، ديسمبر 2025 — مش موجودة على Scribd حسب البحث.
+- Prompt Engineering for Everyone — Apress 2026؛ Unlocking the Secrets of Prompt Engineering — Packt 2024؛ Prompt Engineering in Practice — Manning 2026 — مش موجودة على Scribd حسب البحث.
+- **تصحيح 2026-12-05 ~10:40:** كتاب Michael Miller ‏AI Prompt Engineering Absolute Beginner's Guide‏ **موجود على Scribd فعلًا (doc 1054022129)** — ملاحظة "مش موجود" القديمة كانت غلط بالنسبة للعنوان ده؛ الكتاب بقى #11 في `teach/PROMPT_50_LIST.md`.
 
 ## بدائل من خارج Scribd (لمرحلة لاحقة — مش ضمن مسار Scribd)
 
@@ -86,11 +90,21 @@ Ziegler وNathan Hunter) **مش موجودة على Scribd** حسب البحث (
   `teach/PROMPT_IMAGE.md`: 12 مؤكد، 8 جديدة + 4 متشاركة؛ الإجمالي المميز 23)؛
   كل درس يضيف قسم "قواعد مقترحة للمخرج" بقواعد جاهزة لسجل pen_director.py.
 - 2026-12-05 ~10:35: الدفعة الأولى من القرّاء (4): #1 دليل جوجل (846554774)، #2 الدليل الشامل (642972039)، #8 أنماط البرومبتات (753537702)، #11 دليل Midjourney (670568928 — درس صور).
+- 2026-12-05 ~10:40: الاكتشاف الموسع اكتمل — **القايمة الـ50 جاهزة في `teach/PROMPT_50_LIST.md`** (50 مؤكدًا مميزًا + احتياطي + مستبعد)؛ القرّاء الأربعة اللي اتقفلت قبل كده اتلغت مهمتهم.
+- 2026-12-05 10:27: **البوابة اترفعت بأمر المالك** ("اقراهم كلهم دلوقتي وابدأ القراءة فورًا") — القراءة بدأت فورًا من غير انتظار موافقة على القايمة.
+- 2026-12-05 ~10:41: الدفعة الأولى الجديدة (4 قرّاء): #1 دليل جوجل (846554774)، #2 الدليل الشامل (642972039)، #8 أنماط البرومبتات (753537702)، IMG-1 إتقان البرومبتات الواقعية (792112680 — درس صور). كل درس بيشمل قسم "القدرة المدمجة" (تعديل محرك دقيق + اختبار) — التطبيق عبر خط التطوير.
 
 ## الدروس المحسوبة
 
-(تُضاف هنا بعد QA وعدّ PROGRESS.md — ولا درس محسوب لحد دلوقتي.)
+- **2026-12-05 ~10:41 — Google Prompt Engineering Guide (doc 846554774) — 36 قاعدة / 10 تمارين** — أول درس في المسار؛ QA منسق (grep 36/10، ديمو خروج 0، شكلان PNG، Honesty Note كاملة)؛ PROGRESS.md §484؛ الإجماليات **558 / 22,467 / 5,669**. القدرة المدمجة: `DIRECTOR-RULE-PROMPT-ANATOMY` مقترحة لـ`engine/pen_director.py` (لم تُطبَّق بعد — عبر خط التطوير).
+- **2026-12-05 ~10:41 — Prompt Patterns for Effective LLM Use (doc 753537702) — 36 قاعدة / 10 تمارين** — QA منسق (grep 36/10، ديمو خروج 0، شكلان PNG، Honesty Note كاملة 0–2535)؛ PROGRESS.md §486؛ الإجماليات **560 / 22,539 / 5,689**. القدرة المدمجة: 6 قواعد جديدة مقترحة (PROMPT-PERSONA/TEMPLATE/FACTCHECK/REFLECTION/CONTEXT/ALTERNATIVES) + 6 فحوص + اختبار `test_director_prompt_patterns` (لم تُطبَّق بعد).
+- **2026-12-05 ~10:41 — Comprehensive Prompt Engineering Guide (doc 642972039) — 36 قاعدة / 10 تمارين** — QA منسق (grep 36/10، ديمو خروج 0، شكلان PNG، Honesty Note كاملة 783 سطرًا؛ تحفظ: مفيش قسم Midjourney/DALL-E رغم العنوان)؛ PROGRESS.md §487؛ الإجماليات **561 / 22,575 / 5,699**. القدرة المدمجة: قاعدة `PROMPTENG-34` (RGC) + `brief_context` + اختبار `test_prompteng_rgc_rule_registered` (لم تُطبَّق بعد).
+- **2026-12-05 ~10:35 — Master Advanced AI Prompt Engineering (doc 941097514) — 36 قاعدة / 10 تمارين** — QA منسق (grep 36/10، ديمو خروج 0 "ALL CHECKS PASSED"، شكلان PNG، Honesty Note كاملة 0–6623)؛ بلا إصلاح تنسيق — مجلد مستقل من الأول؛ PROGRESS.md §489؛ الإجماليات **562 / 22,611 / 5,709**. القدرة المدمجة: قاعدة `CREATE completeness` + اختبارا `test_direct_prompt_has_all_create_slots` و`test_critique_rejects_prompt_missing_tone` (لم تُطبَّق بعد).
+- **2026-12-05 ~10:36 — The Art of Asking ChatGPT (doc 634060079) — 36 قاعدة / 10 تمارين** — QA منسق (grep 36/10، ديمو خروج 0، جودة 0←100، شكلان PNG، Honesty Note كاملة 0–1908؛ فجوة مصرَّح بها: الفصل 25 غائب والفصل 26 عنوان عارٍ)؛ PROGRESS.md §490؛ الإجماليات **563 / 22,647 / 5,719**. القدرة المدمجة: قاعدة التشريح الكامل + `score_prompt_anatomy()` + ملف `tests/test_pen_director_prompt_anatomy.py` (لم تُطبَّق بعد).
+- **2026-12-05 ~10:37 — Prompt Engineering in the Enterprise (doc 967757135) — 36 قاعدة / 10 تمارين** — QA منسق (grep 36/10، ديمو خروج 0، PQM: EPF 73، شكلان PNG، Honesty Note قراءة 0–8243؛ **تحفظ موثَّق: 5 فجوات ~65 سطرًا — 1729–1750، 2606–2620، 5321–5330، 6205–6220، 7084–7090 — استمرار منتصف فقرة، لا إطار ناقص؛ الدرس محسوب مع تسجيل الفجوات**)؛ PROGRESS.md §491؛ الإجماليات **564 / 22,683 / 5,729**. القدرة المدمجة: قاعدة `enterprise_prompt_structure` + فحص `check_enterprise_prompt_structure` + 4 اختبارات (لم تُطبَّق بعد).
+
+(تُضاف باقي الدروس هنا بعد QA وعدّ PROGRESS.md.)
 
 ## BLOCKED / UNREAD
 
-(تُضاف هنا مع السبب — ولا كتاب محظور لحد دلوقتي.)
+- **2026-12-05 ~10:34 — Prompt Engineering: Empowering Communication (doc 921188552، #3 في القايمة) — BLOCKED مؤقت (429):** قراءة توقفت عند السطر 6037 من 11,910 (429 من خدمة المتصفح upstream، مش مؤكد من Scribd). فجوات: 3217–3310 و5523–5620. لا درس. الاستئناف: من السطر 6037 + سدّ الفجوتين بعد انتهاء حدّ الطلبات. السجل: `teach/prompt-writing/BLOCKED-prompt-engineering-empowering-communication.md`. PROGRESS.md §488.
