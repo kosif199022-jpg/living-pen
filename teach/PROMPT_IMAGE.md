@@ -11,6 +11,9 @@
   (direct/critique) أو لخط الأفلام والصور — التعديل على المحرك نفسه يتم عبر
   خط التطوير (اختبارات لازم تعدّي قبل الدمج).
 - القايمة الأم: `teach/PROMPT_WRITING.md` (مسار كتابة البرومنتات — 15 مؤكد).
+- **القايمة النهائية الـ50: `teach/PROMPT_50_LIST.md`** (اكتملت 2026-12-05 ~10:40).
+
+## العدد الحقيقي للاكتشاف — الصور
 
 ## العدد الحقيقي للاكتشاف — الصور
 
@@ -45,16 +48,38 @@
 
 - 101 NanoBanana Pro HotTips Sample — doc 988940886 — **عينة 35 صفحة بس** من كتاب Nano Banana Pro (بنية برومبت من 6 عناصر + إعادة تنسيق + شخصيات). العينة لا تُحتسب درس كتاب.
 - AI Art Cookbook: Prompts for Creativity — doc 669636234 — **مقدمة 17 صفحة بس** من كتاب الـ1,500 برومبت. المقدمة لا تُحتسب درس كتاب.
-- خيوط لم تُتحقق بعد (ظهرت في "You might also like" من غير doc ID): Generative AI Prompts for Image Creation؛ Midjourney AI Image Creation Guide؛ Master Midjourney AI Art in 3 Steps؛ AI Double Exposure Image Prompts؛ Julie Pallant — Creating Images Using AI (Midjourney 2025). تُتحقق في جولة اكتشاف لاحقة.
+- خيوط لم تُتحقق بعد (ظهرت في "You might also like" من غير doc ID): Midjourney AI Image Creation Guide؛ Master Midjourney AI Art in 3 Steps؛ AI Double Exposure Image Prompts — **لم تُعثر على Scribd** (بحث 2026-12-05 ~10:40). Julie Pallant — Creating Images Using AI (Midjourney 2025) — **مش على Scribd** (ناشر/Perlego بس). Generative AI Prompts for Image Creation — **اتحقق: موجودة فعلًا (#33 في القايمة الـ50، doc 723880218)**.
+
+## كتب صور إضافية مؤكدة (من الاكتشاف الموسع — في القايمة الـ50)
+
+| الكتاب | Scribd doc ID | صفحات | ملاحظات |
+|--------|---------------|--------|---------|
+| Mastering Midjourney Prompt Crafting | 846898410 | غير مؤكد | تفكيك البرومبت (موضوع/وسيط/بيئة/إضاءة/لون/مزاج/تكوين) |
+| Midjourney v6 SREF Codes Collection (Tsiguleva) | 806973708 | 158 | مئات أكواد --sref بأمثلة مصورة |
+| Faces of Midjourney SREF Pack 01 | 1042211502 | غير مؤكد | 20 كود SREF لبورتريه تحريري + شرح SREF/--sw |
+| Midjourney Style Reference Feature Guide (Carly AI) | 724309207 | غير مؤكد | شرح ميزة --sref والصياغة |
+| Generative AI Prompts for Image Creation (uNIQORNIO) | 723880218 | غير مؤكد | صيغة من تحليل 730+ برومبت |
+| Midjourney V5 Parameter Guide | 704090037 | +46 | بارامترات Midjourney |
+| Leonardo AI Prompt Engineering Guide | 752012299 | 75 | هندسة برومبتات Leonardo |
+| Prompt Generator for Leonardo AI | 729630363 | غير مؤكد | مولّد برومبتات Leonardo |
+| Leonardo AI Prompt Examples Guide | 692687504 | 16 | دليل أمثلة قصير — أولوية منخفضة |
+| Knight & Dragon Guide (برومبتات فيديو) | 1093895125 | غير مؤكد | مباشر لخط الأفلام |
+| 5-Step Checklist: UGC Ads | 1060835129 | غير مؤكد (قصير) | برومبتات إعلانات واقعية |
+| MASTER PROMPT TEMPLATE — Faceless Fitness Video | 997515016 | غير مؤكد | قالب برومبت فيديو بلا وجه |
 
 ## سجل التقدم — الصور
 
 - 2026-12-05 ~10:30: الاكتشاف اكتمل (12 مؤكد، 8 جديدة + 4 متشاركة).
 - 2026-12-05 ~10:35: الدفعة الأولى تشمل قارئ صور واحد: #11 دليل Midjourney (670568928).
+- 2026-12-05 ~10:40: الاكتشاف الموسع اكتمل — **القايمة الـ50 جاهزة في `teach/PROMPT_50_LIST.md`**؛ الخيوط غير المتحققة اتحسمت (فوق).
+- 2026-12-05 10:27: **البوابة اترفعت بأمر المالك** — القراءة بدأت فورًا.
+- 2026-12-05 ~10:41: قارئ الصور الأول: IMG-1 إتقان البرومبتات الواقعية (792112680، ~179 ص).
 
 ## الدروس المحسوبة — الصور
 
-(تُضاف هنا بعد QA وعدّ PROGRESS.md — ولا درس محسوب لحد دلوقتي.)
+- **2026-12-05 ~10:41 — Mastering Photorealistic Prompts (doc 792112680) — 36 قاعدة / 10 تمارين** — أول درس صور في المسار؛ QA منسق (grep 36/10، ديمو خروج 0، شكلان PNG، Honesty Note كاملة)؛ PROGRESS.md §485؛ الإجماليات **559 / 22,503 / 5,679**. القدرة المدمجة: `photoreal_prompt_slots` مقترحة لـ`engine/pen_director.py` (لم تُطبَّق بعد — عبر خط التطوير). ملاحظة تنسيق: demo.py والشكلان في مجلد الدرس `mastering-photorealistic-prompts/` — ده النمط المعتمد لدروس الصور الجاية.
+
+(تُضاف باقي الدروس هنا بعد QA وعدّ PROGRESS.md.)
 
 ## BLOCKED / UNREAD — الصور
 
