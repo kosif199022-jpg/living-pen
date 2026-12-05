@@ -21,13 +21,14 @@ from . import (compiled_curve, frame_exchange, global_drawing, go_physics,
                workforce_b5_art, workforce_b5_numeric, workforce_wake_cgal,
                workforce_wake_mypaint, workforce_dec4_lang, workforce_dec4_vector,
                workforce_dec4_art, workforce_dec4_regional, workforce_dec4_batch6, workforce_dec4_batch7,
-               workforce_dec5_bqn, workforce_dec5_enoki, workforce_dec5_regional, workforce_dec5_ezhil)
+               workforce_dec5_bqn, workforce_dec5_enoki, workforce_dec5_regional, workforce_dec5_ezhil,
+               workforce_dec5_geogram)
 
 SCHEMA = "living-pen.workforce-proof.v1"
 HERE = Path(__file__).resolve().parent
 DEC5_STROKES = {
     name: module.geometry
-    for module in (workforce_dec5_bqn, workforce_dec5_enoki, workforce_dec5_regional)
+    for module in (workforce_dec5_bqn, workforce_dec5_enoki, workforce_dec5_regional, workforce_dec5_geogram)
     for name in module.NAMES
 }
 PROBES = ("Python","JavaScript","Ruby","Wenyan","Lua","HSP","Paper.js","Nadesiko",

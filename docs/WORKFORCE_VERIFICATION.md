@@ -263,6 +263,7 @@ Free Pascal؛ هذا عطل بيئة وليس في المحوّل. بتقديم 
 | BQN | `dec5-bqn/BQN` من [CBQN v0.12.0](https://github.com/dzaima/CBQN/tree/v0.12.0) | برنامج مصفوفات BQN أصلي يحسب منحنيين (٦٦ نقطة). تُقارن النقاط بحساب De Casteljau مستقل قبل التصيير. |
 | Wa | `wa-native/wa.zip` من [Wa v1.8.0](https://github.com/wa-lang/wa/releases/tag/v1.8.0) | ترجمة برنامج Wa فعلي إلى WebAssembly وتشغيل الناتج والتحقق من ٦٦ نقطة. `Wa` و`WaPEN` بندان مستقلان. |
 | Ezhil | `ezhil-native/`، أرشيف [Ezhil](https://github.com/Ezhil-Language-Foundation/Ezhil-Lang) المثبّت في الدفعة السابعة و[Open-Tamil 1.1](https://pypi.org/project/Open-Tamil/1.1/) | تشغيل اختبار Tamil نفسه على Linux؛ لا يُحسب بندًا إضافيًا فوق نتيجته التاريخية على Windows. |
+| Geogram | `dec5-geogram/source` ومجلد `build` من وسم [v1.9.10](https://github.com/BrunoLevy/geogram/tree/v1.9.10)، يبلّغ وقت التشغيل عن 1.10.0 | حساب Delaunay حقيقي لـ١٤ مثلثًا، مقارنة باختبار دائرة مستقل، ورسم ٢٤ حافة. |
 | Enoki | `dec5-enoki/source/include` من [Enoki v0.1.0](https://github.com/mitsuba-renderer/enoki/tree/v0.1.0) | يترجم G++ برنامجًا بـ Enoki Float4 وSSE4.2، يتطابق مع مرجع عددي لوردة من ٦٥ نقطة ويصيّرها القلم. |
 
 بناء CBQN المفحوص على Debian x86-64 مع GCC 14.2.0، دون تثبيت نظامي:
@@ -284,7 +285,7 @@ sha256sum BQN  # 9bc69dc6894deda1001081332fcb3b84164969a5c7f4e7f6bcfaad2d78d5356
 
 ```sh
 PYTHONPATH=engine python engine/rose.py pen workforce-verify \
-  --only BQN --only Wa --only Enoki --only Ezhil --extension-profiles /trusted/profiles \
+  --only BQN --only Wa --only Enoki --only Ezhil --only Geogram --extension-profiles /trusted/profiles \
   --out /tmp/pen-dec5-proof --approve-run --approve-write --require-all
 ```
 

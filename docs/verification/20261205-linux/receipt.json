@@ -4,7 +4,8 @@
   "new": [
     "Wa",
     "BQN",
-    "Enoki"
+    "Enoki",
+    "Geogram"
   ],
   "requalified": [
     "Ezhil"
@@ -108,6 +109,32 @@
       "geometry_sha256": "0dc37c19c8124731267edff3985335dfbe959cdfe8896df44dd7ef0fb524fd00",
       "artifact": "enoki.png",
       "artifact_sha256": "bc737264d5b89a0f31bc03150bc2fc82db2fd0a56f7f9967a287e88f336bbc91",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "name": "Geogram",
+      "proposed_job": "3D and geometry engines",
+      "requirements": "headless exporter, asset and license verification",
+      "executable": null,
+      "present": null,
+      "status": "research-only",
+      "verification": "verified_png",
+      "execution_route": "fixed-probe",
+      "registered_probe": true,
+      "executed": "Geogram",
+      "version": "1.10.0",
+      "upstream_tag": "v1.9.10",
+      "revision": "c8529bb00838186938ab31d96008a59b6a892dee",
+      "backend": "native-cpp-geogram-delaunay-2d",
+      "triangles": 14,
+      "edges": 24,
+      "native": true,
+      "fallback": false,
+      "runtime_sha256": "1685250e9dd3e871802d18f3dbb7b1dd9e5cd52dc548f2a91ddcedb5310fee6b",
+      "geometry_sha256": "0d0599f622f3082569b0908c7a1f88b244e24ce78a5ad4eab375a64c3654176d",
+      "artifact": "geogram.png",
+      "artifact_sha256": "c928543f5a7c3e9ba350b570e1f1c622560e32367b56063e36acec2733d4454a",
       "width": 256,
       "height": 256
     }

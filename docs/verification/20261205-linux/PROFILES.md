@@ -20,3 +20,17 @@ two 33-point strokes, so their PNGs deliberately have the same bytes while
 upstream source and stdout receipts differ. In Wa, the compiled Wasm is also
 SHA-256 recorded. The extension profiles are opt-in, do not fetch anything
 during verification, and execute only the fixed built-in probes.
+
+## Geogram
+
+Build the native Geogram library from
+[upstream tag v1.9.10](https://github.com/BrunoLevy/geogram/tree/v1.9.10)
+with recursive submodules into `dec5-geogram/build`, keeping checkout under
+`dec5-geogram/source`. Verify the source commit against the receipt; its
+compiled library reports 1.10.0 despite the tag label. The tested CMake 3.31.10
+configuration built only target `geogram`, using `GEOGRAM_LIB_ONLY=ON`
+and disabled `GEOGRAM_WITH_GRAPHICS`, `GEOGRAM_WITH_TETGEN`,
+`GEOGRAM_WITH_TRIANGLE`, `GEOGRAM_WITH_LUA`,
+`GEOGRAM_WITH_LEGACY_NUMERICS`, and `GEOGRAM_WITH_HLBFGS`.
+The Linux linker may require a trusted oneTBB development library accessible
+from the build. No Geogram or system dependency is installed by the probe.
