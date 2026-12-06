@@ -4810,6 +4810,125 @@ def test_render_taste_reel():
             pass
 
 
+def _synthetic_pop_video(path, frames=48, size=64, fps=24):
+    """Encode a dark video with one white frame (a synthetic pop)."""
+    import subprocess
+    import numpy as np
+    dark = np.full((size, size, 3), 40, dtype=np.uint8)
+    white = np.full((size, size, 3), 255, dtype=np.uint8)
+    proc = subprocess.Popen(
+        ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{size}x{size}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", path],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for i in range(frames):
+            proc.stdin.write(white.tobytes() if i == 24
+                             else dark.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        raise
+
+
+def test_render_qc_plan_accepts_and_rejects():
+    from film_pipeline import render_qc_plan
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".mp4") as tmp:
+        plan = render_qc_plan(tmp.name)
+        assert plan["ok"] and plan["is_loop"] is False
+        assert plan["every_s"] == 0.5 and plan["pop_factor"] == 4.0
+        assert plan["flash_max_per_second"] == 3
+        bad = render_qc_plan(tmp.name, pop_factor=1.0)
+        assert not bad["ok"] and "pop_factor" in bad["errors"][0]
+        bad = render_qc_plan(tmp.name, every_s=0)
+        assert not bad["ok"] and "every_s" in bad["errors"][0]
+        bad = render_qc_plan(tmp.name, freeze_min_frames=0)
+        assert not bad["ok"] and "freeze_min_frames" in bad["errors"][0]
+        bad = render_qc_plan(tmp.name, is_loop="yes")
+        assert not bad["ok"] and "is_loop" in bad["errors"][0]
+    missing = render_qc_plan("/no/such/video.mp4")
+    assert not missing["ok"] and "not found" in missing["errors"][0]
+
+
+def test_qc_rendered_video_clean_reel():
+    from film_pipeline import (qc_rendered_video, render_qc_plan,
+                               render_taste_reel)
+    import tempfile
+    plan = _taste_plan()
+    with tempfile.TemporaryDirectory() as tmp:
+        reel = os.path.join(tmp, "taste.mp4")
+        png = os.path.join(tmp, "taste_last.png")
+        render_taste_reel(plan, reel, png, fps=24, overwrite=False)
+        qc = render_qc_plan(reel)
+        assert qc["ok"], qc["errors"]
+        rep = qc_rendered_video(qc, os.path.join(tmp, "qc.json"),
+                                os.path.join(tmp, "qc_sheet.png"))
+        assert rep["ok"] and rep["frames"] == 96, rep
+        assert rep["fps"] == 24 and rep["width"] == 540
+        assert rep["height"] == 960 and rep["duration_s"] == 4.0
+        assert rep["pops"] == [] and rep["flash"]["passed"]
+        # A normal reel is not a loop: the seam is reported, and
+        # its distance is real, but it does not fail the run.
+        assert rep["loop_seam"]["position_diff"] > 0
+        # Nothing in the reel holds still for 12 frames: the
+        # headline, cards and CTA are moving until the last frame.
+        # (Regression: a mean-luminance signature called the whole
+        # 96-frame reel one frozen span -- flat design barely moves
+        # the mean -- so frozen spans now come from pixel diffs.)
+        assert rep["frozen_spans"] == [], rep["frozen_spans"]
+        assert len(rep["frames_sha256"]) == 64
+        assert len(rep["sheet_sha256"]) == 64
+        assert len(rep["video_sha256"]) == 64
+        assert os.path.getsize(os.path.join(tmp, "qc.json")) > 100
+        from PIL import Image
+        with Image.open(os.path.join(tmp, "qc_sheet.png")) as im:
+            assert im.size[0] > 500 and im.size[1] > 500
+        # Decoding is deterministic: the same reel QCs identically.
+        rep2 = qc_rendered_video(
+            qc, os.path.join(tmp, "qc2.json"),
+            os.path.join(tmp, "qc_sheet2.png"))
+        assert rep2["frames_sha256"] == rep["frames_sha256"]
+        assert rep2["pops"] == rep["pops"]
+        try:
+            qc_rendered_video(qc, os.path.join(tmp, "qc.json"),
+                              os.path.join(tmp, "qc_sheet.png"))
+            raise AssertionError("overwrite without flag QCd")
+        except ValueError:
+            pass
+
+
+def test_qc_rendered_video_flags_synthetic_pop():
+    from film_pipeline import qc_rendered_video, render_qc_plan
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "pop.mp4")
+        _synthetic_pop_video(path)
+        qc = render_qc_plan(path, is_loop=True)
+        assert qc["ok"], qc["errors"]
+        rep = qc_rendered_video(qc, os.path.join(tmp, "qc.json"),
+                                os.path.join(tmp, "qc_sheet.png"))
+        assert not rep["ok"], rep
+        assert rep["pops"], rep
+        # The white frame is frame 24; the pop is the transition
+        # into it (index 23), and the return to dark (index 24).
+        assert rep["pops"][0]["index"] == 23
+        assert rep["flash"]["general_flashes"] >= 1
+        # First and last frames are the same dark frame: it loops.
+        assert rep["loop_seam"]["pass"], rep["loop_seam"]
+        assert rep["frames"] == 48
+        # The static dark runs really are frozen: a hold from the
+        # first frame up to the white frame, and another after it.
+        assert rep["frozen_spans"], rep
+        assert rep["frozen_spans"][0][0] == 0
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

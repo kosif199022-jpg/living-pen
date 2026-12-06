@@ -269,6 +269,9 @@ __all__ = [
     "draw_taste_frame",
     "taste_frame_hash",
     "render_taste_reel",
+    # Render QC (venthewise/frame-motion study, MIT -- model only).
+    "render_qc_plan",
+    "qc_rendered_video",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -13285,3 +13288,354 @@ def render_taste_reel(plan, out_mp4, out_png, fps=24,
             "deterministic": bool(deterministic),
             "local_only": True, "paid_routes": False,
             "network_routes": False}
+
+
+# --- Render QC: frame-motion `pops` / `loop` / determinism, wired in ------
+_QC_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+_QC_FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+
+def _qc_font(size, bold=False):
+    """Load a DejaVu font at ``size``; fall back to Pillow's default."""
+    from PIL import ImageFont
+    path = _QC_FONT_BOLD if bold else _QC_FONT
+    try:
+        return ImageFont.truetype(path, size)
+    except (OSError, IOError):
+        return ImageFont.load_default()
+
+
+def render_qc_plan(video_path, is_loop=False, every_s=0.5,
+                   pop_factor=4.0, pop_min_diff=0.02,
+                   flash_max_per_second=3, freeze_tolerance=0.0002,
+                   freeze_min_frames=12):
+    """Plan a QC pass over a rendered MP4 (``frame-motion`` model).
+
+    Model only (venthewise/frame-motion study, MIT -- nothing copied,
+    no Playwright/Chromium install): frame-motion's ``pops``,
+    ``loop`` and ``determinism`` commands become one local pass over
+    an MP4 the Pen itself rendered. The pop/flash/loop-seam checks
+    already live in ``film_check`` (``detect_pops``,
+    ``flash_audit``, ``loop_seam``) but nothing in production called
+    them -- this plan + :func:`qc_rendered_video` is the wiring that
+    runs them over real frames decoded with local ffmpeg/ffprobe.
+    Frozen spans are found from the frame-to-frame pixel diffs, not
+    from mean luminance: on a flat-design reel the mean luminance
+    barely moves (the whole taste reel spans 0.935..0.962, so a
+    luminance signature calls the entire reel frozen), while a
+    decoded MP4 shimmers at ~1e-4 even on a true hold -- so
+    ``freeze_tolerance`` (default 0.0002) sits between encode
+    shimmer and real motion. Frozen spans are reported as notes,
+    not failures: a code render holds a still frame on purpose (a
+    hold, a caption beat), so a run of identical frames is
+    information, not a glitch. The loop seam only fails the run
+    when ``is_loop`` is True: a normal reel is not expected to
+    loop. Returns a plan; renders nothing.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    import os
+    if not isinstance(video_path, str) or not video_path.strip():
+        errors.append("video_path must be a non-empty string")
+        return plan
+    if not os.path.isfile(video_path):
+        errors.append(f"video not found: {video_path}")
+        return plan
+    if not isinstance(is_loop, bool):
+        errors.append("is_loop must be a bool")
+        return plan
+    if not _scene_json_number(every_s) or float(every_s) <= 0:
+        errors.append("every_s must be a positive number")
+        return plan
+    if not _scene_json_number(pop_factor) or float(pop_factor) <= 1:
+        errors.append("pop_factor must be > 1")
+        return plan
+    if not _scene_json_number(pop_min_diff) \
+            or float(pop_min_diff) < 0:
+        errors.append("pop_min_diff must be >= 0")
+        return plan
+    if not isinstance(flash_max_per_second, int) \
+            or isinstance(flash_max_per_second, bool) \
+            or flash_max_per_second < 0:
+        errors.append("flash_max_per_second must be an integer >= 0")
+        return plan
+    if not _scene_json_number(freeze_tolerance) \
+            or float(freeze_tolerance) < 0:
+        errors.append("freeze_tolerance must be >= 0")
+        return plan
+    if not isinstance(freeze_min_frames, int) \
+            or isinstance(freeze_min_frames, bool) \
+            or freeze_min_frames < 1:
+        errors.append("freeze_min_frames must be an integer >= 1")
+        return plan
+    plan.update({"ok": True, "video_path": video_path,
+                 "is_loop": is_loop, "every_s": float(every_s),
+                 "pop_factor": float(pop_factor),
+                 "pop_min_diff": float(pop_min_diff),
+                 "flash_max_per_second": flash_max_per_second,
+                 "freeze_tolerance": float(freeze_tolerance),
+                 "freeze_min_frames": freeze_min_frames})
+    return plan
+
+
+def qc_rendered_video(plan, out_json, out_sheet, overwrite=False):
+    """QC a rendered MP4; write a JSON report + flagged contact sheet.
+
+    Decodes the video once with local ffmpeg (rawvideo RGB24),
+    streaming frame by frame so memory stays flat: per frame it
+    records mean luminance (Rec. 709), saturated-red dominance and
+    the mean absolute diff from the previous frame, and folds every
+    decoded byte into ``frames_sha256`` -- decoding the same file
+    twice gives the same fingerprint, which is the repeatability
+    proof (frame-motion's ``determinism`` idea, applied to a file
+    instead of a scene). Then it runs the ``film_check`` gates:
+    ``detect_pops`` on the diff series, ``flash_audit`` on the
+    luminance/red series (WCAG-style, 3 flashes/s) and ``loop_seam``
+    on first/last frames (position + velocity). Frozen spans are
+    found from the diff series itself -- a run of consecutive
+    frame-to-frame diffs at or below ``freeze_tolerance`` (default
+    0.0002, between encode shimmer and real motion) lasting at
+    least ``freeze_min_frames`` frames -- because a mean-luminance
+    signature is too coarse for flat-design reels (it calls a whole
+    reel frozen). The seam uses film_check's own freeze threshold
+    (0.003) instead of the pixel-exact seek-gate tolerance: a
+    decoded MP4 always carries encode noise, so a seam is closed
+    when the loop jump is no bigger than a freeze. The contact sheet samples one frame
+    every ``every_s`` seconds (plus the last frame); a sampled frame
+    that a pop, a flash or a frozen span touches gets a red border
+    and a tag, so the report's numbers can be seen, not just read.
+    ``ok`` is False when any pop is found, the flash audit fails,
+    or (for a loop) the seam fails; frozen spans never fail the
+    run -- holds are intentional in code renders. Returns the
+    report dict (also written to ``out_json``). Refuses to
+    overwrite either output unless ``overwrite=True``.
+    """
+    import hashlib
+    import json
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    from film_check import (FREEZE_PROBE_THRESHOLD, _flash_times,
+                            detect_pops, flash_audit, loop_seam)
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "video_path" not in plan:
+        errors = plan.get("errors") if isinstance(plan, dict) \
+            else ["plan must be a dict"]
+        raise ValueError("render QC plan not ok: "
+                         + "; ".join(errors))
+    if not isinstance(out_json, str) or not out_json.strip():
+        raise ValueError("out_json must be a non-empty string")
+    if not isinstance(out_sheet, str) or not out_sheet.strip():
+        raise ValueError("out_sheet must be a non-empty string")
+    if os.path.exists(out_json) and not overwrite:
+        raise ValueError(
+            "out_json exists; pass overwrite=True to replace it")
+    if os.path.exists(out_sheet) and not overwrite:
+        raise ValueError(
+            "out_sheet exists; pass overwrite=True to replace it")
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        raise RuntimeError("ffmpeg and ffprobe required on PATH")
+    video = plan["video_path"]
+    meta = json.loads(subprocess.check_output(
+        [ffprobe, "-v", "error", "-select_streams", "v:0",
+         "-show_entries", "stream=width,height,r_frame_rate,"
+         "avg_frame_rate,nb_frames", "-of", "json", video],
+        stderr=subprocess.STDOUT).decode("utf-8", "replace"))
+    streams = meta.get("streams") or []
+    if not streams:
+        raise RuntimeError(f"ffprobe found no video stream in {video}")
+    stream = streams[0]
+    width = int(stream["width"])
+    height = int(stream["height"])
+
+    def _rate(value):
+        try:
+            num, den = str(value).split("/")
+            return float(num) / float(den)
+        except (ValueError, AttributeError, ZeroDivisionError):
+            return 0.0
+
+    fps = _rate(stream.get("r_frame_rate") or "")
+    if fps <= 0:
+        fps = _rate(stream.get("avg_frame_rate") or "")
+    if fps <= 0:
+        raise RuntimeError(f"ffprobe found no frame rate in {video}")
+    frame_bytes = width * height * 3
+    proc = subprocess.Popen(
+        [ffmpeg, "-v", "error", "-i", video, "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    luminances, reds, diffs = [], [], []
+    frame_hash = hashlib.sha256()
+    first = second = prev = last = None
+    prev_f = None
+    samples = {}
+    every = max(1, int(round(plan["every_s"] * fps)))
+    n = 0
+    try:
+        while True:
+            raw = proc.stdout.read(frame_bytes)
+            if len(raw) < frame_bytes:
+                break
+            arr = np.frombuffer(raw, dtype=np.uint8).reshape(
+                height, width, 3)
+            f = arr.astype(np.float64) / 255.0
+            luminances.append(float(np.mean(
+                0.2126 * f[:, :, 0] + 0.7152 * f[:, :, 1]
+                + 0.0722 * f[:, :, 2])))
+            reds.append(float(np.mean(np.clip(
+                f[:, :, 0] - np.maximum(f[:, :, 1], f[:, :, 2]),
+                0.0, 1.0))))
+            if prev_f is not None:
+                diffs.append(float(np.mean(np.abs(f - prev_f))))
+            frame_hash.update(raw)
+            if n == 0:
+                first = arr.copy()
+            if n == 1:
+                second = arr.copy()
+            if n % every == 0:
+                samples[n] = arr.copy()
+            prev = last
+            last = arr.copy()
+            prev_f = f
+            n += 1
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(
+                f"ffmpeg decode failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        raise
+    if n == 0:
+        raise RuntimeError(f"no frames decoded from {video}")
+    if n - 1 not in samples:
+        samples[n - 1] = last.copy()
+    pops = detect_pops(diffs, factor=plan["pop_factor"],
+                       min_diff=plan["pop_min_diff"])
+    flash = flash_audit(luminances, fps=fps, reds=reds,
+                        max_per_second=plan["flash_max_per_second"])
+    seam = loop_seam(first, last, prev, second,
+                     tolerance=FREEZE_PROBE_THRESHOLD)
+    # Frozen spans from the diff series: diffs[i] is the change into
+    # frame i+1, so a run of diffs [a..b] at/below tolerance is the
+    # frozen frame span [a..b+1]. (Not film_check.detect_frozen_spans:
+    # that works on a per-frame signature, and mean luminance is too
+    # coarse here -- it calls a whole flat-design reel frozen.)
+    frozen = []
+    run_start = None
+    for i, d in enumerate(diffs):
+        if d <= plan["freeze_tolerance"] and run_start is None:
+            run_start = i
+        if (d > plan["freeze_tolerance"] or i == len(diffs) - 1) \
+                and run_start is not None:
+            run_end = i - 1 if d > plan["freeze_tolerance"] \
+                else i
+            length = run_end - run_start + 2
+            if length >= plan["freeze_min_frames"]:
+                frozen.append((run_start, run_end + 1, length))
+            run_start = None
+    ok = (not pops and bool(flash["passed"])
+          and (bool(seam["pass"]) if plan["is_loop"] else True))
+    # Tag the sampled frames a pop, a flash or a frozen span touches.
+    # Flash times come from film_check._flash_times -- the same
+    # pairing flash_audit uses, so the sheet tags and the audit
+    # counts can never disagree.
+    flagged = {}
+    for pop in pops:
+        flagged.setdefault(pop["index"] + 1, set()).add("POP")
+    for series in (luminances, reds):
+        for t_flash in _flash_times(
+                series, fps, 0.10):
+            flagged.setdefault(int(round(t_flash * fps)),
+                               set()).add("FLASH")
+    for start, end, _length in frozen:
+        for idx in range(start, end + 1):
+            if idx in samples:
+                flagged.setdefault(idx, set()).add("FROZEN")
+    # Contact sheet: one sampled frame every `every_s`, two columns,
+    # red border + tag on any flagged frame.
+    thumb_w = max(135, width // 2)
+    thumb_h = max(1, height * thumb_w // width)
+    label_h = 30
+    gap = 8
+    cols = 2
+    rows = (len(samples) + cols - 1) // cols
+    title_h = 76
+    sheet_w = cols * thumb_w + (cols + 1) * gap
+    sheet_h = (title_h + rows * (thumb_h + label_h)
+               + (rows + 1) * gap)
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (250, 250, 248))
+    draw = ImageDraw.Draw(sheet)
+    verdict = "PASS" if ok else "FAIL"
+    verdict_fill = (180, 30, 30) if not ok else (30, 30, 30)
+    name = os.path.basename(video)
+    font_title = _qc_font(20, bold=True)
+    title1 = (f"QC {name} -- {n} frames @ {fps:.2f}fps -- {verdict}")
+    while draw.textlength(title1, font=font_title) > sheet_w - 2 * gap \
+            and len(name) > 12:
+        name = name[:len(name) - 4] + "..."
+        title1 = (f"QC {name} -- {n} frames @ {fps:.2f}fps -- "
+                  f"{verdict}")
+    draw.text((gap, 10), title1, font=font_title, fill=verdict_fill)
+    draw.text((gap, 40),
+              f"pops={len(pops)} flash={flash['general_flashes']} "
+              f"red={flash['red_flashes']} frozen={len(frozen)}",
+              font=_qc_font(18), fill=(90, 90, 90))
+    for pos, idx in enumerate(sorted(samples)):
+        row, col = divmod(pos, cols)
+        x0 = gap + col * (thumb_w + gap)
+        y0 = title_h + gap + row * (thumb_h + label_h + gap)
+        thumb = Image.fromarray(samples[idx]).resize(
+            (thumb_w, thumb_h), Image.LANCZOS)
+        sheet.paste(thumb, (x0, y0))
+        tags = sorted(flagged.get(idx, ()))
+        if tags:
+            draw.rectangle([x0, y0, x0 + thumb_w - 1,
+                            y0 + thumb_h - 1],
+                           outline=(200, 30, 30), width=4)
+        label = f"t={idx / fps:.2f}s"
+        if tags:
+            label += "  " + ",".join(tags)
+        draw.text((x0, y0 + thumb_h + 6), label,
+                  font=_qc_font(18, bold=bool(tags)),
+                  fill=(200, 30, 30) if tags else (90, 90, 90))
+
+    def _sha256_file(path):
+        digest = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    json_parent = os.path.dirname(os.path.abspath(out_json))
+    sheet_parent = os.path.dirname(os.path.abspath(out_sheet))
+    os.makedirs(json_parent, exist_ok=True)
+    os.makedirs(sheet_parent, exist_ok=True)
+    sheet.save(out_sheet, "PNG")
+    report = {"ok": bool(ok), "video": video,
+              "video_sha256": _sha256_file(video),
+              "frames": n, "fps": fps, "width": width,
+              "height": height, "duration_s": round(n / fps, 6),
+              "pops": pops, "flash": flash, "loop_seam": seam,
+              "frozen_spans": [[s, e, l] for s, e, l in frozen],
+              "mean_luminance": round(float(np.mean(luminances)), 6),
+              "max_frame_diff": round(max(diffs) if diffs else 0.0, 6),
+              "frames_sha256": frame_hash.hexdigest(),
+              "out_json": str(out_json), "out_sheet": str(out_sheet),
+              "sheet_sha256": _sha256_file(out_sheet),
+              "is_loop": plan["is_loop"],
+              "local_only": True, "paid_routes": False,
+              "network_routes": False}
+    with open(out_json, "w", encoding="utf-8") as fh:
+        json.dump(report, fh, indent=2)
+    return report

@@ -19,7 +19,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       math_explainer.mp4 + math_last_frame.png
       + math_explainer_report.json,
       taste_reel.mp4 + taste_last_frame.png
-      + taste_reel_report.json.
+      + taste_reel_report.json,
+      taste_qc_report.json + taste_qc_sheet.png.
 """
 import json
 import os
@@ -30,11 +31,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from film_pipeline import (animatic_plan, concept_contract_plan,
                            graph_countup_plan, launch_film_structure_plan,
                            make_shot, make_storyboard,
-                           math_explainer_plan, render_animatic,
+                           math_explainer_plan, qc_rendered_video,
+                           render_animatic,
                            render_diary_page_reveal, render_graph_countup,
                            render_launch_film, render_math_explainer,
                            render_motion_ir,
-                           render_paper_collage_scene, render_scene_json,
+                           render_paper_collage_scene, render_qc_plan,
+                           render_scene_json,
                            render_scrub_piece, render_style_piece,
                            render_taste_reel, render_thread_video,
                            render_walkthrough, render_whiteboard_drawon,
@@ -540,6 +543,23 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(taste_video, fh, indent=2)
 
+    # Render QC (frame-motion `pops`/`loop` model, wired in): the
+    # finished taste reel is decoded and checked for pops, flashes,
+    # loop seam and frozen spans, with a flagged contact sheet.
+    qc = render_qc_plan(os.path.join(OUT_DIR, "taste_reel.mp4"))
+    assert qc["ok"], qc["errors"]
+    taste_qc = qc_rendered_video(
+        qc, os.path.join(OUT_DIR, "taste_qc_report.json"),
+        os.path.join(OUT_DIR, "taste_qc_sheet.png"), overwrite=True)
+    print("taste QC:", "PASS" if taste_qc["ok"] else "FAIL",
+          taste_qc["frames"], "frames,",
+          len(taste_qc["pops"]), "pops,",
+          taste_qc["flash"]["general_flashes"], "flashes,",
+          len(taste_qc["frozen_spans"]), "frozen spans")
+    print("wrote", taste_qc["out_json"])
+    print("wrote", taste_qc["out_sheet"],
+          taste_qc["sheet_sha256"][:16])
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -558,7 +578,8 @@ def main():
                    "scrub_piece": scrub_video,
                    "graph_countup": graph_video,
                    "math_explainer": math_video,
-                   "taste_reel": taste_video}, fh, indent=2)
+                   "taste_reel": taste_video,
+                   "taste_qc": taste_qc}, fh, indent=2)
     print("wrote", out)
     return 0
 
