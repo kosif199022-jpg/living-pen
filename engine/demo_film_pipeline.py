@@ -8,7 +8,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       paper_collage.mp4 + paper_collage_report.json,
       diary_master.png, diary_reveal.mp4 + diary_reveal_report.json,
       thread_video.mp4 + thread_video_report.json,
-      motion_ir.mp4 + motion_ir_report.json.
+      motion_ir.mp4 + motion_ir_report.json,
+      walkthrough.mp4 + walkthrough_report.json.
 """
 import json
 import os
@@ -19,7 +20,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from film_pipeline import (animatic_plan, make_shot, make_storyboard,
                            render_diary_page_reveal, render_motion_ir,
                            render_paper_collage_scene, render_scene_json,
-                           render_thread_video, render_whiteboard_drawon,
+                           render_thread_video, render_walkthrough,
+                           render_whiteboard_drawon,
                            run_pipeline, total_duration,
                            validate_storyboard)
 
@@ -271,6 +273,49 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(motion_ir_video, fh, indent=2)
 
+    # Phone walkthrough: a code-drawn place (gate, tower, old tree,
+    # bench, sign) walked through a simulated phone camera — gait bob
+    # tied to the distance walked, deterministic hand shake, a
+    # stabilizer that trails the walker, focus settling on each stop's
+    # look target.
+    walkthrough = {
+        "world": {
+            "width": 2160, "height": 1920, "background": "#EAD9B8",
+            "ground": "#B99B6B", "ground_y": 1200,
+            "landmarks": [
+                {"id": "gate", "kind": "arch", "x": 180, "y": 850,
+                 "w": 240, "h": 350, "fill": "#8A5A3B", "label": "Gate"},
+                {"id": "tower", "kind": "rect", "x": 700, "y": 700,
+                 "w": 200, "h": 500, "fill": "#7A6A9A",
+                 "label": "Tower"},
+                {"id": "tree", "kind": "circle", "x": 1200, "y": 800,
+                 "w": 180, "h": 180, "fill": "#3E7A3E",
+                 "label": "Old tree"},
+                {"id": "bench", "kind": "rect", "x": 1330, "y": 1100,
+                 "w": 260, "h": 80, "fill": "#5A4632", "label": "Bench"},
+                {"id": "sign", "kind": "rect", "x": 1850, "y": 900,
+                 "w": 160, "h": 300, "fill": "#C82828", "label": "Sign"},
+            ],
+        },
+        "stops": [
+            {"x": 300, "y": 1300, "dwell": 0.8, "look": "gate"},
+            {"x": 700, "y": 1300, "dwell": 0.8, "look": "tower"},
+            {"x": 1400, "y": 1300, "dwell": 1.0, "look": "bench"},
+        ],
+    }
+    walkthrough_video = render_walkthrough(
+        walkthrough, os.path.join(OUT_DIR, "walkthrough.mp4"),
+        fps=24, overwrite=True, walk_speed=250.0)
+    print("walkthrough:", walkthrough_video["frames"], "frames,",
+          walkthrough_video["stops"], "stops,",
+          walkthrough_video["legs"], "legs, deterministic:",
+          walkthrough_video["deterministic"])
+    print("wrote", walkthrough_video["out_mp4"],
+          walkthrough_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "walkthrough_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(walkthrough_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -281,7 +326,8 @@ def main():
                    "paper_collage": paper_collage,
                    "diary_reveal": diary_reveal,
                    "thread_video": thread_video,
-                   "motion_ir": motion_ir_video}, fh, indent=2)
+                   "motion_ir": motion_ir_video,
+                   "walkthrough": walkthrough_video}, fh, indent=2)
     print("wrote", out)
     return 0
 

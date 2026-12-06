@@ -3769,6 +3769,162 @@ def test_render_motion_ir():
             raise AssertionError("failing IR rendered")
 
 
+def _walkthrough():
+    return {
+        "world": {
+            "width": 1080, "height": 960, "background": "#EAD9B8",
+            "ground": "#B99B6B", "ground_y": 700,
+            "landmarks": [
+                {"id": "tower", "kind": "rect", "x": 700, "y": 300,
+                 "w": 200, "h": 400, "fill": "#C82828",
+                 "label": "Tower"},
+                {"id": "tree", "kind": "circle", "x": 260, "y": 500,
+                 "w": 120, "h": 120, "fill": "#3E7A3E", "label": "Tree"},
+            ],
+        },
+        "stops": [
+            {"x": 800, "y": 800, "dwell": 0.5, "look": "tower"},
+            {"x": 500, "y": 800, "dwell": 1.0, "look": "tree"},
+        ],
+    }
+
+
+def test_walkthrough_plan_timing():
+    from film_pipeline import walkthrough_plan
+    wt = _walkthrough()
+    # Leg: 300 px at 150 px/s = 2.0 s; dwells 0.5 + 1.0 s.
+    plan = walkthrough_plan(wt, fps=24, walk_speed=150.0, stride_px=75.0)
+    assert plan["ok"] and plan["duration"] == 3.5
+    assert plan["frames"] == 84 and plan["step_hz"] == 2.0
+    assert plan["legs"][0]["distance"] == 300.0
+    assert plan["legs"][0]["duration"] == 2.0
+    assert plan["stops"][0]["arrival"] == 0.0
+    assert plan["stops"][0]["departure"] == 0.5
+    assert plan["stops"][1]["arrival"] == 2.5
+    assert plan["stops"][1]["departure"] == 3.5
+    assert plan["stops"][0]["arrival_frame"] == 0
+    assert plan["stops"][1]["arrival_frame"] == 60
+    # A stop outside the world is refused.
+    bad = _walkthrough()
+    bad["stops"][1]["x"] = 2000
+    assert walkthrough_plan(bad)["ok"] is False
+    # An unknown look target is refused.
+    bad = _walkthrough()
+    bad["stops"][0]["look"] = "nope"
+    assert walkthrough_plan(bad)["ok"] is False
+    # A fly-through pace (600 px/s) is refused, and so is a crawl.
+    assert walkthrough_plan(_walkthrough(),
+                            walk_speed=600.0)["ok"] is False
+    assert walkthrough_plan(_walkthrough(),
+                            walk_speed=10.0)["ok"] is False
+    # One stop is not a walk; two stops at the same point are not a leg.
+    bad = _walkthrough()
+    bad["stops"] = bad["stops"][:1]
+    assert walkthrough_plan(bad)["ok"] is False
+    bad = _walkthrough()
+    bad["stops"][1]["x"] = 800
+    assert walkthrough_plan(bad)["ok"] is False
+    # A landmark outside the world is refused. Not a dict: refused.
+    bad = _walkthrough()
+    bad["world"]["landmarks"][0]["x"] = 1000
+    assert walkthrough_plan(bad)["ok"] is False
+    # A look target outside the frame at its stop is refused: the
+    # tree's centre (260, 560) is not in frame from stop 0 (800, 800).
+    bad = _walkthrough()
+    bad["stops"][0]["look"] = "tree"
+    assert walkthrough_plan(bad)["ok"] is False
+    assert walkthrough_plan("not a dict")["ok"] is False
+
+
+def test_draw_walkthrough_frame():
+    from film_pipeline import draw_walkthrough_frame, walkthrough_plan
+    wt = _walkthrough()
+    # Zero bob/shake/lag so the geometry is exact.
+    plan = walkthrough_plan(wt, fps=24, walk_speed=150.0, stride_px=75.0,
+                            bob_px=0.0, shake_px=0.0, lag_s=0.0)
+    assert plan["ok"] is True
+    a = draw_walkthrough_frame(wt, 0.25, plan)
+    b = draw_walkthrough_frame(wt, 0.25, plan)
+    assert a.tobytes() == b.tobytes()
+    assert a.shape == (960, 540, 3)
+    # At t=0.25 the camera is centred on stop 0 (800, 800): the tower
+    # (world 700..900 x 300..700) lands at screen 170..370 x 300..700.
+    assert tuple(int(v) for v in a[400, 200]) == (200, 40, 40)
+    # A dwell holds the camera: two times inside stop 0's dwell draw
+    # the same frame.
+    assert draw_walkthrough_frame(wt, 0.1, plan).tobytes() == \
+        draw_walkthrough_frame(wt, 0.4, plan).tobytes()
+    # Mid-leg the camera has moved: the frame changes.
+    assert draw_walkthrough_frame(wt, 0.5, plan).tobytes() != \
+        draw_walkthrough_frame(wt, 1.5, plan).tobytes()
+    # The focus ring changes the frame: same dwell, look on vs off.
+    no_look = _walkthrough()
+    no_look["stops"][0]["look"] = None
+    plan_nl = walkthrough_plan(no_look, fps=24, walk_speed=150.0,
+                               stride_px=75.0, bob_px=0.0, shake_px=0.0,
+                               lag_s=0.0)
+    assert draw_walkthrough_frame(wt, 0.25, plan).tobytes() != \
+        draw_walkthrough_frame(no_look, 0.25, plan_nl).tobytes()
+    # Times past the end clamp to the last frame.
+    assert draw_walkthrough_frame(wt, 99.0, plan).tobytes() == \
+        draw_walkthrough_frame(wt, 3.5, plan).tobytes()
+    # Default phone-camera parameters still draw deterministically.
+    plan_live = walkthrough_plan(wt, fps=24, walk_speed=150.0,
+                                 stride_px=75.0)
+    assert draw_walkthrough_frame(wt, 1.5, plan_live).tobytes() == \
+        draw_walkthrough_frame(wt, 1.5, plan_live).tobytes()
+    # A failing plan is refused instead of drawn.
+    bad = _walkthrough()
+    bad["stops"][1]["x"] = 2000
+    bad_plan = walkthrough_plan(bad)
+    try:
+        draw_walkthrough_frame(bad, 0.25, bad_plan)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("failing plan drawn")
+
+
+def test_render_walkthrough():
+    import hashlib
+    import os
+    import tempfile
+    from film_pipeline import render_walkthrough, walkthrough_plan
+    wt = _walkthrough()
+    plan = walkthrough_plan(wt, fps=24, walk_speed=150.0, stride_px=75.0)
+    assert plan["frames"] == 84
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "walkthrough.mp4")
+        report = render_walkthrough(wt, out, fps=24, walk_speed=150.0,
+                                    stride_px=75.0)
+        assert report["ok"] and report["frames"] == 84
+        assert report["duration"] == 3.5
+        assert report["stops"] == 2 and report["legs"] == 1
+        assert report["step_hz"] == 2.0
+        assert report["deterministic"] is True
+        assert report["local_only"] is True
+        assert len(report["sha256"]) == 64 and os.path.exists(out)
+        assert os.path.getsize(out) > 1000
+        digest = hashlib.sha256(open(out, "rb").read()).hexdigest()
+        assert digest == report["sha256"]
+        try:
+            render_walkthrough(wt, out, fps=24, walk_speed=150.0,
+                               stride_px=75.0)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("overwrite without flag accepted")
+        bad = _walkthrough()
+        bad["stops"][1]["x"] = 2000
+        try:
+            render_walkthrough(bad, os.path.join(tmp, "bad.mp4"),
+                               fps=24)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("failing walkthrough rendered")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

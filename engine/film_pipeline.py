@@ -222,6 +222,9 @@ __all__ = [
     "motion_ir_plan",
     "draw_motion_ir_frame",
     "render_motion_ir",
+    "walkthrough_plan",
+    "draw_walkthrough_frame",
+    "render_walkthrough",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -9229,6 +9232,509 @@ def render_motion_ir(motion_ir, out_mp4, fps=60, overwrite=False,
             "pointer": plan["pointer"],
             "gates_passed": plan["gates_passed"],
             "motion_blur": bool(motion_blur),
+            "deterministic": bool(deterministic),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# ---------------------------------------------------------------------------
+# Phone walkthrough (splat-walkthrough model)
+#
+# Model only (michaelrubloff/splat-walkthrough, Apache-2.0, 2026-12-03 —
+# nothing cloned, installed or copied; the Pen has no Gaussian-splat
+# input, so the model is re-built from scratch in 2D): a walk through a
+# place with stops and things to look at, rendered through a simulated
+# phone camera — gait bob tied to the distance actually walked, a hand
+# shake that is a deterministic function of the frame index, and a
+# stabilizer that trails the walker's position, so preview and export
+# can never drift apart.  The Pen's world is a code-drawn 2D place
+# (landmarks as shapes on a wide canvas), not a .ply scan; the voice,
+# portal and scan-survey parts of the skill are not modelled here.
+# ---------------------------------------------------------------------------
+
+_WALKTHROUGH_KINDS = ("rect", "circle", "arch")
+_WALKTHROUGH_FOCUS = (220, 60, 40)
+
+
+def _walkthrough_smoothstep(f):
+    """Smoothstep easing: 0 at the ends of a leg, 1 in the middle."""
+    f = max(0.0, min(1.0, float(f)))
+    return f * f * (3.0 - 2.0 * f)
+
+
+def _walkthrough_jitter(frame, seed):
+    """Deterministic hand-shake offset in [-1, 1] for one frame index.
+
+    A sin-hash, never the wall clock: the same frame always shakes the
+    same way, so a re-render is byte-identical.
+    """
+    import math
+    v = math.sin(float(frame) * 12.9898 + float(seed) * 78.233) * 43758.5453
+    return 2.0 * (v - math.floor(v)) - 1.0
+
+
+def walkthrough_plan(walkthrough, fps=24, width=540, height=960,
+                     walk_speed=200.0, stride_px=90.0, bob_px=5.0,
+                     shake_px=1.5, lag_s=0.12):
+    """Validate a phone walkthrough and time it out, frame by frame.
+
+    ``walkthrough`` is a dict with ``world`` (``width``, ``height``,
+    ``background``, optional ``ground`` + ``ground_y``, ``landmarks`` —
+    each ``id``/``kind`` rect|circle|arch/``x``/``y``/``w``/``h``/
+    ``fill``/``label``) and ``stops`` (each ``x``/``y``/``dwell`` seconds
+    and ``look`` — a landmark id or ``None``).
+
+    The timeline is: dwell at stop 0, walk to stop 1, dwell, walk, ...,
+    dwell at the last stop.  Leg time is distance / ``walk_speed``; a
+    walk faster than 500 px/s reads as a render, not a walk, and slower
+    than 80 px/s is a crawl, so both are rejected.  Returns a plan with
+    ``ok``/``errors``, per-leg and per-stop times in seconds and frames,
+    ``step_hz`` (walk speed / stride), and the camera parameters.  A
+    plan that is not ``ok`` is refused by the renderer instead of
+    rendering.
+    """
+    import math
+    errors = []
+    plan = {"ok": False, "errors": errors, "fps": fps, "width": width,
+            "height": height, "walk_speed": walk_speed,
+            "stride_px": stride_px, "bob_px": bob_px,
+            "shake_px": shake_px, "lag_s": lag_s}
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+    if not isinstance(width, int) or isinstance(width, bool) or width <= 0:
+        errors.append("width must be a positive integer")
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or height <= 0:
+        errors.append("height must be a positive integer")
+    if not _scene_json_number(walk_speed) \
+            or not 80.0 <= float(walk_speed) <= 500.0:
+        errors.append("walk_speed must be 80..500 px/s (a phone walk, "
+                      "not a fly-through)")
+    if not _scene_json_number(stride_px) \
+            or not 30.0 <= float(stride_px) <= 200.0:
+        errors.append("stride_px must be 30..200")
+    if not _scene_json_number(bob_px) or not 0.0 <= float(bob_px) <= 20.0:
+        errors.append("bob_px must be 0..20")
+    if not _scene_json_number(shake_px) \
+            or not 0.0 <= float(shake_px) <= 5.0:
+        errors.append("shake_px must be 0..5")
+    if not _scene_json_number(lag_s) or not 0.0 <= float(lag_s) <= 0.5:
+        errors.append("lag_s must be 0..0.5 s")
+    world = walkthrough.get("world") if isinstance(walkthrough, dict) \
+        else None
+    stops = walkthrough.get("stops") if isinstance(walkthrough, dict) \
+        else None
+    if not isinstance(walkthrough, dict):
+        errors.append("walkthrough must be a dict")
+        return plan
+    landmarks = {}
+    if not isinstance(world, dict):
+        errors.append("world must be a dict")
+        return plan
+    ww = world.get("width")
+    wh = world.get("height")
+    if not _scene_json_number(ww) or float(ww) <= 0:
+        errors.append("world.width must be a positive number")
+    if not _scene_json_number(wh) or float(wh) <= 0:
+        errors.append("world.height must be a positive number")
+    if _scene_json_colour(world.get("background")) is None:
+        errors.append("world.background must be a colour")
+    if "ground" in world and world["ground"] is not None \
+            and _scene_json_colour(world.get("ground")) is None:
+        errors.append("world.ground must be a colour")
+    if "ground_y" in world and world["ground_y"] is not None \
+            and (not _scene_json_number(world["ground_y"])
+                 or float(world["ground_y"]) < 0):
+        errors.append("world.ground_y must be a non-negative number")
+    if not isinstance(world.get("landmarks"), list):
+        errors.append("world.landmarks must be a list")
+        world = dict(world, landmarks=[])
+    for lm in world["landmarks"]:
+        if not isinstance(lm, dict):
+            errors.append("landmark must be a dict")
+            continue
+        lid = lm.get("id")
+        if not isinstance(lid, str) or not lid:
+            errors.append("landmark id must be a non-empty string")
+            continue
+        if lid in landmarks:
+            errors.append(f"duplicate landmark id: {lid}")
+            continue
+        if lm.get("kind") not in _WALKTHROUGH_KINDS:
+            errors.append(f"landmark {lid}: unknown kind "
+                          f"{lm.get('kind')!r}")
+            continue
+        bad = False
+        for key in ("x", "y", "w", "h"):
+            if not _scene_json_number(lm.get(key)):
+                errors.append(f"landmark {lid}: {key} must be a number")
+                bad = True
+        if bad:
+            continue
+        if float(lm["w"]) <= 0 or float(lm["h"]) <= 0:
+            errors.append(f"landmark {lid}: w/h must be positive")
+            continue
+        if _scene_json_number(ww) and _scene_json_number(wh) and (
+                float(lm["x"]) < 0 or float(lm["y"]) < 0
+                or float(lm["x"]) + float(lm["w"]) > float(ww)
+                or float(lm["y"]) + float(lm["h"]) > float(wh)):
+            errors.append(f"landmark {lid}: box outside the world")
+            continue
+        if _scene_json_colour(lm.get("fill")) is None:
+            errors.append(f"landmark {lid}: fill must be a colour")
+            continue
+        if not isinstance(lm.get("label", ""), str):
+            errors.append(f"landmark {lid}: label must be a string")
+            continue
+        landmarks[lid] = lm
+    if not isinstance(stops, list) or len(stops) < 2:
+        errors.append("stops must be a list of at least 2 stops")
+        return plan
+    for i, stop in enumerate(stops):
+        if not isinstance(stop, dict):
+            errors.append(f"stop {i}: must be a dict")
+            continue
+        for key in ("x", "y"):
+            if not _scene_json_number(stop.get(key)):
+                errors.append(f"stop {i}: {key} must be a number")
+        if _scene_json_number(ww) and _scene_json_number(wh) \
+                and _scene_json_number(stop.get("x")) \
+                and _scene_json_number(stop.get("y")) and (
+                float(stop["x"]) < 0 or float(stop["y"]) < 0
+                or float(stop["x"]) > float(ww)
+                or float(stop["y"]) > float(wh)):
+            errors.append(f"stop {i}: outside the world")
+        if not _scene_json_number(stop.get("dwell")) \
+                or float(stop.get("dwell", -1)) < 0:
+            errors.append(f"stop {i}: dwell must be >= 0 seconds")
+        look = stop.get("look")
+        if look is not None and look not in landmarks:
+            errors.append(f"stop {i}: look target {look!r} is not a "
+                          "landmark")
+        elif look is not None and _scene_json_number(ww) \
+                and _scene_json_number(wh) \
+                and _scene_json_number(stop.get("x")) \
+                and _scene_json_number(stop.get("y")) \
+                and 0 <= float(stop["x"]) <= float(ww) \
+                and 0 <= float(stop["y"]) <= float(wh):
+            # The look target must actually be in frame at its stop:
+            # same framing the camera uses (walker at the lower third),
+            # without bob/shake/lag.  The whole landmark — plus the
+            # focus ring's margin — must fit; a centre in frame with
+            # the rest cut off is refused, not rendered half-cut.
+            lm = landmarks[look]
+            if float(ww) > width:
+                cx = max(width / 2.0,
+                         min(float(ww) - width / 2.0, float(stop["x"])))
+            else:
+                cx = float(ww) / 2.0
+            cy_raw = float(stop["y"]) - height / 6.0
+            if float(wh) > height:
+                cy = max(height / 2.0,
+                         min(float(wh) - height / 2.0, cy_raw))
+            else:
+                cy = float(wh) / 2.0
+            margin = 12.0
+            if not (cx - width / 2.0 + margin
+                    <= float(lm["x"])
+                    and float(lm["x"]) + float(lm["w"])
+                    <= cx + width / 2.0 - margin
+                    and cy - height / 2.0 + margin
+                    <= float(lm["y"])
+                    and float(lm["y"]) + float(lm["h"])
+                    <= cy + height / 2.0 - margin):
+                errors.append(f"stop {i}: look target {look!r} is not "
+                              "fully in frame from this stop")
+    if errors:
+        return plan
+    legs = []
+    timed_stops = []
+    t = 0.0
+    travelled = 0.0
+    for i, stop in enumerate(stops):
+        arrival = t
+        departure = arrival + float(stop["dwell"])
+        timed_stops.append({
+            "index": i, "x": float(stop["x"]), "y": float(stop["y"]),
+            "dwell": float(stop["dwell"]), "look": stop.get("look"),
+            "arrival": arrival, "departure": departure,
+            "arrival_frame": int(round(arrival * fps)),
+            "departure_frame": int(round(departure * fps)),
+            "distance_travelled": travelled})
+        t = departure
+        if i + 1 < len(stops):
+            nxt = stops[i + 1]
+            dist = math.hypot(float(nxt["x"]) - float(stop["x"]),
+                              float(nxt["y"]) - float(stop["y"]))
+            if dist <= 0:
+                errors.append(f"leg {i}: stops {i} and {i + 1} are the "
+                              "same point")
+                return plan
+            leg_dur = dist / float(walk_speed)
+            legs.append({"index": i, "from": i, "to": i + 1,
+                         "distance": dist, "duration": leg_dur,
+                         "start": t, "end": t + leg_dur,
+                         "start_frame": int(round(t * fps)),
+                         "end_frame": int(round((t + leg_dur) * fps))})
+            travelled += dist
+            t += leg_dur
+    duration = t
+    plan.update({"ok": True, "duration": duration,
+                 "frames": int(round(duration * fps)),
+                 "legs": legs, "stops": timed_stops,
+                 "step_hz": float(walk_speed) / float(stride_px),
+                 "landmarks": landmarks,
+                 "world": {"width": float(ww), "height": float(wh),
+                           "background": world["background"],
+                           "ground": world.get("ground"),
+                           "ground_y": world.get("ground_y")}})
+    return plan
+
+
+def _walkthrough_position(plan, t):
+    """Walker position at ``t``: ``(x, y, moving, distance, focus_id)``.
+
+    Pure function of ``t``.  ``moving`` is 0 while dwelling and peaks
+    mid-leg; ``distance`` is the ground covered so far, which drives
+    the gait bob; ``focus_id`` is the stop's look target while dwelling
+    and the destination's look target in the last quarter of a leg
+    (focus settles as the walker arrives).
+    """
+    duration = plan["duration"]
+    t = max(0.0, min(float(t), duration))
+    for i, stop in enumerate(plan["stops"]):
+        if t < stop["departure"]:
+            return (stop["x"], stop["y"], 0.0,
+                    stop["distance_travelled"], stop["look"])
+        if i + 1 < len(plan["stops"]):
+            leg = plan["legs"][i]
+            if t <= leg["end"]:
+                f = (t - leg["start"]) / leg["duration"]
+                s = _walkthrough_smoothstep(f)
+                nxt = plan["stops"][i + 1]
+                x = stop["x"] + (nxt["x"] - stop["x"]) * s
+                y = stop["y"] + (nxt["y"] - stop["y"]) * s
+                import math
+                moving = math.sin(math.pi * f)
+                distance = (stop["distance_travelled"]
+                            + s * leg["distance"])
+                focus = nxt["look"] if f >= 0.75 else None
+                return (x, y, moving, distance, focus)
+    last = plan["stops"][-1]
+    return (last["x"], last["y"], 0.0, last["distance_travelled"],
+            last["look"])
+
+
+def _walkthrough_camera(plan, t, fps):
+    """Phone-camera centre ``(cx, cy)`` at ``t``.
+
+    The stabilizer trails the walker: the centre is the walker's
+    position ``lag_s`` seconds ago.  Gait bob is a sine of the distance
+    actually walked (one bob per stride), scaled by how much the walker
+    is moving, and a deterministic per-frame hand shake is added.  The
+    walker sits at the lower third of the frame, the way a phone
+    walkthrough frames a place.
+    """
+    import math
+    lag = plan["lag_s"]
+    t_cam = max(0.0, float(t) - lag)
+    x, y, moving, distance, _focus = _walkthrough_position(plan, t_cam)
+    bob = -plan["bob_px"] * moving * math.sin(
+        2.0 * math.pi * distance / plan["stride_px"])
+    frame = int(round(float(t) * fps))
+    jx = plan["shake_px"] * _walkthrough_jitter(frame, 1)
+    jy = plan["shake_px"] * _walkthrough_jitter(frame, 2)
+    width, height = plan["width"], plan["height"]
+    world_w = plan["world"]["width"]
+    world_h = plan["world"]["height"]
+    if world_w > width:
+        cx = max(width / 2.0, min(world_w - width / 2.0, x + jx))
+    else:
+        cx = world_w / 2.0 + jx
+    cy_raw = y - height / 6.0 + bob + jy
+    if world_h > height:
+        cy = max(height / 2.0, min(world_h - height / 2.0, cy_raw))
+    else:
+        cy = world_h / 2.0 + bob + jy
+    return cx, cy
+
+
+def draw_walkthrough_frame(walkthrough, t, plan=None, fps=24):
+    """Draw one frame of a phone walkthrough at time ``t`` (seconds).
+
+    Pure and deterministic: the same walkthrough and ``t`` always
+    produce the same RGB array.  ``t`` is clamped to the walk duration;
+    the camera is the phone camera from :func:`_walkthrough_camera`
+    (gait bob, hand shake, stabilizer lag), the world is drawn from the
+    walkthrough's own landmarks, and the current look target — when the
+    walker is dwelling on it or arriving at it — gets a focus ring.
+    Raises ``ValueError`` when the plan is not ``ok``.
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    if plan is None:
+        plan = walkthrough_plan(walkthrough, fps=fps)
+    if not plan["ok"]:
+        raise ValueError("walkthrough plan not ok: "
+                         + "; ".join(plan["errors"]))
+    fps = plan["fps"]
+    duration = plan["duration"]
+    if not _scene_json_number(t) or t < 0:
+        raise ValueError("t must be a non-negative number")
+    t = min(max(float(t), 0.0), duration)
+    width, height = plan["width"], plan["height"]
+    world = walkthrough["world"]
+    cx, cy = _walkthrough_camera(plan, t, fps)
+    _x, _y, _m, _d, focus = _walkthrough_position(plan, t)
+
+    def sx(x):
+        return float(x) - cx + width / 2.0
+
+    def sy(y):
+        return float(y) - cy + height / 2.0
+
+    base = Image.new("RGB", (width, height),
+                     _scene_json_colour(world["background"]))
+    overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    ground = world.get("ground")
+    ground_y = world.get("ground_y")
+    if ground is not None and ground_y is not None:
+        draw.rectangle([0, sy(float(ground_y)), width, height],
+                       fill=_scene_json_colour(ground) + (255,))
+    fonts = {}
+
+    def font_for(size):
+        size = max(1, int(round(size)))
+        if size not in fonts:
+            try:
+                fonts[size] = ImageFont.truetype(_SCENE_JSON_FONT, size)
+            except (OSError, ValueError):
+                fonts[size] = ImageFont.load_default()
+        return fonts[size]
+
+    for lm in world["landmarks"]:
+        x0, y0 = sx(lm["x"]), sy(lm["y"])
+        x1, y1 = sx(lm["x"] + lm["w"]), sy(lm["y"] + lm["h"])
+        if x1 < 0 or y1 < 0 or x0 > width or y0 > height:
+            continue
+        fill = _scene_json_colour(lm["fill"]) + (255,)
+        if lm["kind"] == "rect":
+            draw.rectangle([x0, y0, x1, y1], fill=fill)
+        elif lm["kind"] == "circle":
+            draw.ellipse([x0, y0, x1, y1], fill=fill)
+        else:  # arch: dome on a rectangular body
+            draw.rectangle([x0, y0 + (y1 - y0) * 0.3, x1, y1], fill=fill)
+            draw.ellipse([x0, y0, x1, y0 + (y1 - y0) * 0.6], fill=fill)
+        label = lm.get("label", "")
+        if label:
+            ly = y0 - 26
+            if ly < 0:
+                ly = y1 + 4
+            colour = (_WALKTHROUGH_FOCUS + (255,)
+                      if lm["id"] == focus else (32, 32, 32, 255))
+            draw.text((x0, ly), label, fill=colour,
+                      font=font_for(24))
+    if focus is not None:
+        lm = plan["landmarks"][focus]
+        x0, y0 = sx(lm["x"]) - 10, sy(lm["y"]) - 10
+        x1, y1 = sx(lm["x"] + lm["w"]) + 10, sy(lm["y"] + lm["h"]) + 10
+        draw.rectangle([x0, y0, x1, y1],
+                       outline=_WALKTHROUGH_FOCUS + (255,), width=3)
+    out = Image.alpha_composite(base.convert("RGBA"), overlay)
+    return np.asarray(out.convert("RGB")).copy()
+
+
+def render_walkthrough(walkthrough, out_mp4, fps=24, overwrite=False,
+                       walk_speed=200.0, stride_px=90.0, bob_px=5.0,
+                       shake_px=1.5, lag_s=0.12):
+    """Render a phone walkthrough to an MP4, locally and deterministically.
+
+    Every frame is produced by :func:`draw_walkthrough_frame` — the
+    same function a preview caller uses — so the exported video is
+    exactly what the preview shows.  Frames stream to a local ffmpeg
+    (libx264, yuv420p); the canvas is padded to even dimensions with
+    the background colour when needed.  Before encoding, the frame at
+    the middle of the walk is drawn twice and compared byte for byte,
+    proving the render path is deterministic.  A walkthrough whose
+    plan is not ``ok`` is rejected instead of rendering.  Returns a
+    JSON-serialisable report (frame count, output path and SHA-256).
+    Refuses to overwrite *out_mp4* unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    plan = walkthrough_plan(walkthrough, fps=fps, walk_speed=walk_speed,
+                            stride_px=stride_px, bob_px=bob_px,
+                            shake_px=shake_px, lag_s=lag_s)
+    if not plan["ok"]:
+        raise ValueError("walkthrough plan not ok: "
+                         + "; ".join(plan["errors"]))
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True to replace it")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width, height = plan["width"], plan["height"]
+    background = _scene_json_colour(walkthrough["world"]["background"])
+    duration = plan["duration"]
+    total_frames = plan["frames"]
+    # Preview == export proof: the same (walkthrough, t) drawn twice
+    # must be byte-identical.
+    mid_t = duration / 2.0
+    deterministic = draw_walkthrough_frame(
+        walkthrough, mid_t, plan).tobytes() == draw_walkthrough_frame(
+            walkthrough, mid_t, plan).tobytes()
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            arr = draw_walkthrough_frame(walkthrough, frame / fps, plan)
+            if pad_w or pad_h:
+                arr = np.pad(arr, ((0, pad_h), (0, pad_w), (0, 0)),
+                             mode="constant",
+                             constant_values=0)
+                arr[:, width:, :] = background
+                arr[height:, :, :] = background
+            proc.stdin.write(arr.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "width": out_w, "height": out_h, "fps": fps,
+            "duration": float(duration), "frames": total_frames,
+            "stops": len(plan["stops"]), "legs": len(plan["legs"]),
+            "walk_speed": float(walk_speed),
+            "step_hz": plan["step_hz"],
             "deterministic": bool(deterministic),
             "local_only": True, "paid_routes": False,
             "network_routes": False}
