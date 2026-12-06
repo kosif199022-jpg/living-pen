@@ -1891,6 +1891,49 @@ def test_anchor_and_chunk_reject_bad():
         except ValueError: pass
 
 
+def test_layered_text_crisp_plan():
+    from film_pipeline import layered_text_crisp_plan
+    layers=[{"kind":k,"name":k+"-1"} for k in
+            ("scene","text","foreground","post")]
+    r=layered_text_crisp_plan(layers,[
+        {"name":"grain","targets":["scene"],"scene_only":True},
+        {"name":"bloom","targets":["scene","foreground"]}])
+    assert r["text_crisp"] is True and r["effect_count"]==2
+    assert r["layer_order"]==["scene","text","foreground","post"]
+
+def test_vertical_relayout_plan():
+    from film_pipeline import vertical_relayout_plan
+    r=vertical_relayout_plan([
+        {"text":"a","start_seconds":0,"end_seconds":2,
+         "vertical_width_px":900,"vertical_font_px":64},
+        {"text":"b","start_seconds":2,"end_seconds":4,
+         "vertical_width_px":800,"vertical_font_px":48}])
+    assert r["crop"] is False and r["shared_timing"] is True
+    assert r["vertical"]==[1080,1920] and r["line_count"]==2
+
+def test_layered_and_relayout_reject_bad():
+    from film_pipeline import (layered_text_crisp_plan,
+                               vertical_relayout_plan)
+    layers=[{"kind":k,"name":k} for k in
+            ("scene","text","foreground","post")]
+    line={"text":"a","start_seconds":0,"end_seconds":2,
+          "vertical_width_px":900,"vertical_font_px":64}
+    for fn in (lambda: layered_text_crisp_plan(layers[::-1],[]),
+               lambda: layered_text_crisp_plan(layers,[
+                   {"name":"g","targets":["text"],"scene_only":True}]),
+               lambda: layered_text_crisp_plan(layers,[
+                   {"name":"g","targets":["nope"]}]),
+               lambda: vertical_relayout_plan([line],method="crop"),
+               lambda: vertical_relayout_plan(
+                   [{**line,"vertical_width_px":2000}]),
+               lambda: vertical_relayout_plan(
+                   [{**line,"vertical_font_px":12}]),
+               lambda: vertical_relayout_plan([])):
+        try:
+            fn(); raise AssertionError("bad layered/relayout plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

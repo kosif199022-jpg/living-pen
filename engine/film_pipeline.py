@@ -148,6 +148,8 @@ __all__ = [
     "lyric_text_safety_plan",
     "lyric_scene_anchor_plan",
     "chunked_render_stream_plan",
+    "layered_text_crisp_plan",
+    "vertical_relayout_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -4391,3 +4393,79 @@ def chunked_render_stream_plan(total_frames, workers=2, chunk_frames=8,
             "buffered_bytes": buffered_bytes, "ram_bytes": ram_bytes,
             "spill_bytes": buffered_bytes - ram_bytes,
             "local_only": True, "paid_routes": False}
+
+
+def layered_text_crisp_plan(layers, effects):
+    """Plan scene/text/foreground/post layers keeping text crisp.
+
+    Model only, original code: a frame composites in the fixed
+    order scene -> text -> foreground -> post, so the foreground
+    character can pass in front of the lyrics; scene-only effects
+    (grain, palette maps, line boil) must never target the text
+    layer, so lettering stays crisp. Plan only; draws nothing.
+    """
+    order = ["scene", "text", "foreground", "post"]
+    kinds = [str(x.get("kind") or "") for x in (layers or [])]
+    names = [str(x.get("name") or "").strip() for x in (layers or [])]
+    if kinds != order or any(not n for n in names) \
+            or len(set(names)) != len(names):
+        raise ValueError("layers must be scene,text,foreground,post "
+                         "with unique names")
+    checked, seen = [], set()
+    for i, fx in enumerate(effects or []):
+        name = str(fx.get("name") or "").strip()
+        targets = [str(x) for x in (fx.get("targets") or [])]
+        if not name or name in seen or not targets \
+                or any(x not in order for x in targets):
+            raise ValueError(f"effect {i} needs unique name + targets")
+        seen.add(name)
+        if fx.get("scene_only") and "text" in targets:
+            raise ValueError(f"scene-only effect {name} touches text")
+        checked.append({"name": name, "targets": targets,
+                        "scene_only": bool(fx.get("scene_only"))})
+    return {"ok": True, "layer_order": order, "layers": names,
+            "effects": checked, "effect_count": len(checked),
+            "text_crisp": True, "text_behind_foreground": True,
+            "local_only": True, "paid_routes": False}
+
+
+def vertical_relayout_plan(lines, master_width=1920, master_height=1080,
+                           vertical_width=1080, vertical_height=1920,
+                           min_font_px=28, method="relayout"):
+    """Plan a vertical cut re-typeset natively, never cropped.
+
+    Model only, original code: the 9:16 version re-lays every
+    lyric line for the tall frame (declared width and font size
+    per line, inside the frame, at or above the minimum size)
+    while sharing the master's exact timings; a centre crop of
+    the master is rejected. Plan only; renders nothing.
+    """
+    if method != "relayout":
+        raise ValueError("vertical version must re-layout, not crop")
+    if not (vertical_height > vertical_width > 0
+            and master_width > master_height > 0 and min_font_px > 0):
+        raise ValueError("need landscape master + portrait vertical")
+    if not lines:
+        raise ValueError("at least one lyric line is required")
+    laid, prev_end = [], 0.0
+    for i, line in enumerate(lines):
+        text = str(line.get("text") or "").strip()
+        start = float(line.get("start_seconds", -1))
+        end = float(line.get("end_seconds", -1))
+        width = float(line.get("vertical_width_px", 0))
+        font = float(line.get("vertical_font_px", 0))
+        if not text or start < prev_end or end <= start:
+            raise ValueError(f"line {i} timing must increase")
+        if not 0 < width <= vertical_width or font < min_font_px:
+            raise ValueError(f"line {i} must fit vertical frame "
+                             f"at >= {min_font_px}px")
+        prev_end = end
+        laid.append({"text": text, "start_seconds": start,
+                     "end_seconds": end, "vertical_width_px": width,
+                     "vertical_font_px": font})
+    return {"ok": True, "method": "relayout", "crop": False,
+            "master": [int(master_width), int(master_height)],
+            "vertical": [int(vertical_width), int(vertical_height)],
+            "lines": laid, "line_count": len(laid),
+            "shared_timing": True, "local_only": True,
+            "paid_routes": False}
