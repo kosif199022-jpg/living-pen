@@ -5651,6 +5651,179 @@ def test_render_flip_reel_compare():
             pass
 
 
+def _scene_graph():
+    from film_pipeline import scene_graph_plan
+    plan = scene_graph_plan(
+        actor={"name": "Rig Dummy", "start_x": 60,
+               "speed_px_s": 90, "steps_per_second": 2.0,
+               "scale": 1.0, "wave": True},
+        props=[{"name": "flag", "anchor": "hand",
+                "offset": (6, -30), "size": 36, "shape": "flag",
+                "color": (220, 60, 40)},
+               {"name": "lamp", "anchor": "head",
+                "offset": (0, -28), "size": 30,
+                "shape": "lantern", "color": (250, 200, 60)}],
+        world={"length_px": 1200, "ground_y": 700,
+               "landmarks": [{"x": 200, "kind": "tree"},
+                             {"x": 550, "kind": "sign",
+                              "label": "WALK"},
+                             {"x": 900, "kind": "house"}]},
+        camera={"follow": "actor", "zoom": 1.0, "lead_px": 0},
+        hud=[{"text": "rig dummy", "corner": "tl", "size": 16},
+             {"text": "SCENE GRAPH", "corner": "tr", "size": 18}],
+        duration=4.0, fps=24)
+    assert plan["ok"], plan["errors"]
+    return plan
+
+
+def test_scene_graph_plan_rejects_bad():
+    from film_pipeline import scene_graph_plan
+    good = _scene_graph()
+
+    def _bad(**over):
+        kw = {"actor": dict(good["actor"]),
+              "props": [dict(p) for p in good["props"]],
+              "world": {"length_px": good["world"]["length_px"],
+                        "ground_y": good["world"]["ground_y"],
+                        "landmarks": [dict(m) for m in
+                                      good["world"]["landmarks"]]},
+              "camera": dict(good["camera"]),
+              "hud": [dict(h) for h in good["hud"]],
+              "duration": good["duration"], "fps": good["fps"]}
+        kw.update(over)
+        return scene_graph_plan(**kw)
+
+    # A prop with nowhere to attach is refused, not silently
+    # floated at the origin.
+    bad = _bad(props=[{"name": "flag", "anchor": "elbow",
+                       "offset": (0, 0), "size": 36,
+                       "shape": "flag", "color": (220, 60, 40)}])
+    assert not bad["ok"] and "elbow" in " ".join(bad["errors"])
+    bad = _bad(camera={"follow": "actor", "zoom": 2.5,
+                       "lead_px": 0})
+    assert not bad["ok"]
+    bad = _bad(world={"length_px": 1200, "ground_y": 700,
+                      "landmarks": [{"x": 1300, "kind": "tree"}]})
+    assert not bad["ok"]
+    # The actor would walk 60 + 400*4 = 1660 px through a
+    # 1200 px world: the overshoot is named, not clipped.
+    bad = _bad(actor={"name": "Rig Dummy", "start_x": 60,
+                      "speed_px_s": 400, "steps_per_second": 2.0,
+                      "scale": 1.0, "wave": True})
+    assert not bad["ok"] and "overshoot" in " ".join(bad["errors"])
+    bad = _bad(hud=[{"text": "x", "corner": "middle", "size": 18}])
+    assert not bad["ok"]
+    bad = _bad(actor={"name": " ", "start_x": 60,
+                      "speed_px_s": 90, "steps_per_second": 2.0,
+                      "scale": 1.0, "wave": True})
+    assert not bad["ok"]
+    bad = _bad(world={"length_px": 1200, "ground_y": 700,
+                      "landmarks": [{"x": 550, "kind": "sign",
+                                     "label": ""}]})
+    assert not bad["ok"]
+    assert len(good["fingerprint"]) == 64
+
+
+def test_scene_graph_frame_camera_and_hud():
+    import numpy as np
+
+    from film_pipeline import (
+        _scene_graph_anchor_points, draw_scene_graph_frame,
+        scene_graph_frame_hash, scene_graph_plan)
+    plan = _scene_graph()
+    # Same (plan, t) draws the same pixels, twice.
+    assert scene_graph_frame_hash(plan, 1.0) \
+        == scene_graph_frame_hash(plan, 1.0)
+    assert (draw_scene_graph_frame(plan, 1.0)
+            == draw_scene_graph_frame(plan, 1.0)).all()
+    # The world moves under the camera...
+    assert scene_graph_frame_hash(plan, 0.2) \
+        != scene_graph_frame_hash(plan, 3.8)
+    # ...but in follow mode the actor stays pinned: at t=0 and
+    # t=4.0 the walk phase is 0 again, so the head centre
+    # pixel (screen x 205, y 519) is the same skin colour.
+    start = draw_scene_graph_frame(plan, 0.0)
+    end = draw_scene_graph_frame(plan, 4.0)
+    assert tuple(start[519, 205]) == (232, 190, 150)
+    assert tuple(end[519, 205]) == (232, 190, 150)
+    # The HUD is a separate root: its top-left chip is pixel
+    # identical at t=0.2 and t=3.8 while the world has moved.
+    early = draw_scene_graph_frame(plan, 0.2)
+    late = draw_scene_graph_frame(plan, 3.8)
+    assert (early[12:40, 12:120] == late[12:40, 12:120]).all()
+    # The flag rides the hand anchor: the flag colour appears
+    # inside a small box around hand + offset at t=1.0.
+    anchors = _scene_graph_anchor_points(plan, 1.0, 205)
+    hx, hy = anchors["hand"]
+    px, py = int(hx) + 6, int(hy) - 30
+    frame = draw_scene_graph_frame(plan, 1.0)
+    box = frame[max(0, py - 40):py + 10, max(0, px - 10):px + 40]
+    assert ((box[:, :, 0] == 220) & (box[:, :, 1] == 60)
+            & (box[:, :, 2] == 40)).any()
+    # Fixed camera: the world stays still and the actor walks
+    # across the frame -- head at x=60 at t=0, at x=420 at t=4.
+    fixed = scene_graph_plan(
+        actor={"name": "Rig Dummy", "start_x": 60,
+               "speed_px_s": 90, "steps_per_second": 2.0,
+               "scale": 1.0, "wave": False},
+        props=[], world=plan["world"],
+        camera={"follow": "fixed", "zoom": 1.0, "lead_px": 0},
+        hud=[], duration=4.0, fps=24)
+    assert fixed["ok"], fixed["errors"]
+    f0 = draw_scene_graph_frame(fixed, 0.0)
+    f4 = draw_scene_graph_frame(fixed, 4.0)
+    assert tuple(f0[519, 60]) == (232, 190, 150)
+    assert tuple(f0[519, 420]) != (232, 190, 150)
+    assert tuple(f4[519, 420]) == (232, 190, 150)
+
+
+def test_render_scene_graph():
+    import tempfile
+
+    from film_pipeline import (render_scene_graph,
+                               scene_graph_frame_hash,
+                               verify_delivery)
+    plan = _scene_graph()
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "graph")
+        rep = render_scene_graph(plan, out_dir, fps=24)
+        assert rep["ok"], rep
+        assert rep["frames"] == 96 and rep["duration"] == 4.0
+        assert rep["fps"] == 24
+        assert rep["width"] == 540 and rep["height"] == 960
+        assert rep["deterministic"] is True
+        assert len(rep["sha256"]) == 64
+        assert os.path.getsize(rep["out_mp4"]) > 1000
+        assert rep["fingerprint"] == plan["fingerprint"]
+        # The delivered file verifies by measurement.
+        check = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 4.0, "width": 540, "height": 960,
+             "fps": 24})
+        assert check["ok"], check
+        assert check["measurements"]["duration_s"] == 4.0
+        # The walk actually moves the world: the frame at the
+        # start differs from mid-walk.
+        assert scene_graph_frame_hash(plan, 0.2) \
+            != scene_graph_frame_hash(plan, 2.0)
+        # A plan whose fingerprint was tampered with after
+        # planning is refused.
+        bad = _scene_graph()
+        bad["fingerprint"] = "0" * 64
+        try:
+            render_scene_graph(bad, os.path.join(tmp, "blocked"),
+                               fps=24)
+            raise AssertionError("mismatched plan rendered")
+        except ValueError:
+            pass
+        # Overwrite is refused without the flag.
+        try:
+            render_scene_graph(plan, out_dir, fps=24)
+            raise AssertionError("overwrite without flag rendered")
+        except ValueError:
+            pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

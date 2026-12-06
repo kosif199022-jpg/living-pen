@@ -25,7 +25,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       + launch_pack_report.json,
       style_batch/ + style_batch_report.json,
       workprint/workprint.mp4 + workprint_report.json,
-      flip_compare/flip_compare.mp4 + flip_compare_report.json.
+      flip_compare/flip_compare.mp4 + flip_compare_report.json,
+      scene_graph/scene_graph.mp4 + scene_graph_report.json.
 """
 import json
 import os
@@ -36,7 +37,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from film_pipeline import (animatic_plan, causal_arc_plan,
                            concept_contract_plan,
                            continuity_compare_plan, doubt_proof_plan,
-                           draw_flip_frame, dual_master_audio_plan,
+                           draw_flip_frame, draw_scene_graph_frame,
+                           dual_master_audio_plan,
                            flip_transition_plan, graph_countup_plan,
                            launch_film_structure_plan, launch_pack_plan,
                            make_shot, make_storyboard,
@@ -47,12 +49,13 @@ from film_pipeline import (animatic_plan, causal_arc_plan,
                            render_launch_film, render_launch_pack_piece,
                            render_math_explainer, render_motion_ir,
                            render_paper_collage_scene, render_qc_plan,
-                           render_scene_json, render_scrub_piece,
+                           render_scene_graph, render_scene_json,
+                           render_scrub_piece,
                            render_style_batch, render_style_piece,
                            render_taste_reel,
                            render_thread_video, render_walkthrough,
                            render_whiteboard_drawon, render_workprint,
-                           run_pipeline,
+                           run_pipeline, scene_graph_plan,
                            safe_area_contact_sheet_plan, scrub_timeline_plan,
                            story_grammar_plan, style_batch_plan,
                            style_kit_plan,
@@ -742,6 +745,59 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(flip_video, fh, indent=2)
 
+    # Scene graph (motionkit2d model, wired in): a rig dummy
+    # walks a world with a flag on its hand anchor and a
+    # lantern on its head anchor while the camera follows it;
+    # the HUD chips and progress bar stay pinned to the frame.
+    scene_graph = scene_graph_plan(
+        actor={"name": "Rig Dummy", "start_x": 60,
+               "speed_px_s": 90, "steps_per_second": 2.0,
+               "scale": 1.0, "wave": True},
+        props=[{"name": "flag", "anchor": "hand",
+                "offset": (6, -30), "size": 36, "shape": "flag",
+                "color": (220, 60, 40)},
+               {"name": "lamp", "anchor": "head",
+                "offset": (0, -28), "size": 30,
+                "shape": "lantern", "color": (250, 200, 60)}],
+        world={"length_px": 1200, "ground_y": 700,
+               "landmarks": [{"x": 200, "kind": "tree"},
+                             {"x": 550, "kind": "sign",
+                              "label": "WALK"},
+                             {"x": 900, "kind": "house"}]},
+        camera={"follow": "actor", "zoom": 1.0, "lead_px": 0},
+        hud=[{"text": "rig dummy", "corner": "tl", "size": 16},
+             {"text": "SCENE GRAPH", "corner": "tr", "size": 18}],
+        duration=4.0, fps=24)
+    assert scene_graph["ok"], scene_graph["errors"]
+    scene_graph_video = render_scene_graph(
+        scene_graph, os.path.join(OUT_DIR, "scene_graph"),
+        fps=24, overwrite=True)
+    scene_graph_delivery = verify_delivery(
+        scene_graph_video["out_mp4"],
+        {"duration_s": 4.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert scene_graph_delivery["ok"], scene_graph_delivery
+    scene_graph_video["delivery"] = scene_graph_delivery
+    scene_graph_video["frame_hashes"] = {
+        "hash_t0.4": hashlib.sha256(
+            draw_scene_graph_frame(scene_graph, 0.4).tobytes()
+            ).hexdigest(),
+        "hash_t2.0": hashlib.sha256(
+            draw_scene_graph_frame(scene_graph, 2.0).tobytes()
+            ).hexdigest(),
+        "hash_t3.8": hashlib.sha256(
+            draw_scene_graph_frame(scene_graph, 3.8).tobytes()
+            ).hexdigest(),
+    }
+    print("scene_graph:", scene_graph_video["frames"], "frames,",
+          "deterministic:", scene_graph_video["deterministic"],
+          "delivery ok:", scene_graph_delivery["ok"])
+    print("wrote", scene_graph_video["out_mp4"],
+          scene_graph_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "scene_graph_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(scene_graph_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -765,7 +821,8 @@ def main():
                    "launch_pack": launch_pack_video,
                    "style_batch": style_batch_video,
                    "workprint": workprint_video,
-                   "flip_compare": flip_video}, fh, indent=2)
+                   "flip_compare": flip_video,
+                   "scene_graph": scene_graph_video}, fh, indent=2)
     print("wrote", out)
     return 0
 

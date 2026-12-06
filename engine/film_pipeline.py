@@ -301,6 +301,12 @@ __all__ = [
     "draw_flip_frame",
     "flip_frame_hash",
     "render_flip_reel",
+    # Scene graph (dangminhtai/motionkit2d study, licence
+    # unverified -- model only).
+    "scene_graph_plan",
+    "draw_scene_graph_frame",
+    "scene_graph_frame_hash",
+    "render_scene_graph",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -16061,5 +16067,753 @@ def render_flip_reel(compare_plan, out_dir, fps=24, overwrite=False):
             "flip_fingerprint":
                 compare_plan["flip"]["fingerprint"],
             "halves": compare_plan["halves"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+# Scene graph (dangminhtai/motionkit2d study, 0 stars, created
+# 2026-11-29, HEAD 8564687f, licence unverified -- NO LICENSE
+# file in the tree, so model only, no code copied): a rig with
+# named anchors, props attached to those anchors, a Camera2D
+# that follows the actor, and a HUD root that never moves with
+# the camera. The Pen's take is a plan + one pure deterministic
+# drawFrame shared by preview and MP4 export, with the world
+# drawn in world space, the camera applied as a transform, and
+# the HUD drawn last in screen space.
+_SCENE_GRAPH_ANCHORS = ("feet", "head", "hand")
+_SCENE_GRAPH_PROP_SHAPES = ("flag", "book", "lantern")
+_SCENE_GRAPH_LANDMARK_KINDS = ("tree", "sign", "house")
+_SCENE_GRAPH_HUD_CORNERS = ("tl", "tr", "bl", "br")
+_SCENE_GRAPH_PAPER = (244, 240, 232)
+_SCENE_GRAPH_GROUND = (222, 205, 170)
+_SCENE_GRAPH_INK = (40, 36, 32)
+_SCENE_GRAPH_TUNIC = (46, 120, 110)
+_SCENE_GRAPH_LEGS = (74, 74, 84)
+_SCENE_GRAPH_SKIN = (232, 190, 150)
+_SCENE_GRAPH_LEAF = (90, 140, 90)
+_SCENE_GRAPH_LEAF_DARK = (60, 120, 70)
+_SCENE_GRAPH_HUD_BG = (28, 28, 32)
+_SCENE_GRAPH_HUD_FG = (244, 240, 232)
+_SCENE_GRAPH_BAR_BG = (200, 195, 185)
+_SCENE_GRAPH_DURATION_MIN_S = 2.0
+_SCENE_GRAPH_DURATION_MAX_S = 12.0
+_SCENE_GRAPH_ACTOR_H_PX = 200.0
+
+
+def _scene_graph_int(value):
+    """True for a real int (bools are not ints here)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _scene_graph_rgb(value, name):
+    """Validate an (r, g, b) colour; returns the tuple or None."""
+    if not isinstance(value, (tuple, list)) or len(value) != 3:
+        return None
+    if any(not _scene_graph_int(v) or not 0 <= v <= 255
+           for v in value):
+        return None
+    return (int(value[0]), int(value[1]), int(value[2]))
+
+
+def _scene_graph_xy(value):
+    """Validate an (x, y) offset of two ints; returns it or None."""
+    if not isinstance(value, (tuple, list)) or len(value) != 2:
+        return None
+    if any(not _scene_graph_int(v) for v in value):
+        return None
+    return (int(value[0]), int(value[1]))
+
+
+def scene_graph_plan(actor, props=(), world=None, camera=None,
+                     hud=(), duration=4.0, fps=24, width=540,
+                     height=960):
+    """Plan a scene-graph walk: rig + anchored props + camera + HUD.
+
+    Model only (motionkit2d study, licence unverified): one
+    actor walks a world at constant speed while the camera
+    follows it; props hang off the rig's named anchors
+    (``feet`` / ``head`` / ``hand``) and move with the body;
+    the HUD is a separate screen-space root, so its chips and
+    progress bar never pan or zoom with the camera. ``actor``
+    is ``{"name", "start_x", "speed_px_s", "steps_per_second",
+    "scale", "wave"}``; ``props`` is 0..4 ``{"name", "anchor",
+    "offset", "size", "shape", "color"}``; ``world`` is
+    ``{"length_px", "ground_y", "landmarks"}`` with landmarks
+    ``{"x", "kind", "label"}``; ``camera`` is ``{"follow",
+    "zoom", "lead_px"}``; ``hud`` is 0..3 ``{"text", "corner",
+    "size"}``. Refusals name the problem: an unknown anchor,
+    a zoom outside 0.5..2.0, a landmark outside the world, or
+    an actor that walks past the end of the world before the
+    duration is up. Returns a plan; renders nothing.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not _scene_graph_int(width) or width <= 0 \
+            or not _scene_graph_int(height) or height <= 0:
+        errors.append("width and height must be positive integers")
+        return plan
+    if not _scene_graph_int(fps) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    if not _scene_json_number(duration) \
+            or not _SCENE_GRAPH_DURATION_MIN_S \
+            <= float(duration) <= _SCENE_GRAPH_DURATION_MAX_S:
+        errors.append(
+            "duration must be "
+            f"{_SCENE_GRAPH_DURATION_MIN_S}.."
+            f"{_SCENE_GRAPH_DURATION_MAX_S} s")
+        return plan
+    duration = float(duration)
+    # World first: the actor and landmark checks need its size.
+    if not isinstance(world, dict):
+        errors.append("world must be a dict")
+        return plan
+    length_px = world.get("length_px")
+    if not _scene_graph_int(length_px) \
+            or length_px < width + 400:
+        errors.append(
+            "world length_px must be an int >= width + 400 "
+            f"({width + 400}) so the walk has somewhere to go")
+        return plan
+    ground_y = world.get("ground_y")
+    if not _scene_graph_int(ground_y) \
+            or not int(height * 0.55) <= ground_y \
+            <= int(height * 0.95):
+        errors.append(
+            "world ground_y must sit in the lower half of the "
+            "frame (55%..95% of the height)")
+        return plan
+    landmarks_in = world.get("landmarks", [])
+    if not isinstance(landmarks_in, list) \
+            or len(landmarks_in) > 8:
+        errors.append("world landmarks must be a list of 0..8")
+        return plan
+    landmarks = []
+    for i, mark in enumerate(landmarks_in):
+        if not isinstance(mark, dict):
+            errors.append(f"landmark {i} must be a dict")
+            return plan
+        lx = mark.get("x")
+        if not _scene_graph_int(lx) or not 0 <= lx <= length_px:
+            errors.append(
+                f"landmark {i} x must be inside the world "
+                f"(0..{length_px})")
+            return plan
+        kind = mark.get("kind")
+        if kind not in _SCENE_GRAPH_LANDMARK_KINDS:
+            errors.append(
+                f"landmark {i} kind must be one of "
+                + ", ".join(_SCENE_GRAPH_LANDMARK_KINDS))
+            return plan
+        label = mark.get("label", "")
+        if not isinstance(label, str) or len(label) > 20:
+            errors.append(
+                f"landmark {i} label must be at most 20 "
+                "characters")
+            return plan
+        if kind == "sign" and not label.strip():
+            errors.append(
+                f"landmark {i}: a sign needs its label text")
+            return plan
+        landmarks.append({"x": lx, "kind": kind, "label": label})
+    world_norm = {"length_px": length_px, "ground_y": ground_y,
+                  "landmarks": landmarks}
+    # Actor: the walk must fit inside the world.
+    if not isinstance(actor, dict):
+        errors.append("actor must be a dict")
+        return plan
+    name = actor.get("name")
+    if not isinstance(name, str) or not name.strip() \
+            or len(name) > 40:
+        errors.append(
+            "actor name must be 1..40 characters")
+        return plan
+    start_x = actor.get("start_x")
+    if not _scene_json_number(start_x) \
+            or not 0 <= float(start_x) <= length_px:
+        errors.append(
+            "actor start_x must sit inside the world "
+            f"(0..{length_px})")
+        return plan
+    speed = actor.get("speed_px_s")
+    if not _scene_json_number(speed) \
+            or not 0 <= float(speed) <= 400:
+        errors.append("actor speed_px_s must be 0..400")
+        return plan
+    steps = actor.get("steps_per_second", 2.0)
+    if not _scene_json_number(steps) \
+            or not 0.5 <= float(steps) <= 4.0:
+        errors.append("actor steps_per_second must be 0.5..4.0")
+        return plan
+    scale = actor.get("scale", 1.0)
+    if not _scene_json_number(scale) \
+            or not 0.5 <= float(scale) <= 1.5:
+        errors.append("actor scale must be 0.5..1.5")
+        return plan
+    wave = actor.get("wave", False)
+    if not isinstance(wave, bool):
+        errors.append("actor wave must be true or false")
+        return plan
+    end_x = float(start_x) + float(speed) * duration
+    if end_x > length_px:
+        errors.append(
+            "actor walks past the end of the world: "
+            f"start_x + speed * duration = {end_x:.0f} px "
+            f"but the world is only {length_px} px long "
+            f"(overshoot {end_x - length_px:.0f} px)")
+        return plan
+    actor_norm = {"name": name.strip(),
+                  "start_x": float(start_x),
+                  "speed_px_s": float(speed),
+                  "steps_per_second": float(steps),
+                  "scale": float(scale), "wave": wave}
+    # Props hang off named rig anchors; an unknown anchor is
+    # refused, because a prop with nowhere to attach would
+    # silently float at the origin.
+    if not isinstance(props, (list, tuple)) or len(props) > 4:
+        errors.append("props must be a list of 0..4")
+        return plan
+    props_norm = []
+    for i, prop in enumerate(props):
+        if not isinstance(prop, dict):
+            errors.append(f"prop {i} must be a dict")
+            return plan
+        pname = prop.get("name")
+        if not isinstance(pname, str) or not pname.strip() \
+                or len(pname) > 24:
+            errors.append(
+                f"prop {i} name must be 1..24 characters")
+            return plan
+        anchor = prop.get("anchor")
+        if anchor not in _SCENE_GRAPH_ANCHORS:
+            errors.append(
+                f"prop {i} anchor must be one of "
+                + ", ".join(_SCENE_GRAPH_ANCHORS)
+                + f" (got {anchor!r})")
+            return plan
+        offset = _scene_graph_xy(prop.get("offset", (0, 0)))
+        if offset is None \
+                or any(not -120 <= v <= 120 for v in offset):
+            errors.append(
+                f"prop {i} offset must be two ints in -120..120")
+            return plan
+        size = prop.get("size", 36)
+        if not _scene_graph_int(size) or not 12 <= size <= 80:
+            errors.append(f"prop {i} size must be 12..80 px")
+            return plan
+        shape = prop.get("shape")
+        if shape not in _SCENE_GRAPH_PROP_SHAPES:
+            errors.append(
+                f"prop {i} shape must be one of "
+                + ", ".join(_SCENE_GRAPH_PROP_SHAPES))
+            return plan
+        color = _scene_graph_rgb(prop.get("color"), f"prop {i}")
+        if color is None:
+            errors.append(
+                f"prop {i} color must be an (r, g, b) tuple")
+            return plan
+        props_norm.append({"name": pname.strip(),
+                           "anchor": anchor, "offset": offset,
+                           "size": size, "shape": shape,
+                           "color": color})
+    # Camera: follow keeps the actor pinned on screen; fixed
+    # leaves the world still and lets the actor walk out.
+    if not isinstance(camera, dict):
+        errors.append("camera must be a dict")
+        return plan
+    follow = camera.get("follow", "actor")
+    if follow not in ("actor", "fixed"):
+        errors.append("camera follow must be 'actor' or 'fixed'")
+        return plan
+    zoom = camera.get("zoom", 1.0)
+    if not _scene_json_number(zoom) \
+            or not 0.5 <= float(zoom) <= 2.0:
+        errors.append("camera zoom must be 0.5..2.0")
+        return plan
+    lead_px = camera.get("lead_px", 0)
+    if not _scene_graph_int(lead_px) or not 0 <= lead_px <= 200:
+        errors.append("camera lead_px must be 0..200")
+        return plan
+    camera_norm = {"follow": follow, "zoom": float(zoom),
+                   "lead_px": lead_px}
+    # HUD: screen space, never world space -- a HUD entry
+    # with a world anchor would pan with the camera, which is
+    # exactly what the separate HUD root forbids.
+    if not isinstance(hud, (list, tuple)) or len(hud) > 3:
+        errors.append("hud must be a list of 0..3")
+        return plan
+    hud_norm = []
+    for i, chip in enumerate(hud):
+        if not isinstance(chip, dict):
+            errors.append(f"hud {i} must be a dict")
+            return plan
+        text = chip.get("text")
+        if not isinstance(text, str) or not text.strip() \
+                or len(text) > 40:
+            errors.append(
+                f"hud {i} text must be 1..40 characters")
+            return plan
+        corner = chip.get("corner")
+        if corner not in _SCENE_GRAPH_HUD_CORNERS:
+            errors.append(
+                f"hud {i} corner must be one of "
+                + ", ".join(_SCENE_GRAPH_HUD_CORNERS))
+            return plan
+        size = chip.get("size", 18)
+        if not _scene_graph_int(size) or not 14 <= size <= 28:
+            errors.append(f"hud {i} size must be 14..28 px")
+            return plan
+        hud_norm.append({"text": text.strip(), "corner": corner,
+                         "size": size})
+    normalized = {"actor": actor_norm, "props": props_norm,
+                  "world": world_norm, "camera": camera_norm,
+                  "hud": hud_norm, "duration": duration,
+                  "fps": fps, "width": width, "height": height}
+    fingerprint = hashlib.sha256(json.dumps(
+        normalized, sort_keys=True).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "fingerprint": fingerprint,
+                 "actor": actor_norm, "props": props_norm,
+                 "world": world_norm, "camera": camera_norm,
+                 "hud": hud_norm, "duration": duration,
+                 "fps": fps, "width": width, "height": height})
+    return plan
+
+
+def _scene_graph_walk(plan, t):
+    """(actor world x, walk phase) at time *t*.
+
+    Reuses the engine's own walk helpers
+    (``film_character.walk_position`` /
+    ``walk_cycle_phase``); the one-line fallback is the same
+    arithmetic, so a lone copy of this file still walks.
+    """
+    actor = plan["actor"]
+    try:
+        from film_character import (walk_cycle_phase,
+                                    walk_position)
+        actor_x = walk_position(t, actor["start_x"],
+                                actor["speed_px_s"])
+        phase = walk_cycle_phase(t, actor["steps_per_second"])
+    except ImportError:
+        actor_x = actor["start_x"] \
+            + actor["speed_px_s"] * float(t)
+        phase = (float(t) * actor["steps_per_second"]
+                 / 2.0) % 1.0
+    return actor_x, phase
+
+
+def _scene_graph_limb(origin, angle_deg, length):
+    """End point of a limb swung *angle_deg* from vertical."""
+    import math
+    a = math.radians(float(angle_deg))
+    return (origin[0] + length * math.sin(a),
+            origin[1] + length * math.cos(a))
+
+
+def _scene_graph_anchor_points(plan, t, actor_screen_x):
+    """Rig anchor positions in layer (screen) space at time *t*.
+
+    The actor is a plain rig dummy -- a circle head, a tunic
+    body, swinging limbs -- drawn only so the anchors can be
+    checked on screen; it is not one of the owner's two
+    characters. ``feet`` is the ground contact, ``head`` the
+    top of the head, ``hand`` the right hand, which swings
+    with the walk or, when ``wave`` is set, stays raised and
+    wobbles.
+    """
+    import math
+    ground_y = plan["world"]["ground_y"]
+    scale = plan["actor"]["scale"]
+    actor_h = _SCENE_GRAPH_ACTOR_H_PX * scale
+    _, phase = _scene_graph_walk(plan, t)
+    swing = math.sin(2.0 * math.pi * phase)
+    bob = 3.0 * abs(math.cos(2.0 * math.pi * phase)) * scale
+    ax = float(actor_screen_x)
+    feet = (ax, float(ground_y))
+    head = (ax, float(ground_y) - actor_h - bob)
+    shoulder = (ax, float(ground_y) - actor_h * 0.72 - bob)
+    if plan["actor"]["wave"]:
+        hand_angle = -55.0 + 10.0 * math.sin(4.0 * math.pi * phase)
+    else:
+        hand_angle = -swing * 20.0
+    hand = _scene_graph_limb(shoulder, hand_angle, 46.0 * scale)
+    return {"feet": feet, "head": head, "hand": hand,
+            "phase": phase, "bob": bob, "actor_h": actor_h,
+            "shoulder": shoulder, "swing": swing}
+
+def _scene_graph_knee(hip, foot, upper, lower):
+    """Knee point for a two-bone leg from *hip* to *foot*.
+
+    Law of cosines; the knee bends forward (toward the walk
+    direction) on both legs, so the trailing leg's knee still
+    points ahead. The reach is capped just under
+    ``upper + lower`` so the triangle always closes.
+    """
+    import math
+    dx = foot[0] - hip[0]
+    dy = foot[1] - hip[1]
+    dist = min(math.hypot(dx, dy), upper + lower - 0.5)
+    if dist <= 0.0:
+        return hip
+    angle = math.atan2(dx, dy)  # from straight down
+    cos_knee = max(-1.0, min(1.0, (upper * upper + dist * dist
+                                    - lower * lower)
+                              / (2.0 * upper * dist)))
+    knee_angle = angle + math.acos(cos_knee)
+    return (hip[0] + upper * math.sin(knee_angle),
+            hip[1] + upper * math.cos(knee_angle))
+
+
+def draw_scene_graph_frame(plan, t):
+    """Draw one frame of the scene-graph walk.
+
+    One pure deterministic drawFrame shared by preview and
+    MP4 export: the same (plan, t) always draws the same
+    pixels. The world layer (ground, landmarks, rig dummy,
+    anchored props) is drawn in camera space -- follow mode
+    pins the actor at 38% of the width minus the lead, fixed
+    mode leaves the world still -- then the camera zoom is
+    applied about the actor's centre, and the HUD (chips +
+    progress bar + clock) is drawn last in screen space, so
+    it never pans or zooms. Returns a uint8 ``(H, W, 3)``
+    array.
+    """
+    import math
+
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "actor" not in plan or "world" not in plan:
+        raise ValueError("scene graph plan not ok")
+    duration = plan["duration"]
+    if not _scene_json_number(t) or not 0 <= float(t) <= duration:
+        raise ValueError("t must be within the scene duration")
+    t = float(t)
+    width, height = plan["width"], plan["height"]
+    ground_y = plan["world"]["ground_y"]
+    actor_x, phase = _scene_graph_walk(plan, t)
+    camera = plan["camera"]
+    if camera["follow"] == "actor":
+        actor_screen_x = int(width * 0.38) - camera["lead_px"]
+    else:
+        actor_screen_x = int(round(actor_x))
+    anchors = _scene_graph_anchor_points(plan, t, actor_screen_x)
+    scale = plan["actor"]["scale"]
+    actor_h = anchors["actor_h"]
+    swing = anchors["swing"]
+    bob = anchors["bob"]
+
+    # World layer, in camera space.
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    draw.rectangle([0, ground_y, width, height],
+                   fill=_SCENE_GRAPH_GROUND + (255,))
+    draw.line([(0, ground_y), (width, ground_y)],
+              fill=_SCENE_GRAPH_INK, width=3)
+    label_font = _taste_font(13)
+    for mark in plan["world"]["landmarks"]:
+        lx = actor_screen_x + (mark["x"] - actor_x)
+        if mark["kind"] == "tree":
+            draw.rectangle([lx - 5, ground_y - 60, lx + 5,
+                            ground_y], fill=(120, 90, 60))
+            for cx, cy, r in ((0, -82, 34), (-22, -60, 22),
+                              (22, -60, 22)):
+                draw.ellipse([lx + cx - r, ground_y + cy - r,
+                              lx + cx + r, ground_y + cy + r],
+                             fill=_SCENE_GRAPH_LEAF,
+                             outline=_SCENE_GRAPH_LEAF_DARK,
+                             width=2)
+        elif mark["kind"] == "sign":
+            draw.rectangle([lx - 2, ground_y - 64, lx + 2,
+                            ground_y], fill=_SCENE_GRAPH_INK)
+            draw.rectangle([lx - 34, ground_y - 96, lx + 34,
+                            ground_y - 64],
+                           fill=_SCENE_GRAPH_PAPER,
+                           outline=_SCENE_GRAPH_INK, width=2)
+            tw = draw.textlength(mark["label"], font=label_font)
+            draw.text((lx - tw / 2, ground_y - 90),
+                      mark["label"], font=label_font,
+                      fill=_SCENE_GRAPH_INK)
+        else:  # house
+            draw.polygon([(lx - 55, ground_y - 70),
+                          (lx, ground_y - 110),
+                          (lx + 55, ground_y - 70)],
+                         fill=(178, 84, 60),
+                         outline=_SCENE_GRAPH_INK)
+            draw.rectangle([lx - 45, ground_y - 70, lx + 45,
+                            ground_y],
+                           fill=_SCENE_GRAPH_PAPER,
+                           outline=_SCENE_GRAPH_INK, width=2)
+            draw.rectangle([lx - 10, ground_y - 34, lx + 10,
+                            ground_y], fill=_SCENE_GRAPH_INK)
+    # Rig dummy: two-bone legs with ground contact -- each
+    # foot has a target on the ground line (or lifted
+    # mid-stride) and the knee is solved, so the walker never
+    # floats above the ground the way a fixed-length swing
+    # would leave it dangling.
+    hip = (float(actor_screen_x), ground_y - actor_h * 0.55 - bob)
+    shoulder = anchors["shoulder"]
+    head_r = 22.0 * scale
+    head_c = (float(actor_screen_x),
+              ground_y - actor_h - bob + head_r)
+    leg_upper = 58.0 * scale
+    leg_lower = 58.0 * scale
+    for sign in (-1, 1):
+        fx = hip[0] + sign * 30.0 * scale * swing
+        lift = 14.0 * scale * max(0.0, sign * swing)
+        foot = (fx, ground_y - lift)
+        knee = _scene_graph_knee(hip, foot, leg_upper, leg_lower)
+        draw.line([hip, knee, foot], fill=_SCENE_GRAPH_LEGS,
+                  width=max(6, int(11 * scale)))
+        draw.ellipse([foot[0] - 9 * scale, foot[1] - 5 * scale,
+                      foot[0] + 11 * scale, foot[1] + 5 * scale],
+                     fill=(120, 84, 50),
+                     outline=_SCENE_GRAPH_INK, width=2)
+    draw.line([(shoulder[0], shoulder[1] - bob), hip],
+              fill=_SCENE_GRAPH_TUNIC,
+              width=max(10, int(34 * scale)))
+    draw.ellipse([shoulder[0] - 20 * scale,
+                  shoulder[1] - 6 * scale - bob,
+                  shoulder[0] + 20 * scale,
+                  shoulder[1] + 26 * scale - bob],
+                 fill=_SCENE_GRAPH_TUNIC,
+                 outline=_SCENE_GRAPH_INK, width=2)
+    for sign in (-1, 1):
+        if sign == 1:
+            hand = anchors["hand"]
+            arm_top = (shoulder[0] + 16 * scale,
+                       shoulder[1] + 8 * scale)
+        else:
+            hand = _scene_graph_limb(
+                (shoulder[0] - 16 * scale,
+                 shoulder[1] + 8 * scale),
+                swing * 20.0, 46.0 * scale)
+            arm_top = (shoulder[0] - 16 * scale,
+                       shoulder[1] + 8 * scale)
+        draw.line([arm_top, hand], fill=_SCENE_GRAPH_TUNIC,
+                  width=max(6, int(10 * scale)))
+        draw.ellipse([hand[0] - 6 * scale, hand[1] - 6 * scale,
+                      hand[0] + 6 * scale, hand[1] + 6 * scale],
+                     fill=_SCENE_GRAPH_SKIN,
+                     outline=_SCENE_GRAPH_INK, width=2)
+    draw.ellipse([head_c[0] - head_r, head_c[1] - head_r,
+                  head_c[0] + head_r, head_c[1] + head_r],
+                 fill=_SCENE_GRAPH_SKIN,
+                 outline=_SCENE_GRAPH_INK, width=2)
+    for ex in (-9, 9):
+        exx = head_c[0] + ex * scale
+        draw.ellipse([exx - 3, head_c[1] - 7,
+                      exx + 3, head_c[1] - 1],
+                     fill=_SCENE_GRAPH_INK)
+    draw.arc([head_c[0] - 8, head_c[1] + 4,
+              head_c[0] + 8, head_c[1] + 14],
+             start=0, end=180, fill=_SCENE_GRAPH_INK, width=2)
+    # Props, attached to their anchors: they ride the body,
+    # so the flag waves from the hand and the lantern hangs
+    # from the head wherever the walk takes them.
+    for prop in plan["props"]:
+        ax, ay = anchors[prop["anchor"]]
+        px = ax + prop["offset"][0]
+        py = ay + prop["offset"][1]
+        size = prop["size"]
+        colour = prop["color"]
+        if prop["shape"] == "flag":
+            draw.line([(px, py - size), (px, py)],
+                      fill=_SCENE_GRAPH_INK, width=3)
+            draw.polygon([(px, py - size),
+                          (px + int(size * 0.7), py - size // 2),
+                          (px, py - size // 3)],
+                         fill=colour, outline=_SCENE_GRAPH_INK)
+        elif prop["shape"] == "book":
+            draw.rectangle([px - size // 2, py - size // 3,
+                            px + size // 2, py + size // 3],
+                           fill=colour,
+                           outline=_SCENE_GRAPH_INK, width=2)
+            draw.line([(px, py - size // 3), (px, py + size // 3)],
+                      fill=_SCENE_GRAPH_PAPER, width=2)
+        else:  # lantern
+            draw.arc([px - size // 4, py - size // 2 - 6,
+                      px + size // 4, py - size // 4],
+                     start=180, end=360,
+                     fill=_SCENE_GRAPH_INK, width=2)
+            draw.ellipse([px - size // 3, py - size // 4,
+                          px + size // 3, py + size // 2],
+                         fill=colour,
+                         outline=_SCENE_GRAPH_INK, width=2)
+    # Camera zoom about the actor's centre: the world grows
+    # or shrinks around the walker while the ground line and
+    # the actor's feet stay where the plan put them.
+    zoom = camera["zoom"]
+    frame = Image.new("RGB", (width, height),
+                      _SCENE_GRAPH_PAPER)
+    if zoom == 1.0:
+        frame.paste(layer, (0, 0), layer)
+    else:
+        big = layer.resize((max(1, round(width * zoom)),
+                            max(1, round(height * zoom))),
+                           Image.BILINEAR)
+        cx = actor_screen_x
+        cy = ground_y - actor_h / 2.0
+        ox = int(round(cx * (1.0 - zoom)))
+        oy = int(round(cy * (1.0 - zoom)))
+        frame.paste(big, (ox, oy), big)
+    # HUD root, screen space: chips pinned to their corners
+    # and a progress bar + clock that never pan or zoom.
+    hud_draw = ImageDraw.Draw(frame)
+    progress = t / duration if duration else 0.0
+    for chip in plan["hud"]:
+        font = _taste_font(chip["size"], bold=True)
+        tw = hud_draw.textlength(chip["text"], font=font)
+        th = chip["size"] + 4
+        if chip["corner"] == "tl":
+            x0, y0 = 12, 12
+        elif chip["corner"] == "tr":
+            x0, y0 = width - 12 - int(tw) - 20, 12
+        elif chip["corner"] == "bl":
+            x0, y0 = 12, height - 12 - th - 12
+        else:
+            x0, y0 = (width - 12 - int(tw) - 20,
+                      height - 12 - th - 12)
+        hud_draw.rounded_rectangle(
+            [x0, y0, x0 + int(tw) + 20, y0 + th + 12],
+            radius=8, fill=_SCENE_GRAPH_HUD_BG)
+        hud_draw.text((x0 + 10, y0 + 6), chip["text"],
+                      font=font, fill=_SCENE_GRAPH_HUD_FG)
+    bar_y = height - 28
+    hud_draw.rectangle([40, bar_y, width - 40, bar_y + 6],
+                       fill=_SCENE_GRAPH_BAR_BG)
+    hud_draw.rectangle(
+        [40, bar_y,
+         40 + int((width - 80) * progress), bar_y + 6],
+        fill=_SCENE_GRAPH_TUNIC)
+    clock_font = _taste_font(14)
+    hud_draw.text((40, bar_y - 24),
+                  f"{t:.1f}s / {duration:.1f}s",
+                  font=clock_font, fill=_SCENE_GRAPH_INK)
+    return np.asarray(frame, dtype=np.uint8)
+
+
+def scene_graph_frame_hash(plan, t):
+    """SHA-256 of one scene-graph frame (determinism proof)."""
+    import hashlib
+    return hashlib.sha256(
+        draw_scene_graph_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_scene_graph(plan, out_dir, fps=24, overwrite=False):
+    """Render the scene-graph walk as one MP4.
+
+    Model only (motionkit2d study, licence unverified): the
+    reel runs the same deterministic drawFrame a preview
+    caller uses, so preview and export are frame for frame
+    the same. The render is refused unless the scene plan is
+    ``ok`` and ``fps`` matches it, and unless a fresh
+    recomputation from the plan's embedded inputs reproduces
+    its fingerprint -- a tampered plan is refused. Before
+    encoding, the mid-time frame is drawn twice and compared
+    byte for byte, proving the render path is deterministic.
+    Returns a JSON-serialisable report. Refuses to overwrite
+    an existing MP4 unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan \
+            or "actor" not in plan or "world" not in plan \
+            or "camera" not in plan or "hud" not in plan \
+            or "duration" not in plan or "fps" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["scene graph plan must be a dict"]
+        raise ValueError("scene graph plan not ok: "
+                         + "; ".join(errors))
+    # The stored fingerprint must match a fresh recomputation
+    # from the embedded inputs: a plan edited after planning
+    # is refused.
+    expect = scene_graph_plan(
+        actor=plan["actor"], props=plan["props"],
+        world=plan["world"], camera=plan["camera"],
+        hud=plan["hud"], duration=plan["duration"],
+        fps=plan["fps"], width=plan["width"],
+        height=plan["height"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "scene graph plan fingerprint mismatch: the "
+            "embedded inputs do not match the plan")
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if fps != plan["fps"]:
+        raise ValueError("fps must match the scene graph plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    duration = plan["duration"]
+    total_frames = int(round(duration * fps))
+    out_mp4 = os.path.join(out_dir, "scene_graph.mp4")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(f"{out_mp4} exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = draw_scene_graph_frame(plan, t)
+        arr = np.asarray(arr)
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_scene_graph_frame must return a uint8 "
+                f"array of shape (height, width, 3), got shape "
+                f"{arr.shape} dtype {arr.dtype}")
+        return arr
+
+    mid = duration / 2
+    deterministic = _draw(mid).tobytes() == _draw(mid).tobytes()
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
+           "-r", str(fps), "-i", "-", "-an",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            proc.stdin.write(_draw(frame / fps).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(
+                f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(), "frames": total_frames,
+            "duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,
             "network_routes": False}
