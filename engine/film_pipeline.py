@@ -176,6 +176,8 @@ __all__ = [
     "edit_review_sheet_plan",
     "role_layer_edit_plan",
     "notes_driven_edit_plan",
+    "tile_repeat_plan",
+    "sprite_sheet_export_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -5718,3 +5720,60 @@ def notes_driven_edit_plan(notes, decisions):
     return {"ok": True, "notes": ids, "decisions": rows,
             "decision_count": len(rows), "notes_unchanged": True,
             "local_only": True, "paid_routes": False}
+
+
+def tile_repeat_plan(width, height, tile_width, tile_height):
+    """Plan seamless tile-mode repeats over a canvas.
+
+    Modelled on a pixel-art editor where tile mode repeats the
+    canvas in every direction so patterns wrap: the tile must divide
+    the canvas exactly (otherwise seams), and drawing coordinates
+    wrap modulo the tile size. Returns repeat counts and the 3x3
+    neighbour offsets used to preview wrapping.
+    """
+    w,h,tw,th=(int(width),int(height),int(tile_width),int(tile_height))
+    if min(w,h,tw,th)<=0 or tw>w or th>h:
+        raise ValueError("positive sizes, tile within canvas required")
+    if w%tw or h%th:
+        raise ValueError("tile must divide canvas exactly for seamless wrap")
+    return {"ok":True,"width":w,"height":h,"tile_width":tw,"tile_height":th,
+            "repeats_x":w//tw,"repeats_y":h//th,"tile_count":(w//tw)*(h//th),
+            "seamless":True,"wrap_modulo":[tw,th],
+            "neighbour_offsets":[[dx*tw,dy*th] for dy in (-1,0,1) for dx in (-1,0,1)],
+            "local_only":True,"paid_routes":False}
+
+
+def sprite_sheet_export_plan(frames, frame_width, frame_height,
+                             columns, fps=12, padding=0):
+    """Plan a spritesheet + PNG-sequence export of an animation.
+
+    Modelled on a pixel-art animation timeline exporting PNG
+    sequences and spritesheets: frames keep declared order and
+    per-frame hold counts, sheet cells are laid out row-major with
+    uniform padding, and sequence names are zero-padded in order.
+    """
+    fw,fh,cols,pad=int(frame_width),int(frame_height),int(columns),int(padding)
+    fps=float(fps)
+    if min(fw,fh,cols)<=0 or pad<0 or fps<=0:
+        raise ValueError("frame size, columns, fps positive; padding >=0")
+    rows=[]; total_hold=0
+    for i,f in enumerate(frames or ()):
+        name=str(f.get("name","")).strip()
+        hold=int(f.get("hold_frames",1))
+        if not name or hold<=0:
+            raise ValueError("frame name and hold_frames>0 required")
+        col,row=i%cols,i//cols
+        rows.append({"name":name,"index":i,"hold_frames":hold,
+                     "x":pad+col*(fw+pad),"y":pad+row*(fh+pad),
+                     "sequence_name":f"frame_{i:04d}.png"})
+        total_hold+=hold
+    if not rows:
+        raise ValueError("frames required")
+    nrows=(len(rows)+cols-1)//cols
+    return {"ok":True,"frames":rows,"frame_count":len(rows),
+            "columns":cols,"rows":nrows,
+            "sheet_width":pad+cols*(fw+pad),
+            "sheet_height":pad+nrows*(fh+pad),
+            "total_hold_frames":total_hold,
+            "duration_seconds":round(total_hold/fps,6),"fps":fps,
+            "local_only":True,"paid_routes":False}

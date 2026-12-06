@@ -2499,6 +2499,39 @@ def test_role_notes_reject_bad():
         except ValueError: pass
 
 
+def test_tile_repeat_plan():
+    from film_pipeline import tile_repeat_plan
+    r=tile_repeat_plan(128,96,32,32)
+    assert r["repeats_x"]==4 and r["repeats_y"]==3 and r["tile_count"]==12
+    assert r["seamless"] and len(r["neighbour_offsets"])==9
+    assert [0,0] in r["neighbour_offsets"] and r["wrap_modulo"]==[32,32]
+
+def test_sprite_sheet_export_plan():
+    from film_pipeline import sprite_sheet_export_plan
+    r=sprite_sheet_export_plan(
+        [{"name":"idle","hold_frames":2},{"name":"step"},{"name":"land"}],
+        64,64,columns=2,fps=12,padding=2)
+    assert r["rows"]==2 and r["sheet_width"]==134 and r["sheet_height"]==134
+    assert r["frames"][2]["x"]==2 and r["frames"][2]["y"]==68
+    assert r["total_hold_frames"]==4 and r["duration_seconds"]==round(4/12,6)
+    assert r["frames"][1]["sequence_name"]=="frame_0001.png"
+
+def test_tile_sprite_reject_bad():
+    from film_pipeline import tile_repeat_plan, sprite_sheet_export_plan
+    for fn in (lambda: tile_repeat_plan(100,96,32,32),
+               lambda: tile_repeat_plan(64,64,128,32),
+               lambda: tile_repeat_plan(0,64,32,32),
+               lambda: sprite_sheet_export_plan([],64,64,2),
+               lambda: sprite_sheet_export_plan([{"name":""}],64,64,2),
+               lambda: sprite_sheet_export_plan(
+                   [{"name":"a","hold_frames":0}],64,64,2),
+               lambda: sprite_sheet_export_plan([{"name":"a"}],64,64,0),
+               lambda: sprite_sheet_export_plan([{"name":"a"}],64,64,2,fps=0)):
+        try:
+            fn(); raise AssertionError("bad tile/sprite plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
