@@ -2668,6 +2668,46 @@ def test_subtitle_transcribe_reject_bad():
         except ValueError: pass
 
 
+def test_repeated_take_cut_plan():
+    from film_pipeline import repeated_take_cut_plan
+    words=[{"word":w,"start":i*0.5,"end":i*0.5+0.4} for i,w in enumerate(
+        "hello brave world hello brave world again".split())]
+    words[-1]={"word":"again","start":5.0,"end":5.4}
+    r=repeated_take_cut_plan(words)
+    assert r["kept_words"]==["hello","brave","world","again"]
+    assert {c["kind"] for c in r["cuts"]}>={"repeated_take","silence"}
+    assert r["undoable_steps"]==r["cut_count"] and not r["generative_routes"]
+
+def test_nle_handoff_plan():
+    from film_pipeline import nle_handoff_plan
+    clips=[{"id":"a","source":"talk.mp4","source_start":2,"source_end":5},
+           {"id":"b","source":"talk.mp4","source_start":8,"source_end":9}]
+    caps=[{"text":"hi","start":0,"end":1}]
+    r=nle_handoff_plan(clips,captions=caps)
+    assert r["version"]=="1.10" and r["total_seconds"]==4
+    assert r["clips"][1]["timeline_start"]==3 and r["captions_embedded"]
+    x=nle_handoff_plan(clips,export_format="xmeml",captions=caps)
+    assert x["caption_sidecar"]=="captions.srt" and x["opens_in"]==["Premiere Pro"]
+
+def test_repeated_handoff_reject_bad():
+    from film_pipeline import repeated_take_cut_plan, nle_handoff_plan
+    for fn in (lambda: repeated_take_cut_plan([]),
+               lambda: repeated_take_cut_plan(
+                   [{"word":"a","start":0,"end":1},{"word":"b","start":0.5,"end":1.5}]),
+               lambda: nle_handoff_plan([]),
+               lambda: nle_handoff_plan(
+                   [{"id":"a","source":"https://x/v.mp4","source_start":0,"source_end":1}]),
+               lambda: nle_handoff_plan(
+                   [{"id":"a","source":"v.mp4","source_start":0,"source_end":1}],
+                   export_format="edl"),
+               lambda: nle_handoff_plan(
+                   [{"id":"a","source":"v.mp4","source_start":0,"source_end":1}],
+                   captions=[{"text":"x","start":0,"end":2}])):
+        try:
+            fn(); raise AssertionError("bad repeated/handoff plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

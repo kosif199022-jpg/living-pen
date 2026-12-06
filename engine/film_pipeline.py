@@ -186,6 +186,8 @@ __all__ = [
     "project_recovery_plan",
     "subtitle_cue_qc_plan",
     "local_transcribe_model_plan",
+    "repeated_take_cut_plan",
+    "nle_handoff_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -6116,4 +6118,121 @@ def local_transcribe_model_plan(models, ram_gb, downloaded=()):
             "chosen":best["name"],"chosen_mark":best["mark"],
             "offline_after_download":True,"telemetry":False,
             "transcript_in_logs":False,
+            "local_only":True,"paid_routes":False}
+
+
+def repeated_take_cut_plan(words, min_phrase_words=3, max_silence=0.8,
+                           pad_seconds=0.05):
+    """Plan cutting repeated takes and long pauses from a transcript.
+
+    Modelled on a local agent-driven editor: a word-level transcript
+    is scanned for a phrase said twice, the earlier take is cut and
+    the later kept, pauses longer than the limit are trimmed to a
+    small pad, and any cut whose boundary sits too close to a kept
+    word is flagged as possibly clipping it instead of silently
+    applied.  Everything is local; no generative route is involved.
+    """
+    if int(min_phrase_words)<2 or float(max_silence)<=0 or float(pad_seconds)<0:
+        raise ValueError("min_phrase_words>=2, max_silence>0, pad>=0 required")
+    rows=[]; prev_end=None
+    for w in words or ():
+        text=str(w.get("word","")).strip()
+        start=float(w.get("start",-1)); end=float(w.get("end",-1))
+        if not text or start<0 or end<=start:
+            raise ValueError("word text and end>start>=0 required")
+        if prev_end is not None and start<prev_end:
+            raise ValueError("words must not overlap")
+        norm="".join(ch for ch in text.lower() if ch.isalnum())
+        if not norm: raise ValueError("word needs letters or digits")
+        rows.append({"word":text,"norm":norm,"start":start,"end":end})
+        prev_end=end
+    if len(rows)<2: raise ValueError("at least two words required")
+    cut_idx=set(); cuts=[]
+    n=len(rows); i=0
+    while i<n:
+        best=None
+        for j in range(i+int(min_phrase_words),n):
+            k=0
+            while (i+k<j and j+k<n
+                   and rows[i+k]["norm"]==rows[j+k]["norm"]):
+                k+=1
+            if k>=int(min_phrase_words) and (best is None or k>best[0]):
+                best=(k,j)
+        if best:
+            k,j=best
+            for t in range(i,i+k): cut_idx.add(t)
+            cuts.append({"kind":"repeated_take",
+                         "start":rows[i]["start"],"end":rows[i+k-1]["end"],
+                         "kept_start":rows[j]["start"],
+                         "phrase":" ".join(r["word"] for r in rows[i:i+k])})
+            i=j+k
+        else:
+            i+=1
+    for a,b in zip(rows,rows[1:]):
+        gap=b["start"]-a["end"]
+        if gap>float(max_silence):
+            cuts.append({"kind":"silence",
+                         "start":a["end"]+float(pad_seconds),
+                         "end":b["start"]-float(pad_seconds)})
+    cuts.sort(key=lambda c:c["start"])
+    kept=[r for idx,r in enumerate(rows) if idx not in cut_idx]
+    for c in cuts:
+        c["may_clip_word"]=any(
+            abs(c["start"]-r["end"])<0.08 or abs(c["end"]-r["start"])<0.08
+            for r in kept)
+    return {"ok":True,"cuts":cuts,"cut_count":len(cuts),
+            "kept_words":[r["word"] for r in kept],
+            "removed_seconds":round(sum(c["end"]-c["start"] for c in cuts),3),
+            "flagged_cuts":[c for c in cuts if c["may_clip_word"]],
+            "undoable_steps":len(cuts),
+            "local_only":True,"paid_routes":False,
+            "generative_routes":False}
+
+
+def nle_handoff_plan(clips, export_format="fcpxml", captions=()):
+    """Plan handing a finished timeline to a pro editor as a project.
+
+    Modelled on a local editor that writes an FCPXML 1.10 project for
+    Final Cut / DaVinci Resolve or a Final Cut Pro 7 XML (xmeml)
+    project for Premiere with captions as an .srt sidecar: clips tile
+    the timeline contiguously from zero, media stays as local file
+    references, and nothing is uploaded anywhere.
+    """
+    fmt=str(export_format).lower()
+    if fmt not in ("fcpxml","xmeml"):
+        raise ValueError("export_format fcpxml or xmeml required")
+    rows=[]; seen=set(); at=0.0
+    for c in clips or ():
+        cid=str(c.get("id","")).strip()
+        source=str(c.get("source","")).strip()
+        start=float(c.get("source_start",-1)); end=float(c.get("source_end",-1))
+        if not cid or cid in seen or not source:
+            raise ValueError("unique clip id and source required")
+        if source.startswith(("http://","https://")):
+            raise ValueError("handoff media must be local files")
+        if start<0 or end<=start:
+            raise ValueError("source_end>source_start>=0 required")
+        seen.add(cid); dur=end-start
+        rows.append({"id":cid,"source":source,"source_start":start,
+                     "source_end":end,"timeline_start":at,
+                     "timeline_end":at+dur,"duration":dur})
+        at+=dur
+    if not rows: raise ValueError("clips required")
+    caps=[]
+    for c in captions or ():
+        text=str(c.get("text","")).strip()
+        start=float(c.get("start",-1)); end=float(c.get("end",-1))
+        if not text or start<0 or end<=start or end>at:
+            raise ValueError("caption text inside the timeline required")
+        caps.append({"text":text,"start":start,"end":end})
+    return {"ok":True,"format":fmt,
+            "version":"1.10" if fmt=="fcpxml" else "5",
+            "project_file":"timeline.fcpxml" if fmt=="fcpxml" else "timeline.xml",
+            "opens_in":(["Final Cut Pro","DaVinci Resolve"]
+                        if fmt=="fcpxml" else ["Premiere Pro"]),
+            "clips":rows,"clip_count":len(rows),
+            "total_seconds":at,"captions":caps,
+            "caption_sidecar":("captions.srt"
+                               if fmt=="xmeml" and caps else None),
+            "captions_embedded":bool(caps) and fmt=="fcpxml",
             "local_only":True,"paid_routes":False}
