@@ -272,6 +272,12 @@ __all__ = [
     # Render QC (venthewise/frame-motion study, MIT -- model only).
     "render_qc_plan",
     "qc_rendered_video",
+    # Style batch (lumtekvn/lumreels study, MIT -- model only).
+    "style_batch_plan",
+    "text_preflight_plan",
+    "draw_style_batch_frame",
+    "style_batch_frame_hash",
+    "render_style_batch",
     # Commercial launch packs (WoYun520/codefilm-studio study,
     # Apache-2.0 -- model only).
     "LAUNCH_PACKS",
@@ -14407,5 +14413,672 @@ def render_launch_pack_piece(pack_plan, audio_plan, qa_plan,
             "qa_frames": qa_frames,
             "hero_frames": qa_plan["hero_frames"],
             "deterministic": bool(deterministic),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+# ---------------------------------------------------------------------------
+# Style batch: one content, many styles, preflight-checked
+# (lumtekvn/lumreels study, MIT -- model only, no code copied).
+#
+# lumreels turns one piece of text into a 9:16 video in one of 100+
+# styles: each style is a written description (palette, fonts, layout,
+# beat-by-beat timing), a fresh scene is written per style, and a
+# 16-frame preview + font check runs BEFORE the render -- missing
+# glyphs, overflowing text and tiny type are flagged up front -- and
+# "Pick multiple" renders one video per style from the same content.
+# Excluded: the Node/HyperFrames/Chrome render route (the Pen stays
+# Pillow + NumPy + ffmpeg), Kokoro/VieNeu/edge-tts voices (the Pen
+# reuses reference audio only), the MCP/REST server, and the
+# Vietnamese-first web UI. What the Pen takes, rebuilt from scratch:
+# a batch plan (one content x 1..12 of the Pen's own style kits), a
+# typography preflight that measures the real font before any frame
+# is rendered, and one deterministic drawFrame per style shared by
+# preview and MP4 export.
+# ---------------------------------------------------------------------------
+
+_STYLE_BATCH_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+_STYLE_BATCH_FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+_STYLE_BATCH_HEADLINE_PX = 44
+_STYLE_BATCH_LINE_PX = 30
+_STYLE_BATCH_MIN_PX = 20
+_STYLE_BATCH_MAX_HEADLINE_LINES = 2
+_STYLE_BATCH_MAX_LINES = 3
+_STYLE_BATCH_MARGIN_PX = 48
+_STYLE_BATCH_CMAP = None  # lazy: fontTools cmap of the batch font
+
+
+def _style_batch_font(size, bold=False):
+    """Load a DejaVu font at ``size``; fall back to Pillow's default."""
+    from PIL import ImageFont
+
+    path = _STYLE_BATCH_FONT_BOLD if bold else _STYLE_BATCH_FONT
+    try:
+        return ImageFont.truetype(path, size)
+    except (OSError, IOError):
+        return ImageFont.load_default()
+
+
+def _style_batch_cmap():
+    """Best cmap of the batch font via fontTools, or None if unavailable.
+
+    None means the glyph check is skipped (recorded in the preflight
+    report) -- a missing glyph is never silently passed as present.
+    """
+    global _STYLE_BATCH_CMAP
+    if _STYLE_BATCH_CMAP is None:
+        try:
+            from fontTools.ttLib import TTFont
+
+            _STYLE_BATCH_CMAP = TTFont(
+                _STYLE_BATCH_FONT).getBestCmap()
+        except Exception:
+            _STYLE_BATCH_CMAP = False
+    return _STYLE_BATCH_CMAP or None
+
+
+def _style_batch_wrap(draw, text, font, max_width):
+    """Greedy word wrap; returns a list of (line_text, width_px).
+
+    A single word wider than ``max_width`` is returned as its own
+    line (still too wide -- the caller refuses it); words are never
+    split mid-word.
+    """
+    words = text.split()
+    lines, current = [], []
+    width = 0
+    space_w = draw.textlength(" ", font=font)
+    for word in words:
+        w = draw.textlength(word, font=font)
+        if current and width + space_w + w > max_width:
+            lines.append((" ".join(current), width))
+            current, width = [word], w
+        else:
+            width = width + space_w + w if current else w
+            current.append(word)
+    if current:
+        lines.append((" ".join(current), width))
+    return lines
+
+
+def _style_batch_wrap_words(draw, text, font, max_width):
+    """Greedy word wrap; returns lines of (word, x_offset) pairs."""
+    lines, current = [], []
+    x = 0
+    space_w = draw.textlength(" ", font=font)
+    for word in text.split():
+        w = draw.textlength(word, font=font)
+        wx = 0 if not current else x + space_w
+        if current and wx + w > max_width:
+            lines.append(current)
+            current, x = [(word, 0)], int(round(w))
+        else:
+            current.append((word, int(round(wx))))
+            x = int(round(wx + w))
+    if current:
+        lines.append(current)
+    return lines
+
+
+def style_batch_plan(content, styles, duration, fps=24, width=540,
+                     height=960):
+    """Plan one content rendered in many styles (a batch).
+
+    Model only (lumtekvn/lumreels study, MIT -- nothing copied):
+    the same written content -- headline, caption lines, call to
+    action -- is rendered once per style, so one script becomes one
+    video per style instead of one video total. ``content`` is a
+    dict with ``headline`` (one non-empty line), ``lines`` (1..12
+    non-empty caption lines) and optional ``cta``. ``styles`` is
+    1..12 distinct style-kit names from the Pen's own catalogue
+    (cut_paper, crosshatch, riso, sketchbook, math, pixel,
+    isometric); each is resolved through :func:`style_kit_plan`,
+    so an unknown or duplicated style is refused here, not at
+    render time. ``duration`` is 3..60 s; the lines tile it evenly,
+    one slot per line. Returns a plan; renders nothing.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(content, dict):
+        errors.append("content must be a dict")
+        return plan
+    headline = content.get("headline", "")
+    if not isinstance(headline, str) or not headline.strip():
+        errors.append("content headline must be a non-empty string")
+        return plan
+    lines = content.get("lines")
+    if not isinstance(lines, list) or not 1 <= len(lines) <= 12:
+        errors.append("content lines must be a list of 1..12 lines")
+        return plan
+    for line in lines:
+        if not isinstance(line, str) or not line.strip():
+            errors.append("every content line must be non-empty")
+            return plan
+    cta = content.get("cta", "")
+    if not isinstance(cta, str):
+        errors.append("content cta must be a string")
+        return plan
+    headline, cta = headline.strip(), cta.strip()
+    lines = [line.strip() for line in lines]
+    if not isinstance(styles, (list, tuple)) \
+            or not 1 <= len(styles) <= 12:
+        errors.append("styles must be a list of 1..12 style names")
+        return plan
+    if len(set(styles)) != len(styles):
+        errors.append("styles must not repeat a style")
+        return plan
+    kits = {}
+    for style in styles:
+        if not isinstance(style, str) \
+                or style not in _STYLE_KIT_CATALOGUE:
+            errors.append(
+                "unknown style: " + str(style) + " (must be one of "
+                + ", ".join(sorted(_STYLE_KIT_CATALOGUE)) + ")")
+            return plan
+        kit = style_kit_plan(style)
+        if not kit["ok"]:
+            errors.append(f"style kit {style} refused: "
+                          + "; ".join(kit["errors"]))
+            return plan
+        kits[style] = kit["kit"]
+    if not _scene_json_number(duration) or not 3 <= float(duration) <= 60:
+        errors.append("duration must be 3..60 s")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or width <= 0 or not isinstance(height, int) \
+            or isinstance(height, bool) or height <= 0:
+        errors.append("width and height must be positive integers")
+        return plan
+    duration = float(duration)
+    slots = []
+    slot_s = duration / len(lines)
+    for i, line in enumerate(lines):
+        slots.append({"index": i, "line": line,
+                      "start": round(i * slot_s, 6),
+                      "end": round((i + 1) * slot_s, 6)})
+    fingerprint = hashlib.sha256(json.dumps(
+        {"headline": headline, "lines": lines, "cta": cta,
+         "styles": list(styles), "duration": duration,
+         "fps": fps, "width": width, "height": height},
+        sort_keys=True).encode("utf-8")).hexdigest()
+    plan["ok"] = True
+    plan["content"] = {"headline": headline, "lines": lines,
+                       "cta": cta}
+    plan["styles"] = list(styles)
+    plan["kits"] = kits
+    plan["slots"] = slots
+    plan["duration"] = duration
+    plan["fps"] = fps
+    plan["width"] = width
+    plan["height"] = height
+    plan["frames"] = int(round(duration * fps))
+    plan["fingerprint"] = fingerprint
+    return plan
+
+
+def text_preflight_plan(batch_plan,
+                        headline_px=_STYLE_BATCH_HEADLINE_PX,
+                        line_px=_STYLE_BATCH_LINE_PX,
+                        min_px=_STYLE_BATCH_MIN_PX,
+                        max_lines=_STYLE_BATCH_MAX_LINES):
+    """Typography preflight: measure the real font before rendering.
+
+    Model only (lumtekvn/lumreels study, MIT -- nothing copied):
+    the check lumreels runs on its 16-frame preview -- missing
+    glyphs, overflowing text and tiny type are flagged before a
+    single frame is rendered, not found in the finished MP4. Every
+    headline, caption line and call to action is wrapped with the
+    real DejaVu font at the real sizes and refused when it wraps to
+    more lines than its slot holds, when any wrapped line is wider
+    than the safe width (frame width minus the side margins), when
+    the type is below ``min_px``, or when any character is missing
+    from the font's cmap (checked with fontTools when available).
+    Returns a plan keyed to the batch by fingerprint; the render
+    refuses a preflight made for different content. Renders nothing.
+    """
+    from PIL import Image, ImageDraw
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(batch_plan, dict) or not batch_plan.get("ok") \
+            or "fingerprint" not in batch_plan:
+        errors.append("batch plan must be an ok style_batch_plan")
+        return plan
+    for name, size in (("headline_px", headline_px),
+                       ("line_px", line_px)):
+        if not isinstance(size, int) or isinstance(size, bool) \
+                or size <= 0:
+            errors.append(f"{name} must be a positive integer")
+            return plan
+    if not isinstance(min_px, int) or isinstance(min_px, bool) \
+            or min_px <= 0:
+        errors.append("min_px must be a positive integer")
+        return plan
+    if headline_px < min_px:
+        errors.append(
+            f"headline type {headline_px}px is below the minimum "
+            f"{min_px}px")
+        return plan
+    if line_px < min_px:
+        errors.append(
+            f"line type {line_px}px is below the minimum {min_px}px")
+        return plan
+    if not isinstance(max_lines, int) or isinstance(max_lines, bool) \
+            or max_lines < 1:
+        errors.append("max_lines must be a positive integer")
+        return plan
+    width, height = batch_plan["width"], batch_plan["height"]
+    safe_width = width - 2 * _STYLE_BATCH_MARGIN_PX
+    if safe_width <= 0:
+        errors.append("frame too narrow for the text margins")
+        return plan
+    cmap = _style_batch_cmap()
+    probe = Image.new("RGB", (width, height))
+    draw = ImageDraw.Draw(probe)
+    headline_font = _style_batch_font(headline_px, bold=True)
+    line_font = _style_batch_font(line_px)
+
+    def _check_text(text, font, limit_lines, label):
+        """Measure one string; returns (entry, problems)."""
+        wrapped = _style_batch_wrap(draw, text, font, safe_width)
+        entry = {"text": text, "lines": [w[0] for w in wrapped],
+                 "widths_px": [round(w[1]) for w in wrapped],
+                 "max_width_px": max(round(w[1]) for w in wrapped)}
+        problems = []
+        if len(wrapped) > limit_lines:
+            problems.append(
+                f"{label} wraps to {len(wrapped)} lines "
+                f"(max {limit_lines}): {text!r}")
+        for line_text, w in wrapped:
+            if w > safe_width:
+                problems.append(
+                    f"{label} overflows the safe width "
+                    f"({round(w)}px > {safe_width}px): {line_text!r}")
+        if cmap is not None:
+            missing = sorted({ch for ch in text
+                              if ord(ch) not in cmap})
+            if missing:
+                shown = ", ".join(
+                    f"U+{ord(ch):04X} {ch!r}" for ch in missing[:4])
+                problems.append(
+                    f"{label} has glyphs missing from the font: "
+                    f"{shown}")
+                entry["missing_glyphs"] = [f"U+{ord(ch):04X}"
+                                           for ch in missing]
+        return entry, problems
+
+    styles = {}
+    all_problems = []
+    for style in batch_plan["styles"]:
+        head_entry, head_problems = _check_text(
+            batch_plan["content"]["headline"], headline_font,
+            _STYLE_BATCH_MAX_HEADLINE_LINES, "headline")
+        line_entries, line_problems = [], []
+        for slot in batch_plan["slots"]:
+            entry, problems = _check_text(
+                slot["line"], line_font, max_lines,
+                f"line {slot['index']}")
+            line_entries.append(entry)
+            line_problems.extend(problems)
+        cta_entry, cta_problems = None, []
+        if batch_plan["content"]["cta"]:
+            cta_entry, cta_problems = _check_text(
+                batch_plan["content"]["cta"], line_font, 1, "cta")
+        styles[style] = {"headline": head_entry,
+                         "lines": line_entries, "cta": cta_entry}
+        all_problems.extend(head_problems + line_problems
+                            + cta_problems)
+    if all_problems:
+        errors.extend(all_problems)
+        return plan
+    plan["ok"] = True
+    plan["fingerprint"] = batch_plan["fingerprint"]
+    plan["styles"] = styles
+    plan["headline_px"] = headline_px
+    plan["line_px"] = line_px
+    plan["min_px"] = min_px
+    plan["max_lines"] = max_lines
+    plan["safe_width_px"] = safe_width
+    plan["glyph_check"] = "fontTools cmap" if cmap is not None \
+        else "skipped (fontTools unavailable)"
+    return plan
+
+
+def _style_batch_motif(draw, img, kit, box, frame_index):
+    """Draw one style kit's motif inside ``box`` (x0, y0, x1, y1).
+
+    Pen-original motifs for the seven kits: torn disc, diagonal
+    hatch (boils one pixel on alternate frames, like the kit),
+    three misregistered riso inks, seeded graphite grain, maths
+    grid + sine curve, true low-res pixel blocks, isometric cube.
+    Deterministic: every random choice is seeded from the kit.
+    """
+    import math
+    import random
+
+    from PIL import Image
+
+    x0, y0, x1, y1 = box
+    inks = kit["inks"]
+    accent = kit["accent"]
+    texture = kit["texture"]
+    seed = kit["seed"]
+    cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+    if texture == "torn":
+        pts = []
+        for deg in range(0, 360, 12):
+            rad = math.radians(deg)
+            r = 95 * (0.86 + 0.14 * math.sin(3 * rad + seed))
+            pts.append((cx + r * math.cos(rad),
+                        cy + r * 0.8 * math.sin(rad)))
+        draw.polygon(pts, fill=inks[0])
+        draw.ellipse([cx - 34, cy - 34, cx + 34, cy + 34],
+                     fill=accent)
+    elif texture == "hatch":
+        boil = frame_index % 2
+        for k in range(-8, 24):
+            x = x0 + k * 22 + boil
+            draw.line([(x, y1), (x + (y1 - y0), y0)],
+                      fill=inks[0], width=2)
+        draw.rectangle([x0, y0, x1, y1], outline=accent, width=4)
+    elif texture == "halftone":
+        mis = kit.get("misregistration", 0)
+        for i, ink in enumerate(inks[:3]):
+            ox = (i - 1) * mis
+            draw.ellipse([cx - 70 + ox, cy - 70, cx + 70 + ox,
+                          cy + 70], outline=ink, width=10)
+    elif texture == "grain":
+        rng = random.Random(seed)
+        for _ in range(220):
+            draw.point(
+                (rng.randint(x0, x1), rng.randint(y0, y1)),
+                fill=inks[0])
+        draw.rectangle([x0, y0, x1, y1], outline=accent, width=3)
+    elif texture == "grid":
+        light = tuple((3 * c + 220) // 4 for c in inks[0])
+        for gx in range(x0, x1 + 1, 24):
+            draw.line([(gx, y0), (gx, y1)], fill=light, width=1)
+        for gy in range(y0, y1 + 1, 24):
+            draw.line([(x0, gy), (x1, gy)], fill=light, width=1)
+        pts = []
+        for sx in range(0, 101):
+            px = x0 + (x1 - x0) * sx / 100
+            py = cy - 60 * math.sin(2 * math.pi * sx / 100)
+            pts.append((px, py))
+        draw.line(pts, fill=accent, width=4)
+    elif texture == "pixel":
+        scale = kit.get("pixel_scale", 4)
+        small_w, small_h = max(1, (x1 - x0) // (scale * 3)), \
+            max(1, (y1 - y0) // (scale * 3))
+        rng = random.Random(seed)
+        small = Image.new("RGB", (small_w, small_h))
+        spx = small.load()
+        for sy in range(small_h):
+            for sx in range(small_w):
+                spx[sx, sy] = rng.choice(inks)
+        block = small.resize((x1 - x0, y1 - y0), Image.NEAREST)
+        img.paste(block, (x0, y0))
+    else:  # iso
+        w, h = (x1 - x0) // 2, (y1 - y0) // 3
+        top = [(cx, cy - h), (cx + w, cy - h // 2),
+               (cx, cy), (cx - w, cy - h // 2)]
+        draw.polygon(top, outline=inks[0], width=3)
+        draw.line([(cx - w, cy - h // 2), (cx - w, cy + h // 2),
+                   (cx, cy + h), (cx + w, cy + h // 2),
+                   (cx + w, cy - h // 2)], fill=inks[0], width=3)
+        draw.line([(cx, cy), (cx, cy + h)], fill=accent, width=3)
+        draw.ellipse([cx - 6, cy - 6, cx + 6, cy + 6], fill=accent)
+
+
+def draw_style_batch_frame(batch_plan, style_id, t):
+    """Draw one frame of one style's video in the batch.
+
+    One pure deterministic drawFrame shared by preview and MP4
+    export: the same (style, t) always draws the same pixels. The
+    kit's paper, inks and accent colour the frame; its motif fills
+    the middle band; the headline fades in over the first half
+    second; the current slot's line is drawn word by word, the
+    word being spoken in the accent colour; a progress bar, the
+    slot chip and (on the last slot) the call to action finish the
+    frame. Text uses the same sizes the preflight measures
+    (headline 44 bold, lines 30), so a preflight that passed can
+    never overflow here. Returns a uint8 ``(H, W, 3)`` array.
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(batch_plan, dict) or not batch_plan.get("ok") \
+            or "slots" not in batch_plan:
+        raise ValueError("style batch plan not ok")
+    if style_id not in batch_plan.get("kits", {}):
+        raise ValueError("unknown style in this batch: "
+                         + str(style_id))
+    duration = batch_plan["duration"]
+    if not _scene_json_number(t) or not 0 <= float(t) <= duration:
+        raise ValueError("t must be within the batch duration")
+    t = float(t)
+    kit = batch_plan["kits"][style_id]
+    width, height = batch_plan["width"], batch_plan["height"]
+    paper = kit["paper"]
+    ink = kit["inks"][0]
+    accent = kit["accent"]
+    # The spoken word is marked by colour: when a kit's accent is
+    # its ink (the math kit), the colour cue vanishes, so the second
+    # ink takes the highlight instead.
+    highlight = accent if accent != ink else (
+        kit["inks"][1] if len(kit["inks"]) > 1 else accent)
+    muted = tuple((c + p) // 2 for c, p in zip(ink, paper))
+    img = Image.new("RGB", (width, height), paper)
+    draw = ImageDraw.Draw(img)
+    margin = _STYLE_BATCH_MARGIN_PX
+    safe_width = width - 2 * margin
+    headline_font = _style_batch_font(_STYLE_BATCH_HEADLINE_PX,
+                                      bold=True)
+    line_font = _style_batch_font(_STYLE_BATCH_LINE_PX)
+    small_font = _style_batch_font(20)
+    # Headline: fades in over the first half second.
+    fade = min(1.0, t / 0.5)
+    head_colour = tuple(
+        int(p + (c - p) * fade) for c, p in zip(ink, paper))
+    y = 150
+    for line_text, _w in _style_batch_wrap(
+            draw, batch_plan["content"]["headline"], headline_font,
+            safe_width):
+        draw.text((margin, y), line_text, font=headline_font,
+                  fill=head_colour)
+        y += 54
+    # Motif band.
+    frame_index = int(t * batch_plan["fps"])
+    _style_batch_motif(draw, img, kit,
+                       (margin, 330, width - margin, 580),
+                       frame_index)
+    # Current slot's line, word by word.
+    slot = batch_plan["slots"][-1]
+    for cand in batch_plan["slots"]:
+        if cand["start"] <= t < cand["end"]:
+            slot = cand
+            break
+    words = slot["line"].split()
+    slot_s = slot["end"] - slot["start"]
+    spoken = min(len(words) - 1,
+                 int((t - slot["start"]) / slot_s * len(words))) \
+        if words else -1
+    wy = 620
+    global_idx = 0
+    for wline in _style_batch_wrap_words(draw, slot["line"],
+                                         line_font, safe_width):
+        for word, wx in wline:
+            if global_idx < spoken:
+                colour = ink
+            elif global_idx == spoken:
+                colour = highlight
+            else:
+                colour = muted
+            draw.text((margin + wx, wy), word, font=line_font,
+                      fill=colour)
+            if global_idx == spoken:
+                w = draw.textlength(word, font=line_font)
+                draw.line([(margin + wx, wy + 38),
+                           (margin + wx + w, wy + 38)],
+                          fill=highlight, width=3)
+            global_idx += 1
+        wy += 40
+    # Progress bar.
+    draw.rectangle([margin, 800, width - margin, 808],
+                   fill=muted)
+    draw.rectangle([margin, 800,
+                    margin + int(safe_width * t / duration), 808],
+                   fill=accent)
+    # Call to action on the last slot only.
+    if batch_plan["content"]["cta"] \
+            and slot["index"] == len(batch_plan["slots"]) - 1:
+        draw.text((margin, 830), batch_plan["content"]["cta"],
+                  font=_style_batch_font(_STYLE_BATCH_LINE_PX,
+                                         bold=True),
+                  fill=accent)
+    # Slot chip.
+    chip = (f"{style_id}  ·  {slot['index'] + 1}"
+            f"/{len(batch_plan['slots'])}")
+    draw.text((margin, 880), chip, font=small_font, fill=muted)
+    return np.asarray(img, dtype=np.uint8)
+
+
+def style_batch_frame_hash(batch_plan, style_id, t):
+    """SHA-256 of one style-batch frame (determinism proof)."""
+    import hashlib
+    return hashlib.sha256(
+        draw_style_batch_frame(batch_plan, style_id, t)
+        .tobytes()).hexdigest()
+
+
+def render_style_batch(batch_plan, preflight, out_dir, fps=24,
+                       overwrite=False):
+    """Render one MP4 per style -- but only past the preflight.
+
+    The gate is the point: the render is refused unless the
+    typography preflight is ``ok`` and its fingerprint matches
+    this batch, so no video starts before every headline, line and
+    call to action has been measured against the real font. Each
+    style's MP4 streams to a local ffmpeg (libx264, yuv420p, CRF
+    18, +faststart) from the same :func:`draw_style_batch_frame` a
+    preview caller uses, so preview and export are frame for
+    frame the same. Before encoding, the mid-time frame of each
+    style is drawn twice and compared byte for byte, proving the
+    render path is deterministic. Returns a JSON-serialisable
+    report (one entry per video: path, SHA-256, frames,
+    determinism). Refuses to overwrite an existing MP4 unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(batch_plan, dict) or not batch_plan.get("ok") \
+            or "fingerprint" not in batch_plan:
+        errors = batch_plan.get("errors") \
+            if isinstance(batch_plan, dict) \
+            else ["plan must be a dict"]
+        raise ValueError("style batch plan not ok: "
+                         + "; ".join(errors))
+    if not isinstance(preflight, dict) or not preflight.get("ok") \
+            or preflight.get("fingerprint") \
+            != batch_plan["fingerprint"]:
+        errors = preflight.get("errors") \
+            if isinstance(preflight, dict) \
+            else ["preflight must be a dict"]
+        raise ValueError(
+            "typography preflight not ok for this batch: "
+            + "; ".join(errors))
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if fps != batch_plan["fps"]:
+        raise ValueError("fps must match the batch plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    outs = {}
+    for style in batch_plan["styles"]:
+        path = os.path.join(out_dir, f"style_batch_{style}.mp4")
+        if os.path.exists(path) and not overwrite:
+            raise ValueError(f"{path} exists; pass overwrite=True")
+        outs[style] = path
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width, height = batch_plan["width"], batch_plan["height"]
+    total_frames = batch_plan["frames"]
+    duration = batch_plan["duration"]
+    mid = duration / 2
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _sha256(path):
+        digest = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    videos = []
+    for style in batch_plan["styles"]:
+        deterministic = draw_style_batch_frame(
+            batch_plan, style, mid).tobytes() == \
+            draw_style_batch_frame(batch_plan, style, mid).tobytes()
+        out_mp4 = outs[style]
+        proc = subprocess.Popen(
+            [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+             "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}",
+             "-r", str(fps), "-i", "-", "-an", "-c:v", "libx264",
+             "-pix_fmt", "yuv420p", "-crf", "18", "-movflags",
+             "+faststart", out_mp4],
+            stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            for frame in range(total_frames):
+                t = frame / fps
+                arr = draw_style_batch_frame(batch_plan, style, t)
+                if pad_w or pad_h:
+                    arr = np.pad(arr, ((0, pad_h), (0, pad_w),
+                                       (0, 0)), mode="constant",
+                                 constant_values=0)
+                    arr[:, width:, :] = \
+                        batch_plan["kits"][style]["paper"]
+                    arr[height:, :, :] = \
+                        batch_plan["kits"][style]["paper"]
+                proc.stdin.write(arr.tobytes())
+            proc.stdin.close()
+            stderr = proc.stderr.read().decode("utf-8", "replace")
+            if proc.wait() != 0:
+                raise RuntimeError(
+                    f"ffmpeg failed: {stderr.strip()[-500:]}")
+        except BaseException:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            if os.path.exists(out_mp4):
+                os.remove(out_mp4)
+            raise
+        videos.append({"style": style, "out_mp4": str(out_mp4),
+                       "sha256": _sha256(out_mp4),
+                       "frames": total_frames,
+                       "deterministic": bool(deterministic)})
+
+    return {"ok": True, "out_dir": str(out_dir), "videos": videos,
+            "duration": float(duration), "fps": fps,
+            "width": out_w, "height": out_h,
+            "styles": list(batch_plan["styles"]),
+            "preflight": {
+                "glyph_check": preflight["glyph_check"],
+                "safe_width_px": preflight["safe_width_px"]},
             "local_only": True, "paid_routes": False,
             "network_routes": False}

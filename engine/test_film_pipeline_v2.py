@@ -5110,6 +5110,180 @@ def test_render_launch_pack_piece():
             pass
 
 
+def _style_batch():
+    from film_pipeline import style_batch_plan
+    plan = style_batch_plan(
+        {"headline": "The Pen draws every frame",
+         "lines": ["One script, many styles",
+                   "Type checked before a single frame renders"],
+         "cta": "Make yours"},
+        ["riso", "math"], 3.0, fps=24)
+    assert plan["ok"], plan["errors"]
+    return plan
+
+
+def _style_preflight(plan=None):
+    from film_pipeline import text_preflight_plan
+    plan = plan or _style_batch()
+    pre = text_preflight_plan(plan)
+    assert pre["ok"], pre["errors"]
+    return pre
+
+
+def test_style_batch_plans_accept_and_reject():
+    from film_pipeline import style_batch_plan, text_preflight_plan
+    plan = _style_batch()
+    assert plan["styles"] == ["riso", "math"]
+    assert len(plan["slots"]) == 2
+    assert plan["slots"][0]["start"] == 0.0
+    assert plan["slots"][0]["end"] == 1.5
+    assert plan["slots"][1]["start"] == 1.5
+    assert plan["slots"][1]["end"] == 3.0
+    assert plan["frames"] == 72
+    assert len(plan["fingerprint"]) == 64
+    assert plan["kits"]["riso"]["style"] == "riso"
+    assert plan["kits"]["math"]["style"] == "math"
+    # Unknown style is refused and named.
+    bad = style_batch_plan(
+        {"headline": "H", "lines": ["L"]}, ["riso", "nope"],
+        3.0, fps=24)
+    assert not bad["ok"]
+    assert any("nope" in e for e in bad["errors"]), bad["errors"]
+    # A repeated style is refused.
+    dup = style_batch_plan(
+        {"headline": "H", "lines": ["L"]}, ["riso", "riso"],
+        3.0, fps=24)
+    assert not dup["ok"]
+    # More than 12 styles is refused.
+    many = style_batch_plan(
+        {"headline": "H", "lines": ["L"]}, ["riso"] * 13,
+        3.0, fps=24)
+    assert not many["ok"]
+    # Empty headline / empty lines are refused.
+    assert not style_batch_plan(
+        {"headline": " ", "lines": ["L"]}, ["riso"], 3.0)["ok"]
+    assert not style_batch_plan(
+        {"headline": "H", "lines": []}, ["riso"], 3.0)["ok"]
+    assert not style_batch_plan(
+        {"headline": "H", "lines": [" "]}, ["riso"], 3.0)["ok"]
+    # Preflight passes on the good batch, with real measurements.
+    pre = _style_preflight(plan)
+    assert pre["glyph_check"] == "fontTools cmap"
+    assert pre["safe_width_px"] == 540 - 2 * 48
+    assert pre["fingerprint"] == plan["fingerprint"]
+    assert set(pre["styles"]) == {"riso", "math"}
+    assert pre["styles"]["riso"]["headline"]["lines"] == \
+        ["The Pen draws", "every frame"]
+    # One unbreakable word wider than the safe width is refused.
+    wide = style_batch_plan(
+        {"headline": "H", "lines": ["x" * 60]}, ["riso"], 3.0)
+    assert wide["ok"]
+    wide_pre = text_preflight_plan(wide)
+    assert not wide_pre["ok"]
+    assert any("overflows" in e for e in wide_pre["errors"]), \
+        wide_pre["errors"]
+    # A line that wraps past the slot's line budget is refused.
+    long_line = style_batch_plan(
+        {"headline": "H", "lines": ["word " * 40]}, ["riso"], 3.0)
+    assert long_line["ok"]
+    long_pre = text_preflight_plan(long_line)
+    assert not long_pre["ok"]
+    assert any("wraps to" in e for e in long_pre["errors"]), \
+        long_pre["errors"]
+    # A character missing from the font is refused and named.
+    cjk = style_batch_plan(
+        {"headline": "H", "lines": ["Hello \u4e2d\u6587"]},
+        ["riso"], 3.0)
+    assert cjk["ok"]
+    cjk_pre = text_preflight_plan(cjk)
+    assert not cjk_pre["ok"]
+    assert any("U+4E2D" in e for e in cjk_pre["errors"]), \
+        cjk_pre["errors"]
+    # Type below the minimum size is refused.
+    tiny = text_preflight_plan(plan, headline_px=12)
+    assert not tiny["ok"]
+    assert any("below the minimum" in e for e in tiny["errors"]), \
+        tiny["errors"]
+    # A preflight needs an ok batch plan.
+    assert not text_preflight_plan({"ok": False})["ok"]
+
+
+def test_style_batch_frame_determinism_and_layout():
+    import numpy as np
+
+    from film_pipeline import (draw_style_batch_frame,
+                               style_batch_frame_hash)
+    plan = _style_batch()
+    a = draw_style_batch_frame(plan, "riso", 1.0)
+    b = draw_style_batch_frame(plan, "riso", 1.0)
+    assert a.shape == (960, 540, 3) and a.dtype == np.uint8
+    assert np.array_equal(a, b)
+    assert style_batch_frame_hash(plan, "riso", 1.0) == \
+        style_batch_frame_hash(plan, "riso", 1.0)
+    # A different style draws different pixels.
+    other = draw_style_batch_frame(plan, "math", 1.0)
+    assert not np.array_equal(a, other)
+    # A different time draws different pixels (word highlight moves).
+    later = draw_style_batch_frame(plan, "riso", 2.0)
+    assert not np.array_equal(a, later)
+    # The headline zone holds real ink, not bare paper.
+    paper = np.asarray(plan["kits"]["riso"]["paper"], dtype=np.uint8)
+    zone = a[150:260, 48:492]
+    assert np.any(np.any(zone != paper, axis=2))
+    # Out-of-range times and unknown styles are refused.
+    for bad_t in (-0.1, 3.5):
+        try:
+            draw_style_batch_frame(plan, "riso", bad_t)
+            raise AssertionError("bad t drew a frame")
+        except ValueError:
+            pass
+    try:
+        draw_style_batch_frame(plan, "pixel", 1.0)
+        raise AssertionError("unknown style drew a frame")
+    except ValueError:
+        pass
+
+
+def test_render_style_batch():
+    from film_pipeline import (render_style_batch,
+                               text_preflight_plan)
+    import tempfile
+    plan = _style_batch()
+    pre = _style_preflight(plan)
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "batch")
+        rep = render_style_batch(plan, pre, out_dir, fps=24)
+        assert rep["ok"] and len(rep["videos"]) == 2, rep
+        assert rep["duration"] == 3.0 and rep["fps"] == 24
+        assert rep["styles"] == ["riso", "math"]
+        assert rep["preflight"]["glyph_check"] == "fontTools cmap"
+        assert rep["preflight"]["safe_width_px"] == 444
+        for video in rep["videos"]:
+            assert video["frames"] == 72
+            assert video["deterministic"] is True
+            assert len(video["sha256"]) == 64
+            assert os.path.getsize(video["out_mp4"]) > 1000
+        # A preflight made for different content is refused.
+        other = _style_batch()
+        other["duration"] = 4.0
+        other["fingerprint"] = "0" * 64
+        other_pre = text_preflight_plan(other)
+        assert other_pre["ok"]
+        try:
+            render_style_batch(plan, other_pre,
+                               os.path.join(tmp, "blocked"),
+                               fps=24)
+            raise AssertionError("mismatched preflight rendered")
+        except ValueError:
+            pass
+        # Overwrite is refused without the flag.
+        try:
+            render_style_batch(plan, pre, out_dir, fps=24)
+            raise AssertionError("overwrite without flag rendered")
+        except ValueError:
+            pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

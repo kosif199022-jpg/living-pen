@@ -22,7 +22,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       + taste_reel_report.json,
       taste_qc_report.json + taste_qc_sheet.png,
       launch_pack.mp4 + launch_pack_qa_sheet.png
-      + launch_pack_report.json.
+      + launch_pack_report.json,
+      style_batch/ + style_batch_report.json.
 """
 import json
 import os
@@ -41,12 +42,15 @@ from film_pipeline import (animatic_plan, concept_contract_plan,
                            render_math_explainer, render_motion_ir,
                            render_paper_collage_scene, render_qc_plan,
                            render_scene_json, render_scrub_piece,
-                           render_style_piece, render_taste_reel,
+                           render_style_batch, render_style_piece,
+                           render_taste_reel,
                            render_thread_video, render_walkthrough,
                            render_whiteboard_drawon, run_pipeline,
                            safe_area_contact_sheet_plan, scrub_timeline_plan,
-                           story_grammar_plan, style_kit_plan,
-                           taste_dials_plan, total_duration,
+                           story_grammar_plan, style_batch_plan,
+                           style_kit_plan,
+                           taste_dials_plan, text_preflight_plan,
+                           total_duration,
                            upgrade_manifest_plan, validate_storyboard,
                            vo_word_budget_plan)
 
@@ -595,6 +599,33 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(launch_pack_video, fh, indent=2)
 
+    # Style batch (lumreels model, wired in): one content in two
+    # styles, typography preflight before any frame renders.
+    batch = style_batch_plan(
+        {"headline": "The Pen draws every frame",
+         "lines": ["One script, many styles",
+                   "Type checked before a single frame renders"],
+         "cta": "Make yours"},
+        ["riso", "math"], 3.0, fps=24)
+    assert batch["ok"], batch["errors"]
+    batch_preflight = text_preflight_plan(batch)
+    assert batch_preflight["ok"], batch_preflight["errors"]
+    style_batch_video = render_style_batch(
+        batch, batch_preflight,
+        os.path.join(OUT_DIR, "style_batch"),
+        fps=24, overwrite=True)
+    print("style batch:", len(style_batch_video["videos"]),
+          "videos,",
+          style_batch_video["videos"][0]["frames"], "frames each,",
+          "deterministic:",
+          all(v["deterministic"]
+              for v in style_batch_video["videos"]))
+    for video in style_batch_video["videos"]:
+        print("wrote", video["out_mp4"], video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "style_batch_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(style_batch_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -615,7 +646,8 @@ def main():
                    "math_explainer": math_video,
                    "taste_reel": taste_video,
                    "taste_qc": taste_qc,
-                   "launch_pack": launch_pack_video}, fh, indent=2)
+                   "launch_pack": launch_pack_video,
+                   "style_batch": style_batch_video}, fh, indent=2)
     print("wrote", out)
     return 0
 
