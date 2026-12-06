@@ -482,3 +482,4 @@ the private repo kosif-render-lab (see `references/render-farm.md`).
   fetched once) + FFT denoise; music by centre cancellation (real stereo only — mono is refused, not faked); the video
   with music only (under a new voice-over) or voice only. Measured on Arabic speech over a stereo bed: speech-to-pause
   contrast 11.2 → 40.9 dB.
+
