@@ -22,7 +22,8 @@ from . import (compiled_curve, frame_exchange, global_drawing, go_physics,
                workforce_wake_mypaint, workforce_dec4_lang, workforce_dec4_vector,
                workforce_dec4_art, workforce_dec4_regional, workforce_dec4_batch6, workforce_dec4_batch7,
                workforce_dec5_bqn, workforce_dec5_enoki, workforce_dec5_regional, workforce_dec5_ezhil,
-               workforce_dec5_geogram)
+               workforce_dec5_geogram, workforce_dec6_apl, workforce_dec6_geometry,
+               workforce_dec6_odin, workforce_dec6_penrose, workforce_dec6_visual)
 
 SCHEMA = "living-pen.workforce-proof.v1"
 HERE = Path(__file__).resolve().parent
@@ -31,12 +32,18 @@ DEC5_STROKES = {
     for module in (workforce_dec5_bqn, workforce_dec5_enoki, workforce_dec5_regional, workforce_dec5_geogram)
     for name in module.NAMES
 }
+DEC6_STROKES = {
+    name: module.geometry
+    for module in (workforce_dec6_odin, workforce_dec6_geometry, workforce_dec6_penrose)
+    for name in module.NAMES
+}
 PROBES = ("Python","JavaScript","Ruby","Wenyan","Lua","HSP","Paper.js","Nadesiko",
           "Java","Go","C","C++","Tonyu","Blender","FFmpeg")+workforce_extras.PNG_PROBES+workforce_extras.RENDER_TOOLS
 NATIVE_CURVES = {**dict.fromkeys(workforce_numeric_native.NUMERIC_PROBES,workforce_numeric_native.geometry),
                  **dict.fromkeys(workforce_numeric_cli.NUMERIC_CLI_PROBES,workforce_numeric_cli.geometry),
                  **dict.fromkeys(workforce_three_native.GEOMETRY,workforce_three_native.geometry)}
 EXTENSION_GEOMETRY = {
+    **dict.fromkeys(workforce_dec6_apl.NAMES,workforce_dec6_apl.geometry),
     **dict.fromkeys(workforce_b5_shader.GEOMETRY,workforce_b5_shader.geometry),
     **dict.fromkeys(workforce_b5_osl.GEOMETRY,workforce_b5_osl.geometry),
     **dict.fromkeys(workforce_b5_compiler.NAMES,workforce_b5_compiler.geometry),
@@ -48,10 +55,11 @@ EXTENSION_GEOMETRY = {
     **dict.fromkeys(workforce_dec4_lang.NAMES,workforce_dec4_lang.geometry),
     **dict.fromkeys(workforce_dec4_regional.NAMES,workforce_dec4_regional.geometry),
 }
-WEB_RASTERS = {'p5.js':workforce_visual_web.render_p5, 'Atrament':workforce_atrament.render_atrament}
+WEB_RASTERS = {'p5.js':workforce_visual_web.render_p5, 'Atrament':workforce_atrament.render_atrament,
+               'Excalidraw':workforce_dec6_visual.render}
 EXTERNAL_RASTERS = workforce_typeset.NAMES + ('Asymptote','libmypaint','Anti-Grain Geometry','Pyxel','LÖVE') + tuple(WEB_RASTERS)
 PROBES += (tuple(NATIVE_CURVES) + tuple(workforce_three_native.RENDER) + workforce_compiler_native.NAMES
-           + workforce_shader_native.GEOMETRY + tuple(EXTENSION_GEOMETRY) + EXTERNAL_RASTERS + workforce_b5_art.NAMES + ("CFDG",) + workforce_dec4_batch6.NAMES + workforce_dec4_batch7.NAMES + tuple(DEC5_STROKES))
+           + workforce_shader_native.GEOMETRY + tuple(EXTENSION_GEOMETRY) + EXTERNAL_RASTERS + workforce_b5_art.NAMES + ("CFDG",) + workforce_dec4_batch6.NAMES + workforce_dec4_batch7.NAMES + tuple(DEC5_STROKES) + tuple(DEC6_STROKES))
 TOOLS = ('FFmpeg','Blender') + workforce_extras.RENDER_TOOLS + tuple(workforce_three_native.RENDER) + EXTERNAL_RASTERS + workforce_b5_art.NAMES
 GLOBAL = {"Wenyan":"wenyan","Lua":"lua","HSP":"hsp","Paper.js":"paper"}
 SPEC = dict(version=1,width=96,height=96,fps=12,frames=12,background=[245,238,221],layers=[
@@ -175,6 +183,9 @@ def plan_strokes(strokes, ink=False):
 
 
 def run_png(name, root, *, profiles_root, nadesiko_dir, tonyu_dir, extension_profiles):
+    if name in DEC6_STROKES:
+        strokes,meta=DEC6_STROKES[name](name,root,extension_profiles)
+        return plan_strokes(strokes),meta
     if name in DEC5_STROKES:
         strokes,meta=DEC5_STROKES[name](name,root,extension_profiles)
         return plan_strokes(strokes),meta
@@ -287,7 +298,7 @@ def run_tool(name, root, extension_profiles):
             profile=Path(extension_profiles)/'libmypaint-native' if extension_profiles else None
             raw,v=workforce_wake_mypaint.render_libmypaint(packet,root,profile)
         else:
-            profile=Path(extension_profiles)/'web-native' if extension_profiles else None
+            profile=Path(extension_profiles)/('excalidraw-native' if name=='Excalidraw' else 'web-native') if extension_profiles else None
             raw,v=WEB_RASTERS[name](packet,root,profile)
         out=root/({'Anti-Grain Geometry':'anti-grain-geometry.png','LÖVE':'love.png'}.get(name, name.lower()+'.png'))
         out.write_bytes(raw)
