@@ -1967,6 +1967,48 @@ def test_catalog_and_render_at_reject_bad():
         except ValueError: pass
 
 
+def test_shape_morph_transition_plan():
+    from film_pipeline import shape_morph_transition_plan
+    r=shape_morph_transition_plan([
+        {"from_world":"sea","to_world":"sky","object_from":"boat",
+         "object_to":"plane","start_seconds":2,"duration_seconds":0.9},
+        {"from_world":"sky","to_world":"city","object_from":"plane",
+         "object_to":"train","start_seconds":5,"duration_seconds":0.6}])
+    assert r["transition_count"]==2
+    assert [p["phase"] for p in r["transitions"][0]["phases"]]==[
+        "close_in","morph","open_out"]
+    assert sum(p["frames"] for p in r["transitions"][0]["phases"])==27
+
+def test_payoff_silence_plan():
+    from film_pipeline import payoff_silence_plan
+    secs=[{"name":"intro","start_seconds":0,"end_seconds":4.6,"lufs":-20},
+          {"name":"silence","start_seconds":4.6,"end_seconds":5.0,"lufs":-60},
+          {"name":"payoff","start_seconds":5.0,"end_seconds":8,"lufs":-14},
+          {"name":"outro","start_seconds":8,"end_seconds":10,"lufs":-18}]
+    r=payoff_silence_plan(10,5.0,secs)
+    assert r["silence_start_seconds"]==4.6 and r["loudest_section"]=="payoff"
+
+def test_morph_and_payoff_reject_bad():
+    from film_pipeline import (shape_morph_transition_plan,
+                               payoff_silence_plan)
+    secs=[{"name":"a","start_seconds":0,"end_seconds":10,"lufs":-14}]
+    for fn in (lambda: shape_morph_transition_plan([]),
+               lambda: shape_morph_transition_plan([
+                   {"from_world":"x","to_world":"x","object_from":"a",
+                    "object_to":"b","start_seconds":0,
+                    "duration_seconds":1}]),
+               lambda: shape_morph_transition_plan([
+                   {"from_world":"x","to_world":"y","object_from":"a",
+                    "object_to":"b","start_seconds":0,
+                    "duration_seconds":0.1}]),
+               lambda: payoff_silence_plan(10,5.0,secs),
+               lambda: payoff_silence_plan(10,0.2,secs),
+               lambda: payoff_silence_plan(10,5.0,[])):
+        try:
+            fn(); raise AssertionError("bad morph/payoff plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

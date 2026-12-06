@@ -4554,3 +4554,92 @@ def render_at_export_plan(duration_seconds, fps=30, width=1920,
             "server_host": server_host, "codec": "libx264",
             "pix_fmt": "yuv420p", "crf": int(crf), "audio": audio,
             "local_only": True, "paid_routes": False}
+
+
+def shape_morph_transition_plan(transitions, fps=30):
+    """Plan shape-morph transitions between worlds.
+
+    Model only, original code: the old world closes in on one object,
+    it morphs into the next world's counterpart, and the new world
+    opens out of it. Each transition declares both worlds and both
+    objects; phases split close-in / morph / open-out in frame-exact
+    thirds, transitions never overlap. Plan only; renders nothing.
+    """
+    fps = int(fps)
+    if fps not in (24, 25, 30, 50, 60) or not transitions:
+        raise ValueError("need transitions and a standard fps")
+    planned, prev_end = [], -1.0
+    for i, tr in enumerate(transitions):
+        try:
+            fw, tw = str(tr["from_world"]), str(tr["to_world"])
+            fo, to = str(tr["object_from"]), str(tr["object_to"])
+            start = float(tr["start_seconds"])
+            dur = float(tr["duration_seconds"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"transition {i} malformed")
+        if not fw or not tw or fw == tw or not fo or not to:
+            raise ValueError(f"transition {i} needs two worlds/objects")
+        if start < prev_end or dur < 0.3:
+            raise ValueError("transitions ordered, non-overlapping, >=0.3s")
+        frames = int(round(dur * fps))
+        third = frames // 3
+        phases = [{"phase": "close_in", "frames": third},
+                  {"phase": "morph", "frames": third},
+                  {"phase": "open_out", "frames": frames - 2 * third}]
+        planned.append({"from_world": fw, "to_world": tw,
+                        "object_from": fo, "object_to": to,
+                        "start_frame": int(round(start * fps)),
+                        "frame_count": frames, "phases": phases})
+        prev_end = start + dur
+    return {"ok": True, "transitions": planned,
+            "transition_count": len(planned), "fps": fps,
+            "local_only": True, "paid_routes": False}
+
+
+def payoff_silence_plan(duration_seconds, payoff_seconds, sections,
+                        silence_before_seconds=0.4):
+    """Plan silence-before-payoff loudness arc.
+
+    Model only, original code: a declared silence window ends exactly
+    at the payoff, the payoff section is the loudest section, and no
+    section overlaps the silence. Sections tile the piece in order.
+    Plan only; mixes nothing.
+    """
+    duration, payoff = float(duration_seconds), float(payoff_seconds)
+    silence = float(silence_before_seconds)
+    if duration <= 0 or not 0 < payoff < duration or silence <= 0:
+        raise ValueError("need 0<payoff<duration and silence>0")
+    if payoff - silence < 0 or not sections:
+        raise ValueError("silence must fit before payoff, need sections")
+    planned, prev_end, loudest, has_silence = [], 0.0, None, False
+    for i, sec in enumerate(sections):
+        try:
+            name = str(sec["name"]); start = float(sec["start_seconds"])
+            end = float(sec["end_seconds"]); lufs = float(sec["lufs"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"section {i} malformed")
+        if not name or end <= start or abs(start - prev_end) > 1e-6:
+            raise ValueError("sections must tile in order without gaps")
+        is_silence = (abs(start - (payoff - silence)) < 1e-6
+                      and abs(end - payoff) < 1e-6)
+        if start < payoff and end > payoff - silence and not is_silence:
+            if not (end <= payoff - silence or start >= payoff):
+                raise ValueError("only the silence section overlaps silence")
+        has_silence = has_silence or is_silence
+        planned.append({"name": name, "start_seconds": start,
+                        "end_seconds": end, "lufs": lufs})
+        if loudest is None or lufs > loudest["lufs"]:
+            loudest = planned[-1]
+        prev_end = end
+    if not has_silence:
+        raise ValueError("declare the silence as its own section")
+    if abs(prev_end - duration) > 1e-6:
+        raise ValueError("sections must end at duration")
+    if not (loudest["start_seconds"] <= payoff < loudest["end_seconds"]):
+        raise ValueError("loudest section must contain the payoff")
+    return {"ok": True, "payoff_seconds": payoff,
+            "silence_start_seconds": round(payoff - silence, 6),
+            "silence_end_seconds": payoff,
+            "loudest_section": loudest["name"],
+            "loudest_lufs": loudest["lufs"], "sections": planned,
+            "local_only": True, "paid_routes": False}
