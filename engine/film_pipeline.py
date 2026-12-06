@@ -72,6 +72,82 @@ __all__ = [
     "one_hero_per_line",
     "time_forward_ok",
     "layout_rhythm_check",
+    "cut_list_plan",
+    "transition_justification_plan",
+    "shot_take_plan",
+    "edit_decision_plan",
+    "storyboard_canvas_plan",
+    "previs_capture_plan",
+    "runtime_override_plan",
+    "format_migration_plan",
+    "shared_clock_plan",
+    "master_output_plan",
+    "tick_timebase_plan",
+    "three_point_edit_plan",
+    "svg_import_review_plan",
+    "single_evaluator_plan",
+    "local_only_route_plan",
+    "spend_cap_plan",
+    "page_film_plan",
+    "point_edit_plan",
+    "motion_md_plan",
+    "revision_guard_plan",
+    "stopmotion_capture_plan",
+    "stopmotion_export_plan",
+    "style_template_plan",
+    "editable_project_plan",
+    "canvas_workflow_plan",
+    "canvas_summary_plan",
+    "bench_shot_plan",
+    "glow_bloom_plan",
+    "board_beat_plan",
+    "board_variant_plan",
+    "newsreel_plan",
+    "film_stock_plan",
+    "paragraph_shot_plan",
+    "static_frame_budget_plan",
+    "word_cue_scene_plan",
+    "agent_self_check_plan",
+    "approval_gate_plan",
+    "container_render_plan",
+    "vector_scene_record_plan",
+    "free_tts_voice_plan",
+    "source_to_video_plan",
+    "pluggable_render_engine_plan",
+    "word_timeline_spine_plan",
+    "quality_rubric_plan",
+    "svg_frame_tree_plan",
+    "frame_encode_handoff_plan",
+    "perception_tool_plan",
+    "technical_qa_gate_plan",
+    "code_first_composition_plan",
+    "typed_effect_signal_plan",
+    "composition_registry_plan",
+    "slide_deck_video_plan",
+    "film_folder_plan",
+    "engine_clock_plan",
+    "wireframe_reveal_plan",
+    "reveal_source_plan",
+    "seek_scene_plan",
+    "code_soundtrack_plan",
+    "shared_world_plan",
+    "determinism_source_scan_plan",
+    "data_block_variant_plan",
+    "finish_package_plan",
+    "reel_script_lint_plan",
+    "baked_physics_plan",
+    "custom_renderer_plan",
+    "clock_synced_audio_plan",
+    "board_camera_plan",
+    "licence_credit_plan",
+    "measured_sentence_cue_plan",
+    "preupload_qa_gate_plan",
+    "motion_card_beat_plan",
+    "thumbnail_ab_plan",
+    "lyric_gap_coverage_plan",
+    "lyric_text_safety_plan",
+    "lyric_scene_anchor_plan",
+    "chunked_render_stream_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -922,3 +998,3396 @@ def master_output_plan(outputs, duration_s):
             "has_portrait": "portrait" in orientations,
             "has_landscape": "landscape" in orientations,
             "total_pixel_frames": sum(o["pixel_frames"] for o in out)}
+
+
+TICKS_PER_SECOND = 254_016_000_000
+
+
+def tick_timebase_plan(rates, ticks_per_second=TICKS_PER_SECOND):
+    """Check frame/sample rates land exactly on an integer tick grid.
+
+    Model only (integer timebase): a rate given as (numerator,
+    denominator) — e.g. (24000, 1001) for 23.976 fps or (48000, 1)
+    for audio — is exact when ticks_per_second * denominator is
+    divisible by numerator, so every frame/sample boundary is a whole
+    tick and no rounding drift accumulates over a long film.
+    """
+    tps = int(ticks_per_second)
+    if tps <= 0:
+        raise ValueError("ticks_per_second must be positive")
+    if not rates:
+        raise ValueError("at least one rate is required")
+    out = []
+    for r in rates:
+        num, den = int(r[0]), int(r[1])
+        if num <= 0 or den <= 0:
+            raise ValueError(f"rate {(num, den)} must be positive")
+        total, rem = divmod(tps * den, num)
+        out.append({"rate": (num, den), "ticks_per_unit": total,
+                    "exact": rem == 0, "remainder": rem})
+    return {"ok": all(o["exact"] for o in out),
+            "ticks_per_second": tps, "rates": out,
+            "all_exact": all(o["exact"] for o in out)}
+
+
+def three_point_edit_plan(total_frames, at_frame, length_frames, operation):
+    """Plan a three-point edit (insert/overwrite/lift/extract).
+
+    Model only: insert pushes downstream material later and grows the
+    timeline; overwrite replaces in place (growing only past the end);
+    lift removes leaving a gap of the same length; extract removes and
+    closes the gap.  Returns the new total, the affected range and the
+    downstream shift so the edit is checked before it is applied.
+    """
+    total, at, length = int(total_frames), int(at_frame), int(length_frames)
+    if total < 0 or at < 0 or at > total:
+        raise ValueError("edit point outside the timeline")
+    if length <= 0:
+        raise ValueError("length_frames must be positive")
+    if operation not in ("insert", "overwrite", "lift", "extract"):
+        raise ValueError(f"unknown operation {operation!r}")
+    if operation in ("lift", "extract") and at + length > total:
+        raise ValueError("cannot remove past the end of the timeline")
+    if operation == "insert":
+        new_total, shift, gap = total + length, length, 0
+    elif operation == "overwrite":
+        new_total = max(total, at + length)
+        shift, gap = 0, 0
+    elif operation == "lift":
+        new_total, shift, gap = total, 0, length
+    else:  # extract
+        new_total, shift, gap = total - length, -length, 0
+    return {"ok": True, "operation": operation,
+            "range": (at, at + length), "total_frames": total,
+            "new_total_frames": new_total, "downstream_shift": shift,
+            "gap_frames": gap}
+
+
+def cut_list_plan(segments):
+    """Plan an agent-proposed cut list for human approval (original).
+
+    Model only: an assistant may propose source ranges, but only
+    segments the human marked ``approved`` enter the render timeline;
+    unapproved proposals stay listed as pending and are never rendered
+    silently.  Approved ranges from the same source must not overlap
+    (that would repeat footage), ids must be unique, and the output
+    timeline is contiguous from zero in proposal order.
+    """
+    if not segments:
+        raise ValueError("at least one segment is required")
+    seen, render, pending, cursor = set(), [], [], 0.0
+    approved_ranges = {}
+    for seg in segments:
+        sid = str(seg.get("id", ""))
+        source = str(seg.get("source", ""))
+        if not sid or sid in seen:
+            raise ValueError(f"segment id {sid!r} empty or duplicated")
+        seen.add(sid)
+        if not source:
+            raise ValueError(f"segment {sid} has no source")
+        start, end = float(seg["start"]), float(seg["end"])
+        if start < 0 or end <= start:
+            raise ValueError(f"segment {sid} range must satisfy 0 <= start < end")
+        if not seg.get("approved"):
+            pending.append(sid)
+            continue
+        for other_start, other_end in approved_ranges.get(source, []):
+            if start < other_end and other_start < end:
+                raise ValueError(
+                    f"approved segment {sid} overlaps another range of {source}")
+        approved_ranges.setdefault(source, []).append((start, end))
+        render.append({"id": sid, "source": source,
+                       "source_start": start, "source_end": end,
+                       "output_start": cursor,
+                       "output_end": cursor + (end - start)})
+        cursor += end - start
+    return {"ok": bool(render) and not pending,
+            "render": render, "pending": pending,
+            "total_duration": cursor,
+            "approved_count": len(render)}
+
+
+def transition_justification_plan(boundaries):
+    """Keep a fancy transition only where the story actually changes.
+
+    Model only: a dissolve, dip or push is justified only at a change
+    of time, place or chapter; anywhere else the honest edit is a hard
+    cut, so an unjustified fancy transition is planned back to ``cut``
+    and flagged rather than rendered as decoration.
+    """
+    if not boundaries:
+        raise ValueError("at least one boundary is required")
+    planned, unjustified = [], []
+    for i, b in enumerate(boundaries):
+        transition = str(b.get("transition", "cut"))
+        if transition not in ("cut", "dissolve", "dip", "push"):
+            raise ValueError(f"unknown transition {transition!r}")
+        reasons = [name for name in ("time", "place", "chapter")
+                   if b.get(f"{name}_change")]
+        justified = transition == "cut" or bool(reasons)
+        if not justified:
+            unjustified.append(b.get("id", i))
+        planned.append({"id": b.get("id", i), "requested": transition,
+                        "planned": transition if justified else "cut",
+                        "justified": justified, "reasons": reasons})
+    return {"ok": not unjustified, "boundaries": planned,
+            "unjustified": unjustified}
+
+
+def svg_import_review_plan(elements, supported, approximated=None):
+    """Review an SVG import before it becomes editable layers.
+
+    Model only: every imported element is classified up front as
+    ``kept`` (natively supported), ``approximated`` (converted with a
+    named loss) or ``dropped`` (unsupported) so nothing vanishes
+    silently during sanitising; the caller shows the review and only
+    then commits the editable layers.
+    """
+    if not elements:
+        raise ValueError("at least one element is required")
+    supported = {str(k) for k in supported}
+    approximated = {str(k): str(v) for k, v in (approximated or {}).items()}
+    overlap = supported & set(approximated)
+    if overlap:
+        raise ValueError(f"kinds both supported and approximated: {sorted(overlap)}")
+    seen, kept, approx, dropped = set(), [], [], []
+    for el in elements:
+        eid = str(el.get("id", ""))
+        kind = str(el.get("kind", ""))
+        if not eid or eid in seen:
+            raise ValueError(f"element id {eid!r} empty or duplicated")
+        seen.add(eid)
+        if not kind:
+            raise ValueError(f"element {eid} has no kind")
+        if kind in supported:
+            kept.append(eid)
+        elif kind in approximated:
+            approx.append({"id": eid, "kind": kind, "loss": approximated[kind]})
+        else:
+            dropped.append({"id": eid, "kind": kind})
+    return {"ok": not dropped, "lossless": not approx and not dropped,
+            "kept": kept, "approximated": approx, "dropped": dropped,
+            "editable_count": len(kept) + len(approx)}
+
+
+def single_evaluator_plan(consumers, evaluator):
+    """Require canvas, preview and every exporter to share one evaluator.
+
+    Model only: each consumer names the evaluator build it reads
+    animation from; any consumer on a different evaluator can show a
+    different picture from the export, so mismatches are listed and
+    the plan is not ok until all agree on the canonical evaluator.
+    """
+    if not consumers:
+        raise ValueError("at least one consumer is required")
+    evaluator = str(evaluator)
+    if not evaluator:
+        raise ValueError("evaluator id must not be empty")
+    seen, agreed, mismatched = set(), [], []
+    for c in consumers:
+        name = str(c.get("name", ""))
+        if not name or name in seen:
+            raise ValueError(f"consumer name {name!r} empty or duplicated")
+        seen.add(name)
+        used = str(c.get("evaluator", ""))
+        if used == evaluator:
+            agreed.append(name)
+        else:
+            mismatched.append({"name": name, "evaluator": used})
+    return {"ok": not mismatched, "evaluator": evaluator,
+            "agreed": agreed, "mismatched": mismatched}
+
+
+def local_only_route_plan(tasks):
+    """Route every film task locally; block cloud/paid generation routes.
+
+    Model only: each task names where it would run (``local``,
+    ``cloud`` or ``paid``) and its estimated cost.  The Pen's rule is
+    local apps + code only and nothing paid, so any non-local route or
+    any positive cost is blocked and listed, never silently rerouted;
+    the caller must supply a local replacement.
+    """
+    if not tasks:
+        raise ValueError("at least one task is required")
+    seen, allowed, blocked = set(), [], []
+    for t in tasks:
+        tid = str(t.get("id", ""))
+        route = str(t.get("route", ""))
+        if not tid or tid in seen:
+            raise ValueError(f"task id {tid!r} empty or duplicated")
+        seen.add(tid)
+        if route not in ("local", "cloud", "paid"):
+            raise ValueError(f"task {tid} route must be local/cloud/paid")
+        cost = float(t.get("cost", 0.0))
+        if cost < 0:
+            raise ValueError(f"task {tid} cost must not be negative")
+        if route == "local" and cost == 0.0:
+            allowed.append(tid)
+        else:
+            blocked.append({"id": tid, "route": route, "cost": cost,
+                            "reason": "non-local route" if route != "local"
+                            else "positive cost"})
+    return {"ok": not blocked, "allowed": allowed, "blocked": blocked}
+
+
+def spend_cap_plan(jobs, cap):
+    """Admit jobs in order until a hard spend cap would be exceeded.
+
+    Model only: estimates are taken as given; a job is admitted only
+    while the running total stays within ``cap`` (inclusive).  The
+    first job that would cross the cap and everything after it are
+    deferred, so the cap is never crossed by rounding or reordering.
+    With the Pen's nothing-paid rule the cap is 0 and only free local
+    jobs are admitted.
+    """
+    if not jobs:
+        raise ValueError("at least one job is required")
+    cap = float(cap)
+    if cap < 0:
+        raise ValueError("cap must not be negative")
+    seen, admitted, deferred, total = set(), [], [], 0.0
+    for j in jobs:
+        jid = str(j.get("id", ""))
+        if not jid or jid in seen:
+            raise ValueError(f"job id {jid!r} empty or duplicated")
+        seen.add(jid)
+        cost = float(j.get("cost", 0.0))
+        if cost < 0:
+            raise ValueError(f"job {jid} cost must not be negative")
+        if not deferred and total + cost <= cap:
+            admitted.append(jid); total += cost
+        else:
+            deferred.append(jid)
+    return {"ok": not deferred, "cap": cap, "total": total,
+            "remaining": cap - total, "admitted": admitted,
+            "deferred": deferred}
+
+
+def page_film_plan(pages, entry="film.html"):
+    """Plan a film authored as one page per shot (original).
+
+    Model only (code-as-source film folder): *pages* are shot pages in
+    play order, each ``{"id":.., "file": "shot.html", "duration_s": n}``,
+    under an *entry* manifest page that is not itself a shot.  The plan
+    lays the pages on one contiguous timeline with exact start/end
+    seconds, so a renderer and a hand editor read the same order and
+    timing.  Duplicate ids/files, a shot reusing the entry file,
+    non-HTML files and non-positive durations are rejected.
+    """
+    if not pages:
+        raise ValueError("at least one shot page is required")
+    entry = str(entry)
+    if not entry.endswith(".html"):
+        raise ValueError("entry must be an .html manifest page")
+    seen_ids, seen_files, timeline, t = set(), set(), [], 0.0
+    for pg in pages:
+        pid, fname = str(pg.get("id", "")), str(pg.get("file", ""))
+        if not pid or pid in seen_ids:
+            raise ValueError(f"page id {pid!r} empty or duplicated")
+        if not fname.endswith(".html") or fname in seen_files:
+            raise ValueError(f"page file {fname!r} not .html or duplicated")
+        if fname == entry:
+            raise ValueError("a shot page cannot reuse the entry file")
+        dur = float(pg.get("duration_s", 0.0))
+        if dur <= 0:
+            raise ValueError(f"page {pid} duration_s must be positive")
+        seen_ids.add(pid); seen_files.add(fname)
+        timeline.append({"id": pid, "file": fname, "start_s": t,
+                         "end_s": t + dur, "duration_s": dur})
+        t += dur
+    return {"ok": True, "entry": entry, "pages": timeline,
+            "total_s": t, "count": len(timeline)}
+
+
+_POINT_EDITS = ("move", "scale", "rotate", "text", "trim")
+
+
+def point_edit_plan(elements, edits):
+    """Apply point-and-click edits without re-authoring (original).
+
+    Model only (hand-editable code film): *elements* are
+    ``{"id":.., "x":n, "y":n, "scale":n, "rotation":n, "text":str,
+    "start_s":n, "end_s":n}`` and *edits* are ``{"id":.., "kind":
+    move|scale|rotate|text|trim, ...}`` carrying the new value(s).
+    Edits apply in order to a copy — the authored elements are never
+    mutated — and only the named fields change, so fixing a title by
+    hand never regenerates the shot.  Unknown elements/kinds, a
+    non-positive scale and a trim with end <= start are rejected.
+    """
+    if not elements:
+        raise ValueError("at least one element is required")
+    by_id = {}
+    for el in elements:
+        eid = str(el.get("id", ""))
+        if not eid or eid in by_id:
+            raise ValueError(f"element id {eid!r} empty or duplicated")
+        by_id[eid] = dict(el)
+    changed = []
+    for ed in edits:
+        eid, kind = str(ed.get("id", "")), str(ed.get("kind", ""))
+        if eid not in by_id:
+            raise ValueError(f"edit targets unknown element {eid!r}")
+        if kind not in _POINT_EDITS:
+            raise ValueError(f"unknown point edit kind {kind!r}")
+        el = by_id[eid]
+        if kind == "move":
+            el["x"], el["y"] = float(ed["x"]), float(ed["y"])
+        elif kind == "scale":
+            scale = float(ed["scale"])
+            if scale <= 0:
+                raise ValueError("scale must be positive")
+            el["scale"] = scale
+        elif kind == "rotate":
+            el["rotation"] = float(ed["rotation"]) % 360.0
+        elif kind == "text":
+            el["text"] = str(ed["text"])
+        else:  # trim
+            start, end = float(ed["start_s"]), float(ed["end_s"])
+            if end <= start:
+                raise ValueError("trim end_s must exceed start_s")
+            el["start_s"], el["end_s"] = start, end
+        if eid not in changed:
+            changed.append(eid)
+    return {"ok": True, "elements": [by_id[str(e["id"])] for e in elements],
+            "changed": changed}
+
+
+_MOTION_TRANSITIONS = ("cut", "fade", "dissolve", "wipe", "match", "none")
+
+
+def motion_md_plan(shots, brand_kit=None, aspect="9:16"):
+    """Plan a Motion.md-style shot document (original).
+
+    Model only (shot-order document): *shots* are in play order, each
+    ``{"id":.., "duration_s": n, "transition": cut|fade|dissolve|wipe|
+    match|none, "action": str}`` — the transition is how the shot
+    *enters*.  The plan lays shots on one contiguous timeline and
+    carries the *brand_kit* tokens (colours/fonts as plain strings)
+    and *aspect* with it, so direction, timing and look travel in one
+    document instead of scattered notes.  Duplicate ids, unknown
+    transitions, non-positive durations, a first shot that fades in
+    from nothing (transition must be cut/none) and empty brand tokens
+    are rejected.
+    """
+    if not shots:
+        raise ValueError("at least one shot is required")
+    if aspect not in ("9:16", "16:9", "1:1"):
+        raise ValueError(f"unknown aspect {aspect!r}")
+    kit = {}
+    for key, val in (brand_kit or {}).items():
+        if not str(key) or not str(val):
+            raise ValueError("brand kit tokens need key and value")
+        kit[str(key)] = str(val)
+    seen, timeline, t = set(), [], 0.0
+    for i, sh in enumerate(shots):
+        sid = str(sh.get("id", ""))
+        if not sid or sid in seen:
+            raise ValueError(f"shot id {sid!r} empty or duplicated")
+        trans = str(sh.get("transition", "cut"))
+        if trans not in _MOTION_TRANSITIONS:
+            raise ValueError(f"unknown transition {trans!r}")
+        if i == 0 and trans not in ("cut", "none"):
+            raise ValueError("first shot cannot transition in from nothing")
+        dur = float(sh.get("duration_s", 0.0))
+        if dur <= 0:
+            raise ValueError(f"shot {sid} duration_s must be positive")
+        seen.add(sid)
+        timeline.append({"id": sid, "start_s": t, "end_s": t + dur,
+                         "duration_s": dur, "transition": trans,
+                         "action": str(sh.get("action", ""))})
+        t += dur
+    return {"ok": True, "aspect": aspect, "brand_kit": kit,
+            "shots": timeline, "total_s": t, "count": len(timeline)}
+
+
+def revision_guard_plan(current_revision, edits):
+    """Guard edits against overwriting newer work (original).
+
+    Model only (revision-checked editing): *edits* are
+    ``{"id":.., "base_revision": n}`` requests made against the
+    revision the editor saw.  An edit is admitted only when its base
+    is exactly *current_revision*; anything older is stale (a newer
+    save landed since) and is deferred for rebase, never applied over
+    the newer work.  A base from the future is impossible and is
+    rejected, as are duplicate edit ids.
+    """
+    current = int(current_revision)
+    if current < 0:
+        raise ValueError("current_revision cannot be negative")
+    if not edits:
+        raise ValueError("at least one edit is required")
+    seen, admitted, stale = set(), [], []
+    for ed in edits:
+        eid = str(ed.get("id", ""))
+        if not eid or eid in seen:
+            raise ValueError(f"edit id {eid!r} empty or duplicated")
+        seen.add(eid)
+        base = int(ed.get("base_revision", -1))
+        if base < 0 or base > current:
+            raise ValueError(f"edit {eid} base_revision {base} impossible")
+        (admitted if base == current else stale).append(eid)
+    return {"ok": not stale, "current_revision": current,
+            "admitted": admitted, "stale": stale,
+            "next_revision": current + (1 if admitted else 0)}
+
+
+def stopmotion_capture_plan(events, fps=10, min_frames=5):
+    """Plan a frame-by-frame capture session (original).
+
+    Model only (stop-motion studio): *events* are "capture", "undo"
+    (delete most recent frame) and "export" (create the film, only
+    once at least *min_frames* frames exist). The onion-skin overlay
+    guides positioning in preview only and is never written into a
+    saved frame, so saved frames stay clean. After export the session
+    is closed; a capture then starts a new session without losing
+    the exported film (counted in *films*).
+    """
+    fps = float(fps); min_frames = int(min_frames)
+    if fps <= 0 or min_frames < 1:
+        raise ValueError("fps and min_frames must be positive")
+    if not events:
+        raise ValueError("at least one event is required")
+    frames = films = undos = 0
+    exported = []
+    for ev in events:
+        ev = str(ev)
+        if ev == "capture":
+            frames += 1
+        elif ev == "undo":
+            if frames == 0:
+                raise ValueError("undo with no captured frame")
+            frames -= 1; undos += 1
+        elif ev == "export":
+            if frames < min_frames:
+                raise ValueError(
+                    f"export needs >= {min_frames} frames, have {frames}")
+            exported.append({"frames": frames,
+                             "duration_s": frames / fps})
+            films += 1; frames = 0
+        else:
+            raise ValueError(f"unknown event {ev!r}")
+    return {"ok": True, "fps": fps, "min_frames": min_frames,
+            "films": films, "exported": exported,
+            "pending_frames": frames, "undos": undos,
+            "onion_skin": "preview-only", "saved_frames_clean": True}
+
+
+def stopmotion_export_plan(frame_count, fps=10, width=1280, height=720,
+                           gif_scale=0.5, min_frames=5):
+    """Plan MP4+GIF outputs for captured frames (original).
+
+    Model only: the film exports as H.264 MP4 at the capture size
+    and a smaller lanczos-palette GIF; both dimensions must be even
+    (H.264), the GIF is never upscaled, and fewer than *min_frames*
+    frames cannot become a film. Raw frames carry no watermark or
+    overlay; any mark belongs to the exported outputs only.
+    """
+    n = int(frame_count); fps = float(fps)
+    w = int(width); h = int(height); s = float(gif_scale)
+    if n < int(min_frames):
+        raise ValueError(f"need >= {min_frames} frames, have {n}")
+    if fps <= 0 or w <= 0 or h <= 0 or w % 2 or h % 2:
+        raise ValueError("fps positive and dimensions positive even")
+    if not 0 < s <= 1:
+        raise ValueError("gif_scale must be in (0, 1]")
+    gw = max(2, int(w * s) // 2 * 2); gh = max(2, int(h * s) // 2 * 2)
+    return {"ok": True, "frames": n, "fps": fps,
+            "duration_s": n / fps,
+            "mp4": {"width": w, "height": h, "codec": "h264"},
+            "gif": {"width": gw, "height": gh, "palette": "lanczos"},
+            "raw_frames_clean": True}
+
+
+def style_template_plan(style, scenes, inputs):
+    """Fill a named style template with the owner's own material.
+
+    Model only (adu-motion-video study): a style is a fixed scene
+    skeleton -- order, durations, animation/caption/sound slots --
+    and the author supplies voiceover, script and footage to fill
+    the slots each scene declares. Every declared slot must be
+    filled with a non-empty value and nothing undeclared may be
+    smuggled in, so a template can never silently drop or invent
+    material. Scenes land on one contiguous timeline.
+    """
+    style = str(style).strip()
+    if not style:
+        raise ValueError("style name is required")
+    if not scenes:
+        raise ValueError("at least one scene is required")
+    if not isinstance(inputs, dict):
+        raise ValueError("inputs must be a mapping of slot to value")
+    seen, required, out, t = set(), set(), [], 0.0
+    for sc in scenes:
+        sid = str(sc.get("id", "")).strip()
+        dur = float(sc.get("duration_s", 0))
+        slots = [str(s).strip() for s in sc.get("slots", [])]
+        if not sid or sid in seen:
+            raise ValueError(f"duplicate or empty scene id {sid!r}")
+        if dur <= 0:
+            raise ValueError(f"scene {sid} duration must be positive")
+        if any(not s for s in slots) or len(set(slots)) != len(slots):
+            raise ValueError(f"scene {sid} has bad slots")
+        seen.add(sid)
+        required.update(slots)
+        out.append({"id": sid, "start_s": t, "end_s": t + dur,
+                    "slots": slots})
+        t += dur
+    missing = sorted(s for s in required
+                     if not str(inputs.get(s, "")).strip())
+    extra = sorted(set(inputs) - required)
+    if missing:
+        raise ValueError(f"unfilled template slots: {missing}")
+    if extra:
+        raise ValueError(f"inputs not declared by template: {extra}")
+    return {"ok": True, "style": style, "scenes": out,
+            "total_s": t, "slots_filled": sorted(required)}
+
+
+def editable_project_plan(render_path, project_path, assets,
+                          referenced=()):
+    """Plan delivery as render + editable project, never render alone.
+
+    Model only (adu-motion-video study): the finished MP4 ships
+    beside the editable project that produced it, so the author can
+    keep editing instead of re-rendering from scratch. The project
+    file must be distinct from the render, every asset the project
+    references must be in the bundle, and no path may appear twice.
+    """
+    render_path = str(render_path).strip()
+    project_path = str(project_path).strip()
+    if not render_path.lower().endswith(".mp4"):
+        raise ValueError("render must be an .mp4 path")
+    if not project_path or project_path == render_path:
+        raise ValueError("editable project path must differ from render")
+    bundle = [str(a).strip() for a in assets]
+    if any(not a for a in bundle) or len(set(bundle)) != len(bundle):
+        raise ValueError("assets must be non-empty and unique")
+    if render_path in bundle or project_path in bundle:
+        raise ValueError("render/project must not repeat as assets")
+    refs = [str(r).strip() for r in referenced]
+    missing = sorted(set(refs) - set(bundle))
+    if missing:
+        raise ValueError(f"referenced assets missing from bundle: {missing}")
+    return {"ok": True, "render": render_path,
+            "project": project_path, "assets": bundle,
+            "referenced": sorted(set(refs)),
+            "bundle": [render_path, project_path] + bundle,
+            "editable": True}
+
+
+FILM_CANVAS_NODE_KINDS = ("script", "character", "scene", "storyboard",
+                     "asset", "task")
+
+
+def canvas_workflow_plan(nodes, edges):
+    """Plan a film canvas of typed nodes wired by dependencies.
+
+    Model only (open-ai-canvas study): script, character, scene,
+    storyboard, asset and task nodes live in one project and are
+    wired explicitly, so work runs in dependency order instead of
+    by memory. Generation routes are not a node kind here: a task
+    node is local work the Pen itself can do. Duplicate ids,
+    unknown kinds/endpoints, self-edges and cycles are rejected;
+    the returned order is deterministic (ready nodes in input
+    order, layer by layer).
+    """
+    ids, kinds = [], {}
+    for node in nodes:
+        nid = str(node.get("id", "")).strip()
+        kind = str(node.get("kind", "")).strip()
+        if not nid or nid in kinds:
+            raise ValueError("canvas node ids must be non-empty and unique")
+        if kind not in FILM_CANVAS_NODE_KINDS:
+            raise ValueError(f"unknown canvas node kind: {kind!r}")
+        ids.append(nid); kinds[nid] = kind
+    if not ids:
+        raise ValueError("canvas needs at least one node")
+    deps = {nid: set() for nid in ids}
+    seen = set()
+    for edge in edges:
+        src, dst = str(edge[0]).strip(), str(edge[1]).strip()
+        if src not in kinds or dst not in kinds:
+            raise ValueError("canvas edge endpoint is not a node")
+        if src == dst or (src, dst) in seen:
+            raise ValueError("canvas edges must not repeat or self-loop")
+        seen.add((src, dst)); deps[dst].add(src)
+    order, done = [], set()
+    while len(order) < len(ids):
+        ready = [n for n in ids if n not in done and deps[n] <= done]
+        if not ready:
+            raise ValueError("canvas dependencies contain a cycle")
+        order.extend(ready); done.update(ready)
+    counts = {k: list(kinds.values()).count(k)
+              for k in FILM_CANVAS_NODE_KINDS if k in kinds.values()}
+    return {"ok": True, "order": order, "kinds": kinds,
+            "counts": counts, "edges": sorted(seen),
+            "local_only": True}
+
+
+def canvas_summary_plan(nodes, edges, done=()):
+    """Summarise a canvas read-only: what is done, ready, blocked.
+
+    Model only (open-ai-canvas study): a read-only summary never
+    mutates the project; it reports finished nodes, nodes whose
+    dependencies are all finished (ready to work on next), and
+    blocked nodes with the unfinished dependencies holding each.
+    Unknown done ids are rejected rather than silently ignored.
+    """
+    plan = canvas_workflow_plan(nodes, edges)
+    finished = [str(d).strip() for d in done]
+    if len(set(finished)) != len(finished):
+        raise ValueError("done ids must be unique")
+    unknown = sorted(set(finished) - set(plan["order"]))
+    if unknown:
+        raise ValueError(f"done ids are not canvas nodes: {unknown}")
+    done_set = set(finished)
+    deps = {n: set() for n in plan["order"]}
+    for src, dst in plan["edges"]:
+        deps[dst].add(src)
+    ready, blocked = [], {}
+    for nid in plan["order"]:
+        if nid in done_set:
+            continue
+        missing = sorted(deps[nid] - done_set)
+        if missing:
+            blocked[nid] = missing
+        else:
+            ready.append(nid)
+    return {"ok": True, "read_only": True,
+            "done": [n for n in plan["order"] if n in done_set],
+            "ready": ready, "blocked": blocked,
+            "counts": plan["counts"],
+            "complete": len(done_set) == len(plan["order"])}
+
+
+FILM_PORT_TYPES = ("image", "audio", "text", "video", "number", "mask")
+
+
+def typed_port_plan(nodes, wires):
+    """Validate a node graph by typed ports before anything runs.
+
+    Model only (NodeTool study, AGPL lesson-only): nodes declare
+    typed input/output ports and wires must match type exactly, so
+    a broken graph is caught at wiring time, not mid-render. An
+    input type ending in "?" is optional; every other input must
+    be wired exactly once. Returns deterministic run order and the
+    live intermediate outputs each node exposes for inspection.
+    """
+    ids, ins, outs = [], {}, {}
+    for node in nodes:
+        nid = str(node.get("id", "")).strip()
+        if not nid or nid in ins:
+            raise ValueError("node ids must be non-empty and unique")
+        for label, ports in (("inputs", node.get("inputs", {})),
+                             ("outputs", node.get("outputs", {}))):
+            for port, ptype in ports.items():
+                base = str(ptype).rstrip("?")
+                if base not in FILM_PORT_TYPES:
+                    raise ValueError(f"unknown port type: {ptype!r}")
+                if label == "outputs" and str(ptype).endswith("?"):
+                    raise ValueError("outputs cannot be optional")
+        ids.append(nid)
+        ins[nid] = dict(node.get("inputs", {}))
+        outs[nid] = dict(node.get("outputs", {}))
+    if not ids:
+        raise ValueError("graph needs at least one node")
+    deps = {n: set() for n in ids}
+    wired = set()
+    for wire in wires:
+        src, sport, dst, dport = (str(w).strip() for w in wire)
+        if src not in ins or dst not in ins or src == dst:
+            raise ValueError("wire endpoints must be distinct nodes")
+        if sport not in outs[src] or dport not in ins[dst]:
+            raise ValueError("wire port is not declared")
+        if outs[src][sport] != str(ins[dst][dport]).rstrip("?"):
+            raise ValueError("wire port types do not match")
+        if (dst, dport) in wired:
+            raise ValueError("input port wired more than once")
+        wired.add((dst, dport)); deps[dst].add(src)
+    missing = sorted(f"{n}.{p}" for n in ids for p, t in ins[n].items()
+                     if not str(t).endswith("?")
+                     and (n, p) not in wired)
+    if missing:
+        raise ValueError(f"required inputs unwired: {missing}")
+    order, done = [], set()
+    while len(order) < len(ids):
+        ready = [n for n in ids if n not in done and deps[n] <= done]
+        if not ready:
+            raise ValueError("node graph contains a cycle")
+        order.extend(ready); done.update(ready)
+    return {"ok": True, "order": order,
+            "optional_unwired": sorted(
+                f"{n}.{p}" for n in ids for p, t in ins[n].items()
+                if str(t).endswith("?") and (n, p) not in wired),
+            "live_outputs": {n: sorted(outs[n]) for n in order},
+            "local_only": True}
+
+
+def bound_clip_regen_plan(clips, changed):
+    """Plan which timeline clips regenerate after a parameter change.
+
+    Model only (NodeTool study): a clip stays bound to the local
+    workflow and parameters that made it, so changing a parameter
+    regenerates only the clips bound to that workflow+parameter;
+    every other clip is kept byte-for-byte. ``changed`` maps
+    workflow id -> changed parameter names; naming a workflow no
+    clip is bound to is rejected rather than silently ignored.
+    """
+    seen, rows = set(), []
+    for clip in clips:
+        cid = str(clip.get("id", "")).strip()
+        wf = str(clip.get("workflow", "")).strip()
+        params = [str(p).strip() for p in clip.get("params", ())]
+        if not cid or cid in seen or not wf:
+            raise ValueError("clip ids unique, workflow required")
+        if any(not p for p in params) or len(set(params)) != len(params):
+            raise ValueError("clip params must be non-empty and unique")
+        seen.add(cid); rows.append((cid, wf, params))
+    if not rows:
+        raise ValueError("need at least one clip")
+    changed = {str(w).strip(): [str(p).strip() for p in ps]
+               for w, ps in dict(changed).items()}
+    unknown = sorted(set(changed) - {wf for _, wf, _ in rows})
+    if unknown:
+        raise ValueError(f"changed workflows bind no clip: {unknown}")
+    regen, kept = [], []
+    for cid, wf, params in rows:
+        hit = sorted(set(params) & set(changed.get(wf, ())))
+        (regen if hit else kept).append(
+            {"id": cid, "workflow": wf, "changed_params": hit}
+            if hit else cid)
+    return {"ok": True, "regenerate": regen, "keep": kept,
+            "regenerate_count": len(regen), "keep_count": len(kept)}
+
+
+def line_shot_plan(lines):
+    """Plan shots per spoken line for a code-drawn story film.
+
+    Model only (toon-pov study): a short film is built from spoken
+    lines, each line carried by one or more shots (their example:
+    24 shots from 13 lines), captions landing word by word. Every
+    line must own at least one shot, shot ids are unique across the
+    film, and durations are positive; totals are reported so pacing
+    is checked before rendering, never after.
+    """
+    seen_lines, seen_shots, rows = set(), set(), []
+    for line in lines:
+        lid = str(line.get("id", "")).strip()
+        words = line.get("words", 0)
+        shots = line.get("shots", ())
+        if not lid or lid in seen_lines:
+            raise ValueError("line ids must be non-empty and unique")
+        if not isinstance(words, int) or words <= 0:
+            raise ValueError("each line needs a positive word count")
+        if not shots:
+            raise ValueError("each spoken line needs at least one shot")
+        total = 0.0
+        for shot in shots:
+            sid = str(shot.get("id", "")).strip()
+            secs = shot.get("seconds", 0)
+            if not sid or sid in seen_shots:
+                raise ValueError("shot ids must be non-empty and unique")
+            if not isinstance(secs, (int, float)) or secs <= 0:
+                raise ValueError("shot seconds must be positive")
+            seen_shots.add(sid); total += float(secs)
+        seen_lines.add(lid)
+        rows.append({"id": lid, "words": words, "shots": len(shots),
+                     "seconds": round(total, 3),
+                     "words_per_second": round(words / total, 3)})
+    if not rows:
+        raise ValueError("need at least one spoken line")
+    return {"ok": True, "lines": rows, "line_count": len(rows),
+            "shot_count": len(seen_shots),
+            "total_seconds": round(sum(r["seconds"] for r in rows), 3),
+            "local_only": True}
+
+
+def safe_area_grip_plan(elements, grips, width, height, margin=0.05):
+    """Check heads/hands/props stay in frame and hands grip props.
+
+    Model only (toon-pov study): after their engine update, hands
+    grip what they hold and heads, hands and props stay inside the
+    safe area in both formats. Coordinates are fractions of the
+    frame; anything outside the margin, or a grip pair farther
+    apart than its limit, is rejected with the offending id named.
+    """
+    if width <= 0 or height <= 0 or not 0 <= margin < 0.5:
+        raise ValueError("frame size positive, margin in [0, 0.5)")
+    kinds = {"head", "hand", "prop", "caption"}
+    pos = {}
+    for el in elements:
+        eid = str(el.get("id", "")).strip()
+        kind = str(el.get("kind", "")).strip()
+        x, y = el.get("x"), el.get("y")
+        if not eid or eid in pos or kind not in kinds:
+            raise ValueError("element ids unique, kind known")
+        if not all(isinstance(v, (int, float)) for v in (x, y)):
+            raise ValueError("element coordinates must be numbers")
+        if not (margin <= x <= 1 - margin and margin <= y <= 1 - margin):
+            raise ValueError(f"element outside safe area: {eid}")
+        pos[eid] = (kind, float(x), float(y))
+    if not pos:
+        raise ValueError("need at least one element")
+    checked = []
+    for hand, prop, max_dist in grips:
+        if hand not in pos or prop not in pos or hand == prop:
+            raise ValueError("grip endpoints must be distinct elements")
+        if pos[hand][0] != "hand" or pos[prop][0] != "prop":
+            raise ValueError("grip must join a hand to a prop")
+        if not isinstance(max_dist, (int, float)) or max_dist <= 0:
+            raise ValueError("grip max distance must be positive")
+        dx = (pos[hand][1] - pos[prop][1]) * width
+        dy = (pos[hand][2] - pos[prop][2]) * height
+        dist = round((dx * dx + dy * dy) ** 0.5, 2)
+        if dist > max_dist:
+            raise ValueError(f"grip too far: {hand}->{prop} {dist}px")
+        checked.append({"hand": hand, "prop": prop, "distance_px": dist})
+    return {"ok": True, "elements": len(pos), "grips": checked,
+            "margin": margin, "local_only": True}
+
+
+def voice_first_scene_plan(lines, min_seconds=18.0, max_seconds=25.0):
+    """Voice-first scene plan for a short code-drawn explainer reel.
+
+    Model only (paper-reel study): the script is approved and voiced
+    before anything is drawn, each spoken line becomes exactly one
+    scene, and scenes hard-cut on line boundaries with no gaps or
+    overlaps, so picture timing is derived from the voice, never
+    guessed. Total length must land inside the reel window.
+    """
+    if not 0 < min_seconds <= max_seconds:
+        raise ValueError("reel window must be positive and ordered")
+    seen, scenes, cursor = set(), [], 0.0
+    for line in lines:
+        lid = str(line.get("id", "")).strip()
+        secs = line.get("seconds", 0)
+        if not lid or lid in seen:
+            raise ValueError("line ids must be non-empty and unique")
+        if not line.get("approved") or not line.get("voiced"):
+            raise ValueError(f"line not approved and voiced first: {lid}")
+        if not isinstance(secs, (int, float)) or secs <= 0:
+            raise ValueError("line seconds must be positive")
+        seen.add(lid)
+        scenes.append({"id": lid, "start": round(cursor, 3),
+                       "end": round(cursor + float(secs), 3),
+                       "cut": "hard"})
+        cursor += float(secs)
+    if not scenes:
+        raise ValueError("need at least one spoken line")
+    if not min_seconds <= cursor <= max_seconds:
+        raise ValueError(f"reel length {cursor:.3f}s outside window")
+    return {"ok": True, "scenes": scenes, "scene_count": len(scenes),
+            "total_seconds": round(cursor, 3), "voice_first": True,
+            "local_only": True}
+
+
+def paper_scrap_caption_plan(words, max_visible=6):
+    """One caption scrap per spoken word, timed to the voice.
+
+    Model only (paper-reel study): captions land one paper scrap
+    per word at its spoken timestamp; scraps are strictly ordered,
+    never share a timestamp, and at most ``max_visible`` stay on
+    screen, the oldest leaving as a new one lands.
+    """
+    if not isinstance(max_visible, int) or max_visible <= 0:
+        raise ValueError("max_visible must be a positive integer")
+    scraps, last = [], None
+    for word in words:
+        text = str(word.get("text", "")).strip()
+        at = word.get("at", None)
+        if not text:
+            raise ValueError("caption word text must be non-empty")
+        if not isinstance(at, (int, float)) or at < 0:
+            raise ValueError("caption timestamps must be >= 0")
+        if last is not None and at <= last:
+            raise ValueError("caption timestamps must strictly increase")
+        last = float(at)
+        scraps.append({"text": text, "at": round(float(at), 3),
+                       "visible": [s["text"] for s in scraps[-(max_visible - 1):]] + [text]
+                       if max_visible > 1 else [text]})
+    if not scraps:
+        raise ValueError("need at least one caption word")
+    return {"ok": True, "scraps": scraps, "scrap_count": len(scraps),
+            "max_visible": max_visible, "local_only": True}
+
+
+def toon_shot_plan(shots):
+    """Plan code-built toon shots that work in both formats (original).
+
+    Model only (cel-story study): every shot needs a world, a subject
+    that acts, a camera that moves, a callout when a number or name is
+    spoken, and a layout fitting both vertical and wide; surfaces use
+    exactly three tone bands (shadow/mid/lit) with an ink outline.
+    Signature characters/logos/fonts are never cloned.
+    """
+    seen, planned, cursor = set(), [], 0.0
+    for shot in shots:
+        sid = str(shot.get("id", "")).strip()
+        secs = shot.get("seconds", 0)
+        if not sid or sid in seen:
+            raise ValueError("shot ids must be non-empty and unique")
+        if not isinstance(secs, (int, float)) or secs <= 0:
+            raise ValueError("shot seconds must be positive")
+        for field in ("world", "subject_action", "camera_move"):
+            if not str(shot.get(field, "")).strip():
+                raise ValueError(f"shot {sid} missing {field}")
+        if str(shot["camera_move"]).strip().lower() in ("static", "locked", "none"):
+            raise ValueError(f"shot {sid} camera must move")
+        layouts = shot.get("layouts") or []
+        if set(layouts) != {"vertical", "wide"}:
+            raise ValueError(f"shot {sid} needs vertical and wide layouts")
+        if shot.get("spoken_number_or_name") and not str(shot.get("callout", "")).strip():
+            raise ValueError(f"shot {sid} spoken number/name needs a callout")
+        if list(shot.get("tone_bands") or []) != ["shadow", "mid", "lit"]:
+            raise ValueError(f"shot {sid} tone bands must be shadow/mid/lit")
+        if not shot.get("ink_outline"):
+            raise ValueError(f"shot {sid} needs an ink outline")
+        seen.add(sid)
+        planned.append({"id": sid, "start": round(cursor, 3),
+                        "end": round(cursor + float(secs), 3),
+                        "middle_at": round(cursor + float(secs) / 2, 3)})
+        cursor += float(secs)
+    if not planned:
+        raise ValueError("need at least one shot")
+    return {"ok": True, "shots": planned, "shot_count": len(planned),
+            "total_seconds": round(cursor, 3),
+            "still_sheet": [s["middle_at"] for s in planned],
+            "local_only": True}
+
+
+def double_render_check_plan(first, second):
+    """Compare two fresh renders frame by frame (original).
+
+    Model only (cel-story study): the check renders frames twice, each
+    time in a fresh page, and compares them; any hash difference is a
+    nondeterminism bug named by frame id, never averaged away.
+    """
+    def index(frames, label):
+        out = {}
+        for frame in frames:
+            fid = str(frame.get("id", "")).strip()
+            digest = str(frame.get("hash", "")).strip()
+            if not fid or fid in out or not digest:
+                raise ValueError(f"{label} frame ids/hashes must be unique and non-empty")
+            out[fid] = digest
+        if not out:
+            raise ValueError(f"{label} render has no frames")
+        return out
+    a, b = index(first, "first"), index(second, "second")
+    if set(a) != set(b):
+        raise ValueError("both renders must cover the same frame ids")
+    mismatched = sorted(fid for fid in a if a[fid] != b[fid])
+    return {"ok": not mismatched, "frame_count": len(a),
+            "mismatched": mismatched, "deterministic": not mismatched,
+            "local_only": True}
+
+def spec_shot_plan(shots, claims=()):
+    """Plan one-hero spec explainer shots, one per spoken line (original).
+
+    Model only (pixel-spec study): each shot needs a background, studio
+    key/rim/fill light, a hero that moves, a camera that never locks, UI
+    landing on a spoken word (or an explicit time), a key word for the
+    caption box, and layouts for both formats. Factual claims each need
+    two distinct sources. Signature designs/logos/fonts never cloned.
+    """
+    seen_ids, seen_lines, planned, cursor = set(), set(), [], 0.0
+    for shot in shots:
+        sid = str(shot.get("id", "")).strip()
+        line = str(shot.get("line", "")).strip()
+        secs = shot.get("seconds", 0)
+        if not sid or sid in seen_ids or not line or line in seen_lines:
+            raise ValueError("shot ids and lines must be non-empty and unique (one shot per line)")
+        if not isinstance(secs, (int, float)) or secs <= 0:
+            raise ValueError("shot seconds must be positive")
+        if not str(shot.get("background", "")).strip() or not str(shot.get("hero", "")).strip():
+            raise ValueError(f"shot {sid} needs background and hero")
+        if not {"key", "rim", "fill"} <= set(shot.get("lights") or []):
+            raise ValueError(f"shot {sid} needs key/rim/fill studio light")
+        for field in ("hero_move", "camera_move"):
+            move = str(shot.get(field, "")).strip().lower()
+            if not move or move in ("static", "locked", "none"):
+                raise ValueError(f"shot {sid} {field} must move")
+        if set(shot.get("layouts") or []) != {"vertical", "wide"}:
+            raise ValueError(f"shot {sid} needs vertical and wide layouts")
+        if not [w for w in (shot.get("key_words") or []) if str(w).strip()]:
+            raise ValueError(f"shot {sid} needs a caption key word")
+        ui = shot.get("ui") or []
+        if not ui:
+            raise ValueError(f"shot {sid} needs UI landing on the voice")
+        for el in ui:
+            at_word = str(el.get("at_word", "")).strip()
+            at = el.get("at")
+            if at_word:
+                if at_word.lower() not in line.lower():
+                    raise ValueError(f"shot {sid} UI word {at_word!r} not in its line")
+            elif not isinstance(at, (int, float)) or not 0 <= at < secs:
+                raise ValueError(f"shot {sid} UI needs at_word in line or at in shot")
+        seen_ids.add(sid); seen_lines.add(line)
+        planned.append({"id": sid, "start": round(cursor, 3),
+                        "end": round(cursor + float(secs), 3), "ui_count": len(ui)})
+        cursor += float(secs)
+    if not planned:
+        raise ValueError("need at least one shot")
+    for claim in claims:
+        sources = [str(x).strip() for x in (claim.get("sources") or []) if str(x).strip()]
+        if not str(claim.get("text", "")).strip() or len(set(sources)) < 2:
+            raise ValueError("each claim needs text and two distinct sources")
+    return {"ok": True, "shots": planned, "shot_count": len(planned),
+            "total_seconds": round(cursor, 3), "claim_count": len(list(claims)),
+            "local_only": True}
+
+
+def pixel_crisp_plan(elements, width=1080, height=1920, font_grid=8):
+    """Check pixel-crisp UI geometry for one frame (original).
+
+    Model only (pixel-spec study): pixel backgrounds are drawn small and
+    scaled by a whole factor with no smoothing, pixel fonts sit at whole
+    multiples of their grid, UI sizes share one unit (1% of the short
+    side) across formats, window text stays short enough to fit, and UI
+    overlaps are named unless the pair shares a group (e.g. VS cards).
+    """
+    if width <= 0 or height <= 0 or font_grid <= 0:
+        raise ValueError("frame and font grid must be positive")
+    unit = min(width, height) / 100.0
+    seen, rects = set(), []
+    for el in elements:
+        eid = str(el.get("id", "")).strip()
+        x, y, w, h = (el.get(k, 0) for k in ("x", "y", "w", "h"))
+        if not eid or eid in seen:
+            raise ValueError("element ids must be non-empty and unique")
+        if not all(isinstance(v, (int, float)) for v in (x, y, w, h)) or w <= 0 or h <= 0 \
+                or x < 0 or y < 0 or x + w > width or y + h > height:
+            raise ValueError(f"element {eid} must fit inside the frame")
+        if el.get("pixel_background"):
+            sw, sh = el.get("source_w", 0), el.get("source_h", 0)
+            if el.get("smoothing") or not sw or not sh or w % sw or h % sh or w // sw != h // sh:
+                raise ValueError(f"element {eid} pixel background needs whole-factor scale, no smoothing")
+        size = el.get("font_size")
+        if size is not None and (not isinstance(size, (int, float)) or size <= 0 or size % font_grid):
+            raise ValueError(f"element {eid} font size must be a whole multiple of the grid")
+        text = str(el.get("text", ""))
+        if text and size and len(text) * size * 0.6 > w:
+            raise ValueError(f"element {eid} text too long for its window")
+        seen.add(eid)
+        rects.append((eid, x, y, w, h, str(el.get("group", "")).strip()))
+    if not rects:
+        raise ValueError("need at least one element")
+    overlaps = []
+    for i, a in enumerate(rects):
+        for b in rects[i + 1:]:
+            if a[5] and a[5] == b[5]:
+                continue
+            if a[1] < b[1] + b[3] and b[1] < a[1] + a[3] and a[2] < b[2] + b[4] and b[2] < a[2] + a[4]:
+                overlaps.append([a[0], b[0]])
+    return {"ok": not overlaps, "element_count": len(rects),
+            "unit_px": unit, "overlaps": overlaps, "local_only": True}
+
+
+def bench_shot_plan(lines, splits=()):
+    """Plan workbench explainer shots: one per line, split on a word (original).
+
+    Model only (maker-bench study): every shot needs a set, a subject,
+    something that glows starting on a spoken word, a moving camera, a
+    label when a number/name is spoken, and tall+wide values. A line may
+    be cut again on a word, starting a new shot at that word. Signature
+    sets/props/fonts/music never cloned.
+    """
+    seen_lines, planned, cursor = set(), [], 0.0
+    by_id = {}
+    for ln in lines:
+        lid = str(ln.get("id", "")).strip()
+        text = str(ln.get("text", "")).strip()
+        secs = ln.get("seconds", 0)
+        if not lid or lid in seen_lines or not text:
+            raise ValueError("line ids and text must be non-empty and unique")
+        if not isinstance(secs, (int, float)) or secs <= 0:
+            raise ValueError("line seconds must be positive")
+        if not str(ln.get("set", "")).strip() or not str(ln.get("subject", "")).strip():
+            raise ValueError(f"line {lid} needs a set and a subject")
+        glow_word = str(ln.get("glow_at_word", "")).strip()
+        if not glow_word or glow_word.lower() not in text.lower():
+            raise ValueError(f"line {lid} glow must start on a spoken word in its line")
+        cam = str(ln.get("camera_move", "")).strip().lower()
+        if not cam or cam in ("static", "locked", "none"):
+            raise ValueError(f"line {lid} camera must move")
+        if ln.get("spoken_number_or_name") and not str(ln.get("label", "")).strip():
+            raise ValueError(f"line {lid} needs a label for the spoken number/name")
+        if set(ln.get("layouts") or []) != {"vertical", "wide"}:
+            raise ValueError(f"line {lid} needs vertical and wide layouts")
+        seen_lines.add(lid)
+        shot = {"id": lid, "line_id": lid, "start": round(cursor, 3),
+                "end": round(cursor + float(secs), 3)}
+        planned.append(shot); by_id[lid] = (ln, shot)
+        cursor += float(secs)
+    if not planned:
+        raise ValueError("need at least one line")
+    seen_shots = {s["id"] for s in planned}
+    for sp in splits:
+        lid = str(sp.get("line_id", "")).strip()
+        word = str(sp.get("at_word", "")).strip()
+        sid = str(sp.get("id", "")).strip()
+        at = sp.get("at")
+        if lid not in by_id or not sid or sid in seen_shots:
+            raise ValueError("split needs a known line and a unique new shot id")
+        ln, base = by_id[lid]
+        if not word or word.lower() not in str(ln.get("text", "")).lower():
+            raise ValueError(f"split {sid} word must occur in line {lid}")
+        if not isinstance(at, (int, float)) or not base["start"] < at < base["end"]:
+            raise ValueError(f"split {sid} time must fall inside line {lid}")
+        planned.append({"id": sid, "line_id": lid, "start": round(float(at), 3),
+                        "end": base["end"]})
+        base["end"] = round(float(at), 3)
+        seen_shots.add(sid)
+    planned.sort(key=lambda s: s["start"])
+    return {"ok": True, "shots": planned, "shot_count": len(planned),
+            "line_count": len(seen_lines), "total_seconds": round(cursor, 3),
+            "local_only": True}
+
+
+def glow_bloom_plan(elements, width=1080, height=1920):
+    """Check bloom discipline and tall-frame depth for one shot (original).
+
+    Model only (maker-bench study): only material brighter than white
+    (>1.0) may glow, so a plain white prop never blooms the whole set;
+    materials are fresh per shot (frame independent of render order);
+    camera-following backdrop/stars update last, after the camera; in a
+    tall frame subjects spread near/far, not only side by side; tags
+    keep clear of the right edge and the bottom fifth.
+    """
+    if width <= 0 or height <= 0:
+        raise ValueError("frame must be positive")
+    seen, glowing, depths = set(), [], []
+    for el in elements:
+        eid = str(el.get("id", "")).strip()
+        if not eid or eid in seen:
+            raise ValueError("element ids must be non-empty and unique")
+        seen.add(eid)
+        brightness = el.get("brightness", 1.0)
+        if not isinstance(brightness, (int, float)) or brightness < 0:
+            raise ValueError(f"element {eid} brightness must be non-negative")
+        if el.get("glow"):
+            if brightness <= 1.0:
+                raise ValueError(f"element {eid} glow needs brightness above white (>1.0)")
+            glowing.append(eid)
+        elif brightness > 1.0:
+            raise ValueError(f"element {eid} brighter than white but not marked glow")
+        if el.get("shared_material"):
+            raise ValueError(f"element {eid} needs fresh material per shot")
+        if el.get("follows_camera") and el.get("update") != "late":
+            raise ValueError(f"element {eid} follows camera, must update late")
+        if el.get("depth") is not None:
+            if not isinstance(el["depth"], (int, float)):
+                raise ValueError(f"element {eid} depth must be numeric")
+            depths.append(float(el["depth"]))
+        if el.get("tag"):
+            x, y = el.get("x"), el.get("y")
+            if not all(isinstance(v, (int, float)) for v in (x, y)) \
+                    or not 0 <= x < width * 0.9 or not 0 <= y < height * 0.8:
+                raise ValueError(f"tag {eid} must avoid right edge and bottom fifth")
+    if not seen:
+        raise ValueError("need at least one element")
+    if height > width and len(depths) >= 2 and max(depths) - min(depths) <= 0:
+        raise ValueError("tall frame needs near/far depth spread, not side-by-side only")
+    return {"ok": True, "element_count": len(seen), "glowing": glowing,
+            "depth_spread": round(max(depths) - min(depths), 3) if len(depths) >= 2 else 0.0,
+            "local_only": True}
+
+
+def board_beat_plan(beats, target_seconds=None):
+    """Plan board-explainer beats where measured voice drives the clock.
+
+    Model only (khan-explainer study, MIT; original code): a beat is one
+    spoken clause plus the drawing done while it is said. The voice is
+    measured first, so every beat must carry measured_seconds (never a
+    guessed duration); drawing segments are fractions of the beat
+    (0..1) that tile it without overlap. Modes: lesson, ui (draw over
+    screenshots), clip (real audio). A beat may flip theme between
+    blackboard and whiteboard. Length is planned by words, not by
+    speeding the voice: estimate = words/3 + beats*0.15 + 1.3.
+    Signature look/fonts/voice never cloned; local voice only.
+    """
+    seen, planned, cursor, words = set(), [], 0.0, 0
+    for bt in beats:
+        bid = str(bt.get("id", "")).strip()
+        say = str(bt.get("say", "")).strip()
+        secs = bt.get("measured_seconds")
+        if not bid or bid in seen or not say:
+            raise ValueError("beat ids and spoken text must be non-empty and unique")
+        if not isinstance(secs, (int, float)) or secs <= 0:
+            raise ValueError(f"beat {bid} needs measured_seconds from the spoken voice")
+        mode = str(bt.get("mode", "lesson")).strip().lower()
+        if mode not in ("lesson", "ui", "clip"):
+            raise ValueError(f"beat {bid} mode must be lesson, ui or clip")
+        theme = str(bt.get("theme", "blackboard")).strip().lower()
+        if theme not in ("blackboard", "whiteboard"):
+            raise ValueError(f"beat {bid} theme must be blackboard or whiteboard")
+        segs = bt.get("draw") or []
+        if not segs:
+            raise ValueError(f"beat {bid} needs at least one draw segment")
+        seg_ids, spans = set(), []
+        for sg in segs:
+            sid = str(sg.get("id", "")).strip()
+            a, b = sg.get("from"), sg.get("to")
+            if not sid or sid in seg_ids:
+                raise ValueError(f"beat {bid} draw segment ids must be unique")
+            if not all(isinstance(v, (int, float)) for v in (a, b)) or not 0 <= a < b <= 1:
+                raise ValueError(f"beat {bid} segment {sid} fractions must satisfy 0<=from<to<=1")
+            seg_ids.add(sid); spans.append((float(a), float(b), sid))
+        spans.sort()
+        if spans[0][0] != 0 or spans[-1][1] != 1 or any(
+                spans[i][1] != spans[i + 1][0] for i in range(len(spans) - 1)):
+            raise ValueError(f"beat {bid} draw segments must tile the beat 0..1 without gaps")
+        seen.add(bid); words += len(say.split())
+        planned.append({
+            "id": bid, "mode": mode, "theme": theme,
+            "start": round(cursor, 3), "end": round(cursor + float(secs), 3),
+            "segments": [{"id": sid,
+                          "start": round(cursor + a * float(secs), 3),
+                          "end": round(cursor + b * float(secs), 3)}
+                         for a, b, sid in spans]})
+        cursor += float(secs)
+    if not planned:
+        raise ValueError("need at least one beat")
+    estimate = round(words / 3 + len(planned) * 0.15 + 1.3, 3)
+    out = {"ok": True, "beats": planned, "beat_count": len(planned),
+           "word_count": words, "total_seconds": round(cursor, 3),
+           "estimated_seconds": estimate,
+           "contact_sheet": [{"id": b["id"], "at": b["end"]} for b in planned],
+           "local_only": True}
+    if target_seconds is not None:
+        if not isinstance(target_seconds, (int, float)) or target_seconds <= 0:
+            raise ValueError("target_seconds must be positive")
+        out["target_seconds"] = float(target_seconds)
+        out["within_target"] = abs(estimate - target_seconds) <= 0.05 * target_seconds
+    return out
+
+
+def board_variant_plan(script, variants, voice="local"):
+    """Cut theme/aspect variants from one theme-neutral script (original).
+
+    Model only (khan-explainer study): write the script once without
+    naming the board or a side, then dark/light and vertical/landscape
+    cuts share a single voice take, cached by a hash of the script, so
+    re-rendering the same words costs no new take. Paid voices are
+    rejected: the Pen renders locally with nothing paid.
+    """
+    lines = [str(s).strip() for s in script]
+    if not lines or any(not s for s in lines):
+        raise ValueError("script needs non-empty lines")
+    if str(voice).strip().lower() != "local":
+        raise ValueError("voice must be local; paid voice routes are excluded")
+    banned = ("blackboard", "whiteboard", "chalkboard", " on the left", " on the right")
+    for s in lines:
+        low = " " + s.lower() + " "
+        for w in banned:
+            if w in low:
+                raise ValueError(f"script must stay theme-neutral, found {w.strip()!r}")
+    seen, cuts = set(), []
+    for v in variants:
+        theme = str(v.get("theme", "")).strip().lower()
+        aspect = str(v.get("aspect", "")).strip().lower()
+        if theme not in ("dark", "light", "blackboard", "whiteboard"):
+            raise ValueError("variant theme must be dark/light or blackboard/whiteboard")
+        if aspect not in ("vertical", "landscape", "wide"):
+            raise ValueError("variant aspect must be vertical or landscape")
+        key = (theme, aspect)
+        if key in seen:
+            raise ValueError("duplicate variant cut")
+        seen.add(key); cuts.append({"theme": theme, "aspect": aspect})
+    if not cuts:
+        raise ValueError("need at least one variant")
+    import hashlib as _hashlib
+    cache_key = _hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()[:16]
+    return {"ok": True, "variants": cuts, "variant_count": len(cuts),
+            "voice_takes": 1, "voice_cache_key": cache_key,
+            "local_only": True}
+
+
+def newsreel_plan(lines, splits=None, music_db_below_voice=19.0, fps=24):
+    """Plan an old-newsreel piece: one shot per spoken line (original).
+
+    Model only (silver-reel study, MIT; original code): each spoken
+    line gets a shot cut just before the voice starts it, and a line
+    may split again on a spoken word. Shot kinds: set, title,
+    newspaper, map, globe, countdown. Subtitles keep digits while the
+    voice needs a spoken form, so a line containing a digit must carry
+    spoken_text with no digits. Claims need two distinct sources.
+    The band sits at least 19 dB under the voice (a word was lost at
+    16 dB in the study), the announcer is band-limited to roughly
+    150 Hz-7 kHz, and the projector flutter matches the frame rate.
+    Every cut starts on one bright splice frame; the piece opens and
+    closes on an iris. No archive footage, logos or copied mastheads.
+    """
+    if fps not in (24, 25, 30):
+        raise ValueError("fps must be 24, 25 or 30")
+    if not isinstance(music_db_below_voice, (int, float)) or music_db_below_voice < 19:
+        raise ValueError("music must sit at least 19 dB below the voice")
+    seen, shots, cursor = set(), [], 0.0
+    for ln in lines:
+        lid = str(ln.get("id", "")).strip()
+        text = str(ln.get("text", "")).strip()
+        secs = ln.get("seconds")
+        if not lid or lid in seen or not text:
+            raise ValueError("line ids and text must be non-empty and unique")
+        if not isinstance(secs, (int, float)) or secs <= 0:
+            raise ValueError(f"line {lid} needs measured seconds from the voice")
+        kind = str(ln.get("kind", "set")).strip().lower()
+        if kind not in ("set", "title", "newspaper", "map", "globe", "countdown"):
+            raise ValueError(f"line {lid} kind must be a newsreel piece")
+        layouts = [str(x).strip().lower() for x in (ln.get("layouts") or [])]
+        if "vertical" not in layouts or not ({"wide", "landscape"} & set(layouts)):
+            raise ValueError(f"line {lid} needs both vertical and wide layouts")
+        if any(ch.isdigit() for ch in text):
+            spoken = str(ln.get("spoken_text", "")).strip()
+            if not spoken or any(ch.isdigit() for ch in spoken):
+                raise ValueError(f"line {lid} digits need a digit-free spoken_text")
+        if ln.get("claim"):
+            src = [str(s).strip() for s in (ln.get("sources") or []) if str(s).strip()]
+            if len(set(src)) < 2:
+                raise ValueError(f"line {lid} claim needs two distinct sources")
+        if ln.get("archive_footage") or ln.get("copied_masthead"):
+            raise ValueError(f"line {lid} must be built in code, not copied")
+        seen.add(lid)
+        shots.append({"id": lid, "kind": kind, "start": round(cursor, 3),
+                      "end": round(cursor + float(secs), 3), "splice_frame": True})
+        cursor += float(secs)
+    if not shots:
+        raise ValueError("need at least one line")
+    by_id = {s["id"]: s for s in shots}
+    texts = {str(l.get("id", "")).strip(): str(l.get("text", "")) for l in lines}
+    split_ids = set()
+    for sp in splits or []:
+        lid = str(sp.get("line_id", "")).strip()
+        word = str(sp.get("at_word", "")).strip()
+        sid = str(sp.get("id", "")).strip()
+        at = sp.get("at")
+        if lid not in by_id or not sid or sid in split_ids or sid in seen:
+            raise ValueError("split needs a known line and a unique new id")
+        if word not in texts[lid].split():
+            raise ValueError(f"split word {word!r} is not spoken in line {lid}")
+        if not isinstance(at, (int, float)) or not by_id[lid]["start"] < at < by_id[lid]["end"]:
+            raise ValueError(f"split {sid} time must fall inside line {lid}")
+        split_ids.add(sid)
+        shots.append({"id": sid, "kind": by_id[lid]["kind"], "split_of": lid,
+                      "at_word": word, "start": round(float(at), 3),
+                      "end": by_id[lid]["end"], "splice_frame": True})
+    shots.sort(key=lambda s: s["start"])
+    return {"ok": True, "shots": shots, "line_count": len(seen),
+            "shot_count": len(shots), "total_seconds": round(cursor, 3),
+            "fps": fps, "iris_open": True, "iris_close": True,
+            "announcer_band_hz": [150, 7000],
+            "music_db_below_voice": float(music_db_below_voice),
+            "projector_flutter_hz": fps, "local_only": True}
+
+
+def film_stock_plan(stock="silver", overrides=None, seeded_by_frame=True,
+                    subtitles_after_shader=True, max_sounds_per_point=2):
+    """Plan an old-print film stock pass over clean frames (original).
+
+    Model only (silver-reel study): one full-screen pass turns clean
+    frames into a projected print -- grain fresh every frame and
+    mostly in the mid tones, dust, scratches lasting a few frames,
+    lamp flicker, gate weave, glow, vignette, rounded corners. Four
+    stocks: silver (default, warm highlights), sepia (older stories),
+    nitrate (more flicker/weave/damage), clean (damage down for long
+    pieces). Settings may be overridden per shot within 0..1. Grain
+    must be seeded by frame number or renders stop matching, and
+    subtitles are drawn after the pass so words stay sharp. No point
+    in the audio graph mixes more than two sounds, or summation order
+    makes the mix differ between renders. Fresh grain defeats video
+    compression, so the plan carries a lower-quality encode note.
+    """
+    stocks = {
+        "silver":  {"grain": 0.55, "dust": 0.35, "scratches": 0.30,
+                    "flicker": 0.30, "weave": 0.25, "vignette": 0.45},
+        "sepia":   {"grain": 0.60, "dust": 0.40, "scratches": 0.35,
+                    "flicker": 0.35, "weave": 0.30, "vignette": 0.55},
+        "nitrate": {"grain": 0.75, "dust": 0.60, "scratches": 0.55,
+                    "flicker": 0.60, "weave": 0.50, "vignette": 0.50},
+        "clean":   {"grain": 0.25, "dust": 0.12, "scratches": 0.08,
+                    "flicker": 0.12, "weave": 0.10, "vignette": 0.30},
+    }
+    name = str(stock).strip().lower()
+    if name not in stocks:
+        raise ValueError("stock must be silver, sepia, nitrate or clean")
+    if not seeded_by_frame:
+        raise ValueError("grain must be seeded by frame number for determinism")
+    if not subtitles_after_shader:
+        raise ValueError("subtitles must be drawn after the film pass, sharp")
+    if not isinstance(max_sounds_per_point, int) or not 1 <= max_sounds_per_point <= 2:
+        raise ValueError("no audio point may mix more than two sounds")
+    params = dict(stocks[name])
+    shot_overrides = {}
+    for shot_id, ov in (overrides or {}).items():
+        sid = str(shot_id).strip()
+        if not sid or not isinstance(ov, dict) or not ov:
+            raise ValueError("overrides need a shot id and settings")
+        clean_ov = {}
+        for key, val in ov.items():
+            if key not in params:
+                raise ValueError(f"unknown film setting {key!r}")
+            if not isinstance(val, (int, float)) or not 0 <= val <= 1:
+                raise ValueError(f"setting {key} must be within 0..1")
+            clean_ov[key] = float(val)
+        shot_overrides[sid] = clean_ov
+    return {"ok": True, "stock": name, "params": params,
+            "shot_overrides": shot_overrides, "grain_mid_tones": True,
+            "seeded_by_frame": True, "subtitles_after_shader": True,
+            "rounded_corners": True, "encode_note": "lower quality: fresh grain defeats compression",
+            "local_only": True}
+
+
+def paragraph_shot_plan(paragraphs, fps=30, sentence_gap_frames=20,
+                        paragraph_gap_frames=30, hold_frames=36,
+                        min_shot_frames=120, narration_locked=True):
+    """Plan explainer shots where one narration paragraph is one shot.
+
+    Model only (anything2explainer study, PolyForm Noncommercial --
+    restrictive licence, nothing copied; original code): narration is
+    the source of time and must be locked before shots are built,
+    because changing one word re-times the whole film. Sentences
+    inside a paragraph sit a fixed gap apart, a longer gap lands
+    where the picture changes, and each shot holds after its last
+    element lands. A shot under the minimum length is flagged to
+    become a beat inside a neighbouring shot, never silently padded.
+    Every number shown on screen must trace to a source URL.
+    """
+    if fps not in (24, 25, 30):
+        raise ValueError("fps must be 24, 25 or 30")
+    if not narration_locked:
+        raise ValueError("lock the narration before building shots")
+    for name, val in (("sentence_gap_frames", sentence_gap_frames),
+                      ("paragraph_gap_frames", paragraph_gap_frames),
+                      ("min_shot_frames", min_shot_frames)):
+        if not isinstance(val, int) or val < 0:
+            raise ValueError(f"{name} must be a non-negative int")
+    if not isinstance(hold_frames, int) or not 30 <= hold_frames <= 45:
+        raise ValueError("hold_frames must be 30..45 (last beat holds)")
+    seen, shots, cursor, speech_total = set(), [], 0, 0
+    for para in paragraphs:
+        pid = str(para.get("id", "")).strip()
+        sentences = para.get("sentences") or []
+        if not pid or pid in seen or not sentences:
+            raise ValueError("paragraph ids must be unique, with sentences")
+        seen.add(pid)
+        starts, offset = [], 0
+        for sent in sentences:
+            text = str(sent.get("text", "")).strip()
+            frames = sent.get("speech_frames")
+            if not text or not isinstance(frames, int) or frames <= 0:
+                raise ValueError(f"paragraph {pid} sentences need text and measured speech_frames")
+            for num in sent.get("numbers") or []:
+                url = str(num.get("source_url", "")).strip()
+                if not url.startswith(("http://", "https://")):
+                    raise ValueError(f"paragraph {pid} on-screen numbers need a source URL")
+            starts.append(cursor + offset)
+            offset += frames + sentence_gap_frames
+            speech_total += frames
+        speech = offset - sentence_gap_frames
+        duration = speech + hold_frames
+        shots.append({"id": pid, "start_frame": cursor,
+                      "sentence_start_frames": starts,
+                      "speech_frames": speech, "duration_frames": duration,
+                      "hold_frames": hold_frames,
+                      "needs_merge": duration < min_shot_frames})
+        cursor += duration + paragraph_gap_frames
+    if not shots:
+        raise ValueError("need at least one paragraph")
+    total = cursor - paragraph_gap_frames
+    return {"ok": True, "shots": shots, "shot_count": len(shots),
+            "total_frames": total, "speech_frames": speech_total,
+            "film_to_speech_ratio": round(total / speech_total, 4),
+            "needs_merge": [s["id"] for s in shots if s["needs_merge"]],
+            "fps": fps, "narration_locked": True, "local_only": True}
+
+
+def static_frame_budget_plan(shots, max_static_ratio=0.4,
+                             change_threshold=0.35):
+    """Budget static frames per shot, judged on the finished cut.
+
+    Model only (anything2explainer study, PolyForm Noncommercial --
+    restrictive licence, nothing copied; original code): a frame is
+    static when its greyscale change falls under the threshold, and
+    at most a fixed share of a shot may be static. The per-group
+    reading is not the verdict -- a film can pass every shot at
+    group level and still fail in the finished cut -- so both
+    readings are reported and only the final cut decides. Small-area
+    motion is counted apart from true stillness.
+    """
+    if not isinstance(max_static_ratio, (int, float)) or not 0 < max_static_ratio < 1:
+        raise ValueError("max_static_ratio must be within (0, 1)")
+    if not isinstance(change_threshold, (int, float)) or change_threshold <= 0:
+        raise ValueError("change_threshold must be positive")
+    seen, rows = set(), []
+    for shot in shots:
+        sid = str(shot.get("id", "")).strip()
+        frames = shot.get("frames")
+        if not sid or sid in seen or not isinstance(frames, int) or frames <= 0:
+            raise ValueError("shot ids must be unique with positive frames")
+        seen.add(sid)
+        counts = {}
+        for key in ("group_static_frames", "final_static_frames",
+                    "small_area_motion_frames"):
+            val = shot.get(key, 0)
+            if not isinstance(val, int) or not 0 <= val <= frames:
+                raise ValueError(f"shot {sid} {key} must be within 0..frames")
+            counts[key] = val
+        rows.append({
+            "id": sid, "frames": frames,
+            "group_static_ratio": round(counts["group_static_frames"] / frames, 4),
+            "final_static_ratio": round(counts["final_static_frames"] / frames, 4),
+            "small_area_motion_frames": counts["small_area_motion_frames"],
+            "group_over": counts["group_static_frames"] / frames > max_static_ratio,
+            "final_over": counts["final_static_frames"] / frames > max_static_ratio})
+    if not rows:
+        raise ValueError("need at least one shot")
+    final_over = [r["id"] for r in rows if r["final_over"]]
+    return {"ok": not final_over, "shots": rows,
+            "group_over": [r["id"] for r in rows if r["group_over"]],
+            "final_over": final_over,
+            "group_pass_is_not_verdict": True,
+            "max_static_ratio": float(max_static_ratio),
+            "change_threshold": float(change_threshold),
+            "local_only": True}
+
+
+def word_cue_scene_plan(words, elements, look="paper",
+                        camera_push=0.12, pull_back=True):
+    """Plan drawings that appear on the spoken word that names them.
+
+    Model only (explainroo study, MIT -- nothing copied; original
+    code): the narration is timed word by word locally, each drawing
+    element is keyed to one specific word occurrence, and the camera
+    pushes in on what the voice is talking about and pulls back at
+    the end. A cue whose word does not match the timed word at that
+    index is rejected, so a re-voiced script cannot silently drift.
+    Paid voice/illustration routes are not part of this plan.
+    """
+    looks = ("paper", "clean", "chalk", "blueprint", "midnight",
+             "editorial")
+    if look not in looks:
+        raise ValueError(f"look must be one of {looks}")
+    if not isinstance(camera_push, (int, float)) or not 0 < camera_push <= 0.5:
+        raise ValueError("camera_push must be within (0, 0.5]")
+    timed, last_end = [], 0.0
+    for w in words:
+        text = str(w.get("text", "")).strip()
+        start, end = w.get("start"), w.get("end")
+        if (not text or not isinstance(start, (int, float))
+                or not isinstance(end, (int, float))
+                or start < last_end or end <= start):
+            raise ValueError("words need text and increasing start<end times")
+        timed.append({"text": text, "start": float(start),
+                      "end": float(end)})
+        last_end = float(end)
+    if not timed:
+        raise ValueError("need at least one timed word")
+    seen, cues = set(), []
+    for el in elements:
+        eid = str(el.get("id", "")).strip()
+        kind = str(el.get("kind", "")).strip()
+        idx = el.get("word_index")
+        if not eid or eid in seen or not kind:
+            raise ValueError("element ids must be unique with a kind")
+        if not isinstance(idx, int) or not 0 <= idx < len(timed):
+            raise ValueError(f"element {eid} word_index out of range")
+        cue_word = str(el.get("cue_word", "")).strip()
+        if cue_word.lower() != timed[idx]["text"].lower():
+            raise ValueError(
+                f"element {eid} cue {cue_word!r} != timed word "
+                f"{timed[idx]['text']!r} at index {idx}")
+        seen.add(eid)
+        cues.append({"id": eid, "kind": kind, "word_index": idx,
+                     "cue_word": timed[idx]["text"],
+                     "appear_at": timed[idx]["start"],
+                     "camera": "push-in", "push": float(camera_push)})
+    if not cues:
+        raise ValueError("need at least one cued element")
+    cues.sort(key=lambda c: (c["appear_at"], c["id"]))
+    return {"ok": True, "look": look, "cues": cues,
+            "cue_count": len(cues), "word_count": len(timed),
+            "narration_seconds": timed[-1]["end"],
+            "camera_pull_back_at_end": bool(pull_back),
+            "local_only": True, "paid_routes": False}
+
+
+def agent_self_check_plan(scene_ids, stills, layout_issues,
+                          speech_flags, contact_sheet_scenes):
+    """Gate a render on the checks an agent can run without watching.
+
+    Model only (explainroo study, MIT -- nothing copied; original
+    code): because the maker cannot watch the video, delivery needs
+    a still per scene, a contact sheet covering every scene, a layout
+    check with no unresolved clipped/overlapping text, and a speech
+    check with no unresolved mispronounced words. The verdict is
+    pass only when every gate is clean; unresolved items are named.
+    """
+    scenes = [str(s).strip() for s in scene_ids]
+    if not scenes or any(not s for s in scenes) \
+            or len(set(scenes)) != len(scenes):
+        raise ValueError("scene_ids must be unique and non-empty")
+    still_set = {str(s).strip() for s in stills}
+    sheet_set = {str(s).strip() for s in contact_sheet_scenes}
+    unknown = (still_set | sheet_set) - set(scenes)
+    if unknown:
+        raise ValueError(f"checks name unknown scenes: {sorted(unknown)}")
+    unresolved_layout = []
+    for issue in layout_issues:
+        kind = str(issue.get("kind", "")).strip()
+        if kind not in ("clipped", "overlap"):
+            raise ValueError("layout issue kind must be clipped/overlap")
+        if str(issue.get("scene_id", "")).strip() not in scenes:
+            raise ValueError("layout issue names an unknown scene")
+        if not issue.get("resolved"):
+            unresolved_layout.append(
+                {"scene_id": str(issue["scene_id"]).strip(),
+                 "kind": kind,
+                 "element": str(issue.get("element", "")).strip()})
+    unresolved_speech = []
+    for flag in speech_flags:
+        word = str(flag.get("word", "")).strip()
+        if not word:
+            raise ValueError("speech flags need a word")
+        if not flag.get("resolved"):
+            unresolved_speech.append(word)
+    missing_stills = [s for s in scenes if s not in still_set]
+    missing_sheet = [s for s in scenes if s not in sheet_set]
+    ok = not (missing_stills or missing_sheet
+              or unresolved_layout or unresolved_speech)
+    return {"ok": ok, "verdict": "pass" if ok else "fix-first",
+            "scene_count": len(scenes),
+            "missing_stills": missing_stills,
+            "missing_from_contact_sheet": missing_sheet,
+            "unresolved_layout": unresolved_layout,
+            "unresolved_speech": unresolved_speech,
+            "watched_by_maker": False, "local_only": True}
+
+
+def approval_gate_plan(gates, artifact_hash):
+    """Plan the two human approval checks before a render may start.
+
+    Model only (agasyan/ai-explainer-videos study, MIT -- nothing
+    copied; original code): exactly two ordered human gates guard the
+    render. A rejection stops the line, a pending gate waits, and an
+    approval recorded against an older artifact hash is stale -- the
+    changed artifact must be approved again, never rendered on the
+    strength of an approval of different content.
+    """
+    artifact = str(artifact_hash).strip()
+    if not artifact:
+        raise ValueError("artifact_hash is required")
+    if len(gates) != 2:
+        raise ValueError("exactly two human approval gates are required")
+    seen, rows = set(), []
+    for gate in gates:
+        name = str(gate.get("name", "")).strip()
+        decision = str(gate.get("decision", "")).strip()
+        if not name or name in seen:
+            raise ValueError("gate names must be unique and non-empty")
+        if decision not in ("approved", "rejected", "pending"):
+            raise ValueError("gate decision must be approved/rejected/pending")
+        approver = str(gate.get("approver", "")).strip()
+        if decision == "approved" and not approver:
+            raise ValueError(f"gate {name} approval needs a human approver")
+        seen.add(name)
+        rows.append({"name": name, "decision": decision,
+                     "approver": approver or None,
+                     "fresh": decision == "approved" and
+                     str(gate.get("approved_hash", "")).strip() == artifact})
+    rejected = [r["name"] for r in rows if r["decision"] == "rejected"]
+    pending = [r["name"] for r in rows if r["decision"] == "pending"]
+    stale = [r["name"] for r in rows
+             if r["decision"] == "approved" and not r["fresh"]]
+    render_allowed = not (rejected or pending or stale)
+    verdict = ("render" if render_allowed else
+               "stop" if rejected else "wait")
+    return {"ok": render_allowed, "verdict": verdict, "gates": rows,
+            "rejected": rejected, "pending": pending, "stale": stale,
+            "render_allowed": render_allowed, "local_only": True}
+
+
+def container_render_plan(image, image_digest, image_size_gb,
+                          input_mount, output_mount, width=1080,
+                          height=1920, network="none", cpus=2,
+                          memory_gb=4, max_image_gb=3.0):
+    """Plan a pinned, offline container render of a vertical film.
+
+    Model only (agasyan/ai-explainer-videos study, MIT -- nothing
+    copied; original code): the render image is pinned by digest (a
+    floating tag can change under the film), runs with no network,
+    reads its inputs from a read-only mount, writes only to a
+    separate output mount, and stays inside declared image-size and
+    resource budgets. This returns the plan; it runs nothing.
+    """
+    import re
+    name = str(image).strip()
+    digest = str(image_digest).strip()
+    if not name or "@" in name or ":" in name.rsplit("/", 1)[-1]:
+        raise ValueError("image must be a bare name; pin it by digest")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise ValueError("image_digest must be sha256:<64 hex>")
+    if network != "none":
+        raise ValueError("container render must run with network=none")
+    if width <= 0 or height <= 0 or width % 2 or height % 2:
+        raise ValueError("frame dimensions must be positive and even")
+    if not (0 < float(image_size_gb) <= float(max_image_gb)):
+        raise ValueError("image size exceeds the declared budget")
+    if float(cpus) <= 0 or float(memory_gb) <= 0:
+        raise ValueError("cpu/memory budgets must be positive")
+    mounts = []
+    for label, mount in (("input", input_mount), ("output", output_mount)):
+        path = str(mount).strip()
+        if not path.startswith("/") or ":" in path:
+            raise ValueError(f"{label}_mount must be an absolute path")
+        mounts.append(path)
+    if mounts[0] == mounts[1]:
+        raise ValueError("input and output mounts must differ")
+    pinned = f"{name}@{digest}"
+    return {"ok": True, "image": pinned, "width": int(width),
+            "height": int(height), "network": "none",
+            "image_size_gb": float(image_size_gb),
+            "command": ["docker", "run", "--rm", "--network", "none",
+                        "--cpus", str(cpus), "--memory",
+                        f"{memory_gb}g", "-v", f"{mounts[0]}:/in:ro",
+                        "-v", f"{mounts[1]}:/out", pinned],
+            "input_read_only": True, "local_only": True,
+            "paid_routes": False}
+
+
+def vector_scene_record_plan(scenes, fps=30, width=1080, height=1920):
+    """Plan recording a vector-animated page scene by scene.
+
+    Model only (Mng-dev-ai/explainer-video study, MIT -- nothing
+    copied; original code): the explainer page is animated vector
+    shapes on one timeline, recorded frame by frame and muxed with
+    the voiceover. Scenes tile the timeline with no gaps, every
+    element is vector (raster art would blur at record size), and
+    frame counts come from the declared fps -- never wall-clock.
+    """
+    if int(fps) <= 0 or int(width) <= 0 or int(height) <= 0:
+        raise ValueError("fps and frame dimensions must be positive")
+    if width % 2 or height % 2:
+        raise ValueError("frame dimensions must be even for H.264")
+    if not scenes:
+        raise ValueError("at least one scene is required")
+    seen, rows, cursor = set(), [], 0.0
+    for scene in scenes:
+        sid = str(scene.get("id", "")).strip()
+        if not sid or sid in seen:
+            raise ValueError("scene ids must be unique and non-empty")
+        seen.add(sid)
+        seconds = float(scene.get("seconds", 0))
+        if seconds <= 0:
+            raise ValueError(f"scene {sid} needs positive seconds")
+        elements = scene.get("elements") or []
+        if not elements:
+            raise ValueError(f"scene {sid} needs vector elements")
+        for el in elements:
+            if str(el.get("kind", "")).strip() not in (
+                    "path", "shape", "text", "chart"):
+                raise ValueError(
+                    f"scene {sid} element kind must be vector "
+                    "(path/shape/text/chart), not raster")
+        frames = int(round(seconds * int(fps)))
+        rows.append({"id": sid, "start_s": round(cursor, 3),
+                     "seconds": seconds, "frames": frames,
+                     "elements": len(elements)})
+        cursor += seconds
+    return {"ok": True, "scenes": rows, "fps": int(fps),
+            "width": int(width), "height": int(height),
+            "total_seconds": round(cursor, 3),
+            "total_frames": sum(r["frames"] for r in rows),
+            "vector_only": True, "local_only": True,
+            "paid_routes": False}
+
+
+def free_tts_voice_plan(lines, voice, provider="edge-neural",
+                        words_per_second=2.5):
+    """Plan a free, account-free neural-TTS voiceover track.
+
+    Model only (Mng-dev-ai/explainer-video study, MIT -- nothing
+    copied; original code): narration comes from a free neural TTS
+    with no account and no key, one clip per script line, timed by
+    word count so scenes can be laid out before synthesis. Paid or
+    account-gated providers are rejected outright -- the Pen's film
+    route stays local and unpaid.
+    """
+    if str(provider).strip() not in ("edge-neural", "kokoro-local",
+                                     "piper-local"):
+        raise ValueError("provider must be a free account-free TTS "
+                         "(edge-neural/kokoro-local/piper-local)")
+    name = str(voice).strip()
+    if not name:
+        raise ValueError("voice name is required")
+    if float(words_per_second) <= 0:
+        raise ValueError("words_per_second must be positive")
+    if not lines:
+        raise ValueError("at least one narration line is required")
+    rows, cursor = [], 0.0
+    for i, line in enumerate(lines):
+        text = str(line).strip()
+        if not text:
+            raise ValueError(f"narration line {i} is empty")
+        words = len(text.split())
+        seconds = round(words / float(words_per_second), 3)
+        rows.append({"index": i, "text": text, "words": words,
+                     "start_s": round(cursor, 3), "seconds": seconds,
+                     "clip": f"voice-{i:03d}.mp3"})
+        cursor += seconds
+    return {"ok": True, "provider": str(provider).strip(),
+            "voice": name, "lines": rows,
+            "total_seconds": round(cursor, 3),
+            "account_required": False, "api_key_required": False,
+            "local_only": True, "paid_routes": False}
+
+
+def source_to_video_plan(source_kind, source_ref, frames,
+                         template_id="plain"):
+    """Plan a multi-frame video built from a prompt/article/repo.
+
+    Model only (nexu-io/html-video study, Apache-2.0 -- nothing
+    copied; original code): the input is a described prompt, an
+    article URL, or a GitHub repo reference, and the output is a
+    sequence of animated frames laid end to end. Provenance is kept
+    explicit: URL/repo sources must carry their reference, every
+    frame names the source material it draws on, and a named
+    template frames the whole piece. Returns a plan; fetches
+    nothing.
+    """
+    kind = str(source_kind).strip()
+    if kind not in ("prompt", "article_url", "github_repo"):
+        raise ValueError("source_kind must be prompt/article_url/"
+                         "github_repo")
+    ref = str(source_ref).strip()
+    if not ref:
+        raise ValueError("source_ref is required (prompt text, URL, "
+                         "or owner/repo)")
+    if kind == "article_url" and not ref.startswith(
+            ("http://", "https://")):
+        raise ValueError("article_url source_ref must be a URL")
+    if kind == "github_repo" and ("/" not in ref
+                                  or ref.startswith("http")):
+        raise ValueError("github_repo source_ref must be owner/repo")
+    template = str(template_id).strip()
+    if not template:
+        raise ValueError("template_id is required")
+    if not frames:
+        raise ValueError("at least one frame is required")
+    rows, cursor, seen = [], 0.0, set()
+    for frame in frames:
+        fid = str(frame.get("id", "")).strip()
+        if not fid or fid in seen:
+            raise ValueError("frame ids must be unique and non-empty")
+        seen.add(fid)
+        seconds = float(frame.get("seconds", 0))
+        if seconds <= 0:
+            raise ValueError(f"frame {fid} seconds must be positive")
+        basis = str(frame.get("basis", "")).strip()
+        if not basis:
+            raise ValueError(
+                f"frame {fid} must name its source basis")
+        rows.append({"id": fid, "start_s": round(cursor, 3),
+                     "seconds": seconds, "basis": basis,
+                     "template_id": template})
+        cursor += seconds
+    return {"ok": True, "source_kind": kind, "source_ref": ref,
+            "template_id": template, "frames": rows,
+            "total_seconds": round(cursor, 3),
+            "provenance_kept": True, "local_only": True,
+            "paid_routes": False}
+
+
+def pluggable_render_engine_plan(engine, width=1080, height=1920,
+                                 fps=30, soundtrack="none"):
+    """Plan a local HTML-to-MP4 render on a pluggable engine.
+
+    Model only (nexu-io/html-video study, Apache-2.0 -- nothing
+    copied; original code): the render engine is swappable, but
+    every admitted engine runs on this machine with no per-render
+    fee, and the soundtrack is either absent, a local file, or a
+    locally generated track -- never a paid service. Returns a
+    plan; renders nothing.
+    """
+    name = str(engine).strip()
+    if name not in ("chromium-record", "hyperframes-local",
+                    "ffmpeg-frames"):
+        raise ValueError("engine must be a local no-fee renderer "
+                         "(chromium-record/hyperframes-local/"
+                         "ffmpeg-frames)")
+    if int(width) <= 0 or int(height) <= 0 or int(width) % 2 \
+            or int(height) % 2:
+        raise ValueError("width/height must be positive and even")
+    if int(fps) not in (24, 25, 30, 60):
+        raise ValueError("fps must be 24/25/30/60")
+    track = str(soundtrack).strip()
+    if track not in ("none", "local-file", "local-generated"):
+        raise ValueError("soundtrack must be none/local-file/"
+                         "local-generated (no paid service)")
+    return {"ok": True, "engine": name, "width": int(width),
+            "height": int(height), "fps": int(fps),
+            "soundtrack": track, "output": "mp4",
+            "per_render_fee": 0, "local_only": True,
+            "paid_routes": False}
+
+
+def word_timeline_spine_plan(scenes):
+    """Plan one word-level timeline as the spine of an explainer.
+
+    Model only (bobobo2026/explainer-video study, MIT -- nothing
+    copied; original code): a single timeline record per scene
+    (scene, say, start, end, words, mouth) drives captions,
+    animation cues, sound effects and mouth shapes, so swapping
+    the voice track re-aligns everything from this one record.
+    Words must sit inside their scene in spoken order and spell
+    the scene line. Returns a plan; renders nothing.
+    """
+    if not scenes:
+        raise ValueError("at least one scene is required")
+    rows, seen, cursor = [], set(), 0.0
+    for scene in scenes:
+        sid = str(scene.get("scene", "")).strip()
+        if not sid or sid in seen:
+            raise ValueError("scene ids must be unique and non-empty")
+        seen.add(sid)
+        say = str(scene.get("say", "")).strip()
+        if not say:
+            raise ValueError(f"scene {sid} say line is required")
+        start, end = float(scene.get("start", -1)), float(scene.get("end", -1))
+        if start < 0 or end <= start:
+            raise ValueError(f"scene {sid} needs 0 <= start < end")
+        if abs(start - cursor) > 0.001:
+            raise ValueError(f"scene {sid} must start where the "
+                             "previous scene ended (one spine)")
+        words = scene.get("words") or []
+        if not words:
+            raise ValueError(f"scene {sid} needs word timings")
+        wrows, wcursor = [], start
+        for word in words:
+            text = str(word.get("w", "")).strip()
+            ws, we = float(word.get("start", -1)), float(word.get("end", -1))
+            if not text or ws < wcursor - 0.001 or we <= ws or we > end + 0.001:
+                raise ValueError(f"scene {sid} words must be ordered "
+                                 "inside the scene")
+            wrows.append({"w": text, "start": round(ws, 3),
+                          "end": round(we, 3)})
+            wcursor = we
+        if " ".join(w["w"] for w in wrows) != say:
+            raise ValueError(f"scene {sid} words must spell the say line")
+        mouth = str(scene.get("mouth", "")).strip()
+        if not mouth:
+            raise ValueError(f"scene {sid} mouth shape is required")
+        rows.append({"scene": sid, "say": say, "start": round(start, 3),
+                     "end": round(end, 3), "words": wrows,
+                     "mouth": mouth})
+        cursor = end
+    return {"ok": True, "scenes": rows,
+            "total_seconds": round(cursor, 3),
+            "drives": ["captions", "animation_cues", "sfx",
+                       "mouth_shapes"],
+            "voice_swap_realigns": True, "local_only": True,
+            "paid_routes": False}
+
+
+def quality_rubric_plan(scores, loudness_lufs=-14.0):
+    """Plan a pre-delivery quality rubric for an explainer cut.
+
+    Model only (bobobo2026/explainer-video study, MIT -- nothing
+    copied; original code): fact-checked script, word-synced
+    captions, visuals, mix and platform copy are each scored
+    before delivery, and the master loudness must sit at the
+    -14 LUFS target; a weak criterion blocks delivery even when
+    the average looks fine. Returns a plan; renders nothing.
+    """
+    required = ("fact_checked", "captions_synced", "visuals",
+                "mix", "platform_copy")
+    rows = {}
+    for name in required:
+        if name not in scores:
+            raise ValueError(f"rubric score {name} is required")
+        value = float(scores[name])
+        if value < 0 or value > 5:
+            raise ValueError(f"rubric score {name} must be 0..5")
+        rows[name] = value
+    extra = set(scores) - set(required)
+    if extra:
+        raise ValueError(f"unknown rubric criteria: {sorted(extra)}")
+    lufs = float(loudness_lufs)
+    loudness_ok = abs(lufs - (-14.0)) <= 1.0
+    weakest = min(rows, key=rows.get)
+    average = round(sum(rows.values()) / len(rows), 3)
+    passed = loudness_ok and rows[weakest] >= 3 and average >= 4
+    return {"ok": True, "scores": rows, "average": average,
+            "weakest": weakest, "loudness_lufs": lufs,
+            "loudness_ok": loudness_ok,
+            "verdict": "deliver" if passed else "fix-first",
+            "local_only": True, "paid_routes": False}
+
+
+def svg_frame_tree_plan(frames, backend="cpu", preview=True):
+    """Plan per-frame SVG-tree rendering (fframes study, MIT).
+
+    Model only, original code: each frame is a pure function
+    returning an SVG tree of shape/text/path nodes; a GPU backend
+    may draw it fast, the CPU fallback draws the same tree slower
+    with no preview window. Returns a plan; renders nothing.
+    """
+    if backend not in ("cpu", "gpu"):
+        raise ValueError("backend must be cpu or gpu")
+    if not frames:
+        raise ValueError("at least one frame is required")
+    rows = []
+    for i, frame in enumerate(frames):
+        if int(frame.get("index", -1)) != i:
+            raise ValueError("frame indexes must run 0..n-1 in order")
+        nodes = frame.get("nodes") or []
+        if not nodes:
+            raise ValueError(f"frame {i} needs SVG nodes")
+        kinds = []
+        for node in nodes:
+            kind = str(node.get("kind", "")).strip()
+            if kind not in ("shape", "text", "path", "group", "shader"):
+                raise ValueError(f"frame {i} unknown node kind {kind!r}")
+            if kind == "shader" and backend != "gpu":
+                raise ValueError("shader nodes need the gpu backend")
+            kinds.append(kind)
+        rows.append({"index": i, "nodes": kinds,
+                     "node_count": len(kinds)})
+    return {"ok": True, "frames": rows, "frame_count": len(rows),
+            "backend": backend,
+            "preview_scrub": bool(preview and backend == "gpu"),
+            "pure_function_of_frame": True,
+            "local_only": True, "paid_routes": False}
+
+
+def frame_encode_handoff_plan(frame_count, fps=24, width=1080,
+                              height=1920, encoder="ffmpeg-libav"):
+    """Plan handing rendered frames to a local encoder in order.
+
+    Model only (fframes study, MIT): frames go to the encoder
+    sequentially with no gaps or repeats, even dimensions for
+    H.264, duration derived from count/fps. Plan only.
+    """
+    count = int(frame_count)
+    if count <= 0:
+        raise ValueError("frame_count must be positive")
+    if fps not in (24, 25, 30, 60):
+        raise ValueError("fps must be 24, 25, 30 or 60")
+    if width <= 0 or height <= 0 or width % 2 or height % 2:
+        raise ValueError("width/height must be positive and even")
+    if encoder != "ffmpeg-libav":
+        raise ValueError("only the local ffmpeg-libav encoder")
+    return {"ok": True, "frame_count": count, "fps": fps,
+            "width": width, "height": height,
+            "duration_seconds": round(count / fps, 3),
+            "handoff": "sequential-no-gaps", "encoder": encoder,
+            "local_only": True, "paid_routes": False}
+
+
+
+def perception_tool_plan(tools, creative_gates=()):
+    """Plan eyes/ears/hands perception tools (omniframe study).
+
+    Model only (licence not verified from the article -- nothing
+    copied, original code): tools perceive media and return frames,
+    word transcripts and sound events inline so the director can
+    actually see/hear the cut; they never score or gate story,
+    style or originality. Long jobs detach with a status poll.
+    Returns a plan; runs nothing.
+    """
+    if creative_gates:
+        raise ValueError("creative gates are not allowed; "
+                         "only objective technical checks")
+    if not tools:
+        raise ValueError("at least one perception tool is required")
+    kinds = {"eyes", "ears", "hands", "qa"}
+    rows = []
+    for tool in tools:
+        name = str(tool.get("name", "")).strip()
+        kind = str(tool.get("kind", "")).strip()
+        if not name or kind not in kinds:
+            raise ValueError("each tool needs a name and kind "
+                             "eyes/ears/hands/qa")
+        seconds = float(tool.get("est_seconds", 0))
+        if seconds < 0:
+            raise ValueError("est_seconds must be >= 0")
+        rows.append({"name": name, "kind": kind,
+                     "returns_inline": kind in ("eyes", "ears"),
+                     "detach": seconds > 20,
+                     "poll_status": seconds > 20})
+    if not {"eyes", "ears"} <= {r["kind"] for r in rows}:
+        raise ValueError("eyes and ears tools are both required")
+    return {"ok": True, "tools": rows,
+            "creative_decisions": "director-only",
+            "technical_checks_only": True,
+            "local_only": True, "paid_routes": False}
+
+
+def technical_qa_gate_plan(width, height, fps, loudness_lufs,
+                           true_peak_dbtp, black_gaps=0,
+                           frozen_frames=0, audio_seconds=None,
+                           video_seconds=None):
+    """Plan objective technical QA before export (omniframe study).
+
+    Model only, original code: resolution, fps, integrated
+    loudness, true peak, black gaps, frozen frames and audio/video
+    length are hard faults that block export; taste is never
+    scored. Loudness alone is not enough -- a limiter ceiling
+    after loudness normalisation guards inter-sample peaks.
+    Returns a plan; measures nothing.
+    """
+    faults = []
+    if (width, height) not in ((1080, 1920), (1920, 1080)):
+        faults.append("resolution")
+    if fps not in (24, 25, 30, 60):
+        faults.append("fps")
+    if abs(float(loudness_lufs) - (-14.0)) > 1.0:
+        faults.append("loudness")
+    if float(true_peak_dbtp) > -1.0:
+        faults.append("true_peak")
+    if int(black_gaps) > 0:
+        faults.append("black_gaps")
+    if int(frozen_frames) > 0:
+        faults.append("frozen_frames")
+    if audio_seconds is not None and video_seconds is not None:
+        if abs(float(audio_seconds) - float(video_seconds)) > 0.1:
+            faults.append("audio_length")
+    return {"ok": True, "faults": faults,
+            "verdict": "export" if not faults else "blocked",
+            "limiter_ceiling_dbfs": -2.0,
+            "limiter_after_loudnorm": True,
+            "attach_frames_for": ["black_gaps", "frozen_frames"],
+            "local_only": True, "paid_routes": False}
+
+
+def code_first_composition_plan(layers, width=1080, height=1920,
+                                fps=30, renderer="local-cpu",
+                                ai_gateway=False, cloud_render=False):
+    """Plan a code-first layer-tree composition (framefields study).
+
+    Model only (Apache-2.0 source studied, nothing copied, original
+    code): one composition carries compositing, motion/typography
+    and 3D layers with keyframed animation, rendered locally and
+    deterministically; a paid AI gateway or cloud render is
+    rejected for the Pen. Returns a plan; renders nothing.
+    """
+    if ai_gateway or cloud_render:
+        raise ValueError("paid AI gateway / cloud render excluded")
+    if renderer not in ("local-cpu", "local-webgpu"):
+        raise ValueError("renderer must be local-cpu or local-webgpu")
+    if width % 2 or height % 2 or width <= 0 or height <= 0:
+        raise ValueError("width/height must be positive and even")
+    if fps not in (24, 25, 30, 60):
+        raise ValueError("fps must be 24/25/30/60")
+    if not layers:
+        raise ValueError("at least one layer is required")
+    domains = {"composite", "motion", "type", "scene3d", "audio"}
+    rows, seen = [], set()
+    for layer in layers:
+        name = str(layer.get("name", "")).strip()
+        domain = str(layer.get("domain", "")).strip()
+        if not name or name in seen or domain not in domains:
+            raise ValueError("each layer needs a unique name and a "
+                             "composite/motion/type/scene3d/audio domain")
+        seen.add(name)
+        keys = layer.get("keyframes", [])
+        times = [float(k) for k in keys]
+        if times != sorted(times) or any(t < 0 for t in times):
+            raise ValueError("keyframes must be sorted and >= 0")
+        if domain != "audio" and not times:
+            raise ValueError("visual layers need keyframes")
+        rows.append({"name": name, "domain": domain,
+                     "keyframes": times, "keyframe_count": len(times)})
+    return {"ok": True, "layers": rows, "width": width,
+            "height": height, "fps": fps, "renderer": renderer,
+            "deterministic": True, "browser_required": False,
+            "local_only": True, "paid_routes": False}
+
+
+def typed_effect_signal_plan(effects):
+    """Plan typed effects driven by signals (framefields study).
+
+    Model only, original code: each effect uniform is driven by a
+    static value, keyframes, a reactive signal or audio extraction,
+    and every static/keyframe value must stay inside its declared
+    bounds -- the catalogue is checked before any render.
+    Returns a plan; applies nothing.
+    """
+    if not effects:
+        raise ValueError("at least one effect is required")
+    drivers = {"static", "keyframe", "signal", "audio"}
+    rows = []
+    for effect in effects:
+        name = str(effect.get("name", "")).strip()
+        uniforms = effect.get("uniforms", [])
+        if not name or not uniforms:
+            raise ValueError("each effect needs a name and uniforms")
+        urows = []
+        for u in uniforms:
+            uname = str(u.get("name", "")).strip()
+            driver = str(u.get("driver", "")).strip()
+            if not uname or driver not in drivers:
+                raise ValueError("uniform needs name and "
+                                 "static/keyframe/signal/audio driver")
+            lo, hi = float(u["min"]), float(u["max"])
+            if lo > hi:
+                raise ValueError("uniform min must be <= max")
+            values = []
+            if driver == "static":
+                values = [float(u["value"])]
+            elif driver == "keyframe":
+                values = [float(v) for v in u.get("values", [])]
+                if not values:
+                    raise ValueError("keyframe uniform needs values")
+            if any(v < lo or v > hi for v in values):
+                raise ValueError("uniform value outside declared bounds")
+            urows.append({"name": uname, "driver": driver,
+                          "min": lo, "max": hi, "values": values})
+        rows.append({"name": name, "uniforms": urows})
+    return {"ok": True, "effects": rows,
+            "bounds_checked_before_render": True,
+            "local_only": True, "paid_routes": False}
+
+
+def composition_registry_plan(compositions):
+    """Plan a registry of named compositions (automatic-video study).
+
+    Model only (MIT source studied, nothing copied, original code):
+    each composition is registered once with an id, a component,
+    a frame duration, fps and even dimensions, and its sequences
+    tile the duration with no gaps or overlaps, so a preset render
+    is one named lookup. Returns a plan; renders nothing.
+    """
+    if not compositions:
+        raise ValueError("at least one composition is required")
+    rows, seen = [], set()
+    for comp in compositions:
+        cid = str(comp.get("id", "")).strip()
+        component = str(comp.get("component", "")).strip()
+        if not cid or cid in seen or not component:
+            raise ValueError("each composition needs a unique id "
+                             "and a component")
+        seen.add(cid)
+        duration = int(comp.get("duration_frames", 0))
+        fps = comp.get("fps", 30)
+        width, height = int(comp.get("width", 0)), int(comp.get("height", 0))
+        if duration <= 0 or fps not in (24, 25, 30, 60):
+            raise ValueError("duration_frames positive, fps 24/25/30/60")
+        if width <= 0 or height <= 0 or width % 2 or height % 2:
+            raise ValueError("width/height must be positive and even")
+        seqs = comp.get("sequences") or []
+        if not seqs:
+            raise ValueError(f"composition {cid} needs sequences")
+        cursor, srows = 0, []
+        for seq in seqs:
+            name = str(seq.get("name", "")).strip()
+            start = int(seq.get("from_frame", -1))
+            length = int(seq.get("duration_frames", 0))
+            if not name or start != cursor or length <= 0:
+                raise ValueError("sequences must tile from frame 0 "
+                                 "with no gaps or overlaps")
+            cursor += length
+            srows.append({"name": name, "from_frame": start,
+                          "duration_frames": length})
+        if cursor != duration:
+            raise ValueError("sequences must end at duration_frames")
+        rows.append({"id": cid, "component": component,
+                     "duration_frames": duration, "fps": fps,
+                     "width": width, "height": height,
+                     "duration_seconds": round(duration / fps, 3),
+                     "sequences": srows})
+    return {"ok": True, "compositions": rows,
+            "preset_render": "one named lookup per composition",
+            "local_only": True, "paid_routes": False}
+
+
+def slide_deck_video_plan(slides, voice="kokoro-local",
+                          aligner="whisperx-local"):
+    """Plan turning a slide deck into a narrated video.
+
+    Model only, original code: every slide carries speaker notes
+    that become its narration, voiced only by a free local route
+    and word-aligned locally before scenes are timed; cloud TTS
+    and scraped B-roll are excluded for the Pen. Slide timing is
+    estimated from the notes at 2.5 words/second. Plan only.
+    """
+    if voice not in ("kokoro-local", "edge-neural", "piper-local"):
+        raise ValueError("voice must be a free local route")
+    if aligner != "whisperx-local":
+        raise ValueError("only the local whisperx aligner")
+    if not slides:
+        raise ValueError("at least one slide is required")
+    rows, cursor = [], 0.0
+    for i, slide in enumerate(slides):
+        title = str(slide.get("title", "")).strip()
+        notes = str(slide.get("speaker_notes", "")).strip()
+        if not title or not notes:
+            raise ValueError(f"slide {i} needs a title and speaker notes")
+        words = len(notes.split())
+        seconds = round(words / 2.5, 3)
+        rows.append({"index": i, "title": title, "words": words,
+                     "start": round(cursor, 3), "seconds": seconds,
+                     "word_aligned": True})
+        cursor += seconds
+    return {"ok": True, "scenes": rows, "voice": voice,
+            "aligner": aligner,
+            "total_seconds": round(cursor, 3),
+            "broll_scraping": False,
+            "local_only": True, "paid_routes": False}
+
+
+def film_folder_plan(tracks, scenes, assets=()):
+    """Plan a film as a folder of plain files.
+
+    Model only, original code: one running-order record places
+    motion/video/audio clips on tracks, each scene is a code file
+    whose frame is a pure function of time, and every referenced
+    asset is a local file in the folder. Clips on a track must not
+    overlap; scene/asset references must resolve. Plan only.
+    """
+    if not tracks:
+        raise ValueError("at least one track is required")
+    scene_ids = set()
+    for s in scenes or []:
+        sid = str(s.get("id", "")).strip()
+        if not sid or sid in scene_ids:
+            raise ValueError("scene ids must be unique and non-empty")
+        if not s.get("pure_function_of_time"):
+            raise ValueError(f"scene {sid} must be a pure function of time")
+        scene_ids.add(sid)
+    asset_ids = set()
+    for a in assets or []:
+        aid = str(a.get("id", "")).strip()
+        if not aid or aid in asset_ids:
+            raise ValueError("asset ids must be unique and non-empty")
+        if a.get("remote") or str(a.get("path", "")).startswith(("http://", "https://")):
+            raise ValueError("assets must be local files in the folder")
+        asset_ids.add(aid)
+    rows, total = [], 0.0
+    for track in tracks:
+        kind = str(track.get("kind", "")).strip()
+        if kind not in ("motion", "video", "audio"):
+            raise ValueError("track kind must be motion/video/audio")
+        clips = track.get("clips") or []
+        if not clips:
+            raise ValueError(f"{kind} track needs clips")
+        cursor, crows = 0.0, []
+        for clip in clips:
+            start = float(clip.get("start", -1)); dur = float(clip.get("duration", 0))
+            ref = str(clip.get("ref", "")).strip()
+            if start < cursor or dur <= 0:
+                raise ValueError("clips on a track must not overlap")
+            pool = scene_ids if kind == "motion" else asset_ids
+            if ref not in pool:
+                raise ValueError(f"clip ref {ref!r} does not resolve")
+            cursor = start + dur
+            crows.append({"ref": ref, "start": start, "duration": dur})
+        total = max(total, cursor)
+        rows.append({"kind": kind, "clips": crows, "end": round(cursor, 3)})
+    return {"ok": True, "tracks": rows, "scenes": sorted(scene_ids),
+            "assets": sorted(asset_ids),
+            "total_seconds": round(total, 3),
+            "reviewable_as_diff": True, "local_only": True,
+            "paid_routes": False}
+
+
+def engine_clock_plan(scenes, fps=30, preview_read_only=True):
+    """Plan one engine-owned clock for preview and render.
+
+    Model only, original code: scenes never run their own timers;
+    the engine supplies time, so the preview frame is exactly the
+    frame the render writes. The preview is read-only -- the source
+    files are the single place a film changes. Plan only.
+    """
+    if fps not in (24, 25, 30, 60):
+        raise ValueError("fps must be 24/25/30/60")
+    if not preview_read_only:
+        raise ValueError("preview must be read-only; source is the edit")
+    if not scenes:
+        raise ValueError("at least one scene is required")
+    rows, seen = [], set()
+    for s in scenes:
+        sid = str(s.get("id", "")).strip()
+        if not sid or sid in seen:
+            raise ValueError("scene ids must be unique and non-empty")
+        seen.add(sid)
+        if s.get("own_timer"):
+            raise ValueError(f"scene {sid} must not run its own timer")
+        if not s.get("pure_function_of_time"):
+            raise ValueError(f"scene {sid} must be a pure function of time")
+        rows.append({"id": sid, "clock": "engine", "own_timer": False})
+    return {"ok": True, "scenes": rows, "fps": fps,
+            "preview_equals_render": True, "preview_read_only": True,
+            "single_source_of_edit": "source files",
+            "local_only": True, "paid_routes": False}
+
+def wireframe_reveal_plan(elements, fps=60, width=1920, height=1080,
+                          draw_seconds=3.0, land_seconds=2.0,
+                          hold_seconds=3.0):
+    """Plan a deterministic wireframe-draws-itself interface reveal.
+
+    Model only, original code: each element outline draws on in a
+    declared order, its glass piece lands only after that outline
+    completes, and the finished interface holds at the end so the
+    viewer can read it. Frame counts are exact at the declared fps.
+    Plan only; nothing is rendered here.
+    """
+    if fps not in (24, 25, 30, 60):
+        raise ValueError("fps must be 24/25/30/60")
+    if width <= 0 or height <= 0 or width % 2 or height % 2:
+        raise ValueError("width/height must be positive even numbers")
+    if draw_seconds <= 0 or land_seconds <= 0:
+        raise ValueError("draw/land seconds must be positive")
+    if hold_seconds < 1.0:
+        raise ValueError("finished interface must hold at least 1s")
+    if not elements:
+        raise ValueError("at least one element is required")
+    rows, seen = [], set()
+    n = len(elements)
+    for i, e in enumerate(elements):
+        eid = str(e.get("id", "")).strip()
+        if not eid or eid in seen:
+            raise ValueError("element ids must be unique and non-empty")
+        seen.add(eid)
+        x, y = float(e.get("x", -1)), float(e.get("y", -1))
+        w, h = float(e.get("w", 0)), float(e.get("h", 0))
+        if x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > width or y + h > height:
+            raise ValueError(f"element {eid} must lie inside the frame")
+        draw_start = draw_seconds * i / n
+        draw_end = draw_seconds * (i + 1) / n
+        land_start = draw_seconds + land_seconds * i / n
+        land_end = draw_seconds + land_seconds * (i + 1) / n
+        rows.append({"id": eid, "draw_start": round(draw_start, 3),
+                     "draw_end": round(draw_end, 3),
+                     "land_start": round(land_start, 3),
+                     "land_end": round(land_end, 3)})
+    total = draw_seconds + land_seconds + hold_seconds
+    return {"ok": True, "elements": rows, "fps": fps,
+            "width": width, "height": height,
+            "hold_start": round(draw_seconds + land_seconds, 3),
+            "total_seconds": round(total, 3),
+            "total_frames": int(round(total * fps)),
+            "deterministic": True, "local_only": True,
+            "paid_routes": False}
+
+
+def reveal_source_plan(source_kind, local_path, rebuilt_as_html=False):
+    """Plan the source intake for a wireframe reveal.
+
+    Model only, original code: a design frame or a screenshot is a
+    local file; a screenshot is first rebuilt as editable HTML so
+    the reveal draws real elements, never a flat picture. Remote
+    sources are rejected. Plan only.
+    """
+    if source_kind not in ("design_frame", "screenshot", "html_spec"):
+        raise ValueError("source_kind must be design_frame/screenshot/html_spec")
+    path = str(local_path or "").strip()
+    if not path or path.startswith(("http://", "https://")):
+        raise ValueError("source must be a local file")
+    if source_kind == "screenshot" and not rebuilt_as_html:
+        raise ValueError("screenshot must be rebuilt as HTML first")
+    return {"ok": True, "source_kind": source_kind, "local_path": path,
+            "rebuilt_as_html": bool(rebuilt_as_html or source_kind == "html_spec"),
+            "editable_elements": True, "local_only": True,
+            "paid_routes": False}
+
+def seek_scene_plan(scenes, fps=30, width=1080, height=1920,
+                    motion_blur_samples=1):
+    """Plan frame-perfect rendering of code-drawn HTML scenes.
+
+    Model only, original code: each scene is a local HTML page whose
+    state is a pure seek(t) function (never played in real time), so
+    any frame can be rendered in any order offline. Assets must be
+    local files or data URIs; remote assets break offline rendering
+    and are rejected. Optional motion blur averages a bounded number
+    of sub-frame seeks. Plan only; renders nothing.
+    """
+    if fps not in (24, 25, 30, 60):
+        raise ValueError("fps must be 24/25/30/60")
+    if width <= 0 or height <= 0 or width % 2 or height % 2:
+        raise ValueError("frame dims must be positive and even")
+    if not isinstance(motion_blur_samples, int) or not 1 <= motion_blur_samples <= 16:
+        raise ValueError("motion_blur_samples must be an int in 1..16")
+    if not scenes:
+        raise ValueError("at least one scene is required")
+    seen, rows, start = set(), [], 0.0
+    for scene in scenes:
+        sid = str(scene.get("id") or "").strip()
+        page = str(scene.get("page") or "").strip()
+        duration = float(scene.get("duration") or 0)
+        if not sid or sid in seen:
+            raise ValueError("scene ids must be unique and non-empty")
+        seen.add(sid)
+        if not page.endswith(".html") or page.startswith(("http://", "https://")):
+            raise ValueError(f"scene {sid} page must be a local .html file")
+        if not scene.get("seekable"):
+            raise ValueError(f"scene {sid} must expose a pure seek(t)")
+        if duration <= 0:
+            raise ValueError(f"scene {sid} duration must be positive")
+        for asset in scene.get("assets") or []:
+            asset = str(asset)
+            if asset.startswith(("http://", "https://", "//")):
+                raise ValueError(f"scene {sid} asset must be local or data URI")
+        frames = int(round(duration * fps))
+        if frames < 1:
+            raise ValueError(f"scene {sid} is shorter than one frame")
+        rows.append({"id": sid, "page": page, "start": round(start, 3),
+                     "duration": round(duration, 3), "frames": frames,
+                     "seeks": frames * motion_blur_samples})
+        start += duration
+    return {"ok": True, "scenes": rows, "fps": fps, "width": width,
+            "height": height, "motion_blur_samples": motion_blur_samples,
+            "total_seconds": round(start, 3),
+            "total_frames": sum(r["frames"] for r in rows),
+            "total_seeks": sum(r["seeks"] for r in rows),
+            "offline": True, "deterministic": True,
+            "local_only": True, "paid_routes": False}
+
+
+def code_soundtrack_plan(cues, total_seconds, sample_rate=48000):
+    """Plan a soundtrack generated entirely by code, cue by cue.
+
+    Model only, original code: every cue is synthesised locally
+    (tone/chord/noise with a declared frequency and gain), placed at
+    an exact time inside the film, and muxed with local ffmpeg.
+    External samples and remote audio are rejected. Plan only.
+    """
+    total = float(total_seconds or 0)
+    if total <= 0:
+        raise ValueError("total_seconds must be positive")
+    if sample_rate not in (44100, 48000):
+        raise ValueError("sample_rate must be 44100 or 48000")
+    if not cues:
+        raise ValueError("at least one cue is required")
+    rows = []
+    for cue in cues:
+        kind = str(cue.get("kind") or "")
+        if kind not in ("tone", "chord", "noise"):
+            raise ValueError("cue kind must be tone/chord/noise (code-generated)")
+        if cue.get("sample") or cue.get("url"):
+            raise ValueError("external samples are not code-generated")
+        at = float(cue.get("at") or 0)
+        duration = float(cue.get("duration") or 0)
+        gain_db = float(cue.get("gain_db", -12))
+        if at < 0 or duration <= 0 or at + duration > total + 1e-9:
+            raise ValueError("cue must lie inside the film")
+        if not -60 <= gain_db <= 0:
+            raise ValueError("gain_db must be in -60..0")
+        freq = cue.get("freq_hz")
+        if kind in ("tone", "chord"):
+            freq = float(freq or 0)
+            if not 20 <= freq <= 20000:
+                raise ValueError("freq_hz must be in 20..20000")
+        rows.append({"kind": kind, "at": round(at, 3),
+                     "duration": round(duration, 3),
+                     "freq_hz": freq, "gain_db": gain_db,
+                     "start_sample": int(round(at * sample_rate))})
+    rows.sort(key=lambda r: r["at"])
+    return {"ok": True, "cues": rows, "total_seconds": round(total, 3),
+            "sample_rate": sample_rate,
+            "total_samples": int(round(total * sample_rate)),
+            "mux": "local-ffmpeg", "code_generated": True,
+            "local_only": True, "paid_routes": False}
+
+
+def shared_world_plan(segments, mode="shared_world", seed=1, fps=30,
+                      width=1080, beat_seconds=None):
+    """Plan a procedural film as frames of (frame, seed, width).
+
+    Model only, original code: either one continuous shared world
+    (segments are views into the same world, no cuts) or separate
+    scenes whose cuts land on a declared beat grid. Every frame is a
+    pure function of its frame number, the seed and the width, so a
+    vertical or seeded variant re-renders deterministically. Plan
+    only; renders nothing.
+    """
+    if mode not in ("shared_world", "separate_scenes"):
+        raise ValueError("mode must be shared_world/separate_scenes")
+    if not isinstance(seed, int) or seed < 0:
+        raise ValueError("seed must be a non-negative int")
+    if fps not in (24, 25, 30, 60):
+        raise ValueError("fps must be 24/25/30/60")
+    if width <= 0 or width % 2:
+        raise ValueError("width must be positive and even")
+    if not segments:
+        raise ValueError("at least one segment is required")
+    if mode == "separate_scenes":
+        beat = float(beat_seconds or 0)
+        if beat <= 0:
+            raise ValueError("separate_scenes needs beat_seconds > 0")
+    seen, rows, start = set(), [], 0.0
+    for seg in segments:
+        sid = str(seg.get("id") or "").strip()
+        duration = float(seg.get("duration") or 0)
+        if not sid or sid in seen:
+            raise ValueError("segment ids must be unique and non-empty")
+        seen.add(sid)
+        if duration <= 0:
+            raise ValueError(f"segment {sid} duration must be positive")
+        if mode == "separate_scenes":
+            beats = duration / beat
+            if abs(beats - round(beats)) > 1e-6 or round(beats) < 1:
+                raise ValueError(f"segment {sid} cut must land on the beat")
+        frames = int(round(duration * fps))
+        if frames < 1:
+            raise ValueError(f"segment {sid} is shorter than one frame")
+        rows.append({"id": sid, "start": round(start, 3),
+                     "duration": round(duration, 3), "frames": frames,
+                     "first_frame": int(round(start * fps)),
+                     "cut_before": mode == "separate_scenes" and bool(rows)})
+        start += duration
+    return {"ok": True, "mode": mode, "seed": seed, "fps": fps,
+            "width": width, "segments": rows,
+            "total_seconds": round(start, 3),
+            "total_frames": sum(r["frames"] for r in rows),
+            "frame_function": "frame(frame_number, seed, width)",
+            "cuts": sum(1 for r in rows if r["cut_before"]),
+            "deterministic": True, "local_only": True,
+            "paid_routes": False}
+
+
+def determinism_source_scan_plan(source_lines):
+    """Scan scene source lines for nondeterminism before rendering.
+
+    Model only, original code: clocks, unseeded randomness, timers,
+    animation-frame callbacks and external loads make a frame depend
+    on when or where it renders, so they are reported by line; a
+    seeded rng is the allowed replacement. Returns a verdict, never
+    edits the source. Plan only.
+    """
+    if not source_lines:
+        raise ValueError("at least one source line is required")
+    forbidden = ("Math.random", "Date.now", "performance.now",
+                 "setTimeout", "setInterval", "requestAnimationFrame",
+                 "http://", "https://", "fetch(")
+    violations = []
+    for number, line in enumerate(source_lines, 1):
+        text = str(line)
+        for token in forbidden:
+            if token in text:
+                violations.append({"line": number, "token": token})
+    return {"ok": not violations, "lines_scanned": len(source_lines),
+            "violations": violations,
+            "seeded_rng_allowed": True,
+            "external_loads_allowed": False,
+            "deterministic": not violations, "local_only": True,
+            "paid_routes": False}
+
+def data_block_variant_plan(data_block, variants, min_text_px=28):
+    """Plan many aspect/brand cuts from one editable data block.
+
+    Model only, original code: words, numbers and brand live once in a
+    data block at the top of the source; each variant (aspect, brand
+    override) renders from that same block, so a counter or caption
+    can never disagree between cuts. Text stays at or above a minimum
+    size at the variant's height and inside the platform safe area.
+    Plan only; renders nothing.
+    """
+    if not isinstance(data_block, dict) or not data_block:
+        raise ValueError("data_block must be a non-empty dict")
+    for key, value in data_block.items():
+        if not str(key).strip() or value in (None, ""):
+            raise ValueError("data_block keys/values must be non-empty")
+    if not variants:
+        raise ValueError("at least one variant is required")
+    if int(min_text_px) < 12:
+        raise ValueError("min_text_px must be >= 12")
+    aspects = {"9:16": (1080, 1920), "4:5": (1080, 1350),
+               "1:1": (1080, 1080), "16:9": (1920, 1080)}
+    seen, rows = set(), []
+    for var in variants:
+        vid = str(var.get("id") or "").strip()
+        aspect = str(var.get("aspect") or "")
+        if not vid or vid in seen:
+            raise ValueError("variant ids must be unique and non-empty")
+        seen.add(vid)
+        if aspect not in aspects:
+            raise ValueError(f"variant {vid} aspect must be one of "
+                             f"{sorted(aspects)}")
+        width, height = aspects[aspect]
+        scale = height / 1920.0
+        text_px = round(int(min_text_px) * max(scale, 0.5625))
+        rows.append({"id": vid, "aspect": aspect, "width": width,
+                     "height": height,
+                     "brand": str(var.get("brand") or
+                                  data_block.get("brand") or ""),
+                     "min_text_px": text_px,
+                     "safe_margin_px": round(0.06 * width),
+                     "source": "single-data-block"})
+    return {"ok": True, "data_keys": sorted(data_block),
+            "variants": rows, "variant_count": len(rows),
+            "counters_follow_data": True, "editable_source": True,
+            "local_only": True, "paid_routes": False}
+
+
+def finish_package_plan(duration_seconds, fps=60, score_source="local-file",
+                        poster_at=0.0):
+    """Plan the finish step: picture + score -> film/preview/poster.
+
+    Model only, original code: the rendered picture (endpoint-
+    inclusive frame capture, so duration*fps+1 frames captured and
+    the delivery trimmed back to duration) is mixed with a local
+    human/code score -- never a paid or generated-music API -- and
+    packaged as the soundtracked film, a silent preview and a poster
+    still. Plan only; renders and mixes nothing.
+    """
+    duration = float(duration_seconds or 0)
+    if duration <= 0:
+        raise ValueError("duration_seconds must be positive")
+    if fps not in (24, 25, 30, 60):
+        raise ValueError("fps must be 24/25/30/60")
+    if score_source not in ("local-file", "code-generated", "none"):
+        raise ValueError("score must be local-file/code-generated/none "
+                         "(no paid or generated-music APIs)")
+    poster = float(poster_at or 0)
+    if not 0 <= poster < duration:
+        raise ValueError("poster_at must lie inside the film")
+    captured = int(round(duration * fps)) + 1
+    delivered = int(round(duration * fps))
+    return {"ok": True, "duration_seconds": round(duration, 3),
+            "fps": fps, "captured_frames": captured,
+            "delivered_frames": delivered,
+            "endpoint_inclusive_capture": True,
+            "score_source": score_source,
+            "outputs": {"film": "film.mp4", "preview": "preview.mp4",
+                        "poster": "poster.jpg"},
+            "preview_silent": True,
+            "poster_frame": int(round(poster * fps)),
+            "mux": "local-ffmpeg", "local_only": True,
+            "paid_routes": False}
+
+
+def reel_script_lint_plan(lines, formats=("16:9", "9:16"), catalog=()):
+    """Lint a short declarative reel script before any render.
+
+    Model only, original code: the script is the source of truth, so
+    it is linted first with machine-readable diagnostics and a fix
+    hint per problem, measured in every requested format, and only a
+    clean lint may proceed to frame/contact-sheet preview and then
+    render. Unknown effects (not in the declared catalog) are errors,
+    never silently dropped. Plan only; renders nothing.
+    """
+    if not lines:
+        raise ValueError("at least one script line is required")
+    allowed_formats = {"16:9", "9:16", "1:1", "4:5"}
+    fmts = tuple(formats or ())
+    if not fmts or any(f not in allowed_formats for f in fmts):
+        raise ValueError("formats must be a non-empty subset of "
+                         f"{sorted(allowed_formats)}")
+    if len(set(fmts)) != len(fmts):
+        raise ValueError("formats must be unique")
+    known = {str(c).strip() for c in catalog if str(c).strip()}
+    diagnostics, seen_ids = [], set()
+    for idx, line in enumerate(lines, 1):
+        lid = str(line.get("id") or "").strip()
+        if not lid or lid in seen_ids:
+            diagnostics.append({"line": idx, "id": lid or None,
+                                "code": "duplicate_or_missing_id",
+                                "fix": "give each line a unique id"})
+        seen_ids.add(lid)
+        start, end = line.get("start"), line.get("end")
+        if start is None or end is None or float(end) <= float(start) \
+                or float(start) < 0:
+            diagnostics.append({"line": idx, "id": lid or None,
+                                "code": "bad_timing",
+                                "fix": "set 0 <= start < end in seconds"})
+        effect = str(line.get("effect") or "").strip()
+        if effect and known and effect not in known:
+            diagnostics.append({"line": idx, "id": lid or None,
+                                "code": "unknown_effect",
+                                "fix": f"use a catalog effect, not {effect!r}"})
+        text = str(line.get("text") or "")
+        if text and len(text) > 90:
+            diagnostics.append({"line": idx, "id": lid or None,
+                                "code": "text_too_long",
+                                "fix": "keep on-screen text <= 90 chars"})
+    ok = not diagnostics
+    return {"ok": ok, "line_count": len(lines),
+            "formats_checked": list(fmts),
+            "diagnostics": diagnostics,
+            "diagnostics_format": "json",
+            "next_step": "preview_frames" if ok else "fix_and_relint",
+            "script_is_source_of_truth": True,
+            "local_only": True, "paid_routes": False}
+
+
+def baked_physics_plan(bodies, fps=30, gravity=9.8, floor_y=0.0):
+    """Plan compile-time physics baked into deterministic keyframes.
+
+    Model only, original code: rigid-body motion (drop/pile/push/
+    swing) is solved once at compile time and baked into keyframes,
+    so every render replays identical frames with no runtime solver
+    and no randomness. Each body needs a unique id, a start position
+    above the floor and a duration; the bake records the analytic
+    landing time under gravity. Plan only; simulates nothing live.
+    """
+    if not bodies:
+        raise ValueError("at least one body is required")
+    if fps not in (24, 25, 30, 60):
+        raise ValueError("fps must be 24/25/30/60")
+    g = float(gravity or 0)
+    if g <= 0:
+        raise ValueError("gravity must be positive")
+    floor = float(floor_y)
+    seen, rows = set(), []
+    for body in bodies:
+        bid = str(body.get("id") or "").strip()
+        if not bid or bid in seen:
+            raise ValueError("body ids must be unique and non-empty")
+        seen.add(bid)
+        mode = str(body.get("mode") or "drop")
+        if mode not in ("drop", "pile", "push", "swing"):
+            raise ValueError(f"body {bid} mode must be drop/pile/push/swing")
+        y0 = float(body.get("y", floor))
+        duration = float(body.get("duration") or 0)
+        if y0 < floor:
+            raise ValueError(f"body {bid} starts below the floor")
+        if duration <= 0:
+            raise ValueError(f"body {bid} duration must be positive")
+        height = y0 - floor
+        land = (2.0 * height / g) ** 0.5 if height > 0 else 0.0
+        rows.append({"id": bid, "mode": mode,
+                     "start_y": y0, "floor_y": floor,
+                     "landing_seconds": round(land, 4),
+                     "landing_frame": int(round(land * fps)),
+                     "keyframes": int(round(duration * fps)) + 1,
+                     "settles": land <= duration})
+    return {"ok": True, "fps": fps, "gravity": g,
+            "bodies": rows, "body_count": len(rows),
+            "solved_at": "compile_time", "baked_keyframes": True,
+            "runtime_solver": False, "deterministic": True,
+            "local_only": True, "paid_routes": False}
+
+
+def custom_renderer_plan(scenes, fps=30, width=1080, height=1920):
+    """Plan a film built with a small custom renderer per scene.
+
+    Model only, original code: instead of a heavy framework, each
+    scene declares its own tiny local renderer (plain Python, NumPy
+    array painting, or a GLSL shader) as a pure function of frame
+    number; scenes tile one timeline, frame counts are exact, and
+    the only external tools are local ffmpeg/ffprobe. A GPU is
+    recommended for heavy shaders but never required -- a GLSL
+    scene must declare a CPU fallback. Plan only; renders nothing.
+    """
+    if not scenes:
+        raise ValueError("at least one scene is required")
+    if fps not in (24, 25, 30, 60):
+        raise ValueError("fps must be 24/25/30/60")
+    if int(width) % 2 or int(height) % 2 or int(width) <= 0 \
+            or int(height) <= 0:
+        raise ValueError("width/height must be positive and even")
+    seen, rows, cursor = set(), [], 0
+    for scene in scenes:
+        sid = str(scene.get("id") or "").strip()
+        if not sid or sid in seen:
+            raise ValueError("scene ids must be unique and non-empty")
+        seen.add(sid)
+        renderer = str(scene.get("renderer") or "").strip()
+        if renderer not in ("python", "numpy", "glsl"):
+            raise ValueError(f"scene {sid} renderer must be "
+                             "python/numpy/glsl")
+        if renderer == "glsl" and not scene.get("cpu_fallback"):
+            raise ValueError(f"scene {sid} glsl needs a cpu_fallback")
+        if scene.get("pure_function_of_frame") is not True:
+            raise ValueError(f"scene {sid} must be a pure function "
+                             "of frame number")
+        duration = float(scene.get("duration") or 0)
+        if duration <= 0:
+            raise ValueError(f"scene {sid} duration must be positive")
+        frames = int(round(duration * fps))
+        if frames < 1:
+            raise ValueError(f"scene {sid} is shorter than one frame")
+        rows.append({"id": sid, "renderer": renderer,
+                     "start_frame": cursor,
+                     "end_frame": cursor + frames,
+                     "frames": frames,
+                     "duration_seconds": round(duration, 3)})
+        cursor += frames
+    return {"ok": True, "fps": fps, "width": int(width),
+            "height": int(height), "scenes": rows,
+            "scene_count": len(rows), "total_frames": cursor,
+            "duration_seconds": round(cursor / fps, 3),
+            "tools": ["ffmpeg", "ffprobe"],
+            "gpu_required": False, "local_only": True,
+            "paid_routes": False}
+
+
+def clock_synced_audio_plan(cues, duration, fps=30,
+                            sample_rate=48000, channels=2):
+    """Plan synthesized audio locked to the film clock.
+
+    Model only, original code: every cue is synthesized locally
+    (tone/chord/noise, no external samples) and placed by the same
+    clock that drives the frames, so its start sample and start
+    frame are both exact integers derived from one time. Cues must
+    end inside the film. Plan only; synthesizes nothing.
+    """
+    if not cues:
+        raise ValueError("at least one audio cue is required")
+    if fps not in (24, 25, 30, 60):
+        raise ValueError("fps must be 24/25/30/60")
+    if sample_rate not in (44100, 48000):
+        raise ValueError("sample_rate must be 44100/48000")
+    if channels not in (1, 2):
+        raise ValueError("channels must be 1/2")
+    total = float(duration or 0)
+    if total <= 0:
+        raise ValueError("duration must be positive")
+    seen, rows = set(), []
+    for cue in cues:
+        cid = str(cue.get("id") or "").strip()
+        if not cid or cid in seen:
+            raise ValueError("cue ids must be unique and non-empty")
+        seen.add(cid)
+        kind = str(cue.get("kind") or "").strip()
+        if kind not in ("tone", "chord", "noise"):
+            raise ValueError(f"cue {cid} kind must be tone/chord/noise "
+                             "(synthesized only, no samples)")
+        at = float(cue.get("at", -1))
+        length = float(cue.get("duration") or 0)
+        if at < 0 or length <= 0 or at + length > total:
+            raise ValueError(f"cue {cid} must lie inside the film")
+        if kind in ("tone", "chord"):
+            freq = float(cue.get("freq") or 0)
+            if not 20 <= freq <= 20000:
+                raise ValueError(f"cue {cid} freq must be 20..20000 Hz")
+        else:
+            freq = None
+        rows.append({"id": cid, "kind": kind, "freq": freq,
+                     "at_seconds": round(at, 3),
+                     "start_sample": int(round(at * sample_rate)),
+                     "start_frame": int(round(at * fps)),
+                     "samples": int(round(length * sample_rate))})
+    rows.sort(key=lambda r: r["start_sample"])
+    return {"ok": True, "duration_seconds": round(total, 3),
+            "fps": fps, "sample_rate": sample_rate,
+            "channels": channels, "cues": rows,
+            "cue_count": len(rows),
+            "total_samples": int(round(total * sample_rate)),
+            "same_clock_as_frames": True, "synthesized_only": True,
+            "local_only": True, "paid_routes": False}
+
+
+def board_camera_plan(items, hits, duration, fps=30, look="board"):
+    """Plan one continuous camera travelling over a single board.
+
+    Model only, original code: the whole film is one designed board
+    (photos/documents/cards/maps/counters) and one unbroken camera
+    move — no cuts. Each hit (stamp/highlight/number) is keyed to a
+    spoken word time, so swapping the voice re-times the hits
+    without re-laying the board. Items must sit inside the board,
+    hits must reference a real item and lie inside the film, and
+    hit times must be strictly increasing. Plan only; draws nothing.
+    """
+    if look not in ("board", "cork", "blueprint", "paper", "dark"):
+        raise ValueError("look must be board/cork/blueprint/paper/dark")
+    if fps not in (24, 25, 30, 60):
+        raise ValueError("fps must be 24/25/30/60")
+    total = float(duration or 0)
+    if total <= 0:
+        raise ValueError("duration must be positive")
+    if not items or not hits:
+        raise ValueError("at least one board item and one hit required")
+    kinds = ("photo", "document", "card", "map", "counter", "drawing")
+    seen, board = set(), []
+    for it in items:
+        iid = str(it.get("id") or "").strip()
+        if not iid or iid in seen:
+            raise ValueError("item ids must be unique and non-empty")
+        seen.add(iid)
+        if it.get("kind") not in kinds:
+            raise ValueError(f"item {iid} kind must be one of {kinds}")
+        x, y = float(it.get("x", -1)), float(it.get("y", -1))
+        w, h = float(it.get("w") or 0), float(it.get("h") or 0)
+        if x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > 1 or y + h > 1:
+            raise ValueError(f"item {iid} must lie inside the board")
+        board.append({"id": iid, "kind": it["kind"],
+                      "cx": round(x + w / 2, 4), "cy": round(y + h / 2, 4)})
+    rows, last = [], -1.0
+    for hit in hits:
+        iid = str(hit.get("item") or "").strip()
+        if iid not in seen:
+            raise ValueError(f"hit references unknown item {iid!r}")
+        word = str(hit.get("word") or "").strip()
+        if not word:
+            raise ValueError("every hit needs its spoken word")
+        at = float(hit.get("at", -1))
+        if at < 0 or at >= total or at <= last:
+            raise ValueError("hit times must increase inside the film")
+        last = at
+        rows.append({"item": iid, "word": word,
+                     "at_seconds": round(at, 3),
+                     "at_frame": int(round(at * fps))})
+    return {"ok": True, "look": look, "fps": fps, "items": board,
+            "hits": rows, "item_count": len(board),
+            "hit_count": len(rows), "cuts": 0,
+            "total_frames": int(round(total * fps)),
+            "duration_seconds": round(total, 3),
+            "retimes_with_voice": True, "local_only": True,
+            "paid_routes": False}
+
+
+def licence_credit_plan(assets, allow_override=False):
+    """Plan licence-checked sourcing with a credits manifest.
+
+    Model only, original code: only public-domain / CC0 / CC BY /
+    CC BY-SA assets are admitted; anything else is refused unless
+    an explicit override is declared, and overridden assets are
+    named in the result, never silently passed. Every admitted
+    asset needs a credit line and a source, so a credits file can
+    be written from the plan alone. Plan only; fetches nothing.
+    """
+    if not assets:
+        raise ValueError("at least one asset is required")
+    allowed = ("public-domain", "cc0", "cc-by", "cc-by-sa")
+    seen, rows, overridden = set(), [], []
+    for a in assets:
+        aid = str(a.get("id") or "").strip()
+        if not aid or aid in seen:
+            raise ValueError("asset ids must be unique and non-empty")
+        seen.add(aid)
+        licence = str(a.get("licence") or "").strip().lower()
+        if not licence:
+            raise ValueError(f"asset {aid} needs a licence")
+        credit = str(a.get("credit") or "").strip()
+        source = str(a.get("source") or "").strip()
+        if not credit or not source:
+            raise ValueError(f"asset {aid} needs credit and source")
+        if licence not in allowed:
+            if not allow_override:
+                raise ValueError(
+                    f"asset {aid} licence {licence!r} not admitted")
+            overridden.append(aid)
+        rows.append({"id": aid, "licence": licence,
+                     "credit": credit, "source": source,
+                     "share_alike": licence == "cc-by-sa"})
+    return {"ok": True, "assets": rows, "asset_count": len(rows),
+            "allowed_licences": list(allowed),
+            "overridden": overridden,
+            "credits_file": "credits.md", "local_only": True,
+            "paid_routes": False}
+
+
+def measured_sentence_cue_plan(sentences, sample_rate=24000, pause_seconds=0.18):
+    """Plan subtitle cues measured from synthesized sentence audio.
+
+    Model only, original code: each sentence is synthesized on its
+    own, so its exact duration is samples/sample_rate; cues are laid
+    back to back with a fixed breath pause and therefore cannot
+    drift from the voice track built from the same samples. This is
+    sentence-level timing by design — word highlighting would need
+    a separate forced-alignment pass. Plan only; synthesizes nothing.
+    """
+    if sample_rate not in (16000, 22050, 24000, 44100, 48000):
+        raise ValueError("sample_rate must be a standard audio rate")
+    pause = float(pause_seconds)
+    if pause < 0 or pause > 2:
+        raise ValueError("pause_seconds must be 0..2")
+    if not sentences:
+        raise ValueError("at least one sentence is required")
+    rows, cursor = [], 0.0
+    for i, sent in enumerate(sentences):
+        text = str(sent.get("text") or "").strip()
+        samples = sent.get("samples")
+        if not text:
+            raise ValueError(f"sentence {i} needs text")
+        if not isinstance(samples, int) or samples <= 0:
+            raise ValueError(f"sentence {i} needs positive sample count")
+        dur = samples / sample_rate
+        rows.append({"index": i, "text": text,
+                     "start_seconds": round(cursor, 3),
+                     "end_seconds": round(cursor + dur, 3),
+                     "duration_seconds": round(dur, 3),
+                     "samples": samples})
+        cursor += dur + pause
+    total = rows[-1]["end_seconds"]
+    return {"ok": True, "cues": rows, "cue_count": len(rows),
+            "sample_rate": sample_rate, "pause_seconds": pause,
+            "duration_seconds": total, "granularity": "sentence",
+            "drift_seconds": 0.0, "local_only": True,
+            "paid_routes": False}
+
+
+def preupload_qa_gate_plan(report, max_silence=0.45, max_freeze=1.2,
+                           max_black=0.5):
+    """Plan a pre-upload QA gate over detector measurements.
+
+    Model only, original code: a finished local render is checked
+    with objective detectors (longest silence / freeze / black run
+    in seconds) plus caption safe-zone placement; any breach fails
+    the gate with the named reason, so a broken render is caught
+    before upload instead of after. Plan only; runs no detector.
+    """
+    limits = {"silence": float(max_silence), "freeze": float(max_freeze),
+              "black": float(max_black)}
+    if any(v <= 0 for v in limits.values()):
+        raise ValueError("detector limits must be positive")
+    failures = []
+    for name, limit in limits.items():
+        value = report.get(f"longest_{name}_seconds")
+        if value is None or float(value) < 0:
+            raise ValueError(f"report needs longest_{name}_seconds >= 0")
+        if float(value) > limit:
+            failures.append({"check": name, "value": round(float(value), 3),
+                             "limit": limit})
+    if "captions_in_safe_zone" not in report:
+        raise ValueError("report needs captions_in_safe_zone")
+    if not report["captions_in_safe_zone"]:
+        failures.append({"check": "caption_safe_zone", "value": False,
+                         "limit": True})
+    return {"ok": not failures, "verdict": "pass" if not failures else "fix-first",
+            "failures": failures, "limits": limits,
+            "local_only": True, "paid_routes": False}
+
+
+def motion_card_beat_plan(beats, fps=30, transition_seconds=0.3,
+                          loudness_lufs=-16.0, pad_duck_db=-12.0):
+    """Plan studio motion cards when no footage is used.
+
+    Model only, original code: each spoken beat becomes one locally
+    drawn gradient card carrying a short headline and a pill badge,
+    a story progress bar fills across the whole piece, cards join
+    with a bounded crossfade, and an ambient chord pad sits ducked
+    under the voice at a declared loudness target. No stock fetch,
+    no generation route. Plan only; draws and mixes nothing.
+    """
+    if fps not in (24, 25, 30, 60):
+        raise ValueError("fps must be 24, 25, 30 or 60")
+    trans = float(transition_seconds)
+    if trans < 0 or trans > 1:
+        raise ValueError("transition_seconds must be 0..1")
+    if not -24 <= float(loudness_lufs) <= -9:
+        raise ValueError("loudness_lufs must be -24..-9")
+    if not -30 <= float(pad_duck_db) <= -3:
+        raise ValueError("pad_duck_db must be -30..-3")
+    if not beats:
+        raise ValueError("at least one beat is required")
+    rows, cursor = [], 0.0
+    for i, beat in enumerate(beats):
+        headline = str(beat.get("headline") or "").strip()
+        badge = str(beat.get("badge") or "").strip()
+        dur = float(beat.get("duration_seconds") or 0)
+        if not headline or len(headline) > 60:
+            raise ValueError(f"beat {i} headline must be 1..60 chars")
+        if not badge or len(badge) > 24:
+            raise ValueError(f"beat {i} badge must be 1..24 chars")
+        if dur <= trans:
+            raise ValueError(f"beat {i} must outlast the transition")
+        rows.append({"index": i, "headline": headline, "badge": badge,
+                     "start_seconds": round(cursor, 3),
+                     "end_seconds": round(cursor + dur, 3),
+                     "frames": int(round(dur * fps))})
+        cursor += dur
+    total = rows[-1]["end_seconds"]
+    for row in rows:
+        row["progress_end"] = round(row["end_seconds"] / total, 4)
+    return {"ok": True, "cards": rows, "card_count": len(rows),
+            "duration_seconds": total, "fps": fps,
+            "transition": "xfade" if trans else "cut",
+            "transition_seconds": trans, "progress_bar": True,
+            "loudness_lufs": float(loudness_lufs),
+            "pad_duck_db": float(pad_duck_db),
+            "stock_fetch": False, "local_only": True,
+            "paid_routes": False}
+
+
+def thumbnail_ab_plan(variants, max_bytes=2_000_000):
+    """Plan an A/B thumbnail set with a hard file-size ceiling.
+
+    Model only, original code: two to four locally drawn variants,
+    each with distinct short text and a declared byte size under
+    the ceiling, so the set can be tested without any variant
+    being rejected by the platform for size. Plan only; renders
+    and uploads nothing.
+    """
+    if not 2 <= len(variants or []) <= 4:
+        raise ValueError("thumbnail set needs 2..4 variants")
+    if int(max_bytes) <= 0:
+        raise ValueError("max_bytes must be positive")
+    seen, rows = set(), []
+    for i, var in enumerate(variants):
+        text = str(var.get("text") or "").strip()
+        size = var.get("bytes")
+        if not text or len(text) > 40:
+            raise ValueError(f"variant {i} text must be 1..40 chars")
+        if text.lower() in seen:
+            raise ValueError("variant texts must be distinct")
+        seen.add(text.lower())
+        if not isinstance(size, int) or size <= 0:
+            raise ValueError(f"variant {i} needs positive byte size")
+        if size > int(max_bytes):
+            raise ValueError(f"variant {i} exceeds the size ceiling")
+        rows.append({"index": i, "text": text, "bytes": size,
+                     "headroom_bytes": int(max_bytes) - size})
+    return {"ok": True, "variants": rows, "variant_count": len(rows),
+            "max_bytes": int(max_bytes), "local_only": True,
+            "paid_routes": False}
+
+
+def lyric_gap_coverage_plan(lines, duration_seconds):
+    """Account for every second of a song: lyric lines plus gaps.
+
+    Model only, original code: rough per-line timings are normalised
+    (sorted, inside the song, non-overlapping, text kept exact) and
+    every instrumental gap -- intro, between lines, outro -- is
+    named with its span so it gets a deliberate visual treatment
+    instead of dead air. Lyric time plus gap time must tile the
+    untouched master song exactly. Plan only; renders nothing.
+    """
+    dur = float(duration_seconds)
+    if dur <= 0:
+        raise ValueError("duration_seconds must be positive")
+    if not lines:
+        raise ValueError("at least one lyric line is required")
+    rows = []
+    for i, line in enumerate(lines):
+        text = str(line.get("text") or "")
+        start = float(line.get("start_seconds", -1))
+        end = float(line.get("end_seconds", -1))
+        if not text.strip():
+            raise ValueError(f"line {i} text is required")
+        if not 0 <= start < end <= dur:
+            raise ValueError(f"line {i} timing must fit the song")
+        rows.append({"index": i, "text": text,
+                     "start_seconds": round(start, 3),
+                     "end_seconds": round(end, 3)})
+    rows.sort(key=lambda r: r["start_seconds"])
+    gaps, cursor = [], 0.0
+    for pos, row in enumerate(rows):
+        if row["start_seconds"] < cursor:
+            raise ValueError("lyric lines must not overlap")
+        if row["start_seconds"] > cursor:
+            kind = "intro" if pos == 0 else "interlude"
+            gaps.append({"kind": kind, "start_seconds": round(cursor, 3),
+                         "end_seconds": row["start_seconds"],
+                         "treatment_required": True})
+        cursor = row["end_seconds"]
+    if cursor < dur:
+        gaps.append({"kind": "outro", "start_seconds": round(cursor, 3),
+                     "end_seconds": round(dur, 3),
+                     "treatment_required": True})
+    lyric_time = sum(r["end_seconds"] - r["start_seconds"] for r in rows)
+    gap_time = sum(g["end_seconds"] - g["start_seconds"] for g in gaps)
+    return {"ok": True, "lines": rows, "line_count": len(rows),
+            "gaps": gaps, "gap_count": len(gaps),
+            "duration_seconds": round(dur, 3),
+            "lyric_seconds": round(lyric_time, 3),
+            "gap_seconds": round(gap_time, 3),
+            "coverage": round((lyric_time + gap_time) / dur, 4),
+            "master_song_untouched": True, "local_only": True,
+            "paid_routes": False}
+
+
+def lyric_text_safety_plan(source_lines, rendered_lines):
+    """Verify rendered lyric text is the source text, exactly.
+
+    Model only, original code: every rendered line must match its
+    source line character for character (no paraphrase, no dropped
+    or invented words, no reordering), so typography flourishes can
+    never corrupt the lyric. Mismatches are named by index with the
+    first differing position. Plan only; draws nothing.
+    """
+    if not source_lines:
+        raise ValueError("at least one source line is required")
+    if len(rendered_lines or []) != len(source_lines):
+        raise ValueError("rendered line count must match source")
+    mismatches = []
+    for i, (src, got) in enumerate(zip(source_lines, rendered_lines)):
+        src, got = str(src), str(got)
+        if src != got:
+            pos = next((j for j in range(min(len(src), len(got)))
+                        if src[j] != got[j]), min(len(src), len(got)))
+            mismatches.append({"index": i, "first_diff_at": pos,
+                               "source": src, "rendered": got})
+    return {"ok": not mismatches,
+            "verdict": "exact" if not mismatches else "fix-text",
+            "line_count": len(source_lines),
+            "mismatches": mismatches, "paraphrase_allowed": False,
+            "local_only": True, "paid_routes": False}
+
+
+def lyric_scene_anchor_plan(words, anchors, bpm, offset_seconds=0.0,
+                            tolerance_seconds=0.02):
+    """Anchor scenes to a sung word, snapped down to the beat.
+
+    Model only, original code: each scene names a lyric word and
+    which occurrence of it (0-based) starts the scene; the cut is
+    that word's start snapped down to the beat grid (a small
+    tolerance lets a word a hair after the beat still cut on it),
+    so scenes change on the music, never mid-word. Cuts must be
+    strictly increasing. Plan only; renders nothing.
+    """
+    bpm = float(bpm)
+    if bpm <= 0:
+        raise ValueError("bpm must be positive")
+    if not words or not anchors:
+        raise ValueError("words and anchors are required")
+    beat = 60.0 / bpm
+    cuts, seen_scenes = [], set()
+    for i, anchor in enumerate(anchors):
+        scene = str(anchor.get("scene") or "").strip()
+        word = str(anchor.get("word") or "")
+        occ = anchor.get("occurrence", 0)
+        if not scene or scene in seen_scenes:
+            raise ValueError(f"anchor {i} scene must be unique/non-empty")
+        if not word or not isinstance(occ, int) or occ < 0:
+            raise ValueError(f"anchor {i} needs word + occurrence >= 0")
+        seen_scenes.add(scene)
+        hits = [w for w in words if str(w.get("text") or "") == word]
+        if occ >= len(hits):
+            raise ValueError(f"anchor {i} occurrence not found: {word!r}")
+        start = float(hits[occ].get("start_seconds", -1))
+        if start < 0:
+            raise ValueError(f"anchor {i} word needs start_seconds")
+        steps = int((start - float(offset_seconds)
+                     + float(tolerance_seconds)) // beat)
+        cut = float(offset_seconds) + steps * beat
+        if cut < 0 or (cuts and cut <= cuts[-1]["cut_seconds"]):
+            raise ValueError("scene cuts must be strictly increasing")
+        cuts.append({"scene": scene, "word": word, "occurrence": occ,
+                     "word_start_seconds": round(start, 3),
+                     "cut_seconds": round(cut, 3),
+                     "beat_index": steps})
+    return {"ok": True, "scenes": cuts, "scene_count": len(cuts),
+            "bpm": bpm, "beat_seconds": round(beat, 6),
+            "local_only": True, "paid_routes": False}
+
+
+def chunked_render_stream_plan(total_frames, workers=2, chunk_frames=8,
+                               frame_bytes=0, ram_budget_bytes=0,
+                               spill_budget_bytes=0):
+    """Plan parallel chunk rendering streamed in order to an encoder.
+
+    Model only, original code: workers alternate fixed-size frame
+    chunks (last chunk may be short), chunks tile the film with no
+    gap or overlap and are delivered to the encoder strictly in
+    order; the worst-case buffered frames (one chunk per worker)
+    must fit the declared RAM + spill budgets, split RAM first.
+    Plan only; renders and encodes nothing.
+    """
+    total, workers, chunk = int(total_frames), int(workers), int(chunk_frames)
+    if total <= 0 or not 1 <= workers <= 16 or chunk <= 0:
+        raise ValueError("need frames>0, workers 1..16, chunk>0")
+    if min(int(frame_bytes), int(ram_budget_bytes),
+           int(spill_budget_bytes)) < 0:
+        raise ValueError("byte budgets must be >= 0")
+    chunks, start = [], 0
+    while start < total:
+        end = min(start + chunk, total)
+        chunks.append({"index": len(chunks),
+                       "worker": len(chunks) % workers,
+                       "start_frame": start, "end_frame": end,
+                       "frame_count": end - start})
+        start = end
+    buffered = min(total, workers * chunk)
+    buffered_bytes = buffered * int(frame_bytes)
+    if buffered_bytes > int(ram_budget_bytes) + int(spill_budget_bytes):
+        raise ValueError("buffered frames exceed RAM + spill budgets")
+    ram_bytes = min(buffered_bytes, int(ram_budget_bytes))
+    return {"ok": True, "chunks": chunks, "chunk_count": len(chunks),
+            "total_frames": total, "workers": workers,
+            "chunk_frames": chunk, "delivery_order": "strict",
+            "max_buffered_frames": buffered,
+            "buffered_bytes": buffered_bytes, "ram_bytes": ram_bytes,
+            "spill_bytes": buffered_bytes - ram_bytes,
+            "local_only": True, "paid_routes": False}

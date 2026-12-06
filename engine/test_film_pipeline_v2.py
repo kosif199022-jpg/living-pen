@@ -406,6 +406,1491 @@ def test_shared_clock_and_master_reject_bad():
         except ValueError: pass
 
 
+def test_tick_timebase_plan():
+    from film_pipeline import tick_timebase_plan
+    r=tick_timebase_plan([(24000,1001),(30000,1001),(60000,1001),(24,1),(48000,1),(44100,1)])
+    assert r["all_exact"] and r["ok"]
+    assert r["rates"][0]["ticks_per_unit"]==254016000000*1001//24000
+    assert not tick_timebase_plan([(11,1)])["all_exact"]
+
+def test_three_point_edit_plan():
+    from film_pipeline import three_point_edit_plan
+    assert three_point_edit_plan(240,48,24,"insert")["new_total_frames"]==264
+    assert three_point_edit_plan(240,48,24,"insert")["downstream_shift"]==24
+    assert three_point_edit_plan(240,48,24,"overwrite")["new_total_frames"]==240
+    assert three_point_edit_plan(240,228,24,"overwrite")["new_total_frames"]==252
+    lift=three_point_edit_plan(240,48,24,"lift")
+    assert lift["new_total_frames"]==240 and lift["gap_frames"]==24
+    ext=three_point_edit_plan(240,48,24,"extract")
+    assert ext["new_total_frames"]==216 and ext["downstream_shift"]==-24
+
+def test_tick_and_edit_reject_bad():
+    from film_pipeline import tick_timebase_plan, three_point_edit_plan
+    for fn in (lambda: tick_timebase_plan([]),
+               lambda: tick_timebase_plan([(0,1)]),
+               lambda: three_point_edit_plan(240,241,24,"insert"),
+               lambda: three_point_edit_plan(240,48,0,"insert"),
+               lambda: three_point_edit_plan(240,48,24,"bogus"),
+               lambda: three_point_edit_plan(240,228,24,"extract")):
+        try:
+            fn(); raise AssertionError("bad tick/edit plan")
+        except ValueError: pass
+
+
+def test_cut_list_plan():
+    from film_pipeline import cut_list_plan
+    r = cut_list_plan([
+        {"id": "a", "source": "cam1", "start": 2.0, "end": 5.0, "approved": True},
+        {"id": "b", "source": "cam1", "start": 8.0, "end": 9.5, "approved": False},
+        {"id": "c", "source": "cam2", "start": 0.0, "end": 1.0, "approved": True}])
+    assert [s["id"] for s in r["render"]] == ["a", "c"]
+    assert r["pending"] == ["b"] and not r["ok"]
+    assert r["total_duration"] == 4.0
+    assert (r["render"][1]["output_start"], r["render"][1]["output_end"]) == (3.0, 4.0)
+
+
+def test_transition_justification_plan():
+    from film_pipeline import transition_justification_plan
+    r = transition_justification_plan([
+        {"id": "x", "transition": "dissolve", "time_change": True},
+        {"id": "y", "transition": "push"},
+        {"id": "z", "transition": "cut", "place_change": True}])
+    assert [b["planned"] for b in r["boundaries"]] == ["dissolve", "cut", "cut"]
+    assert r["unjustified"] == ["y"] and not r["ok"]
+    assert r["boundaries"][0]["reasons"] == ["time"]
+
+
+def test_cut_list_and_transition_reject_bad():
+    from film_pipeline import cut_list_plan, transition_justification_plan
+    for fn in (lambda: cut_list_plan([]),
+               lambda: cut_list_plan([{"id": "a", "source": "s", "start": 3, "end": 3, "approved": True}]),
+               lambda: cut_list_plan([
+                   {"id": "a", "source": "s", "start": 0, "end": 4, "approved": True},
+                   {"id": "b", "source": "s", "start": 3, "end": 5, "approved": True}]),
+               lambda: cut_list_plan([
+                   {"id": "a", "source": "s", "start": 0, "end": 1, "approved": True},
+                   {"id": "a", "source": "s", "start": 2, "end": 3, "approved": True}]),
+               lambda: transition_justification_plan([]),
+               lambda: transition_justification_plan([{"transition": "spin"}])):
+        try:
+            fn(); raise AssertionError("bad cut/transition plan")
+        except ValueError: pass
+
+
+def test_svg_import_review_plan():
+    from film_pipeline import svg_import_review_plan
+    r=svg_import_review_plan(
+        [{"id":"a","kind":"rect"},{"id":"b","kind":"filter"},
+         {"id":"c","kind":"script"}],
+        supported={"rect","path"}, approximated={"filter":"blur baked"})
+    assert r["kept"]==["a"] and r["editable_count"]==2
+    assert r["approximated"][0]["loss"]=="blur baked"
+    assert r["dropped"]==[{"id":"c","kind":"script"}]
+    assert not r["ok"] and not r["lossless"]
+    assert svg_import_review_plan([{"id":"a","kind":"rect"}],{"rect"})["lossless"]
+
+def test_single_evaluator_plan():
+    from film_pipeline import single_evaluator_plan
+    r=single_evaluator_plan(
+        [{"name":"canvas","evaluator":"eval-1"},
+         {"name":"preview","evaluator":"eval-1"},
+         {"name":"png_export","evaluator":"eval-0"}], "eval-1")
+    assert r["agreed"]==["canvas","preview"] and not r["ok"]
+    assert r["mismatched"]==[{"name":"png_export","evaluator":"eval-0"}]
+    assert single_evaluator_plan([{"name":"canvas","evaluator":"e"}],"e")["ok"]
+
+def test_svg_and_evaluator_reject_bad():
+    from film_pipeline import svg_import_review_plan, single_evaluator_plan
+    for fn in (lambda: svg_import_review_plan([],{"rect"}),
+               lambda: svg_import_review_plan([{"id":"a","kind":"rect"},{"id":"a","kind":"path"}],{"rect","path"}),
+               lambda: svg_import_review_plan([{"id":"a","kind":"rect"}],{"rect"},{"rect":"x"}),
+               lambda: single_evaluator_plan([],"e"),
+               lambda: single_evaluator_plan([{"name":"a","evaluator":"e"},{"name":"a","evaluator":"e"}],"e"),
+               lambda: single_evaluator_plan([{"name":"a","evaluator":"e"}],"")):
+        try:
+            fn(); raise AssertionError("bad svg/evaluator plan")
+        except ValueError: pass
+
+
+def test_local_only_route_plan():
+    from film_pipeline import local_only_route_plan
+    r=local_only_route_plan([{"id":"render","route":"local","cost":0},
+        {"id":"gen","route":"cloud","cost":0},
+        {"id":"stock","route":"local","cost":2.5}])
+    assert r["allowed"]==["render"] and not r["ok"]
+    assert [b["id"] for b in r["blocked"]]==["gen","stock"]
+    assert local_only_route_plan([{"id":"a","route":"local"}])["ok"]
+
+def test_spend_cap_plan():
+    from film_pipeline import spend_cap_plan
+    r=spend_cap_plan([{"id":"a","cost":0},{"id":"b","cost":0},
+                      {"id":"c","cost":1},{"id":"d","cost":0}], cap=0)
+    assert r["admitted"]==["a","b"] and r["deferred"]==["c","d"]
+    assert r["total"]==0 and r["remaining"]==0 and not r["ok"]
+    assert spend_cap_plan([{"id":"a","cost":3},{"id":"b","cost":2}],5)["ok"]
+
+def test_local_route_and_cap_reject_bad():
+    from film_pipeline import local_only_route_plan, spend_cap_plan
+    for fn in (lambda: local_only_route_plan([]),
+               lambda: local_only_route_plan([{"id":"a","route":"moon"}]),
+               lambda: local_only_route_plan([{"id":"a","route":"local","cost":-1}]),
+               lambda: spend_cap_plan([],0),
+               lambda: spend_cap_plan([{"id":"a","cost":0}],-1),
+               lambda: spend_cap_plan([{"id":"a"},{"id":"a"}],0)):
+        try:
+            fn(); raise AssertionError("bad route/cap plan")
+        except ValueError: pass
+
+
+def test_page_film_plan():
+    from film_pipeline import page_film_plan
+    r=page_film_plan([{"id":"s1","file":"shot1.html","duration_s":2.5},
+                      {"id":"s2","file":"shot2.html","duration_s":1.5}])
+    assert r["ok"] and r["entry"]=="film.html" and r["total_s"]==4.0
+    assert [(p["start_s"],p["end_s"]) for p in r["pages"]]==[(0.0,2.5),(2.5,4.0)]
+
+def test_point_edit_plan():
+    from film_pipeline import point_edit_plan
+    els=[{"id":"title","x":0,"y":0,"scale":1,"rotation":0,"text":"old",
+          "start_s":0,"end_s":3},{"id":"hero","x":5,"y":5}]
+    r=point_edit_plan(els,[{"id":"title","kind":"text","text":"new"},
+        {"id":"title","kind":"move","x":10,"y":20},
+        {"id":"hero","kind":"rotate","rotation":370}])
+    assert r["changed"]==["title","hero"]
+    assert r["elements"][0]["text"]=="new" and r["elements"][0]["x"]==10
+    assert r["elements"][1]["rotation"]==10.0
+    assert els[0]["text"]=="old"  # authored copy untouched
+
+def test_page_and_point_edit_reject_bad():
+    from film_pipeline import page_film_plan, point_edit_plan
+    for fn in (lambda: page_film_plan([]),
+               lambda: page_film_plan([{"id":"a","file":"film.html","duration_s":1}]),
+               lambda: page_film_plan([{"id":"a","file":"a.html","duration_s":0}]),
+               lambda: page_film_plan([{"id":"a","file":"a.txt","duration_s":1}]),
+               lambda: point_edit_plan([{"id":"a"}],[{"id":"b","kind":"move","x":1,"y":1}]),
+               lambda: point_edit_plan([{"id":"a"}],[{"id":"a","kind":"scale","scale":0}]),
+               lambda: point_edit_plan([{"id":"a"}],[{"id":"a","kind":"trim","start_s":2,"end_s":2}]),
+               lambda: point_edit_plan([{"id":"a"}],[{"id":"a","kind":"regen"}])):
+        try:
+            fn(); raise AssertionError("bad page/point plan")
+        except ValueError: pass
+
+
+def test_motion_md_plan():
+    from film_pipeline import motion_md_plan
+    r=motion_md_plan([{"id":"s1","duration_s":2,"action":"open"},
+                      {"id":"s2","duration_s":3,"transition":"fade"}],
+                     brand_kit={"primary":"#7a1f2b","font":"Amiri"})
+    assert r["ok"] and r["aspect"]=="9:16" and r["total_s"]==5.0
+    assert r["brand_kit"]["font"]=="Amiri"
+    assert [(x["start_s"],x["end_s"]) for x in r["shots"]]==[(0.0,2.0),(2.0,5.0)]
+
+def test_revision_guard_plan():
+    from film_pipeline import revision_guard_plan
+    r=revision_guard_plan(7,[{"id":"a","base_revision":7},
+                             {"id":"b","base_revision":5},
+                             {"id":"c","base_revision":7}])
+    assert r["admitted"]==["a","c"] and r["stale"]==["b"] and not r["ok"]
+    assert r["next_revision"]==8
+    assert revision_guard_plan(0,[{"id":"a","base_revision":0}])["ok"]
+
+def test_motion_md_and_revision_reject_bad():
+    from film_pipeline import motion_md_plan, revision_guard_plan
+    for fn in (lambda: motion_md_plan([]),
+               lambda: motion_md_plan([{"id":"a","duration_s":1,"transition":"fade"}]),
+               lambda: motion_md_plan([{"id":"a","duration_s":0}]),
+               lambda: motion_md_plan([{"id":"a","duration_s":1},{"id":"a","duration_s":1}]),
+               lambda: motion_md_plan([{"id":"a","duration_s":1}],aspect="4:3"),
+               lambda: motion_md_plan([{"id":"a","duration_s":1}],brand_kit={"x":""}),
+               lambda: revision_guard_plan(3,[{"id":"a","base_revision":4}]),
+               lambda: revision_guard_plan(3,[]),
+               lambda: revision_guard_plan(-1,[{"id":"a","base_revision":0}])):
+        try:
+            fn(); raise AssertionError("bad motion/revision plan")
+        except ValueError: pass
+
+
+def test_stopmotion_capture_plan():
+    from film_pipeline import stopmotion_capture_plan
+    r=stopmotion_capture_plan(["capture"]*6+["undo","capture","export",
+                                             "capture","capture"])
+    assert r["films"]==1 and r["exported"][0]["frames"]==6
+    assert r["exported"][0]["duration_s"]==0.6
+    assert r["pending_frames"]==2 and r["undos"]==1
+    assert r["onion_skin"]=="preview-only" and r["saved_frames_clean"]
+
+def test_stopmotion_export_plan():
+    from film_pipeline import stopmotion_export_plan
+    r=stopmotion_export_plan(40)
+    assert r["duration_s"]==4.0 and r["mp4"]["width"]==1280
+    assert (r["gif"]["width"],r["gif"]["height"])==(640,360)
+    assert stopmotion_export_plan(5,fps=5)["duration_s"]==1.0
+
+def test_stopmotion_reject_bad():
+    from film_pipeline import stopmotion_capture_plan, stopmotion_export_plan
+    for fn in (lambda: stopmotion_capture_plan([]),
+               lambda: stopmotion_capture_plan(["undo"]),
+               lambda: stopmotion_capture_plan(["capture"]*4+["export"]),
+               lambda: stopmotion_capture_plan(["snap"]),
+               lambda: stopmotion_capture_plan(["capture"],fps=0),
+               lambda: stopmotion_export_plan(4),
+               lambda: stopmotion_export_plan(10,width=1279),
+               lambda: stopmotion_export_plan(10,gif_scale=1.5)):
+        try:
+            fn(); raise AssertionError("bad stopmotion plan")
+        except ValueError: pass
+
+
+def test_style_template_plan_fills_slots():
+    from film_pipeline import style_template_plan
+    r=style_template_plan("paper-explainer",
+        [{"id":"open","duration_s":3,"slots":["script","voiceover"]},
+         {"id":"body","duration_s":7,"slots":["footage","captions"]}],
+        {"script":"s.txt","voiceover":"v.wav","footage":"f.mp4",
+         "captions":"c.srt"})
+    assert r["ok"] and r["total_s"]==10.0
+    assert [(x["start_s"],x["end_s"]) for x in r["scenes"]]==[(0.0,3.0),(3.0,10.0)]
+    assert r["slots_filled"]==["captions","footage","script","voiceover"]
+
+def test_editable_project_plan_bundle():
+    from film_pipeline import editable_project_plan
+    r=editable_project_plan("out/film.mp4","out/film.project",
+                            ["assets/a.png","assets/b.wav"],
+                            referenced=["assets/a.png"])
+    assert r["editable"] and r["bundle"][0]=="out/film.mp4"
+    assert r["bundle"][1]=="out/film.project" and len(r["bundle"])==4
+
+def test_style_template_and_project_reject_bad():
+    from film_pipeline import style_template_plan, editable_project_plan
+    scenes=[{"id":"a","duration_s":2,"slots":["script"]}]
+    for fn in (lambda: style_template_plan("",scenes,{"script":"x"}),
+               lambda: style_template_plan("s",[],{}),
+               lambda: style_template_plan("s",scenes,{}),
+               lambda: style_template_plan("s",scenes,{"script":"x","music":"m"}),
+               lambda: style_template_plan("s",scenes*2,{"script":"x"}),
+               lambda: editable_project_plan("f.mov","f.project",[]),
+               lambda: editable_project_plan("f.mp4","f.mp4",[]),
+               lambda: editable_project_plan("f.mp4","f.project",["a.png","a.png"]),
+               lambda: editable_project_plan("f.mp4","f.project",["a.png"],
+                                             referenced=["b.png"])):
+        try:
+            fn(); raise AssertionError("bad template/project plan")
+        except ValueError: pass
+
+
+
+def test_canvas_workflow_plan_order():
+    from film_pipeline import canvas_workflow_plan
+    nodes=[{"id":"script","kind":"script"},{"id":"girl","kind":"character"},
+           {"id":"board","kind":"storyboard"},{"id":"render","kind":"task"}]
+    r=canvas_workflow_plan(nodes,[("script","board"),("girl","board"),
+                                  ("board","render")])
+    assert r["order"]==["script","girl","board","render"]
+    assert r["counts"]=={"script":1,"character":1,"storyboard":1,"task":1}
+    assert r["local_only"]
+
+def test_canvas_summary_plan_ready_blocked():
+    from film_pipeline import canvas_summary_plan
+    nodes=[{"id":"script","kind":"script"},{"id":"board","kind":"storyboard"},
+           {"id":"render","kind":"task"}]
+    r=canvas_summary_plan(nodes,[("script","board"),("board","render")],
+                          done=["script"])
+    assert r["read_only"] and r["ready"]==["board"]
+    assert r["blocked"]=={"render":["board"]} and not r["complete"]
+
+def test_canvas_plans_reject_bad():
+    from film_pipeline import canvas_workflow_plan, canvas_summary_plan
+    nodes=[{"id":"a","kind":"script"},{"id":"b","kind":"task"}]
+    for fn in (lambda: canvas_workflow_plan([],[]),
+               lambda: canvas_workflow_plan(nodes*2,[]),
+               lambda: canvas_workflow_plan([{"id":"a","kind":"generate"}],[]),
+               lambda: canvas_workflow_plan(nodes,[("a","z")]),
+               lambda: canvas_workflow_plan(nodes,[("a","a")]),
+               lambda: canvas_workflow_plan(nodes,[("a","b"),("b","a")]),
+               lambda: canvas_summary_plan(nodes,[],done=["z"]),
+               lambda: canvas_summary_plan(nodes,[],done=["a","a"])):
+        try:
+            fn(); raise AssertionError("bad canvas plan")
+        except ValueError: pass
+
+
+def test_typed_port_plan_order():
+    from film_pipeline import typed_port_plan
+    nodes=[{"id":"draw","inputs":{},"outputs":{"img":"image"}},
+           {"id":"voice","inputs":{},"outputs":{"snd":"audio"}},
+           {"id":"cut","inputs":{"img":"image","snd":"audio","note":"text?"},
+            "outputs":{"film":"video"}}]
+    r=typed_port_plan(nodes,[("draw","img","cut","img"),("voice","snd","cut","snd")])
+    assert r["order"]==["draw","voice","cut"]
+    assert r["optional_unwired"]==["cut.note"]
+    assert r["live_outputs"]["cut"]==["film"] and r["local_only"]
+
+def test_bound_clip_regen_plan_selective():
+    from film_pipeline import bound_clip_regen_plan
+    clips=[{"id":"c1","workflow":"wf-a","params":["seed","palette"]},
+           {"id":"c2","workflow":"wf-a","params":["palette"]},
+           {"id":"c3","workflow":"wf-b","params":["seed"]}]
+    r=bound_clip_regen_plan(clips,{"wf-a":["seed"]})
+    assert [x["id"] for x in r["regenerate"]]==["c1"]
+    assert r["keep"]==["c2","c3"] and r["keep_count"]==2
+
+def test_typed_port_and_regen_reject_bad():
+    from film_pipeline import typed_port_plan, bound_clip_regen_plan
+    nodes=[{"id":"a","inputs":{},"outputs":{"img":"image"}},
+           {"id":"b","inputs":{"snd":"audio"},"outputs":{}}]
+    clips=[{"id":"c1","workflow":"wf","params":["seed"]}]
+    for fn in (lambda: typed_port_plan([],[]),
+               lambda: typed_port_plan(nodes,[("a","img","b","snd")]),
+               lambda: typed_port_plan(nodes,[]),
+               lambda: typed_port_plan(nodes,[("a","img","a","snd")]),
+               lambda: typed_port_plan([{"id":"a","inputs":{},"outputs":{"x":"smell"}}],[]),
+               lambda: bound_clip_regen_plan([],{}),
+               lambda: bound_clip_regen_plan(clips*2,{}),
+               lambda: bound_clip_regen_plan(clips,{"nope":["seed"]})):
+        try:
+            fn(); raise AssertionError("bad port/regen plan")
+        except ValueError: pass
+
+
+def test_line_shot_plan_counts():
+    from film_pipeline import line_shot_plan
+    r=line_shot_plan([{"id":"l1","words":6,"shots":[{"id":"s1","seconds":2.0},{"id":"s2","seconds":1.0}]},
+                      {"id":"l2","words":4,"shots":[{"id":"s3","seconds":2.0}]}])
+    assert r["line_count"]==2 and r["shot_count"]==3
+    assert r["total_seconds"]==5.0 and r["lines"][0]["words_per_second"]==2.0
+
+def test_safe_area_grip_plan_ok():
+    from film_pipeline import safe_area_grip_plan
+    els=[{"id":"h1","kind":"head","x":0.5,"y":0.3},
+         {"id":"hand1","kind":"hand","x":0.6,"y":0.6},
+         {"id":"cup","kind":"prop","x":0.61,"y":0.6}]
+    r=safe_area_grip_plan(els,[("hand1","cup",40)],1080,1920)
+    assert r["elements"]==3 and r["grips"][0]["distance_px"]==10.8
+
+def test_line_shot_and_grip_reject_bad():
+    from film_pipeline import line_shot_plan, safe_area_grip_plan
+    els=[{"id":"hand1","kind":"hand","x":0.6,"y":0.6},
+         {"id":"cup","kind":"prop","x":0.9,"y":0.6}]
+    for fn in (lambda: line_shot_plan([]),
+               lambda: line_shot_plan([{"id":"l1","words":3,"shots":[]}]),
+               lambda: line_shot_plan([{"id":"l1","words":0,"shots":[{"id":"s1","seconds":1}]}]),
+               lambda: line_shot_plan([{"id":"l1","words":3,"shots":[{"id":"s1","seconds":0}]}]),
+               lambda: safe_area_grip_plan([{"id":"h","kind":"head","x":0.01,"y":0.5}],[],1080,1920),
+               lambda: safe_area_grip_plan(els,[("hand1","cup",40)],1080,1920),
+               lambda: safe_area_grip_plan(els,[("cup","hand1",9999)],1080,1920)):
+        try:
+            fn(); raise AssertionError("bad line/grip plan")
+        except ValueError: pass
+
+
+
+def test_voice_first_scene_plan_cuts():
+    from film_pipeline import voice_first_scene_plan
+    lines=[{"id":f"l{i}","seconds":3.5,"approved":True,"voiced":True} for i in range(6)]
+    r=voice_first_scene_plan(lines)
+    assert r["scene_count"]==6 and r["total_seconds"]==21.0 and r["voice_first"]
+    assert r["scenes"][1]["start"]==3.5 and all(x["cut"]=="hard" for x in r["scenes"])
+
+def test_paper_scrap_caption_plan_window():
+    from film_pipeline import paper_scrap_caption_plan
+    words=[{"text":w,"at":i*0.4} for i,w in enumerate("one scrap per word lands here now".split())]
+    r=paper_scrap_caption_plan(words, max_visible=3)
+    assert r["scrap_count"]==7
+    assert r["scraps"][-1]["visible"]==["lands","here","now"]
+    assert r["scraps"][2]["visible"]==["one","scrap","per"]
+
+def test_voice_first_and_scrap_reject_bad():
+    from film_pipeline import voice_first_scene_plan, paper_scrap_caption_plan
+    good=[{"id":f"l{i}","seconds":3.5,"approved":True,"voiced":True} for i in range(6)]
+    for fn in (lambda: voice_first_scene_plan([]),
+               lambda: voice_first_scene_plan(good[:2]),
+               lambda: voice_first_scene_plan([dict(good[0],voiced=False)]+good[1:]),
+               lambda: voice_first_scene_plan([dict(good[0],seconds=0)]+good[1:]),
+               lambda: paper_scrap_caption_plan([]),
+               lambda: paper_scrap_caption_plan([{"text":"a","at":1},{"text":"b","at":1}]),
+               lambda: paper_scrap_caption_plan([{"text":"","at":0}]),
+               lambda: paper_scrap_caption_plan([{"text":"a","at":0}],max_visible=0)):
+        try:
+            fn(); raise AssertionError("bad voice/scrap plan")
+        except ValueError: pass
+
+
+def test_toon_shot_plan_sheet():
+    from film_pipeline import toon_shot_plan
+    base={"world":"town","subject_action":"runs","camera_move":"track",
+          "layouts":["vertical","wide"],"tone_bands":["shadow","mid","lit"],
+          "ink_outline":True}
+    r=toon_shot_plan([dict(base,id="s1",seconds=2.0,spoken_number_or_name=True,callout="1925"),
+                      dict(base,id="s2",seconds=3.0)])
+    assert r["shot_count"]==2 and r["total_seconds"]==5.0
+    assert r["still_sheet"]==[1.0,3.5]
+
+def test_double_render_check_plan_mismatch():
+    from film_pipeline import double_render_check_plan
+    a=[{"id":"f1","hash":"aa"},{"id":"f2","hash":"bb"}]
+    assert double_render_check_plan(a,list(a))["deterministic"]
+    r=double_render_check_plan(a,[{"id":"f1","hash":"aa"},{"id":"f2","hash":"zz"}])
+    assert not r["ok"] and r["mismatched"]==["f2"]
+
+def test_toon_and_double_render_reject_bad():
+    from film_pipeline import toon_shot_plan, double_render_check_plan
+    base={"id":"s1","seconds":2.0,"world":"town","subject_action":"runs",
+          "camera_move":"track","layouts":["vertical","wide"],
+          "tone_bands":["shadow","mid","lit"],"ink_outline":True}
+    for fn in (lambda: toon_shot_plan([]),
+               lambda: toon_shot_plan([dict(base,camera_move="static")]),
+               lambda: toon_shot_plan([dict(base,layouts=["wide"])]),
+               lambda: toon_shot_plan([dict(base,spoken_number_or_name=True)]),
+               lambda: toon_shot_plan([dict(base,tone_bands=["mid","lit"])]),
+               lambda: toon_shot_plan([dict(base,ink_outline=False)]),
+               lambda: double_render_check_plan([],[]),
+               lambda: double_render_check_plan([{"id":"f1","hash":"a"}],[{"id":"f2","hash":"a"}]),
+               lambda: double_render_check_plan([{"id":"f1","hash":""}],[{"id":"f1","hash":"a"}])):
+        try:
+            fn(); raise AssertionError("bad toon/double-render plan")
+        except ValueError: pass
+
+
+
+def test_spec_shot_plan_timeline():
+    from film_pipeline import spec_shot_plan
+    base={"background":"sky","hero":"box","lights":["key","rim","fill"],
+          "hero_move":"float","camera_move":"push","layouts":["vertical","wide"],
+          "key_words":["million"],"ui":[{"id":"win","at_word":"million"}]}
+    r=spec_shot_plan([dict(base,id="s1",line="a million ticks",seconds=2.0),
+                      dict(base,id="s2",line="million again here",seconds=3.0)],
+                     claims=[{"text":"c","sources":["a","b"]}])
+    assert r["shot_count"]==2 and r["total_seconds"]==5.0 and r["claim_count"]==1
+
+def test_pixel_crisp_plan_overlap_and_group():
+    from film_pipeline import pixel_crisp_plan
+    els=[{"id":"bg","x":0,"y":0,"w":1080,"h":1920,"pixel_background":True,"source_w":270,"source_h":480},
+         {"id":"a","x":10,"y":10,"w":200,"h":80,"text":"4 KB","font_size":16,"group":"vs"},
+         {"id":"b","x":150,"y":10,"w":200,"h":80,"group":"vs"}]
+    # bg overlaps UI by design layering -> reported; grouped pair exempt
+    r=pixel_crisp_plan(els)
+    assert r["unit_px"]==10.8 and ["a","b"] not in r["overlaps"]
+    r2=pixel_crisp_plan(els[1:])
+    assert r2["ok"] and r2["overlaps"]==[]
+
+def test_spec_and_pixel_crisp_reject_bad():
+    from film_pipeline import spec_shot_plan, pixel_crisp_plan
+    base={"id":"s1","line":"a million ticks","seconds":2.0,"background":"sky","hero":"box",
+          "lights":["key","rim","fill"],"hero_move":"float","camera_move":"push",
+          "layouts":["vertical","wide"],"key_words":["million"],
+          "ui":[{"id":"win","at_word":"million"}]}
+    for fn in (lambda: spec_shot_plan([]),
+               lambda: spec_shot_plan([dict(base,lights=["key"])]),
+               lambda: spec_shot_plan([dict(base,camera_move="locked")]),
+               lambda: spec_shot_plan([dict(base,ui=[{"id":"w","at_word":"absent"}])]),
+               lambda: spec_shot_plan([base],claims=[{"text":"c","sources":["only"]}]),
+               lambda: pixel_crisp_plan([]),
+               lambda: pixel_crisp_plan([{"id":"a","x":0,"y":0,"w":100,"h":100,"font_size":12}]),
+               lambda: pixel_crisp_plan([{"id":"a","x":0,"y":0,"w":100,"h":100,"pixel_background":True,"source_w":30,"source_h":25}]),
+               lambda: pixel_crisp_plan([{"id":"a","x":1000,"y":0,"w":200,"h":100}])):
+        try:
+            fn(); raise AssertionError("bad spec/pixel plan")
+        except ValueError: pass
+
+
+
+def test_bench_shot_plan_split_on_word():
+    from film_pipeline import bench_shot_plan
+    base={"set":"bench","subject":"phone","camera_move":"rise",
+          "layouts":["vertical","wide"]}
+    r=bench_shot_plan([dict(base,id="l1",text="four satellites fix it",seconds=4.0,
+                            glow_at_word="satellites",spoken_number_or_name=True,label="4"),
+                       dict(base,id="l2",text="signals bounce here",seconds=2.0,
+                            glow_at_word="bounce")],
+                      splits=[{"line_id":"l1","at_word":"fix","id":"l1b","at":2.5}])
+    assert r["line_count"]==2 and r["shot_count"]==3 and r["total_seconds"]==6.0
+    assert [(x["id"],x["start"],x["end"]) for x in r["shots"]]==[("l1",0.0,2.5),("l1b",2.5,4.0),("l2",4.0,6.0)]
+
+def test_glow_bloom_plan_rules():
+    from film_pipeline import glow_bloom_plan
+    els=[{"id":"ring","glow":True,"brightness":1.8,"depth":1.0},
+         {"id":"mat","brightness":0.9,"depth":3.0},
+         {"id":"stars","follows_camera":True,"update":"late"},
+         {"id":"tag1","tag":True,"x":100,"y":200}]
+    r=glow_bloom_plan(els)
+    assert r["glowing"]==["ring"] and r["depth_spread"]==2.0
+
+def test_bench_and_glow_reject_bad():
+    from film_pipeline import bench_shot_plan, glow_bloom_plan
+    base={"id":"l1","text":"four satellites","seconds":2.0,"set":"bench","subject":"phone",
+          "glow_at_word":"satellites","camera_move":"rise","layouts":["vertical","wide"]}
+    for fn in (lambda: bench_shot_plan([]),
+               lambda: bench_shot_plan([dict(base,glow_at_word="absent")]),
+               lambda: bench_shot_plan([dict(base,camera_move="static")]),
+               lambda: bench_shot_plan([dict(base,spoken_number_or_name=True)]),
+               lambda: bench_shot_plan([base],splits=[{"line_id":"l1","at_word":"four","id":"x","at":9}]),
+               lambda: glow_bloom_plan([]),
+               lambda: glow_bloom_plan([{"id":"a","glow":True,"brightness":1.0}]),
+               lambda: glow_bloom_plan([{"id":"a","brightness":1.5}]),
+               lambda: glow_bloom_plan([{"id":"a","shared_material":True}]),
+               lambda: glow_bloom_plan([{"id":"a","follows_camera":True,"update":"early"}]),
+               lambda: glow_bloom_plan([{"id":"a","tag":True,"x":1070,"y":10}]),
+               lambda: glow_bloom_plan([{"id":"a","depth":1},{"id":"b","depth":1}])):
+        try:
+            fn(); raise AssertionError("bad bench/glow plan")
+        except ValueError: pass
+
+
+
+
+def test_board_beat_plan_voice_drives_clock():
+    from film_pipeline import board_beat_plan
+    r=board_beat_plan([
+        {"id":"b1","say":"what is an agent","measured_seconds":2.0,
+         "draw":[{"id":"title","from":0,"to":1}]},
+        {"id":"b2","say":"it thinks then acts now","measured_seconds":4.0,
+         "theme":"whiteboard","mode":"ui",
+         "draw":[{"id":"oval","from":0,"to":0.4},{"id":"label","from":0.4,"to":1}]}],
+        target_seconds=5.0)
+    assert r["total_seconds"]==6.0 and r["word_count"]==9
+    assert r["estimated_seconds"]==round(9/3+2*0.15+1.3,3)
+    assert r["beats"][1]["segments"][0]=={"id":"oval","start":2.0,"end":3.6}
+    assert r["contact_sheet"][-1]=={"id":"b2","at":6.0}
+
+def test_board_variant_plan_one_voice_take():
+    from film_pipeline import board_variant_plan
+    r=board_variant_plan(["what is an agent","it thinks then acts"],
+        [{"theme":"dark","aspect":"vertical"},{"theme":"light","aspect":"landscape"},
+         {"theme":"dark","aspect":"landscape"},{"theme":"light","aspect":"vertical"}])
+    assert r["variant_count"]==4 and r["voice_takes"]==1 and len(r["voice_cache_key"])==16
+    r2=board_variant_plan(["what is an agent","it thinks then acts"],
+        [{"theme":"dark","aspect":"vertical"}])
+    assert r2["voice_cache_key"]==r["voice_cache_key"]
+
+def test_board_plans_reject_bad():
+    from film_pipeline import board_beat_plan, board_variant_plan
+    base={"id":"b1","say":"hello world","measured_seconds":1.0,
+          "draw":[{"id":"d","from":0,"to":1}]}
+    for fn in (lambda: board_beat_plan([]),
+               lambda: board_beat_plan([dict(base,measured_seconds=None)]),
+               lambda: board_beat_plan([dict(base,mode="paid")]),
+               lambda: board_beat_plan([dict(base,draw=[{"id":"d","from":0,"to":0.5}])]),
+               lambda: board_beat_plan([dict(base,draw=[{"id":"d","from":0,"to":0.6},
+                                                         {"id":"e","from":0.5,"to":1}])]),
+               lambda: board_variant_plan(["look at the blackboard"],
+                                           [{"theme":"dark","aspect":"vertical"}]),
+               lambda: board_variant_plan(["hello"],[{"theme":"dark","aspect":"vertical"}],
+                                           voice="paid"),
+               lambda: board_variant_plan(["hello"],[{"theme":"dark","aspect":"vertical"},
+                                                      {"theme":"dark","aspect":"vertical"}])):
+        try:
+            fn(); raise AssertionError("bad board plan")
+        except ValueError: pass
+
+
+def test_newsreel_plan_one_shot_per_line():
+    from film_pipeline import newsreel_plan
+    r=newsreel_plan([
+        {"id":"title","text":"the flying machine","seconds":2.0,"kind":"title",
+         "layouts":["vertical","wide"]},
+        {"id":"grant","text":"a $50,000 grant fell short","spoken_text":"a fifty thousand dollar grant fell short",
+         "seconds":4.0,"kind":"set","layouts":["vertical","landscape"],"claim":True,
+         "sources":["museum","archive"]}],
+        splits=[{"line_id":"grant","at_word":"fell","id":"grant_c","at":4.5}])
+    assert r["line_count"]==2 and r["shot_count"]==3 and r["total_seconds"]==6.0
+    assert r["announcer_band_hz"]==[150,7000] and r["projector_flutter_hz"]==24
+    assert all(s["splice_frame"] for s in r["shots"]) and r["iris_open"] and r["iris_close"]
+
+def test_film_stock_plan_stocks_and_overrides():
+    from film_pipeline import film_stock_plan
+    r=film_stock_plan("nitrate",overrides={"map":{"grain":0.4}})
+    assert r["params"]["flicker"]>film_stock_plan("silver")["params"]["flicker"]
+    assert film_stock_plan("clean")["params"]["grain"]<film_stock_plan("silver")["params"]["grain"]
+    assert r["shot_overrides"]=={"map":{"grain":0.4}} and r["seeded_by_frame"]
+
+def test_newsreel_and_stock_reject_bad():
+    from film_pipeline import newsreel_plan, film_stock_plan
+    base={"id":"l1","text":"hello world","seconds":2.0,"layouts":["vertical","wide"]}
+    for fn in (lambda: newsreel_plan([]),
+               lambda: newsreel_plan([base],music_db_below_voice=16),
+               lambda: newsreel_plan([dict(base,text="in 1903 it flew")]),
+               lambda: newsreel_plan([dict(base,claim=True,sources=["only"])]),
+               lambda: newsreel_plan([dict(base,archive_footage=True)]),
+               lambda: newsreel_plan([base],splits=[{"line_id":"l1","at_word":"absent","id":"x","at":1.0}]),
+               lambda: film_stock_plan("kodachrome"),
+               lambda: film_stock_plan(seeded_by_frame=False),
+               lambda: film_stock_plan(subtitles_after_shader=False),
+               lambda: film_stock_plan(max_sounds_per_point=3),
+               lambda: film_stock_plan(overrides={"s":{"grain":2}}),
+               lambda: film_stock_plan(overrides={"s":{"sparkle":0.5}})):
+        try:
+            fn(); raise AssertionError("bad newsreel/stock plan")
+        except ValueError: pass
+
+
+def test_paragraph_shot_plan_paragraph_is_shot():
+    from film_pipeline import paragraph_shot_plan
+    r=paragraph_shot_plan([
+        {"id":"p1","sentences":[{"text":"agents plan","speech_frames":90},
+                                {"text":"then act 42 times","speech_frames":80,
+                                 "numbers":[{"value":42,"source_url":"https://example.org/a"}]}]},
+        {"id":"p2","sentences":[{"text":"short","speech_frames":40}]}])
+    assert r["shot_count"]==2 and r["shots"][0]["sentence_start_frames"]==[0,110]
+    assert r["shots"][0]["duration_frames"]==226 and r["shots"][1]["start_frame"]==256
+    assert r["needs_merge"]==["p2"] and r["total_frames"]==332
+    assert r["film_to_speech_ratio"]>1 and r["narration_locked"]
+
+def test_static_frame_budget_final_cut_decides():
+    from film_pipeline import static_frame_budget_plan
+    r=static_frame_budget_plan([
+        {"id":"s1","frames":100,"group_static_frames":30,"final_static_frames":55,
+         "small_area_motion_frames":10},
+        {"id":"s2","frames":100,"group_static_frames":10,"final_static_frames":10}])
+    assert r["group_over"]==[] and r["final_over"]==["s1"] and not r["ok"]
+    assert r["group_pass_is_not_verdict"] and r["shots"][0]["small_area_motion_frames"]==10
+    ok=static_frame_budget_plan([{"id":"s","frames":50,"group_static_frames":20,
+                                  "final_static_frames":20}])
+    assert ok["ok"]
+
+def test_paragraph_and_static_reject_bad():
+    from film_pipeline import paragraph_shot_plan, static_frame_budget_plan
+    base=[{"id":"p1","sentences":[{"text":"hello","speech_frames":90}]}]
+    for fn in (lambda: paragraph_shot_plan([]),
+               lambda: paragraph_shot_plan(base,narration_locked=False),
+               lambda: paragraph_shot_plan(base,hold_frames=10),
+               lambda: paragraph_shot_plan([{"id":"p","sentences":[
+                   {"text":"42 things","speech_frames":90,
+                    "numbers":[{"value":42}]}]}]),
+               lambda: paragraph_shot_plan([{"id":"p","sentences":[
+                   {"text":"hi","speech_frames":0}]}]),
+               lambda: static_frame_budget_plan([]),
+               lambda: static_frame_budget_plan([{"id":"s","frames":10,
+                   "final_static_frames":11}]),
+               lambda: static_frame_budget_plan([{"id":"s","frames":10}],
+                   max_static_ratio=1)):
+        try:
+            fn(); raise AssertionError("bad paragraph/static plan")
+        except ValueError: pass
+
+
+def test_word_cue_scene_plan_appears_on_word():
+    from film_pipeline import word_cue_scene_plan
+    r=word_cue_scene_plan(
+        [{"text":"the","start":0.0,"end":0.3},
+         {"text":"pen","start":0.3,"end":0.7},
+         {"text":"draws","start":0.7,"end":1.2}],
+        [{"id":"pen","kind":"drawing","word_index":1,"cue_word":"Pen"},
+         {"id":"line","kind":"chart","word_index":2,"cue_word":"draws"}],
+        look="chalk")
+    assert r["cue_count"]==2 and r["cues"][0]["appear_at"]==0.3
+    assert r["cues"][0]["camera"]=="push-in" and r["camera_pull_back_at_end"]
+    assert r["narration_seconds"]==1.2 and not r["paid_routes"]
+
+def test_agent_self_check_plan_gates_delivery():
+    from film_pipeline import agent_self_check_plan
+    bad=agent_self_check_plan(["s1","s2"],["s1"],
+        [{"scene_id":"s2","kind":"overlap","element":"title"}],
+        [{"word":"qalam"}],["s1","s2"])
+    assert not bad["ok"] and bad["verdict"]=="fix-first"
+    assert bad["missing_stills"]==["s2"] and bad["unresolved_speech"]==["qalam"]
+    ok=agent_self_check_plan(["s1"],["s1"],
+        [{"scene_id":"s1","kind":"clipped","element":"x","resolved":True}],
+        [{"word":"qalam","resolved":True}],["s1"])
+    assert ok["ok"] and ok["verdict"]=="pass" and not ok["watched_by_maker"]
+
+def test_word_cue_and_self_check_reject_bad():
+    from film_pipeline import word_cue_scene_plan, agent_self_check_plan
+    words=[{"text":"hello","start":0.0,"end":0.5}]
+    el=[{"id":"a","kind":"drawing","word_index":0,"cue_word":"hello"}]
+    for fn in (lambda: word_cue_scene_plan([],el),
+               lambda: word_cue_scene_plan(words,[]),
+               lambda: word_cue_scene_plan(words,el,look="neon"),
+               lambda: word_cue_scene_plan(words,[dict(el[0],cue_word="bye")]),
+               lambda: word_cue_scene_plan(words,[dict(el[0],word_index=9)]),
+               lambda: word_cue_scene_plan(
+                   [{"text":"a","start":1.0,"end":0.5}],el),
+               lambda: agent_self_check_plan([],[],[],[],[]),
+               lambda: agent_self_check_plan(["s"],["nope"],[],[],["s"]),
+               lambda: agent_self_check_plan(["s"],["s"],
+                   [{"scene_id":"s","kind":"blur"}],[],["s"]),
+               lambda: agent_self_check_plan(["s"],["s"],[],[{}],["s"])):
+        try:
+            fn(); raise AssertionError("bad word-cue/self-check plan")
+        except ValueError: pass
+
+
+def test_approval_gate_plan_two_human_checks():
+    from film_pipeline import approval_gate_plan
+    ok=approval_gate_plan(
+        [{"name":"script","decision":"approved","approver":"owner","approved_hash":"h1"},
+         {"name":"scenes","decision":"approved","approver":"owner","approved_hash":"h1"}],"h1")
+    assert ok["render_allowed"] and ok["verdict"]=="render"
+    stale=approval_gate_plan(
+        [{"name":"script","decision":"approved","approver":"owner","approved_hash":"old"},
+         {"name":"scenes","decision":"pending"}],"h1")
+    assert not stale["render_allowed"] and stale["stale"]==["script"]
+    assert stale["pending"]==["scenes"] and stale["verdict"]=="wait"
+    no=approval_gate_plan(
+        [{"name":"script","decision":"rejected"},
+         {"name":"scenes","decision":"pending"}],"h1")
+    assert no["verdict"]=="stop" and no["rejected"]==["script"]
+
+def test_container_render_plan_pinned_offline():
+    from film_pipeline import container_render_plan
+    d="sha256:"+"a"*64
+    r=container_render_plan("pen/render",d,2.1,"/work/in","/work/out")
+    assert r["image"]=="pen/render@"+d and r["network"]=="none"
+    assert r["width"]==1080 and r["height"]==1920 and r["input_read_only"]
+    assert "/work/in:/in:ro" in r["command"] and not r["paid_routes"]
+
+def test_approval_and_container_reject_bad():
+    from film_pipeline import approval_gate_plan, container_render_plan
+    d="sha256:"+"a"*64
+    for fn in (lambda: approval_gate_plan([{"name":"a","decision":"pending"}],"h"),
+               lambda: approval_gate_plan(
+                   [{"name":"a","decision":"approved","approved_hash":"h"},
+                    {"name":"b","decision":"pending"}],"h"),
+               lambda: approval_gate_plan(
+                   [{"name":"a","decision":"maybe"},
+                    {"name":"b","decision":"pending"}],"h"),
+               lambda: container_render_plan("pen/render:latest",d,2.1,"/i","/o"),
+               lambda: container_render_plan("pen/render","latest",2.1,"/i","/o"),
+               lambda: container_render_plan("pen/render",d,9.9,"/i","/o"),
+               lambda: container_render_plan("pen/render",d,2.1,"/i","/i"),
+               lambda: container_render_plan("pen/render",d,2.1,"/i","/o",network="host"),
+               lambda: container_render_plan("pen/render",d,2.1,"rel","/o")):
+        try:
+            fn(); raise AssertionError("bad approval/container plan")
+        except ValueError: pass
+
+
+def test_vector_scene_record_plan_tiles_timeline():
+    from film_pipeline import vector_scene_record_plan
+    r=vector_scene_record_plan([
+        {"id":"hook","seconds":2.0,"elements":[{"kind":"text"},{"kind":"path"}]},
+        {"id":"demo","seconds":3.5,"elements":[{"kind":"chart"}]}])
+    assert r["total_seconds"]==5.5 and r["total_frames"]==165
+    assert r["scenes"][1]["start_s"]==2.0 and r["vector_only"]
+    assert not r["paid_routes"]
+
+def test_free_tts_voice_plan_account_free():
+    from film_pipeline import free_tts_voice_plan
+    r=free_tts_voice_plan(["one two three four five","six seven"],"ar-EG-voice")
+    assert r["lines"][0]["seconds"]==2.0 and r["lines"][1]["start_s"]==2.0
+    assert r["total_seconds"]==2.8 and not r["account_required"]
+    assert not r["api_key_required"] and not r["paid_routes"]
+
+def test_vector_and_tts_reject_bad():
+    from film_pipeline import vector_scene_record_plan, free_tts_voice_plan
+    for fn in (lambda: vector_scene_record_plan([]),
+               lambda: vector_scene_record_plan([{"id":"a","seconds":1,"elements":[{"kind":"photo"}]}]),
+               lambda: vector_scene_record_plan([{"id":"a","seconds":0,"elements":[{"kind":"text"}]}]),
+               lambda: vector_scene_record_plan([{"id":"a","seconds":1,"elements":[{"kind":"text"}]},{"id":"a","seconds":1,"elements":[{"kind":"text"}]}]),
+               lambda: vector_scene_record_plan([{"id":"a","seconds":1,"elements":[{"kind":"text"}]}],width=1081),
+               lambda: free_tts_voice_plan(["hi"],"v",provider="paid-api"),
+               lambda: free_tts_voice_plan([""],"v"),
+               lambda: free_tts_voice_plan(["hi"],"")):
+        try:
+            fn(); raise AssertionError("bad vector/tts plan")
+        except ValueError: pass
+
+
+def test_source_to_video_plan_keeps_provenance():
+    from film_pipeline import source_to_video_plan
+    r=source_to_video_plan("github_repo","owner/repo",[
+        {"id":"intro","seconds":2.0,"basis":"repo description"},
+        {"id":"tour","seconds":4.0,"basis":"README structure"}],
+        template_id="repo-tour")
+    assert r["total_seconds"]==6.0 and r["frames"][1]["start_s"]==2.0
+    assert r["provenance_kept"] and not r["paid_routes"]
+
+def test_pluggable_render_engine_plan_no_fee():
+    from film_pipeline import pluggable_render_engine_plan
+    r=pluggable_render_engine_plan("chromium-record",soundtrack="local-generated")
+    assert r["output"]=="mp4" and r["per_render_fee"]==0
+    assert r["local_only"] and not r["paid_routes"]
+
+def test_source_and_engine_reject_bad():
+    from film_pipeline import source_to_video_plan, pluggable_render_engine_plan
+    f=[{"id":"a","seconds":1,"basis":"x"}]
+    for fn in (lambda: source_to_video_plan("article_url","not-a-url",f),
+               lambda: source_to_video_plan("github_repo","https://x/y",f),
+               lambda: source_to_video_plan("prompt","hi",[]),
+               lambda: source_to_video_plan("prompt","hi",[{"id":"a","seconds":1}]),
+               lambda: source_to_video_plan("prompt","",f),
+               lambda: pluggable_render_engine_plan("cloud-render"),
+               lambda: pluggable_render_engine_plan("ffmpeg-frames",width=1081),
+               lambda: pluggable_render_engine_plan("ffmpeg-frames",fps=12),
+               lambda: pluggable_render_engine_plan("ffmpeg-frames",soundtrack="paid-api")):
+        try:
+            fn(); raise AssertionError("bad source/engine plan")
+        except ValueError: pass
+
+
+def test_word_timeline_spine_plan_drives_all():
+    from film_pipeline import word_timeline_spine_plan
+    r=word_timeline_spine_plan([
+        {"scene":"s1","say":"hello pen","start":0,"end":1.0,"mouth":"open",
+         "words":[{"w":"hello","start":0,"end":0.5},{"w":"pen","start":0.5,"end":1.0}]},
+        {"scene":"s2","say":"draws film","start":1.0,"end":2.0,"mouth":"wide",
+         "words":[{"w":"draws","start":1.0,"end":1.5},{"w":"film","start":1.5,"end":2.0}]}])
+    assert r["total_seconds"]==2.0 and r["voice_swap_realigns"]
+    assert "mouth_shapes" in r["drives"] and not r["paid_routes"]
+
+def test_quality_rubric_plan_gates_delivery():
+    from film_pipeline import quality_rubric_plan
+    good={"fact_checked":5,"captions_synced":5,"visuals":4,"mix":4,"platform_copy":4}
+    assert quality_rubric_plan(good)["verdict"]=="deliver"
+    weak=dict(good, mix=2)
+    r=quality_rubric_plan(weak)
+    assert r["verdict"]=="fix-first" and r["weakest"]=="mix"
+    assert quality_rubric_plan(good,loudness_lufs=-20)["verdict"]=="fix-first"
+
+def test_spine_and_rubric_reject_bad():
+    from film_pipeline import word_timeline_spine_plan, quality_rubric_plan
+    base={"scene":"s1","say":"hello pen","start":0,"end":1.0,"mouth":"open",
+          "words":[{"w":"hello","start":0,"end":0.5},{"w":"pen","start":0.5,"end":1.0}]}
+    good={"fact_checked":5,"captions_synced":5,"visuals":4,"mix":4,"platform_copy":4}
+    for fn in (lambda: word_timeline_spine_plan([]),
+               lambda: word_timeline_spine_plan([dict(base,say="other words")]),
+               lambda: word_timeline_spine_plan([dict(base,mouth="")]),
+               lambda: word_timeline_spine_plan([base,dict(base,scene="s2",start=2.0,end=3.0)]),
+               lambda: quality_rubric_plan({"fact_checked":5}),
+               lambda: quality_rubric_plan(dict(good,extra=5)),
+               lambda: quality_rubric_plan(dict(good,mix=9))):
+        try:
+            fn(); raise AssertionError("bad spine/rubric plan")
+        except ValueError: pass
+
+
+def test_svg_frame_tree_plan_cpu_and_gpu():
+    from film_pipeline import svg_frame_tree_plan
+    frames=[{"index":0,"nodes":[{"kind":"shape"},{"kind":"text"}]},
+            {"index":1,"nodes":[{"kind":"path"}]}]
+    r=svg_frame_tree_plan(frames)
+    assert r["frame_count"]==2 and not r["preview_scrub"]
+    g=svg_frame_tree_plan([{"index":0,"nodes":[{"kind":"shader"}]}],backend="gpu")
+    assert g["preview_scrub"] and g["pure_function_of_frame"]
+
+def test_frame_encode_handoff_plan_sequential():
+    from film_pipeline import frame_encode_handoff_plan
+    r=frame_encode_handoff_plan(48,fps=24)
+    assert r["duration_seconds"]==2.0 and r["handoff"]=="sequential-no-gaps"
+    assert not r["paid_routes"]
+
+def test_svg_and_handoff_reject_bad():
+    from film_pipeline import svg_frame_tree_plan, frame_encode_handoff_plan
+    for fn in (lambda: svg_frame_tree_plan([]),
+               lambda: svg_frame_tree_plan([{"index":1,"nodes":[{"kind":"shape"}]}]),
+               lambda: svg_frame_tree_plan([{"index":0,"nodes":[{"kind":"shader"}]}]),
+               lambda: svg_frame_tree_plan([{"index":0,"nodes":[{"kind":"video"}]}]),
+               lambda: frame_encode_handoff_plan(0),
+               lambda: frame_encode_handoff_plan(10,width=1081),
+               lambda: frame_encode_handoff_plan(10,encoder="cloud")):
+        try:
+            fn(); raise AssertionError("bad svg/handoff plan")
+        except ValueError: pass
+
+
+
+
+def test_perception_tool_plan_eyes_ears_no_creative_gate():
+    from film_pipeline import perception_tool_plan
+    r=perception_tool_plan([
+        {"name":"watch","kind":"eyes","est_seconds":5},
+        {"name":"listen","kind":"ears","est_seconds":30},
+        {"name":"render","kind":"hands","est_seconds":60}])
+    assert r["creative_decisions"]=="director-only"
+    assert r["tools"][0]["returns_inline"] and not r["tools"][0]["detach"]
+    assert r["tools"][1]["detach"] and r["tools"][1]["poll_status"]
+
+def test_technical_qa_gate_plan_blocks_faults():
+    from film_pipeline import technical_qa_gate_plan
+    good=technical_qa_gate_plan(1080,1920,30,-14.1,-1.8,
+        audio_seconds=10.0,video_seconds=10.05)
+    assert good["verdict"]=="export" and good["limiter_after_loudnorm"]
+    # loudness passes but true peak fails: still blocked
+    bad=technical_qa_gate_plan(1080,1920,30,-14.1,-0.28,black_gaps=1)
+    assert bad["verdict"]=="blocked"
+    assert "true_peak" in bad["faults"] and "black_gaps" in bad["faults"]
+
+def test_perception_and_qa_reject_bad():
+    from film_pipeline import perception_tool_plan, technical_qa_gate_plan
+    for fn in (lambda: perception_tool_plan([]),
+               lambda: perception_tool_plan([{"name":"w","kind":"eyes"}]),
+               lambda: perception_tool_plan(
+                   [{"name":"w","kind":"eyes"},{"name":"l","kind":"ears"}],
+                   creative_gates=["story_score"]),
+               lambda: perception_tool_plan(
+                   [{"name":"w","kind":"taste"},{"name":"l","kind":"ears"}])):
+        try:
+            fn(); raise AssertionError("bad perception plan")
+        except ValueError: pass
+    r=technical_qa_gate_plan(720,1280,12,-20,0.0,frozen_frames=3,
+        audio_seconds=9,video_seconds=10)
+    assert set(r["faults"])=={"resolution","fps","loudness",
+        "true_peak","frozen_frames","audio_length"}
+
+
+def test_code_first_composition_plan_layers():
+    from film_pipeline import code_first_composition_plan
+    r=code_first_composition_plan([
+        {"name":"bg","domain":"composite","keyframes":[0,2]},
+        {"name":"title","domain":"type","keyframes":[0.5,1.5]},
+        {"name":"hero","domain":"scene3d","keyframes":[0,3]},
+        {"name":"music","domain":"audio"}],
+        renderer="local-webgpu")
+    assert r["deterministic"] and not r["browser_required"]
+    assert r["layers"][1]["keyframe_count"]==2
+
+def test_typed_effect_signal_plan_bounds():
+    from film_pipeline import typed_effect_signal_plan
+    r=typed_effect_signal_plan([{"name":"grade","uniforms":[
+        {"name":"exposure","driver":"static","min":-2,"max":2,"value":0.5},
+        {"name":"glow","driver":"audio","min":0,"max":1},
+        {"name":"blur","driver":"keyframe","min":0,"max":10,"values":[0,4]}]}])
+    assert r["bounds_checked_before_render"]
+    assert r["effects"][0]["uniforms"][2]["values"]==[0.0,4.0]
+
+def test_composition_and_effects_reject_bad():
+    from film_pipeline import (code_first_composition_plan,
+                               typed_effect_signal_plan)
+    for fn in (lambda: code_first_composition_plan([]),
+               lambda: code_first_composition_plan(
+                   [{"name":"a","domain":"composite","keyframes":[1,0]}]),
+               lambda: code_first_composition_plan(
+                   [{"name":"a","domain":"type"}]),
+               lambda: code_first_composition_plan(
+                   [{"name":"a","domain":"motion","keyframes":[0]}],
+                   ai_gateway=True),
+               lambda: code_first_composition_plan(
+                   [{"name":"a","domain":"motion","keyframes":[0]}],
+                   renderer="cloud"),
+               lambda: typed_effect_signal_plan([]),
+               lambda: typed_effect_signal_plan([{"name":"e","uniforms":[
+                   {"name":"x","driver":"static","min":0,"max":1,"value":2}]}]),
+               lambda: typed_effect_signal_plan([{"name":"e","uniforms":[
+                   {"name":"x","driver":"magic","min":0,"max":1}]}])):
+        try:
+            fn(); raise AssertionError("bad composition/effect plan")
+        except ValueError: pass
+
+
+def test_composition_registry_plan_tiles():
+    from film_pipeline import composition_registry_plan
+    r=composition_registry_plan([{"id":"MyCustomVideo",
+        "component":"MyCustomVideo","duration_frames":350,"fps":30,
+        "width":1920,"height":1080,"sequences":[
+            {"name":"title","from_frame":0,"duration_frames":150},
+            {"name":"chart","from_frame":150,"duration_frames":200}]}])
+    assert r["compositions"][0]["duration_seconds"]==round(350/30,3)
+    assert not r["paid_routes"]
+
+def test_slide_deck_video_plan_notes_timing():
+    from film_pipeline import slide_deck_video_plan
+    r=slide_deck_video_plan([
+        {"title":"Intro","speaker_notes":"one two three four five"},
+        {"title":"Next","speaker_notes":"six seven eight nine ten"}])
+    assert r["total_seconds"]==4.0 and r["scenes"][1]["start"]==2.0
+    assert not r["broll_scraping"] and r["scenes"][0]["word_aligned"]
+
+def test_registry_and_deck_reject_bad():
+    from film_pipeline import (composition_registry_plan,
+                               slide_deck_video_plan)
+    base={"id":"a","component":"A","duration_frames":10,"fps":30,
+          "width":1080,"height":1920,"sequences":[
+              {"name":"s","from_frame":0,"duration_frames":10}]}
+    gap=dict(base,sequences=[{"name":"s","from_frame":1,
+                              "duration_frames":9}])
+    odd=dict(base,width=1081)
+    for fn in (lambda: composition_registry_plan([]),
+               lambda: composition_registry_plan([base,base]),
+               lambda: composition_registry_plan([gap]),
+               lambda: composition_registry_plan([odd]),
+               lambda: slide_deck_video_plan([]),
+               lambda: slide_deck_video_plan([{"title":"x"}]),
+               lambda: slide_deck_video_plan(
+                   [{"title":"x","speaker_notes":"hi"}],
+                   voice="google-cloud-tts"),
+               lambda: slide_deck_video_plan(
+                   [{"title":"x","speaker_notes":"hi"}],
+                   aligner="cloud")):
+        try:
+            fn(); raise AssertionError("bad registry/deck plan")
+        except ValueError: pass
+
+
+def test_film_folder_plan_tracks_resolve():
+    from film_pipeline import film_folder_plan
+    r=film_folder_plan(
+        [{"kind":"motion","clips":[{"ref":"intro","start":0,"duration":2}]},
+         {"kind":"audio","clips":[{"ref":"music","start":0,"duration":3}]}],
+        [{"id":"intro","pure_function_of_time":True}],
+        [{"id":"music","path":"assets/music.wav"}])
+    assert r["total_seconds"]==3.0 and r["reviewable_as_diff"]
+
+def test_engine_clock_plan_preview_equals_render():
+    from film_pipeline import engine_clock_plan
+    r=engine_clock_plan([{"id":"intro","pure_function_of_time":True}])
+    assert r["preview_equals_render"] and r["preview_read_only"]
+    assert r["scenes"][0]["clock"]=="engine"
+
+def test_folder_and_clock_reject_bad():
+    from film_pipeline import film_folder_plan, engine_clock_plan
+    sc=[{"id":"a","pure_function_of_time":True}]
+    for fn in (lambda: film_folder_plan([],sc),
+               lambda: film_folder_plan([{"kind":"motion","clips":[
+                   {"ref":"x","start":0,"duration":1}]}],sc),
+               lambda: film_folder_plan([{"kind":"motion","clips":[
+                   {"ref":"a","start":0,"duration":2},
+                   {"ref":"a","start":1,"duration":2}]}],sc),
+               lambda: film_folder_plan([{"kind":"audio","clips":[
+                   {"ref":"m","start":0,"duration":1}]}],sc,
+                   [{"id":"m","path":"https://example.com/m.wav"}]),
+               lambda: engine_clock_plan([]),
+               lambda: engine_clock_plan([{"id":"a","pure_function_of_time":True,
+                                           "own_timer":True}]),
+               lambda: engine_clock_plan(sc,preview_read_only=False),
+               lambda: engine_clock_plan(sc,fps=12)):
+        try:
+            fn(); raise AssertionError("bad folder/clock plan")
+        except ValueError: pass
+
+def test_wireframe_reveal_plan_draws_lands_holds():
+    from film_pipeline import wireframe_reveal_plan
+    r=wireframe_reveal_plan([
+        {"id":"nav","x":0,"y":0,"w":1920,"h":80},
+        {"id":"card","x":100,"y":200,"w":600,"h":400}])
+    assert r["total_seconds"]==8.0 and r["total_frames"]==480
+    assert r["elements"][0]["land_start"]>=r["elements"][0]["draw_end"]
+    assert r["hold_start"]==5.0 and r["deterministic"]
+
+def test_reveal_source_plan_screenshot_rebuilt():
+    from film_pipeline import reveal_source_plan
+    r=reveal_source_plan("screenshot","refs/ui.png",rebuilt_as_html=True)
+    assert r["editable_elements"] and not r["paid_routes"]
+    r2=reveal_source_plan("html_spec","ui.html")
+    assert r2["rebuilt_as_html"]
+
+def test_reveal_plans_reject_bad():
+    from film_pipeline import wireframe_reveal_plan, reveal_source_plan
+    el=[{"id":"a","x":0,"y":0,"w":10,"h":10}]
+    for fn in (lambda: wireframe_reveal_plan([]),
+               lambda: wireframe_reveal_plan(el+el),
+               lambda: wireframe_reveal_plan(
+                   [{"id":"a","x":1900,"y":0,"w":100,"h":10}]),
+               lambda: wireframe_reveal_plan(el,hold_seconds=0.5),
+               lambda: wireframe_reveal_plan(el,width=1921),
+               lambda: reveal_source_plan("screenshot","ui.png"),
+               lambda: reveal_source_plan("design_frame","https://x/y"),
+               lambda: reveal_source_plan("video","ui.mp4")):
+        try:
+            fn(); raise AssertionError("bad reveal plan")
+        except ValueError: pass
+
+
+def test_seek_scene_plan_frame_perfect():
+    from film_pipeline import seek_scene_plan
+    r=seek_scene_plan([
+        {"id":"a","page":"a.html","duration":2,"seekable":True,
+         "assets":["logo.png","data:image/png;base64,AA"]},
+        {"id":"b","page":"b.html","duration":1.5,"seekable":True}],
+        fps=30,motion_blur_samples=4)
+    assert r["total_frames"]==105 and r["total_seeks"]==420
+    assert r["scenes"][1]["start"]==2.0 and r["offline"]
+
+def test_code_soundtrack_plan_cues():
+    from film_pipeline import code_soundtrack_plan
+    r=code_soundtrack_plan([
+        {"kind":"chord","at":1,"duration":2,"freq_hz":220,"gain_db":-14},
+        {"kind":"noise","at":0,"duration":0.5}],total_seconds=4)
+    assert [c["kind"] for c in r["cues"]]==["noise","chord"]
+    assert r["total_samples"]==192000 and r["code_generated"]
+
+def test_seek_and_soundtrack_reject_bad():
+    from film_pipeline import seek_scene_plan, code_soundtrack_plan
+    sc=[{"id":"a","page":"a.html","duration":1,"seekable":True}]
+    for fn in (lambda: seek_scene_plan([]),
+               lambda: seek_scene_plan(sc+sc),
+               lambda: seek_scene_plan([{**sc[0],"seekable":False}]),
+               lambda: seek_scene_plan([{**sc[0],"page":"https://x/a.html"}]),
+               lambda: seek_scene_plan([{**sc[0],"assets":["https://x/a.png"]}]),
+               lambda: seek_scene_plan(sc,motion_blur_samples=99),
+               lambda: seek_scene_plan(sc,width=1081),
+               lambda: code_soundtrack_plan([],4),
+               lambda: code_soundtrack_plan(
+                   [{"kind":"sample","at":0,"duration":1}],4),
+               lambda: code_soundtrack_plan(
+                   [{"kind":"tone","at":3.5,"duration":1,"freq_hz":440}],4),
+               lambda: code_soundtrack_plan(
+                   [{"kind":"tone","at":0,"duration":1,"freq_hz":5}],4),
+               lambda: code_soundtrack_plan(
+                   [{"kind":"noise","at":0,"duration":1,"gain_db":3}],4)):
+        try:
+            fn(); raise AssertionError("bad seek/soundtrack plan")
+        except ValueError: pass
+
+
+
+
+def test_shared_world_plan_modes():
+    from film_pipeline import shared_world_plan
+    segs=[{"id":"a","duration":2},{"id":"b","duration":1.5}]
+    r=shared_world_plan(segs,seed=7)
+    assert r["total_frames"]==105 and r["cuts"]==0
+    assert r["segments"][1]["first_frame"]==60
+    r2=shared_world_plan(segs,mode="separate_scenes",beat_seconds=0.5)
+    assert r2["cuts"]==1 and r2["deterministic"]
+
+def test_determinism_source_scan_plan():
+    from film_pipeline import determinism_source_scan_plan
+    good=determinism_source_scan_plan(
+        ["const rng = seededRng(seed);","draw(frame, rng(), width);"])
+    assert good["ok"] and good["lines_scanned"]==2
+    bad=determinism_source_scan_plan(
+        ["draw(Math.random());","load('https://x/a.png');"])
+    assert not bad["ok"] and len(bad["violations"])==2
+    assert bad["violations"][0]=={"line":1,"token":"Math.random"}
+
+def test_shared_world_and_scan_reject_bad():
+    from film_pipeline import shared_world_plan, determinism_source_scan_plan
+    segs=[{"id":"a","duration":1}]
+    for fn in (lambda: shared_world_plan([]),
+               lambda: shared_world_plan(segs,mode="mixed"),
+               lambda: shared_world_plan(segs,seed=-1),
+               lambda: shared_world_plan(segs,width=1081),
+               lambda: shared_world_plan(segs,mode="separate_scenes"),
+               lambda: shared_world_plan(
+                   [{"id":"a","duration":0.7}],
+                   mode="separate_scenes",beat_seconds=0.5),
+               lambda: shared_world_plan(segs+segs),
+               lambda: determinism_source_scan_plan([])):
+        try:
+            fn(); raise AssertionError("bad shared-world/scan plan")
+        except ValueError: pass
+
+
+
+def test_data_block_variant_plan():
+    from film_pipeline import data_block_variant_plan
+    r=data_block_variant_plan(
+        {"brand":"shop","headline":"Sale","count":42},
+        [{"id":"reel","aspect":"9:16"},
+         {"id":"wide","aspect":"16:9","brand":"other"}])
+    assert r["variant_count"]==2 and r["counters_follow_data"]
+    assert r["variants"][0]["brand"]=="shop"
+    assert r["variants"][1]["width"]==1920
+    assert r["variants"][0]["min_text_px"]==28
+
+def test_finish_package_plan():
+    from film_pipeline import finish_package_plan
+    r=finish_package_plan(12,fps=60,poster_at=2)
+    assert r["captured_frames"]==721 and r["delivered_frames"]==720
+    assert r["preview_silent"] and r["poster_frame"]==120
+    assert r["outputs"]["film"]=="film.mp4"
+
+def test_data_block_and_finish_reject_bad():
+    from film_pipeline import data_block_variant_plan, finish_package_plan
+    for fn in (lambda: data_block_variant_plan({},[{"id":"a","aspect":"9:16"}]),
+               lambda: data_block_variant_plan({"x":1},[]),
+               lambda: data_block_variant_plan({"x":1},[{"id":"a","aspect":"3:2"}]),
+               lambda: data_block_variant_plan({"x":""},[{"id":"a","aspect":"9:16"}]),
+               lambda: finish_package_plan(0),
+               lambda: finish_package_plan(5,fps=48),
+               lambda: finish_package_plan(5,score_source="paid-api"),
+               lambda: finish_package_plan(5,poster_at=5)):
+        try:
+            fn(); raise AssertionError("bad data-block/finish plan")
+        except ValueError: pass
+
+
+
+def test_reel_script_lint_plan():
+    from film_pipeline import reel_script_lint_plan
+    good=reel_script_lint_plan(
+        [{"id":"a","start":0,"end":2,"effect":"ink","text":"hi"},
+         {"id":"b","start":2,"end":4,"effect":"zoom"}],
+        catalog=("ink","zoom"))
+    assert good["ok"] and good["next_step"]=="preview_frames"
+    assert good["formats_checked"]==["16:9","9:16"]
+    bad=reel_script_lint_plan(
+        [{"id":"a","start":3,"end":2,"effect":"nope"}],
+        catalog=("ink",))
+    assert not bad["ok"] and bad["next_step"]=="fix_and_relint"
+    assert {d["code"] for d in bad["diagnostics"]}=={
+        "bad_timing","unknown_effect"}
+    assert all(d["fix"] for d in bad["diagnostics"])
+
+def test_baked_physics_plan():
+    from film_pipeline import baked_physics_plan
+    r=baked_physics_plan(
+        [{"id":"ball","mode":"drop","y":4.9,"duration":2}],fps=30)
+    assert r["bodies"][0]["landing_seconds"]==1.0
+    assert r["bodies"][0]["landing_frame"]==30
+    assert r["bodies"][0]["keyframes"]==61 and r["bodies"][0]["settles"]
+    assert r["baked_keyframes"] and not r["runtime_solver"]
+
+def test_reel_lint_and_baked_reject_bad():
+    from film_pipeline import reel_script_lint_plan, baked_physics_plan
+    for fn in (lambda: reel_script_lint_plan([]),
+               lambda: reel_script_lint_plan(
+                   [{"id":"a","start":0,"end":1}],formats=("3:2",)),
+               lambda: reel_script_lint_plan(
+                   [{"id":"a","start":0,"end":1}],
+                   formats=("9:16","9:16")),
+               lambda: baked_physics_plan([]),
+               lambda: baked_physics_plan(
+                   [{"id":"a","y":1,"duration":1}],fps=48),
+               lambda: baked_physics_plan(
+                   [{"id":"a","mode":"fly","y":1,"duration":1}]),
+               lambda: baked_physics_plan(
+                   [{"id":"a","y":-1,"duration":1}]),
+               lambda: baked_physics_plan(
+                   [{"id":"a","y":1,"duration":0}]),
+               lambda: baked_physics_plan(
+                   [{"id":"a","y":1,"duration":1},
+                    {"id":"a","y":2,"duration":1}])):
+        try:
+            fn(); raise AssertionError("bad reel-lint/baked plan")
+        except ValueError: pass
+
+def test_custom_renderer_plan():
+    from film_pipeline import custom_renderer_plan
+    r=custom_renderer_plan(
+        [{"id":"a","renderer":"numpy","duration":2,
+          "pure_function_of_frame":True},
+         {"id":"b","renderer":"glsl","duration":1.5,
+          "pure_function_of_frame":True,"cpu_fallback":True}],fps=30)
+    assert r["total_frames"]==105 and r["scenes"][1]["start_frame"]==60
+    assert r["tools"]==["ffmpeg","ffprobe"] and not r["gpu_required"]
+
+def test_clock_synced_audio_plan():
+    from film_pipeline import clock_synced_audio_plan
+    r=clock_synced_audio_plan(
+        [{"id":"hit","kind":"tone","at":0.5,"duration":0.25,"freq":440},
+         {"id":"wash","kind":"noise","at":1,"duration":1}],
+        duration=3,fps=30)
+    assert r["cues"][0]["start_sample"]==24000
+    assert r["cues"][0]["start_frame"]==15 and r["channels"]==2
+    assert r["total_samples"]==144000 and r["synthesized_only"]
+
+def test_custom_and_clock_reject_bad():
+    from film_pipeline import custom_renderer_plan, clock_synced_audio_plan
+    base={"id":"a","renderer":"python","duration":1,
+          "pure_function_of_frame":True}
+    for fn in (lambda: custom_renderer_plan([]),
+               lambda: custom_renderer_plan([base],fps=48),
+               lambda: custom_renderer_plan([base],width=1079),
+               lambda: custom_renderer_plan(
+                   [{**base,"renderer":"remotion"}]),
+               lambda: custom_renderer_plan(
+                   [{**base,"renderer":"glsl"}]),
+               lambda: custom_renderer_plan(
+                   [{**base,"pure_function_of_frame":False}]),
+               lambda: custom_renderer_plan([{**base,"duration":0}]),
+               lambda: clock_synced_audio_plan([],3),
+               lambda: clock_synced_audio_plan(
+                   [{"id":"a","kind":"sample","at":0,"duration":1}],3),
+               lambda: clock_synced_audio_plan(
+                   [{"id":"a","kind":"tone","at":2.5,"duration":1,
+                     "freq":440}],3),
+               lambda: clock_synced_audio_plan(
+                   [{"id":"a","kind":"tone","at":0,"duration":1,
+                     "freq":5}],3),
+               lambda: clock_synced_audio_plan(
+                   [{"id":"a","kind":"noise","at":0,"duration":1}],3,
+                   sample_rate=22050)):
+        try:
+            fn(); raise AssertionError("bad custom/clock plan")
+        except ValueError: pass
+
+
+def test_board_camera_plan():
+    from film_pipeline import board_camera_plan
+    r=board_camera_plan(
+        [{"id":"p1","kind":"photo","x":0.1,"y":0.1,"w":0.3,"h":0.3},
+         {"id":"m1","kind":"map","x":0.6,"y":0.5,"w":0.3,"h":0.4}],
+        [{"item":"p1","word":"harbour","at":1.0},
+         {"item":"m1","word":"route","at":3.5}],
+        duration=6,fps=30)
+    assert r["cuts"]==0 and r["total_frames"]==180
+    assert r["hits"][1]["at_frame"]==105 and r["retimes_with_voice"]
+
+def test_licence_credit_plan():
+    from film_pipeline import licence_credit_plan
+    r=licence_credit_plan(
+        [{"id":"a","licence":"cc-by","credit":"A. Photog","source":"commons"},
+         {"id":"b","licence":"public-domain","credit":"Archive","source":"commons"}])
+    assert r["asset_count"]==2 and r["overridden"]==[]
+    assert r["credits_file"]=="credits.md"
+    r2=licence_credit_plan(
+        [{"id":"c","licence":"all-rights-reserved","credit":"X","source":"own"}],
+        allow_override=True)
+    assert r2["overridden"]==["c"]
+
+def test_board_and_licence_reject_bad():
+    from film_pipeline import board_camera_plan, licence_credit_plan
+    item={"id":"p","kind":"photo","x":0,"y":0,"w":0.5,"h":0.5}
+    hit={"item":"p","word":"w","at":1}
+    for fn in (lambda: board_camera_plan([], [hit], 6),
+               lambda: board_camera_plan([item], [], 6),
+               lambda: board_camera_plan([{**item,"kind":"video"}], [hit], 6),
+               lambda: board_camera_plan([{**item,"x":0.8}], [hit], 6),
+               lambda: board_camera_plan([item], [{**hit,"item":"zz"}], 6),
+               lambda: board_camera_plan([item], [{**hit,"word":""}], 6),
+               lambda: board_camera_plan([item], [hit, dict(hit)], 6),
+               lambda: board_camera_plan([item], [{**hit,"at":6}], 6),
+               lambda: licence_credit_plan([]),
+               lambda: licence_credit_plan(
+                   [{"id":"a","licence":"cc-by-nc","credit":"c","source":"s"}]),
+               lambda: licence_credit_plan(
+                   [{"id":"a","licence":"cc0","credit":"","source":"s"}]),
+               lambda: licence_credit_plan(
+                   [{"id":"a","licence":"","credit":"c","source":"s"}])):
+        try:
+            fn(); raise AssertionError("bad board/licence plan")
+        except ValueError: pass
+
+
+def test_measured_sentence_cue_plan():
+    from film_pipeline import measured_sentence_cue_plan
+    r=measured_sentence_cue_plan(
+        [{"text":"First line.","samples":24000},
+         {"text":"Second line.","samples":48000}],
+        sample_rate=24000,pause_seconds=0.18)
+    assert r["cue_count"]==2 and r["drift_seconds"]==0.0
+    assert r["cues"][1]["start_seconds"]==1.18
+    assert r["duration_seconds"]==3.18 and r["granularity"]=="sentence"
+
+def test_preupload_qa_gate_plan():
+    from film_pipeline import preupload_qa_gate_plan
+    good={"longest_silence_seconds":0.2,"longest_freeze_seconds":0.5,
+          "longest_black_seconds":0.1,"captions_in_safe_zone":True}
+    assert preupload_qa_gate_plan(good)["verdict"]=="pass"
+    bad={**good,"longest_silence_seconds":0.9,"captions_in_safe_zone":False}
+    r=preupload_qa_gate_plan(bad)
+    assert r["verdict"]=="fix-first" and len(r["failures"])==2
+
+def test_measured_and_qa_reject_bad():
+    from film_pipeline import measured_sentence_cue_plan, preupload_qa_gate_plan
+    good={"longest_silence_seconds":0.2,"longest_freeze_seconds":0.5,
+          "longest_black_seconds":0.1,"captions_in_safe_zone":True}
+    for fn in (lambda: measured_sentence_cue_plan([]),
+               lambda: measured_sentence_cue_plan([{"text":"","samples":10}]),
+               lambda: measured_sentence_cue_plan([{"text":"x","samples":0}]),
+               lambda: measured_sentence_cue_plan(
+                   [{"text":"x","samples":10}],sample_rate=12345),
+               lambda: measured_sentence_cue_plan(
+                   [{"text":"x","samples":10}],pause_seconds=3),
+               lambda: preupload_qa_gate_plan({}),
+               lambda: preupload_qa_gate_plan(
+                   {**good,"longest_freeze_seconds":-1}),
+               lambda: preupload_qa_gate_plan(good,max_silence=0)):
+        try:
+            fn(); raise AssertionError("bad measured/qa plan")
+        except ValueError: pass
+
+
+def test_motion_card_beat_plan():
+    from film_pipeline import motion_card_beat_plan
+    r=motion_card_beat_plan(
+        [{"headline":"Hook","badge":"1/2","duration_seconds":2},
+         {"headline":"Payoff","badge":"2/2","duration_seconds":2}])
+    assert r["card_count"]==2 and r["duration_seconds"]==4
+    assert r["cards"][-1]["progress_end"]==1.0
+    assert r["transition"]=="xfade" and r["stock_fetch"] is False
+
+def test_thumbnail_ab_plan():
+    from film_pipeline import thumbnail_ab_plan
+    r=thumbnail_ab_plan([{"text":"Before","bytes":900000},
+                         {"text":"After","bytes":1200000}])
+    assert r["variant_count"]==2
+    assert r["variants"][0]["headroom_bytes"]==1100000
+
+def test_motion_card_and_thumbnail_reject_bad():
+    from film_pipeline import motion_card_beat_plan, thumbnail_ab_plan
+    beat={"headline":"H","badge":"B","duration_seconds":2}
+    for fn in (lambda: motion_card_beat_plan([]),
+               lambda: motion_card_beat_plan([{**beat,"headline":""}]),
+               lambda: motion_card_beat_plan([{**beat,"duration_seconds":0.2}]),
+               lambda: motion_card_beat_plan([beat],loudness_lufs=-3),
+               lambda: motion_card_beat_plan([beat],pad_duck_db=0),
+               lambda: thumbnail_ab_plan([{"text":"A","bytes":10}]),
+               lambda: thumbnail_ab_plan([{"text":"A","bytes":10},
+                                          {"text":"a","bytes":10}]),
+               lambda: thumbnail_ab_plan([{"text":"A","bytes":3000000},
+                                          {"text":"B","bytes":10}])):
+        try:
+            fn(); raise AssertionError("bad card/thumbnail plan")
+        except ValueError: pass
+
+
+def test_lyric_gap_coverage_plan():
+    from film_pipeline import lyric_gap_coverage_plan
+    r=lyric_gap_coverage_plan(
+        [{"text":"second","start_seconds":6,"end_seconds":9},
+         {"text":"first","start_seconds":2,"end_seconds":5}],10)
+    assert [x["text"] for x in r["lines"]]==["first","second"]
+    assert [g["kind"] for g in r["gaps"]]==["intro","interlude","outro"]
+    assert r["coverage"]==1.0 and r["master_song_untouched"] is True
+
+def test_lyric_text_safety_plan():
+    from film_pipeline import lyric_text_safety_plan
+    assert lyric_text_safety_plan(["a b","c"],["a b","c"])["ok"] is True
+    r=lyric_text_safety_plan(["a b"],["a x"])
+    assert r["ok"] is False and r["mismatches"][0]["first_diff_at"]==2
+
+def test_lyric_plans_reject_bad():
+    from film_pipeline import lyric_gap_coverage_plan, lyric_text_safety_plan
+    line={"text":"x","start_seconds":1,"end_seconds":3}
+    for fn in (lambda: lyric_gap_coverage_plan([],10),
+               lambda: lyric_gap_coverage_plan([line],0),
+               lambda: lyric_gap_coverage_plan([{**line,"text":" "}],10),
+               lambda: lyric_gap_coverage_plan([{**line,"end_seconds":11}],10),
+               lambda: lyric_gap_coverage_plan(
+                   [line,{**line,"start_seconds":2,"end_seconds":4}],10),
+               lambda: lyric_text_safety_plan([],[]),
+               lambda: lyric_text_safety_plan(["a"],["a","b"])):
+        try:
+            fn(); raise AssertionError("bad lyric plan")
+        except ValueError: pass
+
+
+def test_lyric_scene_anchor_plan():
+    from film_pipeline import lyric_scene_anchor_plan
+    words=[{"text":"light","start_seconds":0.5},
+           {"text":"light","start_seconds":4.51},
+           {"text":"home","start_seconds":8.0}]
+    r=lyric_scene_anchor_plan(words,[
+        {"scene":"open","word":"light","occurrence":0},
+        {"scene":"return","word":"light","occurrence":1}],120)
+    assert [c["cut_seconds"] for c in r["scenes"]]==[0.5,4.5]
+    assert r["scenes"][1]["beat_index"]==9
+
+def test_chunked_render_stream_plan():
+    from film_pipeline import chunked_render_stream_plan
+    r=chunked_render_stream_plan(20,workers=2,chunk_frames=8,
+        frame_bytes=100,ram_budget_bytes=1000,spill_budget_bytes=1000)
+    assert [(c["worker"],c["start_frame"],c["end_frame"])
+            for c in r["chunks"]]==[(0,0,8),(1,8,16),(0,16,20)]
+    assert r["max_buffered_frames"]==16
+    assert r["ram_bytes"]==1000 and r["spill_bytes"]==600
+
+def test_anchor_and_chunk_reject_bad():
+    from film_pipeline import (lyric_scene_anchor_plan,
+                               chunked_render_stream_plan)
+    words=[{"text":"a","start_seconds":1.0}]
+    for fn in (lambda: lyric_scene_anchor_plan(words,[],120),
+               lambda: lyric_scene_anchor_plan(
+                   words,[{"scene":"s","word":"b"}],120),
+               lambda: lyric_scene_anchor_plan(
+                   words,[{"scene":"s","word":"a","occurrence":1}],120),
+               lambda: lyric_scene_anchor_plan(
+                   words,[{"scene":"s","word":"a"}],0),
+               lambda: chunked_render_stream_plan(0),
+               lambda: chunked_render_stream_plan(10,workers=0),
+               lambda: chunked_render_stream_plan(
+                   100,frame_bytes=1000,ram_budget_bytes=10)):
+        try:
+            fn(); raise AssertionError("bad anchor/chunk plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
