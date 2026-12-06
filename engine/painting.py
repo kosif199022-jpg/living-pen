@@ -153,3 +153,57 @@ def render_sphere_study(width=800, height=220, base_rgb=(0.12, 0.42, 0.72)):
                           scx + shadow["rx"], scy + shadow["ry"]],
                          fill=(0, 0, 0))
     return np.asarray(img)
+
+
+def draw_on_stage_plan(n_marks, n_stages, weights=None):
+    """Plan draw-on stage snapshots for a procedural painting.
+
+    Splits ``n_marks`` computed marks across ``n_stages`` cumulative
+    snapshots (optionally weighted, e.g. background washes first), so a
+    still can be replayed stage by stage like a painting being built.
+    Returns one dict per stage: stage index, marks shown so far, and
+    the fraction complete. The last stage always shows every mark.
+    """
+    if n_marks <= 0 or n_stages <= 0:
+        raise ValueError("n_marks and n_stages must be positive")
+    if weights is None:
+        weights = [1.0] * n_stages
+    if len(weights) != n_stages or any(w <= 0 for w in weights):
+        raise ValueError("weights must be positive, one per stage")
+    total = float(sum(weights))
+    plan, shown, acc = [], 0, 0.0
+    for i, w in enumerate(weights):
+        acc += w
+        shown = n_marks if i == n_stages - 1 else max(
+            shown, int(round(n_marks * acc / total)))
+        plan.append({"stage": i, "marks_shown": shown,
+                     "fraction": shown / n_marks})
+    return plan
+
+
+def composition_check(layers, focal, min_breathing=0.15):
+    """Check a planned composition before rendering it.
+
+    ``layers`` is back-to-front dicts with name/coverage (0..1 of the
+    canvas)/depth; ``focal`` is the focal point as (x, y) fractions.
+    Breathing space is what the largest non-background layer leaves
+    uncovered. Errors name the failure modes worth fixing in the
+    render-look-fix loop; nothing here renders anything.
+    """
+    errors = []
+    names = [layer["name"] for layer in layers]
+    if len(set(names)) != len(names):
+        errors.append("duplicate_layer")
+    depths = [layer["depth"] for layer in layers]
+    if depths != sorted(depths):
+        errors.append("depth_not_ordered")
+    if not layers or layers[0]["coverage"] < 0.99:
+        errors.append("no_background")
+    if not (0.0 <= focal[0] <= 1.0 and 0.0 <= focal[1] <= 1.0):
+        errors.append("focal_outside")
+    foreground = [layer["coverage"] for layer in layers[1:]]
+    breathing = 1.0 - max(foreground) if foreground else 1.0
+    if breathing < min_breathing:
+        errors.append("breathing_too_low")
+    return {"ok": not errors, "errors": errors,
+            "breathing": round(breathing, 6)}

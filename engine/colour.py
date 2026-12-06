@@ -205,3 +205,41 @@ def render_composition(width=600, height=360):
         draw.ellipse([pt[0] - 5, pt[1] - 5, pt[0] + 5, pt[1] + 5],
                      fill=red)
     return np.asarray(img)
+
+
+# --- Day-night palette (2026-12-06, model from line-art-animation study) --
+# Own stops/values: a palette keyed by hour of day, linearly interpolated
+# (circular over 24 h) so a scene can run dawn -> noon -> dusk -> night
+# as a pure function of time. Shadow colour is picked from the same clock.
+
+DAY_NIGHT_STOPS = (
+    # hour, sky, shadow, light
+    (0.0, (18, 24, 48), (10, 12, 28), (255, 214, 140)),
+    (6.0, (250, 183, 140), (96, 84, 110), (255, 226, 170)),
+    (8.0, (170, 210, 235), (110, 130, 155), (255, 244, 214)),
+    (12.0, (135, 195, 240), (100, 125, 150), (255, 250, 230)),
+    (17.0, (245, 190, 130), (105, 90, 110), (255, 220, 160)),
+    (19.0, (120, 95, 140), (55, 50, 85), (255, 200, 130)),
+    (21.0, (30, 36, 68), (16, 20, 42), (255, 214, 140)),
+)
+
+
+def _lerp_rgb(a, b, f):
+    return tuple(int(round(a[i] + (b[i] - a[i]) * f)) for i in range(3))
+
+
+def day_night_palette(hour):
+    """Sky/shadow/light RGB at ``hour`` (0-24, wraps), pure and exact at stops."""
+    h = float(hour) % 24.0
+    stops = DAY_NIGHT_STOPS
+    for i, stop in enumerate(stops):
+        nxt = stops[(i + 1) % len(stops)]
+        start, end = stop[0], nxt[0] if i + 1 < len(stops) else nxt[0] + 24.0
+        hh = h if h >= start else h + 24.0
+        if start <= hh <= end:
+            f = 0.0 if end == start else (hh - start) / (end - start)
+            return {"hour": h,
+                    "sky": _lerp_rgb(stop[1], nxt[1], f),
+                    "shadow": _lerp_rgb(stop[2], nxt[2], f),
+                    "light": _lerp_rgb(stop[3], nxt[3], f)}
+    raise AssertionError("unreachable: stops cover 24 h")

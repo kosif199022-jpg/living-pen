@@ -198,3 +198,69 @@ def render_perspective(width=600, height=360):
     draw.rectangle([rt[0] - 45, ft[1] + 25, rt[0] - 15, ft[1] + 55],
                    fill=(174, 214, 241), outline=ink)
     return np.asarray(img)
+
+
+# --- Dimensional spec-sheet model (from-scratch, 2026-12-06) ---
+# Model studied from enesozturk/dimensional-drawing (MIT): a one-page
+# monochrome spec sheet where measurements are variables, unknown values
+# stay marked TBD (never invented), nested corner radii follow
+# R_inner = R_outer - border - padding, and layers are distinguished by
+# line weight / dash / hatch rather than colour. No code copied.
+
+def nested_radius(outer_radius, insets):
+    """Radius of a box nested inside ``outer_radius`` after ``insets``.
+
+    ``insets`` is an iterable of border/padding widths between the outer
+    edge and the inner box. The result is clamped at zero: once the
+    insets consume the whole radius the inner corner is square.
+    """
+    if outer_radius is None:
+        return None
+    return max(0.0, float(outer_radius) - sum(float(i) for i in insets))
+
+
+def dimension_sheet_check(layers, tol=0.5):
+    """Audit a dimensional spec sheet's layer stack.
+
+    ``layers`` is outermost-first; each layer is a dict with ``name``,
+    ``radius`` (float, or None for an unknown/TBD value), ``inset``
+    (border+padding from its parent, ignored for the outermost layer),
+    and optional ``style`` = (weight, dash, hatch) monochrome key.
+    Returns ok/errors/tbd plus the expected radius per layer. A TBD
+    radius is reported, not treated as an error, and breaks the chain:
+    deeper expected radii become None until a known radius resumes it.
+    """
+    errors, tbd, expected = [], [], {}
+    seen_styles = {}
+    parent_radius = None
+    for idx, layer in enumerate(layers):
+        name = layer.get("name", f"layer{idx}")
+        radius = layer.get("radius")
+        if idx == 0:
+            exp = radius
+        elif parent_radius is None:
+            exp = None
+        else:
+            exp = nested_radius(parent_radius, [layer.get("inset", 0.0)])
+        expected[name] = exp
+        if radius is None:
+            tbd.append(name)
+        else:
+            if radius < 0:
+                errors.append(f"{name}: negative radius {radius}")
+            if exp is not None and abs(radius - exp) > tol:
+                errors.append(
+                    f"{name}: radius {radius} != expected {exp} "
+                    f"(parent {parent_radius} - inset {layer.get('inset', 0.0)})")
+        style = layer.get("style")
+        if style is not None:
+            key = tuple(style)
+            if key in seen_styles:
+                errors.append(
+                    f"{name}: monochrome style {key} already used by "
+                    f"{seen_styles[key]} (distinguish by weight/dash/hatch)")
+            else:
+                seen_styles[key] = name
+        parent_radius = radius
+    return {"ok": not errors, "errors": errors, "tbd": tbd,
+            "expected": expected}

@@ -1,0 +1,622 @@
+"""Tests for the film_check v2 measurement/verification follow-ups.
+
+Run: python3 -m pytest test_film_check_v2.py
+or: python3 test_film_check_v2.py (via the shared runner below).
+"""
+import os
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from film_check import (
+    karaoke_active,
+    karaoke_cues,
+    rerender_plan,
+    shutter_subframe_plan, cue_mark_audit,
+    FROZEN_FRAMES_FAIL,
+    audio_presence_correlation,
+    caption_band_top,
+    caption_safe_box,
+    check_audio_presence,
+    check_film_gate,
+    check_readability_traps,
+    check_reaction,
+    check_report,
+    check_storyboard,
+    detect_frozen_spans,
+    beat_frame_plan,
+    flash_audit,
+    detect_pops,
+    loop_seam,
+    freeze_probe,
+    freeze_probe_pair,
+    list_readability_traps,
+    reaction_window,
+    seek_gate_g1,
+    seek_gate_g2,
+    seek_gate_g3,
+    seek_gates,
+    subtitle_zone,
+    three_question_test,
+    Layer,
+)
+from film_pipeline import make_shot, make_storyboard
+
+
+def _board(shots, width=1080, height=1920):
+    return make_storyboard("test", shots, width=width, height=height)
+
+
+def _clean_shot():
+    return make_shot("s1", "a calm wide shot", 4.0,
+                     camera={"kind": "push-in", "zoom": 0.1})
+
+
+# ------------------------------------------------------------ frozen frames
+def test_detect_frozen_spans_long_run():
+    spans = detect_frozen_spans([1.0] * 20 + [float(i) for i in range(45)])
+    assert spans == [(0, 19, 20)]
+
+
+def test_detect_frozen_spans_short_run_ok():
+    assert detect_frozen_spans([1.0] * 11 + [2.0] * 5) == []
+
+
+def test_detect_frozen_spans_exact_threshold():
+    assert detect_frozen_spans([7] * 12) == [(0, 11, 12)]
+    assert FROZEN_FRAMES_FAIL == 12
+
+
+def test_detect_frozen_spans_tolerance():
+    spans = detect_frozen_spans([1.0, 1.001, 0.999, 1.0] * 4,
+                                tolerance=0.01)
+    assert spans == [(0, 15, 16)]
+    assert detect_frozen_spans([1.0, 1.001, 0.999, 1.0] * 4,
+                               tolerance=0.0001) == []
+
+
+def test_detect_frozen_spans_empty():
+    assert detect_frozen_spans([]) == []
+
+
+def test_frozen_frames_wired_into_storyboard():
+    board = _board([make_shot("s1", "a still scene", 2.0)])
+    sigs = [1.0] * 15 + [float(i) for i in range(45)]
+    findings = check_storyboard(board, frozen_signatures={"s1": sigs})
+    frozen = [f for f in findings if f.rule == "frozen_frames"]
+    assert len(frozen) == 1
+    assert frozen[0].severity == "error"
+    assert frozen[0].start_s == 0.0
+    assert abs(frozen[0].end_s - 0.5) < 1e-9  # 15 frames at 30 fps
+
+
+# ------------------------------------------------------- safe box / zones
+def test_caption_safe_box_9_16():
+    assert caption_safe_box(1080, 1920) == (90.0, 260.0, 900.0, 1400.0)
+
+
+def test_caption_safe_box_scaled():
+    x, y, w, h = caption_safe_box(540, 960)
+    assert (x, y, w, h) == (45.0, 130.0, 450.0, 700.0)
+
+
+def test_subtitle_zone():
+    assert subtitle_zone(1920) == (1536.0, 1824.0)
+
+
+def test_caption_band_top():
+    assert caption_band_top(1920) == 1600.0
+
+
+def test_caption_safe_wired():
+    board = _board([_clean_shot()])
+    # y=100 is above the safe box top (y=260) at 1080x1920.
+    layer = Layer("t1", "s1", x=100, y=100, w=800, h=60, text="hi")
+    rules = [f.rule for f in check_storyboard(board, [layer])]
+    assert "caption_safe" in rules
+
+
+def test_subtitle_zone_wired():
+    board = _board([_clean_shot()])
+    layer = Layer("t1", "s1", x=140, y=1000, w=800, h=60, text="hi",
+                  role="subtitle")
+    rules = [f.rule for f in check_storyboard(board, [layer])]
+    assert "subtitle_zone" in rules
+    assert "caption_safe" not in rules  # inside the safe box
+
+
+def test_good_subtitle_passes_both():
+    board = _board([_clean_shot()])
+    layer = Layer("t1", "s1", x=140, y=1560, w=800, h=60, text="hello",
+                  font_size=56, role="subtitle")
+    assert check_storyboard(board, [layer]) == []
+
+
+def test_caption_band_wired():
+    board = _board([_clean_shot()])
+    panel = Layer("p1", "s1", kind="figure", x=100, y=1700, w=800, h=100,
+                  role="panel")
+    rules = [f.rule for f in check_storyboard(board, [panel])]
+    assert "caption_band" in rules
+
+
+def test_caption_band_clear_panel_passes():
+    board = _board([_clean_shot()])
+    panel = Layer("p1", "s1", kind="figure", x=100, y=1400, w=800, h=100,
+                  role="panel")
+    assert "caption_band" not in [f.rule for f in
+                                  check_storyboard(board, [panel])]
+
+
+def test_subject_size_wired():
+    board = _board([_clean_shot()])
+    small = Layer("f1", "s1", kind="figure", x=400, y=500, w=500, h=800,
+                  role="subject")
+    rules = [f.rule for f in check_storyboard(board, [small])]
+    assert "subject_too_small" in rules
+    assert "subject_unit_too_small" not in rules
+    tiny = Layer("f2", "s1", kind="figure", x=200, y=500, w=700, h=15,
+                 role="subject")
+    rules = [f.rule for f in check_storyboard(board, [tiny])]
+    assert "subject_unit_too_small" in rules
+    assert "subject_too_small" not in rules
+    big = Layer("f3", "s1", kind="figure", x=200, y=500, w=700, h=800,
+                role="subject")
+    assert check_storyboard(board, [big]) == []
+
+
+# ------------------------------------------------------- three questions
+def test_three_question_test_pass():
+    res = three_question_test("a red blood cell", "folds into a ball",
+                              "the cell bends because the bead is wrong")
+    assert res["passed"] is True
+    assert res["failures"] == []
+
+
+def test_three_question_test_generic_subject_fails():
+    res = three_question_test("some dots", "change colour",
+                              "the viewer learns something")
+    assert res["q1_what"] is False
+    assert res["passed"] is False
+
+
+def test_three_question_test_no_action_fails():
+    res = three_question_test("a string of beads", "nothing",
+                              "the viewer learns something")
+    assert res["q2_doing"] is False
+
+
+def test_three_question_test_no_understanding_fails():
+    res = three_question_test("a string of beads", "folds",
+                              "a string of beads")
+    assert res["q3_understand"] is False
+
+
+def test_three_question_wired_into_storyboard():
+    board = _board([make_shot("s1", "a red blood cell", 4.0)])
+    findings = check_storyboard(
+        board, shot_tests={"s1": ("some dots", "moves", "it is a cell")})
+    assert any(f.rule == "three_question" for f in findings)
+    findings = check_storyboard(
+        board,
+        shot_tests={"s1": {"subject": "a red blood cell",
+                           "action": "folds into a ball",
+                           "understanding": "the cell bends"}})
+    assert not any(f.rule == "three_question" for f in findings)
+
+
+# ------------------------------------------------------- audio presence
+def _tone(seed=0, n=8000, freq=440.0):
+    rng = np.random.default_rng(seed)
+    t = np.arange(n) / 8000.0
+    return np.sin(2 * np.pi * freq * t) + 0.05 * rng.standard_normal(n)
+
+
+def test_audio_presence_identical():
+    src = _tone()
+    res = audio_presence_correlation(src * 0.8, src, sr=8000)
+    assert abs(res["correlation"] - 1.0) < 0.01
+    assert abs(res["gain"] - 0.8) < 0.02
+    assert abs(res["lag_s"]) < 0.01
+
+
+def test_audio_presence_delayed():
+    src = _tone()
+    rendered = np.roll(src, 400)  # 50 ms late
+    res = audio_presence_correlation(rendered, src, sr=8000)
+    assert res["correlation"] > 0.9
+    assert abs(res["lag_s"] - 0.05) < 0.01
+
+
+def test_audio_presence_missing():
+    src = _tone(seed=0, freq=440.0)
+    other = _tone(seed=99, freq=880.0)  # different tone + different noise
+    res = check_audio_presence(other, src, sr=8000)
+    assert res["correlation"] < 0.2
+    assert res["verdict"] == "missing"
+    assert res["present"] is False
+
+
+def test_audio_presence_present_verdict():
+    src = _tone()
+    res = check_audio_presence(src * 0.8, src, sr=8000)
+    assert res["verdict"] == "present"
+    assert res["present"] is True
+
+
+# ------------------------------------------------------------ freeze probe
+def test_freeze_probe_identical_frames():
+    a = np.zeros((4, 4))
+    assert freeze_probe(a, a.copy()) == {"frozen": True, "mean_diff": 0.0}
+
+
+def test_freeze_probe_different_frames():
+    a = np.zeros((4, 4))
+    b = np.full((4, 4), 0.5)
+    res = freeze_probe(a, b)
+    assert res["frozen"] is False
+    assert res["mean_diff"] == 0.5
+
+
+def test_freeze_probe_uint8_scaling():
+    a = np.zeros((2, 2), dtype=np.uint8)
+    b = np.full((2, 2), 255, dtype=np.uint8)
+    assert freeze_probe(a, b)["mean_diff"] == 1.0
+
+
+def test_freeze_probe_pair():
+    frames = [np.zeros((2, 2)) for _ in range(30)]
+    frames += [np.full((2, 2), 0.5) for _ in range(30)]
+    res = freeze_probe_pair(frames, fps=30, t=0.0)
+    assert res["frozen"] is True
+    assert res["frame_a"] == 0 and res["frame_b"] == 24
+    res = freeze_probe_pair(frames, fps=30, t=0.5)
+    assert res["frozen"] is False
+    assert res["frame_a"] == 15 and res["frame_b"] == 39
+
+
+# --------------------------------------------------------- reaction window
+def test_reaction_window():
+    assert reaction_window(2.0, fps=30) == (1.9, 2.0)
+
+
+def test_check_reaction_on_time():
+    assert check_reaction(1.9, 2.0, fps=30)["on_time"] is True
+    assert check_reaction(2.0, 2.0, fps=30)["on_time"] is True
+    assert check_reaction(1.95, 2.0, fps=30)["offset_frames"] == 1.5
+
+
+def test_check_reaction_off_time():
+    assert check_reaction(2.05, 2.0, fps=30)["on_time"] is False
+    assert check_reaction(1.8, 2.0, fps=30)["on_time"] is False
+
+
+# -------------------------------------------------------- readability traps
+def test_list_readability_traps():
+    traps = list_readability_traps()
+    assert len(traps) == 6
+    ids = [t["id"] for t in traps]
+    assert "swing-two-ropes" in ids
+    assert "flag-period" in ids
+    assert all("fix" in t and "message" in t for t in traps)
+
+
+def test_readability_trap_flagged():
+    shot = make_shot("s1", "a child on a swing", 4.0)
+    findings = check_readability_traps(shot, 0.0, 4.0)
+    assert len(findings) == 1
+    assert findings[0].rule == "readability_trap"
+    assert "swing" in findings[0].message
+
+
+def test_readability_trap_satisfied():
+    shot = make_shot("s1", "a child on a swing with two ropes", 4.0)
+    assert check_readability_traps(shot, 0.0, 4.0) == []
+
+
+def test_readability_trap_wired_into_storyboard():
+    board = _board([make_shot("s1", "a flag waves over the town", 4.0)])
+    findings = check_storyboard(board)
+    assert any(f.rule == "readability_trap" for f in findings)
+
+
+# ---------------------------------------------------------------- film gate
+def test_film_gate_all_ok():
+    res = check_film_gate(0.02, 0.1, 0.1)
+    assert [r["level"] for r in res] == ["ok", "ok", "ok"]
+
+
+def test_film_gate_yellow_and_red():
+    res = check_film_gate(0.04, 0.1, 0.1)
+    assert res[0]["level"] == "yellow"
+    res = check_film_gate(0.07, 0.5, 0.35)
+    assert [r["level"] for r in res] == ["red", "red", "red"]
+
+
+def test_film_gate_threshold_values():
+    res = check_film_gate(0.035, 0.3, 0.30)
+    assert res[0]["level"] == "yellow"
+    assert res[1]["level"] == "red"
+    assert res[2]["level"] == "red"
+
+
+# ------------------------------------------------------- clean board still
+def test_clean_board_still_passes_with_new_params():
+    board = _board([_clean_shot()])
+    report = check_report(board, shot_tests={}, frozen_signatures={})
+    assert report["passed"] is True
+    assert report["errors"] == 0 and report["warnings"] == 0
+
+
+# ------------------------------------------------------- seek gates (G1/G2/G3)
+def _pure_renderer(t):
+    """A deterministic frame: pure function of t (a moving gradient)."""
+    x = (np.arange(4, dtype=np.float64) / 3.0 + float(t)) % 1.0
+    return np.tile(x, (4, 1))
+
+
+def _stateful_renderer():
+    """Counts calls and adds the count: same t, different pixels."""
+    calls = {"n": 0}
+
+    def render(t):
+        calls["n"] += 1
+        return _pure_renderer(t) + calls["n"] * 0.01
+
+    return render
+
+
+def _order_dependent_renderer():
+    """Remembers the last t: rendering backwards changes the pixels."""
+    last = {"t": None}
+
+    def render(t):
+        t = float(t)
+        out = _pure_renderer(t)
+        if last["t"] is not None and t < last["t"]:
+            out = out + 0.5
+        last["t"] = t
+        return out
+
+    return render
+
+
+def test_seek_gates_deterministic_renderer_passes():
+    res = seek_gates(_pure_renderer, [0.0, 0.5, 1.0, 2.0],
+                     cold_render_frame=_pure_renderer)
+    assert res["ok"] is True
+    assert res["g1"]["pass"] is True and res["g1"]["worst_diff"] == 0.0
+    assert res["g2"]["pass"] is True and res["g2"]["worst_diff"] == 0.0
+    assert res["g3"]["pass"] is True and res["g3"]["worst_diff"] == 0.0
+
+
+def test_seek_gate_g1_fails_on_stateful_renderer():
+    res = seek_gate_g1(_stateful_renderer(), [0.0, 0.5, 1.0])
+    assert res["pass"] is False
+    assert res["worst_diff"] > 0.0
+    assert res["worst_time"] in (0.0, 0.5, 1.0)
+
+
+def test_seek_gate_g2_fails_on_order_dependent_renderer():
+    res = seek_gate_g2(_order_dependent_renderer(), [0.0, 0.5, 1.0])
+    assert res["pass"] is False
+    assert res["worst_diff"] > 0.0
+
+
+def test_seek_gate_g3_fails_on_different_cold_renderer():
+    cold = lambda t: _pure_renderer(t) + 0.25  # noqa: E731
+    res = seek_gate_g3(_pure_renderer, cold, [0.0, 1.0])
+    assert res["pass"] is False
+    assert abs(res["worst_diff"] - 0.25) < 1e-9
+
+
+def test_seek_gate_g3_skipped_without_cold_renderer():
+    res = seek_gate_g3(_pure_renderer, None, [0.0, 1.0])
+    assert res["pass"] is None
+    assert seek_gates(_pure_renderer, [0.0, 1.0])["ok"] is True
+
+
+def test_seek_gates_tolerance_allows_gpu_noise():
+    # A renderer that jitters by <= 2/255 passes at a 2/255 tolerance.
+    def jittery(t):
+        return _pure_renderer(t) + 0.005
+
+    res = seek_gates(_pure_renderer, [0.0, 1.0],
+                     cold_render_frame=jittery, tolerance=2.0 / 255.0)
+    assert res["ok"] is True
+    res_strict = seek_gates(_pure_renderer, [0.0, 1.0],
+                            cold_render_frame=jittery)
+    assert res_strict["ok"] is False
+
+
+
+def test_detect_pops_flags_spike_not_steady_motion():
+    steady=[0.01]*20
+    assert detect_pops(steady)==[]
+    spiked=[0.01]*10+[0.20]+[0.01]*10
+    pops=detect_pops(spiked)
+    assert [p["index"] for p in pops]==[10] and pops[0]["ratio"]>4
+    assert detect_pops([0.001]*5+[0.01]+[0.001]*5)==[]  # below min_diff
+
+
+def test_detect_pops_bad_inputs_raise():
+    for bad in (lambda: detect_pops([0.1],factor=1.0),
+                lambda: detect_pops([-0.1,0.1])):
+        try:
+            bad(); raise AssertionError("should raise")
+        except ValueError:
+            pass
+
+
+def test_loop_seam_position_and_velocity():
+    a=np.zeros((4,4)); b=np.full((4,4),0.01)
+    assert loop_seam(a,a,prev_frame=b,next_frame=b)["pass"] is True
+    far=np.full((4,4),0.5)
+    res=loop_seam(a,far)
+    assert res["pass"] is False and res["velocity_diff"] is None
+    # position matches but velocity jumps: step in 0, step out large
+    res2=loop_seam(a,a,prev_frame=a,next_frame=far)
+    assert res2["pass"] is False and res2["velocity_diff"]>0.4
+
+
+def test_beat_frame_plan_one_frame_per_beat():
+    plan=beat_frame_plan(120, 2.0, fps=30)  # beat every 0.5s
+    assert [p["frame"] for p in plan]==[0,15,30,45,59]  # last clamped
+    assert [p["beat"] for p in plan]==[0,1,2,3,4]
+
+
+def test_beat_frame_plan_thins_and_dedupes():
+    plan=beat_frame_plan(120, 60.0, fps=30, max_frames=10)
+    assert 0<len(plan)<=10 and plan[0]["frame"]==0
+    fast=beat_frame_plan(600, 0.2, fps=10)  # beats collapse onto frames
+    frames=[p["frame"] for p in fast]
+    assert frames==sorted(set(frames))
+
+
+def test_beat_frame_plan_bad_inputs_raise():
+    for bad in (lambda: beat_frame_plan(0,1.0),
+                lambda: beat_frame_plan(120,0),
+                lambda: beat_frame_plan(120,1.0,fps=0)):
+        try:
+            bad(); raise AssertionError("should raise")
+        except ValueError:
+            pass
+
+
+
+def test_flash_audit_strobe_fails_calm_passes():
+    strobe=[0.0,1.0]*30  # alternating every frame at 30fps
+    r=flash_audit(strobe, fps=30)
+    assert not r["passed"] and r["max_general_per_second"]>3
+    calm=[0.5]*60
+    r2=flash_audit(calm, fps=30)
+    assert r2["passed"] and r2["general_flashes"]==0
+    gentle=[0.5,0.55]*30  # below min_change
+    assert flash_audit(gentle, fps=30)["passed"]
+
+def test_flash_audit_red_series_and_limit():
+    lum=[0.5]*60
+    reds=[0.0,1.0]*30
+    r=flash_audit(lum, fps=30, reds=reds)
+    assert not r["passed"] and r["max_red_per_second"]>3
+    slow=[0.0]*15+[1.0]*15+[0.0]*15+[1.0]*15  # 1 flash per second
+    assert flash_audit(slow, fps=30)["passed"]
+
+def test_flash_audit_bad_inputs_raise():
+    for bad in (lambda: flash_audit([0.5], fps=0),
+                lambda: flash_audit([1.5], fps=30),
+                lambda: flash_audit([0.5,0.5], fps=30, reds=[0.0])):
+        try:
+            bad(); raise AssertionError("should raise")
+        except ValueError:
+            pass
+
+def test_karaoke_cues_groups_by_words_gap_and_duration():
+    words=[("a",0.0,0.3),("b",0.3,0.6),("c",0.6,0.9),("d",2.0,2.3)]
+    cues=karaoke_cues(words, max_words=2)
+    assert [c["text"] for c in cues]==["a b","c","d"]
+    assert cues[0]["start_s"]==0.0 and cues[-1]["end_s"]==2.3
+    assert karaoke_cues([])==[]
+
+def test_karaoke_active_highlight_and_gaps():
+    cues=karaoke_cues([("a",0.0,0.3),("b",0.5,0.8),("c",3.0,3.3)])
+    assert karaoke_active(cues,0.1)==(0,0)
+    assert karaoke_active(cues,0.4)==(0,0)  # intra-cue gap keeps highlight
+    assert karaoke_active(cues,0.6)==(0,1)
+    assert karaoke_active(cues,1.5) is None
+    assert karaoke_active(cues,3.3)==(1,0)
+
+def test_karaoke_bad_inputs_raise():
+    for bad in (lambda: karaoke_cues([("a",1.0,0.5)]),
+                lambda: karaoke_cues([("b",1.0,1.2),("a",0.0,0.2)]),
+                lambda: karaoke_cues([("a",0.0,0.2)], max_words=0)):
+        try:
+            bad(); raise AssertionError("should raise")
+        except ValueError:
+            pass
+
+def test_rerender_plan_merges_and_pads():
+    r=rerender_plan([2.0,(2.4,3.0),8.0], duration_s=10.0, fps=30, pad_s=0.25)
+    assert len(r["ranges"])==2
+    assert r["ranges"][0]["start_frame"]==int(1.75*30)
+    assert r["total_frames"]==300 and 0<r["saved_fraction"]<1
+
+def test_rerender_plan_clamps_to_film():
+    r=rerender_plan([0.0,10.0], duration_s=10.0, fps=30, pad_s=1.0)
+    assert r["ranges"][0]["start_frame"]==0
+    assert r["ranges"][-1]["end_frame"]==300  # never frame N
+    assert rerender_plan([],10.0)["frames"]==0
+
+def test_rerender_plan_bad_inputs_raise():
+    for bad in (lambda: rerender_plan([1.0],0),
+                lambda: rerender_plan([(3.0,2.0)],10.0),
+                lambda: rerender_plan([1.0],10.0,fps=0)):
+        try:
+            bad(); raise AssertionError("should raise")
+        except ValueError:
+            pass
+
+
+def test_shutter_plan_still_cheap_fast_pays():
+    r=shutter_subframe_plan([0.0, 100.0, 400.0, 2000.0], fps=30)
+    assert [f["subframes"] for f in r["frames"]]==[1,8,32,32]
+    assert r["total_subframes"]==73 and 0<r["saved_fraction"]<1
+
+def test_shutter_plan_times_centred_in_frame():
+    r=shutter_subframe_plan([100.0], fps=30, shutter=0.5)
+    times=r["frames"][0]["times_s"]
+    assert len(times)==8
+    assert abs((times[0]+times[-1])/2 - 0.5/30) < 1e-12
+    assert 0 <= times[0] and times[-1] < 1/30
+    assert shutter_subframe_plan([],30)["total_subframes"]==0
+
+def test_shutter_plan_bad_inputs_raise():
+    for bad in (lambda: shutter_subframe_plan([-1.0]),
+                lambda: shutter_subframe_plan([1.0], shutter=0),
+                lambda: shutter_subframe_plan([1.0], tiers=(8,8))):
+        try:
+            bad(); raise AssertionError("should raise")
+        except ValueError:
+            pass
+
+
+def test_cue_audit_clean_timeline_ok():
+    r=cue_mark_audit({"hook":0,"reveal":5,"end":16},
+                     [{"start":0,"end":5},{"start":5,"end":16}],
+                     [{"t":0},{"t":5.0}], fps=30)
+    assert r["ok"] and r["orphan_cues"]==[] and r["silent_cuts"]==[]
+
+def test_cue_audit_orphan_and_silent_cut():
+    r=cue_mark_audit({"hook":0,"reveal":5}, [(0,5),(5,9)], [0.0, 2.5], fps=30)
+    assert r["orphan_cues"]==[2.5] and r["silent_cuts"]==[5.0] and not r["ok"]
+    r2=cue_mark_audit({"hook":0}, [(0,5),(5,9)], [0.0], allowed_silent=[5.0])
+    assert r2["ok"]
+
+def test_cue_audit_one_frame_tolerance_and_bad():
+    r=cue_mark_audit([5.0], [(5.0,9.0)], [5.0+1/30], fps=30)
+    assert r["ok"]
+    for bad in (lambda: cue_mark_audit([],[],[],fps=0),
+                lambda: cue_mark_audit([],[(3,2)],[]),
+                lambda: cue_mark_audit([],[],[-1.0])):
+        try:
+            bad(); raise AssertionError("should raise")
+        except ValueError:
+            pass
+
+
+if __name__ == "__main__":
+    import traceback
+    names = [n for n in sorted(dir()) if n.startswith("test_")]
+    failed = 0
+    for name in names:
+        try:
+            globals()[name]()
+            print(f"PASS {name}")
+        except Exception:
+            failed += 1
+            print(f"FAIL {name}")
+            traceback.print_exc()
+    print(f"{len(names) - failed}/{len(names)} passed")
+    raise SystemExit(1 if failed else 0)

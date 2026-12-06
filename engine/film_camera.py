@@ -38,7 +38,242 @@ __all__ = [
     "dolly_parallax",
     "handheld_shake",
     "apply_move",
+    # Directing numbers (video-editor-skills / video-talkcraft studies).
+    "ZOOM_ALTERNATION",
+    "PUNCH_IN_SCALE",
+    "PUSH_IN_FRACTION",
+    "PUSH_IN_MIN_S",
+    "PUSH_IN_MAX_S",
+    "PUNCH_OUT_SCALE",
+    "PUNCH_IN_SCALE_CUT",
+    "SLOW_PUSH_RANGE",
+    "MAX_STATIC_HOLD_FRAMES",
+    "DOF_TABLE",
+    "zoom_alternation",
+    "alternate_zoom",
+    "punch_in_scale",
+    "push_in_12pct",
+    "punch_scale",
+    "slow_push_scale",
+    "ease_out_burst_scale",
+    "creeping_hold_ok",
+    "continuous_camera_ok",
+    "dof_blur",
+    "log_space_zoom",
+    "om_space_focus",
+    "om_space_camera",
 ]
+
+# Jump cuts alternate 100% / 107.5%; a new scene always starts at 100%.
+ZOOM_ALTERNATION = (1.00, 1.075)
+# Punch-in 115% — for the punchline line only, nowhere else.
+PUNCH_IN_SCALE = 1.15
+# Push-in 12% over 16–20 s (far/close optimised Ken Burns numbers).
+PUSH_IN_FRACTION = 0.12
+PUSH_IN_MIN_S = 16.0
+PUSH_IN_MAX_S = 20.0
+# Cut punch: 1.28x out / 1.50x in.
+PUNCH_OUT_SCALE = 1.28
+PUNCH_IN_SCALE_CUT = 1.50
+# One extremely slow push/pull per scene: 1.00 -> 1.04–1.06 (or reverse).
+SLOW_PUSH_RANGE = (1.04, 1.06)
+# Creeping holds: no static hold may last 4 frames or more — the frame
+# must always be creeping, even if only by the slow push.
+MAX_STATIC_HOLD_FRAMES = 4
+
+# Depth-of-field table: (focus distance band) -> blur radius in px and
+# the aperture that reads with it. Own numbers for the Pen's DOF model.
+DOF_TABLE = {
+    "near": {"focus_frac": 0.25, "blur_px": 10.0, "aperture": "f/1.8"},
+    "mid": {"focus_frac": 0.50, "blur_px": 5.0, "aperture": "f/2.8"},
+    "far": {"focus_frac": 0.75, "blur_px": 2.0, "aperture": "f/5.6"},
+    "deep": {"focus_frac": 0.50, "blur_px": 0.0, "aperture": "f/11"},
+}
+
+
+def zoom_alternation(shot_index):
+    """Jump-cut zoom for shot *shot_index*: 1.00, 1.075, 1.00, ...
+
+    A new scene always starts at 100% (shot index 0 -> 1.00).
+    """
+    if int(shot_index) < 0:
+        raise ValueError("shot_index must be non-negative")
+    return ZOOM_ALTERNATION[int(shot_index) % 2]
+
+
+def alternate_zoom(previous_scale):
+    """The other zoom of the alternation: 1.00 <-> 1.075."""
+    prev = float(previous_scale)
+    if abs(prev - ZOOM_ALTERNATION[0]) < 1e-9:
+        return ZOOM_ALTERNATION[1]
+    if abs(prev - ZOOM_ALTERNATION[1]) < 1e-9:
+        return ZOOM_ALTERNATION[0]
+    raise ValueError("previous scale %.3f is not part of the "
+                     "100%% / 107.5%% alternation" % prev)
+
+
+def punch_in_scale(is_punchline):
+    """115% punch-in — only when *is_punchline* is true, else 1.00.
+
+    The punch-in belongs to the punchline line only; any other line
+    stays at 100%.
+    """
+    return PUNCH_IN_SCALE if is_punchline else 1.0
+
+
+def push_in_12pct(t, duration):
+    """Ken Burns push-in: scale 1.00 -> 1.12 over *duration* seconds.
+
+    *duration* must be in [16, 20] s (the far/close-optimised window);
+    the move eases in and out (smoothstep), so the midpoint is 1.06.
+    """
+    duration = float(duration)
+    if not (PUSH_IN_MIN_S <= duration <= PUSH_IN_MAX_S):
+        raise ValueError("push-in duration must be in [%.0f, %.0f] s, "
+                         "got %.1f" % (PUSH_IN_MIN_S, PUSH_IN_MAX_S,
+                                       duration))
+    phase = max(0.0, min(1.0, float(t) / duration))
+    u = phase * phase * (3.0 - 2.0 * phase)
+    return 1.0 + PUSH_IN_FRACTION * u
+
+
+def punch_scale(direction):
+    """Cut punch scale: ``"out"`` -> 1.28x, ``"in"`` -> 1.50x."""
+    if direction == "out":
+        return PUNCH_OUT_SCALE
+    if direction == "in":
+        return PUNCH_IN_SCALE_CUT
+    raise ValueError("punch direction must be 'out' or 'in'")
+
+
+def slow_push_scale(t, duration, target=1.05, direction="in"):
+    """One extremely slow push/pull: 1.00 -> *target* over *duration*.
+
+    *target* must be in [1.04, 1.06] for a push (``direction="in"``)
+    or the same range reversed for a pull (``"out"``: 1.06 -> 1.00
+    style, i.e. start at *target*, end at 1.00). Only ONE such move
+    per scene; the move is linear in log space so it never lunges.
+    """
+    target = float(target)
+    lo, hi = SLOW_PUSH_RANGE
+    if not (lo <= target <= hi):
+        raise ValueError("slow push target must be in [%.2f, %.2f], "
+                         "got %.3f" % (lo, hi, target))
+    if float(duration) <= 0:
+        raise ValueError("duration must be positive")
+    phase = max(0.0, min(1.0, float(t) / float(duration)))
+    if direction == "in":
+        return math.exp(phase * math.log(target))
+    if direction == "out":
+        return math.exp((1.0 - phase) * math.log(target))
+    raise ValueError("direction must be 'in' or 'out'")
+
+
+def ease_out_burst_scale(t, duration, peak=0.06):
+    """Ease-out burst move: fast start, settle — scale 1 -> 1+peak.
+
+    Cubic ease-out: most of the move happens in the first third, then
+    it settles. At t = 0 the scale is 1.0, at t = duration it is
+    exactly 1 + *peak*.
+    """
+    if float(duration) <= 0:
+        raise ValueError("duration must be positive")
+    phase = max(0.0, min(1.0, float(t) / float(duration)))
+    u = 1.0 - (1.0 - phase) ** 3
+    return 1.0 + float(peak) * u
+
+
+def creeping_hold_ok(hold_frames):
+    """True when a hold is shorter than 4 frames.
+
+    A hold of 4 frames or more is a static hold: the frame has gone
+    dead. Holds must creep (the slow push covers them).
+    """
+    return int(hold_frames) < MAX_STATIC_HOLD_FRAMES
+
+
+def continuous_camera_ok(shots):
+    """One continuous camera over one board: all shots share one rig.
+
+    *shots* is a list of shot dicts (or Shot objects) whose ``camera``
+    dicts carry a ``"rig"`` id. Returns ``{"ok": bool, "rigs": [...]}``;
+    ok only when every shot names the same rig.
+    """
+    rigs = []
+    for s in shots:
+        cam = s.get("camera", {}) if isinstance(s, dict) else \
+            getattr(s, "camera", {})
+        rigs.append(cam.get("rig", "default"))
+    return {"ok": len(set(rigs)) <= 1, "rigs": rigs}
+
+
+def dof_blur(depth):
+    """Depth-of-field blur radius (px) for a depth in [0, 1].
+
+    Interpolates the DOF table: near (depth 0) blurs most, far
+    (depth 1) least. Depth 0 -> 10 px, 0.5 -> 5 px, 1 -> 2 px
+    (piecewise linear through the table's near/mid/far points).
+    """
+    d = max(0.0, min(1.0, float(depth)))
+    near = DOF_TABLE["near"]["blur_px"]
+    mid = DOF_TABLE["mid"]["blur_px"]
+    far = DOF_TABLE["far"]["blur_px"]
+    if d <= 0.5:
+        return near + (mid - near) * (d / 0.5)
+    return mid + (far - mid) * ((d - 0.5) / 0.5)
+
+
+def log_space_zoom(t, duration, start=1.0, end=1.12):
+    """Zoom in log space: scale = exp(lerp(log start, log end, phase)).
+
+    Linear interpolation of the scale makes the camera translate and
+    then lunge; interpolating the logarithm keeps the perceived speed
+    constant. At t = 0 the scale is *start*, at t = duration it is
+    *end*; the midpoint is sqrt(start * end).
+    """
+    if float(duration) <= 0:
+        raise ValueError("duration must be positive")
+    if float(start) <= 0 or float(end) <= 0:
+        raise ValueError("zoom scales must be positive")
+    phase = max(0.0, min(1.0, float(t) / float(duration)))
+    return math.exp((1.0 - phase) * math.log(float(start))
+                    + phase * math.log(float(end)))
+
+
+def om_space_focus(scale):
+    """OM.space camera model: focus is proportional to 1 / scale.
+
+    As the camera pushes in, the focus plane tightens in inverse
+    proportion — the subject stays sharp while the background melts.
+    """
+    s = float(scale)
+    if s <= 0:
+        raise ValueError("scale must be positive")
+    return 1.0 / s
+
+
+def om_space_camera(t, duration, end_scale=1.05, drift_px=6.0,
+                    frame_size=(1080, 1920)):
+    """OM.space camera model at time *t*: one slow log-space push plus
+    a tiny constant drift, so the frame never goes dead.
+
+    Returns ``{"scale", "focus", "dx", "dy"}`` — scale from
+    ``log_space_zoom`` (1.00 -> *end_scale*), focus = 1 / scale, and a
+    drift offset in pixels (sine drift, *drift_px* amplitude, one
+    full sway per shot).
+    """
+    if float(duration) <= 0:
+        raise ValueError("duration must be positive")
+    phase = max(0.0, min(1.0, float(t) / float(duration)))
+    scale = log_space_zoom(t, duration, 1.0, end_scale)
+    angle = 2.0 * math.pi * phase
+    return {
+        "scale": scale,
+        "focus": om_space_focus(scale),
+        "dx": float(drift_px) * math.sin(angle),
+        "dy": float(drift_px) * 0.5 * math.sin(angle + 1.1),
+        "frame_size": tuple(frame_size),
+    }
 
 # Keyframe-track easing names understood by motion_tracks.sample.
 _EASES = ("linear", "smooth", "hold")
@@ -154,6 +389,13 @@ def camera_transform(frame, t, duration, move):
       back to 1.0.
     - ``{"kind": "shake", "amplitude": 3.0}`` — handheld micro-shake
       added on top of the identity view.
+    - ``{"kind": "punch-in", "punchline": True}`` — 115% punch-in,
+      punchline line only (``punchline`` false -> identity).
+    - ``{"kind": "slow-push", "target": 1.05}`` — one extremely slow
+      log-space push 1.00 -> 1.04–1.06 over the shot.
+    - ``{"kind": "log-push-in", "zoom": 0.12}`` — push-in in log
+      space (constant perceived speed, no lunge).
+    - ``{"kind": "burst", "peak": 0.06}`` — ease-out burst move.
     - ``{"kind": "static"}`` — no move.
 
     An optional ``"track"`` key (list of keyframes) replaces the
@@ -186,9 +428,77 @@ def camera_transform(frame, t, duration, move):
     if kind == "shake":
         dx, dy = handheld_shake(t, float(move.get("amplitude", 3.0)))
         return pan(frame, dx / frame.shape[1], dy / frame.shape[0])
+    if kind == "punch-in":
+        scale = punch_in_scale(bool(move.get("punchline", False)))
+        return zoom(frame, scale, move.get("cx"), move.get("cy"))
+    if kind == "slow-push":
+        scale = slow_push_scale(t, duration,
+                                float(move.get("target", 1.05)),
+                                move.get("direction", "in"))
+        return zoom(frame, scale, move.get("cx"), move.get("cy"))
+    if kind == "log-push-in":
+        scale = log_space_zoom(t, duration, 1.0,
+                               1.0 + float(move.get("zoom", 0.12)))
+        return zoom(frame, scale, move.get("cx"), move.get("cy"))
+    if kind == "burst":
+        scale = ease_out_burst_scale(t, duration,
+                                     float(move.get("peak", 0.06)))
+        return zoom(frame, scale, move.get("cx"), move.get("cy"))
     raise ValueError(f"unknown camera move kind: {kind!r}")
 
 
 def apply_move(frame, move, t=0.0, duration=1.0):
     """Alias for :func:`camera_transform` (short name for pipelines)."""
     return camera_transform(frame, t, duration, move)
+
+
+# --- Previs control-bundle model (2026-12-06, from-scratch) ---
+# Model studied: wassermanproductions/motion-previs-studio (Apache-2.0):
+# subject-masked background camera solve + control-layer bundle. The
+# AI-video generation route is excluded; only the planning model is kept.
+
+CONTROL_LAYERS = ("pose", "depth", "edges", "mask", "animatic",
+                  "contact_sheet")
+
+
+def camera_solve_plan(frames, min_inlier_ratio=0.5):
+    """Plan a subject-masked camera solve from per-frame flow stats.
+
+    Each frame is a dict with ``background_points`` (flow samples outside
+    the subject mask), ``inliers`` (RANSAC similarity-fit inliers) and
+    optional ``pan``/``tilt``/``zoom``/``roll`` recovered values. Frames
+    with no background points or an inlier ratio below the gate are
+    reported unsolved -- never invented.
+    """
+    if not 0.0 < float(min_inlier_ratio) <= 1.0:
+        raise ValueError("min_inlier_ratio must be in (0, 1]")
+    solved, unsolved = [], []
+    for i, fr in enumerate(frames):
+        pts = int(fr.get("background_points", 0))
+        inl = int(fr.get("inliers", 0))
+        if pts < 0 or inl < 0 or inl > pts:
+            raise ValueError(f"frame {i}: inliers must be within points")
+        ratio = (inl / pts) if pts else 0.0
+        if pts and ratio >= float(min_inlier_ratio):
+            solved.append({"frame": i, "inlier_ratio": round(ratio, 4),
+                           "pan": float(fr.get("pan", 0.0)),
+                           "tilt": float(fr.get("tilt", 0.0)),
+                           "zoom": float(fr.get("zoom", 1.0)),
+                           "roll": float(fr.get("roll", 0.0))})
+        else:
+            unsolved.append({"frame": i, "inlier_ratio": round(ratio, 4),
+                             "reason": "no background points" if not pts
+                             else "inlier ratio below gate"})
+    return {"solved": solved, "unsolved": unsolved,
+            "coverage": round(len(solved) / len(frames), 4) if frames else 0.0}
+
+
+def control_bundle_plan(available, required=CONTROL_LAYERS):
+    """Check a previs control bundle: required layers present or named."""
+    have = [str(a) for a in available]
+    if len(set(have)) != len(have):
+        raise ValueError("duplicate layers in bundle")
+    unknown = [a for a in have if a not in required]
+    missing = [r for r in required if r not in have]
+    return {"ready": not missing, "present": [r for r in required
+            if r in have], "missing": missing, "unknown": unknown}

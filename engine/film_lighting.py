@@ -35,6 +35,13 @@ __all__ = [
     "apply_film_style",
     "fade",
     "sun_position",
+    # Value layering + low-sun / night (huashu-art-motion study).
+    "VALUE_LAYERS",
+    "LOW_SUN",
+    "NIGHT_LIGHT",
+    "value_layering",
+    "low_sun",
+    "night_lighting",
 ]
 
 # (tint RGB multiplier, brightness add) per time of day.
@@ -170,3 +177,99 @@ def sun_position(t, duration, frame_size):
     horizon_y = h * 0.62
     y = horizon_y - eased * h * 0.30
     return x, y
+
+
+# ---------------------------------------------------------------------------
+# Value layering (huashu-art-motion study): a lit form is read in three
+# value layers, not one flat light — a white-hot core, a saturated
+# body, and a darker rim. Low sun and night are the two extreme
+# lighting states of the same model.
+# ---------------------------------------------------------------------------
+
+# Value-layer thresholds (luminance 0..1) and strengths.
+VALUE_LAYERS = {
+    "core_threshold": 0.85,   # above this: white-hot core
+    "rim_threshold": 0.35,    # below this: darker rim
+    "core_lift": 0.10,        # how far the core is pushed toward white
+    "body_saturation": 1.25,  # chroma boost of the saturated body
+    "rim_darken": 0.75,       # rim multiplier (darker)
+}
+# Low sun: warm, low, long shadows. Night: cool moonlight from above.
+LOW_SUN = {"tint": (1.14, 0.86, 0.58), "add": -8.0, "gradient": 0.18,
+           "sun_elevation_deg": 8.0, "colour_temp_k": 3200}
+NIGHT_LIGHT = {"tint": (0.58, 0.68, 1.02), "add": -70.0,
+               "gradient": 0.22, "moon_elevation_deg": 45.0,
+               "colour_temp_k": 7000}
+
+
+def value_layering(frame, strength=1.0):
+    """Paint a frame in three value layers.
+
+    Luminance above ``core_threshold`` (0.85) is lifted toward white
+    (the white-hot core); the middle band keeps its hue but gains
+    chroma (the saturated body, x1.25); luminance below
+    ``rim_threshold`` (0.35) is darkened (the darker rim, x0.75).
+    *strength* in [0, 1] blends from the untouched frame. Returns a
+    uint8 array, same shape as the input.
+    """
+    s = max(0.0, min(1.0, float(strength)))
+    arr = _as_float(frame)
+    lum = (0.299 * arr[..., 0] + 0.587 * arr[..., 1]
+           + 0.114 * arr[..., 2]) / 255.0
+    core = VALUE_LAYERS["core_threshold"]
+    rim = VALUE_LAYERS["rim_threshold"]
+    # White-hot core: lift toward 255 in proportion to how far above
+    # the core threshold the pixel sits.
+    core_w = np.clip((lum - core) / max(1.0 - core, 1e-6), 0.0, 1.0)
+    core_lift = VALUE_LAYERS["core_lift"] * 255.0 * core_w
+    # Saturated body: boost chroma (distance from luminance grey).
+    grey = lum * 255.0
+    sat = VALUE_LAYERS["body_saturation"]
+    body = np.clip(arr + (arr - grey[..., None]) * (sat - 1.0), 0, 255)
+    # Darker rim: scale down where luminance is below the rim line.
+    rim_w = np.clip((rim - lum) / max(rim, 1e-6), 0.0, 1.0)
+    rim_factor = 1.0 - (1.0 - VALUE_LAYERS["rim_darken"]) * rim_w
+    out = body * rim_factor[..., None] + core_lift[..., None]
+    out = np.clip(out, 0, 255)
+    mixed = arr * (1.0 - s) + out * s
+    return _clip_uint8(mixed)
+
+
+def low_sun(frame, strength=1.0):
+    """Low-sun lighting: warm amber light, stronger toward the bottom
+    of the frame (the sun is low, the light rakes upward).
+
+    Tint (1.14, 0.86, 0.58) + a vertical warm gradient of 0.18, sun at
+    8 degrees, 3200 K. *strength* in [0, 1].
+    """
+    s = max(0.0, min(1.0, float(strength)))
+    arr = _as_float(frame)
+    h = arr.shape[0]
+    yy = np.arange(h, dtype=np.float64) / max(h - 1, 1)
+    # Warmth grows toward the bottom of the frame.
+    grad = 1.0 + LOW_SUN["gradient"] * (yy - 0.5)
+    tint = np.asarray(LOW_SUN["tint"], dtype=np.float64)
+    graded = arr * tint + LOW_SUN["add"]
+    graded = graded * grad[:, None, None]
+    out = arr * (1.0 - s) + np.clip(graded, 0, 255) * s
+    return _clip_uint8(out)
+
+
+def night_lighting(frame, strength=1.0):
+    """Night lighting: cool moonlight from above, dark and blue.
+
+    Tint (0.58, 0.68, 1.02) + a vertical cool gradient of 0.22 that
+    keeps the top of the frame (the sky / moon) lighter than the
+    ground. *strength* in [0, 1].
+    """
+    s = max(0.0, min(1.0, float(strength)))
+    arr = _as_float(frame)
+    h = arr.shape[0]
+    yy = np.arange(h, dtype=np.float64) / max(h - 1, 1)
+    # Moonlight falls from the top: the top stays brighter.
+    grad = 1.0 + NIGHT_LIGHT["gradient"] * (0.5 - yy)
+    tint = np.asarray(NIGHT_LIGHT["tint"], dtype=np.float64)
+    graded = arr * tint + NIGHT_LIGHT["add"]
+    graded = graded * grad[:, None, None]
+    out = arr * (1.0 - s) + np.clip(graded, 0, 255) * s
+    return _clip_uint8(out)

@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 
 import numpy as np
@@ -38,6 +39,34 @@ __all__ = [
     "segment_story",
     "generate_click_track",
     "HAS_LIBROSA",
+    # v2: transcript-cut / voice-clock / beat-grid numbers.
+    "silence_map",
+    "word_edges",
+    "scene_edges",
+    "pause_settings",
+    "shorten_pause",
+    "split_air",
+    "voice_clock_beat",
+    "sentence_beats",
+    "check_words_per_second",
+    "check_shot_timing",
+    "cut_beat_error",
+    "flag_off_beat_cuts",
+    "align_to_bar_line",
+    "bgm_section_alignment",
+    "SILENCE_DB",
+    "SILENCE_MIN_S",
+    "WORD_EDGE_START_S",
+    "WORD_EDGE_END_S",
+    "SCENE_LEAD_S",
+    "SCENE_TAIL_S",
+    "PAUSE_SETTINGS",
+    "VOICE_BEAT_OFFSET_S",
+    "MAX_WORDS_PER_SECOND",
+    "SHOT_TAIL_MIN_S",
+    "SHOT_TAIL_WARN_S",
+    "EMPTY_STAGE_MAX_S",
+    "CUT_OFF_BEAT_MAX_S",
 ]
 
 try:
@@ -291,6 +320,215 @@ def segment_story(beats, scenes):
             "n_beats": len(chunk),
         })
     return out
+
+
+# ---------------------------------------------------------------- v2
+# Transcript-cut / voice-clock / beat-grid numbers, from the studied
+# editing skills (video-editor-skills, animate, huashu-motion,
+# video-shotcraft, video-talkcraft, vibe-knowledge-film, lemomo-opuscar).
+# Own implementation from the published numbers; no code copied.
+
+SILENCE_DB = -43.0       # silence map: below -43 dB counts as silence
+SILENCE_MIN_S = 0.25     # ... for at least 0.25 s
+WORD_EDGE_START_S = -0.08  # word edges: start -0.08 s, end +0.12 s
+WORD_EDGE_END_S = 0.12
+SCENE_LEAD_S = 0.5       # scene edges: 0.5 s before the first word
+SCENE_TAIL_S = 0.6       # ... 0.6 s after the last word
+# Pause settings (max_pause / pause_keep): class/tutorial is tight,
+# vlog keeps breathing room.
+PAUSE_SETTINGS = {
+    "class": {"max_pause": 0.5, "pause_keep": 0.3},
+    "vlog": {"max_pause": 1.0, "pause_keep": 0.6},
+}
+VOICE_BEAT_OFFSET_S = 0.3  # voice is the clock: beat ~0.3 s after a
+                           # sentence ends
+MAX_WORDS_PER_SECOND = 3.5  # script pace ceiling
+SHOT_TAIL_MIN_S = 0.5      # shot-tail protection band: hard floor
+SHOT_TAIL_WARN_S = 0.7     # ... warn when a motion lands inside 0.7 s
+EMPTY_STAGE_MAX_S = 1.5    # no empty stage: > 1.5 s to first motion
+CUT_OFF_BEAT_MAX_S = 0.08  # cuts > 80 ms off a beat are flagged
+
+
+def silence_map(y, sr, threshold_db=SILENCE_DB, min_s=SILENCE_MIN_S,
+                window_s=0.01):
+    """Silence spans in a waveform: below ``threshold_db`` for >= ``min_s``.
+
+    RMS per 10 ms window, dBFS. Returns ``[(start_s, end_s), ...]``.
+    """
+    y = np.asarray(y, dtype=np.float64)
+    if y.ndim > 1:
+        y = y.mean(axis=1)
+    if len(y) == 0:
+        return []
+    win = max(1, int(window_s * sr))
+    n_win = int(math.ceil(len(y) / win))
+    spans = []
+    cur = None
+    for i in range(n_win):
+        seg = y[i * win:(i + 1) * win]
+        rms = float(np.sqrt(np.mean(seg ** 2))) if len(seg) else 0.0
+        db = 20.0 * math.log10(rms) if rms > 0 else -120.0
+        if db < threshold_db and cur is None:
+            cur = i * win
+        elif db >= threshold_db and cur is not None:
+            end = i * win
+            if (end - cur) / sr >= min_s:
+                spans.append((round(cur / sr, 4), round(end / sr, 4)))
+            cur = None
+    if cur is not None and (len(y) - cur) / sr >= min_s:
+        spans.append((round(cur / sr, 4), round(len(y) / sr, 4)))
+    return spans
+
+
+def word_edges(word_start_s, word_end_s):
+    """Word edges: start -0.08 s, end +0.12 s (soft consonants kept)."""
+    return (round(float(word_start_s) + WORD_EDGE_START_S, 4),
+            round(float(word_end_s) + WORD_EDGE_END_S, 4))
+
+
+def scene_edges(first_word_start_s, last_word_end_s):
+    """Scene edges: 0.5 s before the first word, 0.6 s after the last."""
+    return (round(float(first_word_start_s) - SCENE_LEAD_S, 4),
+            round(float(last_word_end_s) + SCENE_TAIL_S, 4))
+
+
+def pause_settings(style):
+    """Pause settings for a style: ``{"max_pause", "pause_keep"}``.
+
+    ``"class"`` (tutorial): 0.5 / 0.3 — tight. ``"vlog"``: 1.0 / 0.6 —
+    breathing room (0.5/0.3 felt "popping" in vlogs).
+    """
+    return dict(PAUSE_SETTINGS[style])
+
+
+def shorten_pause(pause_s, style="vlog"):
+    """Shorten a pause to the style's keep length, or leave it alone."""
+    s = PAUSE_SETTINGS[style]
+    return s["pause_keep"] if float(pause_s) > s["max_pause"] else float(pause_s)
+
+
+def split_air(leftover_s):
+    """Split leftover air 40% before / 60% after a shortened pause."""
+    return (round(0.4 * float(leftover_s), 4),
+            round(0.6 * float(leftover_s), 4))
+
+
+def voice_clock_beat(sentence_end_s):
+    """The voice is the clock: the next beat starts ~0.3 s after the
+    previous sentence ends."""
+    return round(float(sentence_end_s) + VOICE_BEAT_OFFSET_S, 4)
+
+
+def sentence_beats(sentences):
+    """``sentences`` = ``[(start_s, end_s), ...]`` -> beat times."""
+    return [voice_clock_beat(end) for _, end in sentences]
+
+
+def check_words_per_second(word_count, duration_s):
+    """Script pace: <= 3.5 words/s. Returns ``{words_per_second, ok}``."""
+    wps = (float(word_count) / float(duration_s)
+           if float(duration_s) > 0 else float("inf"))
+    return {"words_per_second": round(wps, 3),
+            "ok": wps <= MAX_WORDS_PER_SECOND}
+
+
+def check_shot_timing(shot_start_s, shot_end_s, word_anchors,
+                      motion_anchors):
+    """Shot-timing gates for one shot.
+
+    ``word_anchors``: ``[t, ...]`` word times (unused by the gates
+    below except as documentation — the gates are about motion).
+    ``motion_anchors``: ``[(motion_t, word_t), ...]`` — each visual
+    motion pinned to the word it belongs to.
+
+    Checks, each ``{check, ok, level, time, detail}``:
+    * ``empty_stage`` — gap from shot open to first motion anchor
+      must be <= 1.5 s (else it needs real B-roll / carry-over).
+    * ``nothing_before_word_anchor`` — a motion must not show before
+      its word anchor.
+    * ``shot_tail`` — a motion landing < 0.5 s before the shot exit
+      is swallowed by the transition (warn inside 0.7 s).
+    """
+    out = []
+    start = float(shot_start_s)
+    end = float(shot_end_s)
+    if motion_anchors:
+        first = min(m for m, _ in motion_anchors)
+        gap = first - start
+        out.append({"check": "empty_stage",
+                    "ok": gap <= EMPTY_STAGE_MAX_S,
+                    "level": "fail" if gap > EMPTY_STAGE_MAX_S else "ok",
+                    "time": round(start, 4),
+                    "detail": f"first motion {gap:.2f}s after shot open "
+                              f"(max {EMPTY_STAGE_MAX_S}s)"})
+    else:
+        out.append({"check": "empty_stage", "ok": False, "level": "fail",
+                    "time": round(start, 4),
+                    "detail": "no motion anchor in the shot at all"})
+    for motion_t, word_t in motion_anchors:
+        m, w = float(motion_t), float(word_t)
+        out.append({"check": "nothing_before_word_anchor",
+                    "ok": m >= w,
+                    "level": "fail" if m < w else "ok",
+                    "time": round(m, 4),
+                    "detail": f"motion at {m:.2f}s vs word anchor {w:.2f}s"})
+        tail = end - m
+        if tail < SHOT_TAIL_MIN_S:
+            level = "fail"
+        elif tail < SHOT_TAIL_WARN_S:
+            level = "warn"
+        else:
+            level = "ok"
+        out.append({"check": "shot_tail", "ok": level != "fail",
+                    "level": level, "time": round(m, 4),
+                    "detail": f"motion lands {tail:.2f}s before shot exit "
+                              f"(floor {SHOT_TAIL_MIN_S}s)"})
+    return out
+
+
+def cut_beat_error(cut_t, beat_times):
+    """Nearest beat to a cut: ``{cut, nearest_beat, error_s,
+    error_frames_30fps}`` (None when there are no beats)."""
+    if not beat_times:
+        return None
+    nearest = min(beat_times, key=lambda b: abs(b - float(cut_t)))
+    err = float(cut_t) - float(nearest)
+    return {"cut": round(float(cut_t), 4),
+            "nearest_beat": round(float(nearest), 4),
+            "error_s": round(err, 4),
+            "error_frames_30fps": round(err * 30.0, 2)}
+
+
+def flag_off_beat_cuts(cut_times, beat_times,
+                       tolerance_s=CUT_OFF_BEAT_MAX_S):
+    """Cuts more than 80 ms off a beat, each as :func:`cut_beat_error`."""
+    out = []
+    for c in cut_times:
+        e = cut_beat_error(c, beat_times)
+        if e is not None and abs(e["error_s"]) > tolerance_s:
+            out.append(e)
+    return out
+
+
+def align_to_bar_line(t, bpm, bar_start=0.0, beats_per_bar=4):
+    """Snap a section start to the nearest BGM bar line.
+
+    Returns ``{time, bar_line, offset_s}``; the biggest reveal lands
+    on the music's re-entry beat, sections start on bar lines.
+    """
+    bar_s = beats_per_bar * 60.0 / float(bpm)
+    n = round((float(t) - bar_start) / bar_s)
+    aligned = bar_start + n * bar_s
+    return {"time": round(float(t), 4),
+            "bar_line": round(aligned, 4),
+            "offset_s": round(float(t) - aligned, 4)}
+
+
+def bgm_section_alignment(bpm, section_starts, bar_start=0.0,
+                          beats_per_bar=4):
+    """Align every BGM section start to its nearest bar line."""
+    return [align_to_bar_line(t, bpm, bar_start, beats_per_bar)
+            for t in section_starts]
 
 
 # ---------------------------------------------------------------- ديمو

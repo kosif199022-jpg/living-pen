@@ -1,0 +1,503 @@
+"""Tests for motion_tracks springs / motion languages (v2 additions).
+
+Run: python3 -m pytest test_motion_tracks_v2.py
+or: python3 test_motion_tracks_v2.py
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from motion_tracks import (
+    frame_interpolate, scene_envelope, series_layout,  # noqa: E402
+    EASING_PRESETS, MOTION_DURATIONS, MOTION_LANGUAGES,
+    OM_SPRING_DEFAULTS, ONE_MOVE_PER_BEAT, bezier_ease, check_one_move,
+    list_motion_languages, morph_bridge, motion_language, om_spring,
+    preset_ease, smooth_move, spring_closed_form, spring_step_response,
+    spring_track, step_time_to, underdamped_spring,
+    actor_crossfade_plan, clip_inspect, clip_validate,
+    retarget_pose, shape_hint_check, tween_plan,
+    anim_group_phase, anim_group_plan,
+    scene_layer_draws, scene_layer_plan,
+)
+
+
+def test_spring_starts_at_x0_and_settles_on_target():
+    assert spring_closed_form(0.0, 10.0, 200.0, 12.0, 0.6, x0=0.0) == 0.0
+    settled = spring_closed_form(10.0, 10.0, 200.0, 12.0, 0.6, x0=0.0)
+    assert abs(settled - 10.0) < 1e-6
+
+
+def test_spring_underdamped_overshoots():
+    # zeta = 12 / (2*sqrt(200*0.6)) ~ 0.55 < 1: one visible overshoot.
+    values = [spring_closed_form(t / 10.0, 1.0, 200.0, 12.0, 0.6, x0=0.0)
+              for t in range(0, 21)]
+    assert max(values) > 1.0  # overshoots the target
+    assert values[0] == 0.0
+    assert abs(values[-1] - 1.0) < 0.01
+
+
+def test_spring_critically_damped_no_overshoot():
+    import math
+    # zeta == 1: c = 2*sqrt(k*m) = 2*sqrt(100*1) = 20.
+    k, m = 100.0, 1.0
+    c = 2.0 * math.sqrt(k * m)
+    values = [spring_closed_form(t / 10.0, 1.0, k, c, m, x0=0.0)
+              for t in range(0, 21)]
+    assert max(values) <= 1.0 + 1e-9  # never overshoots
+    assert abs(values[-1] - 1.0) < 0.01
+
+
+def test_spring_overdamped_creeps_without_oscillation():
+    # zeta > 1: c = 40 with k=100, m=1 -> zeta = 2.
+    values = [spring_closed_form(t / 5.0, 1.0, 100.0, 40.0, 1.0, x0=0.0)
+              for t in range(0, 21)]
+    assert all(values[i] <= values[i + 1] + 1e-12
+               for i in range(len(values) - 1))  # monotone creep
+    assert abs(values[-1] - 1.0) < 0.05
+
+
+def test_spring_deterministic_same_t_same_value():
+    a = spring_closed_form(0.37, 5.0, 200.0, 12.0, 0.6, x0=1.0, v0=2.0)
+    b = spring_closed_form(0.37, 5.0, 200.0, 12.0, 0.6, x0=1.0, v0=2.0)
+    assert a == b
+
+
+def test_om_spring_defaults():
+    assert OM_SPRING_DEFAULTS == {"stiffness": 200.0, "damping": 12.0,
+                                  "mass": 0.6}
+    assert om_spring(0.0, 1.0, 1.12) == 1.0
+    settled = om_spring(10.0, 1.0, 1.12)
+    assert abs(settled - 1.12) < 1e-6
+    assert max(om_spring(t / 10.0, 1.0, 1.12) for t in range(21)) > 1.12
+
+
+def test_underdamped_spring_requires_zeta_below_one():
+    assert abs(underdamped_spring(10.0, 1.0, 200.0, 12.0, 0.6) - 1.0) \
+        < 1e-6
+    try:
+        underdamped_spring(1.0, 1.0, 100.0, 20.0, 1.0)  # zeta == 1
+    except ValueError:
+        return
+    raise AssertionError("critically damped spring accepted as "
+                         "under-damped")
+
+
+def test_smooth_move_endpoints_and_midpoint():
+    assert smooth_move(0.0, 2.0, 0.0, 10.0) == 0.0
+    assert smooth_move(2.0, 2.0, 0.0, 10.0) == 10.0
+    assert smooth_move(1.0, 2.0, 0.0, 10.0) == 5.0
+    # Ease-in-out: a quarter of the way through, less than a quarter
+    # of the distance (slow start).
+    assert smooth_move(0.5, 2.0, 0.0, 10.0) < 2.5
+
+
+def test_one_move_per_beat_flag():
+    assert ONE_MOVE_PER_BEAT is True
+
+
+def test_check_one_move_clean():
+    moves = [{"element": "hero", "start": 0.0, "end": 1.0},
+             {"element": "hero", "start": 1.0, "end": 2.0},
+             {"element": "card", "start": 0.5, "end": 1.5}]
+    assert check_one_move(moves)["ok"] is True
+
+
+def test_check_one_move_overlap_violation():
+    moves = [{"element": "hero", "start": 0.0, "end": 1.5},
+             {"element": "hero", "start": 1.0, "end": 2.0}]
+    out = check_one_move(moves)
+    assert out["ok"] is False
+    assert "hero" in out["violations"][0]
+
+
+def test_twenty_motion_languages():
+    assert len(MOTION_LANGUAGES) == 20
+    assert len(list_motion_languages()) == 20
+    for name in ("ken-burns", "spring-pop", "morph-bridge", "whip-pan",
+                 "breathing-zoom", "carry", "slow-push"):
+        assert name in MOTION_LANGUAGES
+
+
+def test_motion_language_params():
+    pop = motion_language("spring-pop")
+    assert pop["stiffness"] == 200.0
+    assert pop["damping"] == 12.0
+    assert pop["mass"] == 0.6
+    kb = motion_language("ken-burns")
+    assert kb["zoom"] == 0.12
+    assert kb["duration_s"] == (16.0, 20.0)
+
+
+def test_motion_language_unknown_raises():
+    try:
+        motion_language("no-such-language")
+    except KeyError:
+        return
+    raise AssertionError("unknown motion language accepted")
+
+
+def test_morph_bridge_endpoints_and_midpoint():
+    a = {"x": 0.0, "scale": 1.0}
+    b = {"x": 100.0, "scale": 2.0}
+    assert morph_bridge(0.0, 1.0, a, b) == {"x": 0.0, "scale": 1.0}
+    assert morph_bridge(1.0, 1.0, a, b) == {"x": 100.0, "scale": 2.0}
+    mid = morph_bridge(0.5, 1.0, a, b)
+    assert mid == {"x": 50.0, "scale": 1.5}
+
+
+def test_morph_bridge_key_mismatch_raises():
+    try:
+        morph_bridge(0.5, 1.0, {"x": 0.0}, {"x": 0.0, "y": 1.0})
+    except ValueError:
+        return
+    raise AssertionError("mismatched morph shapes accepted")
+
+
+# --- retargetable spring tracks (product-launch-motion Track model) -------
+def test_step_response_endpoints():
+    assert spring_step_response(0.0, 200.0, 12.0, 0.6) == 0.0
+    assert abs(spring_step_response(10.0, 200.0, 12.0, 0.6) - 1.0) < 1e-9
+    # Over-damped creeps to 1 without overshoot.
+    assert 0.0 < spring_step_response(0.5, 10.0, 100.0, 1.0) < 1.0
+
+
+def test_spring_track_single_change_matches_closed_form():
+    # One change == one spring from x0 to the target.
+    for t in (0.0, 0.1, 0.5, 2.0):
+        a = spring_track(t, [(0.5, 10.0)], 200.0, 12.0, 0.6, x0=0.0)
+        b = spring_closed_form(max(0.0, t - 0.5), 10.0, 200.0, 12.0, 0.6,
+                               x0=0.0)
+        assert abs(a - b) < 1e-9, (t, a, b)
+
+
+def test_spring_track_before_first_change_is_x0():
+    assert spring_track(0.2, [(0.5, 10.0)], 200.0, 12.0, 0.6, x0=3.0) == 3.0
+
+
+def test_spring_track_settles_on_last_target():
+    v = spring_track(10.0, [(0.0, 10.0), (1.0, -5.0), (2.0, 4.0)],
+                     200.0, 12.0, 0.6, x0=0.0)
+    assert abs(v - 4.0) < 1e-6
+
+
+def test_spring_track_continuous_at_change():
+    # A step response starts at 0 with zero velocity: no jump, no kink.
+    before = spring_track(0.999, [(0.0, 10.0), (1.0, -5.0)],
+                          200.0, 12.0, 0.6, x0=0.0)
+    at = spring_track(1.0, [(0.0, 10.0), (1.0, -5.0)],
+                      200.0, 12.0, 0.6, x0=0.0)
+    after = spring_track(1.001, [(0.0, 10.0), (1.0, -5.0)],
+                         200.0, 12.0, 0.6, x0=0.0)
+    assert abs(at - before) < 0.01
+    assert abs(after - at) < 0.01
+
+
+def test_spring_track_unsorted_changes_accepted():
+    a = spring_track(3.0, [(2.0, 4.0), (0.0, 10.0), (1.0, -5.0)],
+                     200.0, 12.0, 0.6, x0=0.0)
+    b = spring_track(3.0, [(0.0, 10.0), (1.0, -5.0), (2.0, 4.0)],
+                     200.0, 12.0, 0.6, x0=0.0)
+    assert abs(a - b) < 1e-9
+
+
+def test_spring_track_bad_inputs_raise():
+    for bad in (lambda: spring_track(-0.1, [(0.0, 1.0)], 200.0, 12.0),
+                lambda: spring_track(0.5, [(-0.1, 1.0)], 200.0, 12.0),
+                lambda: spring_step_response(-0.1, 200.0, 12.0)):
+        try:
+            bad()
+        except ValueError:
+            continue
+        raise AssertionError("bad spring-track input accepted")
+
+
+def test_step_time_to_reaches_frac():
+    t = step_time_to(200.0, 12.0, 0.6, frac=0.99)
+    assert 0.05 < t < 2.0, t
+    assert spring_step_response(t, 200.0, 12.0, 0.6) >= 0.99
+    # Just before the first crossing the response is still short.
+    assert spring_step_response(max(0.0, t - 0.05), 200.0, 12.0, 0.6) < 0.99
+    # A critically damped spring settles slower than the OM pop.
+    t_crit = step_time_to(200.0, 2 * (200.0 * 0.6) ** 0.5, 0.6, frac=0.99)
+    assert t_crit > t
+
+
+def test_step_time_to_bad_frac_raises():
+    for frac in (0.0, 1.0, 1.5):
+        try:
+            step_time_to(200.0, 12.0, 0.6, frac=frac)
+        except ValueError:
+            continue
+        raise AssertionError("bad frac accepted")
+
+
+def test_easing_presets_endpoints_and_shape():
+    assert sorted(EASING_PRESETS) == ["EI", "EIO", "EO", "POP"]
+    for name in EASING_PRESETS:
+        assert preset_ease(name, 0.0) == 0.0
+        assert preset_ease(name, 1.0) == 1.0
+    # EO is nearly landed by half-time; EI has barely started.
+    assert preset_ease("EO", 0.5) > 0.9
+    assert preset_ease("EI", 0.5) < 0.1
+    # EIO is symmetric about the midpoint.
+    assert abs(preset_ease("EIO", 0.5) - 0.5) < 1e-9
+    # POP overshoots past 1 before settling exactly on it.
+    assert max(preset_ease("POP", p / 100) for p in range(101)) > 1.05
+
+
+def test_bezier_linear_is_identity_and_bad_input_raises():
+    for p in range(21):
+        assert abs(bezier_ease(p / 20, 0.0, 0.0, 1.0, 1.0) - p / 20) < 1e-9
+    for bad in (lambda: bezier_ease(0.5, -0.1, 0.0, 1.0, 1.0),
+                lambda: bezier_ease(float("nan"), 0.0, 0.0, 1.0, 1.0),
+                lambda: preset_ease("NOPE", 0.5)):
+        try:
+            bad()
+        except (ValueError, KeyError):
+            continue
+        raise AssertionError("bad bezier input accepted")
+
+
+def test_motion_durations_bands():
+    assert MOTION_DURATIONS["entrance_s"] == (0.6, 0.9)
+    assert MOTION_DURATIONS["exit_s"][1] < MOTION_DURATIONS["entrance_s"][0]
+    assert MOTION_DURATIONS["min_text_hold_s"] == 1.5
+    for key, band in MOTION_DURATIONS.items():
+        if isinstance(band, tuple):
+            assert band[0] < band[1], key
+
+
+def test_scene_envelope_phases_and_half_open_window():
+    # Half-open [start, end): boundary belongs to the entering scene.
+    assert scene_envelope(2.999, 3.0, 6.0)["phase"] == "hidden"
+    assert scene_envelope(3.0, 3.0, 6.0)["phase"] == "enter"
+    assert scene_envelope(6.0, 3.0, 6.0)["phase"] == "hidden"
+    assert scene_envelope(4.5, 3.0, 6.0) == {"opacity": 1.0, "ty": 0.0, "phase": "hold"}
+    assert scene_envelope(5.9, 3.0, 6.0)["phase"] == "exit"
+
+
+def test_scene_envelope_values():
+    mid_enter = scene_envelope(3.15, 3.0, 6.0)  # prog 0.05, u=0.5
+    assert abs(mid_enter["opacity"] - 0.875) < 1e-9
+    assert abs(mid_enter["ty"] - 3.0) < 1e-9
+    mid_exit = scene_envelope(5.775, 3.0, 6.0)  # prog 0.925, u=0.5
+    assert abs(mid_exit["opacity"] - 0.5) < 1e-9
+    assert abs(mid_exit["ty"] + 6.0) < 1e-9
+    # Adjacent scenes never both hold.
+    for i in range(121):
+        t = i / 20
+        phases = [scene_envelope(t, a, a + 3.0)["phase"] for a in (0.0, 3.0, 6.0)]
+        assert phases.count("hold") <= 1
+
+
+def test_scene_envelope_bad_input_raises():
+    for bad in (lambda: scene_envelope(0, 1, 1),
+                lambda: scene_envelope(float("nan"), 0, 1),
+                lambda: scene_envelope(0.5, 0, 1, enter_frac=0.9, hold_end=0.85)):
+        try:
+            bad()
+        except ValueError:
+            continue
+        raise AssertionError("bad scene_envelope input accepted")
+
+
+def test_series_layout_back_to_back_and_overlap():
+    lay = series_layout([60, 60], offsets=[0, -15])
+    assert [(p["start"], p["end"]) for p in lay["placements"]] == [(0, 60), (45, 105)]
+    assert lay["total_frames"] == 105 and lay["last_frame"] == 104
+    assert lay["overlaps"] == [15]
+    gap = series_layout([30, 30], offsets=[0, 10])
+    assert gap["placements"][1]["gap_prev"] == 10 and gap["total_frames"] == 70
+
+
+def test_frame_interpolate_clamps_by_default():
+    assert frame_interpolate(15, [0, 30], [0, 1]) == 0.5
+    assert frame_interpolate(90, [0, 30], [0, 1]) == 1.0
+    assert frame_interpolate(-5, [0, 30], [0, 1]) == 0.0
+    assert frame_interpolate(60, [0, 30], [0, 1], clamp=False) == 2.0
+    assert frame_interpolate(45, [0, 30, 60], [0, 1, 0]) == 0.5
+
+
+def test_series_and_interpolate_bad_input():
+    for bad in (lambda: series_layout([]), lambda: series_layout([0]),
+                lambda: series_layout([10, 10], offsets=[0]),
+                lambda: series_layout([10, 10], offsets=[0, -20]),
+                lambda: frame_interpolate(1, [0, 0], [0, 1]),
+                lambda: frame_interpolate(1, [0], [0])):
+        try:
+            bad()
+        except ValueError:
+            continue
+        raise AssertionError("bad input accepted")
+
+
+def test_clip_validate_loop_copies_first_pose():
+    r = clip_validate("idle", 2, 24,
+                      [{"time": 0, "bones": {"root": {"y": 0}}},
+                       {"time": 1, "bones": {"root": {"y": -6}}},
+                       {"time": 2, "bones": {"root": {"y": 99}}}],
+                      ["root"], loop=True)
+    assert r["ok"] and r["clip"]["poses"][-1]["bones"]["root"]["y"] == 0, r
+    assert clip_inspect(r["clip"])["ok"]
+
+
+def test_clip_validate_rejects_whole_clip():
+    r = clip_validate("idle", 2, 24,
+                      [{"time": 0, "bones": {"ghost": {"y": 0}}},
+                       {"time": 0, "bones": {"root": {"zoom": 1}}},
+                       {"time": 3, "ease": "bezier", "bezier": [2, 0, 0, 1],
+                        "bones": {}}],
+                      ["root"], existing=["idle"],
+                      expected_revision=1, revision=2)
+    assert not r["ok"] and r["clip"] is None and len(r["errors"]) >= 5, r
+
+
+def test_clip_inspect_names_discontinuity():
+    clip = {"loop": True, "poses": [
+        {"time": 0, "bones": {"root": {"y": 0, "scaleY": 1}}},
+        {"time": 2, "bones": {"root": {"y": -6}}}]}
+    r = clip_inspect(clip)
+    assert not r["ok"] and r["discontinuities"][0]["channel"] == "y", r
+    assert not clip_validate("x", 0.01, 99, [], ["root"])["ok"]
+
+def test_tween_plan_endpoints_and_rotation_paths():
+    a={"x":0,"y":0,"rotation":350}; b={"x":100,"y":50,"rotation":10}
+    r=tween_plan(a,b,10,ease="linear")
+    assert len(r)==11 and r[0]["x"]==0 and r[-1]["x"]==100
+    assert r[-1]["rotation"]==370  # shortest: +20 across 360
+    assert tween_plan(a,b,4,ease="linear",rotate="ccw")[-1]["rotation"]==10
+    assert tween_plan(b,a,4,ease="linear",rotate="cw")[-1]["rotation"]==350
+
+
+def test_tween_plan_orient_to_path():
+    r=tween_plan({"x":0,"y":0},{"x":0,"y":100},4,ease="linear",orient_to_path=True)
+    assert all(abs(p["rotation"]-90)<1e-9 for p in r[1:]), r
+    try:
+        tween_plan({},{},0); raise AssertionError("accepted")
+    except ValueError:
+        pass
+
+
+def test_shape_hint_check():
+    ok=shape_hint_check([(0,0)]*4,[(1,1)]*4,[(0,2),(1,3)])
+    assert ok["ok"] and ok["unhinted_a"]==[2,3] and ok["unhinted_b"]==[0,1]
+    bad=shape_hint_check([(0,0)]*3,[(1,1)]*4,[(0,0),(0,1),(9,2)])
+    assert not bad["ok"] and len(bad["errors"])>=3
+
+
+def test_retarget_pose_offsets_and_dropped():
+    r=retarget_pose({"arm":{"rotation":30},"tail":{"rotation":5}},
+                    {"arm":"upper_arm"},["upper_arm","head"],
+                    rest={"_source":{"arm":{"rotation":10}},
+                          "upper_arm":{"rotation":100}})
+    assert r["pose"]["upper_arm"]["rotation"]==120 and r["dropped"]==["tail"]
+    assert not r["ok"] and r["unmapped_targets"]==["head"]
+
+
+def test_actor_crossfade_weights_sum_to_one():
+    r=actor_crossfade_plan([{"name":"a","start":0,"duration":2},
+                            {"name":"b","start":1.5,"duration":2,"crossfade":0.5}],fps=10)
+    assert r["ok"] and r["duration"]==3.5
+    for f in r["frames"]:
+        if f["weights"]:
+            assert abs(sum(f["weights"].values())-1)<1e-6, f
+    mid=[f for f in r["frames"] if abs(f["t"]-1.7)<1e-9][0]
+    assert abs(mid["weights"]["b"]-0.4)<1e-6
+
+
+def test_actor_crossfade_rejects_bad_overlap():
+    r=actor_crossfade_plan([{"name":"a","start":0,"duration":2},
+                            {"name":"b","start":1,"duration":2,"crossfade":0.5}])
+    assert not r["ok"] and r["errors"]
+    assert not actor_crossfade_plan([])["ok"]
+
+
+def test_anim_group_parallel_delay_speed_loop():
+    r=anim_group_plan([{"name":"bob","duration":2,"loop":"loop"},
+                       {"name":"spin","duration":1,"delay":0.5,"speed":2},
+                       {"name":"off","duration":1,"enabled":False}],speed=2)
+    assert r["ok"] and r["skipped"]==["off"] and r["loops"]
+    e={x["name"]:x for x in r["entries"]}
+    assert e["bob"]["end"]==1.0 and e["spin"]["start"]==0.25 and e["spin"]["end"]==0.5
+    ph=anim_group_phase(r,1.25)
+    assert ph["bob"]==0.25 and ph["spin"]==1.0
+
+
+def test_anim_group_sequential_forces_loop_off():
+    r=anim_group_plan([{"name":"a","duration":1,"loop":"pingpong"},
+                       {"name":"b","duration":2,"delay":0.5}],mode="sequential")
+    assert r["ok"] and r["duration"]==3.5 and not r["loops"]
+    assert r["entries"][0]["loop_forced_off"] and r["entries"][1]["start"]==1.5
+    assert anim_group_phase(r,0.5)=={"a":0.5,"b":None}
+
+
+def test_anim_group_pingpong_and_rejects_bad():
+    r=anim_group_plan([{"name":"a","duration":1,"loop":"pingpong"}])
+    assert anim_group_phase(r,1.25)["a"]==0.75
+    assert not anim_group_plan([],mode="parallel")["ok"]
+    assert not anim_group_plan([{"name":"a","duration":0}])["ok"]
+    assert not anim_group_plan([{"name":"a","duration":1},{"name":"a","duration":1}])["ok"]
+
+
+def test_scene_layer_plan_sorts_and_tiles():
+    r=scene_layer_plan([{"name":"hero","width":200,"parallax":1,"z":2,"repeat":False,"sheet":"hero.png"},
+                        {"name":"sky","width":540,"parallax":0,"z":0},
+                        {"name":"hills","width":360,"parallax":0.5,"z":1,"sheet":"bg.png"}],viewport_w=1080)
+    assert r["ok"] and [e["name"] for e in r["entries"]]==["sky","hills","hero"]
+    assert r["entries"][1]["tiles"]==5 and r["sheets"]==["bg.png","hero.png"]
+
+
+def test_scene_layer_draws_parallax_and_coverage():
+    r=scene_layer_plan([{"name":"sky","width":540,"parallax":0},
+                        {"name":"hills","width":360,"parallax":0.5},
+                        {"name":"hero","width":200,"parallax":1,"repeat":False}],viewport_w=1080)
+    d={x["name"]:x["xs"] for x in scene_layer_draws(r,400)}
+    assert d["hero"]==[-400.0] and d["sky"][0]==-540.0
+    assert d["hills"][0]<=-0 and d["hills"][-1]+360>=1080, d
+
+
+def test_scene_layer_plan_rejects_bad():
+    assert not scene_layer_plan([])["ok"]
+    assert not scene_layer_plan([{"name":"a","width":0}])["ok"]
+    assert not scene_layer_plan([{"name":"a","width":10,"parallax":3}])["ok"]
+    assert not scene_layer_plan([{"name":"a","width":10},{"name":"a","width":10}])["ok"]
+
+
+def test_parallax_loop_check():
+    from motion_tracks import parallax_loop_check
+    r=parallax_loop_check([{"name":"sky","width":360,"speed":0},
+                           {"name":"hills","width":360,"speed":90}],4.0)
+    assert r["ok"] and r["entries"][1]["travel_px"]==360.0
+    r=parallax_loop_check([{"name":"hills","width":360,"speed":100}],4.0)
+    e=r["entries"][0]
+    assert not r["ok"] and not e["closes"] and e["remainder_px"]==40.0
+    assert e["fix_speeds"]==(90.0,180.0), e
+
+def test_cel_loop_plan():
+    from motion_tracks import cel_loop_plan
+    r=cel_loop_plan(48,[{"name":"walker","cels":8},{"name":"bird","cels":7}])
+    assert not r["ok"]
+    assert r["entries"][0]["closes"] and r["entries"][0]["cycles"]==6.0
+    assert r["entries"][1]["fix_loop_frames"]==(42,49)
+
+def test_loop_checks_reject_bad():
+    from motion_tracks import parallax_loop_check, cel_loop_plan
+    for fn in (lambda: parallax_loop_check([],4),
+               lambda: parallax_loop_check([{"name":"a","width":0}],4),
+               lambda: parallax_loop_check([{"name":"a","width":10}],0),
+               lambda: cel_loop_plan(0,[{"name":"a","cels":4}]),
+               lambda: cel_loop_plan(48,[{"name":"a","cels":0}]),
+               lambda: cel_loop_plan(48,[])):
+        try:
+            fn(); raise AssertionError("bad loop")
+        except ValueError: pass
+
+
+if __name__ == "__main__":
+    tests = [v for k, v in sorted(globals().items())
+             if k.startswith("test_")]
+    for t in tests:
+        t()
+        print("PASS", t.__name__)
+    print(f"{len(tests)} tests passed")

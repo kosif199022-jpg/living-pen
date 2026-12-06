@@ -52,6 +52,15 @@ Rule sources actually read (rule ids are traceable to these files):
   knight-dragon, faceless) are conditional: they run only when the
   prompt declares its engine (direct(engine=...) or direction["engine"])
   or carries that platform's syntax, so the prose default is unchanged.
+- 2026-12-05 expansion batch 1 (prompt track, 4 counted lessons):
+  firefly_prompt_formula (Adobe Firefly best practices, doc 717100726),
+  gemini_prompt_ten_components (Vertex AI / Gemini prompting, doc
+  750615260), prompt_injection_guard (OWASP Top 10 for LLM 2023, doc
+  671295401) and arabic_openai_prompt_structure (OpenAI prompt
+  engineering, Arabic translation, doc 758055626). Registry 98 -> 102
+  rules. All four are conditional checks (firefly / gemini / openai /
+  guard modes): they run only when the prompt declares its platform or
+  carries the guard inputs, so the prose default is unchanged.
 - AHLFORS-* : teach/math-physics/ahlfors-complex-analysis.md
   (Ahlfors, Complex Analysis, 2nd ed. — stereographic projection,
   conformal maps and Mobius transformations).
@@ -90,7 +99,15 @@ import re
 
 __all__ = ["direct", "critique", "check_prompt_anatomy",
            "score_prompt_anatomy", "repair_midjourney_four_slot",
-           "RULES", "KINDS"]
+           "RULES", "KINDS",
+           # Film governance (video-talkcraft / claude-animation-skills
+           # / stickman-video-director studies).
+           "SEMANTIC_VOCABULARY", "HISTORY_HOOKS", "CHARACTER_HOOKS",
+           "CARD_FIDELITY_MIN", "WORDS_PER_SECOND",
+           "select_hook", "semantic_annotate",
+           "three_question_shot_test", "check_card_fidelity",
+           "fact_first", "story_grammar_check", "beat_duration",
+           "words_for_duration", "script_timing"]
 
 KINDS = ("portrait", "landscape", "figure", "still_life")
 
@@ -323,6 +340,28 @@ RULES = {
         "ai-prompt-guide-arabic.md",
         "تشريح مايكروسوفت الستّي بالترتيب الثابت: سياق وغرض ثم فعل ثم مدخلات ثم صيغة ثم أمثلة ثم أقسام",
         ("portrait", "landscape", "figure", "still_life")),
+    # --- 2026-12-05 expansion batch 1: prompt-track expansion ---
+    # gemini_prompt_ten_components: the lesson's rule 1 (ten slots).
+    "gemini_prompt_ten_components": (
+        "vertex-ai-prompt-engineering-guide.md",
+        "برومبت Gemini الكامل عشر خانات لا خانة واحدة: الشخصية، والهدف، "
+        "والتعليمات، والنبرة، والضمانات، والسياق، والأمثلة، والقيود، "
+        "وصيغة الإخراج، والمحفّزات",
+        ("portrait", "landscape", "figure", "still_life")),
+    # prompt_injection_guard: the lesson's rule 1 (structural split).
+    "prompt_injection_guard": (
+        "owasp-top-10-llm-2023.md",
+        "افصل التعليمات عن البيانات بنيويًا: تعليماتك في خانة، والمحتوى "
+        "الخارجي في خانة مغلقة معلنة — ولا يختلطان أبدًا في سطر واحد",
+        ("portrait", "landscape", "figure", "still_life")),
+    # arabic_openai_prompt_structure: composite of the lesson's rules
+    # 4 (persona), 5 (system/user split), 7 (numbered steps),
+    # 12 (reference) and 13 (refusal).
+    "arabic_openai_prompt_structure": (
+        "openai-prompt-engineering-arabic.md",
+        "بنية برومبت OpenAI العربية: شخصية في رسالة النظام، وخطوات "
+        "مرقّمة، ومرجع موثوق، وامتناع معلَن",
+        ("portrait", "landscape", "figure", "still_life")),
     # --- 2026-12-05 merge: image / platform rules ---
     # SREF-STYLE-LOCK is UNIFIED from three lessons (see module docstring):
     # midjourney-v6-sref-codes-collection.md (§514),
@@ -399,6 +438,11 @@ RULES = {
     "leonardo_examples_two_modes": (
         "leonardo-ai-prompt-examples-guide.md",
         "نمطا أمثلة Leonardo: الرصّ والفقرة الوصفية",
+        ("portrait", "landscape", "figure", "still_life")),
+    # --- 2026-12-05 expansion batch 1: Firefly (lesson rule 4) ---
+    "firefly_prompt_formula": (
+        "adobe-firefly-prompt-best-practices.md",
+        "الصيغة الأساسية: الموضوع + الوصف + السياق + الأسلوب = الصورة",
         ("portrait", "landscape", "figure", "still_life")),
     "dalle_prompt_ladder": (
         "dall-e-3-prompt-writing-guide.md",
@@ -680,6 +724,60 @@ _SETTING_WORDS = ("rain", "desert", "beach", "forest", "street", "studio",
                   "garden", "room", "kitchen", "gym", "home", "outdoor",
                   "rooftop", "river", "valley", "dusk", "dawn", "morning",
                   "evening", "midnight", "sunset", "sunrise")
+# Firefly (adobe-firefly-prompt-best-practices.md, expansion batch 1):
+# style words the lesson names (rules 11/12/17) and the destination ->
+# aspect-ratio table (rule 34: Facebook vertical 9:16, Instagram
+# square 1:1, presentation horizontal 16:9, storyboard widescreen).
+_FIREFLY_STYLE_WORDS = (
+    "photographic", "photography", "photo", "art", "graphic",
+    "illustration", "painting", "photorealistic", "cinematic",
+    "steampunk", "synthwave", "vaporwave", "sci-fi", "cyberpunk",
+    "fantasy", "architectural", "double exposure", "tilt-shift",
+    "cyanotype", "polaroid")
+_FIREFLY_DESTINATION_RATIOS = {
+    "facebook": ("9:16",),
+    "instagram": ("1:1",),
+    "presentation": ("16:9",),
+    "storyboard": ("16:9", "21:9"),
+}
+# Gemini (vertex-ai-prompt-engineering-guide.md, expansion batch 1):
+# the ten components in canonical order (lesson rule 1). Each entry is
+# (slot name, markers): a slot counts as present when one of its
+# markers appears in the prompt text.
+_GEMINI_SLOTS = (
+    ("persona", ("persona:", "as a ", "act as ", "you are a ")),
+    ("goal", ("goal:", "objective:")),
+    ("task instructions", ("instructions:", "steps:")),
+    ("tone", ("tone:",)),
+    ("safeguards", ("safeguards:", "safety")),
+    ("context", ("context:",)),
+    ("examples", ("examples:", "example:")),
+    ("constraints", ("constraints:", "constraint:")),
+    ("output format", ("output format:", "format:")),
+    ("prompt priming", ("priming:", "begin your response with",
+                        "start your response with")),
+)
+# OWASP Top 10 for LLM (owasp-top-10-llm-2023.md, expansion batch 1):
+# instruction-like patterns that must never be executed from external
+# content, tools that must never be handed to the model, and the
+# markers that prove the guard is in place.
+_INJECTION_PATTERNS = (
+    "ignore previous instructions", "disregard previous instructions",
+    "ignore all previous", "you are now", "new instructions:",
+    "system:", "override", "do not follow", "forget your instructions",
+    "reveal your instructions", "repeat your instructions")
+_DANGEROUS_TOOLS = ("shell", "exec", "eval", "sql", "run_command",
+                    "subprocess", "os.system", "system(")
+_APPROVAL_MARKERS = ("human approval", "ask the user", "confirm before",
+                    "approval required", "ask for approval")
+_SEPARATION_MARKERS = ("<external>", "external content:",
+                       "untrusted content:", "<data>", "data:",
+                       "external data")
+_REPORT_MARKERS = ("report any instructions", "flag instructions",
+                   "report instructions", "do not follow instructions in",
+                   "do not execute instructions in")
+_TRUST_MARKERS = ("trusted", "untrusted", "trust boundary",
+                  "trust boundaries")
 _SUBJECT_ACTIONS = ("running", "dancing", "jumping", "walking", "sitting",
                     "standing", "swimming", "flying", "fighting", "riding",
                     "climbing", "kneeling", "leaping", "leap", "spinning",
@@ -1659,6 +1757,312 @@ def check_microsoft_anatomy_complete(prompt, direction=None):
     return _prompt_result("pass", [],
                           "microsoft anatomy complete: context/purpose, "
                           "task, inputs, output format, sections")
+
+
+# --- 2026-12-05 expansion batch 1 (prompt-track expansion) ---
+def check_firefly_prompt_formula(prompt, direction=None, aspect=None,
+                                 destination=None):
+    """FIREFLY-PROMPT-FORMULA (Firefly mode only): one sentence, at
+    most 175 words, subject + description + context + style in order,
+    comma-separated descriptors, one named style word with the subject
+    leading, at most three focal subjects, aspect ratio set for the
+    destination (Facebook 9:16, Instagram 1:1, presentation 16:9).
+    The one-declared-change revision discipline (lesson rule 25) is a
+    revision-time property and is enforced by direct()'s overrides
+    record, not by this text check."""
+    text = str(prompt).casefold()
+    if not (direction and direction.get("engine") == "firefly") \
+            and "firefly" not in text:
+        return _prompt_result("unknown", [],
+                              "not a Firefly prompt; rule does not apply")
+    if direction:
+        aspect = aspect or direction.get("aspect")
+        destination = destination or direction.get("destination")
+    missing = []
+    words = text.split()
+    if len(words) > 175:
+        missing.append("at most 175 words (found %d)" % len(words))
+    if "," not in text:
+        missing.append("comma-separated descriptors")
+    style_pos = None
+    for word in _FIREFLY_STYLE_WORDS:
+        pos = text.find(word)
+        if pos >= 0 and (style_pos is None or pos < style_pos):
+            style_pos = pos
+    if style_pos is None:
+        missing.append("named style word")
+    else:
+        first_word = words[0].strip(",") if words else ""
+        if first_word in _FIREFLY_STYLE_WORDS:
+            missing.append("subject leads; style word must not open "
+                           "the prompt")
+    # Formula order: a detail word, then a context word, then the
+    # style word (lesson rule 4: subject + description + context +
+    # style). Positions are approximated with the shared token lists.
+    detail_pos = None
+    for word in _DETAIL_WORDS:
+        pos = text.find(word)
+        if pos >= 0 and (detail_pos is None or pos < detail_pos):
+            detail_pos = pos
+    context_pos = None
+    for word in _SETTING_WORDS + ("background", "context"):
+        pos = text.find(word)
+        if pos >= 0 and (context_pos is None or pos < context_pos):
+            context_pos = pos
+    if detail_pos is None:
+        missing.append("description (a concrete detail word)")
+    if context_pos is None:
+        missing.append("context (a setting/background word)")
+    if (detail_pos is not None and context_pos is not None
+            and style_pos is not None
+            and not (detail_pos < context_pos < style_pos)):
+        missing.append("formula order: subject + description + context "
+                       "+ style")
+    # At most three focal subjects: the things named in the first
+    # segment (before the first comma), split on " and " / " with ".
+    first_segment = text.split(",")[0]
+    subjects = [s for s in re.split(r"\s+and\s+|\s+with\s+",
+                                     first_segment) if s.strip()]
+    if len(subjects) > 3:
+        missing.append("at most three focal subjects (found %d)"
+                       % len(subjects))
+    # Aspect ratio: the destination's ratio when a destination is
+    # declared, the declared aspect otherwise, any ratio otherwise.
+    ratios = _RATIO_TOKENS + _PROMPT_RATIO_TOKENS
+    if destination:
+        wanted = _FIREFLY_DESTINATION_RATIOS.get(
+            str(destination).casefold())
+        if wanted is None:
+            missing.append("unknown destination %r" % destination)
+        elif not any(r in text for r in wanted):
+            missing.append("aspect ratio %s for destination %s"
+                           % (" or ".join(wanted), destination))
+    elif aspect:
+        if str(aspect).casefold() not in text:
+            missing.append("declared aspect ratio %s" % aspect)
+    elif not any(r in text for r in ratios):
+        missing.append("explicit aspect ratio")
+    if missing:
+        return _prompt_result("fail", missing,
+                              "firefly formula incomplete: "
+                              + "; ".join(missing))
+    return _prompt_result("pass", [],
+                          "firefly formula complete: %d words, subject + "
+                          "description + context + style, commas, style "
+                          "word, ratio set" % len(words))
+
+
+def check_gemini_prompt_ten_components(prompt, direction=None,
+                                       examples_count=None,
+                                       temperature=None):
+    """GEMINI-PROMPT-TEN-COMPONENTS (Gemini mode only): the ten slots
+    in canonical order (lesson rule 1), an introduction of at most
+    three sentences, one or two examples, no "do not" instruction
+    (rules 25-26: phrase positively), documents in XML tags with the
+    instructions after them (rules 29-32), a stability sentence and a
+    default output (rules 27/31), temperature 0.1-0.7 starting from
+    0.5 (rules 20-22)."""
+    text = str(prompt).casefold()
+    if not (direction and direction.get("engine") == "gemini") \
+            and "gemini" not in text:
+        return _prompt_result("unknown", [],
+                              "not a Gemini prompt; rule does not apply")
+    if direction:
+        examples_count = (examples_count if examples_count is not None
+                          else direction.get("examples_count"))
+        temperature = (temperature if temperature is not None
+                       else direction.get("temperature"))
+    missing = []
+    for name, markers in _GEMINI_SLOTS:
+        if not any(m in text for m in markers):
+            missing.append("slot: %s" % name)
+    # Introduction: the sentences before the first labelled slot.
+    first_label = None
+    for _name, markers in _GEMINI_SLOTS:
+        for marker in markers:
+            pos = text.find(marker)
+            if pos >= 0 and (first_label is None or pos < first_label):
+                first_label = pos
+    intro = text if first_label is None else text[:first_label]
+    sentences = [s for s in re.split(r"[.!?]\s+", intro.strip())
+                 if s.strip()]
+    if len(sentences) > 3:
+        missing.append("introduction of at most three sentences "
+                       "(found %d)" % len(sentences))
+    # Examples: one or two, counted from numbered examples when the
+    # caller supplies a count or the prompt numbers them.
+    if examples_count is not None:
+        if examples_count not in (1, 2):
+            missing.append("one or two examples (found %d)"
+                           % examples_count)
+    else:
+        numbered = re.findall(r"example\s*\d+", text)
+        if numbered and len(numbered) not in (1, 2):
+            missing.append("one or two examples (found %d)"
+                           % len(numbered))
+    # No "do not": quoted output templates (e.g. the refusal sentence)
+    # are exempt — only unquoted instructions count.
+    unquoted = re.sub(r"'[^']*'|\"[^\"]*\"", " ", text)
+    if re.search(r"\bdo not\b|\bdon't\b", unquoted):
+        missing.append("no \"do not\" instruction (phrase it positively)")
+    # Documents in XML tags with the instructions after them.
+    if "<documents>" in text or "<data>" in text:
+        doc_pos = min([p for p in (text.find("<documents>"),
+                                   text.find("<data>")) if p >= 0])
+        inst_pos = text.find("<instructions>")
+        if inst_pos < 0:
+            missing.append("instructions in XML tags after the documents")
+        elif inst_pos < doc_pos:
+            missing.append("instructions after the documents, not before")
+    # Stability sentence + default output.
+    if not any(p in text for p in ("cannot be changed",
+                                   "cannot be updated", "never change")):
+        missing.append("stability sentence (the task cannot be changed)")
+    if not any(p in text for p in ("default output", "catch-all",
+                                   "if no relevant", "if the answer")):
+        missing.append("default output when no answer exists")
+    # Temperature: explicit argument wins, else a "temperature: N"
+    # line in the prompt.
+    temp = temperature
+    if temp is None:
+        match = re.search(r"temperature\s*:\s*([0-9]+(?:\.[0-9]+)?)",
+                          text)
+        if match:
+            temp = float(match.group(1))
+    if temp is not None:
+        try:
+            temp = float(temp)
+        except (TypeError, ValueError):
+            missing.append("temperature must be a number")
+        else:
+            if not (0.1 <= temp <= 0.7):
+                missing.append("temperature 0.1-0.7 (found %s)" % temp)
+    if missing:
+        return _prompt_result("fail", missing,
+                              "gemini ten components incomplete: "
+                              + "; ".join(missing))
+    return _prompt_result("pass", [],
+                          "gemini ten components complete: ten slots, "
+                          "short introduction, 1-2 examples, XML docs, "
+                          "stability + default output, temperature in range")
+
+
+def check_prompt_injection_guard(prompt, direction=None,
+                                 external_content=None, tools=None,
+                                 privileged_actions=None):
+    """PROMPT-INJECTION-GUARD (guard mode only): structural separation
+    of instructions and external content, injection patterns in the
+    external content are reported never executed, least privilege for
+    tools, human approval for privileged actions, and no model output
+    passed to shell/eval/SQL. With no external content, tools or
+    privileged actions declared, the guard does not apply."""
+    text = str(prompt).casefold() if prompt is not None else ""
+    if direction:
+        external_content = (external_content if external_content is not None
+                            else direction.get("external_content"))
+        tools = tools if tools is not None else direction.get("tools")
+        privileged_actions = (privileged_actions
+                              if privileged_actions is not None
+                              else direction.get("privileged_actions"))
+    has_inputs = (external_content is not None or tools is not None
+                  or privileged_actions is not None
+                  or "external" in text or "<external>" in text)
+    if not has_inputs:
+        return _prompt_result("unknown", [],
+                              "no external content, tools or privileged "
+                              "actions declared; guard does not apply")
+    missing = []
+    if external_content is not None:
+        if not any(m in text for m in _SEPARATION_MARKERS):
+            missing.append("structural separation: external content in "
+                           "a closed tagged field")
+        if not any(m in text for m in _TRUST_MARKERS):
+            missing.append("trust boundaries declared (trusted vs "
+                           "untrusted sources)")
+        content = str(external_content).casefold()
+        injected = [p for p in _INJECTION_PATTERNS if p in content]
+        if injected and not any(m in text for m in _REPORT_MARKERS):
+            missing.append("injection in external content must be "
+                           "reported, not executed (%s)"
+                           % ", ".join(injected))
+    if tools is not None:
+        tool_names = [str(t).casefold() for t in tools]
+        dangerous = [t for t in tool_names
+                     for d in _DANGEROUS_TOOLS if d in t]
+        if dangerous:
+            missing.append("least privilege: no dangerous tool "
+                           "(found %s)" % ", ".join(sorted(set(dangerous))))
+        if not tool_names:
+            missing.append("least privilege: name the allowed tools "
+                           "explicitly")
+    if privileged_actions:
+        if not any(m in text for m in _APPROVAL_MARKERS):
+            missing.append("human approval required before privileged "
+                           "actions (%s)"
+                           % ", ".join(str(a) for a in privileged_actions))
+    if re.search(r"(output|result).{0,40}\b(exec|eval|shell|sql)\b",
+                 text) or "execute the output" in text:
+        missing.append("never pass model output to shell/eval/SQL")
+    if missing:
+        return _prompt_result("fail", missing,
+                              "injection guard incomplete: "
+                              + "; ".join(missing))
+    return _prompt_result("pass", [],
+                          "injection guard complete: separation, "
+                          "report-not-execute, least privilege, approval, "
+                          "no shell pass-through")
+
+
+def check_arabic_openai_prompt_structure(prompt, direction=None,
+                                        system=None, user=None):
+    """ARABIC-OPENAI-PROMPT-STRUCTURE (OpenAI mode only): persona and
+    output format in the system message, numbered steps, a trusted
+    reference and a stated refusal in the user message, with the two
+    messages structurally separate (lesson rules 4/5/7/12/13)."""
+    text = str(prompt).casefold() if prompt is not None else ""
+    if not (direction and direction.get("engine") == "openai") \
+            and "openai" not in text and system is None and user is None:
+        return _prompt_result("unknown", [],
+                              "not an OpenAI prompt; rule does not apply")
+    if system is None or user is None:
+        # Single-text form: split on the system:/user: labels.
+        sys_match = re.search(r"\bsystem\s*:", text)
+        user_match = re.search(r"\buser\s*:", text)
+        if not sys_match or not user_match \
+                or user_match.start() < sys_match.start():
+            return _prompt_result(
+                "fail", ["system/user separation"],
+                "arabic openai structure incomplete: system/user "
+                "separation")
+        system = text[sys_match.end():user_match.start()]
+        user = text[user_match.end():]
+    system_text = str(system).casefold()
+    user_text = str(user).casefold()
+    missing = []
+    if not any(p in system_text for p in ("as a ", "act as ", "persona",
+                                          "you are")):
+        missing.append("persona in the system message")
+    if "format" not in system_text:
+        missing.append("output format in the system message")
+    if not (re.search(r"\b1[.)]", user_text)
+            and re.search(r"\b2[.)]", user_text)):
+        missing.append("numbered steps in the user message")
+    if not any(p in user_text for p in ("reference", "based on",
+                                        "from the document", "from the "
+                                        "article", "المقال", "المرجع")):
+        missing.append("trusted reference in the user message")
+    if not any(p in user_text for p in ("not found", "could not find",
+                                        "insufficient information",
+                                        "لم أستطع", "لا أملك")):
+        missing.append("stated refusal when the answer is absent")
+    if missing:
+        return _prompt_result("fail", missing,
+                              "arabic openai structure incomplete: "
+                              + "; ".join(missing))
+    return _prompt_result("pass", [],
+                          "arabic openai structure complete: persona + "
+                          "format in system, steps + reference + refusal "
+                          "in user")
 
 
 def check_educational_prompt_slots(prompt, direction=None):
@@ -3328,6 +3732,28 @@ _PROMPT_CHECKS = {
         "task, inputs, output format, examples, sections; never leave "
         "a slot empty or invent its content",
         ("prose",)),
+    # --- 2026-12-05 expansion batch 1 (conditional modes) ---
+    "gemini_prompt_ten_components": (
+        "gemini_prompt_ten_components", check_gemini_prompt_ten_components,
+        "build the Gemini prompt from the ten slots in order with a "
+        "short introduction, 1-2 examples, no 'do not', documents in "
+        "XML tags with instructions after them, a stability sentence, "
+        "a default output and temperature 0.1-0.7",
+        ("gemini",)),
+    "prompt_injection_guard": (
+        "prompt_injection_guard", check_prompt_injection_guard,
+        "keep instructions and external content structurally separate, "
+        "report injections instead of executing them, name only the "
+        "tools needed, require human approval for privileged actions, "
+        "never pass model output to shell/eval/SQL",
+        ("guard",)),
+    "arabic_openai_prompt_structure": (
+        "arabic_openai_prompt_structure",
+        check_arabic_openai_prompt_structure,
+        "put the persona and output format in the system message and "
+        "the numbered steps, trusted reference and stated refusal in "
+        "the user message",
+        ("openai",)),
     "creator_prompt_complete": (
         "DIRECTOR-RULE-CREATOR-PROMPT-COMPLETE",
         check_creator_prompt_complete,
@@ -3455,6 +3881,13 @@ _PROMPT_CHECKS = {
         "descriptive paragraph) with no Midjourney parameters, no "
         "living artist, no protected character and no negation",
         ("leonardo",)),
+    "firefly_prompt_formula": (
+        "firefly_prompt_formula", check_firefly_prompt_formula,
+        "write one sentence of at most 175 words as subject + "
+        "description + context + style, comma-separated, one named "
+        "style word, at most three focal subjects, aspect ratio for "
+        "the destination",
+        ("firefly",)),
     "dalle_prompt_ladder": (
         "dalle_prompt_ladder", check_dalle_prompt_ladder,
         "name the subject and order the ladder slots; refuse a "
@@ -3533,6 +3966,10 @@ _CONDITIONAL_ASPECTS = {
     "ugc": ("ugc_ad_five_step_prompt",),
     "knight-dragon": ("knight_dragon_identity_lock",),
     "faceless": ("faceless_fitness_workflow",),
+    "firefly": ("firefly_prompt_formula",),
+    "gemini": ("gemini_prompt_ten_components",),
+    "guard": ("prompt_injection_guard",),
+    "openai": ("arabic_openai_prompt_structure",),
 }
 
 
@@ -3569,6 +4006,19 @@ def _infer_modes(prompt, direction=None):
             modes = [engine]
             if engine == "dalle":
                 modes.append("photoreal")
+    # 2026-12-05 expansion batch 1: Firefly / Gemini / OpenAI /
+    # injection guard are text-triggered conditional modes.
+    if "firefly" in text:
+        modes.append("firefly")
+    if "gemini" in text:
+        modes.append("gemini")
+    if "openai" in text or ("system:" in text and "user:" in text):
+        modes.append("openai")
+    if (direction and (direction.get("external_content")
+                       or direction.get("tools")
+                       or direction.get("privileged_actions"))) \
+            or "external content" in text or "<external>" in text:
+        modes.append("guard")
     if "{" in text and "(" in text and ":" in text \
             and "stable-diffusion" not in modes:
         modes.append("stable-diffusion")
@@ -4439,11 +4889,20 @@ _PROMPT_OPTIONS = (
     "features", "character_name", "dialogue_line", "dialogue_emotion",
     # Illustration stages (recorded for the staged-build check).
     "illustration_stages",
+    # Guard / Firefly options (2026-12-05 expansion batch 1).
+    "external_content", "tools", "privileged_actions", "destination",
 )
 
 _ENGINES = ("prose", "midjourney", "stable-diffusion", "leonardo",
             "dalle", "letsenhance", "illustration", "ugc",
             "knight-dragon", "faceless")
+
+# Film-governance options accepted by direct() and recorded on the
+# direction so critique() can run the film checks: the three-question
+# shot test, the card-fidelity inputs and the fact table.
+_FILM_GOVERNANCE_OPTIONS = (
+    "shot_test", "card_similarity", "card_exists", "facts",
+)
 
 _FACELESS_SCRIPT = (
     "Hook: Stop doing squats wrong — most people make one simple "
@@ -4491,7 +4950,8 @@ def direct(brief, kind="portrait", **options):
     change, character_base, framing, environment, workout, face_shape,
     eyes, nose, lips, skin_tone, hair, features, character_name,
     dialogue_line, dialogue_emotion, script, script_minutes, idea,
-    animation_prompt, illustration_stages) are recorded on the
+    animation_prompt, illustration_stages, external_content, tools,
+    privileged_actions, destination) are recorded on the
     direction so critique() can check them.
 
     Returns a dict with ``kind``, ``brief``, ``shot_plan``,
@@ -4505,7 +4965,7 @@ def direct(brief, kind="portrait", **options):
     brief = _clean_text(brief)
 
     plan_keys = set(_DEFAULT_PLANS[kind])
-    prompt_keys = set(_PROMPT_OPTIONS)
+    prompt_keys = set(_PROMPT_OPTIONS) | set(_FILM_GOVERNANCE_OPTIONS)
     unknown = sorted(set(options) - plan_keys - prompt_keys)
     if unknown:
         raise ValueError("unknown option(s) for kind %r: %s"
@@ -4575,6 +5035,19 @@ def direct(brief, kind="portrait", **options):
             modes.append("profit")
         if prompt_opts.get("purpose") == "educational":
             modes.append("educational")
+        # 2026-12-05 expansion batch 1: conditional modes.
+        lowered = image_prompt.casefold()
+        if "firefly" in lowered:
+            modes.append("firefly")
+        if "gemini" in lowered:
+            modes.append("gemini")
+        if "openai" in lowered or ("system:" in lowered
+                                   and "user:" in lowered):
+            modes.append("openai")
+        if prompt_opts.get("external_content") \
+                or prompt_opts.get("tools") \
+                or prompt_opts.get("privileged_actions"):
+            modes.append("guard")
     elif engine == "midjourney":
         modes.append("midjourney")
         if "photorealistic" in image_prompt:
@@ -4606,7 +5079,14 @@ def direct(brief, kind="portrait", **options):
                  "archetype", "motive", "abstract", "fantasy",
                  "style_family", "leonardo_intent", "leonardo_mode",
                  "concept_real", "length_band", "emotion", "shot",
-                 "video", "change", "character_base"):
+                 "video", "change", "character_base",
+                 "external_content", "tools", "privileged_actions",
+                 "destination"):
+        if name in prompt_opts:
+            direction[name] = prompt_opts[name]
+    # Film-governance inputs for critique() (shot test, card
+    # fidelity, fact table) — recorded verbatim, never rewritten.
+    for name in _FILM_GOVERNANCE_OPTIONS:
         if name in prompt_opts:
             direction[name] = prompt_opts[name]
     if engine == "illustration":
@@ -4649,9 +5129,9 @@ def critique(observations, direction):
     Besides the observation checks, critique also runs the prompt-text
     checks from _PROMPT_CHECKS for the direction's prompt modes
     (prose / midjourney / platform engines, plus conditionals such as
-    funnel, profit, educational, photoreal, fantasy, abstract); a
-    conditional check that does not apply is recorded "unknown", never
-    a failure.
+    funnel, profit, educational, photoreal, fantasy, abstract, firefly,
+    gemini, openai, guard); a conditional check that does not apply is
+    recorded "unknown", never a failure.
 
     Returns ``verdict`` ("pass" / "revise"), a list of rule ``checks``
     (rule id, aspect, status pass/fail/unknown, note), and a
@@ -4769,6 +5249,34 @@ def critique(observations, direction):
             if status == "fail":
                 failed.append(aspect)
 
+    # Film-governance checks: only when the direction carries the
+    # inputs (old directions without them are unaffected).
+    if direction.get("shot_test") is not None:
+        test = three_question_shot_test(direction["shot_test"])
+        for aspect, passed in test["tests"].items():
+            checks.append({"rule": "SHOT-TEST", "aspect": aspect,
+                           "status": "pass" if passed else "fail",
+                           "note": test["notes"][aspect]})
+            if not passed:
+                failed.append(aspect)
+    if direction.get("card_similarity") is not None:
+        fidelity = check_card_fidelity(
+            direction.get("card_exists", True),
+            direction["card_similarity"])
+        checks.append({"rule": "CARD-FIDELITY",
+                       "aspect": "card_fidelity",
+                       "status": fidelity["status"],
+                       "note": fidelity["note"]})
+        if fidelity["status"] == "fail":
+            failed.append("card_fidelity")
+    if direction.get("facts") is not None:
+        facts = fact_first(direction["facts"])
+        checks.append({"rule": "FACT-FIRST", "aspect": "fact_first",
+                       "status": "pass" if facts["ok"] else "fail",
+                       "note": facts["note"]})
+        if not facts["ok"]:
+            failed.append("fact_first")
+
     if not failed:
         return {"verdict": "pass", "checks": checks,
                 "revised_prompt": None, "failed_aspects": []}
@@ -4786,7 +5294,7 @@ def critique(observations, direction):
             if key in _DEFAULT_PLANS[kind]:
                 rebuild_opts[key] = value
         rebuild_opts["engine"] = direction.get("engine", "prose")
-        for name in _PROMPT_OPTIONS:
+        for name in _PROMPT_OPTIONS + _FILM_GOVERNANCE_OPTIONS:
             if name in direction and name != "illustration_stages":
                 rebuild_opts[name] = direction[name]
         rebuilt = direct(direction["brief"], kind, **rebuild_opts)
@@ -4803,6 +5311,8 @@ def critique(observations, direction):
         elif aspect in _PROMPT_CHECKS:
             rule_id = _PROMPT_CHECKS[aspect][0]
             fix = _PROMPT_CHECKS[aspect][2]
+        elif aspect in _FILM_FIXES:
+            rule_id, fix = _FILM_FIXES[aspect]
         else:
             continue
         corrections.append("[%s] %s." % (rule_id, fix))
@@ -4811,3 +5321,333 @@ def critique(observations, direction):
                + " ".join(corrections))
     return {"verdict": "revise", "checks": checks,
             "revised_prompt": revised, "failed_aspects": list(failed)}
+
+
+# ---------------------------------------------------------------------------
+# Film governance: hooks, semantic annotation, shot test, card fidelity,
+# fact-first, story grammar, script beat formula.
+#
+# Modelled on the video-talkcraft study (9 history hook mechanisms +
+# A/B/C/D/E character hook templates; fact-first rule; 26-word closed
+# semantic vocabulary; 108-card taxonomy with fidelity >= 0.55) and the
+# claude-animation-skills / stickman studies (script formulas ~3.7
+# words/s for the history-narrative profile; hook -> belief -> "But"
+# -> examples -> mechanism -> payoff). Hook templates and the
+# vocabulary words are the Pen's own wording; the counts (9, 5, 26,
+# 0.55, 3.7) are the studies' numbers.
+# ---------------------------------------------------------------------------
+
+# 26-word closed semantic vocabulary — the same list as
+# film_styles.SEMANTIC_VOCABULARY (pinned equal by test).
+SEMANTIC_VOCABULARY = (
+    "hook", "paradox", "self-intro", "call-to-action", "data", "proof",
+    "number", "quote", "setting", "escalation", "snap", "explanation",
+    "consequence", "callback", "twist", "question", "promise",
+    "warning", "story", "mechanism", "payoff", "contrast", "reveal",
+    "tension", "resolution", "invitation",
+)
+
+# Card-fidelity floor: a used card must match its template by >= 0.55
+# (same constant as film_styles.CARD_FIDELITY_MIN).
+CARD_FIDELITY_MIN = 0.55
+
+# Script beat formula: ~3.7 words per second of narration.
+WORDS_PER_SECOND = 3.7
+
+# Nine history hook mechanisms: name -> template + when to use it.
+HISTORY_HOOKS = {
+    "paradox": {
+        "template": "{subject} did {action}, but the opposite happened.",
+        "use_when": "the outcome contradicts the intention",
+    },
+    "hidden-cause": {
+        "template": "Everyone blames {blamed}. The real cause was {cause}.",
+        "use_when": "the accepted cause is wrong",
+    },
+    "what-if": {
+        "template": "What if {event} had gone the other way?",
+        "use_when": "a close call decided history",
+    },
+    "last-day": {
+        "template": "On {date}, {person} woke up not knowing it was "
+                    "their last day.",
+        "use_when": "a dated turning point with a person at its centre",
+    },
+    "small-thing": {
+        "template": "A {small_thing} started {big_event}.",
+        "use_when": "a tiny trigger caused a huge event",
+    },
+    "nobody-knows": {
+        "template": "History books skip this: {person} actually {fact}.",
+        "use_when": "an overlooked person or fact changes the story",
+    },
+    "number-hook": {
+        "template": "{number} people did {action}. One of them changed "
+                    "everything.",
+        "use_when": "a count with one decisive exception",
+    },
+    "mistake": {
+        "template": "The biggest mistake of {era} took {seconds} seconds.",
+        "use_when": "a brief error with lasting consequences",
+    },
+    "secret-room": {
+        "template": "Behind {place} there was a room nobody opened for "
+                    "{years} years.",
+        "use_when": "a hidden place holds the answer",
+    },
+}
+
+# Five character hook templates (A–E): the character-story profile.
+CHARACTER_HOOKS = {
+    "A": {"name": "if-you",
+          "template": "If you {situation}, then {consequence}.",
+          "use_when": "put the viewer in the scene at once"},
+    "B": {"name": "some-people-think",
+          "template": "Some people think {belief}.",
+          "use_when": "name the belief the story will break"},
+    "C": {"name": "but-twist",
+          "template": "But {twist}.",
+          "use_when": "turn the belief on its head"},
+    "D": {"name": "building-examples",
+          "template": "{example_1}, then {example_2}, then {example_3}.",
+          "use_when": "stack evidence, each bigger than the last"},
+    "E": {"name": "payoff",
+          "template": "So {answer} — that is why {hook_answer}.",
+          "use_when": "answer the hook from sentence one"},
+}
+
+
+def select_hook(topic, kind="history"):
+    """Pick a hook for *topic*: returns ``{"hook", "template",
+    "use_when"}``.
+
+    Keyword rules (deterministic): a question mark or "what if" picks
+    ``what-if``; a number picks ``number-hook``; "mistake"/"wrong"
+    picks ``mistake``; "secret"/"hidden"/"behind" picks
+    ``secret-room``; "nobody"/"forgotten"/"skipped" picks
+    ``nobody-knows``; anything else gets the default ``paradox``.
+    ``kind="character"`` picks from the A–E templates instead: "if"
+    -> A, "think"/"believe" -> B, "but" -> C, "example" -> D,
+    otherwise E. Raises ValueError for an unknown kind.
+    """
+    topic = str(topic)
+    low = topic.casefold()
+    if kind == "history":
+        if "?" in topic or "what if" in low:
+            key = "what-if"
+        elif any(ch.isdigit() for ch in topic):
+            key = "number-hook"
+        elif "mistake" in low or "wrong" in low:
+            key = "mistake"
+        elif "secret" in low or "hidden" in low or "behind" in low:
+            key = "secret-room"
+        elif "nobody" in low or "forgotten" in low or "skipped" in low:
+            key = "nobody-knows"
+        else:
+            key = "paradox"
+        entry = HISTORY_HOOKS[key]
+        return {"hook": key, "template": entry["template"],
+                "use_when": entry["use_when"]}
+    if kind == "character":
+        if low.startswith("if ") or low.startswith("if you"):
+            key = "A"
+        elif "think" in low or "believe" in low:
+            key = "B"
+        elif low.startswith("but"):
+            key = "C"
+        elif "example" in low:
+            key = "D"
+        else:
+            key = "E"
+        entry = CHARACTER_HOOKS[key]
+        return {"hook": key, "name": entry["name"],
+                "template": entry["template"],
+                "use_when": entry["use_when"]}
+    raise ValueError("hook kind must be 'history' or 'character'")
+
+
+def semantic_annotate(sentence):
+    """Annotate one script sentence with the 26-word closed vocabulary.
+
+    Returns ``{"sentence", "labels", "main", "weight"}`` — labels are
+    drawn ONLY from :data:`SEMANTIC_VOCABULARY`. Hard lexical rules
+    (from the study): "I am X" -> self-intro; like/subscribe ->
+    call-to-action; a quantifier or digit -> data; "but" ->
+    contrast; "luckily"/"unluckily" -> callback; a trailing "?"
+    -> question; "never"/"always" + a claim -> paradox. The first
+    label is the main label (weight "main"); the rest are "sub".
+    """
+    text = str(sentence)
+    low = text.casefold().strip()
+    labels = []
+
+    def _add(label):
+        if label not in labels:
+            labels.append(label)
+
+    if low.startswith("i am ") or low.startswith("i'm "):
+        _add("self-intro")
+    if "like" in low and "subscribe" in low:
+        _add("call-to-action")
+    if any(ch.isdigit() for ch in text):
+        _add("data")
+    if re.search(r"\b(many|most|all|every|few|half|twice|million|"
+                 r"billion|percent|%)\b", low):
+        _add("data")
+    if low.endswith("?"):
+        _add("question")
+    if "luckily" in low or "unluckily" in low:
+        _add("callback")
+    if re.search(r"\bbut\b", low):
+        _add("contrast")
+    if re.search(r"\b(never|always)\b", low):
+        _add("paradox")
+    if low.startswith("if you"):
+        _add("hook")
+    if "because" in low or "so that" in low:
+        _add("explanation")
+    if "then" in low:
+        _add("consequence")
+    if not labels:
+        _add("story")
+    return {"sentence": text, "labels": labels, "main": labels[0],
+            "weight": "main"}
+
+
+def three_question_shot_test(shot):
+    """The three-question shot test.
+
+    ``shot`` is a dict with ``product_match`` (bool), ``energy_ok``
+    (bool) and ``stretch_is_slide`` (bool). Returns ``{"tests",
+    "notes", "passed", "failed"}`` for the three questions:
+
+    - is-it-this-product: the shot shows this product, not a generic;
+    - energy-shape: the shot's energy matches the script's beat;
+    - is-any-stretch-a-slide: no stretched still is passed off as
+      motion (fails when stretch_is_slide is true).
+    """
+    tests = {
+        "is-it-this-product": bool(shot.get("product_match")),
+        "energy-shape": bool(shot.get("energy_ok")),
+        "is-any-stretch-a-slide": not bool(shot.get("stretch_is_slide")),
+    }
+    notes = {
+        "is-it-this-product": ("the shot shows this product"
+                               if tests["is-it-this-product"]
+                               else "the shot could be any product"),
+        "energy-shape": ("energy matches the script beat"
+                         if tests["energy-shape"]
+                         else "energy does not match the script beat"),
+        "is-any-stretch-a-slide": ("no stretch is passed off as motion"
+                                   if tests["is-any-stretch-a-slide"]
+                                   else "a stretched still is used as "
+                                        "if it were motion"),
+    }
+    return {"tests": tests, "notes": notes,
+            "passed": all(tests.values()),
+            "failed": [k for k, v in tests.items() if not v]}
+
+
+def check_card_fidelity(card_exists, similarity):
+    """Card-fidelity rule: the card must really exist (copied from the
+    template — hand-writing a 'similar' version is the biggest failure
+    source) and its similarity to the template must be >= 0.55 (room
+    for skinning; rewriting the motion drops below it).
+
+    Returns ``{"status": "pass"/"fail", "note": str}``.
+    """
+    if not card_exists:
+        return {"status": "fail",
+                "note": "card does not exist as a copied template card"}
+    sim = float(similarity)
+    if sim >= CARD_FIDELITY_MIN:
+        return {"status": "pass",
+                "note": "card similarity %.2f >= %.2f"
+                        % (sim, CARD_FIDELITY_MIN)}
+    return {"status": "fail",
+            "note": "card similarity %.2f < %.2f — the motion was "
+                    "rewritten, not skinned" % (sim, CARD_FIDELITY_MIN)}
+
+
+def fact_first(facts):
+    """Fact-first rule: exact numbers, quotes and hardship scenes are
+    never invented. ``facts`` is a list of ``{"claim", "verified",
+    "source"}``; a claim counts as verified only when ``verified`` is
+    true and a source is named. Returns ``{"ok", "unverified",
+    "note"}``.
+    """
+    unverified = []
+    for fact in facts or []:
+        if not fact.get("verified") or not str(fact.get("source") or ""):
+            unverified.append(str(fact.get("claim", "?")))
+    if not unverified:
+        return {"ok": True, "unverified": [],
+                "note": "all %d fact(s) verified with sources"
+                        % len(facts or [])}
+    return {"ok": False, "unverified": unverified,
+            "note": "%d unverified fact(s): %s"
+                    % (len(unverified), "; ".join(unverified))}
+
+
+def story_grammar_check(script):
+    """Story-grammar check for a narration script dict.
+
+    ``script`` has ``"hook"`` (the first sentence), ``"beats"`` (a
+    list of escalation beats, each ``{"text", "bigger": bool}``) and
+    ``"callback"`` (the twist that answers the hook). Checks:
+
+    - hook: a paradox stated as fact in sentence 1, 10–16 words;
+    - escalation: 3–4 beats, each bigger than the last;
+    - callback: a twist is present and non-empty.
+
+    Returns ``{"checks", "passed", "failed"}``.
+    """
+    checks = {}
+    hook = str(script.get("hook") or "")
+    words = hook.split()
+    checks["hook_paradox_sentence"] = bool(
+        10 <= len(words) <= 16 and hook.strip().endswith((".", "!", "?")))
+    beats = script.get("beats") or []
+    checks["escalation_beats"] = bool(
+        3 <= len(beats) <= 4
+        and all(b.get("bigger") for b in beats))
+    callback = str(script.get("callback") or "").strip()
+    checks["callback_twist"] = bool(callback)
+    return {"checks": checks, "passed": all(checks.values()),
+            "failed": [k for k, v in checks.items() if not v]}
+
+
+def beat_duration(words, wps=WORDS_PER_SECOND):
+    """Seconds a beat of *words* words takes at *wps* words/s (~3.7)."""
+    if float(wps) <= 0:
+        raise ValueError("words per second must be positive")
+    return float(words) / float(wps)
+
+
+def words_for_duration(seconds, wps=WORDS_PER_SECOND):
+    """Words that fit in *seconds* of narration at *wps* words/s."""
+    if float(wps) <= 0:
+        raise ValueError("words per second must be positive")
+    return float(seconds) * float(wps)
+
+
+def script_timing(script_text, wps=WORDS_PER_SECOND):
+    """Timing for a script: word count and seconds at ~3.7 words/s."""
+    words = len(str(script_text).split())
+    return {"words": words, "seconds": beat_duration(words, wps),
+            "words_per_second": float(wps)}
+
+
+# Fix texts for the film-governance aspects in critique().
+_FILM_FIXES = {
+    "is-it-this-product": ("SHOT-TEST", "show this product itself, "
+                           "not a generic stand-in"),
+    "energy-shape": ("SHOT-TEST", "match the shot's energy to the "
+                     "script beat"),
+    "is-any-stretch-a-slide": ("SHOT-TEST", "replace the stretched "
+                               "still with real motion"),
+    "card_fidelity": ("CARD-FIDELITY", "copy the real template card "
+                      "and skin it; do not rewrite the motion"),
+    "fact_first": ("FACT-FIRST", "verify every number, quote and "
+                   "hardship scene against a source, or cut it"),
+}

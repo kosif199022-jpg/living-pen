@@ -103,3 +103,37 @@ def verify_manifest(manifest, out_dir) -> bool:
         if full.stat().st_size != entry["bytes"]:
             return False
     return True
+
+
+def keyed_random(seed, object_id, frame=0, channel=0):
+    """Random-access deterministic value in [0, 1).
+
+    Keyed by (seed, object_id, frame, channel) via SHA-256, so rendering
+    any frame directly gives the same value as rendering sequentially --
+    no dependence on how many values earlier frames consumed.
+    """
+    key = f"{seed}:{object_id}:{int(frame)}:{int(channel)}".encode()
+    return int.from_bytes(hashlib.sha256(key).digest()[:8], "big") / 2**64
+
+
+def determinism_plan(stateful, total_frames, random_access=True,
+                     checkpoint_every=240):
+    """Choose how a procedural scene stays reproducible frame by frame.
+
+    Stateless scenes (every object a pure function of frame) need no
+    replay. Stateful scenes replay fixed steps from frame 0, or from the
+    nearest checkpoint when the run is long and random access is needed.
+    Returns the strategy plus the worst-case steps to reach any frame.
+    """
+    total_frames = max(1, int(total_frames))
+    checkpoint_every = max(1, int(checkpoint_every))
+    if not stateful:
+        return {"strategy": "stateless", "worst_case_steps": 0,
+                "checkpoints": []}
+    if random_access and total_frames > checkpoint_every:
+        checkpoints = list(range(0, total_frames, checkpoint_every))
+        return {"strategy": "checkpoints",
+                "worst_case_steps": checkpoint_every - 1,
+                "checkpoints": checkpoints}
+    return {"strategy": "fixed_step_replay",
+            "worst_case_steps": total_frames - 1, "checkpoints": [0]}

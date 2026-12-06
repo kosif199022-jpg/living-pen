@@ -182,6 +182,359 @@ STYLES = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Taxonomy, backdrops, looks, theme frames, plugin registry.
+#
+# Modelled on the video-talkcraft study (108 motion-recipe cards with a
+# two-filter taxonomy — input type first, then sentence semantics from
+# a 26-word closed vocabulary; card fidelity >= 0.55; 12 frame-driven
+# backdrops; eight theme frames for single-video shots) and the
+# promo-film-looks study (glass + aurum looks). The Pen's own numbers
+# and parameter sets below; no code or card is copied from the studied
+# repositories. The 26-word vocabulary is shared with pen_director.py
+# (same list, pinned equal by test_pen_director_v2.py).
+# ---------------------------------------------------------------------------
+
+# Input types of the 108-card taxonomy (first filter).
+CARD_INPUT_TYPES = ("V", "图", "截图", "文", "界", "场")
+# 26-word closed semantic vocabulary (second filter / annotation).
+SEMANTIC_VOCABULARY = (
+    "hook", "paradox", "self-intro", "call-to-action", "data", "proof",
+    "number", "quote", "setting", "escalation", "snap", "explanation",
+    "consequence", "callback", "twist", "question", "promise",
+    "warning", "story", "mechanism", "payoff", "contrast", "reveal",
+    "tension", "resolution", "invitation",
+)
+# The taxonomy holds 108 cards in total (the studied count).
+TAXONOMY_CARD_COUNT = 108
+# Card-fidelity floor: a used card must match its template by >= 0.55
+# (0.55 leaves room for skinning; rewriting the motion drops below).
+CARD_FIDELITY_MIN = 0.55
+
+
+def taxonomy_index(cards=None):
+    """The 108-card taxonomy index: input-type x semantics.
+
+    ``cards`` is a list of ``{"slug", "input_type", "semantics",
+    "energy"}`` dicts (the Pen's own registered cards). Returns the
+    two-filter index ``{"input_types", "semantics", "capacity",
+    "registered", "index"}`` where ``index[input_type][semantic]`` is
+    the list of card slugs matching both filters. Capacity is always
+    108; ``registered`` is how many cards the Pen actually holds.
+    """
+    index = {t: {s: [] for s in SEMANTIC_VOCABULARY}
+             for t in CARD_INPUT_TYPES}
+    registered = 0
+    for card in (cards or []):
+        itype = card.get("input_type")
+        if itype not in CARD_INPUT_TYPES:
+            raise ValueError("unknown card input type %r" % (itype,))
+        for sem in card.get("semantics") or []:
+            if sem not in SEMANTIC_VOCABULARY:
+                raise ValueError("semantic %r is not in the 26-word "
+                                 "closed vocabulary" % (sem,))
+            index[itype][sem].append(str(card["slug"]))
+        registered += 1
+    return {"input_types": list(CARD_INPUT_TYPES),
+            "semantics": list(SEMANTIC_VOCABULARY),
+            "capacity": TAXONOMY_CARD_COUNT,
+            "registered": registered,
+            "index": index}
+
+
+def taxonomy_lookup(index, input_type, semantic):
+    """Card slugs for one (input type, semantic) pair of the index."""
+    if input_type not in CARD_INPUT_TYPES:
+        raise ValueError("unknown input type %r" % (input_type,))
+    if semantic not in SEMANTIC_VOCABULARY:
+        raise ValueError("semantic %r is not in the closed vocabulary"
+                         % (semantic,))
+    return list(index["index"][input_type][semantic])
+
+
+def card_fidelity_ok(similarity):
+    """Card-fidelity rule: similarity to the real card >= 0.55 passes."""
+    return float(similarity) >= CARD_FIDELITY_MIN
+
+
+# 12 frame-driven backdrops (6 light + 6 dark), zero random: every
+# backdrop is a pure function of (name, t). Each entry: mode, base
+# colour, accent colour, flow kind and flow speed (cycles per second).
+BACKDROPS = {
+    "pastel-mesh-flow": {"mode": "light", "base": (242, 236, 222),
+                         "accent": (196, 148, 120), "flow": "mesh",
+                         "speed": 0.05},
+    "paper-grain": {"mode": "light", "base": (246, 244, 238),
+                    "accent": (210, 200, 180), "flow": "grain",
+                    "speed": 0.0},
+    "dawn-wash": {"mode": "light", "base": (250, 228, 205),
+                  "accent": (240, 160, 110), "flow": "gradient",
+                  "speed": 0.03},
+    "chalk-mist": {"mode": "light", "base": (232, 236, 230),
+                   "accent": (170, 190, 175), "flow": "mesh",
+                   "speed": 0.04},
+    "linen-light": {"mode": "light", "base": (240, 238, 232),
+                    "accent": (200, 195, 180), "flow": "grain",
+                    "speed": 0.0},
+    "sky-gradient": {"mode": "light", "base": (200, 220, 240),
+                     "accent": (135, 180, 210), "flow": "gradient",
+                     "speed": 0.02},
+    "mesh-flow-dark": {"mode": "dark", "base": (18, 20, 28),
+                       "accent": (90, 110, 160), "flow": "mesh",
+                       "speed": 0.05},
+    "night-slate": {"mode": "dark", "base": (28, 32, 40),
+                    "accent": (70, 90, 110), "flow": "gradient",
+                    "speed": 0.02},
+    "charcoal-smoke": {"mode": "dark", "base": (24, 24, 26),
+                       "accent": (90, 85, 80), "flow": "mesh",
+                       "speed": 0.04},
+    "deep-indigo": {"mode": "dark", "base": (20, 12, 63),
+                    "accent": (60, 50, 120), "flow": "gradient",
+                    "speed": 0.03},
+    "ember-dark": {"mode": "dark", "base": (32, 18, 14),
+                   "accent": (160, 70, 40), "flow": "mesh",
+                   "speed": 0.05},
+    "midnight-blue": {"mode": "dark", "base": (12, 16, 40),
+                      "accent": (50, 80, 140), "flow": "gradient",
+                      "speed": 0.02},
+}
+
+
+def backdrop_params(name):
+    """A copy of one backdrop's parameter dict (KeyError if unknown)."""
+    if name not in BACKDROPS:
+        raise KeyError("unknown backdrop %r; known: %s"
+                       % (name, ", ".join(sorted(BACKDROPS))))
+    return dict(BACKDROPS[name])
+
+
+def render_backdrop(name, t=0.0, size=(1080, 1920)):
+    """Render a frame-driven backdrop as a PIL RGB image.
+
+    Deterministic: the same (name, t) always gives the same pixels
+    (no random); ``t`` drives the flow (mesh/gradient phase). Grain
+    backdrops are static in time (speed 0).
+    """
+    params = backdrop_params(name)
+    w, h = int(size[0]), int(size[1])
+    base = np.array(params["base"], dtype=np.float64)
+    accent = np.array(params["accent"], dtype=np.float64)
+    yy, xx = np.mgrid[0:h, 0:w]
+    nx = xx / max(w - 1, 1)
+    ny = yy / max(h - 1, 1)
+    flow = params["flow"]
+    speed = params["speed"]
+    if flow == "gradient":
+        # Vertical gradient base -> accent, slowly breathing with t.
+        mix = ny * (0.5 + 0.5 * math.sin(2 * math.pi * speed * t))
+        field = mix[..., None]
+    elif flow == "mesh":
+        # Two drifting sine meshes blended into the accent.
+        m1 = 0.5 + 0.5 * np.sin(2 * math.pi * (nx * 2 + speed * t)
+                                + 3 * ny)
+        m2 = 0.5 + 0.5 * np.sin(2 * math.pi * (ny * 3 - speed * t)
+                                + 2 * nx)
+        field = (0.5 * m1 + 0.5 * m2)[..., None] * 0.45
+    else:  # grain: static mottling from a fixed seed
+        rng = np.random.default_rng(7)
+        field = rng.normal(0, 0.02, (h, w))[..., None]
+    out = base * (1 - np.clip(field, 0, 1)) + accent * np.clip(field, 0, 1)
+    if flow == "grain":
+        out = base + field * 255.0 * 0.5
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+
+
+# Day / golden-hour look presets, with numbers.
+DAY_PRESET = {"sun_elevation_deg": 55.0, "colour_temp_k": 5600,
+              "key_intensity": 1.0, "sky": (135, 180, 210),
+              "shadow_lift": 0.12, "warmth": 0.0}
+GOLDEN_PRESET = {"sun_elevation_deg": 8.0, "colour_temp_k": 3200,
+                 "key_intensity": 0.85, "sky": (250, 190, 120),
+                 "shadow_lift": 0.05, "warmth": 0.35}
+LOOK_PRESETS = {"day": DAY_PRESET, "golden": GOLDEN_PRESET}
+
+
+def look_preset(name):
+    """A copy of a day/golden look preset (KeyError if unknown)."""
+    if name not in LOOK_PRESETS:
+        raise KeyError("unknown look preset %r; known: %s"
+                       % (name, ", ".join(sorted(LOOK_PRESETS))))
+    return dict(LOOK_PRESETS[name])
+
+
+# C / B / gilt look specs (promo-film-looks family: glass + aurum).
+# C = clean glass, B = bold contrast, gilt = gold/aurum.
+LOOK_SPECS = {
+    "C": {"name": "clean-glass", "contrast": 1.05, "saturation": 0.95,
+          "warmth": 0.0, "vignette": 0.10, "grain": 0.0,
+          "highlight": (255, 255, 255)},
+    "B": {"name": "bold-contrast", "contrast": 1.25, "saturation": 1.10,
+          "warmth": 0.05, "vignette": 0.25, "grain": 0.02,
+          "highlight": (240, 240, 235)},
+    "gilt": {"name": "aurum-gold", "contrast": 1.10, "saturation": 1.05,
+             "warmth": 0.30, "vignette": 0.15, "grain": 0.01,
+             "highlight": (255, 215, 130)},
+}
+
+
+def look_spec(name):
+    """A copy of one C/B/gilt look spec (KeyError if unknown)."""
+    if name not in LOOK_SPECS:
+        raise KeyError("unknown look spec %r; known: %s"
+                       % (name, ", ".join(sorted(LOOK_SPECS))))
+    return dict(LOOK_SPECS[name])
+
+
+# Eight theme frames for single-video shots (one style per film; no
+# bare video, no fake player). Each: border, radius, matte colour,
+# caption strip.
+THEME_FRAMES = {
+    "retro-browser": {"border_px": 10, "radius": 12,
+                      "matte": (230, 230, 225), "caption": True,
+                      "chrome": "browser-bar"},
+    "magazine": {"border_px": 24, "radius": 0,
+                 "matte": (250, 248, 242), "caption": True,
+                 "chrome": "masthead-rule"},
+    "35mm-film": {"border_px": 16, "radius": 4,
+                  "matte": (20, 20, 22), "caption": False,
+                  "chrome": "sprocket-holes"},
+    "polaroid": {"border_px": 28, "radius": 2,
+                 "matte": (250, 250, 246), "caption": True,
+                 "chrome": "thick-bottom"},
+    "blueprint": {"border_px": 8, "radius": 0,
+                  "matte": (30, 70, 130), "caption": True,
+                  "chrome": "grid-lines"},
+    "notebook": {"border_px": 14, "radius": 6,
+                 "matte": (245, 240, 220), "caption": False,
+                 "chrome": "spiral-binding"},
+    "postage": {"border_px": 18, "radius": 0,
+                "matte": (240, 235, 220), "caption": False,
+                "chrome": "perforation"},
+    "double-hairline": {"border_px": 6, "radius": 0,
+                        "matte": (250, 250, 250), "caption": False,
+                        "chrome": "double-rule"},
+}
+
+
+def theme_frame(name):
+    """A copy of one theme-frame spec (KeyError if unknown)."""
+    if name not in THEME_FRAMES:
+        raise KeyError("unknown theme frame %r; known: %s"
+                       % (name, ", ".join(sorted(THEME_FRAMES))))
+    return dict(THEME_FRAMES[name])
+
+
+def frame_image(img, style_name):
+    """Wrap *img* in a theme frame: matte border + caption strip.
+
+    Returns a new PIL RGB image, larger than the input by twice the
+    border (plus a caption strip for styles that have one). The
+    picture itself is untouched — only the frame is added.
+    """
+    spec = theme_frame(style_name)
+    img = img.convert("RGB")
+    w, h = img.size
+    b = spec["border_px"]
+    caption_h = 64 if spec["caption"] else 0
+    if spec["chrome"] == "thick-bottom":
+        caption_h = 96
+    out = Image.new("RGB", (w + 2 * b, h + 2 * b + caption_h),
+                    spec["matte"])
+    out.paste(img, (b, b))
+    d = ImageDraw.Draw(out)
+    if spec["chrome"] == "double-rule":
+        d.rectangle([2, 2, w + 2 * b - 3, h + 2 * b + caption_h - 3],
+                    outline=(30, 30, 30), width=1)
+        d.rectangle([b - 3, b - 3, w + b + 2, h + b + 2],
+                    outline=(30, 30, 30), width=1)
+    return out
+
+
+# Seven drawn styles as parameter sets (not image recipes): the
+# mark-making numbers a renderer uses for each style.
+DRAWN_STYLES = {
+    "cut-paper": {"edge": "torn", "layers": 5, "shadow_px": 6,
+                  "palette": "flat", "texture": "paper"},
+    "crosshatch": {"line_spacing_px": 4, "angles_deg": (0, 45, 90, 135),
+                   "ink": (25, 25, 30), "layers": 3},
+    "riso": {"misregister_px": 2, "ink": "fluorescent",
+             "grain": 0.08, "layers": 2, "palette": "two-colour"},
+    "sketchbook": {"line_wobble_px": 1.5, "paper": "cream",
+                   "pencil_grey": (90, 90, 95), "eraser_marks": True},
+    "math": {"grid": True, "axis": True, "line": "precise",
+             "ink": (20, 40, 90), "labels": "typeset"},
+    "pixel": {"pixel_size": 8, "palette": "limited-16",
+              "dither": True, "outline": "none"},
+    "isometric": {"angle_deg": 30.0, "depth": True, "grid": "iso",
+                  "palette": "flat", "shadow_px": 4},
+}
+
+
+def drawn_style_params(name):
+    """A copy of one drawn style's parameter set (KeyError if unknown)."""
+    if name not in DRAWN_STYLES:
+        raise KeyError("unknown drawn style %r; known: %s"
+                       % (name, ", ".join(sorted(DRAWN_STYLES))))
+    return dict(DRAWN_STYLES[name])
+
+
+# Style-as-plugin registry: name -> {"kind", "params", "apply"}.
+# "image" styles carry a callable (the four recipes above); "parameter"
+# and "backdrop" styles carry params only and are rendered by the
+# caller's own code. Registering never overwrites an existing style.
+STYLE_REGISTRY = {}
+
+
+def register_style(name, kind, params=None, apply=None):
+    """Register a style plugin. Raises ValueError on a duplicate name
+    or an unknown kind (``image`` / ``parameter`` / ``backdrop``)."""
+    if name in STYLE_REGISTRY:
+        raise ValueError("style %r is already registered" % (name,))
+    if kind not in ("image", "parameter", "backdrop"):
+        raise ValueError("unknown style kind %r" % (kind,))
+    STYLE_REGISTRY[name] = {"kind": kind, "params": dict(params or {}),
+                            "apply": apply}
+    return dict(STYLE_REGISTRY[name])
+
+
+def get_registered_style(name):
+    """A registered style entry (KeyError if unknown)."""
+    if name not in STYLE_REGISTRY:
+        raise KeyError("style %r is not registered; known: %s"
+                       % (name, ", ".join(sorted(STYLE_REGISTRY))))
+    return STYLE_REGISTRY[name]
+
+
+def list_registered_styles(kind=None):
+    """Registered style names, optionally filtered by kind."""
+    names = [n for n, e in STYLE_REGISTRY.items()
+             if kind is None or e["kind"] == kind]
+    return sorted(names)
+
+
+def apply_registered_style(name, img, **kw):
+    """Apply a registered ``image`` style to *img*.
+
+    Raises ValueError for a parameter/backdrop style (those have no
+    pixel recipe — use their ``params`` instead).
+    """
+    entry = get_registered_style(name)
+    if entry["kind"] != "image" or entry["apply"] is None:
+        raise ValueError("style %r is a %s style with no pixel recipe"
+                         % (name, entry["kind"]))
+    return entry["apply"](img, **kw)
+
+
+# Seed the registry with the Pen's own styles (image recipes, the
+# seven drawn parameter styles, and the twelve backdrops).
+for _name, _fn in STYLES.items():
+    register_style(_name, "image", {}, _fn)
+for _name, _params in DRAWN_STYLES.items():
+    register_style(_name, "parameter", _params)
+for _name, _params in BACKDROPS.items():
+    register_style("backdrop:" + _name, "backdrop", _params)
+
+
 def apply_style(name, img, **kw):
     """Apply a named film style. Raises ValueError for unknown names."""
     if name not in STYLES:

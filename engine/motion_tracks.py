@@ -2,8 +2,341 @@
 
 A track is a list of points {t:0..1, value:number, ease: linear|smooth|hold}.
 The easing value belongs to the *arriving* keyframe.
+
+Motion-language additions (from the film/animation repo studies):
+- closed-form springs (``spring_closed_form`` / ``om_spring``): the
+  analytic damped-oscillator solution — no per-frame integration, so a
+  value at time *t* is a pure function of *t* (deterministic, seekable).
+  OM.spring defaults (stiffness 200, damping 12, mass 0.6) are the
+  punch-in / pop numbers measured in the motion-skills study.
+- retargetable spring tracks (``spring_track`` / ``spring_step_response``
+  / ``step_time_to``): one analytic step response per target change,
+  summed (the product-launch-motion ``Track`` model), plus the
+  settle-lead time — issue a target that early and it has arrived by
+  the beat.
+- one smooth move per element (``smooth_move`` / ``check_one_move``):
+  an element does exactly one eased move per beat — ease-in-out, no pop
+  or bounce — so the eye can follow one thing at a time.
+- twenty motion languages (``MOTION_LANGUAGES``): named, parameterised
+  motion vocabularies an element can speak; ``motion_language`` looks
+  one up, ``morph_bridge`` blends two shapes through one.
+- cubic-bezier easing presets (``EASING_PRESETS`` / ``bezier_ease`` /
+  ``preset_ease``) + measured duration bands (``MOTION_DURATIONS``):
+  EO/EIO/EI/POP control points and entrance/exit/pop/camera/stagger/
+  hold timings from the SaaS motion-design study (Okeha/tonydevs-skills,
+  studied 2026-12-05) — numbers only, solver written from scratch, so a
+  move is a pure function of its phase (frame-exact, seekable).
 """
 import math
+
+__all__ = ["sample", "scalar", "spring_closed_form", "om_spring",
+           "underdamped_spring", "spring_step_response", "spring_track",
+           "step_time_to", "smooth_move", "check_one_move",
+           "MOTION_LANGUAGES", "motion_language", "list_motion_languages",
+           "morph_bridge", "OM_SPRING_DEFAULTS", "ONE_MOVE_PER_BEAT",
+           "EASING_PRESETS", "MOTION_DURATIONS", "bezier_ease",
+           "preset_ease", "CLIP_CHANNELS", "CLIP_EASINGS",
+           "clip_validate", "clip_inspect", "tween_plan",
+           "shape_hint_check", "retarget_pose", "actor_crossfade_plan"]
+
+
+def _spring_params(stiffness, damping, mass):
+    """Damping ratio zeta and natural frequency omega0 of a spring."""
+    k = float(stiffness)
+    c = float(damping)
+    m = float(mass)
+    if k <= 0 or c < 0 or m <= 0:
+        raise ValueError("stiffness and mass must be positive, "
+                         "damping non-negative")
+    omega0 = math.sqrt(k / m)
+    zeta = c / (2.0 * math.sqrt(k * m))
+    return zeta, omega0
+
+
+def spring_closed_form(t, target, stiffness, damping, mass=1.0,
+                       x0=0.0, v0=0.0):
+    """Closed-form position of a damped spring at time *t* (seconds).
+
+    Analytic solution of ``m x'' + c x' + k (x - target) = 0`` starting
+    at ``x0`` with velocity ``v0``. Handles all three regimes:
+
+    - under-damped (zeta < 1): decaying oscillation — the "live"
+      overshoot a pose settle or a pop needs;
+    - critically damped (zeta == 1): fastest return without overshoot;
+    - over-damped (zeta > 1): slow creep back, no oscillation.
+
+    At t = 0 the result is exactly ``x0``; as t -> infinity it tends
+    to ``target``. No integration, no state: the same (t, params)
+    always gives the same value.
+    """
+    t = float(t)
+    if t < 0:
+        raise ValueError("t must be non-negative")
+    zeta, omega0 = _spring_params(stiffness, damping, mass)
+    target = float(target)
+    x0 = float(x0)
+    v0 = float(v0)
+    d0 = x0 - target  # displacement from equilibrium at t = 0
+    if t == 0.0:
+        return x0
+    if zeta < 1.0:
+        # Under-damped: e^(-zeta w t) (A cos(wd t) + B sin(wd t)).
+        wd = omega0 * math.sqrt(1.0 - zeta * zeta)
+        a = d0
+        b = (v0 + zeta * omega0 * d0) / wd
+        env = math.exp(-zeta * omega0 * t)
+        return target + env * (a * math.cos(wd * t)
+                               + b * math.sin(wd * t))
+    if zeta == 1.0:
+        # Critically damped: e^(-w t) (d0 + (v0 + w d0) t).
+        return target + math.exp(-omega0 * t) * (
+            d0 + (v0 + omega0 * d0) * t)
+    # Over-damped: e^(-w t) (A cosh + B sinh) form, via two real roots.
+    disc = math.sqrt(zeta * zeta - 1.0)
+    r1 = -omega0 * (zeta - disc)
+    r2 = -omega0 * (zeta + disc)
+    # x(t) = target + A e^(r1 t) + B e^(r2 t), A + B = d0,
+    # A r1 + B r2 = v0.
+    a = (v0 - r2 * d0) / (r1 - r2)
+    b = d0 - a
+    return target + a * math.exp(r1 * t) + b * math.exp(r2 * t)
+
+
+# OM.spring defaults: punch-in 1 -> 1.12 and word-pop springs measured
+# in the motion-skills study (damping 12, stiffness 200, mass 0.6).
+OM_SPRING_DEFAULTS = {"stiffness": 200.0, "damping": 12.0, "mass": 0.6}
+
+
+def om_spring(t, start, end, stiffness=None, damping=None, mass=None):
+    """OM.spring: closed-form spring from *start* to *end* at time *t*.
+
+    Defaults are :data:`OM_SPRING_DEFAULTS` (stiffness 200, damping
+    12, mass 0.6 — under-damped, zeta ~ 0.55, one visible overshoot
+    that settles). At t = 0 the value is exactly *start*; it settles
+    on *end*.
+    """
+    d = dict(OM_SPRING_DEFAULTS)
+    if stiffness is not None:
+        d["stiffness"] = stiffness
+    if damping is not None:
+        d["damping"] = damping
+    if mass is not None:
+        d["mass"] = mass
+    return spring_closed_form(t, end, d["stiffness"], d["damping"],
+                              d["mass"], x0=start, v0=0.0)
+
+
+def underdamped_spring(t, target, stiffness, damping, mass=1.0,
+                       x0=0.0, v0=0.0):
+    """A spring that MUST be under-damped (zeta < 1): raises ValueError
+    otherwise. Used for pose settles and live overshoot, where the
+    overshoot itself is the point."""
+    zeta, _ = _spring_params(stiffness, damping, mass)
+    if zeta >= 1.0:
+        raise ValueError("under-damped spring needs zeta < 1, got %.3f"
+                         % zeta)
+    return spring_closed_form(t, target, stiffness, damping, mass,
+                              x0=x0, v0=v0)
+
+
+def spring_step_response(tau, stiffness, damping, mass=1.0):
+    """Unit step response of a damped spring at time *tau* >= 0.
+
+    0 at tau = 0, tends to 1 as tau grows — the fraction of the way
+    from the start value to the target after *tau* seconds. Built on
+    :func:`spring_closed_form` (a 0 -> 1 spring starting at rest), so
+    it inherits the analytic solution in all three damping regimes.
+    """
+    tau = float(tau)
+    if tau < 0:
+        raise ValueError("tau must be non-negative")
+    return spring_closed_form(tau, 1.0, stiffness, damping, mass,
+                              x0=0.0, v0=0.0)
+
+
+def spring_track(t, changes, stiffness, damping, mass=1.0, x0=0.0):
+    """Retargetable spring: one analytic spring per target change.
+
+    *changes* is a list of ``(time_s, target)`` pairs; each change
+    retargets the spring, and the value at *t* is the sum of one unit
+    step response per change (the product-launch-motion ``Track``
+    model: a target is a step, the track is the sum of its steps).
+    Before the first change the value is *x0*; it settles on the last
+    target. The sum is exact because the spring equation is linear
+    (superposition), and the value and velocity stay continuous at
+    every change — a step response starts at 0 with zero velocity.
+    Pure function of *t*: no integration, no state, seekable.
+    """
+    t = float(t)
+    if t < 0:
+        raise ValueError("t must be non-negative")
+    ordered = sorted((float(tm), float(v)) for tm, v in changes)
+    if any(tm < 0 for tm, _ in ordered):
+        raise ValueError("change times must be non-negative")
+    value = float(x0)
+    prev = float(x0)
+    for tm, target in ordered:
+        if t >= tm:
+            value += (target - prev) * spring_step_response(
+                t - tm, stiffness, damping, mass)
+        prev = target
+    return value
+
+
+def step_time_to(stiffness, damping, mass=1.0, frac=0.99):
+    """Seconds for the step response to first reach *frac* of the way.
+
+    Settle-lead: issue a target this early and it has (nearly)
+    arrived by the beat. Found by scanning for the first bracket
+    where the analytic step response crosses *frac*, then bisecting
+    inside it — deterministic, no integration.
+    """
+    frac = float(frac)
+    if not 0.0 < frac < 1.0:
+        raise ValueError("frac must be in (0, 1)")
+    _, omega0 = _spring_params(stiffness, damping, mass)
+    hi = 100.0 / omega0
+    if spring_step_response(hi, stiffness, damping, mass) < frac:
+        raise ValueError("step response never reaches frac")
+    steps = 1000
+    prev_t, prev_v = 0.0, 0.0
+    lo = hi
+    for i in range(1, steps + 1):
+        ti = hi * i / steps
+        vi = spring_step_response(ti, stiffness, damping, mass)
+        if vi >= frac:
+            lo = prev_t
+            hi = ti
+            break
+        prev_t, prev_v = ti, vi
+    else:  # pragma: no cover - guarded by the hi check above
+        return hi
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        if spring_step_response(mid, stiffness, damping, mass) < frac:
+            lo = mid
+        else:
+            hi = mid
+    return hi
+
+
+def smooth_move(t, duration, start, end):
+    """One smooth move: ease-in-out (smoothstep) from *start* to *end*.
+
+    Exactly one move, no pop, no bounce: the value at t = 0 is *start*,
+    at t = duration is *end*, and the velocity is zero at both ends.
+    """
+    if float(duration) <= 0:
+        raise ValueError("duration must be positive")
+    phase = max(0.0, min(1.0, float(t) / float(duration)))
+    u = phase * phase * (3.0 - 2.0 * phase)  # smoothstep
+    return float(start) + (float(end) - float(start)) * u
+
+
+# One smooth move per element per beat: an element may not start a
+# second move while the first is still running.
+ONE_MOVE_PER_BEAT = True
+
+
+def check_one_move(moves):
+    """Check that no element has two overlapping moves.
+
+    *moves* is a list of ``{"element": str, "start": s, "end": s}``.
+    Returns ``{"ok": bool, "violations": [...]}`` — a violation names
+    the element and the two overlapping moves. Empty input is ok.
+    """
+    by_element = {}
+    for m in moves:
+        by_element.setdefault(str(m["element"]), []).append(m)
+    violations = []
+    for element, ms in sorted(by_element.items()):
+        ordered = sorted(ms, key=lambda m: (float(m["start"]),
+                                            float(m["end"])))
+        for a, b in zip(ordered, ordered[1:]):
+            if float(b["start"]) < float(a["end"]):
+                violations.append(
+                    "%s moves twice at once: [%.2f, %.2f] overlaps "
+                    "[%.2f, %.2f]" % (element, float(a["start"]),
+                                      float(a["end"]), float(b["start"]),
+                                      float(b["end"])))
+    return {"ok": not violations, "violations": violations}
+
+
+# Twenty motion languages: name -> parameters. Each language is a
+# named, parameterised way an element may move; the parameters are the
+# Pen's own numbers for that language (see the per-language doc note).
+# A language is chosen by name; ``motion_language`` returns its params.
+MOTION_LANGUAGES = {
+    "ken-burns": {"zoom": 0.12, "duration_s": (16.0, 20.0),
+                  "easing": "smooth", "note": "slow push-in 12%"},
+    "spring-pop": {"stiffness": 200.0, "damping": 12.0, "mass": 0.6,
+                   "overshoot": True, "note": "pop in with one bounce"},
+    "ease-out-burst": {"peak": 0.06, "easing": "ease-out-cubic",
+                       "note": "fast start, settle"},
+    "slow-push": {"scale_from": 1.00, "scale_to": 1.05,
+                  "note": "one extremely slow push per scene"},
+    "slow-pull": {"scale_from": 1.06, "scale_to": 1.00,
+                  "note": "one extremely slow pull per scene"},
+    "morph-bridge": {"duration_s": 0.6, "easing": "smooth",
+                     "note": "one shape becomes the next"},
+    "whip-pan": {"angle_deg": 35.0, "duration_s": 0.25,
+                 "blur": True, "note": "fast pan with motion blur"},
+    "breathing-zoom": {"amplitude": 0.015, "period_s": 4.0,
+                       "note": "subtle continuous zoom, never static"},
+    "drift": {"amplitude_px": 6.0, "period_s": 8.0,
+              "note": "tiny constant drift so the frame never dies"},
+    "parallax-dolly": {"pan_frac": 0.16, "zoom_frac": 0.08,
+                       "note": "layers move 1/(1+depth)"},
+    "orbit": {"angle_deg": 20.0, "duration_s": 6.0,
+              "note": "camera circles the subject"},
+    "match-cut": {"hold_frames": 2, "note": "graphic match across cut"},
+    "smash-in": {"scale_from": 1.6, "scale_to": 1.0, "duration_s": 0.18,
+                 "easing": "ease-out", "note": "state switch, hard land"},
+    "settle-hold": {"settle_s": 0.4, "note": "hold still after landing"},
+    "rise-blur": {"rise_px": 24.0, "blur_from": 12.0, "blur_to": 0.0,
+                  "duration_s": 0.5, "note": "words rise out of blur"},
+    "strike": {"duration_s": 0.3, "note": "cross out the 'not X'"},
+    "counter": {"duration_s": 1.0, "note": "count only real numbers"},
+    "scroll-tour": {"speed_frac_s": 0.10, "pause_s": 1.5,
+                    "note": "slow scroll, stop before key items"},
+    "magnify": {"scale": 2.0, "duration_s": 0.8,
+                "note": "lift a detail out and keep it"},
+    "carry": {"duration_s": 0.5, "note": "one thing survives the cut"},
+}
+
+
+def list_motion_languages():
+    """The 20 registered motion-language names, sorted."""
+    return sorted(MOTION_LANGUAGES)
+
+
+def motion_language(name):
+    """A copy of one motion language's parameter dict.
+
+    Raises KeyError for an unknown language name.
+    """
+    if name not in MOTION_LANGUAGES:
+        raise KeyError("unknown motion language %r; known: %s"
+                       % (name, ", ".join(list_motion_languages())))
+    return dict(MOTION_LANGUAGES[name])
+
+
+def morph_bridge(t, duration, shape_a, shape_b):
+    """Morph one shape into another over *duration*.
+
+    Each shape is a dict of numeric parameters (e.g. ``{"x": 0,
+    "scale": 1.0}``); both shapes must share the same keys. The blend
+    is one smooth move (smoothstep), so the morph has a single
+    ease-in-out and no pop. Returns the blended parameter dict.
+    """
+    if float(duration) <= 0:
+        raise ValueError("duration must be positive")
+    if set(shape_a) != set(shape_b):
+        raise ValueError("morph shapes must share the same keys")
+    phase = max(0.0, min(1.0, float(t) / float(duration)))
+    u = phase * phase * (3.0 - 2.0 * phase)
+    return {k: float(shape_a[k]) + (float(shape_b[k]) - float(shape_a[k])) * u
+            for k in shape_a}
 
 
 def sample(track, phase, default=0.0):
@@ -42,3 +375,632 @@ def scalar(spec, phase, fallback, minimum, maximum):
     if not minimum <= val <= maximum:
         raise ValueError(f'interpolated value {val} exceeds [{minimum}, {maximum}]')
     return val
+
+
+# Cubic-bezier easing presets: name -> (x1, y1, x2, y2) control points
+# (endpoints fixed at (0,0) and (1,1), as in CSS). EO entrances land
+# soft, EIO camera/position, EI exits, POP pills/chips overshoot > 1.
+EASING_PRESETS = {
+    "EO": (0.16, 1.0, 0.3, 1.0),
+    "EIO": (0.65, 0.0, 0.35, 1.0),
+    "EI": (0.7, 0.0, 0.84, 0.0),
+    "POP": (0.34, 1.56, 0.64, 1.0),
+}
+
+# Measured duration bands in seconds (min, max); caption stagger is
+# frames per word and the readable-text hold is a floor, kept apart.
+MOTION_DURATIONS = {
+    "entrance_s": (0.6, 0.9),
+    "exit_s": (0.3, 0.35),
+    "pop_s": (0.3, 0.4),
+    "camera_push_s": (1.0, 1.6),
+    "stagger_s": (0.1, 0.3),
+    "caption_stagger_frames": (3, 5),
+    "min_text_hold_s": 1.5,
+}
+
+
+def bezier_ease(phase, x1, y1, x2, y2):
+    """CSS cubic-bezier easing: eased value for *phase* in 0..1.
+
+    Solves x(u) = phase for the curve parameter u by bisection (x is
+    monotonic when 0 <= x1, x2 <= 1), then returns y(u). y may leave
+    0..1 (POP overshoots); endpoints are exact: 0 -> 0, 1 -> 1.
+    """
+    phase = float(phase)
+    if not math.isfinite(phase):
+        raise ValueError("phase must be finite")
+    if not (0.0 <= float(x1) <= 1.0 and 0.0 <= float(x2) <= 1.0):
+        raise ValueError("bezier x control points must be in 0..1")
+    phase = max(0.0, min(1.0, phase))
+    if phase in (0.0, 1.0):
+        return phase
+    lo, hi = 0.0, 1.0
+    for _ in range(60):
+        u = 0.5 * (lo + hi)
+        x = (3.0 * (1.0 - u) ** 2 * u * float(x1)
+             + 3.0 * (1.0 - u) * u ** 2 * float(x2) + u ** 3)
+        if x < phase:
+            lo = u
+        else:
+            hi = u
+    u = 0.5 * (lo + hi)
+    return (3.0 * (1.0 - u) ** 2 * u * float(y1)
+            + 3.0 * (1.0 - u) * u ** 2 * float(y2) + u ** 3)
+
+
+def preset_ease(name, phase):
+    """Eased value of a named preset (EO/EIO/EI/POP) at *phase*."""
+    if name not in EASING_PRESETS:
+        raise KeyError("unknown easing preset %r; known: %s"
+                       % (name, ", ".join(sorted(EASING_PRESETS))))
+    return bezier_ease(phase, *EASING_PRESETS[name])
+
+
+def scene_envelope(t, start, end, enter_frac=0.10, hold_end=0.85,
+                   rise_px=24.0, exit_px=-12.0):
+    """Opacity/offset envelope for one scene in a half-open window.
+
+    The window is [start, end): outside it the scene is hidden, so
+    adjacent scenes never overlap and t == start belongs to the
+    entering scene (not the previous one). Inside, the first
+    *enter_frac* eases in (ease-out cubic, rising from *rise_px*),
+    the middle holds at full opacity, and the tail after *hold_end*
+    fades out linearly toward *exit_px*. Pure function of t.
+    Returns {"opacity", "ty", "phase"} with phase one of
+    "hidden"/"enter"/"hold"/"exit".
+    """
+    t, start, end = float(t), float(start), float(end)
+    if not all(math.isfinite(v) for v in (t, start, end)):
+        raise ValueError("t/start/end must be finite")
+    if end <= start:
+        raise ValueError("end must be after start")
+    if not (0.0 < enter_frac < hold_end < 1.0):
+        raise ValueError("need 0 < enter_frac < hold_end < 1")
+    if t < start or t >= end:
+        return {"opacity": 0.0, "ty": 0.0, "phase": "hidden"}
+    prog = (t - start) / (end - start)
+    if prog < enter_frac:
+        u = prog / enter_frac
+        eased = 1.0 - (1.0 - u) ** 3
+        return {"opacity": eased, "ty": rise_px * (1.0 - eased),
+                "phase": "enter"}
+    if prog < hold_end:
+        return {"opacity": 1.0, "ty": 0.0, "phase": "hold"}
+    u = (prog - hold_end) / (1.0 - hold_end)
+    return {"opacity": 1.0 - u, "ty": exit_px * u, "phase": "exit"}
+
+
+def series_layout(durations_frames, offsets=None):
+    """Lay segments back-to-back (Series model), offsets shift starts.
+
+    Each segment starts where the previous ended plus its offset
+    (negative offset = crossfade overlap, positive = gap). Returns
+    placements [{index,start,end,overlap_prev,gap_prev}], total_frames
+    (last end; last frame index is total-1) and overlaps list.
+    Frame counts are ints >=1; a start may not go before frame 0.
+    """
+    durations = [int(d) for d in durations_frames]
+    if not durations or any(d < 1 for d in durations):
+        raise ValueError("durations must be non-empty ints >= 1")
+    offs = [0] * len(durations) if offsets is None else [int(o) for o in offsets]
+    if len(offs) != len(durations):
+        raise ValueError("offsets must match durations length")
+    placements, cursor = [], 0
+    for i, (dur, off) in enumerate(zip(durations, offs)):
+        start = cursor + (off if i else 0)
+        if start < 0:
+            raise ValueError("segment start before frame 0")
+        prev_end = placements[-1]["end"] if placements else start
+        placements.append({"index": i, "start": start, "end": start + dur,
+                           "overlap_prev": max(0, prev_end - start) if i else 0,
+                           "gap_prev": max(0, start - prev_end) if i else 0})
+        cursor = start + dur
+    return {"placements": placements, "total_frames": cursor,
+            "last_frame": cursor - 1,
+            "overlaps": [p["overlap_prev"] for p in placements[1:]
+                         if p["overlap_prev"]]}
+
+
+def frame_interpolate(frame, in_range, out_range, clamp=True):
+    """Map frame through piecewise-linear stops (interpolate model).
+
+    Clamped by default: outside the input range the value holds at
+    the end stops instead of extrapolating past them (opacity > 1
+    trap). clamp=False extrapolates the end segments linearly.
+    """
+    xs = [float(x) for x in in_range]
+    ys = [float(y) for y in out_range]
+    if len(xs) != len(ys) or len(xs) < 2:
+        raise ValueError("in/out ranges must match, >= 2 stops")
+    if any(b <= a for a, b in zip(xs, xs[1:])):
+        raise ValueError("in_range must be strictly increasing")
+    f = float(frame)
+    if clamp:
+        f = max(xs[0], min(xs[-1], f))
+    if f <= xs[0]:
+        i = 0
+    elif f >= xs[-1]:
+        i = len(xs) - 2
+    else:
+        i = next(j for j in range(len(xs) - 1) if xs[j] <= f <= xs[j + 1])
+    u = (f - xs[i]) / (xs[i + 1] - xs[i])
+    return ys[i] + u * (ys[i + 1] - ys[i])
+
+CLIP_CHANNELS = ("x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY")
+CLIP_EASINGS = ("linear", "step", "easeIn", "easeOut", "easeInOut", "bezier")
+
+
+def clip_validate(name, duration, fps, poses, bone_names, loop=False,
+                  existing=(), replace=False, expected_revision=None,
+                  revision=None):
+    """Validate a whole skeletal clip before committing any of it.
+
+    Model (Keyframe.it study 2026-12-06, from scratch): every pose is
+    checked first — unique times inside the duration, real bone names,
+    known transform channels, known easing (bezier needs [x1,y1,x2,y2]
+    with x in 0..1) — plus duration/fps/pose-count limits, an existing
+    name needing replace=True, and a stale-revision guard. Returns
+    {"ok", "errors", "clip"}; clip is None unless ok, so a bad clip
+    changes nothing. loop=True copies the first pose to duration,
+    overriding any supplied end pose. Partial channels carry forward
+    from setup (absent = setup value), never from the playhead.
+    """
+    errors = []
+    if not str(name).strip():
+        errors.append("name empty")
+    if name in set(existing) and not replace:
+        errors.append("clip exists; replace required")
+    if expected_revision is not None and expected_revision != revision:
+        errors.append("stale revision")
+    try:
+        duration, fps = float(duration), float(fps)
+    except (TypeError, ValueError):
+        return {"ok": False, "errors": errors + ["duration/fps not numeric"],
+                "clip": None}
+    if not (0.05 <= duration <= 120.0):
+        errors.append("duration outside 0.05..120s")
+    if not (1 <= fps <= 60):
+        errors.append("fps outside 1..60")
+    poses = list(poses or [])
+    if not (1 <= len(poses) <= 2048):
+        errors.append("poses outside 1..2048")
+    bones = set(bone_names or [])
+    if not bones:
+        errors.append("no bone names")
+    seen, norm = set(), []
+    for p in poses:
+        t = p.get("time") if isinstance(p, dict) else None
+        if not isinstance(t, (int, float)) or not math.isfinite(t):
+            errors.append("pose time not finite"); continue
+        if t in seen:
+            errors.append(f"duplicate pose time {t}")
+        seen.add(t)
+        if not (0.0 <= t <= duration):
+            errors.append(f"pose time {t} outside duration")
+        ease = p.get("ease", "easeInOut")
+        if ease not in CLIP_EASINGS:
+            errors.append(f"unknown easing {ease}")
+        if ease == "bezier":
+            b = p.get("bezier")
+            if not (isinstance(b, (list, tuple)) and len(b) == 4
+                    and all(isinstance(v, (int, float)) for v in b)
+                    and 0 <= b[0] <= 1 and 0 <= b[2] <= 1):
+                errors.append("bezier needs [x1,y1,x2,y2], x in 0..1")
+        pb = p.get("bones") or {}
+        for bone, chans in pb.items():
+            if bone not in bones:
+                errors.append(f"unknown bone {bone}")
+            for ch, v in (chans or {}).items():
+                if ch not in CLIP_CHANNELS:
+                    errors.append(f"unknown channel {ch}")
+                elif not isinstance(v, (int, float)) or not math.isfinite(v):
+                    errors.append(f"channel {bone}.{ch} not finite")
+        norm.append({"time": float(t), "ease": ease,
+                     "bones": {b: dict(c or {}) for b, c in pb.items()}})
+    if errors:
+        return {"ok": False, "errors": sorted(set(errors)), "clip": None}
+    norm.sort(key=lambda p: p["time"])
+    if loop:
+        first = {"time": duration, "ease": norm[0]["ease"],
+                 "bones": {b: dict(c) for b, c in norm[0]["bones"].items()}}
+        norm = [p for p in norm if p["time"] < duration] + [first]
+    return {"ok": True, "errors": [],
+            "clip": {"name": name, "duration": duration, "fps": fps,
+                     "loop": bool(loop), "poses": norm}}
+
+
+def clip_inspect(clip, tol=1e-6):
+    """Report loop endpoint discontinuities and empty poses in a clip.
+
+    Compares first vs last pose per bone/channel (absent = setup, so a
+    channel present at only one end is a discontinuity unless it is 0
+    for offsets / 1 for scales). Warnings, not errors: intentional
+    fades and non-looping clips may legitimately jump.
+    """
+    poses = (clip or {}).get("poses") or []
+    if len(poses) < 2:
+        return {"ok": False, "warnings": ["fewer than 2 poses"],
+                "discontinuities": []}
+    setup = {"scaleX": 1.0, "scaleY": 1.0}
+    first, last = poses[0]["bones"], poses[-1]["bones"]
+    disc = []
+    for bone in sorted(set(first) | set(last)):
+        for ch in CLIP_CHANNELS:
+            a = first.get(bone, {}).get(ch, setup.get(ch, 0.0))
+            b = last.get(bone, {}).get(ch, setup.get(ch, 0.0))
+            if abs(a - b) > tol:
+                disc.append({"bone": bone, "channel": ch,
+                             "first": a, "last": b, "delta": b - a})
+    warnings = [f"empty pose at {p['time']}" for p in poses if not p["bones"]]
+    if disc and clip.get("loop"):
+        warnings.append("loop endpoint discontinuity")
+    return {"ok": not disc and not warnings, "warnings": warnings,
+            "discontinuities": disc}
+
+
+def tween_plan(start, end, frames, ease="EIO", rotate="shortest",
+               orient_to_path=False):
+    """Classic-tween plan between two keyframe poses (AniCraft model).
+
+    start/end: dicts with x, y, rotation (deg), scaleX, scaleY (missing
+    = 0 / 1). Returns frames+1 poses, endpoints exact. rotate picks the
+    rotation path: "shortest" (<=180), "cw" (increasing angle, adds
+    full turns if needed) or "ccw". orient_to_path replaces rotation
+    with the path tangent angle (deg) at each step, holding the last
+    tangent on a zero-length step.
+    """
+    if int(frames) < 1:
+        raise ValueError("frames must be >= 1")
+    if rotate not in ("shortest", "cw", "ccw"):
+        raise ValueError("rotate must be shortest/cw/ccw")
+    def pose(p):
+        return {"x": float(p.get("x", 0.0)), "y": float(p.get("y", 0.0)),
+                "rotation": float(p.get("rotation", 0.0)),
+                "scaleX": float(p.get("scaleX", 1.0)),
+                "scaleY": float(p.get("scaleY", 1.0))}
+    a, b = pose(start), pose(end)
+    delta = b["rotation"] - a["rotation"]
+    if rotate == "shortest":
+        delta = (delta + 180.0) % 360.0 - 180.0
+    elif rotate == "cw":
+        delta %= 360.0
+    else:
+        delta = -((-delta) % 360.0)
+    out, last_tangent = [], a["rotation"]
+    for i in range(int(frames) + 1):
+        ph = i / int(frames)
+        e = ph if ease == "linear" else preset_ease(ease, ph)
+        p = {k: a[k] + (b[k] - a[k]) * e for k in ("x", "y", "scaleX", "scaleY")}
+        p["rotation"] = a["rotation"] + delta * e
+        if orient_to_path and out:
+            dx, dy = p["x"] - out[-1]["x"], p["y"] - out[-1]["y"]
+            if dx or dy:
+                last_tangent = math.degrees(math.atan2(dy, dx))
+            p["rotation"] = last_tangent
+        elif orient_to_path:
+            p["rotation"] = last_tangent
+        out.append(p)
+    out[0].update({k: a[k] for k in ("x", "y", "scaleX", "scaleY")})
+    out[-1].update({k: b[k] for k in ("x", "y", "scaleX", "scaleY")})
+    if not orient_to_path:
+        out[0]["rotation"], out[-1]["rotation"] = a["rotation"], a["rotation"] + delta
+    return out
+
+
+def shape_hint_check(points_a, points_b, hints):
+    """Validate shape-tween hints pairing outline points (AniCraft model).
+
+    hints: list of (index_in_a, index_in_b). Each hinted point may be
+    used once per side; unhinted points are reported so the caller
+    knows the morph will pair them by order. Equal point counts are
+    required for an order pairing to exist at all.
+    """
+    errors = []
+    if len(points_a) != len(points_b):
+        errors.append("point counts differ: %d vs %d"
+                      % (len(points_a), len(points_b)))
+    seen_a, seen_b = set(), set()
+    for ia, ib in hints or []:
+        if not (0 <= ia < len(points_a)) or not (0 <= ib < len(points_b)):
+            errors.append(f"hint ({ia},{ib}) out of range"); continue
+        if ia in seen_a or ib in seen_b:
+            errors.append(f"hint ({ia},{ib}) reuses a point")
+        seen_a.add(ia); seen_b.add(ib)
+    return {"ok": not errors, "errors": errors,
+            "unhinted_a": sorted(set(range(len(points_a))) - seen_a),
+            "unhinted_b": sorted(set(range(len(points_b))) - seen_b)}
+
+
+def retarget_pose(pose, bone_map, target_bones, rest=None):
+    """Retarget a pose between characters (Rigby2D pose-library model).
+
+    pose: {source_bone: {channel: value}}; bone_map: {source: target};
+    target_bones: names the receiving rig actually has. Unmapped or
+    unknown-target bones are reported, never silently dropped or
+    invented. ``rest`` optionally gives target rest values: channels
+    are transferred as offsets from source rest when ``rest`` carries
+    a ``_source`` entry, else copied as-is. Returns
+    {ok, pose, dropped, unmapped_targets}.
+    """
+    rest = rest or {}
+    src_rest = rest.get("_source", {})
+    out, dropped = {}, []
+    for bone, channels in (pose or {}).items():
+        target = bone_map.get(bone, bone)
+        if target not in target_bones:
+            dropped.append(bone); continue
+        vals = {}
+        for ch, v in (channels or {}).items():
+            base = src_rest.get(bone, {}).get(ch)
+            trest = rest.get(target, {}).get(ch)
+            if base is not None and trest is not None:
+                vals[ch] = trest + (float(v) - float(base))
+            else:
+                vals[ch] = float(v)
+        out[target] = vals
+    return {"ok": not dropped, "pose": out, "dropped": sorted(dropped),
+            "unmapped_targets": sorted(set(target_bones) - set(out))}
+
+
+def actor_crossfade_plan(clips, fps=24):
+    """Scene actor clip plan with crossfades (Rigby2D scenes model).
+
+    clips: ordered [{name, start, duration, speed?, crossfade?}] in
+    seconds; crossfade is the overlap with the *previous* clip.
+    Validates ordering/overlap (a clip may only overlap its
+    predecessor, by at most the shorter duration) and returns
+    per-frame weights at ``fps`` over the scene: weights of active
+    clips sum to 1 wherever any clip is active (linear ramp inside
+    a crossfade), so two actors never double-expose or dip.
+    """
+    errors, norm = [], []
+    for c in clips or []:
+        start, dur = float(c.get("start", 0)), float(c.get("duration", 0))
+        speed, fade = float(c.get("speed", 1.0)), float(c.get("crossfade", 0))
+        if dur <= 0 or speed <= 0 or start < 0 or fade < 0:
+            errors.append(f"bad clip {c.get('name')!r}"); continue
+        norm.append({"name": c.get("name"), "start": start,
+                     "duration": dur, "speed": speed, "crossfade": fade,
+                     "end": start + dur / speed})
+    norm.sort(key=lambda c: c["start"])
+    for prev, cur in zip(norm, norm[1:]):
+        overlap = prev["end"] - cur["start"]
+        if overlap > 1e-9 and abs(overlap - cur["crossfade"]) > 1e-6:
+            errors.append(f"{cur['name']!r} overlaps {prev['name']!r} "
+                          f"by {overlap:.3f}s, crossfade says "
+                          f"{cur['crossfade']:.3f}s")
+        if cur["crossfade"] > min(prev["duration"], cur["duration"]) + 1e-9:
+            errors.append(f"{cur['name']!r} crossfade longer than a clip")
+    if norm and norm[0]["crossfade"]:
+        errors.append("first clip cannot crossfade")
+    if errors or not norm:
+        return {"ok": False, "errors": errors or ["no clips"],
+                "frames": [], "duration": 0.0}
+    total = max(c["end"] for c in norm)
+    frames = []
+    for i in range(int(round(total * fps)) + 1):
+        t = i / fps
+        weights = {}
+        for idx, c in enumerate(norm):
+            if not (c["start"] - 1e-9 <= t <= c["end"] + 1e-9):
+                continue
+            w = 1.0
+            if idx and c["crossfade"] and t < c["start"] + c["crossfade"]:
+                w = (t - c["start"]) / c["crossfade"]
+            nxt = norm[idx + 1] if idx + 1 < len(norm) else None
+            if nxt and nxt["crossfade"] and t >= nxt["start"]:
+                w = min(w, 1.0 - (t - nxt["start"]) / nxt["crossfade"])
+            if w > 1e-9:
+                weights[c["name"]] = round(w, 6)
+        frames.append({"t": round(t, 6), "weights": weights})
+    return {"ok": True, "errors": [], "frames": frames,
+            "duration": round(total, 6), "clips": norm}
+
+
+def anim_group_plan(children, mode="parallel", speed=1.0, delay=0.0):
+    """Schedule procedural sprite animations as a parallel/sequential group.
+
+    Model studied from SpookyGhost (MIT): parallel or sequential animation
+    groups, tunable delay/speed per animation, loop modes, disabled
+    animations skipped; inside a sequential group a child's loop mode is
+    forced off (it must finish before the next child starts).  Original
+    implementation; no source copied.
+    Each child: {name, duration, delay=0, speed=1, loop='none'|'loop'|
+    'pingpong', enabled=True}.  Returns entries with absolute start/end
+    (one cycle for looping children) and the group duration.
+    """
+    errors = []
+    if mode not in ("parallel", "sequential"):
+        errors.append(f"bad mode {mode!r}")
+    if speed <= 0 or delay < 0:
+        errors.append("speed must be > 0 and delay >= 0")
+    entries, skipped, cursor = [], [], 0.0
+    seen = set()
+    for c in children or []:
+        name = c.get("name")
+        if not name or name in seen:
+            errors.append(f"duplicate or missing name {name!r}"); continue
+        seen.add(name)
+        if not c.get("enabled", True):
+            skipped.append(name); continue
+        dur = float(c.get("duration", 0))
+        cdelay = float(c.get("delay", 0))
+        cspeed = float(c.get("speed", 1.0))
+        loop = c.get("loop", "none")
+        if dur <= 0 or cdelay < 0 or cspeed <= 0:
+            errors.append(f"bad child {name!r}"); continue
+        if loop not in ("none", "loop", "pingpong"):
+            errors.append(f"bad loop mode {loop!r} for {name!r}"); continue
+        forced = mode == "sequential" and loop != "none"
+        if forced:
+            loop = "none"
+        span = dur / cspeed
+        start = cursor + cdelay if mode == "sequential" else cdelay
+        entries.append({"name": name,
+                        "start": round(delay + start / speed, 6),
+                        "end": round(delay + (start + span) / speed, 6),
+                        "span": round(span / speed, 6),
+                        "loop": loop, "loop_forced_off": forced})
+        if mode == "sequential":
+            cursor = start + span
+    if errors or not entries:
+        return {"ok": False, "errors": errors or ["no enabled children"],
+                "entries": [], "skipped": skipped, "duration": 0.0}
+    return {"ok": True, "errors": [], "mode": mode, "entries": entries,
+            "skipped": skipped,
+            "loops": any(e["loop"] != "none" for e in entries),
+            "duration": round(max(e["end"] for e in entries), 6)}
+
+
+def anim_group_phase(plan, t):
+    """Phase 0..1 of every group child at time t (None before its start).
+
+    Looping children wrap, pingpong children reflect; a finished
+    non-looping child stays at phase 1.
+    """
+    out = {}
+    for e in plan.get("entries", []):
+        if t < e["start"]:
+            out[e["name"]] = None; continue
+        local = (t - e["start"]) / e["span"] if e["span"] else 1.0
+        if e["loop"] == "loop":
+            phase = local % 1.0
+        elif e["loop"] == "pingpong":
+            phase = local % 2.0
+            if phase > 1.0:
+                phase = 2.0 - phase
+        else:
+            phase = min(local, 1.0)
+        out[e["name"]] = round(phase, 6)
+    return out
+
+def scene_layer_plan(layers, viewport_w=1080):
+    """Plan a side-scrolling scene from layered spritesheets (original).
+
+    Each layer: name, width (px of one tile), parallax (0=fixed sky,
+    1=moves with camera, >1 foreground), optional y, z, repeat (tile to
+    fill the viewport) and sheet (spritesheet id it draws from).
+    Returns layers sorted back-to-front (z, then input order) with the
+    tile count needed to cover the viewport at any camera position.
+    """
+    errors, entries, seen = [], [], set()
+    if viewport_w <= 0:
+        errors.append("viewport_w must be > 0")
+    for i, layer in enumerate(layers or []):
+        name = layer.get("name")
+        if not name or name in seen:
+            errors.append(f"duplicate or missing name {name!r}"); continue
+        seen.add(name)
+        width = float(layer.get("width", 0))
+        parallax = float(layer.get("parallax", 1.0))
+        if width <= 0 or not 0.0 <= parallax <= 2.0:
+            errors.append(f"bad layer {name!r}"); continue
+        repeat = bool(layer.get("repeat", True))
+        tiles = int(viewport_w // width) + 2 if repeat else 1
+        entries.append({"name": name, "width": width, "parallax": parallax,
+                        "y": float(layer.get("y", 0)), "z": layer.get("z", i),
+                        "order": i, "repeat": repeat, "tiles": tiles,
+                        "sheet": layer.get("sheet")})
+    if errors or not entries:
+        return {"ok": False, "errors": errors or ["no layers"], "entries": []}
+    entries.sort(key=lambda e: (e["z"], e["order"]))
+    return {"ok": True, "errors": [], "viewport_w": viewport_w,
+            "entries": entries,
+            "sheets": sorted({e["sheet"] for e in entries if e["sheet"]})}
+
+
+def scene_layer_draws(plan, camera_x):
+    """Tile x-positions per layer at a camera x (back-to-front order).
+
+    Repeating layers wrap modulo tile width so coverage never gaps;
+    non-repeating layers draw once at their parallax offset.
+    """
+    out = []
+    for e in plan.get("entries", []):
+        offset = -float(camera_x) * e["parallax"]
+        if e["repeat"]:
+            start = offset % e["width"] - e["width"]
+            xs = [round(start + k * e["width"], 6) for k in range(e["tiles"])]
+        else:
+            xs = [round(offset, 6)]
+        out.append({"name": e["name"], "y": e["y"], "xs": xs})
+    return out
+
+
+def parallax_loop_check(layers, loop_s):
+    """Check a looping parallax scene closes cleanly (original).
+
+    A repeating layer loops seamlessly only when the distance it travels
+    in one loop (speed * loop_s) is a whole number of tile widths;
+    otherwise the seam jumps by the remainder.  For a layer that does
+    not close, the two nearest speeds that do close are offered (the
+    tile counts just below and above), so the fix is a number, not a
+    guess.  A still layer (speed 0) always closes.
+    """
+    import math
+    if loop_s <= 0:
+        raise ValueError("loop_s must be > 0")
+    entries, seen = [], set()
+    for layer in layers or []:
+        name = layer.get("name")
+        if not name or name in seen:
+            raise ValueError(f"duplicate or missing name {name!r}")
+        seen.add(name)
+        width = float(layer.get("width", 0))
+        speed = float(layer.get("speed", 0))
+        if width <= 0:
+            raise ValueError(f"bad width for {name!r}")
+        travel = speed * float(loop_s)
+        tiles_exact = travel / width
+        nearest = round(tiles_exact)
+        closes = abs(tiles_exact - nearest) < 1e-9
+        fixes = ()
+        if not closes:
+            lo, hi = math.floor(tiles_exact), math.ceil(tiles_exact)
+            fixes = tuple(sorted({round(n * width / float(loop_s), 6)
+                                    for n in (lo, hi)}))
+        entries.append({"name": name, "width": width, "speed": speed,
+                        "travel_px": round(travel, 6),
+                        "tiles_exact": round(tiles_exact, 6),
+                        "closes": closes,
+                        "remainder_px": round(travel - nearest * width, 6),
+                        "fix_speeds": fixes})
+    if not entries:
+        raise ValueError("no layers")
+    return {"ok": all(e["closes"] for e in entries), "loop_s": float(loop_s),
+            "entries": entries}
+
+
+def cel_loop_plan(loop_frames, actors):
+    """Check actor cel counts divide the loop length (original).
+
+    An actor cycling through C cels inside an L-frame loop restarts
+    cleanly only when C divides L.  When it does not, offer the nearest
+    loop lengths below and above that the cel count does divide.
+    """
+    loop_frames = int(loop_frames)
+    if loop_frames <= 0:
+        raise ValueError("loop_frames must be > 0")
+    entries, seen = [], set()
+    for actor in actors or []:
+        name = actor.get("name")
+        if not name or name in seen:
+            raise ValueError(f"duplicate or missing name {name!r}")
+        seen.add(name)
+        cels = int(actor.get("cels", 0))
+        if cels <= 0:
+            raise ValueError(f"bad cels for {name!r}")
+        closes = loop_frames % cels == 0
+        fixes = ()
+        if not closes:
+            below = (loop_frames // cels) * cels
+            above = below + cels
+            fixes = tuple(n for n in (below, above) if n > 0)
+        entries.append({"name": name, "cels": cels, "closes": closes,
+                        "cycles": loop_frames / cels,
+                        "fix_loop_frames": fixes})
+    if not entries:
+        raise ValueError("no actors")
+    return {"ok": all(e["closes"] for e in entries),
+            "loop_frames": loop_frames, "entries": entries}

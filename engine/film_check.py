@@ -25,6 +25,16 @@ Rules (all pure Python, no rendering needed)
                       ``time.time``, ``datetime.now`` …). The Pen's
                       determinism contract: the same frame rendered
                       twice must be byte-identical.
+``frozen_frames``     a run of >= 12 identical frames (dead picture).
+``caption_safe``      a text layer leaves the 9:16 safe box (900x1400).
+``subtitle_zone``     a subtitle/caption layer outside the 80-95% band.
+``caption_band``      an overlay intrudes into the caption band.
+``subject_too_small`` the subject is under 60% of the frame width.
+``subject_unit_too_small``
+                      the subject's smallest unit is under 20 px.
+``three_question``    a shot fails the what / doing / understand test.
+``readability_trap``  a known visual-readability trap (swing ropes,
+                      period flags, recognisable props …).
 
 The input is a :class:`film_pipeline.Storyboard` plus optional
 :class:`Layer` overlays. ``check_storyboard`` returns findings sorted
@@ -33,7 +43,10 @@ by start time; ``check_report`` wraps them with pass/fail counts.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
+
+import numpy as np
 
 __all__ = [
     "Finding",
@@ -43,6 +56,49 @@ __all__ = [
     "contrast_ratio",
     "estimate_text_width",
     "RULES",
+    # v2: measurement / verification follow-ups.
+    "detect_frozen_spans",
+    "caption_safe_box",
+    "subtitle_zone",
+    "caption_band_top",
+    "three_question_test",
+    "audio_presence_correlation",
+    "check_audio_presence",
+    "freeze_probe",
+    "freeze_probe_pair",
+    "seek_gate_g1",
+    "seek_gate_g2",
+    "seek_gate_g3",
+    "seek_gates",
+    "detect_pops",
+    "loop_seam",
+    "SEEK_GATE_TOLERANCE",
+    "reaction_window",
+    "check_reaction",
+    "list_readability_traps",
+    "check_readability_traps",
+    "check_film_gate",
+    "FROZEN_FRAMES_FAIL",
+    "FREEZE_PROBE_THRESHOLD",
+    "FREEZE_PROBE_GAP_S",
+    "SAFE_BOX_W",
+    "SAFE_BOX_H",
+    "SAFE_CLEAR_TOP",
+    "SAFE_CLEAR_BOTTOM",
+    "SAFE_CLEAR_RIGHT",
+    "SUBTITLE_ZONE_TOP",
+    "SUBTITLE_ZONE_BOTTOM",
+    "SUBJECT_MIN_WIDTH_FRACTION",
+    "SUBJECT_MIN_UNIT_PX",
+    "REACTION_FRAMES_BEFORE",
+    "AUDIO_PRESENT_MIN_CORR",
+    "AUDIO_MISSING_MAX_CORR",
+    "CAPTION_BAND_ROLES",
+    "READABILITY_TRAPS",
+    "FILM_GATE_FAST_MOTION_RED",
+    "FILM_GATE_FAST_MOTION_YELLOW",
+    "FILM_GATE_EMPTY_SECONDS_RED",
+    "FILM_GATE_BLUE_PURPLE_RED",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -54,6 +110,14 @@ RULES = {
     "too_fast": ("error", "shot or text on screen too briefly to read"),
     "dead_time": ("warning", "long shot with nothing changing"),
     "nondeterministic": ("error", "unseeded randomness / wall-clock use"),
+    "frozen_frames": ("error", "run of >= 12 identical frames"),
+    "caption_safe": ("warning", "text outside the 9:16 safe box"),
+    "subtitle_zone": ("warning", "subtitle outside the 80-95% band"),
+    "caption_band": ("warning", "overlay intrudes into the caption band"),
+    "subject_too_small": ("warning", "subject under 60% of frame width"),
+    "subject_unit_too_small": ("warning", "subject unit under 20 px"),
+    "three_question": ("warning", "shot fails the what/doing/understand test"),
+    "readability_trap": ("warning", "known visual-readability trap"),
 }
 
 SAFE_MARGIN = 0.05          # 5% of frame width/height
@@ -62,6 +126,33 @@ DEAD_TIME_SECONDS = 3.0     # a static shot longer than this is dead time
 MIN_CONTRAST = 4.5          # WCAG AA for normal text
 READ_CHARS_PER_SECOND = 15.0
 CHAR_WIDTH_FACTOR = 0.6     # average glyph width as a fraction of font size
+
+# --- v2 measurement numbers (from the studied film skills) --------------
+FROZEN_FRAMES_FAIL = 12      # frozen span >= 12 frames = fail
+FREEZE_PROBE_THRESHOLD = 0.003  # mean pixel diff (0..1) at/below = frozen
+FREEZE_PROBE_GAP_S = 0.8     # freeze-probe compares frames 0.8 s apart
+SEEK_GATE_TOLERANCE = 0.0    # seek-gate mean pixel diff: 0 = pixel-exact
+SAFE_BOX_W = 900.0           # 9:16 universal safe centre (1080x1920 ref)
+SAFE_BOX_H = 1400.0
+SAFE_CLEAR_TOP = 120.0       # px clear at the top (1080x1920 ref)
+SAFE_CLEAR_BOTTOM = 320.0    # px clear at the bottom
+SAFE_CLEAR_RIGHT = 120.0     # px clear at the right
+SUBTITLE_ZONE_TOP = 0.80     # subtitle zone: 80-95% of frame height
+SUBTITLE_ZONE_BOTTOM = 0.95
+SUBJECT_MIN_WIDTH_FRACTION = 0.60   # subject >= 60% of frame width
+SUBJECT_MIN_UNIT_PX = 20.0   # subject's smallest unit >= 20 px
+REACTION_FRAMES_BEFORE = 3   # reactions land 0-3 frames BEFORE their word
+AUDIO_PRESENT_MIN_CORR = 0.7   # render/source correlation: present
+AUDIO_MISSING_MAX_CORR = 0.2   # ... at/below: missing
+# Overlay roles that must stay out of the caption band.
+CAPTION_BAND_ROLES = ("panel", "overlay", "lower-third", "big-word",
+                      "opener", "journey", "title-card", "end-card")
+# Film-gate numbers: fast-motion frames red/yellow, empty mid-film
+# frames, blue-purple share of the frame.
+FILM_GATE_FAST_MOTION_RED = 0.035
+FILM_GATE_FAST_MOTION_YELLOW = 0.06
+FILM_GATE_EMPTY_SECONDS_RED = 0.3
+FILM_GATE_BLUE_PURPLE_RED = 0.30
 
 # Anything that makes a frame depend on unseeded randomness or the clock.
 NONDETERMINISTIC_MARKERS = (
@@ -89,6 +180,8 @@ class Layer:
     text: str = ""
     fg: str = "#FFFFFF"
     bg: str = "#000000"
+    role: str = ""              # "subtitle"/"caption"/"subject"/overlay
+                                # role (see CAPTION_BAND_ROLES); "" = plain
 
 
 @dataclass
@@ -162,7 +255,8 @@ def _has_camera_move(shot) -> bool:
     return bool(kind) and kind not in ("static", "none", "fixed")
 
 
-def _check_shot(board, shot, start_s, end_s, layers) -> list:
+def _check_shot(board, shot, start_s, end_s, layers,
+                shot_tests=None, frozen_signatures=None, fps=30) -> list:
     findings = []
     shot_layers = [ly for ly in layers if ly.shot_id == shot.shot_id]
     duration = float(shot.duration)
@@ -200,6 +294,41 @@ def _check_shot(board, shot, start_s, end_s, layers) -> list:
             ))
             break
 
+    # readability traps: patterns in description/notes without their fix.
+    findings.extend(check_readability_traps(shot, start_s, end_s))
+
+    # frozen_frames: runs of >= 12 identical frames in this shot.
+    if frozen_signatures and shot.shot_id in frozen_signatures:
+        for f0, f1, length in detect_frozen_spans(
+                frozen_signatures[shot.shot_id]):
+            findings.append(Finding(
+                "frozen_frames", "error",
+                start_s + f0 / float(fps), start_s + (f1 + 1) / float(fps),
+                shot.shot_id,
+                f"{length} identical frames (frames {f0}-{f1}) — dead picture",
+                "Cut the frozen stretch or add motion so the picture "
+                "changes every frame.",
+            ))
+
+    # three_question: what is it / what is it doing / what does the
+    # viewer understand — from the caller's per-shot answers.
+    if shot_tests and shot.shot_id in shot_tests:
+        test = shot_tests[shot.shot_id]
+        if isinstance(test, dict):
+            subject = test.get("subject")
+            action = test.get("action")
+            understanding = test.get("understanding")
+        else:
+            subject, action, understanding = test
+        result = three_question_test(subject, action, understanding)
+        for failure in result["failures"]:
+            findings.append(Finding(
+                "three_question", "warning", start_s, end_s, shot.shot_id,
+                failure,
+                "Name the subject in one everyday word, give it the "
+                "subtitle's verb, and state what the viewer learns.",
+            ))
+
     width, height = float(board.width), float(board.height)
     for layer in shot_layers:
         # out_of_frame
@@ -211,8 +340,65 @@ def _check_shot(board, shot, start_s, end_s, layers) -> list:
                 f"{layer.w:.0f}x{layer.h:.0f}) exceeds frame {width:.0f}x{height:.0f}",
                 "Move the layer inside the frame or shrink its box.",
             ))
+        # caption_band: overlay components must stay out of the caption
+        # band (the bottom-clearance zone subtitles live in).
+        if getattr(layer, "role", "") in CAPTION_BAND_ROLES:
+            band_top = caption_band_top(height)
+            if layer.y + layer.h > band_top:
+                findings.append(Finding(
+                    "caption_band", "warning", start_s, end_s, layer.layer_id,
+                    f"overlay reaches y={layer.y + layer.h:.0f}, inside the "
+                    f"caption band (top y={band_top:.0f})",
+                    "Lift the overlay above the caption band, or make it "
+                    "a subtitle.",
+                ))
+        # subject size: >= 60% of frame width, smallest unit >= 20 px.
+        if getattr(layer, "role", "") == "subject":
+            if layer.w < SUBJECT_MIN_WIDTH_FRACTION * width:
+                findings.append(Finding(
+                    "subject_too_small", "warning", start_s, end_s,
+                    layer.layer_id,
+                    f"subject is {layer.w:.0f}px wide, under 60% of the "
+                    f"{width:.0f}px frame",
+                    "Size the subject first — it must fill at least 60% "
+                    "of the frame width.",
+                ))
+            if min(layer.w, layer.h) < SUBJECT_MIN_UNIT_PX:
+                findings.append(Finding(
+                    "subject_unit_too_small", "warning", start_s, end_s,
+                    layer.layer_id,
+                    f"subject's smallest unit is "
+                    f"{min(layer.w, layer.h):.0f}px, under the 20px minimum",
+                    "Enlarge the subject until its smallest readable unit "
+                    "is at least 20px.",
+                ))
         if layer.kind != "text":
             continue
+        # caption_safe: 9:16 safe box (portrait frames only).
+        if height > width:
+            bx, by, bw, bh = caption_safe_box(width, height)
+            if (layer.x < bx or layer.y < by
+                    or layer.x + layer.w > bx + bw
+                    or layer.y + layer.h > by + bh):
+                findings.append(Finding(
+                    "caption_safe", "warning", start_s, end_s, layer.layer_id,
+                    f"text leaves the 9:16 safe box "
+                    f"({bx:.0f},{by:.0f} {bw:.0f}x{bh:.0f})",
+                    "Keep text inside the 900x1400 safe centre "
+                    "(top ~120px, bottom ~320px, right ~120px clear).",
+                ))
+        # subtitle_zone: subtitle/caption layers live in 80-95% height.
+        if getattr(layer, "role", "") in ("subtitle", "caption"):
+            z0, z1 = subtitle_zone(height)
+            if layer.y < z0 or layer.y + layer.h > z1:
+                findings.append(Finding(
+                    "subtitle_zone", "warning", start_s, end_s, layer.layer_id,
+                    f"subtitle spans y={layer.y:.0f}-{layer.y + layer.h:.0f}, "
+                    f"outside the subtitle zone y={z0:.0f}-{z1:.0f} "
+                    f"(80-95% of frame height)",
+                    "Move the subtitle into the 80-95% vertical band and "
+                    "keep everything else above it.",
+                ))
         # safe_area (only meaningful when the layer is inside the frame)
         mx, my = width * SAFE_MARGIN, height * SAFE_MARGIN
         if (layer.x < mx or layer.y < my
@@ -261,24 +447,514 @@ def _check_shot(board, shot, start_s, end_s, layers) -> list:
     return findings
 
 
-def check_storyboard(board, layers=()) -> list:
+# ------------------------------------------------------------------ v2
+# Measurement / verification follow-ups from the studied film skills.
+# All own implementation from the published numbers/rules; no code
+# copied from the studied repos.
+
+def detect_frozen_spans(signatures, tolerance=0.0,
+                        min_frames=FROZEN_FRAMES_FAIL):
+    """Runs of (near-)identical frames in a per-frame signature list.
+
+    ``signatures`` is one number (or hashable) per frame, e.g. the
+    frame's mean brightness. A run counts consecutive frames whose
+    signature differs from the previous frame's by at most
+    ``tolerance``. Returns ``[(start_frame, end_frame, length), ...]``
+    for runs of at least ``min_frames`` frames (default 12 = fail).
+    """
+    spans = []
+    n = len(signatures)
+    if n == 0:
+        return spans
+    run_start = 0
+    for i in range(1, n + 1):
+        same = False
+        if i < n:
+            a, b = signatures[i - 1], signatures[i]
+            try:
+                same = abs(float(a) - float(b)) <= float(tolerance)
+            except (TypeError, ValueError):
+                same = a == b
+        if not same:
+            length = i - run_start
+            if length >= min_frames:
+                spans.append((run_start, i - 1, length))
+            run_start = i
+    return spans
+
+
+def caption_safe_box(width, height):
+    """The 9:16 universal safe box (900x1400 at 1080x1920), scaled.
+
+    Returns ``(x, y, w, h)`` in frame pixels, centred. At 1080x1920
+    this is x=90, y=260, w=900, h=1400.
+    """
+    sx = float(width) / 1080.0
+    sy = float(height) / 1920.0
+    w = SAFE_BOX_W * sx
+    h = SAFE_BOX_H * sy
+    return ((float(width) - w) / 2.0, (float(height) - h) / 2.0, w, h)
+
+
+def subtitle_zone(height):
+    """Subtitle zone: vertical 80-95% of the frame height.
+
+    Returns ``(y_top, y_bottom)`` in frame pixels.
+    """
+    return (SUBTITLE_ZONE_TOP * float(height),
+            SUBTITLE_ZONE_BOTTOM * float(height))
+
+
+def caption_band_top(height):
+    """Top edge of the caption band (bottom-clearance zone), in px.
+
+    The band runs from here to the bottom of the frame; overlays
+    must stay above it. At 1920 px tall the band top is y=1600
+    (bottom 320 px clear).
+    """
+    return float(height) - SAFE_CLEAR_BOTTOM * (float(height) / 1920.0)
+
+
+# --- three-question shot test -------------------------------------------
+GENERIC_SUBJECTS = {
+    "dots", "lines", "something", "stuff", "things", "a thing",
+    "shapes", "marks", "some dots", "a few lines", "some lines",
+    "a few dots", "some shapes",
+}
+NO_ACTION = {
+    "nothing", "none", "static", "nothing happens", "sits there",
+    "just sits there", "is there",
+}
+
+
+def three_question_test(subject, action, understanding):
+    """The three-question test, per shot, subtitles + small print hidden.
+
+    Q1 what IS this (one everyday word — "some dots"/"a few lines"
+    FAILS unless it is a named calibrated instrument)?
+    Q2 what is it DOING (one verb = the subtitle's verb)?
+    Q3 what does the viewer therefore understand (one sentence,
+    different from the last shot)?
+    Returns ``{q1_what, q2_doing, q3_understand, passed, failures}``.
+    """
+    failures = []
+    s = (subject or "").strip()
+    q1 = bool(s) and s.lower() not in GENERIC_SUBJECTS
+    if not q1:
+        failures.append(
+            "what-is-it: no named everyday subject "
+            f"(got {subject!r}) — 'some dots' / 'a few lines' fails")
+    a = (action or "").strip()
+    q2 = bool(a) and a.lower() not in NO_ACTION
+    if not q2:
+        failures.append(
+            "what-is-it-doing: no verb for what the subject does "
+            f"(got {action!r})")
+    u = (understanding or "").strip()
+    q3 = bool(u) and u.lower() != s.lower()
+    if not q3:
+        failures.append(
+            "what-does-the-viewer-understand: no sentence of its own "
+            f"(got {understanding!r})")
+    return {"q1_what": q1, "q2_doing": q2, "q3_understand": q3,
+            "passed": not failures, "failures": failures}
+
+
+# --- render-and-correlate audio-presence check --------------------------
+def _to_mono_8k(y, sr):
+    """Mono float array resampled to 8 kHz (the correlation rate)."""
+    y = np.asarray(y, dtype=np.float64)
+    if y.ndim > 1:
+        y = y.mean(axis=1)
+    if int(sr) != 8000:
+        from scipy.signal import resample_poly
+        g = math.gcd(8000, int(sr))
+        y = resample_poly(y, 8000 // g, int(sr) // g)
+    return y
+
+
+def audio_presence_correlation(rendered, source, sr=8000):
+    """Correlate rendered audio against its source (mono, 8 kHz).
+
+    Best lag within +/-1 s. Returns ``{correlation, lag_s, gain}``;
+    ~0.9 = present, ~0.0 = missing. ``gain`` is the least-squares
+    gain of the rendered track against the source at the best lag.
+    """
+    r = _to_mono_8k(rendered, sr)
+    s = _to_mono_8k(source, sr)
+    r = r - float(r.mean())
+    s = s - float(s.mean())
+    empty = {"correlation": 0.0, "lag_s": 0.0, "gain": 0.0}
+    if len(s) == 0 or len(r) == 0:
+        return empty
+    if float(np.dot(r, r)) == 0 or float(np.dot(s, s)) == 0:
+        return empty
+    full = np.correlate(r, s, mode="full")
+    centre = len(s) - 1
+    # At least half the shorter signal must overlap, or a few-sample
+    # overlap would normalise to a spurious ~1.0 correlation.
+    min_overlap = max(1, min(len(r), len(s)) // 2)
+    max_lag = min(int(sr), len(r) - min_overlap, len(s) - min_overlap)
+    max_lag = max(0, max_lag)
+    # Normalise per lag by the *overlapping* segment energies, so a
+    # large lag is not penalised for its shorter overlap.
+    cr = np.concatenate([[0.0], np.cumsum(r * r)])
+    cs = np.concatenate([[0.0], np.cumsum(s * s)])
+    lags = np.arange(-max_lag, max_lag + 1)
+    norm = np.zeros(len(lags), dtype=np.float64)
+    for i, lag in enumerate(lags):
+        if lag >= 0:
+            overlap = min(len(r) - int(lag), len(s))
+            er = cr[int(lag) + overlap] - cr[int(lag)]
+            es = cs[overlap] - cs[0]
+        else:
+            k = -int(lag)
+            overlap = min(len(r), len(s) - k)
+            er = cr[overlap] - cr[0]
+            es = cs[k + overlap] - cs[k]
+        norm[i] = math.sqrt(er * es) if er > 0 and es > 0 else 0.0
+    vals = full[centre - max_lag:centre + max_lag + 1]
+    corr_vals = np.where(norm > 0, vals / np.where(norm > 0, norm, 1.0),
+                         0.0)
+    best = int(np.argmax(corr_vals))
+    lag = int(lags[best])
+    corr = float(corr_vals[best])
+    if lag >= 0:
+        r_seg = r[lag:lag + len(s)]
+        s_seg = s[:len(r_seg)]
+    else:
+        r_seg = r[:len(s) + lag]
+        s_seg = s[-lag:-lag + len(r_seg)]
+    ss = float(np.dot(s_seg, s_seg)) if len(s_seg) else 0.0
+    gain = float(np.dot(r_seg, s_seg) / ss) if ss > 0 else 0.0
+    return {"correlation": round(corr, 4), "lag_s": round(lag / 8000.0, 4),
+            "gain": round(gain, 4)}
+
+
+def check_audio_presence(rendered, source, sr=8000):
+    """Verdict on whether the rendered audio carries the source.
+
+    ``present`` when correlation >= 0.7, ``missing`` when <= 0.2,
+    otherwise ``weak``. Returns the correlation dict plus
+    ``verdict`` and ``present``.
+    """
+    res = audio_presence_correlation(rendered, source, sr=sr)
+    corr = res["correlation"]
+    if corr >= AUDIO_PRESENT_MIN_CORR:
+        verdict = "present"
+    elif corr <= AUDIO_MISSING_MAX_CORR:
+        verdict = "missing"
+    else:
+        verdict = "weak"
+    return {**res, "verdict": verdict, "present": verdict == "present"}
+
+
+# --- freeze probe --------------------------------------------------------
+def freeze_probe(frame_a, frame_b, threshold=FREEZE_PROBE_THRESHOLD):
+    """Two frames: frozen when their mean pixel diff is <= threshold.
+
+    Frames are array-likes in [0, 1] (uint8 0..255 is scaled down).
+    Returns ``{frozen, mean_diff}``.
+    """
+    a = np.asarray(frame_a, dtype=np.float64)
+    b = np.asarray(frame_b, dtype=np.float64)
+    if a.shape != b.shape:
+        raise ValueError(f"freeze_probe: shape mismatch {a.shape} vs {b.shape}")
+    if a.size and float(np.max(np.abs(a))) > 1.0:
+        a = a / 255.0
+    if b.size and float(np.max(np.abs(b))) > 1.0:
+        b = b / 255.0
+    diff = float(np.mean(np.abs(a - b))) if a.size else 0.0
+    return {"frozen": diff <= threshold, "mean_diff": round(diff, 6)}
+
+
+def freeze_probe_pair(frames, fps, t, gap_s=FREEZE_PROBE_GAP_S):
+    """Freeze-probe at time ``t``: frames ``t`` and ``t + 0.8 s``.
+
+    ``frames`` is a list of frame arrays (index = frame number).
+    Returns the probe dict plus ``t``, ``frame_a`` and ``frame_b``.
+    """
+    i = int(round(float(t) * fps))
+    j = int(round((float(t) + gap_s) * fps))
+    if i < 0 or j >= len(frames):
+        raise ValueError(
+            f"freeze_probe_pair: frames {i}/{j} out of range "
+            f"(have {len(frames)} frames)")
+    res = freeze_probe(frames[i], frames[j])
+    return {"t": float(t), "frame_a": i, "frame_b": j, **res}
+
+
+# --- seek gates (motion-stack G1/G2/G3) ----------------------------------
+# Determinism contract for a frame renderer: every frame is a pure
+# function of time, so the same time rendered twice, in any order, or
+# from a cold start must give the same pixels. *render_frame* is a
+# callable ``t -> frame array``; frames are compared with
+# :func:`freeze_probe` (mean pixel diff in [0, 1]).
+def seek_gate_g1(render_frame, times, tolerance=SEEK_GATE_TOLERANCE):
+    """G1 — same frame twice: render each time twice, pixels must match.
+
+    Returns ``{gate, pass, worst_time, worst_diff, diffs}``.
+    """
+    diffs = {}
+    worst_t, worst = None, 0.0
+    for t in times:
+        d = freeze_probe(render_frame(float(t)),
+                         render_frame(float(t)))["mean_diff"]
+        diffs[float(t)] = d
+        if d > worst:
+            worst, worst_t = d, float(t)
+    return {"gate": "G1", "pass": worst <= float(tolerance),
+            "worst_time": worst_t, "worst_diff": worst, "diffs": diffs}
+
+
+def seek_gate_g2(render_frame, times, tolerance=SEEK_GATE_TOLERANCE):
+    """G2 — order independent: forward order vs reverse order match.
+
+    Renders every time once forward and once in reverse order, then
+    compares the two renders of each time. Returns the G1-shaped dict.
+    """
+    fwd = [render_frame(float(t)) for t in times]
+    rev = [render_frame(float(t)) for t in reversed(list(times))]
+    diffs = {}
+    worst_t, worst = None, 0.0
+    for t, a, b in zip(times, fwd, reversed(rev)):
+        d = freeze_probe(a, b)["mean_diff"]
+        diffs[float(t)] = d
+        if d > worst:
+            worst, worst_t = d, float(t)
+    return {"gate": "G2", "pass": worst <= float(tolerance),
+            "worst_time": worst_t, "worst_diff": worst, "diffs": diffs}
+
+
+def seek_gate_g3(render_frame, cold_render_frame, times,
+                 tolerance=SEEK_GATE_TOLERANCE):
+    """G3 — cold equals warm: a fresh renderer must match the warm one.
+
+    *cold_render_frame* is a second callable built the same way as
+    *render_frame* but never called before (fresh page / fresh process).
+    Pass ``None`` to skip the gate (``pass`` is then ``None``).
+    Returns the G1-shaped dict.
+    """
+    if cold_render_frame is None:
+        return {"gate": "G3", "pass": None,
+                "note": "no cold renderer supplied",
+                "worst_time": None, "worst_diff": 0.0, "diffs": {}}
+    diffs = {}
+    worst_t, worst = None, 0.0
+    for t in times:
+        d = freeze_probe(render_frame(float(t)),
+                         cold_render_frame(float(t)))["mean_diff"]
+        diffs[float(t)] = d
+        if d > worst:
+            worst, worst_t = d, float(t)
+    return {"gate": "G3", "pass": worst <= float(tolerance),
+            "worst_time": worst_t, "worst_diff": worst, "diffs": diffs}
+
+
+def seek_gates(render_frame, times, cold_render_frame=None,
+               tolerance=SEEK_GATE_TOLERANCE):
+    """Run the G1/G2/G3 determinism gates on a frame renderer.
+
+    Returns ``{g1, g2, g3, ok}`` — ``ok`` is True only when every
+    gate that ran passes (a skipped G3 does not fail the run).
+    Passing proves repeatability, not correctness: still look at the
+    stills (contact sheet) before calling the render good.
+    """
+    g1 = seek_gate_g1(render_frame, times, tolerance)
+    g2 = seek_gate_g2(render_frame, times, tolerance)
+    g3 = seek_gate_g3(render_frame, cold_render_frame, times, tolerance)
+    ok = bool(g1["pass"]) and bool(g2["pass"]) and g3["pass"] is not False
+    return {"g1": g1, "g2": g2, "g3": g3, "ok": ok}
+
+
+
+# --- pops / loop seam (frame-motion model, from scratch) ------------------
+def detect_pops(frame_diffs, factor=4.0, min_diff=0.02, window=5):
+    """Flag frame-diff spikes: a pop/flash the eye catches as a glitch.
+
+    *frame_diffs* is the mean pixel diff between consecutive frames.
+    Index ``i`` (the transition into frame ``i+1``) is a pop when its
+    diff exceeds *factor* times the median of its neighbours within
+    *window* (excluding itself) and is at least *min_diff* — so a hard
+    cut on a beat still flags (caller tags on/off-beat), while steady
+    fast motion does not. Returns ``[{index, diff, neighbour_median,
+    ratio}]``; bad inputs raise ValueError.
+    """
+    diffs=[float(d) for d in frame_diffs]
+    if factor<=1 or min_diff<0 or window<1:
+        raise ValueError("factor>1, min_diff>=0, window>=1 required")
+    if any(d<0 for d in diffs):
+        raise ValueError("frame diffs must be >= 0")
+    out=[]
+    for i,d in enumerate(diffs):
+        neigh=[diffs[j] for j in range(max(0,i-window),min(len(diffs),i+window+1)) if j!=i]
+        if not neigh or d<min_diff:
+            continue
+        med=float(np.median(neigh))
+        if d>factor*med:
+            out.append({"index":i,"diff":d,"neighbour_median":med,
+                        "ratio":(d/med if med>0 else float("inf"))})
+    return out
+
+
+def loop_seam(first_frame, last_frame, prev_frame=None, next_frame=None,
+              tolerance=SEEK_GATE_TOLERANCE):
+    """Loop seam check: position (last vs first) and velocity match.
+
+    Position diff is ``freeze_probe(last, first)``; when *prev_frame*
+    (frame before last) and *next_frame* (frame after first, i.e. the
+    loop's second frame) are given, velocity diff compares the step
+    into the seam with the step out of it. Returns ``{pass,
+    position_diff, velocity_diff}`` (velocity None when not supplied).
+    """
+    pos=freeze_probe(last_frame, first_frame)["mean_diff"]
+    vel=None
+    if prev_frame is not None and next_frame is not None:
+        step_in=freeze_probe(prev_frame, last_frame)["mean_diff"]
+        step_out=freeze_probe(first_frame, next_frame)["mean_diff"]
+        vel=abs(step_in-step_out)
+    ok=pos<=float(tolerance) and (vel is None or vel<=float(tolerance))
+    return {"pass":bool(ok),"position_diff":pos,"velocity_diff":vel}
+
+
+# --- word-timed reaction window ------------------------------------------
+def reaction_window(word_time_s, fps=30,
+                    frames_before=REACTION_FRAMES_BEFORE):
+    """Window a visual reaction must land in: 0-3 frames BEFORE its word.
+
+    Returns ``(window_start_s, word_time_s)``.
+    """
+    return (float(word_time_s) - frames_before / float(fps),
+            float(word_time_s))
+
+
+def check_reaction(reaction_time_s, word_time_s, fps=30):
+    """Is a reaction 0-3 frames before its word?
+
+    Returns ``{on_time, offset_frames}`` where ``offset_frames`` is
+    how many frames before the word the reaction lands (negative =
+    after the word).
+    """
+    offset = (float(word_time_s) - float(reaction_time_s)) * float(fps)
+    offset_frames = round(offset, 3)
+    return {"on_time": 0.0 <= offset_frames <= REACTION_FRAMES_BEFORE,
+            "offset_frames": offset_frames}
+
+
+# --- readability traps ----------------------------------------------------
+# Traps the verifier caught, as machine-checkable pattern/requirement
+# pairs: when a shot's description/notes mention the pattern but not
+# the requirement, the trap is flagged.
+READABILITY_TRAPS = (
+    {"id": "swing-two-ropes", "pattern": "swing", "requires": "two ropes",
+     "message": "a swing needs TWO ropes to a wide plank or it reads "
+                "as a hanging",
+     "fix": "Draw two ropes from the seat to a wide plank."},
+    {"id": "flag-period", "pattern": "flag", "requires": "period",
+     "message": "flags must be period-correct",
+     "fix": "Check the flag against the scene's period before drawing it."},
+    {"id": "prop-recognisable", "pattern": "prop", "requires": "recognis",
+     "message": "a foreground prop must be recognisable or gone",
+     "fix": "Make the prop readable at final size, or remove it."},
+    {"id": "golden-rim-inner", "pattern": "golden rim", "requires": "inner",
+     "message": "golden rim is inner only, never an offset outer copy",
+     "fix": "Keep the rim inside the silhouette; delete any offset "
+            "outer copy."},
+    {"id": "balcony-rails-legs", "pattern": "balcony", "requires": "legs",
+     "message": "balcony rails at chest height cut through characters "
+                "— raise the lens so rails cross legs",
+     "fix": "Put the camera ~2.5 m up so the rails cross the "
+            "characters' legs."},
+    {"id": "painted-sign-unlit", "pattern": "sign", "requires": "unlit",
+     "message": "painted signs lit by side sun go grey-blue — use "
+                "unlit material",
+     "fix": "Draw the sign with unlit material so it keeps its colour."},
+)
+
+
+def list_readability_traps():
+    """The readability-trap checklist (copies, safe to hand out)."""
+    return [dict(t) for t in READABILITY_TRAPS]
+
+
+def check_readability_traps(shot, start_s, end_s):
+    """Flag readability traps mentioned in a shot without their fix."""
+    text = " ".join([getattr(shot, "description", "") or "",
+                     getattr(shot, "notes", "") or ""]).lower()
+    findings = []
+    for trap in READABILITY_TRAPS:
+        if trap["pattern"] in text and trap["requires"] not in text:
+            findings.append(Finding(
+                "readability_trap", "warning", start_s, end_s, shot.shot_id,
+                f"{trap['id']}: {trap['message']}",
+                trap["fix"],
+            ))
+    return findings
+
+
+# --- film gate ------------------------------------------------------------
+def check_film_gate(fast_motion_fraction, empty_seconds,
+                    blue_purple_fraction):
+    """Film-gate numbers: fast-motion frames, empty frames, blue-purple.
+
+    Returns ``[{metric, value, level, message}]`` with level "red",
+    "yellow" or "ok": fast-motion frames >= 6% red / >= 3.5% yellow;
+    empty mid-film frames >= 0.3 s red; blue-purple frames >= 30% red.
+    """
+    out = []
+    fm = float(fast_motion_fraction)
+    if fm >= FILM_GATE_FAST_MOTION_YELLOW:
+        level, msg = "red", "too many fast-motion frames"
+    elif fm >= FILM_GATE_FAST_MOTION_RED:
+        level, msg = "yellow", "fast-motion frames above the yellow line"
+    else:
+        level, msg = "ok", "fast-motion frames within limits"
+    out.append({"metric": "fast_motion_frames", "value": round(fm, 4),
+                "level": level, "message": msg})
+    es = float(empty_seconds)
+    out.append({"metric": "empty_frames_s", "value": round(es, 3),
+                "level": "red" if es >= FILM_GATE_EMPTY_SECONDS_RED else "ok",
+                "message": ("empty mid-film frames >= 0.3 s"
+                            if es >= FILM_GATE_EMPTY_SECONDS_RED
+                            else "no long empty stretch")})
+    bp = float(blue_purple_fraction)
+    out.append({"metric": "blue_purple_frames", "value": round(bp, 4),
+                "level": "red" if bp >= FILM_GATE_BLUE_PURPLE_RED else "ok",
+                "message": ("blue-purple frames >= 30% (AI-slop look)"
+                            if bp >= FILM_GATE_BLUE_PURPLE_RED
+                            else "blue-purple share within limits")})
+    return out
+
+
+def check_storyboard(board, layers=(), shot_tests=None,
+                     frozen_signatures=None, fps=30):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
-    iterable of :class:`Layer`. Returns a list of :class:`Finding`.
+    iterable of :class:`Layer`. ``shot_tests`` maps shot_id to a
+    ``(subject, action, understanding)`` triple (or dict with those
+    keys) for the three-question test. ``frozen_signatures`` maps
+    shot_id to a per-frame signature list for frozen-frame detection.
+    ``fps`` converts frozen frames to seconds. Returns a list of
+    :class:`Finding`.
     """
     times = _shot_times(board)
     findings = []
     for shot in board.shots:
         start_s, end_s = times[shot.shot_id]
-        findings.extend(_check_shot(board, shot, start_s, end_s, layers))
+        findings.extend(_check_shot(board, shot, start_s, end_s, layers,
+                                    shot_tests=shot_tests,
+                                    frozen_signatures=frozen_signatures,
+                                    fps=fps))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
 
-def check_report(board, layers=()) -> dict:
+def check_report(board, layers=(), shot_tests=None,
+                 frozen_signatures=None, fps=30) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
-    findings = check_storyboard(board, layers)
+    findings = check_storyboard(board, layers, shot_tests=shot_tests,
+                                frozen_signatures=frozen_signatures, fps=fps)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
@@ -288,3 +964,288 @@ def check_report(board, layers=()) -> dict:
         "warnings": warnings,
         "findings": [f.as_dict() for f in findings],
     }
+
+
+# --- beat contact-sheet plan (motion-director model, from scratch) -------
+def beat_frame_plan(bpm, duration_s, fps=30, offset_s=0.0, max_frames=64):
+    """Frame indices to grab for a beat contact sheet: one per beat.
+
+    Beat k lands at ``offset_s + k*60/bpm``; its frame is the nearest
+    frame index, clamped to ``[0, ceil(duration_s*fps)-1]`` and
+    de-duplicated (fast tempos at low fps collapse onto one frame).
+    When more than *max_frames* beats fit, beats are thinned evenly
+    (every n-th) so the sheet still spans the whole clip. Returns
+    ``[{beat, time_s, frame}]``; bad inputs raise ValueError.
+    """
+    bpm=float(bpm); duration_s=float(duration_s); fps=float(fps)
+    if bpm<=0 or duration_s<=0 or fps<=0 or max_frames<1:
+        raise ValueError("bpm, duration_s, fps > 0 and max_frames >= 1 required")
+    last_frame=max(0,int(np.ceil(duration_s*fps))-1)
+    beats=[]; k=0
+    while True:
+        t=float(offset_s)+k*60.0/bpm
+        if t>duration_s:
+            break
+        if t>=0:
+            beats.append((k,t))
+        k+=1
+    if len(beats)>max_frames:
+        step=int(np.ceil(len(beats)/max_frames))
+        beats=beats[::step]
+    out=[]; seen=set()
+    for k,t in beats:
+        frame=min(last_frame,max(0,int(round(t*fps))))
+        if frame in seen:
+            continue
+        seen.add(frame)
+        out.append({"beat":k,"time_s":round(t,6),"frame":frame})
+    return out
+
+
+# --- flash audit (agentvfx model, from scratch; WCAG 2.3.1 style) -------
+FLASH_MAX_PER_SECOND = 3
+FLASH_MIN_LUMINANCE_CHANGE = 0.10
+
+def _flash_times(series, fps, min_change):
+    """Times completing an opposing pair of large transitions.
+
+    A transition is a frame-to-frame change of at least *min_change*
+    whose darker endpoint is below 0.80 (WCAG general-flash shape).
+    Two consecutive transitions in opposite directions form one flash,
+    timestamped at the second transition; pairing is greedy and
+    non-overlapping so a steady strobe counts floor(n/2) flashes.
+    """
+    transitions = []  # (time_s, direction)
+    for i in range(1, len(series)):
+        delta = series[i] - series[i - 1]
+        if abs(delta) >= min_change and min(series[i], series[i - 1]) < 0.80:
+            transitions.append((i / fps, 1 if delta > 0 else -1))
+    times = []
+    i = 0
+    while i + 1 < len(transitions):
+        if transitions[i][1] != transitions[i + 1][1]:
+            times.append(transitions[i + 1][0])
+            i += 2
+        else:
+            i += 1
+    return times
+
+def _max_in_window(times, window_s=1.0):
+    best = 0
+    for i, t in enumerate(times):
+        count = sum(1 for u in times[i:] if u - t < window_s)
+        best = max(best, count)
+    return best
+
+def flash_audit(luminances, fps=30, reds=None,
+                max_per_second=FLASH_MAX_PER_SECOND,
+                min_change=FLASH_MIN_LUMINANCE_CHANGE):
+    """Photosensitivity flash audit over per-frame mean luminance.
+
+    *luminances* are 0..1 per frame; optional *reds* is a same-length
+    0..1 saturated-red dominance series audited the same way. Returns
+    ``{passed, general_flashes, red_flashes, max_general_per_second,
+    max_red_per_second, limit}`` where passed means no 1-second window
+    holds more than *max_per_second* flashes of either kind. This is a
+    screening approximation of WCAG 2.3.1, not a medical certification.
+    """
+    lum = [float(v) for v in luminances]
+    fps = float(fps)
+    if fps <= 0 or max_per_second < 0 or min_change <= 0:
+        raise ValueError("fps/min_change > 0 and max_per_second >= 0 required")
+    if any(not 0.0 <= v <= 1.0 for v in lum):
+        raise ValueError("luminances must be within 0..1")
+    red_series = []
+    if reds is not None:
+        red_series = [float(v) for v in reds]
+        if len(red_series) != len(lum):
+            raise ValueError("reds must match luminances in length")
+        if any(not 0.0 <= v <= 1.0 for v in red_series):
+            raise ValueError("reds must be within 0..1")
+    general = _flash_times(lum, fps, min_change)
+    red = _flash_times(red_series, fps, min_change) if red_series else []
+    max_g = _max_in_window(general)
+    max_r = _max_in_window(red)
+    return {"passed": max_g <= max_per_second and max_r <= max_per_second,
+            "general_flashes": len(general), "red_flashes": len(red),
+            "max_general_per_second": max_g,
+            "max_red_per_second": max_r,
+            "limit": max_per_second}
+
+
+# --- karaoke caption plan (motion-video-styles model, from scratch) -----
+def karaoke_cues(word_timings, max_words=6, max_duration_s=3.0,
+                 max_gap_s=0.8):
+    """Group word timings into karaoke caption cues.
+
+    *word_timings* is an iterable of ``(word, start_s, end_s)`` (e.g.
+    faster-whisper word timestamps). A new cue starts when the current
+    one reaches *max_words*, would exceed *max_duration_s*, or the gap
+    since the previous word exceeds *max_gap_s* (a breath / scene cue).
+    Returns cues ``{start_s, end_s, text, words:[{word,start_s,end_s}]}``
+    so a renderer can highlight the active word frame-exactly and an
+    .srt export can reuse the same cue boundaries.
+    """
+    if max_words < 1 or max_duration_s <= 0 or max_gap_s < 0:
+        raise ValueError("max_words>=1, max_duration_s>0, max_gap_s>=0")
+    words = []
+    for item in word_timings:
+        word, start, end = item
+        word = str(word).strip()
+        start, end = float(start), float(end)
+        if not word or start < 0 or end < start:
+            raise ValueError("each word needs text and 0<=start<=end")
+        if words and start < words[-1]["start_s"]:
+            raise ValueError("word timings must be in start order")
+        words.append({"word": word, "start_s": start, "end_s": end})
+    cues, current = [], []
+    for w in words:
+        if current and (len(current) >= max_words
+                        or w["end_s"] - current[0]["start_s"] > max_duration_s
+                        or w["start_s"] - current[-1]["end_s"] > max_gap_s):
+            cues.append(current); current = []
+        current.append(w)
+    if current:
+        cues.append(current)
+    return [{"start_s": c[0]["start_s"], "end_s": c[-1]["end_s"],
+             "text": " ".join(w["word"] for w in c), "words": c}
+            for c in cues]
+
+def karaoke_active(cues, t):
+    """Return ``(cue_index, word_index)`` active at time *t*, else None.
+
+    A word is active on [start_s, end_s); during a short intra-cue gap
+    the previous word stays highlighted, so the highlight never flickers
+    off between words of one spoken phrase.
+    """
+    t = float(t)
+    for ci, cue in enumerate(cues):
+        if cue["start_s"] <= t < cue["end_s"] or (
+                t == cue["end_s"] and ci == len(cues) - 1):
+            wi = 0
+            for i, w in enumerate(cue["words"]):
+                if w["start_s"] <= t:
+                    wi = i
+            return (ci, wi)
+    return None
+
+
+# --- targeted re-render plan (vawe model, from scratch) ----------------
+def rerender_plan(named, duration_s, fps=30, pad_s=0.25):
+    """Plan re-rendering only the seconds a critique named.
+
+    *named* is an iterable of seconds (float) or ``(start_s, end_s)``
+    ranges a review flagged. Each is padded by *pad_s* on both sides,
+    clamped to ``[0, duration_s]``, merged when overlapping/touching,
+    and converted to half-open frame ranges ``[start_frame, end_frame)``
+    (frames 0..N-1, never frame N). Returns ``{ranges, frames,
+    total_frames, saved_fraction}`` so a deterministic seek renderer
+    re-renders just the fixed seconds instead of the whole film.
+    """
+    duration_s, fps, pad_s = float(duration_s), float(fps), float(pad_s)
+    if duration_s <= 0 or fps <= 0 or pad_s < 0:
+        raise ValueError("duration_s/fps > 0 and pad_s >= 0 required")
+    total = int(round(duration_s * fps))
+    spans = []
+    for item in named:
+        if isinstance(item, (tuple, list)):
+            start, end = float(item[0]), float(item[1])
+        else:
+            start = end = float(item)
+        if end < start:
+            raise ValueError("range end must be >= start")
+        spans.append((max(0.0, start - pad_s),
+                      min(duration_s, end + pad_s)))
+    spans = [s for s in spans if s[1] > s[0] or duration_s > 0]
+    spans.sort()
+    merged = []
+    for start, end in spans:
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    ranges, frames = [], 0
+    for start, end in merged:
+        sf = min(total, int(start * fps))
+        ef = min(total, max(sf, int(round(end * fps))))
+        if ef > sf:
+            ranges.append({"start_s": start, "end_s": end,
+                           "start_frame": sf, "end_frame": ef})
+            frames += ef - sf
+    return {"ranges": ranges, "frames": frames, "total_frames": total,
+            "saved_fraction": (1.0 - frames / total) if total else 0.0}
+
+# --- shutter sub-frame plan (motion-render-pro model, from scratch) ---
+def shutter_subframe_plan(displacements_px, fps=30, shutter=0.5,
+                          max_step_px=8.0, tiers=(1, 8, 16, 32)):
+    """Plan true motion blur: how many sub-frames each output frame needs.
+
+    *displacements_px* is the fastest element's travel per output frame
+    (px/frame). Averaging sub-frames across a centred shutter (default
+    180 degrees = 0.5 of the frame interval) only looks smooth when the
+    step between sub-frames is small, so each frame gets the smallest
+    tier in *tiers* whose sub-step ``travel*shutter/tier`` is at most
+    *max_step_px* -- still frames stay at 1 (sharp, cheap), only fast
+    whips pay for 16-32. Returns per-frame ``{frame, subframes,
+    times_s}`` (centred sample times, never outside the frame), plus
+    ``total_subframes`` and ``saved_fraction`` vs rendering every frame
+    at the top tier, for announcing render cost before it starts.
+    """
+    fps, shutter, max_step_px = float(fps), float(shutter), float(max_step_px)
+    if fps <= 0 or not 0 < shutter <= 1 or max_step_px <= 0:
+        raise ValueError("fps>0, 0<shutter<=1, max_step_px>0 required")
+    tiers = tuple(int(t) for t in tiers)
+    if not tiers or any(t <= 0 for t in tiers) or list(tiers) != sorted(set(tiers)):
+        raise ValueError("tiers must be increasing positive ints")
+    frames = []
+    for i, d in enumerate(displacements_px):
+        d = float(d)
+        if d < 0:
+            raise ValueError("displacements must be >= 0")
+        n = next((t for t in tiers if d * shutter / t <= max_step_px), tiers[-1])
+        centre = (i + 0.5) / fps
+        span = shutter / fps
+        times = [centre] if n == 1 else [
+            centre - span / 2 + span * k / (n - 1) for k in range(n)]
+        frames.append({"frame": i, "subframes": n, "times_s": times})
+    total = sum(f["subframes"] for f in frames)
+    worst = len(frames) * tiers[-1]
+    return {"frames": frames, "total_subframes": total,
+            "saved_fraction": (1.0 - total / worst) if worst else 0.0}
+
+
+# --- cue/mark audit (motion-studio model, from scratch) ---
+def cue_mark_audit(marks, beats, cues, fps=30, allowed_silent=()):
+    """Audit sound cues against named marks and beat boundaries.
+
+    *marks* maps name->time_s (or is an iterable of times); *beats* are
+    dicts with start/end (or (start,end) pairs); *cues* are times or
+    dicts with t. A cue more than one frame from every mark and beat
+    boundary is an orphan (anticipation sounds need their own mark);
+    a beat start with no cue within one frame is a silent cut, unless
+    its start time is in *allowed_silent* (deliberate, noted in the
+    shot list). Moving a mark moves cut, motion and sound together,
+    so this audit is what keeps the eyes-closed test honest.
+    """
+    fps = float(fps)
+    if fps <= 0:
+        raise ValueError("fps>0 required")
+    tol = 1.0 / fps
+    mark_times = [float(v) for v in (marks.values() if hasattr(marks, "values") else marks)]
+    beat_list = []
+    for b in beats:
+        if isinstance(b, dict):
+            beat_list.append((float(b["start"]), float(b["end"])))
+        else:
+            beat_list.append((float(b[0]), float(b[1])))
+    cue_times = [float(c["t"] if isinstance(c, dict) else c) for c in cues]
+    if any(t < 0 for t in mark_times + cue_times) or any(e < s for s, e in beat_list):
+        raise ValueError("times must be >=0 and beat end >= start")
+    anchors = mark_times + [t for s, e in beat_list for t in (s, e)]
+    orphans = [t for t in cue_times if not anchors or min(abs(t - a) for a in anchors) > tol]
+    allowed = [float(t) for t in allowed_silent]
+    silent = [s for s, e in beat_list
+              if not any(abs(c - s) <= tol for c in cue_times)
+              and not any(abs(a - s) <= tol for a in allowed)]
+    return {"orphan_cues": orphans, "silent_cuts": silent,
+            "ok": not orphans and not silent}

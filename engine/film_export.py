@@ -30,6 +30,21 @@ __all__ = [
     "ffprobe_info",
     "verify_output",
     "ffmpeg_available",
+    # YouTube delivery + one-piece-many-formats + loudness
+    # (open-video-edit-skills / video-talkcraft studies).
+    "YOUTUBE_H264",
+    "YOUTUBE_H265",
+    "ONE_PIECE_MANY_FORMATS",
+    "MASTER_LUFS",
+    "QUIET_MIX_LUFS",
+    "NARRATION_LUFS",
+    "LOUDNORM_TP",
+    "LOUDNORM_LRA",
+    "youtube_export_command",
+    "reframe_plan",
+    "loudnorm_measure_filter",
+    "loudnorm_apply_filter",
+    "delivery_loudnorm_command",
 ]
 
 VERTICAL_9_16 = {"width": 1080, "height": 1920, "fps": 24,
@@ -40,6 +55,154 @@ WIDESCREEN_16_9 = {"width": 1920, "height": 1080, "fps": 24,
                    "crf": 20, "acodec": "aac", "audio_bitrate": "192k"}
 _PRESETS = {"9:16": VERTICAL_9_16, "16:9": WIDESCREEN_16_9,
             "vertical": VERTICAL_9_16, "widescreen": WIDESCREEN_16_9}
+
+
+# ---------------------------------------------------------------------------
+# YouTube delivery, one-piece-many-formats, loudness.
+#
+# YouTube export (open-video-edit-skills study): H.264 at 50 Mb/s or
+# H.265 at 30 Mb/s, Rec.709-A colour, AAC 320 kb/s at 48 kHz.
+# One master, many formats: 9:16 / 1:1 / 4:5 / 16:9 from the same
+# piece, scaled to fit — never cropped.
+# Loudness: -14 LUFS master (the -14 family, 11th confirmation);
+# -18 LUFS is the quiet-mix variant (music under voice); the
+# narration-film delivery number -15 LUFS is kept as a named variant.
+# ---------------------------------------------------------------------------
+
+# YouTube export presets (Rec.709-A colour tags on both).
+YOUTUBE_H264 = {"width": 1920, "height": 1080, "fps": 30,
+                "vcodec": "libx264", "pix_fmt": "yuv420p",
+                "bitrate": "50M", "color_tag": "Rec.709-A",
+                "color_primaries": "bt709", "color_trc": "bt709",
+                "colorspace": "bt709", "acodec": "aac",
+                "audio_bitrate": "320k", "audio_rate": 48000}
+YOUTUBE_H265 = {"width": 1920, "height": 1080, "fps": 30,
+                "vcodec": "libx265", "pix_fmt": "yuv420p",
+                "bitrate": "30M", "color_tag": "Rec.709-A",
+                "color_primaries": "bt709", "color_trc": "bt709",
+                "colorspace": "bt709", "acodec": "aac",
+                "audio_bitrate": "320k", "audio_rate": 48000}
+_PRESETS["youtube"] = YOUTUBE_H264
+_PRESETS["youtube-h264"] = YOUTUBE_H264
+_PRESETS["youtube-h265"] = YOUTUBE_H265
+
+# One piece, many formats — every format the master is delivered in.
+ONE_PIECE_MANY_FORMATS = ("9:16", "1:1", "4:5", "16:9")
+_FORMAT_CANVAS = {"9:16": (1080, 1920), "1:1": (1080, 1080),
+                  "4:5": (1080, 1350), "16:9": (1920, 1080)}
+
+# Loudness targets (LUFS): master -14, quiet mix -18, narration -15.
+MASTER_LUFS = -14.0
+QUIET_MIX_LUFS = -18.0
+NARRATION_LUFS = -15.0
+LOUDNORM_TP = -1.5
+LOUDNORM_LRA = 11.0
+
+
+def youtube_export_command(input_path, output_path, codec="h264",
+                           audio_path=None):
+    """ffmpeg command for a YouTube export (does not run it).
+
+    ``codec`` is ``"h264"`` (50 Mb/s) or ``"h265"`` (30 Mb/s); both
+    carry Rec.709-A colour tags and AAC 320 kb/s at 48 kHz. Returns
+    the argument list.
+    """
+    preset = YOUTUBE_H264 if codec == "h264" else None
+    if preset is None and codec == "h265":
+        preset = YOUTUBE_H265
+    if preset is None:
+        raise ValueError("codec must be 'h264' or 'h265'")
+    cmd = ["ffmpeg", "-y", "-i", str(input_path)]
+    if audio_path:
+        cmd += ["-i", str(audio_path), "-map", "0:v:0", "-map", "1:a:0"]
+    cmd += ["-c:v", preset["vcodec"], "-b:v", preset["bitrate"],
+            "-pix_fmt", preset["pix_fmt"],
+            "-color_primaries", preset["color_primaries"],
+            "-color_trc", preset["color_trc"],
+            "-colorspace", preset["colorspace"],
+            "-r", str(preset["fps"])]
+    if audio_path:
+        cmd += ["-c:a", preset["acodec"], "-b:a",
+                preset["audio_bitrate"], "-ar",
+                str(preset["audio_rate"])]
+    cmd += ["-movflags", "+faststart", str(output_path)]
+    return cmd
+
+
+def reframe_plan(master_w, master_h):
+    """One-piece-many-formats reframe plan: scale to fit, never crop.
+
+    For each of 9:16 / 1:1 / 4:5 / 16:9, returns ``{"canvas",
+    "content", "pad", "scale"}`` — the target canvas size, the
+    content size after scaling the master to fit inside it, the
+    (pad_x, pad_y) centring offsets, and the scale factor (<= 1, the
+    master is never upscaled). The full master frame always fits;
+    the leftover space is padding, never a crop.
+    """
+    mw, mh = int(master_w), int(master_h)
+    if mw <= 0 or mh <= 0:
+        raise ValueError("master size must be positive")
+    plan = {}
+    for name in ONE_PIECE_MANY_FORMATS:
+        cw, ch = _FORMAT_CANVAS[name]
+        scale = min(cw / mw, ch / mh, 1.0)
+        # Even dimensions (H.264 yuv420p needs them).
+        content_w = int(mw * scale) // 2 * 2
+        content_h = int(mh * scale) // 2 * 2
+        plan[name] = {"canvas": (cw, ch),
+                      "content": (content_w, content_h),
+                      "pad": ((cw - content_w) // 2,
+                              (ch - content_h) // 2),
+                      "scale": round(scale, 6)}
+    return plan
+
+
+def loudnorm_measure_filter(target_lufs=MASTER_LUFS):
+    """First pass of two-pass loudnorm: the measure filter string.
+
+    ``loudnorm=I=<target>:TP=-1.5:LRA=11:print_format=json`` — the
+    measure pass prints the measured values; the apply pass uses
+    them. One pass is dynamic mode and crushes SFX transients, so
+    delivery always uses two passes.
+    """
+    return ("loudnorm=I=%.1f:TP=%.1f:LRA=%.1f:print_format=json"
+            % (float(target_lufs), LOUDNORM_TP, LOUDNORM_LRA))
+
+
+def loudnorm_apply_filter(measured, target_lufs=MASTER_LUFS):
+    """Second pass of two-pass loudnorm: the linear apply filter.
+
+    ``measured`` is the dict from the measure pass (``measured_I``,
+    ``measured_TP``, ``measured_LRA``, ``measured_thresh``,
+    ``offset``). Returns the filter string with ``linear=true``.
+    """
+    for key in ("measured_I", "measured_TP", "measured_LRA",
+                "measured_thresh", "offset"):
+        if key not in measured:
+            raise ValueError("measured loudnorm is missing %r" % key)
+    return ("loudnorm=I=%.1f:TP=%.1f:LRA=%.1f"
+            ":measured_I=%.2f:measured_TP=%.2f:measured_LRA=%.2f"
+            ":measured_thresh=%.2f:offset=%.2f:linear=true"
+            % (float(target_lufs), LOUDNORM_TP, LOUDNORM_LRA,
+               float(measured["measured_I"]),
+               float(measured["measured_TP"]),
+               float(measured["measured_LRA"]),
+               float(measured["measured_thresh"]),
+               float(measured["offset"])))
+
+
+def delivery_loudnorm_command(input_path, output_path, measured,
+                              target_lufs=MASTER_LUFS):
+    """ffmpeg command for the delivery loudnorm pass (does not run it).
+
+    Applies the two-pass loudnorm filter and resamples to 48 kHz
+    (loudnorm upsamples internally to 192 kHz, so without ``-ar``
+    96 kHz leaks into the AAC).
+    """
+    filt = loudnorm_apply_filter(measured, target_lufs)
+    return ["ffmpeg", "-y", "-i", str(input_path),
+            "-af", filt, "-ar", "48000",
+            "-c:a", "aac", "-b:a", "192k", str(output_path)]
 
 
 def ffmpeg_available():
@@ -64,8 +227,12 @@ def _ffmpeg_video_cmd(output_path, preset, audio_path=None):
     cmd += ["-map", "0:v:0"]
     if audio_path:
         cmd += ["-map", "1:a:0"]
-    cmd += ["-c:v", preset["vcodec"], "-pix_fmt", preset["pix_fmt"],
-            "-crf", str(preset["crf"]), "-r", str(preset["fps"])]
+    cmd += ["-c:v", preset["vcodec"], "-pix_fmt", preset["pix_fmt"]]
+    if "bitrate" in preset:  # YouTube presets: fixed bitrate, no CRF
+        cmd += ["-b:v", preset["bitrate"]]
+    else:
+        cmd += ["-crf", str(preset["crf"])]
+    cmd += ["-r", str(preset["fps"])]
     if audio_path:
         cmd += ["-c:a", preset["acodec"], "-b:a",
                 preset["audio_bitrate"], "-shortest"]
