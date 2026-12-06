@@ -1,10 +1,11 @@
 """Demo: film_pipeline — storyboard, animatic, whiteboard draw-on render,
-scene-JSON deterministic render.
+scene-JSON deterministic render, paper-collage layered render.
 
 Run:  python3 demo_film_pipeline.py
 Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       whiteboard_drawon.mp4 + whiteboard_drawon_report.json,
-      scene_json.mp4 + scene_json_report.json.
+      scene_json.mp4 + scene_json_report.json,
+      paper_collage.mp4 + paper_collage_report.json.
 """
 import json
 import os
@@ -13,9 +14,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_pipeline import (animatic_plan, make_shot, make_storyboard,
-                           render_scene_json, render_whiteboard_drawon,
-                           run_pipeline, total_duration,
-                           validate_storyboard)
+                           render_paper_collage_scene, render_scene_json,
+                           render_whiteboard_drawon, run_pipeline,
+                           total_duration, validate_storyboard)
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "film_demo_out")
@@ -125,13 +126,41 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(scene_json, fh, indent=2)
 
+    # Paper-collage layered render (paper-collage-video model): torn
+    # paper pieces with cream fringe and soft shadow, slow push-in
+    # with depth parallax, drawn by one pure drawFrame(t) path.
+    collage = {
+        "width": 540, "height": 960, "background": "#F5EBD7",
+        "duration": 3.0,
+        "layers": [
+            {"name": "sky", "z": 0, "depth": 0.1,
+             "box": [0, 0, 540, 960], "fill": "#E8D9B0"},
+            {"name": "hill", "z": 1, "depth": 0.5,
+             "box": [0, 640, 540, 320], "fill": "#286E32"},
+            {"name": "sun", "z": 2, "depth": 0.9,
+             "box": [380, 80, 120, 120], "fill": "#C87820",
+             "enter_seconds": 0.5},
+        ],
+    }
+    paper_collage = render_paper_collage_scene(
+        collage, os.path.join(OUT_DIR, "paper_collage.mp4"),
+        fps=24, overwrite=True)
+    print("paper collage:", paper_collage["layers"], "layers,",
+          paper_collage["frames"], "frames, deterministic:",
+          paper_collage["deterministic"])
+    print("wrote", paper_collage["out_mp4"], paper_collage["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "paper_collage_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(paper_collage, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
                              "width": board.width, "height": board.height},
                    "plan": plan, "report": report,
                    "whiteboard_drawon": drawon,
-                   "scene_json": scene_json}, fh, indent=2)
+                   "scene_json": scene_json,
+                   "paper_collage": paper_collage}, fh, indent=2)
     print("wrote", out)
     return 0
 

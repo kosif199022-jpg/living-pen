@@ -208,6 +208,10 @@ __all__ = [
     "render_scene_json",
     "procedural_foley_plan",
     "eraser_correction_plan",
+    "paper_collage_layer_plan",
+    "checkpoint_resume_plan",
+    "draw_paper_collage_frame",
+    "render_paper_collage_scene",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -7481,5 +7485,429 @@ def eraser_correction_plan(draft, fixed, erase_seconds=0.8,
                        "width": d["width"], "height": d["height"]},
             "overlap": round(overlap, 4),
             "duration_seconds": round(erase + redraw, 3),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# ---------------------------------------------------------------------------
+# Paper-collage layers + checkpoint resume (paper-collage-video model).
+# ---------------------------------------------------------------------------
+# Model only, original code, after cyberlesterr/paper-collage-video
+# (HEAD d6b9a422, MIT, v0.19.0): a local, config-driven paper-cut
+# layered video pipeline with human approval gates, checkpoint resume,
+# preview rendering and technical acceptance checks. The Pen takes only
+# the model: layered torn-paper scenes, a staged project contract, and
+# resume-from-last-checkpoint. Excluded: the Remotion/Node runtime (the
+# Pen stays Python + Pillow + ffmpeg), paid image/voice providers, and
+# the demo media (not MIT — see that repo's ASSET_LICENSES.md).
+# The Pen's own distinction from its existing project_recovery_plan:
+# that plan recovers from an autosave after a crash; checkpoint resume
+# below resumes a staged production from the last completed checkpoint.
+
+
+def _collage_hex(value, name):
+    """Parse a ``#RRGGBB`` colour into an ``(r, g, b)`` tuple."""
+    import re
+
+    if not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}",
+                                                      value):
+        raise ValueError(f"{name} must be a #RRGGBB colour")
+    return tuple(int(value[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def paper_collage_layer_plan(layers, width=1080, height=1920):
+    """Validate a layered paper-cut scene stack.
+
+    Each layer is a mapping with ``name`` (unique, non-empty), ``z``
+    (unique integer; lower is further back), ``depth`` (0..1 parallax
+    factor; nearer layers move more), ``box`` (``[x, y, w, h]`` inside
+    the canvas), ``fill`` (``#RRGGBB`` paper colour), ``torn_edge``
+    (bool, default True), ``shadow`` (bool, default True),
+    ``enter_seconds`` (default 0.0) and ``exit_seconds`` (default
+    None, meaning the layer stays to the end of the scene).
+
+    Rules: at least one layer; ``z`` unique; ``depth`` strictly
+    increasing with ``z`` (a nearer layer must parallax more than the
+    one behind it); every box inside the canvas with positive size;
+    ``enter_seconds`` before ``exit_seconds`` when an exit is given.
+    Plan only; draws nothing. Returns the layers in ``z`` order plus
+    the scene duration implied by the latest exit (None when a layer
+    has no exit).
+    """
+    if not isinstance(layers, (list, tuple)) or not layers:
+        raise ValueError("layers must be a non-empty list")
+    try:
+        width = float(width)
+        height = float(height)
+    except (TypeError, ValueError):
+        raise ValueError("width and height must be numbers") from None
+    if width <= 0 or height <= 0:
+        raise ValueError("width and height must be positive")
+    seen_names = set()
+    seen_z = set()
+    cleaned = []
+    for layer in layers:
+        if not isinstance(layer, dict):
+            raise ValueError("each layer must be a mapping")
+        name = str(layer.get("name") or "").strip()
+        if not name:
+            raise ValueError("each layer needs a name")
+        if name in seen_names:
+            raise ValueError(f"duplicate layer name: {name}")
+        seen_names.add(name)
+        z = layer.get("z")
+        if not isinstance(z, int) or isinstance(z, bool):
+            raise ValueError(f"layer {name} needs an integer z")
+        if z in seen_z:
+            raise ValueError(f"duplicate layer z: {z}")
+        seen_z.add(z)
+        try:
+            depth = float(layer.get("depth"))
+        except (TypeError, ValueError):
+            raise ValueError(f"layer {name} needs a depth 0..1") from None
+        if not 0.0 <= depth <= 1.0:
+            raise ValueError(f"layer {name} depth must be 0..1")
+        try:
+            x, y, w, h = (float(v) for v in layer["box"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"layer {name} needs box [x, y, w, h]") from None
+        if w <= 0 or h <= 0:
+            raise ValueError(f"layer {name} needs a positive box")
+        if x < 0 or y < 0 or x + w > width or y + h > height:
+            raise ValueError(f"layer {name} box leaves the canvas")
+        fill = _collage_hex(layer.get("fill"), f"layer {name} fill")
+        try:
+            enter = float(layer.get("enter_seconds", 0.0))
+        except (TypeError, ValueError):
+            raise ValueError(f"layer {name} enter_seconds must be a number") from None
+        if enter < 0:
+            raise ValueError(f"layer {name} enter_seconds must be >= 0")
+        exit_seconds = layer.get("exit_seconds")
+        if exit_seconds is not None:
+            try:
+                exit_seconds = float(exit_seconds)
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"layer {name} exit_seconds must be a number") from None
+            if exit_seconds <= enter:
+                raise ValueError(
+                    f"layer {name} exit_seconds must be after enter_seconds")
+        cleaned.append({"name": name, "z": z, "depth": depth,
+                        "box": [x, y, w, h],
+                        "fill": layer.get("fill"),
+                        "torn_edge": bool(layer.get("torn_edge", True)),
+                        "shadow": bool(layer.get("shadow", True)),
+                        "enter_seconds": enter,
+                        "exit_seconds": exit_seconds})
+    cleaned.sort(key=lambda item: item["z"])
+    for prev, nxt in zip(cleaned, cleaned[1:]):
+        if not nxt["depth"] > prev["depth"]:
+            raise ValueError(
+                "depth must strictly increase with z: layer "
+                f"{nxt['name']} (depth {nxt['depth']}) is in front of "
+                f"{prev['name']} (depth {prev['depth']}) but moves less")
+    exits = [item["exit_seconds"] for item in cleaned
+             if item["exit_seconds"] is not None]
+    return {"ok": True, "layers": cleaned,
+            "layer_count": len(cleaned),
+            "depth_min": cleaned[0]["depth"],
+            "depth_max": cleaned[-1]["depth"],
+            "duration_seconds": max(exits) if exits else None,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def checkpoint_resume_plan(stages, completed=(), failed_stage=None,
+                           approved_gates=()):
+    """Plan resuming a staged production from its last checkpoint.
+
+    ``stages`` is the ordered production contract: each stage is a
+    mapping with ``name`` (unique, non-empty) and optional ``gate``
+    (the human approval gate that must pass before the stage runs,
+    e.g. ``"style_sample"``, ``"storyboard"``, ``"preview"``).
+    ``completed`` names the stages already finished; ``failed_stage``
+    names the stage that was interrupted or failed; ``approved_gates``
+    names the gates the human already approved.
+
+    Rules: completed stages must be an exact prefix of the stage
+    order (production is sequential — a later stage cannot be done
+    while an earlier one is not); a failed stage must be the first
+    incomplete stage. The resume point is the failed stage (re-run
+    it), else the first incomplete stage whose gate is approved or
+    absent; when the first incomplete stage waits on an unapproved
+    gate, nothing is runnable yet. ``blocked`` lists the incomplete
+    stages that cannot run until an earlier stage finishes;
+    ``waiting_approval`` lists the incomplete stages whose gate is
+    still unapproved. Plan only; runs nothing.
+    """
+    if not isinstance(stages, (list, tuple)) or not stages:
+        raise ValueError("stages must be a non-empty list")
+    names = []
+    gates = {}
+    for stage in stages:
+        if not isinstance(stage, dict):
+            raise ValueError("each stage must be a mapping")
+        name = str(stage.get("name") or "").strip()
+        if not name:
+            raise ValueError("each stage needs a name")
+        if name in gates:
+            raise ValueError(f"duplicate stage name: {name}")
+        gate = stage.get("gate")
+        if gate is not None:
+            gate = str(gate).strip()
+            if not gate:
+                raise ValueError(f"stage {name} gate must be non-empty")
+        names.append(name)
+        gates[name] = gate
+    completed = [str(item) for item in (completed or ())]
+    for item in completed:
+        if item not in gates:
+            raise ValueError(f"completed stage is not in the contract: {item}")
+    if completed != names[:len(completed)]:
+        raise ValueError(
+            "completed stages must be a prefix of the stage order: "
+            f"{completed} is not {names[:len(completed)]}")
+    approved = {str(item) for item in (approved_gates or ())}
+    incomplete = names[len(completed):]
+    if failed_stage is not None:
+        failed_stage = str(failed_stage)
+        if not incomplete or failed_stage != incomplete[0]:
+            raise ValueError(
+                "failed_stage must be the first incomplete stage: "
+                f"{failed_stage} is not {incomplete[0] if incomplete else None}")
+    if not incomplete:
+        return {"ok": True, "resume_from": None, "rerun": None,
+                "skip": completed, "blocked": [], "waiting_approval": [],
+                "done": True, "local_only": True, "paid_routes": False,
+                "network_routes": False}
+    if failed_stage is not None:
+        resume_from = failed_stage
+        rerun = failed_stage
+    else:
+        first = incomplete[0]
+        gate = gates[first]
+        if gate is not None and gate not in approved:
+            return {"ok": True, "resume_from": None, "rerun": None,
+                    "skip": completed, "blocked": incomplete[1:],
+                    "waiting_approval": [
+                        item for item in incomplete
+                        if gates[item] is not None
+                        and gates[item] not in approved],
+                    "done": False, "local_only": True, "paid_routes": False,
+                    "network_routes": False}
+        resume_from = first
+        rerun = None
+    return {"ok": True, "resume_from": resume_from, "rerun": rerun,
+            "skip": completed,
+            "blocked": [item for item in incomplete
+                        if item != resume_from],
+            "waiting_approval": [
+                item for item in incomplete if item != resume_from
+                and gates[item] is not None and gates[item] not in approved],
+            "done": False, "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def _torn_polygon(box, seed, tear=6.0, step=28.0):
+    """A rectangle whose edges wobble like torn paper.
+
+    Deterministic per ``seed``: interior edge points jitter by up to
+    ``tear`` px, corners stay exact so the polygon never self-crosses.
+    """
+    import random
+
+    rng = random.Random(seed)
+    x, y, w, h = box
+    pts = []
+
+    def _jitter(value):
+        return value + rng.uniform(-tear, tear)
+
+    nx = max(1, int(w // step))
+    for i in range(nx + 1):
+        px = x + w * i / nx
+        pts.append((px, y if i in (0, nx) else _jitter(y)))
+    ny = max(1, int(h // step))
+    for i in range(1, ny + 1):
+        py = y + h * i / ny
+        pts.append((x + w if i == ny else _jitter(x + w), py))
+    for i in range(1, nx + 1):
+        px = x + w - w * i / nx
+        pts.append((px, y + h if i == nx else _jitter(y + h)))
+    for i in range(1, ny):
+        py = y + h - h * i / ny
+        pts.append((x if i == 0 else _jitter(x), py))
+    return pts
+
+
+def _collage_window_alpha(t, enter, exit_seconds, fade=0.3):
+    """Fade a layer in after ``enter`` and out before ``exit_seconds``."""
+    if t < enter:
+        return 0.0
+    if exit_seconds is not None and t >= exit_seconds:
+        return 0.0
+    alpha = 1.0
+    if t < enter + fade:
+        alpha = min(alpha, (t - enter) / fade)
+    if exit_seconds is not None and t > exit_seconds - fade:
+        alpha = min(alpha, (exit_seconds - t) / fade)
+    return max(0.0, min(1.0, alpha))
+
+
+def draw_paper_collage_frame(scene, t):
+    """Draw one frame of a paper-collage scene at time ``t`` (seconds).
+
+    Pure and deterministic: the same ``(scene, t)`` always draws the
+    same pixels, so this function is both the preview and the export
+    path. Each layer is a torn-edge paper piece (seeded per layer
+    name) with a cream fringe and a soft drop shadow; a slow push-in
+    scales the whole scene about its centre while nearer layers drift
+    further sideways (parallax by ``depth``). Layers fade in/out
+    around their enter/exit windows. Returns an RGB NumPy array.
+    """
+    import hashlib
+
+    from PIL import Image, ImageDraw, ImageFilter
+
+    import numpy as np
+
+    width = scene["width"]
+    height = scene["height"]
+    duration = float(scene["duration"])
+    if duration <= 0:
+        raise ValueError("scene duration must be positive")
+    if not 0.0 <= t <= duration:
+        raise ValueError("t must be inside the scene duration")
+    plan = paper_collage_layer_plan(scene["layers"], width, height)
+    background = _collage_hex(scene["background"], "scene background")
+    frame = Image.new("RGBA", (width, height), background + (255,))
+    cx, cy = width / 2.0, height / 2.0
+    progress = t / duration
+    scale = 1.0 + 0.05 * progress
+    for layer in plan["layers"]:
+        alpha = _collage_window_alpha(t, layer["enter_seconds"],
+                                      layer["exit_seconds"])
+        if alpha <= 0.0:
+            continue
+        seed = int(hashlib.sha256(
+            layer["name"].encode("utf-8")).hexdigest()[:8], 16)
+        box = layer["box"]
+        pts = _torn_polygon(box, seed) if layer["torn_edge"] else [
+            (box[0], box[1]), (box[0] + box[2], box[1]),
+            (box[0] + box[2], box[1] + box[3]),
+            (box[0], box[1] + box[3])]
+        dx = layer["depth"] * 18.0 * (progress - 0.5)
+
+        def _move(point):
+            return (cx + (point[0] - cx) * scale + dx,
+                    cy + (point[1] - cy) * scale)
+
+        moved = [_move(point) for point in pts]
+        fill = _collage_hex(layer["fill"], "layer fill")
+        a = int(round(255 * alpha))
+        if layer["shadow"]:
+            shadow_pts = [(px + 7, py + 9) for px, py in moved]
+            shadow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            ImageDraw.Draw(shadow).polygon(
+                shadow_pts, fill=(0, 0, 0, int(70 * alpha)))
+            frame.alpha_composite(
+                shadow.filter(ImageFilter.GaussianBlur(5)))
+        # Cream fringe: the same torn shape, slightly larger, behind
+        # the fill — the torn-paper edge the collage look depends on.
+        fringe_cx = sum(px for px, _ in moved) / len(moved)
+        fringe_cy = sum(py for _, py in moved) / len(moved)
+        fringe = [(fringe_cx + (px - fringe_cx) * 1.03,
+                   fringe_cy + (py - fringe_cy) * 1.03)
+                  for px, py in moved]
+        piece = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(piece)
+        draw.polygon(fringe, fill=(245, 235, 215, a))
+        draw.polygon(moved, fill=fill + (a,))
+        frame.alpha_composite(piece)
+    return np.array(frame.convert("RGB"))
+
+
+def render_paper_collage_scene(scene, out_mp4, fps=24, overwrite=False):
+    """Render a paper-collage scene to an MP4, locally and deterministically.
+
+    Every frame is produced by :func:`draw_paper_collage_frame` — the
+    same function a preview caller uses — so the exported video is
+    exactly what the preview shows. Frames stream to a local ffmpeg
+    (libx264, yuv420p); the canvas is padded to even dimensions with
+    the background colour when needed. Before encoding, the frame at
+    the middle of the scene is drawn twice and compared byte for byte,
+    proving the render path is deterministic. Returns a
+    JSON-serialisable report (frame count, layer count, output path
+    and SHA-256). Refuses to overwrite *out_mp4* unless
+    ``overwrite=True``; an invalid scene is rejected with the plan
+    errors instead of rendering.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    width = scene["width"]
+    height = scene["height"]
+    duration = float(scene["duration"])
+    if duration <= 0:
+        raise ValueError("scene duration must be positive")
+    plan = paper_collage_layer_plan(scene["layers"], width, height)
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True to replace it")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+    background = _collage_hex(scene["background"], "scene background")
+    total_frames = max(1, round(duration * fps))
+    mid_t = duration / 2.0
+    deterministic = draw_paper_collage_frame(scene, mid_t).tobytes() == \
+        draw_paper_collage_frame(scene, mid_t).tobytes()
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            arr = draw_paper_collage_frame(scene, frame / fps)
+            if pad_w or pad_h:
+                arr = np.pad(arr, ((0, pad_h), (0, pad_w), (0, 0)),
+                             mode="constant",
+                             constant_values=0)
+                arr[:, width:, :] = background
+                arr[height:, :, :] = background
+            proc.stdin.write(arr.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4), "sha256": digest.hexdigest(),
+            "width": out_w, "height": out_h, "fps": fps,
+            "duration": duration, "frames": total_frames,
+            "layers": plan["layer_count"],
+            "deterministic": bool(deterministic),
             "local_only": True, "paid_routes": False,
             "network_routes": False}

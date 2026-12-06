@@ -3218,6 +3218,145 @@ def test_eraser_correction_plan_replaces_in_place():
         raise AssertionError("bad correction plan accepted")
 
 
+def test_paper_collage_layer_plan_orders_and_validates():
+    from film_pipeline import paper_collage_layer_plan
+    layers = [
+        {"name": "sun", "z": 2, "depth": 0.9,
+         "box": [380, 80, 120, 120], "fill": "#C87820",
+         "enter_seconds": 1.0},
+        {"name": "sky", "z": 0, "depth": 0.1,
+         "box": [0, 0, 540, 960], "fill": "#F5EBD7"},
+        {"name": "hill", "z": 1, "depth": 0.5,
+         "box": [0, 640, 540, 320], "fill": "#286E32",
+         "exit_seconds": 3.0},
+    ]
+    r = paper_collage_layer_plan(layers, width=540, height=960)
+    assert r["ok"] and r["layer_count"] == 3
+    assert [item["name"] for item in r["layers"]] == ["sky", "hill", "sun"]
+    assert r["depth_min"] == 0.1 and r["depth_max"] == 0.9
+    assert r["duration_seconds"] == 3.0
+    assert r["local_only"] is True and r["paid_routes"] is False
+    bad = [
+        lambda: paper_collage_layer_plan([]),
+        lambda: paper_collage_layer_plan([
+            {"name": "a", "z": 0, "depth": 0.1,
+             "box": [0, 0, 10, 10], "fill": "#FFFFFF"},
+            {"name": "b", "z": 0, "depth": 0.5,
+             "box": [0, 0, 10, 10], "fill": "#FFFFFF"}]),
+        lambda: paper_collage_layer_plan([
+            {"name": "a", "z": 0, "depth": 0.5,
+             "box": [0, 0, 10, 10], "fill": "#FFFFFF"},
+            {"name": "b", "z": 1, "depth": 0.5,
+             "box": [0, 0, 10, 10], "fill": "#FFFFFF"}]),
+        lambda: paper_collage_layer_plan([
+            {"name": "a", "z": 0, "depth": 0.1,
+             "box": [530, 0, 20, 10], "fill": "#FFFFFF"}], width=540,
+            height=960),
+        lambda: paper_collage_layer_plan([
+            {"name": "a", "z": 0, "depth": 0.1,
+             "box": [0, 0, 10, 10], "fill": "red"}]),
+        lambda: paper_collage_layer_plan([
+            {"name": "a", "z": 0, "depth": 0.1,
+             "box": [0, 0, 10, 10], "fill": "#FFFFFF",
+             "enter_seconds": 2.0, "exit_seconds": 1.0}]),
+    ]
+    for fn in bad:
+        try:
+            fn()
+        except ValueError:
+            continue
+        raise AssertionError("bad collage layer plan accepted")
+
+
+def test_checkpoint_resume_plan_prefix_and_block():
+    from film_pipeline import checkpoint_resume_plan
+    stages = [
+        {"name": "style", "gate": "style_sample"},
+        {"name": "board", "gate": "storyboard"},
+        {"name": "render", "gate": None},
+        {"name": "export", "gate": "preview"},
+    ]
+    r = checkpoint_resume_plan(stages, completed=("style",),
+                               approved_gates=("style_sample", "storyboard"))
+    assert r["ok"] and r["resume_from"] == "board"
+    assert r["skip"] == ["style"] and r["rerun"] is None
+    assert r["blocked"] == ["render", "export"]
+    assert r["waiting_approval"] == ["export"]
+    r = checkpoint_resume_plan(stages, completed=("style",),
+                               failed_stage="board",
+                               approved_gates=("style_sample",))
+    assert r["resume_from"] == "board" and r["rerun"] == "board"
+    assert r["blocked"] == ["render", "export"]
+    r = checkpoint_resume_plan(stages, completed=("style",))
+    assert r["resume_from"] is None
+    assert r["waiting_approval"] == ["board", "export"]
+    assert r["blocked"] == ["render", "export"]
+    r = checkpoint_resume_plan(
+        stages, completed=("style", "board", "render", "export"),
+        approved_gates=("style_sample", "storyboard", "preview"))
+    assert r["done"] is True and r["resume_from"] is None
+    bad = [
+        lambda: checkpoint_resume_plan(stages, completed=("board",)),
+        lambda: checkpoint_resume_plan(stages, completed=("render",),
+                                       failed_stage="style"),
+        lambda: checkpoint_resume_plan(stages, completed=("style",),
+                                       failed_stage="render"),
+        lambda: checkpoint_resume_plan([]),
+        lambda: checkpoint_resume_plan([
+            {"name": "style", "gate": "style_sample"},
+            {"name": "style", "gate": None}]),
+    ]
+    for fn in bad:
+        try:
+            fn()
+        except ValueError:
+            continue
+        raise AssertionError("bad resume plan accepted")
+
+
+def test_render_paper_collage_scene_mp4():
+    import hashlib
+    import os
+    import tempfile
+
+    from film_pipeline import (draw_paper_collage_frame,
+                               render_paper_collage_scene)
+    scene = {
+        "width": 540, "height": 960, "background": "#F5EBD7",
+        "duration": 2.0,
+        "layers": [
+            {"name": "sky", "z": 0, "depth": 0.1,
+             "box": [0, 0, 540, 960], "fill": "#E8D9B0"},
+            {"name": "hill", "z": 1, "depth": 0.5,
+             "box": [0, 640, 540, 320], "fill": "#286E32"},
+            {"name": "sun", "z": 2, "depth": 0.9,
+             "box": [380, 80, 120, 120], "fill": "#C87820"},
+        ],
+    }
+    frame = draw_paper_collage_frame(scene, 1.0)
+    assert frame.shape == (960, 540, 3)
+    assert draw_paper_collage_frame(scene, 1.0).tobytes() == frame.tobytes()
+    # Sun layer centre must read as the sun fill, not the background.
+    assert tuple(int(v) for v in frame[140, 440]) == (200, 120, 32)
+    # Sky layer covers the whole canvas, so the corner reads sky fill.
+    assert tuple(int(v) for v in frame[10, 10]) == (232, 217, 176)
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "collage.mp4")
+        report = render_paper_collage_scene(scene, out, fps=24)
+        assert report["ok"] and report["frames"] == 48
+        assert report["layers"] == 3 and report["deterministic"] is True
+        assert len(report["sha256"]) == 64 and os.path.exists(out)
+        assert os.path.getsize(out) > 1000
+        digest = hashlib.sha256(open(out, "rb").read()).hexdigest()
+        assert digest == report["sha256"]
+        try:
+            render_paper_collage_scene(scene, out, fps=24)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("overwrite without flag accepted")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
