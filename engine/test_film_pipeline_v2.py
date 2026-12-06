@@ -2708,6 +2708,46 @@ def test_repeated_handoff_reject_bad():
         except ValueError: pass
 
 
+def test_highlight_score_plan():
+    from film_pipeline import highlight_score_plan
+    r=highlight_score_plan([
+        {"id":"a","start":0,"end":30,"hook":9,"flow":8,"value":8},
+        {"id":"b","start":10,"end":40,"hook":10,"flow":10,"value":10},
+        {"id":"c","start":100,"end":105,"hook":10,"flow":10,"value":10},
+        {"id":"d","start":200,"end":240,"hook":5,"flow":5,"value":5}],
+        max_clips=2)
+    assert [c["id"] for c in r["clips"]]==["b","d"]
+    assert {x["id"]:x["reason"] for x in r["skipped"]}=={"a":"overlap","c":"duration"}
+    assert r["clips"][0]["aspect"]=="9:16" and r["transcription"]=="local"
+
+def test_conversational_edit_plan():
+    from film_pipeline import conversational_edit_plan
+    r=conversational_edit_plan("clip2",[
+        {"tool":"zoom","at_seconds":5},
+        {"tool":"music","asset":"assets/track.mp3","licence":"CC-BY",
+         "credit":"Kevin MacLeod"},
+        {"tool":"captions","params":{"size":"bigger"}}],
+        style_preset={"name":"kinetic","captions":1,"pace":1,"zoom":1},
+        duration_seconds=30)
+    assert r["step_count"]==3 and r["undo"]=="whole_plan" and r["undo_steps"]==1
+    assert r["style_preset"]["applied_together"]==["captions","pace","zoom"]
+    assert r["credits"]==["Kevin MacLeod"] and not r["network_routes"]
+
+def test_highlight_chat_reject_bad():
+    from film_pipeline import highlight_score_plan, conversational_edit_plan
+    for fn in (lambda: highlight_score_plan([]),
+               lambda: highlight_score_plan([{"id":"a","start":0,"end":30,"hook":11,"flow":1,"value":1}]),
+               lambda: highlight_score_plan([{"id":"a","start":0,"end":5,"hook":1,"flow":1,"value":1}]),
+               lambda: conversational_edit_plan("",[{"tool":"zoom"}]),
+               lambda: conversational_edit_plan("c",[{"tool":"generate"}]),
+               lambda: conversational_edit_plan("c",[{"tool":"broll","asset":"https://x/v.mp4"}]),
+               lambda: conversational_edit_plan("c",[{"tool":"music","asset":"m.mp3","licence":"CC-BY"}]),
+               lambda: conversational_edit_plan("c",[{"tool":"zoom","at_seconds":99}],duration_seconds=30)):
+        try:
+            fn(); raise AssertionError("bad highlight/chat plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

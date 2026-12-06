@@ -6236,3 +6236,115 @@ def nle_handoff_plan(clips, export_format="fcpxml", captions=()):
                                if fmt=="xmeml" and caps else None),
             "captions_embedded":bool(caps) and fmt=="fcpxml",
             "local_only":True,"paid_routes":False}
+
+
+def highlight_score_plan(moments, max_clips=3, min_seconds=15,
+                         max_seconds=90):
+    """Plan picking shorts by hook/flow/value scores, not keywords.
+
+    Modelled on a self-hosted long-to-shorts editor: a local word-level
+    transcript is scored per candidate moment on hook, flow and value
+    (each 0..10), the weighted total ranks candidates, and the best
+    non-overlapping moments inside the duration window become clips
+    reframed around the speaker with word-synced captions.  Scoring
+    inputs are supplied by the caller; nothing leaves the machine.
+    """
+    if int(max_clips)<1 or float(min_seconds)<=0 or float(max_seconds)<float(min_seconds):
+        raise ValueError("max_clips>=1 and 0<min<=max seconds required")
+    rows=[]; seen=set()
+    for m in moments or ():
+        mid=str(m.get("id","")).strip()
+        start=float(m.get("start",-1)); end=float(m.get("end",-1))
+        if not mid or mid in seen or start<0 or end<=start:
+            raise ValueError("unique moment id and end>start>=0 required")
+        scores={}
+        for key in ("hook","flow","value"):
+            val=float(m.get(key,-1))
+            if not 0<=val<=10:
+                raise ValueError("hook/flow/value scores 0..10 required")
+            scores[key]=val
+        seen.add(mid)
+        total=round(0.45*scores["hook"]+0.25*scores["flow"]
+                    +0.30*scores["value"],3)
+        rows.append({"id":mid,"start":start,"end":end,
+                     "duration":round(end-start,3),**scores,
+                     "score":total,
+                     "speaker_x":float(m.get("speaker_x",0.5))})
+        if not 0<=rows[-1]["speaker_x"]<=1:
+            raise ValueError("speaker_x 0..1 required")
+    if not rows: raise ValueError("moments required")
+    ranked=sorted(rows,key=lambda r:(-r["score"],r["start"],r["id"]))
+    picked=[]; skipped=[]
+    for r in ranked:
+        if not float(min_seconds)<=r["duration"]<=float(max_seconds):
+            skipped.append({"id":r["id"],"reason":"duration"}); continue
+        if any(r["start"]<p["end"] and p["start"]<r["end"] for p in picked):
+            skipped.append({"id":r["id"],"reason":"overlap"}); continue
+        if len(picked)>=int(max_clips):
+            skipped.append({"id":r["id"],"reason":"over_limit"}); continue
+        picked.append({**r,"aspect":"9:16","captions":"word_synced",
+                       "reframe_center_x":r["speaker_x"]})
+    if not picked: raise ValueError("no moment fits the clip window")
+    picked.sort(key=lambda r:r["start"])
+    return {"ok":True,"clips":picked,"clip_count":len(picked),
+            "skipped":skipped,
+            "weights":{"hook":0.45,"flow":0.25,"value":0.30},
+            "transcription":"local","render":"local",
+            "local_only":True,"paid_routes":False}
+
+
+def conversational_edit_plan(clip_id, steps, style_preset=None,
+                             duration_seconds=None):
+    """Plan one chat instruction as a multi-step edit undone as a unit.
+
+    Modelled on an edit-by-chatting editor: plain-language requests
+    become typed tool steps (trim, filler removal, zoom, captions,
+    style, music, b-roll, overlay) replayed from cached intermediates,
+    a named style preset applies captions/pace/zoom/music/SFX
+    together, and one undo reverts the whole plan, not one step.
+    Assets must be local files; CC-BY assets keep their credit.
+    """
+    cid=str(clip_id).strip()
+    if not cid: raise ValueError("clip_id required")
+    allowed={"trim","filler_removal","zoom","captions","style",
+             "music","broll","overlay","sfx","fade"}
+    rows=[]; credits=[]
+    for s in steps or ():
+        tool=str(s.get("tool","")).strip().lower()
+        if tool not in allowed:
+            raise ValueError("unknown edit tool: "+tool)
+        at=s.get("at_seconds")
+        if at is not None:
+            at=float(at)
+            if at<0 or (duration_seconds is not None
+                        and at>float(duration_seconds)):
+                raise ValueError("step time inside the clip required")
+        asset=str(s.get("asset","")).strip()
+        if tool in ("music","broll","sfx") and not asset:
+            raise ValueError(tool+" step needs a local asset")
+        if asset.startswith(("http://","https://")):
+            raise ValueError("edit assets must be local files")
+        licence=str(s.get("licence","")).strip()
+        credit=str(s.get("credit","")).strip()
+        if licence.upper().startswith("CC-BY") and not credit:
+            raise ValueError("CC-BY asset needs a credit")
+        if credit: credits.append(credit)
+        rows.append({"tool":tool,"at_seconds":at,
+                     "asset":asset or None,
+                     "params":dict(s.get("params") or {})})
+    if not rows: raise ValueError("edit steps required")
+    preset=None
+    if style_preset is not None:
+        name=str(style_preset.get("name","")).strip()
+        parts=[k for k in ("captions","pace","zoom","music","sfx")
+               if style_preset.get(k)]
+        if not name or not parts:
+            raise ValueError("style preset name and parts required")
+        preset={"name":name,"applied_together":parts}
+    return {"ok":True,"clip_id":cid,"steps":rows,
+            "step_count":len(rows),"style_preset":preset,
+            "undo":"whole_plan","undo_steps":1,
+            "replay_from":"cached_intermediates",
+            "credits":sorted(set(credits)),
+            "local_only":True,"paid_routes":False,
+            "network_routes":False}
