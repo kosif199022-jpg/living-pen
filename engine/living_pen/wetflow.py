@@ -20,8 +20,11 @@
   front that runs out into the damp paper carries pigment with it (``bloom``). Where the front
   stalls the pigment drops: a pale centre with a dark, ragged edge.
 
-Still not done (prose): measured pigment K/S, 16 spectral bands, the glazing layer stack, a
-divergence-free pressure projection (this is the compressible shallow-water form), GPU speed.
+Optional (``pressure_iters > 0``): a pressure projection that relaxes the divergence of the flow
+inside the wet area (Curtis 4.3.1), solved by over-relaxed red-black Gauss-Seidel. Dried washes can
+be stacked as glazes with ``glaze.Stack``.
+
+Still not done (prose): measured pigment K/S, 16 spectral bands, GPU speed.
 
     from living_pen import paper, wetflow
     s = wetflow.FlowState(paper.make_paper(160, 160, seed=1))
@@ -79,7 +82,8 @@ class FlowState(State):
     def __init__(self, paper, gravity=1.0, slope=0.6, tilt=(0.0, 0.0), drag=0.08, viscosity=0.1,
                  edge_flow=0.2, rim_radius=3, absorb_rate=0.01, cap_min=0.15, cap_max=0.55,
                  cap_rate=0.12, sigma=0.12, delta=0.15, sat_evaporation=0.0015, evaporation=0.004,
-                 rim_evaporation=2.0, settle=0.012, granulation=1.2, desorb=0.06, bloom=0.5, max_substeps=40):
+                 rim_evaporation=2.0, settle=0.012, granulation=1.2, desorb=0.06, bloom=0.5, max_substeps=40,
+                 pressure_iters=0):
         super().__init__(paper, evaporation=evaporation, settle=settle, granulation=granulation,
                          edge_flow=edge_flow, rim_radius=rim_radius)
         self.gravity, self.slope, self.tilt = float(gravity), float(slope), tuple(map(float, tilt))
@@ -88,6 +92,7 @@ class FlowState(State):
         self.sigma, self.delta = float(sigma), float(delta)
         self.sat_evaporation, self.rim_evaporation = float(sat_evaporation), float(rim_evaporation)
         self.desorb, self.bloom, self.max_substeps = float(desorb), float(bloom), int(max_substeps)
+        self.pressure_iters = int(pressure_iters)
         a = paper["absorb"].astype(np.float64)
         self.capacity = cap_min + (cap_max - cap_min) * a
         self.sat = np.zeros((self.h, self.w))
@@ -158,11 +163,70 @@ class FlowState(State):
         self.u = (u + dt * (-self.gravity * gx + self.viscosity * lap_u - adv_u)) / (1.0 + dt * self.drag) * wf
         self.v = (v + dt * (-self.gravity * gy + self.viscosity * lap_v - adv_v)) / (1.0 + dt * self.drag) * wf
 
-    def _transport(self, dt, fx, fy):
+    def _face_velocity(self, fx, fy):
+        return 0.5 * (self.u[:, :-1] + self.u[:, 1:]) * fx, 0.5 * (self.v[:-1, :] + self.v[1:, :]) * fy
+
+    @staticmethod
+    def _div(uf, vf, shape):
+        """Net outflow velocity of each cell (sum over its faces)."""
+        d = np.zeros(shape)
+        d[:, :-1] += uf
+        d[:, 1:] -= uf
+        d[:-1, :] += vf
+        d[1:, :] -= vf
+        return d
+
+    def _project(self, uf, vf, fx, fy, iters):
+        """Pressure projection (Curtis 1997 4.3.1, "relax divergence"): solve the Poisson equation
+        sum_nb (p_nb - p) = div on the wet cells (walls = no-flux) by red-black Gauss-Seidel and take
+        the pressure gradient off the face velocities, so the flow inside the wet area becomes
+        (nearly) divergence-free."""
+        shape = self.water.shape
+        div = self._div(uf, vf, shape)
+        cnt = np.zeros(shape)
+        cnt[:, :-1] += fx
+        cnt[:, 1:] += fx
+        cnt[:-1, :] += fy
+        cnt[1:, :] += fy
+        ok = cnt > 0
+        p = np.zeros(shape)
+        yy, xx = np.indices(shape)
+        colours = [((yy + xx) % 2 == c) & ok for c in (0, 1)]
+        for _ in range(iters):
+            for col in colours:
+                nb = np.zeros(shape)
+                nb[:, :-1] += p[:, 1:] * fx
+                nb[:, 1:] += p[:, :-1] * fx
+                nb[:-1, :] += p[1:, :] * fy
+                nb[1:, :] += p[:-1, :] * fy
+                p[col] = 1.9 * (nb[col] - div[col]) / cnt[col] - 0.9 * p[col]     # over-relaxed
+        uf = uf - (p[:, 1:] - p[:, :-1]) * fx
+        vf = vf - (p[1:, :] - p[:-1, :]) * fy
+        # back to the cells: mean of the faces each cell touches
+        for comp, faces, axis in ((self.u, uf, 1), (self.v, vf, 0)):
+            acc = np.zeros(shape)
+            n = np.zeros(shape)
+            m = fx if axis == 1 else fy
+            if axis == 1:
+                acc[:, :-1] += faces; acc[:, 1:] += faces; n[:, :-1] += m; n[:, 1:] += m
+            else:
+                acc[:-1, :] += faces; acc[1:, :] += faces; n[:-1, :] += m; n[1:, :] += m
+            comp[...] = np.where(n > 0, acc / np.maximum(n, 1), 0.0)
+        return uf, vf
+
+    def divergence(self):
+        """Mean |net outflow velocity| over wet cells (0 = divergence-free flow)."""
+        wf = self.wet.astype(np.float64)
+        fx, fy = self._faces(wf)
+        uf, vf = self._face_velocity(fx, fy)
+        d = self._div(uf, vf, wf.shape)
+        return float(np.abs(d[self.wet]).mean()) if self.wet.any() else 0.0
+
+    def _transport(self, dt, fx, fy, uf=None, vf=None):
         """Move water and suspended pigment by upwind face fluxes; both are conserved."""
         h = self.water
-        uf = 0.5 * (self.u[:, :-1] + self.u[:, 1:]) * fx
-        vf = 0.5 * (self.v[:-1, :] + self.v[1:, :]) * fy
+        if uf is None:
+            uf, vf = self._face_velocity(fx, fy)
         # donor-cell water flux (positive = towards +x / +y)
         Fx = np.where(uf > 0, h[:, :-1], h[:, 1:]) * uf * dt
         Fy = np.where(vf > 0, h[:-1, :], h[1:, :]) * vf * dt
@@ -248,7 +312,10 @@ class FlowState(State):
             wf = self.wet.astype(np.float64)
             fx, fy = self._faces(wf)
             self._velocity(dt, wf, fx, fy)
-            self._transport(dt, fx, fy)
+            uf, vf = self._face_velocity(fx, fy)
+            if self.pressure_iters:
+                uf, vf = self._project(uf, vf, fx, fy, self.pressure_iters)
+            self._transport(dt, fx, fy, uf, vf)
             self._capillary(dt, wf)
             wf = self.wet.astype(np.float64)
             self._pigment_exchange(dt, wf)
@@ -311,7 +378,9 @@ def render_program(spec):
     spec = {"width": 256, "height": 256, "paper": "cold_press", "seed": 1, "physics": {...},
             "ops": [{"op": "stroke", "points": [[x, y], ...], "radius": 20, "pigment": "...", "amount": 0.5},
                     {"op": "run", "steps": 60},
-                    {"op": "rewet", "points": [[x, y]], "radius": 10, "water": 1.0}, ...]}
+                    {"op": "rewet", "points": [[x, y]], "radius": 10, "water": 1.0},
+                    {"op": "glaze"},   # dry this wash as a KM layer and paint the next one over it
+                    ...]}
     The sheet is always dried at the end.
     """
     from living_pen import paper as _paper
@@ -328,7 +397,11 @@ def render_program(spec):
         raise ValueError(f"unknown physics keys {bad}; allowed: {sorted(allowed)}")
     if "tilt" in physics:
         physics = dict(physics, tilt=tuple(physics["tilt"]))
-    s = FlowState(_paper.make_paper(W, H, spec.get("paper", "cold_press"), seed=int(spec.get("seed", 0))), **physics)
+    sheet = _paper.make_paper(W, H, spec.get("paper", "cold_press"), seed=int(spec.get("seed", 0)))
+    paper_rgb = tuple(spec.get("paper_rgb", (246, 242, 232)))
+    s = FlowState(sheet, **physics)
+    stack = None
+    reports = []
     total_steps = 0
     for op in spec.get("ops", []):
         kind = op.get("op")
@@ -343,9 +416,26 @@ def render_program(spec):
             if steps < 0 or total_steps > 5000:
                 raise ValueError("run steps must be >= 0 and total at most 5000")
             s.run(steps)
+        elif kind == "glaze":
+            # dry this wash, keep it as a Kubelka-Munk layer, and start a new wash on top of it
+            from living_pen.glaze import Stack
+            if stack is None:
+                stack = Stack(sheet, paper_rgb=paper_rgb)
+            if s.dep:
+                stack.add(s, op.get("name"))
+                reports.append(s.report())
+            s = FlowState(sheet, **physics)
         else:
-            raise ValueError(f"unknown op {kind!r}; use stroke, rewet or run")
+            raise ValueError(f"unknown op {kind!r}; use stroke, rewet, run or glaze")
     s.dry()
     rep = s.report()
-    rep["pigments"] = sorted(s.dep)
-    return s.render(paper_rgb=tuple(spec.get("paper_rgb", (246, 242, 232)))), rep
+    if stack is None:
+        rep["pigments"] = sorted(s.dep)
+        return s.render(paper_rgb=paper_rgb), rep
+    if s.dep:
+        stack.add(s)
+        reports.append(rep)
+    rep = {"glazes": len(stack.layers), "steps": sum(r["steps"] for r in reports),
+           "substeps": sum(r["substeps"] for r in reports), "wet_cells": 0,
+           "pigment": float(sum(r["pigment"] for r in reports)), "layers": [n for n, _, _ in stack.layers]}
+    return stack.render(), rep

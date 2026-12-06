@@ -80,6 +80,10 @@ def handle(args):
         if action == "media":
             from .global_media import render_media
             image = render_media(spec)
+        elif action == "skin":
+            from .skin import render_program as skin_program
+            image, extra = skin_program(spec, base_dir=Path(args.spec).resolve().parent)
+            extra = {"skin": extra}
         elif action == "watercolor":
             from .wetflow import render_program
             image, extra = render_program(spec)
@@ -120,6 +124,11 @@ def register(sub):
     media.add_argument("--out", required=True)
     media.add_argument("--approve-write", action="store_true")
     media.set_defaults(ext_func=handle)
+    skinp = actions.add_parser("skin", help="pose a local picture with a 2D skeleton (bone-heat skinning) to PNG")
+    skinp.add_argument("spec")
+    skinp.add_argument("--out", required=True)
+    skinp.add_argument("--approve-write", action="store_true")
+    skinp.set_defaults(ext_func=handle)
     water = actions.add_parser("watercolor", help="shallow-water watercolour wash program (JSON) to PNG, with blooms")
     water.add_argument("spec")
     water.add_argument("--out", required=True)

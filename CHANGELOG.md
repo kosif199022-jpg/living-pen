@@ -3,6 +3,28 @@
 All notable changes to this project are documented here.
 Format follows Keep a Changelog. Dates are in YYYY-MM-DD.
 
+## [Unreleased] — 2026-12-06 — Glazes, pressure projection, Igarashi, skinning, curved strokes
+
+### Added
+
+- `engine/living_pen/glaze.py`: Kubelka-Munk (R, T) per layer, exact associative composition (top / bottom
+  reflectance kept apart), `Stack` of dried washes; `{"op": "glaze"}` in `pen watercolor` programs.
+- `wetflow.FlowState(pressure_iters=N)`: pressure projection on the wet cells (over-relaxed red-black Gauss-Seidel);
+  divergence drops ~100x with 40 iterations, mass still conserved. `divergence()` measure.
+- `animate.Igarashi`: Igarashi, Moscovich & Hughes 2005 two-step solver (similarity step + scale adjustment),
+  pre-factored, no iterations; more rigid than ARAP on the bend test.
+- `engine/living_pen/skin.py`: 2D bone-heat weights (Baran & Popovic 2007, without the visibility test), forward
+  kinematics, linear blend skinning, optional Igarashi refinement; `rose.py pen skin SPEC --out X.png --approve-write`
+  with `examples/skin/`.
+- `inverse.paint(curved=True)`: Hertzmann 1998 curved strokes (isophote walk, curvature filter, colour-based stop);
+  replay draws polylines.
+- `engine/test_living_pen_stage3d.py`: 10 tests, in CI.
+
+### Still prose
+
+- 16 spectral bands (needs measured pigment spectra), visibility in bone heat, temporal line coherence,
+  differentiable rasterisation.
+
 ## [Unreleased] — 2026-12-06 — Stage 3c: shallow water, capillary layer, blooms
 
 ### Added
