@@ -20,7 +20,7 @@ import webbrowser
 from . import frame_exchange, unified_scene
 from .paper_surface import PROFILES
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 MAX_INPUT = 1_000_000
 HERE = Path(__file__).resolve().parent
 FORMATS = {
@@ -68,7 +68,32 @@ def render(spec, frame, kind):
 
 
 STATIC = {"/studio.js": ("studio.js","application/javascript; charset=utf-8"),
-          "/studio.css": ("studio.css","text/css; charset=utf-8")}
+          "/studio.css": ("studio.css","text/css; charset=utf-8"),
+          "/draw.js": ("draw.js","application/javascript; charset=utf-8"),
+          "/draw.css": ("draw.css","text/css; charset=utf-8")}
+PRO_FORMATS = {"png": "image/png", "ora": "image/openraster", "svg": "image/svg+xml"}
+
+
+def pro_call(action, payload):
+    """Living Pen Pro requests shared by the Studio API and MCP. Returns (mime, bytes) or a JSON-able dict."""
+    from .pro import book_tools, brushes, document, knowledge, smart
+    if action == "brushes":
+        return dict(brushes={k: {**brushes.DEFAULT, **v} for k, v in brushes.BRUSHES.items()},
+                    ops=list(document.OPS), shapes=list(document.SHAPES), book_tools=book_tools.SOURCES)
+    if action == "sample":
+        return document.sample()
+    if action == "render":
+        fmt = payload.get("format", "png")
+        if fmt not in PRO_FORMATS:
+            raise ValueError("format must be png, ora or svg")
+        return PRO_FORMATS[fmt], document.export(payload["document"], fmt)
+    if action == "recognize":
+        return smart.recognize(payload["points"])
+    if action == "advise":
+        k = payload.get("k", 6)
+        return dict(rules=knowledge.advise(payload["query"], k, payload.get("track", "drawing") or None),
+                    indexed=knowledge.status()["rules"])
+    raise ValueError("unknown pro action")
 
 
 class StudioHandler(BaseHTTPRequestHandler):
@@ -123,6 +148,13 @@ class StudioHandler(BaseHTTPRequestHandler):
             data = (HERE/"studio_ui"/"index.html").read_bytes().replace(
                 b"LOCAL_SESSION_TOKEN", self.server.token.encode())
             self.reply(200,"text/html; charset=utf-8",data)
+        elif path == "/draw":
+            data = (HERE/"studio_ui"/"draw.html").read_bytes().replace(
+                b"LOCAL_SESSION_TOKEN", self.server.token.encode())
+            self.reply(200,"text/html; charset=utf-8",data)
+        elif path in ("/api/pro/brushes","/api/pro/sample"):
+            if self.permitted(api=True):
+                self.json_reply(200,pro_call(path.rsplit("/",1)[1],{}))
         elif path in STATIC:
             filename,mime = STATIC[path]
             self.reply(200,mime,(HERE/"studio_ui"/filename).read_bytes())
@@ -143,7 +175,8 @@ class StudioHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.permitted(api=True):
             return
-        if self.path_only() != "/api/render":
+        route = self.path_only()
+        if route not in ("/api/render","/api/pro/render","/api/pro/recognize","/api/pro/advise"):
             self.json_reply(404, {"error":"Not found"})
             return
         if self.headers.get_content_type() != "application/json":
@@ -153,12 +186,22 @@ class StudioHandler(BaseHTTPRequestHandler):
         if not size.isascii() or not size.isdecimal() or len(size) > 7 or not 1 <= int(size) <= MAX_INPUT:
             self.json_reply(413, {"error":"Scene JSON must be between 1 byte and 1 MB"})
             return
-        if not self.server.render_lock.acquire(blocking=False):
+        light = route in ("/api/pro/recognize","/api/pro/advise")     # quick look-ups do not wait for a render
+        if not light and not self.server.render_lock.acquire(blocking=False):
             self.json_reply(409, {"error":"A render is already running"})
             return
         try:
             payload = json.loads(self.rfile.read(int(size)))
-            if not isinstance(payload, dict) or not {"scene","format"} <= payload.keys():
+            if not isinstance(payload, dict):
+                raise ValueError("JSON object required")
+            if route.startswith("/api/pro/"):
+                result = pro_call(route.rsplit("/",1)[1], payload)
+                if isinstance(result, dict):
+                    self.json_reply(200, result)
+                else:
+                    self.reply(200, result[0], result[1], "living-pen-drawing." + payload.get("format","png"))
+                return
+            if not {"scene","format"} <= payload.keys():
                 raise ValueError("scene and format required")
             kind = payload["format"]
             data = render(payload["scene"], payload.get("frame",0), kind)
@@ -169,7 +212,8 @@ class StudioHandler(BaseHTTPRequestHandler):
         else:
             self.reply(200, FORMATS[kind], data, "living-pen."+kind)
         finally:
-            self.server.render_lock.release()
+            if not light:
+                self.server.render_lock.release()
 
 
 def create_server(port=0):
@@ -192,6 +236,25 @@ TOOLS = [
      "inputSchema":{"type":"object","properties":{"scene":{"type":"object"}, "frame":{"type":"integer","minimum":0},
                    "format":{"type":"string","enum":["png","svg","json"]}},
                     "required":["scene"],"additionalProperties":False},
+     "annotations":{"readOnlyHint":True,"openWorldHint":False}},
+    {"name":"living_pen_pro_brushes","description":"List Living Pen Pro brush presets, document operations, shapes, and the book rules each drawing aid implements.",
+     "inputSchema":{"type":"object","properties":{},"additionalProperties":False},
+     "annotations":{"readOnlyHint":True,"openWorldHint":False}},
+    {"name":"living_pen_pro_sample","description":"Get an example Living Pen Pro drawing document (paper, layers, strokes, wash, hatch, symmetry) as editable JSON.",
+     "inputSchema":{"type":"object","properties":{},"additionalProperties":False},
+     "annotations":{"readOnlyHint":True,"openWorldHint":False}},
+    {"name":"living_pen_pro_draw","description":"Render a Living Pen Pro drawing document: pressure brushes on layers with blend modes, shapes, bucket fill, gradients, hatching, guides, SVG paths and watercolour washes. Returns a PNG image, or SVG text of the stroke geometry. No filesystem access.",
+     "inputSchema":{"type":"object","properties":{"document":{"type":"object"},
+                   "format":{"type":"string","enum":["png","svg"]}},
+                    "required":["document"],"additionalProperties":False},
+     "annotations":{"readOnlyHint":True,"openWorldHint":False}},
+    {"name":"living_pen_pro_recognize","description":"Guess the shape a hand-drawn stroke meant (line, circle, ellipse, rectangle, triangle, polygon) and return the clean shape.",
+     "inputSchema":{"type":"object","properties":{"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},
+                    "required":["points"],"additionalProperties":False},
+     "annotations":{"readOnlyHint":True,"openWorldHint":False}},
+    {"name":"living_pen_pro_advise","description":"Search the drawing rules the pen learned from books (Arabic or English query) and return the best matching rules with their source lesson.",
+     "inputSchema":{"type":"object","properties":{"query":{"type":"string"},"k":{"type":"integer","minimum":1,"maximum":20},
+                   "track":{"type":"string"}},"required":["query"],"additionalProperties":False},
      "annotations":{"readOnlyHint":True,"openWorldHint":False}},
 ]
 
@@ -241,6 +304,23 @@ class StdioServer:
                         result={"content":[{"type":"image","data":base64.b64encode(raw).decode(),"mimeType":"image/png"}]}
                     else:
                         result={"content":[{"type":"text","text":raw.decode("utf-8")}]}
+                elif tool in ("living_pen_pro_brushes","living_pen_pro_sample") and not args:
+                    result=self.text(pro_call(tool.rsplit("_",1)[1],{}))
+                elif tool == "living_pen_pro_draw" and "document" in args and not (args.keys() - {"document","format"}):
+                    fmt=args.get("format","png")
+                    if fmt not in ("png","svg"):
+                        raise ValueError("invalid MCP drawing format")
+                    mime,raw=pro_call("render",dict(document=args["document"],format=fmt))
+                    if len(raw)>1_500_000:
+                        raise ValueError("Result exceeds 1.5 MB; use a smaller canvas, the Studio or the CLI")
+                    if fmt == "png":
+                        result={"content":[{"type":"image","data":base64.b64encode(raw).decode(),"mimeType":mime}]}
+                    else:
+                        result={"content":[{"type":"text","text":raw.decode("utf-8")}]}
+                elif tool == "living_pen_pro_recognize" and args.keys() == {"points"}:
+                    result=self.text(pro_call("recognize",args))
+                elif tool == "living_pen_pro_advise" and "query" in args and not (args.keys() - {"query","k","track"}):
+                    result=self.text(pro_call("advise",args))
                 else:
                     raise ValueError("unknown tool or invalid arguments")
             except (KeyError,ValueError,TypeError,OSError,RecursionError) as exc:

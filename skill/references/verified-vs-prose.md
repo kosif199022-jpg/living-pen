@@ -15,6 +15,8 @@
 - Language workers as narrow fixed-geometry executors with oracle validation.
 - No network, credential or exfiltration code in the 91 Python files scanned. No requests, urllib or socket imports in Living Pen code.
 
+- Living Pen Pro (2026-12-05), `engine/living_pen/pro/`, 26 tests in `test_living_pen_pro.py`: pressure brushes, layers with blend modes and OpenRaster, smart ink, gap-closing fill, SVG import and export, book tools tied to lesson rules, book adviser, one JSON document, curved inverse strokes, Studio `/draw`, five MCP tools. Limits in `docs/LIVING_PEN_PRO.md`.
+
 ## Partial
 
 - Mixed-media presets: six approximate presets in global_media.py. Not calibrated material simulations. Full capillary and Kubelka-Munk solver not implemented.

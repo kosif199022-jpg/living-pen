@@ -44,6 +44,36 @@ Format follows Keep a Changelog. Dates are in YYYY-MM-DD.
 
 - Divergence-free pressure projection, glazing layer stack, 16 spectral bands, measured pigment data.
 
+## [Unreleased] — 2026-12-05 — Living Pen Pro
+
+### Added
+
+- `engine/living_pen/pro/`: `brushes.py` (16 pressure brushes: grain, bristles, buildup, erase, smudge),
+  `layers.py` (ten blend modes, OpenRaster export and import), `smart.py` (stabilisers, simplify, simulated
+  pressure, shape recognition, symmetry, perspective snap), `fill.py` (gap-closing bucket fill, gradients),
+  `vector.py` (SVG path / shape / transform import, pressure-width SVG export), `book_tools.py` (hatching, value
+  study, gamut mask, perspective, figure scale, screen divisions, copperplate guides; each cites its lesson file
+  and rule numbers), `knowledge.py` (search over the `teach/` rules), `document.py` (one JSON document for a
+  drawing), `cli.py` (`rose.py pen pro ...`).
+- `inverse.paint_curved`: curved strokes along isophotes (Hertzmann 1998); `replay` draws both stroke kinds.
+- Studio: live drawing page at `/draw` (`studio_ui/draw.*`), API routes `/api/pro/*`.
+- MCP: `living_pen_pro_brushes`, `living_pen_pro_sample`, `living_pen_pro_draw`, `living_pen_pro_recognize`,
+  `living_pen_pro_advise`. Server version 1.1.0.
+- Shape recognition finds corners from peaks of the turning angle, refits each side by least squares and
+  intersects neighbours. Benchmark (50 trials per shape, 2 px jitter): pentagon 38% to 98%, hexagon 6% to 100%,
+  all seven shapes 71% to 95%. At 4 px jitter: 60% to 83%.
+- `engine/test_living_pen_pro.py`: 26 tests, in CI. `examples/pro_demo.py`, `docs/LIVING_PEN_PRO.md`.
+
+### Changed
+
+- `scripts/install-living-pen.py`: the smoke test checks the tools by name (no longer "exactly three") and
+  also renders a Pro drawing.
+
+### Known limits
+
+- Shape recognition: octagons are still often read as circles (66% at 2 px jitter, 6% at 4 px).
+- ORA files are checked by reading them back and against the spec layout, not yet opened in Krita or GIMP.
+
 ## [Unreleased] — 2026-12-03 — Stages 3–6, real parts
 
 ### Added
