@@ -15,7 +15,9 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       style_piece.mp4 + style_piece_report.json,
       scrub_piece.mp4 + scrub_piece_report.json,
       graph_countup.mp4 + graph_contact_sheet.jpg
-      + graph_countup_report.json.
+      + graph_countup_report.json,
+      math_explainer.mp4 + math_last_frame.png
+      + math_explainer_report.json.
 """
 import json
 import os
@@ -25,9 +27,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_pipeline import (animatic_plan, concept_contract_plan,
                            graph_countup_plan, launch_film_structure_plan,
-                           make_shot, make_storyboard, render_animatic,
+                           make_shot, make_storyboard,
+                           math_explainer_plan, render_animatic,
                            render_diary_page_reveal, render_graph_countup,
-                           render_launch_film, render_motion_ir,
+                           render_launch_film, render_math_explainer,
+                           render_motion_ir,
                            render_paper_collage_scene, render_scene_json,
                            render_scrub_piece, render_style_piece,
                            render_thread_video,
@@ -492,6 +496,26 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(graph_video, fh, indent=2)
 
+    math = math_explainer_plan(
+        "x^2", -3.0, 3.0,
+        ["y = x^2", "y = (x + 1)^2", "y = x^2 + 2x + 1"],
+        4.0, fps=24, title="How a square grows")
+    assert math["ok"], math["errors"]
+    math_video = render_math_explainer(
+        math, os.path.join(OUT_DIR, "math_explainer.mp4"),
+        os.path.join(OUT_DIR, "math_last_frame.png"),
+        fps=24, overwrite=True)
+    print("math explainer:", math_video["function"],
+          math_video["frames"], "frames,",
+          math_video["duration"], "s, deterministic:",
+          math_video["deterministic"])
+    print("wrote", math_video["out_mp4"], math_video["sha256"][:16])
+    print("wrote", math_video["out_png"],
+          math_video["png_sha256"][:16])
+    with open(os.path.join(OUT_DIR, "math_explainer_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(math_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -508,7 +532,8 @@ def main():
                    "animatic": animatic_video,
                    "style_piece": style_video,
                    "scrub_piece": scrub_video,
-                   "graph_countup": graph_video}, fh, indent=2)
+                   "graph_countup": graph_video,
+                   "math_explainer": math_video}, fh, indent=2)
     print("wrote", out)
     return 0
 

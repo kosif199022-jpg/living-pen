@@ -256,6 +256,12 @@ __all__ = [
     "draw_graph_frame",
     "graph_frame_hash",
     "render_graph_countup",
+    # Math explainer reels (iart-ai/manim-skills study, MIT -- model only).
+    "MATH_FUNCTIONS",
+    "math_explainer_plan",
+    "draw_math_frame",
+    "math_frame_hash",
+    "render_math_explainer",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -12212,6 +12218,486 @@ def render_graph_countup(plan, sheet_plan, out_mp4, out_sheet, fps=24,
             "frames": total_frames,
             "final_value": plan["final_formatted"],
             "theme": plan["theme"],
+            "deterministic": bool(deterministic),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# ---------------------------------------------------------------------------
+# Math explainer reels (iart-ai/manim-skills study, MIT -- model only).
+# ---------------------------------------------------------------------------
+
+MATH_FUNCTIONS = ("x^2", "x^3", "sin", "cos", "exp", "sqrt", "log")
+_MATH_SAMPLES = 240
+_MATH_MAX_STEP_CHARS = 28
+
+
+def _math_eval(function, x):
+    """Evaluate one whitelisted closed-form function at ``x``.
+
+    No ``eval``: the name selects a fixed callable, so a spec can
+    never smuggle arbitrary code into the renderer.
+    """
+    import math
+
+    if function == "x^2":
+        return x * x
+    if function == "x^3":
+        return x ** 3
+    if function == "sin":
+        return math.sin(x)
+    if function == "cos":
+        return math.cos(x)
+    if function == "exp":
+        return math.exp(x)
+    if function == "sqrt":
+        return math.sqrt(x)
+    if function == "log":
+        return math.log(x)
+    raise ValueError(f"unknown math function {function!r}")
+
+
+def _math_smooth(p):
+    """Manim's default ``smooth`` rate function: ease in and out."""
+    p = min(1.0, max(0.0, float(p)))
+    return p * p * (3.0 - 2.0 * p)
+
+
+def _math_format(value):
+    """Short axis label: 2 decimals, fewer for big magnitudes."""
+    import math
+
+    if not math.isfinite(value):
+        return "?"
+    magnitude = abs(value)
+    if magnitude >= 100:
+        return f"{value:.0f}"
+    if magnitude >= 10:
+        return f"{value:.1f}"
+    return f"{value:.2f}"
+
+
+def _math_step_at(plan, t):
+    """Index of the equation step active at time ``t``."""
+    steps = plan["steps"]
+    for i, step in enumerate(steps):
+        if step["start"] <= t < step["end"]:
+            return i
+    return len(steps) - 1
+
+
+def math_explainer_plan(function, x_min, x_max, equation_steps,
+                        duration, fps=24, theme="light", title="",
+                        width=540, height=960):
+    """Plan a Manim-style math explainer reel (``manim`` skill model).
+
+    Model only (iart-ai/manim-skills study, MIT -- nothing copied,
+    no Manim/LaTeX installed): one declarative scene -- axes, a
+    plotted function, a ``ValueTracker`` dot riding the curve with a
+    live x/y readout, and an equation that transforms term by term.
+    The timeline is Manim's grammar in Pen form: ``Create`` draws
+    the curve in the first 35%, the tracker rides it until 85%,
+    then the finished state holds; the equation steps tile the
+    duration in order, one morph per step. The function is sampled
+    240 times up front: a function undefined anywhere in the domain
+    (``log`` over negatives, ``sqrt`` over negatives) is refused
+    and named instead of drawing a broken curve. Returns a plan;
+    renders nothing.
+    """
+    import math
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if function not in MATH_FUNCTIONS:
+        errors.append(
+            "function must be one of " + ", ".join(MATH_FUNCTIONS))
+        return plan
+    if not _scene_json_number(x_min) or not _scene_json_number(x_max):
+        errors.append("x_min and x_max must be numbers")
+        return plan
+    x_min, x_max = float(x_min), float(x_max)
+    if not x_min < x_max:
+        errors.append("x_min must be below x_max")
+        return plan
+    if not 0.5 <= x_max - x_min <= 20:
+        errors.append("x range must span 0.5..20")
+        return plan
+    if not _scene_json_number(duration) or not 2 <= float(duration) <= 30:
+        errors.append("duration must be 2..30 s")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    if theme not in GRAPH_THEMES:
+        errors.append("theme must be light or dark")
+        return plan
+    if not isinstance(title, str) or len(title) > 60:
+        errors.append("title must be a string of at most 60 characters")
+        return plan
+    if not isinstance(equation_steps, list) \
+            or not 2 <= len(equation_steps) <= 6:
+        errors.append("equation_steps must be a list of 2..6 steps")
+        return plan
+    for step in equation_steps:
+        if not isinstance(step, str) or not step.strip():
+            errors.append("each equation step must be a non-empty string")
+            return plan
+        if len(step.strip()) > _MATH_MAX_STEP_CHARS:
+            errors.append(
+                f"equation step {step.strip()!r} is over "
+                f"{_MATH_MAX_STEP_CHARS} characters")
+            return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or width <= 0 or not isinstance(height, int) \
+            or isinstance(height, bool) or height <= 0:
+        errors.append("width and height must be positive integers")
+        return plan
+    duration = float(duration)
+    safe_top = round(height * GRAPH_SAFE_TOP_FRAC)
+    safe_bottom = height - round(height * GRAPH_SAFE_BOTTOM_FRAC)
+    plot = {"x0": 44, "x1": width - 44,
+            "y0": safe_top + 116, "y1": safe_bottom - 48}
+    if plot["y1"] - plot["y0"] < 120:
+        errors.append(
+            "canvas too short for a plot inside the safe area")
+        return plan
+    # Sample the curve up front; any undefined point refuses the plan.
+    samples = []
+    ys = []
+    for i in range(_MATH_SAMPLES):
+        x = x_min + (x_max - x_min) * i / (_MATH_SAMPLES - 1)
+        try:
+            y = float(_math_eval(function, x))
+        except (ValueError, OverflowError, ZeroDivisionError):
+            errors.append(
+                f"{function} is undefined somewhere in "
+                f"[{_math_format(x_min)}, {_math_format(x_max)}]: "
+                f"no value at x={_math_format(x)}")
+            return plan
+        if not math.isfinite(y):
+            errors.append(
+                f"{function} is not finite at "
+                f"x={_math_format(x)} in "
+                f"[{_math_format(x_min)}, {_math_format(x_max)}]")
+            return plan
+        ys.append(y)
+    y_lo, y_hi = min(ys), max(ys)
+    if not y_hi > y_lo:
+        errors.append(
+            f"{function} is constant over "
+            f"[{_math_format(x_min)}, {_math_format(x_max)}]")
+        return plan
+    pad = (y_hi - y_lo) * 0.1 or 1.0
+    y_lo -= pad
+    y_hi += pad
+
+    def _px(x):
+        return plot["x0"] + (x - x_min) / (x_max - x_min) \
+            * (plot["x1"] - plot["x0"])
+
+    def _py(y):
+        return plot["y1"] - (y - y_lo) / (y_hi - y_lo) \
+            * (plot["y1"] - plot["y0"])
+
+    for i in range(_MATH_SAMPLES):
+        x = x_min + (x_max - x_min) * i / (_MATH_SAMPLES - 1)
+        samples.append({"x": round(x, 4), "y": round(ys[i], 4),
+                        "px": round(_px(x), 2),
+                        "py": round(_py(ys[i]), 2)})
+    steps = []
+    per_step = duration / len(equation_steps)
+    for i, step in enumerate(equation_steps):
+        steps.append({"text": step.strip(),
+                      "start": round(i * per_step, 6),
+                      "end": round((i + 1) * per_step, 6)})
+    plan["ok"] = True
+    plan["function"] = function
+    plan["x_min"] = x_min
+    plan["x_max"] = x_max
+    plan["y_min"] = round(y_lo, 4)
+    plan["y_max"] = round(y_hi, 4)
+    plan["samples"] = samples
+    plan["steps"] = steps
+    plan["create_end"] = round(0.35 * duration, 6)
+    plan["track_start"] = round(0.35 * duration, 6)
+    plan["track_end"] = round(0.85 * duration, 6)
+    plan["zero_x"] = round(_px(0.0), 2) if x_min <= 0 <= x_max else None
+    plan["zero_y"] = round(_py(0.0), 2) if y_lo <= 0 <= y_hi else None
+    plan["x_labels"] = [
+        {"value": x_min, "text": _math_format(x_min), "px": _px(x_min)},
+        {"value": (x_min + x_max) / 2,
+         "text": _math_format((x_min + x_max) / 2),
+         "px": _px((x_min + x_max) / 2)},
+        {"value": x_max, "text": _math_format(x_max), "px": _px(x_max)}]
+    plan["y_labels"] = [
+        {"value": y_lo, "text": _math_format(y_lo), "py": _py(y_lo)},
+        {"value": (y_lo + y_hi) / 2,
+         "text": _math_format((y_lo + y_hi) / 2),
+         "py": _py((y_lo + y_hi) / 2)},
+        {"value": y_hi, "text": _math_format(y_hi), "py": _py(y_hi)}]
+    plan["duration"] = duration
+    plan["fps"] = fps
+    plan["frames"] = int(round(duration * fps))
+    plan["theme"] = theme
+    plan["title"] = title.strip() or function
+    plan["width"] = width
+    plan["height"] = height
+    plan["plot"] = plot
+    plan["safe_top"] = safe_top
+    plan["safe_bottom"] = safe_bottom
+    return plan
+
+
+def draw_math_frame(plan, t):
+    """Draw one frame of a math explainer reel at time ``t``.
+
+    Pure and deterministic: the same plan and time always produce
+    the same RGB array. Axes with labelled ticks, the curve drawn
+    by ``Create`` in the first 35%, then the ``ValueTracker`` dot
+    riding the curve with a live ``x = ..  y = ..`` readout chip
+    that flips side so it never leaves the plot, and the active
+    equation step morphing in at the top with a step counter. The
+    plot, the equation and the readout all sit inside the Instagram
+    safe area. Raises ``ValueError`` when the plan is not ``ok`` or
+    ``t`` is outside 0..duration.
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "samples" not in plan:
+        errors = plan.get("errors") if isinstance(plan, dict) \
+            else ["plan must be a dict"]
+        raise ValueError("math explainer plan not ok: "
+                         + "; ".join(errors))
+    if not _scene_json_number(t) \
+            or not 0.0 <= float(t) <= plan["duration"]:
+        raise ValueError("t must be inside 0..duration")
+    t = float(t)
+    width, height = plan["width"], plan["height"]
+    plot = plan["plot"]
+    if plan["theme"] == "dark":
+        bg, ink, faint, grid = (12, 12, 12), (245, 245, 245), \
+            (140, 140, 140), (44, 44, 44)
+        accent = (96, 165, 250)
+    else:
+        bg, ink, faint, grid = (255, 255, 255), (18, 18, 18), \
+            (120, 120, 120), (232, 232, 232)
+        accent = (37, 99, 235)
+    fonts = {}
+
+    def font_for(size, bold=False):
+        size = max(1, int(round(size)))
+        key = (size, bold)
+        if key not in fonts:
+            path = _SCENE_JSON_FONT.replace("DejaVuSans.ttf",
+                                            "DejaVuSans-Bold.ttf") \
+                if bold else _SCENE_JSON_FONT
+            try:
+                fonts[key] = ImageFont.truetype(path, size)
+            except (OSError, ValueError):
+                fonts[key] = ImageFont.load_default()
+        return fonts[key]
+
+    img = Image.new("RGB", (width, height), bg)
+    draw = ImageDraw.Draw(img)
+    # Title, then the active equation step with a step counter.
+    draw.text((28, plan["safe_top"] + 20), plan["title"],
+              font=font_for(24, True), fill=ink)
+    step_index = _math_step_at(plan, t)
+    step = plan["steps"][step_index]
+    size = 30
+    while size > 18:
+        font = font_for(size, True)
+        if draw.textlength(step["text"], font=font) \
+                <= width - 56 - 70:
+            break
+        size -= 2
+    draw.text((28, plan["safe_top"] + 56), step["text"],
+              font=font_for(size, True), fill=ink)
+    counter = f"{step_index + 1} / {len(plan['steps'])}"
+    draw.text((width - 28, plan["safe_top"] + 62), counter,
+              font=font_for(16), fill=faint, anchor="ra")
+    # Gridlines with y labels, inside the plot.
+    for label in plan["y_labels"]:
+        gy = label["py"]
+        draw.line([(plot["x0"], gy), (plot["x1"], gy)], fill=grid,
+                  width=1)
+        draw.text((plot["x0"] + 4, gy - 17), label["text"],
+                  font=font_for(13), fill=faint)
+    # Axes through zero when zero is inside the ranges.
+    if plan["zero_x"] is not None:
+        draw.line([(plan["zero_x"], plot["y0"]),
+                   (plan["zero_x"], plot["y1"])], fill=faint, width=2)
+    if plan["zero_y"] is not None:
+        draw.line([(plot["x0"], plan["zero_y"]),
+                   (plot["x1"], plan["zero_y"])], fill=faint, width=2)
+    # X labels under the plot.
+    for label in plan["x_labels"]:
+        draw.text((label["px"], plot["y1"] + 8), label["text"],
+                  font=font_for(13), fill=faint, anchor="ma")
+    # The curve so far: Create draws it, eased, in the first 35%.
+    progress = _math_smooth(t / plan["create_end"]) \
+        if plan["create_end"] > 0 else 1.0
+    shown = max(2, int(progress * len(plan["samples"]) + 0.999999)) \
+        if progress > 0 else 0
+    if shown >= 2:
+        drawn = [(s["px"], s["py"])
+                 for s in plan["samples"][:shown]]
+        draw.line(drawn, fill=accent, width=4, joint="curve")
+    # The ValueTracker dot rides the curve from 35% to 85%.
+    if t >= plan["track_start"]:
+        span = plan["track_end"] - plan["track_start"]
+        q = _math_smooth((t - plan["track_start"]) / span) \
+            if span > 0 else 1.0
+        x = plan["x_min"] + q * (plan["x_max"] - plan["x_min"])
+        y = _math_eval(plan["function"], x)
+        px = plot["x0"] + (x - plan["x_min"]) \
+            / (plan["x_max"] - plan["x_min"]) * (plot["x1"] - plot["x0"])
+        py = plot["y1"] - (y - plan["y_min"]) \
+            / (plan["y_max"] - plan["y_min"]) * (plot["y1"] - plot["y0"])
+        draw.ellipse([px - 16, py - 16, px + 16, py + 16],
+                     outline=accent, width=2)
+        draw.ellipse([px - 9, py - 9, px + 9, py + 9],
+                     fill=accent, outline=(255, 255, 255), width=2)
+        readout = f"x = {x:.2f}  y = {y:.2f}"
+        chip_font = font_for(16, True)
+        tw = draw.textlength(readout, font=chip_font)
+        chip_w, chip_h = int(tw) + 20, 34
+        mid_x = (plot["x0"] + plot["x1"]) / 2
+        chip_x = px + 18 if px < mid_x else px - 18 - chip_w
+        chip_y = py - 48 if py > plot["y0"] + 60 else py + 18
+        chip_x = min(max(chip_x, plot["x0"]), plot["x1"] - chip_w)
+        chip_y = min(max(chip_y, plot["y0"]), plot["y1"] - chip_h)
+        draw.rounded_rectangle(
+            [chip_x, chip_y, chip_x + chip_w, chip_y + chip_h],
+            radius=8, fill=bg, outline=accent, width=2)
+        draw.text((chip_x + 10, chip_y + 8), readout,
+                  font=chip_font, fill=ink)
+    return np.asarray(img)
+
+
+def math_frame_hash(plan, t):
+    """SHA-256 of one math explainer frame (the spec-change check).
+
+    A spec change that leaves the reel pixel-identical leaves this
+    hash unchanged; any visible change moves it. Same inputs always
+    give the same hash because :func:`draw_math_frame` is
+    deterministic.
+    """
+    import hashlib
+
+    return hashlib.sha256(
+        draw_math_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_math_explainer(plan, out_mp4, out_png, fps=24,
+                          overwrite=False):
+    """Render a math explainer reel to MP4 + last-frame PNG.
+
+    Every frame is produced by :func:`draw_math_frame` -- the same
+    function a preview caller uses -- so the exported video is
+    exactly what the preview shows. Frames stream to a local
+    ffmpeg (libx264, yuv420p). Before encoding, the frame at the
+    middle time is drawn twice and compared byte for byte, proving
+    the render path is deterministic. The last frame is also saved
+    as a PNG beside the MP4 -- the Manim verify loop's ``-s`` lever:
+    inspect the still before trusting the encode. A plan that is
+    not ``ok`` is rejected instead of rendering. Returns a
+    JSON-serialisable report (frame count, output paths and SHA-256
+    of both files). Refuses to overwrite either output unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+    from PIL import Image
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "samples" not in plan:
+        errors = plan.get("errors") if isinstance(plan, dict) \
+            else ["plan must be a dict"]
+        raise ValueError("math explainer plan not ok: "
+                         + "; ".join(errors))
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if fps != plan["fps"]:
+        raise ValueError("fps must match the plan")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True to replace it")
+    if os.path.exists(out_png) and not overwrite:
+        raise ValueError(
+            "out_png exists; pass overwrite=True to replace it")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width, height = plan["width"], plan["height"]
+    total_frames = plan["frames"]
+    duration = plan["duration"]
+    mid = duration / 2
+    deterministic = draw_math_frame(
+        plan, mid).tobytes() == draw_math_frame(plan, mid).tobytes()
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    png_parent = os.path.dirname(os.path.abspath(out_png))
+    os.makedirs(png_parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            t = frame / fps
+            arr = draw_math_frame(plan, t)
+            if pad_w or pad_h:
+                arr = np.pad(arr, ((0, pad_h), (0, pad_w), (0, 0)),
+                             mode="constant", constant_values=0)
+                arr[:, width:, :] = (255, 255, 255) \
+                    if plan["theme"] == "light" else (12, 12, 12)
+                arr[height:, :, :] = (255, 255, 255) \
+                    if plan["theme"] == "light" else (12, 12, 12)
+            proc.stdin.write(arr.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    last = Image.fromarray(draw_math_frame(plan, duration))
+    last.save(out_png, "PNG")
+
+    def _sha256(path):
+        digest = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "out_png": str(out_png),
+            "sha256": _sha256(out_mp4),
+            "png_sha256": _sha256(out_png),
+            "width": out_w, "height": out_h, "fps": fps,
+            "duration": float(duration),
+            "frames": total_frames,
+            "function": plan["function"],
+            "steps": len(plan["steps"]),
             "deterministic": bool(deterministic),
             "local_only": True, "paid_routes": False,
             "network_routes": False}

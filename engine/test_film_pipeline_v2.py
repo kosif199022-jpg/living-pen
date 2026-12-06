@@ -4523,6 +4523,143 @@ def test_graph_countup_renders_and_hashes():
             pass
 
 
+def _math_plan():
+    from film_pipeline import math_explainer_plan
+    plan = math_explainer_plan(
+        "x^2", -3.0, 3.0,
+        ["y = x^2", "y = (x + 1)^2", "y = x^2 + 2x + 1"],
+        4.0, fps=24, title="How a square grows")
+    assert plan["ok"], plan["errors"]
+    return plan
+
+
+def test_math_explainer_plan_accepts_and_rejects():
+    from film_pipeline import (_MATH_SAMPLES, _math_step_at,
+                               math_explainer_plan)
+    plan = _math_plan()
+    assert plan["frames"] == 96
+    assert len(plan["samples"]) == _MATH_SAMPLES
+    assert plan["create_end"] == 1.4  # 0.35 * 4.0
+    assert plan["track_start"] == 1.4 and plan["track_end"] == 3.4
+    # Steps tile the duration evenly.
+    assert plan["steps"][0] == {"text": "y = x^2", "start": 0.0,
+                                "end": round(4.0 / 3, 6)}
+    assert plan["steps"][-1]["end"] == 4.0
+    assert _math_step_at(plan, 0.0) == 0
+    assert _math_step_at(plan, 2.0) == 1
+    assert _math_step_at(plan, 4.0) == 2
+    # The sampled curve stays inside the plot box.
+    for s in plan["samples"]:
+        assert plan["plot"]["x0"] <= s["px"] <= plan["plot"]["x1"]
+        assert plan["plot"]["y0"] <= s["py"] <= plan["plot"]["y1"]
+    # The curve is the parabola: y = x^2 at the sampled points.
+    assert abs(plan["samples"][0]["y"] - 9.0) < 0.01
+    assert abs(plan["samples"][len(plan["samples"]) // 2]["y"]
+               - 0.0) < 0.05
+    bad_fn = math_explainer_plan(
+        "tan", -3.0, 3.0, ["y = tan x", "y = tan x"], 4.0)
+    assert not bad_fn["ok"] and "function" in bad_fn["errors"][0]
+    bad_range = math_explainer_plan(
+        "x^2", 3.0, -3.0, ["a", "b"], 4.0)
+    assert not bad_range["ok"] and "x_min" in bad_range["errors"][0]
+    # log over a domain that crosses zero is refused and named.
+    bad_domain = math_explainer_plan(
+        "log", -1.0, 1.0, ["y = log x", "y = log x"], 4.0)
+    assert not bad_domain["ok"] \
+        and "undefined" in bad_domain["errors"][0]
+    one_step = math_explainer_plan(
+        "x^2", -3.0, 3.0, ["y = x^2"], 4.0)
+    assert not one_step["ok"] and "2..6" in one_step["errors"][0]
+    long_step = math_explainer_plan(
+        "x^2", -3.0, 3.0,
+        ["y = x^2", "y = x^2 + 2x + 1 + 3x + 4x + 5"], 4.0)
+    assert not long_step["ok"] and "28 characters" in long_step["errors"][0]
+    bad_theme = math_explainer_plan(
+        "x^2", -3.0, 3.0, ["a", "b"], 4.0, theme="neon")
+    assert not bad_theme["ok"] and "theme" in bad_theme["errors"][0]
+    short = math_explainer_plan(
+        "x^2", -3.0, 3.0, ["a", "b"], 1.0)
+    assert not short["ok"] and "duration" in short["errors"][0]
+
+
+def test_math_explainer_frame_determinism_and_tracker():
+    from film_pipeline import (_math_eval, draw_math_frame,
+                               math_frame_hash)
+    import numpy as np
+    plan = _math_plan()
+    h0 = math_frame_hash(plan, 0.5)
+    assert h0 == math_frame_hash(plan, 0.5) and len(h0) == 64
+    assert h0 != math_frame_hash(plan, 2.0)
+    assert h0 != math_frame_hash(plan, 4.0)
+    start = draw_math_frame(plan, 0.0)
+    mid = draw_math_frame(plan, 2.0)
+    end = draw_math_frame(plan, 4.0)
+    assert start.shape == (960, 540, 3)
+    assert end.shape == (960, 540, 3)
+    assert not np.array_equal(start, end)
+    # The curve grows with the Create window: more accent pixels
+    # once the curve is drawn than before it starts.
+    accent = (37, 99, 235)
+
+    def accent_count(arr):
+        return int(((arr[:, :, 0] == 37) & (arr[:, :, 1] == 99)
+                    & (arr[:, :, 2] == 235)).sum())
+
+    assert accent_count(mid) > accent_count(start)
+    assert accent_count(end) >= accent_count(mid)
+    # The tracker dot sits on the curve at the end: x = x_max, y = 9.
+    last = plan["samples"][-1]
+    assert tuple(end[int(round(last["py"])),
+                     int(round(last["px"]))]) == accent
+    # Before the track window there is no dot: the last sample's
+    # pixel is still the plain background at t=0.
+    assert tuple(start[int(round(last["py"])),
+                       int(round(last["px"]))]) == (255, 255, 255)
+    # Mid-track the dot is on the sampled curve too: find the sample
+    # nearest the tracker's x and check its pixel is the accent dot.
+    from film_pipeline import _math_smooth
+    q = _math_smooth((2.0 - plan["track_start"])
+                     / (plan["track_end"] - plan["track_start"]))
+    x = plan["x_min"] + q * (plan["x_max"] - plan["x_min"])
+    assert abs(_math_eval("x^2", x)
+               - min(plan["samples"],
+                     key=lambda s: abs(s["x"] - x))["y"]) < 0.05
+    near = min(plan["samples"], key=lambda s: abs(s["x"] - x))
+    assert tuple(mid[int(round(near["py"])),
+                     int(round(near["px"]))]) == accent
+
+
+def test_render_math_explainer():
+    from film_pipeline import (draw_math_frame, render_math_explainer)
+    import numpy as np
+    import tempfile
+    plan = _math_plan()
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "math.mp4")
+        png = os.path.join(tmp, "math_last.png")
+        rep = render_math_explainer(plan, out, png, fps=24,
+                                    overwrite=False)
+        assert rep["ok"] and rep["frames"] == 96, rep
+        assert rep["deterministic"] and len(rep["sha256"]) == 64
+        assert len(rep["png_sha256"]) == 64
+        assert rep["function"] == "x^2" and rep["steps"] == 3
+        assert os.path.getsize(out) > 1000
+        assert os.path.getsize(png) > 1000
+        from PIL import Image
+        with Image.open(png) as im:
+            assert im.size == (540, 960)
+            # The saved last frame is the frame at t=duration.
+            assert np.array_equal(
+                np.asarray(im.convert("RGB")),
+                draw_math_frame(plan, 4.0))
+        try:
+            render_math_explainer(plan, out, png, fps=24,
+                                  overwrite=False)
+            raise AssertionError("overwrite without flag rendered")
+        except ValueError:
+            pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
