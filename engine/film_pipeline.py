@@ -164,6 +164,8 @@ __all__ = [
     "continuity_reference_plan",
     "shot_sheet_plan",
     "film_manifest_timeline_plan",
+    "clip_candidate_plan",
+    "vertical_clip_layout_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -5201,3 +5203,121 @@ def film_manifest_timeline_plan(scenes, fps=24, width=1920, height=1080):
             "silent_output": True, "audio_mixing": False,
             "trusted_local_only": True, "video_model": False,
             "local_only": True, "paid_routes": False}
+
+
+def clip_candidate_plan(sentences, min_seconds=20, max_seconds=75,
+                        top_n=5):
+    """Rank standalone clips made only of whole sentences.
+
+    Model only (amagi-clipper study): a long recording is split into
+    sentences (end punctuation or a long pause upstream), every run of
+    whole sentences lasting min..max seconds is scored on how well it
+    stands alone, and the top non-overlapping picks are cut vertical.
+    Scoring here is a transparent heuristic, never a model judgement:
+    caller-supplied per-sentence scores plus a first-line hook bonus.
+    """
+    lo, hi, top_n = float(min_seconds), float(max_seconds), int(top_n)
+    if lo <= 0 or hi < lo:
+        raise ValueError("0 < min_seconds <= max_seconds")
+    if top_n < 1:
+        raise ValueError("top_n >= 1")
+    rows, prev_end = [], None
+    for s in sentences or ():
+        start, end = float(s.get("start", -1)), float(s.get("end", -1))
+        text = str(s.get("text", "")).strip()
+        if start < 0 or end <= start or not text:
+            raise ValueError("sentences need start < end and text")
+        if prev_end is not None and start < prev_end:
+            raise ValueError("sentences sorted non-overlapping")
+        prev_end = end
+        rows.append({"start": start, "end": end, "text": text,
+                     "score": float(s.get("score", 0)),
+                     "hook": bool(s.get("hook"))})
+    if not rows:
+        raise ValueError("sentences required")
+    cands = []
+    for i in range(len(rows)):
+        total = 0.0
+        for j in range(i, len(rows)):
+            total += rows[j]["score"]
+            dur = rows[j]["end"] - rows[i]["start"]
+            if dur > hi:
+                break
+            if dur >= lo:
+                score = total + (1.0 if rows[i]["hook"] else 0.0)
+                cands.append({"first": i, "last": j,
+                              "start": rows[i]["start"],
+                              "end": rows[j]["end"],
+                              "seconds": round(dur, 6),
+                              "score": round(score, 6),
+                              "hook_first": rows[i]["hook"],
+                              "text": " ".join(
+                                  r["text"] for r in rows[i:j + 1])})
+    if not cands:
+        raise ValueError("no whole-sentence run in duration window")
+    cands.sort(key=lambda c: (-c["score"], c["start"], c["seconds"]))
+    picks, used = [], []
+    for c in cands:
+        if any(c["start"] < u[1] and u[0] < c["end"] for u in used):
+            continue
+        picks.append(c)
+        used.append((c["start"], c["end"]))
+        if len(picks) == top_n:
+            break
+    picks.sort(key=lambda c: c["start"])
+    for n, c in enumerate(picks, 1):
+        c["file"] = f"clip_{n:02d}.mp4"
+    return {"ok": True, "clips": picks, "clip_count": len(picks),
+            "candidates": len(cands), "min_seconds": lo,
+            "max_seconds": hi, "whole_sentences_only": True,
+            "scoring": "heuristic", "dry_run_report": "clips.md",
+            "local_only": True, "paid_routes": False}
+
+
+def vertical_clip_layout_plan(layout="auto", source_width=1920,
+                              source_height=1080, face_center_x=None,
+                              caption_words=3):
+    """Plan one 1080x1920 vertical layout with burned-in captions.
+
+    Model only (amagi-clipper study): layouts auto/crop/face/blur/
+    audiogram; captions show at most three words at a time with the
+    spoken word highlighted. Auto picks crop for landscape sources
+    and blur when cropping would keep under 30% of the width.
+    """
+    layout = str(layout).strip().lower()
+    if layout not in ("auto", "crop", "face", "blur", "audiogram"):
+        raise ValueError("layout auto/crop/face/blur/audiogram")
+    w, h = int(source_width), int(source_height)
+    if w <= 0 or h <= 0:
+        raise ValueError("source size positive")
+    words = int(caption_words)
+    if not 1 <= words <= 3:
+        raise ValueError("caption_words 1..3")
+    crop_w = min(w, int(h * 9 / 16))
+    chosen = layout
+    if layout == "auto":
+        chosen = "crop" if crop_w >= 0.3 * w else "blur"
+    if chosen == "face" and face_center_x is None:
+        raise ValueError("face layout needs face_center_x")
+    plan = {"ok": True, "layout": chosen, "requested": layout,
+            "width": 1080, "height": 1920, "aspect": "9:16",
+            "caption_words_max": words, "highlight_spoken": True,
+            "burned_in_captions": True, "local_only": True,
+            "paid_routes": False}
+    if chosen in ("crop", "face"):
+        if chosen == "face":
+            cx = float(face_center_x)
+            if not 0 <= cx <= w:
+                raise ValueError("face_center_x inside source")
+            x = int(min(max(cx - crop_w / 2, 0), w - crop_w))
+        else:
+            x = (w - crop_w) // 2
+        plan["crop"] = {"x": x, "y": 0, "width": crop_w, "height": h}
+        plan["kept_width_fraction"] = round(crop_w / w, 6)
+    elif chosen == "blur":
+        plan["background"] = "blurred_source_fill"
+        plan["foreground"] = "full_source_width"
+    else:
+        plan["background"] = "audiogram"
+        plan["waveform"] = True
+    return plan

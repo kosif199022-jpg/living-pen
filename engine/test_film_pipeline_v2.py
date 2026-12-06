@@ -2241,6 +2241,47 @@ def test_shot_sheet_and_manifest_reject_bad():
         except ValueError: pass
 
 
+def test_clip_candidate_plan():
+    from film_pipeline import clip_candidate_plan
+    s=[{"start":i*10,"end":i*10+9,"text":f"s{i}.",
+        "score":(5 if i in (2,3) else 1),"hook":i==2}
+       for i in range(8)]
+    r=clip_candidate_plan(s,min_seconds=20,max_seconds=30,top_n=2)
+    assert r["clip_count"]==2 and r["whole_sentences_only"]
+    assert any(c["first"]==2 and c["hook_first"] for c in r["clips"])
+    assert all(20<=c["seconds"]<=30 for c in r["clips"])
+    assert r["clips"][0]["file"]=="clip_01.mp4"
+    a,b=r["clips"]; assert a["end"]<=b["start"] or b["end"]<=a["start"]
+
+def test_vertical_clip_layout_plan():
+    from film_pipeline import vertical_clip_layout_plan
+    r=vertical_clip_layout_plan("auto",1920,1080)
+    assert (r["width"],r["height"],r["layout"])==(1080,1920,"crop")
+    assert r["crop"]["width"]==607 and r["caption_words_max"]==3
+    f=vertical_clip_layout_plan("face",1920,1080,face_center_x=100)
+    assert f["crop"]["x"]==0
+    assert vertical_clip_layout_plan("blur")["background"]=="blurred_source_fill"
+    assert vertical_clip_layout_plan("audiogram")["waveform"]
+
+def test_clip_and_layout_reject_bad():
+    from film_pipeline import (clip_candidate_plan,
+                               vertical_clip_layout_plan)
+    s=[{"start":0,"end":9,"text":"a."}]
+    for fn in (lambda: clip_candidate_plan([]),
+               lambda: clip_candidate_plan(s,min_seconds=20),
+               lambda: clip_candidate_plan(s,min_seconds=30,max_seconds=20),
+               lambda: clip_candidate_plan(
+                   [{"start":5,"end":5,"text":"x."}]),
+               lambda: vertical_clip_layout_plan("zoom"),
+               lambda: vertical_clip_layout_plan("face"),
+               lambda: vertical_clip_layout_plan("crop",caption_words=4),
+               lambda: vertical_clip_layout_plan(
+                   "face",face_center_x=9999)):
+        try:
+            fn(); raise AssertionError("bad clip/layout plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
