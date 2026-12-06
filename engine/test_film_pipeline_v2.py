@@ -2748,6 +2748,49 @@ def test_highlight_chat_reject_bad():
         except ValueError: pass
 
 
+def test_acoustic_filler_cut_plan():
+    from film_pipeline import acoustic_filler_cut_plan
+    r=acoustic_filler_cut_plan([
+        {"start":2.0,"end":2.4,"confidence":0.9},
+        {"start":2.45,"end":2.7,"confidence":0.85},
+        {"start":5.0,"end":5.3,"confidence":0.4},
+        {"start":8.0,"end":8.5,"confidence":0.95,"intentional":True}])
+    assert r["cut_count"]==1 and r["cuts"][0]["start"]==1.95
+    assert r["cuts"][0]["end"]==2.75 and r["removed_seconds"]==0.8
+    assert [k["reason"] for k in r["kept"]]==["low_confidence","intentional"]
+    assert r["detection"]=="local_acoustic" and not r["network_routes"]
+
+def test_camera_color_match_plan():
+    from film_pipeline import camera_color_match_plan
+    r=camera_color_match_plan([
+        {"id":"a","mean_luma":0.5,"mean_rgb":[0.5,0.5,0.5]},
+        {"id":"b","mean_luma":0.4,"mean_rgb":[0.4,0.5,0.6]},
+        {"id":"c","mean_luma":0.1,"mean_rgb":[0.1,0.1,0.1]}],
+        reference_id="a",style_look="warm")
+    by={c["id"]:c for c in r["cameras"]}
+    assert r["reference"]=="a" and by["a"]["gain"]==1.0
+    assert by["b"]["gain"]==1.25 and by["b"]["within_bound"]
+    assert r["flagged"]==["c"] and by["c"]["gain"]==1.25
+    assert r["style_look"]=="warm" and r["look_applied_after_match"]
+
+def test_filler_color_reject_bad():
+    from film_pipeline import acoustic_filler_cut_plan, camera_color_match_plan
+    for fn in (lambda: acoustic_filler_cut_plan([]),
+               lambda: acoustic_filler_cut_plan([{"start":2,"end":1,"confidence":0.9}]),
+               lambda: acoustic_filler_cut_plan([{"start":1,"end":2,"confidence":2}]),
+               lambda: camera_color_match_plan([{"id":"a","mean_luma":0.5,"mean_rgb":[0.5]*3}]),
+               lambda: camera_color_match_plan([
+                   {"id":"a","mean_luma":0.5,"mean_rgb":[0.5]*3},
+                   {"id":"a","mean_luma":0.4,"mean_rgb":[0.4]*3}]),
+               lambda: camera_color_match_plan([
+                   {"id":"a","mean_luma":0.5,"mean_rgb":[0.5]*3},
+                   {"id":"b","mean_luma":0.4,"mean_rgb":[0.4]*3}],
+                   reference_id="z")):
+        try:
+            fn(); raise AssertionError("bad filler/color plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

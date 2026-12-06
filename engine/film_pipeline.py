@@ -6348,3 +6348,96 @@ def conversational_edit_plan(clip_id, steps, style_preset=None,
             "credits":sorted(set(credits)),
             "local_only":True,"paid_routes":False,
             "network_routes":False}
+
+
+def acoustic_filler_cut_plan(detections, min_confidence=0.7,
+                             pad_seconds=0.05, keep_intentional=True):
+    """Plan cuts for acoustic fillers (uh/um) found by a local model.
+
+    Modelled on a local editor whose filler detector hears fillers
+    acoustically, not from the transcript: only detections at or above
+    the confidence floor are cut, each cut keeps a small pad so the
+    neighbouring words are not clipped, intentional pauses (declared
+    beats) are kept, and overlapping detections merge into one cut.
+    Everything stays local; no cloud transcription is involved.
+    """
+    floor=float(min_confidence); pad=float(pad_seconds)
+    if not 0<floor<=1: raise ValueError("min_confidence in (0,1] required")
+    if pad<0 or pad>0.5: raise ValueError("pad_seconds in [0,0.5] required")
+    cuts=[]; kept=[]
+    for d in detections or ():
+        start=float(d["start"]); end=float(d["end"])
+        conf=float(d.get("confidence",0))
+        if start<0 or end<=start:
+            raise ValueError("filler span start<end required")
+        if not 0<=conf<=1: raise ValueError("confidence in [0,1] required")
+        if conf<floor:
+            kept.append({"start":start,"end":end,"reason":"low_confidence"})
+        elif keep_intentional and d.get("intentional"):
+            kept.append({"start":start,"end":end,"reason":"intentional"})
+        else:
+            cuts.append([max(0.0,start-pad),end+pad])
+    if not cuts and not kept: raise ValueError("filler detections required")
+    cuts.sort(); merged=[]
+    for s,e in cuts:
+        if merged and s<=merged[-1][1]:
+            merged[-1][1]=max(merged[-1][1],e)
+        else: merged.append([s,e])
+    rows=[{"start":round(s,3),"end":round(e,3),
+           "seconds":round(e-s,3)} for s,e in merged]
+    return {"ok":True,"cuts":rows,"cut_count":len(rows),
+            "removed_seconds":round(sum(r["seconds"] for r in rows),3),
+            "kept":kept,"min_confidence":floor,"pad_seconds":pad,
+            "detection":"local_acoustic","local_only":True,
+            "paid_routes":False,"network_routes":False}
+
+
+def camera_color_match_plan(cameras, reference_id=None,
+                            max_gain=1.25, style_look=None):
+    """Plan matching every camera's contrast/colour to one reference.
+
+    Modelled on a local editor's colour skill: balance contrast across
+    cameras (or apply one style look to all). Each camera declares its
+    measured mean luma and RGB means; the plan computes bounded gain
+    and per-channel gains toward the reference camera, names cameras
+    whose correction would exceed the bound instead of silently
+    clipping, and applies the same named look afterwards.
+    """
+    rows_in=list(cameras or ())
+    if len(rows_in)<2: raise ValueError("at least two cameras required")
+    bound=float(max_gain)
+    if bound<1 or bound>2: raise ValueError("max_gain in [1,2] required")
+    seen=set(); cams=[]
+    for c in rows_in:
+        cid=str(c.get("id","")).strip()
+        if not cid or cid in seen: raise ValueError("unique camera id required")
+        seen.add(cid)
+        luma=float(c["mean_luma"]); rgb=[float(v) for v in c["mean_rgb"]]
+        if not 0<luma<=1 or len(rgb)!=3 or any(not 0<v<=1 for v in rgb):
+            raise ValueError("mean_luma/mean_rgb in (0,1] required")
+        cams.append({"id":cid,"mean_luma":luma,"mean_rgb":rgb})
+    ref=None
+    if reference_id is not None:
+        ref=next((c for c in cams if c["id"]==str(reference_id)),None)
+        if ref is None: raise ValueError("unknown reference camera")
+    else:
+        ref=sorted(cams,key=lambda c:c["mean_luma"])[len(cams)//2]
+    rows=[]; flagged=[]
+    for c in cams:
+        gain=ref["mean_luma"]/c["mean_luma"]
+        chan=[ref["mean_rgb"][i]/c["mean_rgb"][i] for i in range(3)]
+        over=(gain>bound or gain<1/bound
+              or any(g>bound or g<1/bound for g in chan))
+        if over: flagged.append(c["id"])
+        rows.append({"id":c["id"],"is_reference":c["id"]==ref["id"],
+            "gain":round(min(max(gain,1/bound),bound),4),
+            "channel_gains":[round(min(max(g,1/bound),bound),4)
+                             for g in chan],
+            "within_bound":not over})
+    look=str(style_look).strip() if style_look else None
+    if style_look is not None and not look:
+        raise ValueError("style_look name required")
+    return {"ok":True,"reference":ref["id"],"cameras":rows,
+            "flagged":flagged,"max_gain":bound,"style_look":look,
+            "look_applied_after_match":bool(look),
+            "local_only":True,"paid_routes":False}
