@@ -178,6 +178,8 @@ __all__ = [
     "notes_driven_edit_plan",
     "tile_repeat_plan",
     "sprite_sheet_export_plan",
+    "edit_lease_plan",
+    "dry_run_edit_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -5777,3 +5779,74 @@ def sprite_sheet_export_plan(frames, frame_width, frame_height,
             "total_hold_frames":total_hold,
             "duration_seconds":round(total_hold/fps,6),"fps":fps,
             "local_only":True,"paid_routes":False}
+
+
+def edit_lease_plan(holder, acquired_at, expires_at, commands,
+                    base_revision=0):
+    """Plan revisioned edits under one holder's edit lease.
+
+    Modelled on a local editor where an agent takes an edit lease
+    before touching a shared timeline: only the lease holder may
+    apply commands, every command must land inside the lease
+    window, and revisions advance one step per applied command.
+    """
+    holder = str(holder or "").strip()
+    start, end = float(acquired_at), float(expires_at)
+    base = int(base_revision)
+    if not holder or end <= start or base < 0:
+        raise ValueError("holder, expiry after acquire, base>=0 required")
+    rows = []
+    seen = set()
+    for i, c in enumerate(commands or ()):
+        cid = str(c.get("id", "")).strip()
+        who = str(c.get("holder", holder)).strip()
+        at = float(c.get("at", -1))
+        if not cid or cid in seen or who != holder:
+            raise ValueError("unique command id by lease holder required")
+        if not (start <= at < end):
+            raise ValueError("command outside lease window")
+        seen.add(cid)
+        rows.append({"id": cid, "holder": who, "at": at,
+                     "revision": base + i + 1})
+    if not rows:
+        raise ValueError("commands required")
+    return {"ok": True, "holder": holder, "acquired_at": start,
+            "expires_at": end, "commands": rows,
+            "final_revision": base + len(rows),
+            "single_holder": True, "local_only": True,
+            "paid_routes": False}
+
+
+def dry_run_edit_plan(base_revision, commands):
+    """Plan dry-run-first revisioned edit commands with undo.
+
+    Modelled on a local editor where each command is previewed as
+    a dry run before applying: the preview must not mutate the
+    timeline, the expected revision must match the current one
+    (stale commands are rejected), and every applied command
+    keeps an undo step.
+    """
+    rev = int(base_revision)
+    if rev < 0:
+        raise ValueError("base_revision >= 0 required")
+    rows = []
+    seen = set()
+    for c in commands or ():
+        cid = str(c.get("id", "")).strip()
+        expected = int(c.get("expected_revision", -1))
+        if not cid or cid in seen:
+            raise ValueError("unique command id required")
+        if not c.get("dry_run") or not c.get("undo"):
+            raise ValueError("dry_run preview and undo required")
+        if expected != rev:
+            raise ValueError("stale command: revision mismatch")
+        seen.add(cid)
+        rows.append({"id": cid, "preview_revision": rev,
+                     "applied_revision": rev + 1,
+                     "mutated_during_preview": False, "undo": True})
+        rev += 1
+    if not rows:
+        raise ValueError("commands required")
+    return {"ok": True, "steps": rows, "final_revision": rev,
+            "preview_before_apply": True, "undo_available": True,
+            "local_only": True, "paid_routes": False}

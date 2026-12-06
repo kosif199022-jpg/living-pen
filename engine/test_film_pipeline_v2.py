@@ -2532,6 +2532,35 @@ def test_tile_sprite_reject_bad():
         except ValueError: pass
 
 
+def test_edit_lease_plan():
+    from film_pipeline import edit_lease_plan
+    r=edit_lease_plan("agent",10,20,[{"id":"c1","at":10},{"id":"c2","at":19.5}],base_revision=3)
+    assert [c["revision"] for c in r["commands"]]==[4,5]
+    assert r["final_revision"]==5 and r["single_holder"] and r["local_only"]
+
+def test_dry_run_edit_plan():
+    from film_pipeline import dry_run_edit_plan
+    r=dry_run_edit_plan(2,[{"id":"a","expected_revision":2,"dry_run":True,"undo":True},
+                           {"id":"b","expected_revision":3,"dry_run":True,"undo":True}])
+    assert r["final_revision"]==4 and r["preview_before_apply"]
+    assert all(not s["mutated_during_preview"] and s["undo"] for s in r["steps"])
+
+def test_lease_dry_run_reject_bad():
+    from film_pipeline import edit_lease_plan, dry_run_edit_plan
+    for fn in (lambda: edit_lease_plan("",0,1,[{"id":"a","at":0}]),
+               lambda: edit_lease_plan("a",5,5,[{"id":"x","at":5}]),
+               lambda: edit_lease_plan("a",0,10,[{"id":"x","at":10}]),
+               lambda: edit_lease_plan("a",0,10,[{"id":"x","at":1,"holder":"b"}]),
+               lambda: edit_lease_plan("a",0,10,[]),
+               lambda: dry_run_edit_plan(0,[]),
+               lambda: dry_run_edit_plan(0,[{"id":"x","expected_revision":1,"dry_run":True,"undo":True}]),
+               lambda: dry_run_edit_plan(0,[{"id":"x","expected_revision":0,"undo":True}]),
+               lambda: dry_run_edit_plan(0,[{"id":"x","expected_revision":0,"dry_run":True}])):
+        try:
+            fn(); raise AssertionError("bad lease/dry-run plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
