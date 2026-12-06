@@ -3057,6 +3057,91 @@ def test_render_whiteboard_drawon_reject_bad():
             except ValueError: pass
 
 
+def _scene_json_project():
+    return {
+        "width": 120, "height": 80, "background": [245, 235, 215],
+        "scenes": [
+            {"id": "title", "start": 0.0, "end": 1.0, "elements": [
+                {"kind": "ellipse", "x": 45, "y": 10, "w": 30, "h": 30,
+                 "fill": [200, 120, 20]},
+                {"kind": "text", "x": 10, "y": 55, "text": "SUN",
+                 "size": 20, "fill": [30, 30, 90]},
+            ]},
+            {"id": "hill", "start": 1.0, "end": 2.0, "elements": [
+                {"kind": "rect", "x": 0, "y": 60, "w": 120, "h": 20,
+                 "fill": [40, 110, 50]},
+                {"kind": "line", "x1": 0, "y1": 60, "x2": 120, "y2": 60,
+                 "fill": [160, 40, 40], "width": 3},
+            ]},
+        ],
+    }
+
+
+def test_scene_json_validate_rejects_bad():
+    from film_pipeline import validate_scene_json
+    good = _scene_json_project()
+    assert validate_scene_json(good) == []
+    bad_kind = _scene_json_project()
+    bad_kind["scenes"][0]["elements"][0]["kind"] = "circle"
+    bad_window = _scene_json_project()
+    bad_window["scenes"][0]["end"] = 0.0
+    bad_colour = _scene_json_project()
+    bad_colour["background"] = "red"
+    bad_missing = _scene_json_project()
+    del bad_missing["scenes"][1]["elements"][0]["w"]
+    bad_escape = _scene_json_project()
+    bad_escape["scenes"][0]["elements"][0]["end"] = 1.5
+    bad_dup = _scene_json_project()
+    bad_dup["scenes"][1]["id"] = "title"
+    bad_empty = {"width": 120, "height": 80,
+                 "background": [0, 0, 0], "scenes": []}
+    for bad in (bad_kind, bad_window, bad_colour, bad_missing,
+                bad_escape, bad_dup, bad_empty, [], "nope", None):
+        assert validate_scene_json(bad), bad
+
+
+def test_draw_scene_frame_deterministic():
+    import numpy as np
+    from film_pipeline import draw_scene_frame
+    project = _scene_json_project()
+    bg = np.array([245, 235, 215], dtype=np.uint8)
+    first = draw_scene_frame(project, 0.5)
+    again = draw_scene_frame(project, 0.5)
+    assert first.tobytes() == again.tobytes()
+    assert first.shape == (80, 120, 3)
+    # Sun ellipse is visible mid-scene-1, gone in scene 2.
+    assert tuple(first[25, 60]) == (200, 120, 20)
+    second = draw_scene_frame(project, 1.5)
+    assert tuple(second[25, 60]) == tuple(bg)
+    # Hill rect is absent before its scene, present inside it.
+    assert tuple(first[70, 60]) == tuple(bg)
+    assert tuple(second[70, 60]) == (40, 110, 50)
+
+
+def test_render_scene_json_mp4():
+    import hashlib, os, subprocess, tempfile
+    import numpy as np
+    from PIL import Image
+    from film_pipeline import render_scene_json
+    with tempfile.TemporaryDirectory() as tmp:
+        out = tmp + "/scene.mp4"
+        r = render_scene_json(_scene_json_project(), out,
+                              fps=10)
+        assert r["ok"] and r["frames"] == 20 and r["scenes"] == 2
+        assert r["elements"] == 4 and r["deterministic"] is True
+        assert r["duration"] == 2.0 and os.path.getsize(out) > 1000
+        assert hashlib.sha256(open(out, "rb").read()).hexdigest() \
+            == r["sha256"]
+        last = tmp + "/last.png"
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-sseof", "-0.2",
+                        "-i", out, "-frames:v", "1", last], check=True)
+        arr = np.asarray(Image.open(last).convert("RGB")).astype(int)
+        # yuv420p round-trip shifts colours slightly: match with tolerance.
+        green = int((np.abs(arr - np.array([40, 110, 50])).max(axis=2)
+                     <= 12).sum())
+        assert green >= 2000, green
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

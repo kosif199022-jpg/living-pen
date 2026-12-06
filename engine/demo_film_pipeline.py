@@ -1,8 +1,10 @@
-"""Demo: film_pipeline — storyboard, animatic, whiteboard draw-on render.
+"""Demo: film_pipeline — storyboard, animatic, whiteboard draw-on render,
+scene-JSON deterministic render.
 
 Run:  python3 demo_film_pipeline.py
 Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
-      whiteboard_drawon.mp4 + whiteboard_drawon_report.json.
+      whiteboard_drawon.mp4 + whiteboard_drawon_report.json,
+      scene_json.mp4 + scene_json_report.json.
 """
 import json
 import os
@@ -11,8 +13,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_pipeline import (animatic_plan, make_shot, make_storyboard,
-                           render_whiteboard_drawon, run_pipeline,
-                           total_duration, validate_storyboard)
+                           render_scene_json, render_whiteboard_drawon,
+                           run_pipeline, total_duration,
+                           validate_storyboard)
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "film_demo_out")
@@ -87,12 +90,48 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(drawon, fh, indent=2)
 
+    # Scene-JSON deterministic render (tmd-anim model): an agent-written
+    # scene JSON project rendered by one pure drawFrame(project, t) path
+    # shared by preview and export.
+    project = {
+        "width": 540, "height": 960, "background": [245, 235, 215],
+        "scenes": [
+            {"id": "title", "start": 0.0, "end": 2.0, "elements": [
+                {"kind": "ellipse", "x": 220, "y": 120, "w": 100,
+                 "h": 100, "fill": [200, 120, 20]},
+                {"kind": "text", "x": 150, "y": 300, "text": "SUNRISE",
+                 "size": 64, "fill": [30, 30, 90]},
+                {"kind": "line", "x1": 60, "y1": 400, "x2": 480, "y2": 400,
+                 "fill": [160, 40, 40], "width": 6},
+            ]},
+            {"id": "walk", "start": 2.0, "end": 4.0, "elements": [
+                {"kind": "rect", "x": 0, "y": 700, "w": 540, "h": 260,
+                 "fill": [40, 110, 50]},
+                {"kind": "ellipse", "x": 220, "y": 120, "w": 100,
+                 "h": 100, "fill": [200, 120, 20]},
+                {"kind": "text", "x": 170, "y": 500, "text": "WALK",
+                 "size": 64, "fill": [30, 30, 90]},
+            ]},
+        ],
+    }
+    scene_json = render_scene_json(
+        project, os.path.join(OUT_DIR, "scene_json.mp4"),
+        fps=24, overwrite=True)
+    print("scene JSON render:", scene_json["scenes"], "scenes,",
+          scene_json["elements"], "elements,", scene_json["frames"],
+          "frames, deterministic:", scene_json["deterministic"])
+    print("wrote", scene_json["out_mp4"], scene_json["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "scene_json_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(scene_json, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
                              "width": board.width, "height": board.height},
                    "plan": plan, "report": report,
-                   "whiteboard_drawon": drawon}, fh, indent=2)
+                   "whiteboard_drawon": drawon,
+                   "scene_json": scene_json}, fh, indent=2)
     print("wrote", out)
     return 0
 

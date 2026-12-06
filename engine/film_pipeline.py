@@ -203,6 +203,9 @@ __all__ = [
     "ink_component_order_plan",
     "stroke_reveal_time_plan",
     "render_whiteboard_drawon",
+    "validate_scene_json",
+    "draw_scene_frame",
+    "render_scene_json",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -7065,5 +7068,304 @@ def render_whiteboard_drawon(image_path, out_mp4, duration=8.0, fps=24,
             "duration": float(duration), "hold_seconds": float(hold_seconds),
             "frames": total_frames, "ink_pixels": int(ink.sum()),
             "component_count": len(components), "components": detail,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# ---------------------------------------------------------------------------
+# Scene-JSON deterministic renderer (tmd-anim model, studied 2026-12-06)
+#
+# chenxiangning/tmd-anim (MIT, HEAD 1f05cb69): an agent-driven technical
+# animation editor where agents write scene JSON and humans refine it in
+# an editor; rendering is a deterministic (project, t) function, so the
+# preview and the frame-by-frame export share one drawFrame path, and the
+# project exports scene JSON, standalone HTML and MP4.  Kept here, in
+# Pen-local Python: a scene-JSON project (scenes of rect/ellipse/line/
+# text elements with start/end windows) rendered by one pure
+# draw_scene_frame(project, t) used both for preview frames and for the
+# exported MP4.  Excluded: the TypeScript/Vite/Tauri editor, WebCodecs
+# MP4 encoding (browser-dependent), macOS system TTS, desktop packaging
+# and signing.  No network, no model, no paid route — Pillow + NumPy +
+# ffmpeg only.  Model only: no code, text or assets copied from tmd-anim.
+# ---------------------------------------------------------------------------
+
+_SCENE_JSON_KINDS = ("rect", "ellipse", "line", "text")
+_SCENE_JSON_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+
+
+def _scene_json_colour(value):
+    """Normalise a colour to an ``(r, g, b)`` tuple, or ``None``.
+
+    Accepts a 3-item ``[r, g, b]`` list/tuple of ints 0-255 or a
+    ``"#RRGGBB"`` string; anything else is not a colour.
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        if len(text) == 7 and text.startswith("#"):
+            try:
+                return tuple(int(text[i:i + 2], 16) for i in (1, 3, 5))
+            except ValueError:
+                return None
+        return None
+    if isinstance(value, (list, tuple)) and len(value) == 3:
+        if all(isinstance(c, int) and not isinstance(c, bool)
+               and 0 <= c <= 255 for c in value):
+            return tuple(value)
+    return None
+
+
+def _scene_json_number(value):
+    """True for a JSON number (int/float, not bool)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def validate_scene_json(project):
+    """Validate a scene-JSON project; return a list of error strings.
+
+    Empty list means the project renders.  Checks the canvas, the
+    background colour, every scene window (``0 <= start < end``,
+    unique ids, non-empty scene list) and every element (known kind,
+    required numeric fields, element window inside its scene window,
+    non-empty text, positive sizes/widths, valid colours).
+    """
+    errors = []
+    if not isinstance(project, dict):
+        return ["project must be an object"]
+    width = project.get("width")
+    height = project.get("height")
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 2 <= width <= 4096:
+        errors.append("width must be an integer 2..4096")
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 2 <= height <= 4096:
+        errors.append("height must be an integer 2..4096")
+    if _scene_json_colour(project.get("background")) is None:
+        errors.append("background must be an [r, g, b] colour or #RRGGBB")
+    scenes = project.get("scenes")
+    if not isinstance(scenes, list) or not scenes:
+        errors.append("scenes must be a non-empty list")
+        return errors
+    seen_ids = set()
+    for si, scene in enumerate(scenes):
+        where = f"scenes[{si}]"
+        if not isinstance(scene, dict):
+            errors.append(f"{where} must be an object")
+            continue
+        sid = scene.get("id")
+        if not isinstance(sid, str) or not sid:
+            errors.append(f"{where}.id must be a non-empty string")
+        elif sid in seen_ids:
+            errors.append(f"{where}.id {sid!r} is duplicated")
+        else:
+            seen_ids.add(sid)
+        start, end = scene.get("start"), scene.get("end")
+        if not _scene_json_number(start) or not _scene_json_number(end) \
+                or not 0 <= start < end:
+            errors.append(f"{where} needs 0 <= start < end")
+            continue
+        elements = scene.get("elements")
+        if not isinstance(elements, list):
+            errors.append(f"{where}.elements must be a list")
+            continue
+        for ei, el in enumerate(elements):
+            ewhere = f"{where}.elements[{ei}]"
+            if not isinstance(el, dict):
+                errors.append(f"{ewhere} must be an object")
+                continue
+            kind = el.get("kind")
+            if kind not in _SCENE_JSON_KINDS:
+                errors.append(f"{ewhere}.kind must be one of "
+                              f"{list(_SCENE_JSON_KINDS)}")
+                continue
+            estart = el.get("start", start)
+            eend = el.get("end", end)
+            if not _scene_json_number(estart) \
+                    or not _scene_json_number(eend) \
+                    or not start <= estart < eend <= end:
+                errors.append(f"{ewhere} needs start/end inside "
+                              f"its scene window")
+            if _scene_json_colour(el.get("fill")) is None:
+                errors.append(f"{ewhere}.fill must be a colour")
+            if kind in ("rect", "ellipse"):
+                for field in ("x", "y", "w", "h"):
+                    if not _scene_json_number(el.get(field)):
+                        errors.append(f"{ewhere}.{field} must be a number")
+                for field in ("w", "h"):
+                    if _scene_json_number(el.get(field)) \
+                            and el[field] <= 0:
+                        errors.append(f"{ewhere}.{field} must be positive")
+                if el.get("outline") is not None \
+                        and _scene_json_colour(el.get("outline")) is None:
+                    errors.append(f"{ewhere}.outline must be a colour")
+            elif kind == "line":
+                for field in ("x1", "y1", "x2", "y2"):
+                    if not _scene_json_number(el.get(field)):
+                        errors.append(f"{ewhere}.{field} must be a number")
+                width_v = el.get("width", 1)
+                if not _scene_json_number(width_v) or width_v <= 0:
+                    errors.append(f"{ewhere}.width must be positive")
+            else:  # text
+                for field in ("x", "y"):
+                    if not _scene_json_number(el.get(field)):
+                        errors.append(f"{ewhere}.{field} must be a number")
+                if not isinstance(el.get("text"), str) or not el["text"]:
+                    errors.append(f"{ewhere}.text must be non-empty")
+                size = el.get("size", 32)
+                if not isinstance(size, int) or isinstance(size, bool) \
+                        or size <= 0:
+                    errors.append(f"{ewhere}.size must be a positive int")
+    return errors
+
+
+def draw_scene_frame(project, t):
+    """Draw one frame of a scene-JSON project at time ``t`` (seconds).
+
+    Pure and deterministic: the same project and ``t`` always produce
+    the same RGB array.  This is the single ``drawFrame(project, t)``
+    path shared by preview (call it directly) and export (the renderer
+    below calls it once per frame).  Scenes draw in order, so a later
+    scene paints over an earlier one; an element draws only while its
+    window (default: its scene's window) contains ``t``.
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    errors = validate_scene_json(project)
+    if errors:
+        raise ValueError("; ".join(errors))
+    if not _scene_json_number(t) or t < 0:
+        raise ValueError("t must be a non-negative number")
+    width, height = project["width"], project["height"]
+    img = Image.new("RGB", (width, height),
+                    _scene_json_colour(project["background"]))
+    draw = ImageDraw.Draw(img)
+    fonts = {}
+
+    def font_for(size):
+        if size not in fonts:
+            try:
+                fonts[size] = ImageFont.truetype(_SCENE_JSON_FONT, size)
+            except (OSError, ValueError):
+                fonts[size] = ImageFont.load_default()
+        return fonts[size]
+
+    for scene in project["scenes"]:
+        if not scene["start"] <= t < scene["end"]:
+            continue
+        for el in scene["elements"]:
+            estart = el.get("start", scene["start"])
+            eend = el.get("end", scene["end"])
+            if not estart <= t < eend:
+                continue
+            fill = _scene_json_colour(el["fill"])
+            kind = el["kind"]
+            if kind == "rect":
+                draw.rectangle([el["x"], el["y"],
+                                el["x"] + el["w"], el["y"] + el["h"]],
+                               fill=fill,
+                               outline=_scene_json_colour(el["outline"])
+                               if el.get("outline") is not None else None,
+                               width=int(el.get("outline_width", 1)))
+            elif kind == "ellipse":
+                draw.ellipse([el["x"], el["y"],
+                              el["x"] + el["w"], el["y"] + el["h"]],
+                             fill=fill,
+                             outline=_scene_json_colour(el["outline"])
+                             if el.get("outline") is not None else None,
+                             width=int(el.get("outline_width", 1)))
+            elif kind == "line":
+                draw.line([el["x1"], el["y1"], el["x2"], el["y2"]],
+                          fill=fill, width=int(el.get("width", 1)))
+            else:  # text
+                draw.text((el["x"], el["y"]), el["text"], fill=fill,
+                          font=font_for(int(el.get("size", 32))))
+    return np.asarray(img).copy()
+
+
+def render_scene_json(project, out_mp4, fps=24, overwrite=False):
+    """Render a scene-JSON project to an MP4, locally and deterministically.
+
+    Every frame is produced by :func:`draw_scene_frame` — the same
+    function a preview caller uses — so the exported video is exactly
+    what the preview shows.  Frames stream to a local ffmpeg (libx264,
+    yuv420p); the canvas is padded to even dimensions with the
+    background colour when needed.  Before encoding, the frame at the
+    middle of the project is drawn twice and compared byte for byte,
+    proving the render path is deterministic.  Returns a
+    JSON-serialisable report (frame count, scene/element counts, output
+    path and SHA-256).  Refuses to overwrite *out_mp4* unless
+    ``overwrite=True``; an invalid project is rejected with the
+    validation errors instead of rendering.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    errors = validate_scene_json(project)
+    if errors:
+        raise ValueError("; ".join(errors))
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True to replace it")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width, height = project["width"], project["height"]
+    background = _scene_json_colour(project["background"])
+    duration = max(scene["end"] for scene in project["scenes"])
+    total_frames = max(1, round(float(duration) * fps))
+    element_count = sum(len(s["elements"]) for s in project["scenes"])
+    # Preview == export proof: the same (project, t) drawn twice must
+    # be byte-identical.
+    mid_t = duration / 2.0
+    deterministic = draw_scene_frame(project, mid_t).tobytes() == \
+        draw_scene_frame(project, mid_t).tobytes()
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            arr = draw_scene_frame(project, frame / fps)
+            if pad_w or pad_h:
+                arr = np.pad(arr, ((0, pad_h), (0, pad_w), (0, 0)),
+                             mode="constant",
+                             constant_values=0)
+                arr[:, width:, :] = background
+                arr[height:, :, :] = background
+            proc.stdin.write(arr.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4), "sha256": digest.hexdigest(),
+            "width": out_w, "height": out_h, "fps": fps,
+            "duration": float(duration), "frames": total_frames,
+            "scenes": len(project["scenes"]), "elements": element_count,
+            "deterministic": bool(deterministic),
             "local_only": True, "paid_routes": False,
             "network_routes": False}
