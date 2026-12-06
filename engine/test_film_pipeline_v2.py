@@ -2187,6 +2187,60 @@ def test_axis_and_continuity_reject_bad():
             fn(); raise AssertionError("bad axis/continuity plan")
         except ValueError: pass
 
+
+def test_shot_sheet_plan():
+    from film_pipeline import shot_sheet_plan
+    r=shot_sheet_plan("roof rain",[
+        {"name":"hold","seconds":3,"drawings":3,
+         "hexes":["#101828"],"fast_elements":["rain"]},
+        {"name":"sakuga","seconds":2,"drawings":24,"sakuga":True,
+         "hexes":["#101828","#e8dcc3"],"dialogue":"stay"},
+        {"name":"end","seconds":3,"drawings":2,
+         "hexes":["#e8dcc3"]}],
+        ["#101828","#E8DCC3"],dialogue="stay")
+    assert r["total_seconds"]==8 and r["sakuga_shot"]=="sakuga"
+    assert r["shots"][1]["start"]==3 and not r["video_model"]
+
+def test_film_manifest_timeline_plan():
+    from film_pipeline import film_manifest_timeline_plan
+    r=film_manifest_timeline_plan([
+        {"name":"a","seconds":30,"source":"scenes/a.html"},
+        {"name":"b","seconds":30,"source":"scenes/b.html"}])
+    assert r["total_frames"]==1440 and r["total_seconds"]==60
+    assert r["scenes"][1]["start_frame"]==720 and r["silent_output"]
+    assert r["stages"]==["demo","preview","render","assemble"]
+
+def test_shot_sheet_and_manifest_reject_bad():
+    from film_pipeline import (shot_sheet_plan,
+                               film_manifest_timeline_plan)
+    base=[{"name":"a","seconds":8,"drawings":3,"sakuga":True,
+           "hexes":["#101828"]}]
+    for fn in (lambda: shot_sheet_plan("x",base,["#101828"],
+                   aspect="4:3"),
+               lambda: shot_sheet_plan("x",[
+                   dict(base[0],seconds=7)],["#101828"]),
+               lambda: shot_sheet_plan("x",[
+                   dict(base[0],hexes=["#ffffff"])],["#101828"]),
+               lambda: shot_sheet_plan("x",[
+                   dict(base[0],dialogue="changed")],
+                   ["#101828"],dialogue="stay"),
+               lambda: shot_sheet_plan("x",[
+                   {"name":"a","seconds":4,"drawings":9,
+                    "hexes":["#101828"]},
+                   {"name":"b","seconds":4,"sakuga":True,
+                    "hexes":["#101828"]}],["#101828"]),
+               lambda: film_manifest_timeline_plan([]),
+               lambda: film_manifest_timeline_plan([
+                   {"name":"a","seconds":1,
+                    "source":"https://example.com/a.html"}]),
+               lambda: film_manifest_timeline_plan([
+                   {"name":"a","seconds":0.1,
+                    "source":"scenes/a.html"}])):
+        try:
+            fn(); raise AssertionError("bad shot sheet/manifest")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

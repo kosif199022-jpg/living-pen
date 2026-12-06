@@ -162,6 +162,8 @@ __all__ = [
     "reference_film_target_plan",
     "axis_camera_plan",
     "continuity_reference_plan",
+    "shot_sheet_plan",
+    "film_manifest_timeline_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -5080,4 +5082,122 @@ def continuity_reference_plan(shots, references):
             "mismatches": mismatches,
             "intentional_changes": changes,
             "consistent": not missing and not mismatches,
+            "local_only": True, "paid_routes": False}
+
+
+def shot_sheet_plan(logline, shots, palette, dialogue="",
+                    allowed_totals=(8, 12, 20), aspect="16:9"):
+    """Compile a closed shot sheet: fixed total, one expensive shot.
+
+    Model only (html-anime study): shot times sum to an allowed total,
+    exactly one sakuga shot may exceed three drawings, acting runs on
+    twos while declared fast elements run on ones, only palette hexes
+    may be used, and dialogue is verbatim or absent.
+    """
+    logline = str(logline).strip()
+    if not logline:
+        raise ValueError("logline required")
+    if aspect not in ("16:9", "9:16"):
+        raise ValueError("aspect 16:9 or 9:16")
+    totals = tuple(allowed_totals)
+    if not totals or any(float(t) <= 0 for t in totals):
+        raise ValueError("allowed_totals positive")
+    hexes = []
+    for h in palette or ():
+        h = str(h).strip().lower()
+        if len(h) != 7 or not h.startswith("#") or any(
+                c not in "0123456789abcdef" for c in h[1:]):
+            raise ValueError(f"bad hex {h}")
+        if h in hexes:
+            raise ValueError("palette hexes unique")
+        hexes.append(h)
+    if not hexes:
+        raise ValueError("closed palette required")
+    if not shots:
+        raise ValueError("shots required")
+    rows, seen, sakuga, clock = [], set(), [], 0.0
+    for shot in shots:
+        name = str(shot.get("name", "")).strip()
+        if not name or name in seen:
+            raise ValueError("shot names unique non-empty")
+        seen.add(name)
+        seconds = float(shot.get("seconds", 0))
+        if seconds <= 0:
+            raise ValueError(f"shot {name} seconds positive")
+        drawings = int(shot.get("drawings", 3))
+        if drawings < 1:
+            raise ValueError(f"shot {name} drawings >= 1")
+        is_sakuga = bool(shot.get("sakuga"))
+        if is_sakuga:
+            sakuga.append(name)
+        elif drawings > 3:
+            raise ValueError(f"non-sakuga shot {name} max 3 drawings")
+        acting = str(shot.get("acting", "twos")).strip().lower()
+        if acting != "twos":
+            raise ValueError(f"shot {name} acting on twos")
+        fast = [str(e).strip() for e in shot.get("fast_elements") or ()]
+        if any(not e for e in fast) or len(set(fast)) != len(fast):
+            raise ValueError(f"shot {name} fast elements unique")
+        used = [str(h).strip().lower() for h in shot.get("hexes") or ()]
+        if not used or not set(used) <= set(hexes):
+            raise ValueError(f"shot {name} uses only sheet hexes")
+        line = shot.get("dialogue", "")
+        if line and str(line) != str(dialogue):
+            raise ValueError("dialogue verbatim or none")
+        rows.append({"name": name, "start": round(clock, 6),
+                     "seconds": seconds, "drawings": drawings,
+                     "sakuga": is_sakuga, "acting": "twos",
+                     "fast_on_ones": fast, "hexes": used})
+        clock += seconds
+    if len(sakuga) != 1:
+        raise ValueError("exactly one sakuga shot")
+    if not any(abs(clock - float(t)) < 1e-9 for t in totals):
+        raise ValueError(f"shot times sum to one of {totals}")
+    return {"ok": True, "logline": logline, "aspect": aspect,
+            "total_seconds": clock, "shots": rows,
+            "sakuga_shot": sakuga[0], "palette": hexes,
+            "dialogue": str(dialogue), "closed_palette": True,
+            "video_model": False, "local_only": True,
+            "paid_routes": False}
+
+
+def film_manifest_timeline_plan(scenes, fps=24, width=1920, height=1080):
+    """Compile a multi-scene manifest into one contiguous timeline.
+
+    Model only (html-anime study): demo compiles sheets + timeline,
+    preview writes deterministic scene files, render captures frames,
+    assemble validates then concatenates; output is silent until an
+    audio stage exists, and only trusted local scenes render.
+    """
+    fps, width, height = int(fps), int(width), int(height)
+    if fps <= 0 or width <= 0 or height <= 0:
+        raise ValueError("fps/width/height positive")
+    if not scenes:
+        raise ValueError("scenes required")
+    rows, seen, clock, frames = [], set(), 0.0, 0
+    for scene in scenes:
+        name = str(scene.get("name", "")).strip()
+        if not name or name in seen:
+            raise ValueError("scene names unique non-empty")
+        seen.add(name)
+        seconds = float(scene.get("seconds", 0))
+        if seconds <= 0:
+            raise ValueError(f"scene {name} seconds positive")
+        source = str(scene.get("source", "")).strip()
+        if not source or source.startswith(("http://", "https://")):
+            raise ValueError("trusted local scene source only")
+        count = int(round(seconds * fps))
+        if count < 1 or abs(count / fps - seconds) > 1e-9:
+            raise ValueError(f"scene {name} lands on whole frames")
+        rows.append({"name": name, "source": source,
+                     "start": round(clock, 6), "seconds": seconds,
+                     "start_frame": frames, "frames": count})
+        clock += seconds
+        frames += count
+    return {"ok": True, "scenes": rows, "scene_count": len(rows),
+            "total_seconds": round(clock, 6), "total_frames": frames,
+            "fps": fps, "width": width, "height": height,
+            "stages": ["demo", "preview", "render", "assemble"],
+            "silent_output": True, "audio_mixing": False,
+            "trusted_local_only": True, "video_model": False,
             "local_only": True, "paid_routes": False}
