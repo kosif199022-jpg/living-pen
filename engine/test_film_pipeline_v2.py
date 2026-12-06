@@ -698,7 +698,7 @@ def test_canvas_summary_plan_ready_blocked():
     assert r["read_only"] and r["ready"]==["board"]
     assert r["blocked"]=={"render":["board"]} and not r["complete"]
 
-def test_canvas_plans_reject_bad():
+def test_canvas_workflow_plans_reject_bad():
     from film_pipeline import canvas_workflow_plan, canvas_summary_plan
     nodes=[{"id":"a","kind":"script"},{"id":"b","kind":"task"}]
     for fn in (lambda: canvas_workflow_plan([],[]),
@@ -3923,6 +3923,105 @@ def test_render_walkthrough():
             pass
         else:
             raise AssertionError("failing walkthrough rendered")
+
+
+def _launch_slots():
+    return [
+        {"slot": "Hook", "shot": "dolly_in", "duration": 1.0,
+         "title": "Hook"},
+        {"slot": "Ask", "shot": "pan", "duration": 1.0, "title": "Ask",
+         "params": {"dx": 0.2}},
+        {"slot": "Work", "shot": "tracking", "duration": 1.0,
+         "title": "Work", "params": {"dx": -0.2, "zoom": 0.05}},
+        {"slot": "Proof", "shot": "orbit", "duration": 1.5,
+         "title": "Proof", "params": {"dx": 0.15, "zoom": 0.05}},
+        {"slot": "Handoff", "shot": "crane_up", "duration": 1.0,
+         "title": "Handoff", "params": {"dy": -0.12}},
+        {"slot": "Close", "shot": "end_lockup", "duration": 1.0,
+         "title": "Close"},
+    ]
+
+
+def test_lens_shot_plan_validates():
+    from film_pipeline import lens_shot_plan
+    r = lens_shot_plan("dolly_in", 2.0)
+    assert r["ok"] and r["chapter"] == 1 and r["frames"] == 48
+    assert r["move"] == {"kind": "log-push-in", "zoom": 0.12}
+    r = lens_shot_plan("orbit", 2.0, dx=0.2, zoom=0.08)
+    assert r["ok"] and r["move"][1] == {"kind": "slow-push",
+                                        "target": 1.08}
+    r = lens_shot_plan("end_lockup", 1.5)
+    assert r["ok"] and r["chapter"] == 8 and r["chapter_name"].startswith(
+        "rhythm")
+    for fn in (lambda: lens_shot_plan("dolly_zoom", 2.0, zoom=0.5),
+               lambda: lens_shot_plan("dolly_in", 0.5),
+               lambda: lens_shot_plan("whip_pan", 1.0, dx=0.1),
+               lambda: lens_shot_plan("pan", 1.0, dx=0.0, dy=0.0),
+               lambda: lens_shot_plan("crane_up", 2.0, dy=0.0),
+               lambda: lens_shot_plan("pan", 1.0, dx=0.2, bogus=1),
+               lambda: lens_shot_plan("no-such-shot", 1.0)):
+        assert not fn()["ok"]
+
+
+def test_launch_film_structure_plan():
+    from film_pipeline import launch_film_structure_plan
+    r = launch_film_structure_plan(_launch_slots(), fps=12)
+    assert r["ok"] and r["duration"] == 6.5 and r["frames"] == 78
+    assert [s["slot"] for s in r["slots"]] == [
+        "Hook", "Ask", "Work", "Proof", "Handoff", "Close"]
+    assert [s["start"] for s in r["slots"]] == [0.0, 1.0, 2.0, 3.0,
+                                                 4.5, 5.5]
+    assert r["slots"][-1]["shot"] == "end_lockup"
+    bad_order = _launch_slots()
+    bad_order[0], bad_order[1] = bad_order[1], bad_order[0]
+    no_lockup = _launch_slots()
+    no_lockup[-1] = dict(no_lockup[-1], shot="dolly_in")
+    too_long = [dict(s, duration=6.0) for s in _launch_slots()]
+    bad_shot = _launch_slots()
+    bad_shot[2] = dict(bad_shot[2], shot="no-such-shot")
+    for fn in (lambda: launch_film_structure_plan(bad_order, fps=12),
+               lambda: launch_film_structure_plan(no_lockup, fps=12),
+               lambda: launch_film_structure_plan(too_long, fps=12),
+               lambda: launch_film_structure_plan(bad_shot, fps=12),
+               lambda: launch_film_structure_plan(
+                   _launch_slots()[:5], fps=12)):
+        assert not fn()["ok"]
+
+
+def test_render_launch_film():
+    import os
+    import tempfile
+
+    import numpy as np
+
+    from film_pipeline import (draw_lens_shot_frame, lens_shot_plan,
+                               launch_film_structure_plan,
+                               render_launch_film)
+    plan = launch_film_structure_plan(_launch_slots(), fps=12)
+    assert plan["ok"]
+    hook = plan["slots"][0]
+    a = draw_lens_shot_frame(hook["shot_plan"], 0.0, hook)
+    b = draw_lens_shot_frame(hook["shot_plan"], 0.9, hook)
+    assert a.shape == (960, 540, 3)
+    assert np.abs(a.astype(int) - b.astype(int)).mean() > 0.1, \
+        "dolly_in must move the picture"
+    lockup = plan["slots"][-1]
+    c = draw_lens_shot_frame(lockup["shot_plan"], 0.0, lockup)
+    d = draw_lens_shot_frame(lockup["shot_plan"], 0.9, lockup)
+    assert np.array_equal(c, d), "end_lockup must hold still"
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "launch.mp4")
+        rep = render_launch_film(plan, out, fps=12, overwrite=False)
+        assert rep["ok"] and rep["frames"] == 78
+        assert rep["deterministic"] and len(rep["sha256"]) == 64
+        assert rep["slots"] == ["Hook", "Ask", "Work", "Proof",
+                                "Handoff", "Close"]
+        assert os.path.getsize(out) > 1000
+        try:
+            render_launch_film(plan, out, fps=12, overwrite=False)
+            raise AssertionError("overwrite without flag rendered")
+        except ValueError:
+            pass
 
 
 if __name__ == "__main__":

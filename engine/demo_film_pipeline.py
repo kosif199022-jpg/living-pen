@@ -9,7 +9,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       diary_master.png, diary_reveal.mp4 + diary_reveal_report.json,
       thread_video.mp4 + thread_video_report.json,
       motion_ir.mp4 + motion_ir_report.json,
-      walkthrough.mp4 + walkthrough_report.json.
+      walkthrough.mp4 + walkthrough_report.json,
+      launch_film.mp4 + launch_film_report.json.
 """
 import json
 import os
@@ -17,8 +18,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from film_pipeline import (animatic_plan, make_shot, make_storyboard,
-                           render_diary_page_reveal, render_motion_ir,
+from film_pipeline import (animatic_plan, launch_film_structure_plan,
+                           make_shot, make_storyboard,
+                           render_diary_page_reveal, render_launch_film,
+                           render_motion_ir,
                            render_paper_collage_scene, render_scene_json,
                            render_thread_video, render_walkthrough,
                            render_whiteboard_drawon,
@@ -316,6 +319,38 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(walkthrough_video, fh, indent=2)
 
+    # Launch film: six slots, one Lens shot each (lieflat-code-video
+    # model) — Hook dolly-in, Ask pan, Work tracking, Proof orbit,
+    # Handoff crane-up, Close end lockup.
+    launch_slots = [
+        {"slot": "Hook", "shot": "dolly_in", "duration": 1.5,
+         "title": "Hook"},
+        {"slot": "Ask", "shot": "pan", "duration": 1.5, "title": "Ask",
+         "params": {"dx": 0.2}},
+        {"slot": "Work", "shot": "tracking", "duration": 2.0,
+         "title": "Work", "params": {"dx": -0.2, "zoom": 0.05}},
+        {"slot": "Proof", "shot": "orbit", "duration": 2.0,
+         "title": "Proof", "params": {"dx": 0.15, "zoom": 0.05}},
+        {"slot": "Handoff", "shot": "crane_up", "duration": 1.5,
+         "title": "Handoff", "params": {"dy": -0.12}},
+        {"slot": "Close", "shot": "end_lockup", "duration": 1.5,
+         "title": "Close"},
+    ]
+    launch_plan = launch_film_structure_plan(launch_slots, fps=24)
+    assert launch_plan["ok"], launch_plan["errors"]
+    launch_film_video = render_launch_film(
+        launch_plan, os.path.join(OUT_DIR, "launch_film.mp4"),
+        fps=24, overwrite=True)
+    print("launch film:", launch_film_video["frames"], "frames,",
+          launch_film_video["duration"], "s, shots",
+          ", ".join(launch_film_video["shots"]), ", deterministic:",
+          launch_film_video["deterministic"])
+    print("wrote", launch_film_video["out_mp4"],
+          launch_film_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "launch_film_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(launch_film_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -327,7 +362,8 @@ def main():
                    "diary_reveal": diary_reveal,
                    "thread_video": thread_video,
                    "motion_ir": motion_ir_video,
-                   "walkthrough": walkthrough_video}, fh, indent=2)
+                   "walkthrough": walkthrough_video,
+                   "launch_film": launch_film_video}, fh, indent=2)
     print("wrote", out)
     return 0
 

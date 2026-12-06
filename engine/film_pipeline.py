@@ -225,6 +225,10 @@ __all__ = [
     "walkthrough_plan",
     "draw_walkthrough_frame",
     "render_walkthrough",
+    "lens_shot_plan",
+    "launch_film_structure_plan",
+    "draw_lens_shot_frame",
+    "render_launch_film",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -9735,6 +9739,477 @@ def render_walkthrough(walkthrough, out_mp4, fps=24, overwrite=False,
             "stops": len(plan["stops"]), "legs": len(plan["legs"]),
             "walk_speed": float(walk_speed),
             "step_hz": plan["step_hz"],
+            "deterministic": bool(deterministic),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# Launch film: Lens shot vocabulary + six-slot structure (lieflat-code-video model)
+# Model only (larashero3-dotcom/lieflat-code-video, PolyForm Noncommercial 1.0.0,
+# HEAD 24724327, 195 stars, created 2026-10-31 — model only, no clone/install/
+# copy): a "Lens" of 64 animated motion references in 8 chapters, a launch-film
+# structure Hook -> Ask -> Work -> Proof -> Handoff -> Close, and rendered-film
+# checks (blank frames, freezes, pacing). The Pen keeps the vocabulary and the
+# structure as planning contracts and renders them with its own film_camera
+# moves (no new camera math); the Remotion/Node runtime, the paid full
+# template library and the showreel assets are excluded. Rendered-film
+# blank/freeze/pacing checks already live in film_check.py (frozen spans,
+# audio presence, film gate) and are not duplicated here.
+# ---------------------------------------------------------------------------
+
+LENS_CHAPTERS = {
+    1: "camera movement",
+    2: "transitions & handoffs",
+    3: "more cameras & transitions",
+    4: "physics & rhythm",
+    5: "product interfaces",
+    6: "typography & claims",
+    7: "proof & data",
+    8: "rhythm, interfaces & endings",
+}
+
+_LAUNCH_SLOTS = ("Hook", "Ask", "Work", "Proof", "Handoff", "Close")
+
+_LAUNCH_BACKDROPS = {
+    "Hook": "#274156",
+    "Ask": "#3d5a80",
+    "Work": "#2f6f5e",
+    "Proof": "#8a6d00",
+    "Handoff": "#5b3a6e",
+    "Close": "#1f1f1f",
+}
+
+_LENS_CHAPTER_SHORT = {
+    1: "camera",
+    2: "transitions",
+    3: "cameras+",
+    4: "rhythm",
+    5: "product UI",
+    6: "type",
+    7: "proof",
+    8: "endings",
+}
+
+_LENS_PAD = 300  # overscan around the frame so pans never expose an edge
+
+# name -> chapter, duration bounds (seconds), film_camera move template,
+# parameter bounds. A template may be one move dict or a list applied in
+# order; a "zoom" param on a slow-push move sets target = 1 + zoom.
+_LENS_SHOTS = {
+    "dolly_in": {"chapter": 1, "duration": (1.0, 4.0),
+                 "move": {"kind": "log-push-in", "zoom": 0.12},
+                 "params": {"zoom": (0.05, 0.30)}},
+    "pull_back": {"chapter": 1, "duration": (1.0, 4.0),
+                  "move": {"kind": "pull-out", "zoom": 0.12},
+                  "params": {"zoom": (0.05, 0.30)}},
+    "pan": {"chapter": 1, "duration": (0.8, 4.0),
+            "move": {"kind": "pan", "dx": 0.20, "dy": 0.0},
+            "params": {"dx": (-0.30, 0.30), "dy": (-0.20, 0.20)}},
+    "tracking": {"chapter": 1, "duration": (1.0, 4.0),
+                 "move": [{"kind": "pan", "dx": 0.20},
+                          {"kind": "push-in", "zoom": 0.05}],
+                 "params": {"dx": (-0.30, 0.30), "zoom": (0.0, 0.10)}},
+    "orbit": {"chapter": 1, "duration": (1.5, 5.0),
+              "move": [{"kind": "pan", "dx": 0.15},
+                       {"kind": "slow-push", "target": 1.05}],
+              "params": {"dx": (-0.25, 0.25), "zoom": (0.0, 0.10)}},
+    "crane_up": {"chapter": 1, "duration": (1.0, 4.0),
+                 "move": {"kind": "tilt", "dy": -0.12},
+                 "params": {"dy": (-0.20, -0.05)}},
+    "dolly_zoom": {"chapter": 1, "duration": (1.0, 3.0),
+                   "move": {"kind": "log-push-in", "zoom": 0.18},
+                   "params": {"zoom": (0.10, 0.25)}},
+    "whip_pan": {"chapter": 1, "duration": (0.4, 1.2),
+                 "move": {"kind": "pan", "dx": 0.35, "dy": 0.0},
+                 "params": {"dx": (-0.45, 0.45), "dy": (-0.05, 0.05)}},
+    "freeze_frame": {"chapter": 4, "duration": (0.5, 3.0),
+                     "move": {"kind": "static"}, "params": {}},
+    "end_lockup": {"chapter": 8, "duration": (1.0, 3.0),
+                   "move": {"kind": "static"}, "params": {}},
+}
+
+
+def _lens_resolve_move(template, params):
+    """Resolve a Lens move template with the validated ``params``.
+
+    Copies the template (never mutates the vocabulary) and writes each
+    param into the move dict that carries that key; a ``zoom`` param on
+    a ``slow-push`` move sets ``target = 1 + zoom`` instead.
+    """
+    import copy
+
+    move = copy.deepcopy(template)
+    moves = move if isinstance(move, list) else [move]
+    for key, value in params.items():
+        for m in moves:
+            if key in m:
+                m[key] = value
+            elif key == "zoom" and m.get("kind") == "slow-push":
+                m["target"] = 1.0 + float(value)
+    return move
+
+
+def lens_shot_plan(name, duration, fps=24, **params):
+    """Validate one named Lens shot and resolve its camera move.
+
+    ``name`` is one of the :data:`_LENS_SHOTS` entries (8 camera moves
+    from Lens chapter 1, ``freeze_frame`` from chapter 4 and
+    ``end_lockup`` from chapter 8); ``duration`` must sit inside that
+    shot's bounds and every param inside its bounds. A pan that moves
+    less than 0.05 in both axes, a tracking/orbit/whip-pan below its
+    minimum travel, and any unknown param are rejected. Returns a plan
+    with ``ok``/``errors``, the chapter, the resolved ``move`` (a
+    ``film_camera`` move dict, or a list of them, applied in order by
+    the renderer) and the frame count at ``fps``.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "shot": name, "fps": fps,
+            "duration": duration, "params": dict(params)}
+    spec = _LENS_SHOTS.get(name) if isinstance(name, str) else None
+    if spec is None:
+        errors.append(f"unknown lens shot: {name!r}")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+    lo, hi = spec["duration"]
+    if not _scene_json_number(duration) \
+            or not lo <= float(duration) <= hi:
+        errors.append(f"{name} duration must be {lo}..{hi} s")
+    for key in params:
+        if key not in spec["params"]:
+            errors.append(f"{name}: unknown param {key!r}")
+    for key, (plo, phi) in spec["params"].items():
+        value = params.get(key)
+        if value is None:
+            continue
+        if not _scene_json_number(value) \
+                or not plo <= float(value) <= phi:
+            errors.append(f"{name} param {key} must be {plo}..{phi}")
+    if name == "pan":
+        dx = params.get("dx", 0.20)
+        dy = params.get("dy", 0.0)
+        if _scene_json_number(dx) and _scene_json_number(dy) \
+                and abs(float(dx)) < 0.05 and abs(float(dy)) < 0.05:
+            errors.append("pan must move at least 0.05 in x or y")
+    if name == "tracking":
+        dx = params.get("dx", 0.20)
+        if _scene_json_number(dx) and abs(float(dx)) < 0.05:
+            errors.append("tracking dx must move at least 0.05")
+    if name == "orbit":
+        dx = params.get("dx", 0.15)
+        if _scene_json_number(dx) and abs(float(dx)) < 0.10:
+            errors.append("orbit dx must move at least 0.10")
+    if name == "whip_pan":
+        dx = params.get("dx", 0.35)
+        if _scene_json_number(dx) and abs(float(dx)) < 0.25:
+            errors.append("whip_pan dx must move at least 0.25")
+    if errors:
+        return plan
+    plan["chapter"] = spec["chapter"]
+    plan["chapter_name"] = LENS_CHAPTERS[spec["chapter"]]
+    plan["move"] = _lens_resolve_move(spec["move"], params)
+    plan["frames"] = int(round(float(duration) * fps))
+    plan["ok"] = True
+    return plan
+
+
+def launch_film_structure_plan(slots, fps=24, width=540, height=960):
+    """Validate a six-slot launch film: Hook -> Ask -> Work -> Proof
+    -> Handoff -> Close.
+
+    ``slots`` is a list of six dicts, one per slot in order, each with
+    ``shot`` (a Lens shot name), ``duration`` (seconds) and optional
+    ``title`` (default: the slot name), ``backdrop`` (a colour, default:
+    the slot's palette colour) and ``params`` (passed to
+    :func:`lens_shot_plan`). The Close slot must be an ``end_lockup``;
+    slot durations tile contiguously from 0 and the whole film must be
+    6..30 s. Returns a plan with ``ok``/``errors``, per-slot windows
+    (``start``/``end`` in seconds, ``frames``) and the resolved
+    ``shot_plan`` of every slot. A plan that is not ``ok`` is refused
+    by the renderer instead of rendering.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "fps": fps, "width": width,
+            "height": height, "slots": [], "duration": 0.0, "frames": 0}
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or width <= 0:
+        errors.append("width must be a positive integer")
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or height <= 0:
+        errors.append("height must be a positive integer")
+    if not isinstance(slots, list) or len(slots) != len(_LAUNCH_SLOTS):
+        errors.append(f"slots must be a list of {len(_LAUNCH_SLOTS)} "
+                      "slot dicts (Hook..Close)")
+        return plan
+    total = 0.0
+    total_frames = 0
+    for i, slot in enumerate(slots):
+        want = _LAUNCH_SLOTS[i]
+        if not isinstance(slot, dict):
+            errors.append(f"slot {i}: must be a dict")
+            continue
+        if slot.get("slot") != want:
+            errors.append(f"slot {i} must be {want!r}, "
+                          f"got {slot.get('slot')!r}")
+            continue
+        shot = slot.get("shot")
+        duration = slot.get("duration")
+        title = slot.get("title", want)
+        if not isinstance(title, str) or not title:
+            errors.append(f"{want}: title must be a non-empty string")
+            continue
+        backdrop = slot.get("backdrop", _LAUNCH_BACKDROPS[want])
+        if _scene_json_colour(backdrop) is None:
+            errors.append(f"{want}: backdrop must be a colour")
+            continue
+        params = slot.get("params", {})
+        if not isinstance(params, dict):
+            errors.append(f"{want}: params must be a dict")
+            continue
+        shot_plan = lens_shot_plan(shot, duration, fps=fps, **params)
+        if not shot_plan["ok"]:
+            errors.extend(f"{want}: {e}" for e in shot_plan["errors"])
+            continue
+        if want == "Close" and shot != "end_lockup":
+            errors.append("Close must be an end_lockup shot")
+            continue
+        start = total
+        total += float(duration)
+        total_frames += shot_plan["frames"]
+        plan["slots"].append({
+            "slot": want, "shot": shot, "title": title,
+            "backdrop": backdrop, "params": dict(params),
+            "duration": float(duration), "start": start,
+            "end": total, "frames": shot_plan["frames"],
+            "shot_plan": shot_plan})
+    if errors:
+        return plan
+    if not 6.0 <= total <= 30.0:
+        errors.append("launch film must be 6..30 s total")
+        return plan
+    plan["duration"] = total
+    plan["frames"] = total_frames
+    plan["ok"] = True
+    return plan
+
+
+def _lens_adjust_move(move, width, height):
+    """Rescale a pan/tilt move from final-frame fractions to the
+    padded frame the renderer applies it to.
+
+    The renderer draws the scene on a frame padded by ``_LENS_PAD`` on
+    every side and crops the centre afterwards, so a pan fraction must
+    be measured against the final frame, not the padded one; zoom is
+    scale-invariant about the centre and needs no adjustment.
+    """
+    import copy
+
+    m = copy.deepcopy(move)
+    kind = m.get("kind")
+    if kind == "pan":
+        m["dx"] = float(m.get("dx", 0.0)) * width / (width + 2 * _LENS_PAD)
+        m["dy"] = float(m.get("dy", 0.0)) * height / (height + 2 * _LENS_PAD)
+    elif kind == "tilt":
+        m["dy"] = float(m.get("dy", 0.0)) * height / (height + 2 * _LENS_PAD)
+    return m
+
+
+def draw_lens_shot_frame(shot_plan, t, scene=None, width=540, height=960):
+    """Draw one frame of a Lens shot at time ``t`` (seconds).
+
+    Pure and deterministic: the same shot plan, scene and ``t`` always
+    produce the same RGB array. ``scene`` is a dict with ``title``,
+    ``backdrop`` (a colour) and optional ``slot``; the scene is a solid
+    backdrop with a cream product card (title, shot name, Lens chapter)
+    and a slot chip, and all motion comes from the shot's resolved
+    ``film_camera`` move, applied to a frame padded with the backdrop
+    colour so pans never expose an edge. The slot chip is a frame
+    label, drawn after the move so a pan can never clip it. Raises
+    ``ValueError`` when the shot plan is not ``ok``.
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    import film_camera
+
+    if not isinstance(shot_plan, dict) or not shot_plan.get("ok"):
+        errors = shot_plan.get("errors") if isinstance(shot_plan, dict) \
+            else ["shot_plan must be a dict"]
+        raise ValueError("lens shot plan not ok: " + "; ".join(errors))
+    duration = float(shot_plan["duration"])
+    if not _scene_json_number(t) or t < 0:
+        raise ValueError("t must be a non-negative number")
+    t = min(max(float(t), 0.0), duration)
+    scene = scene or {}
+    title = scene.get("title", shot_plan["shot"])
+    backdrop = _scene_json_colour(scene.get("backdrop", "#274156"))
+    slot = scene.get("slot", "")
+    fonts = {}
+
+    def font_for(size):
+        size = max(1, int(round(size)))
+        if size not in fonts:
+            try:
+                fonts[size] = ImageFont.truetype(_SCENE_JSON_FONT, size)
+            except (OSError, ValueError):
+                fonts[size] = ImageFont.load_default()
+        return fonts[size]
+
+    base = Image.new("RGB", (width, height), backdrop)
+    draw = ImageDraw.Draw(base)
+    card = [56, 330, width - 56, 640]
+    draw.rounded_rectangle(card, radius=24, fill=(245, 235, 215))
+    draw.rectangle([card[0] + 20, card[1] + 24, card[2] - 20,
+                    card[1] + 40], fill=(217, 93, 57))
+    title_font = font_for(46)
+    tw = draw.textlength(title, font=title_font)
+    draw.text(((width - tw) / 2, card[1] + 72), title, fill=(31, 31, 31),
+              font=title_font)
+    shot_font = font_for(30)
+    shot = shot_plan["shot"]
+    tw = draw.textlength(shot, font=shot_font)
+    draw.text(((width - tw) / 2, card[1] + 150), shot, fill=(90, 90, 90),
+              font=shot_font)
+    cap_font = font_for(22)
+    caption = (f"Lens ch. {shot_plan['chapter']} — "
+               f"{_LENS_CHAPTER_SHORT[shot_plan['chapter']]}")
+    tw = draw.textlength(caption, font=cap_font)
+    draw.text(((width - tw) / 2, card[1] + 206), caption,
+              fill=(120, 120, 120), font=cap_font)
+    pad = _LENS_PAD
+    padded = Image.new("RGB", (width + 2 * pad, height + 2 * pad),
+                       backdrop)
+    padded.paste(base, (pad, pad))
+    arr = np.asarray(padded)
+    moves = shot_plan["move"]
+    if not isinstance(moves, list):
+        moves = [moves]
+    for move in moves:
+        arr = film_camera.camera_transform(
+            arr, t, duration, _lens_adjust_move(move, width, height))
+    out = np.asarray(arr[pad:pad + height, pad:pad + width]).copy()
+    if slot:
+        # Slot chip is a frame label, not scene content: draw it after
+        # the camera move so a pan can never clip it, in cream on any
+        # backdrop (a dark chip vanishes on the dark Close backdrop).
+        img = Image.fromarray(out)
+        overlay = ImageDraw.Draw(img)
+        chip = slot.upper()
+        font = font_for(26)
+        tw = overlay.textlength(chip, font=font)
+        overlay.rounded_rectangle([36, 36, 36 + tw + 28, 36 + 46],
+                                  radius=12, fill=(245, 235, 215))
+        overlay.text((36 + 14, 36 + 8), chip, fill=(31, 31, 31),
+                     font=font)
+        out = np.asarray(img)
+    return out
+
+
+def _launch_frame_at(plan, t):
+    """Draw the launch-film frame at absolute time ``t``."""
+    t = min(max(float(t), 0.0), plan["duration"])
+    slots = plan["slots"]
+    for slot in slots:
+        if slot["start"] <= t < slot["end"]:
+            return draw_lens_shot_frame(
+                slot["shot_plan"], t - slot["start"], slot,
+                plan["width"], plan["height"])
+    last = slots[-1]
+    return draw_lens_shot_frame(
+        last["shot_plan"], last["duration"], last,
+        plan["width"], plan["height"])
+
+
+def render_launch_film(structure_plan, out_mp4, fps=24, overwrite=False):
+    """Render a six-slot launch film to an MP4, locally and
+    deterministically.
+
+    Every frame is produced by :func:`draw_lens_shot_frame` — the same
+    function a preview caller uses — so the exported video is exactly
+    what the preview shows. Frames stream to a local ffmpeg (libx264,
+    yuv420p). Before encoding, the frame at the middle of the film is
+    drawn twice and compared byte for byte, proving the render path is
+    deterministic. A structure plan that is not ``ok`` is rejected
+    instead of rendering. Returns a JSON-serialisable report (frame
+    count, output path and SHA-256). Refuses to overwrite *out_mp4*
+    unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(structure_plan, dict) or not structure_plan.get("ok"):
+        errors = structure_plan.get("errors") \
+            if isinstance(structure_plan, dict) \
+            else ["structure_plan must be a dict"]
+        raise ValueError("launch film structure plan not ok: "
+                         + "; ".join(errors))
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True to replace it")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width, height = structure_plan["width"], structure_plan["height"]
+    duration = structure_plan["duration"]
+    total_frames = structure_plan["frames"]
+    # Preview == export proof: the same (plan, t) drawn twice must be
+    # byte-identical.
+    mid_t = duration / 2.0
+    deterministic = _launch_frame_at(
+        structure_plan, mid_t).tobytes() == _launch_frame_at(
+            structure_plan, mid_t).tobytes()
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+    background = _scene_json_colour(
+        structure_plan["slots"][0]["backdrop"])
+
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for slot in structure_plan["slots"]:
+            for frame in range(slot["frames"]):
+                arr = draw_lens_shot_frame(
+                    slot["shot_plan"], frame / fps, slot, width, height)
+                if pad_w or pad_h:
+                    arr = np.pad(arr, ((0, pad_h), (0, pad_w), (0, 0)),
+                                 mode="constant", constant_values=0)
+                    arr[:, width:, :] = background
+                    arr[height:, :, :] = background
+                proc.stdin.write(arr.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "width": out_w, "height": out_h, "fps": fps,
+            "duration": float(duration), "frames": total_frames,
+            "slots": [s["slot"] for s in structure_plan["slots"]],
+            "shots": [s["shot"] for s in structure_plan["slots"]],
             "deterministic": bool(deterministic),
             "local_only": True, "paid_routes": False,
             "network_routes": False}
