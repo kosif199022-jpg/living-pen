@@ -3,6 +3,25 @@
 All notable changes to this project are documented here.
 Format follows Keep a Changelog. Dates are in YYYY-MM-DD.
 
+## [Unreleased] — 2026-12-06 — Stage 3c: shallow water, capillary layer, blooms
+
+### Added
+
+- `engine/living_pen/wetflow.py`: `FlowState` (extends `media.State`) after Curtis et al. 1997 §4.3–4.6, small form:
+  shallow-water momentum (free-surface slope over paper relief and an optional sheet tilt, drag, viscosity, upwind
+  self-advection, CFL sub-steps); upwind face fluxes for water and suspended pigment (conserved to rounding; the wet
+  mask is a wall); a capillary layer (absorption up to a per-cell capacity, saturation diffusion past `sigma`, wet-area
+  growth past `delta`); adsorption / desorption with per-pigment staining; `rewet()` for back-runs, where the capillary
+  front carries pigment and drops it when it stalls (pale centre, dark ragged edge). `render_program()` runs a JSON wash.
+- `rose.py pen watercolor SPEC --out X.png --approve-write` (non-overwriting, receipt with physics report);
+  examples in `examples/watercolor/`.
+- `engine/test_living_pen_wetflow.py`: 8 tests (still water stays still, downhill flow on a tilted sheet, conservation,
+  wider spread on rice paper, bloom profile vs a control wash, staining ink lifts less, determinism, CLI), in CI.
+
+### Still prose
+
+- Divergence-free pressure projection, glazing layer stack, 16 spectral bands, measured pigment data.
+
 ## [Unreleased] — 2026-12-03 — Stages 3–6, real parts
 
 ### Added
