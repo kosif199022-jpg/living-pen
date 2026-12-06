@@ -6441,3 +6441,83 @@ def camera_color_match_plan(cameras, reference_id=None,
             "flagged":flagged,"max_gain":bound,"style_look":look,
             "look_applied_after_match":bool(look),
             "local_only":True,"paid_routes":False}
+
+
+def style_rules_plan(defaults, preset=None, user_rules=None):
+    """Resolve a creator's learned style rules over preset and defaults.
+
+    Modelled on a local editor that learns its owner's style from a
+    plain rules file: defaults sit at the bottom, a named preset
+    overrides them, and the owner's own rules win over both. Every
+    resolved key names its source, every override is listed instead of
+    happening silently, and only scalar values are admitted so the
+    rules file stays reviewable as text. No account or API key.
+    """
+    layers=[("default",defaults or {}),("preset",preset or {}),
+            ("user",user_rules or {})]
+    if not layers[0][1]: raise ValueError("defaults required")
+    resolved={}; sources={}; overridden=[]
+    for name,layer in layers:
+        if not isinstance(layer,dict):
+            raise ValueError("style layers must be mappings")
+        for key,value in layer.items():
+            k=str(key).strip()
+            if not k or not all(c.isalnum() or c=="_" for c in k):
+                raise ValueError("style rule key must be a plain name")
+            if not isinstance(value,(str,int,float,bool)):
+                raise ValueError("style rule values must be scalar")
+            if isinstance(value,str) and not value.strip():
+                raise ValueError("style rule text must not be empty")
+            if k in resolved and resolved[k]!=value:
+                overridden.append({"key":k,"from":sources[k],"to":name,
+                                   "old":resolved[k],"new":value})
+            resolved[k]=value; sources[k]=name
+    return {"ok":True,"resolved":resolved,"sources":sources,
+            "overridden":overridden,
+            "user_keys":sorted(k for k,s in sources.items() if s=="user"),
+            "precedence":["default","preset","user"],
+            "local_only":True,"paid_routes":False,"network_routes":False}
+
+
+def inbox_drop_plan(files, existing_outputs=()):
+    """Plan editing whatever raw clips were dropped into a local inbox.
+
+    Modelled on a drop-folder editor: say "edit this" and each local
+    video in the inbox becomes one queued job (local transcribe,
+    caption, render), audio and images are named as supporting media,
+    unsupported files are skipped by name rather than failing the
+    batch, remote paths are rejected, and output names never collide
+    with an existing file or another job in the same batch.
+    """
+    rows=list(files or ())
+    if not rows: raise ValueError("inbox files required")
+    kinds={".mp4":"video",".mov":"video",".mkv":"video",".webm":"video",
+           ".mp3":"audio",".wav":"audio",".m4a":"audio",
+           ".png":"image",".jpg":"image",".jpeg":"image"}
+    taken={str(x) for x in existing_outputs or ()}
+    seen=set(); jobs=[]; supporting=[]; skipped=[]
+    for raw in rows:
+        name=str(raw).strip()
+        if not name or "://" in name or name.startswith("/"):
+            raise ValueError("inbox files must be local relative names")
+        if name in seen: raise ValueError("duplicate inbox file")
+        seen.add(name)
+        stem,dot,ext=name.rpartition(".")
+        kind=kinds.get("."+ext.lower()) if dot else None
+        if kind is None:
+            skipped.append({"file":name,"reason":"unsupported"})
+        elif kind!="video":
+            supporting.append({"file":name,"kind":kind})
+        else:
+            out=stem+"-edited.mp4"; n=2
+            while out in taken:
+                out=f"{stem}-edited-{n}.mp4"; n+=1
+            taken.add(out)
+            jobs.append({"file":name,"output":out,
+                         "steps":["transcribe_local","caption",
+                                  "render_local"]})
+    if not jobs: raise ValueError("inbox needs at least one video")
+    return {"ok":True,"jobs":jobs,"job_count":len(jobs),
+            "supporting":supporting,"skipped":skipped,
+            "overwrite":False,"local_only":True,
+            "paid_routes":False,"network_routes":False}

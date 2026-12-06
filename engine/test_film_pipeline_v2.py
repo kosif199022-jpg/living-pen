@@ -2791,6 +2791,45 @@ def test_filler_color_reject_bad():
         except ValueError: pass
 
 
+
+def test_style_rules_plan():
+    from film_pipeline import style_rules_plan
+    r=style_rules_plan({"caption_size":42,"pace":"calm","zoom":1.0},
+        preset={"pace":"fast","zoom":1.2},
+        user_rules={"caption_size":56,"pace":"calm"})
+    assert r["resolved"]=={"caption_size":56,"pace":"calm","zoom":1.2}
+    assert r["sources"]["caption_size"]=="user"
+    assert r["sources"]["zoom"]=="preset"
+    assert [o["key"] for o in r["overridden"]]==["pace","zoom","caption_size","pace"]
+    assert r["user_keys"]==["caption_size","pace"] and not r["network_routes"]
+
+def test_inbox_drop_plan():
+    from film_pipeline import inbox_drop_plan
+    r=inbox_drop_plan(["talk.mp4","song.mp3","cover.png","notes.txt","clip.mov"],
+        existing_outputs=["talk-edited.mp4"])
+    assert r["job_count"]==2
+    assert r["jobs"][0]["output"]=="talk-edited-2.mp4"
+    assert r["jobs"][1]["output"]=="clip-edited.mp4"
+    assert [s["kind"] for s in r["supporting"]]==["audio","image"]
+    assert r["skipped"]==[{"file":"notes.txt","reason":"unsupported"}]
+    assert not r["overwrite"] and r["local_only"]
+
+def test_style_inbox_reject_bad():
+    from film_pipeline import style_rules_plan, inbox_drop_plan
+    for fn in (lambda: style_rules_plan({}),
+               lambda: style_rules_plan({"a":1},user_rules={"bad-key":2}),
+               lambda: style_rules_plan({"a":1},user_rules={"a":[1]}),
+               lambda: style_rules_plan({"a":1},preset="fast"),
+               lambda: inbox_drop_plan([]),
+               lambda: inbox_drop_plan(["https://x/v.mp4"]),
+               lambda: inbox_drop_plan(["/tmp/v.mp4"]),
+               lambda: inbox_drop_plan(["a.mp4","a.mp4"]),
+               lambda: inbox_drop_plan(["song.mp3"])):
+        try:
+            fn(); raise AssertionError("bad style/inbox plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
