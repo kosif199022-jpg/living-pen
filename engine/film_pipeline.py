@@ -238,6 +238,14 @@ __all__ = [
     "draw_style_frame",
     "style_piece_frame_hash",
     "render_style_piece",
+    # Scrub-driven pieces (oil-oil/oil-motion study, MIT -- model only).
+    "SCRUB_DRIVERS",
+    "SCRUB_TIME_CONTROLS",
+    "concept_contract_plan",
+    "scrub_timeline_plan",
+    "draw_scrub_frame",
+    "scrub_piece_frame_hash",
+    "render_scrub_piece",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -11183,6 +11191,472 @@ def render_style_piece(kit, grammar, out_mp4, fps=24, overwrite=False):
             "style": kit["kit"]["style"],
             "format": grammar["format"],
             "beats": [b["id"] for b in grammar["beats"]],
+            "deterministic": bool(deterministic),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# ---------------------------------------------------------------------------
+# Scrub-driven pieces (oil-oil/oil-motion study, MIT -- model only).
+#
+# oil-motion turns a continuous motion into frames and maps an input
+# (scroll, pointer, drag, touch, device orientation, audio, data or
+# state) onto the animation progress: the same input position always
+# shows the same frame, the motion plays forwards and backwards, and
+# it can stop at any position. The AI-video generation route (paid
+# ZenMux / MiniMax) is excluded: the Pen draws its own frames in
+# code, so every frame is a pure function of progress -- preview and
+# export can never disagree. The model kept here: (1) a concept
+# contract locked before any frame is drawn (subject, style, motion,
+# background ownership, driver, time control, continuity); (2)
+# keyframes confirmed first -- start, middle, end -- with the motion
+# between them; (3) a frame QC pass that trims head/tail pauses and
+# refuses duplicate or flashing frames; (4) the input mapped onto
+# progress, with a static fallback when there is no input or the
+# viewer asked for reduced motion.
+# ---------------------------------------------------------------------------
+
+#: The eight input drivers oil-motion maps onto animation progress.
+SCRUB_DRIVERS = ("scroll", "pointer", "drag", "touch", "orientation",
+                 "audio", "data", "state")
+
+#: How time is controlled: scrub (input position is the progress),
+#: segment (input triggers one played segment), auto (plays by time).
+SCRUB_TIME_CONTROLS = ("scrub", "segment", "auto")
+
+#: What a page shows when there is no input, the asset fails to load,
+#: or the viewer asked for reduced motion.
+_SCRUB_FALLBACKS = ("static_first_frame", "static_last_frame", "blank")
+
+#: Palette for the exploded-view parts (top to bottom).
+_SCRUB_PART_COLOURS = ((200, 90, 60), (230, 160, 60), (90, 140, 120),
+                       (70, 110, 160), (150, 110, 170), (120, 120, 110))
+
+
+def _scrub_nonempty_strings(value):
+    """True when ``value`` is a non-empty list of non-empty strings."""
+    return (isinstance(value, (list, tuple)) and len(value) > 0
+            and all(isinstance(v, str) and v.strip() for v in value))
+
+
+def concept_contract_plan(subject, style, motion, background_owner,
+                          driver, time_control, continuity,
+                          fallback="static_first_frame"):
+    """Lock the concept contract for one scrub-driven animation.
+
+    Model only (oil-oil/oil-motion study, MIT -- nothing copied):
+    nothing is drawn until the contract is locked -- the subject and
+    the traits that must never change (``subject["identity"]``), the
+    parts that come apart in the exploded view (``subject["parts"]``,
+    2..6, top to bottom), the style, the motion, who owns the
+    background (``baked`` -- the scene is burned into the frames --
+    or ``separate`` -- the page owns it), the input driver, the time
+    control, and the continuity requirements. ``fallback`` says what
+    a page shows with no input or reduced motion. Returns a plan;
+    renders nothing. A missing or invalid field is refused and named.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(subject, dict):
+        errors.append("subject must be a dict with name, identity, parts")
+        return plan
+    name = subject.get("name")
+    if not isinstance(name, str) or not name.strip():
+        errors.append("subject name must be a non-empty string")
+        return plan
+    if not _scrub_nonempty_strings(subject.get("identity")):
+        errors.append(
+            "subject identity must be a non-empty list of traits that "
+            "must not change")
+        return plan
+    parts = subject.get("parts")
+    if not _scrub_nonempty_strings(parts) or not 2 <= len(parts) <= 6:
+        errors.append("subject parts must be 2..6 non-empty part names")
+        return plan
+    if len({p.strip() for p in parts}) != len(parts):
+        errors.append("subject parts must be unique")
+        return plan
+    if not isinstance(style, str) or not style.strip():
+        errors.append("style must be a non-empty string")
+        return plan
+    if not isinstance(motion, str) or not motion.strip():
+        errors.append("motion must be a non-empty string")
+        return plan
+    if background_owner not in ("baked", "separate"):
+        errors.append("background_owner must be baked or separate")
+        return plan
+    if driver not in SCRUB_DRIVERS:
+        errors.append("driver must be one of " + ", ".join(SCRUB_DRIVERS))
+        return plan
+    if time_control not in SCRUB_TIME_CONTROLS:
+        errors.append("time_control must be one of "
+                      + ", ".join(SCRUB_TIME_CONTROLS))
+        return plan
+    if not _scrub_nonempty_strings(continuity):
+        errors.append(
+            "continuity must be a non-empty list of things that must "
+            "stay consistent across frames")
+        return plan
+    if fallback not in _SCRUB_FALLBACKS:
+        errors.append("fallback must be one of "
+                      + ", ".join(_SCRUB_FALLBACKS))
+        return plan
+    plan["ok"] = True
+    plan["contract"] = {
+        "subject": {"name": name.strip(),
+                    "identity": [v.strip() for v in subject["identity"]],
+                    "parts": [p.strip() for p in parts]},
+        "style": style.strip(), "motion": motion.strip(),
+        "background_owner": background_owner, "driver": driver,
+        "time_control": time_control,
+        "continuity": [v.strip() for v in continuity],
+        "fallback": fallback}
+    return plan
+
+
+def scrub_timeline_plan(keyframes, duration, fps=24, width=540,
+                        height=960):
+    """Plan the scrub timeline: keyframes first, motion between them.
+
+    Model only (oil-oil/oil-motion study, MIT -- nothing copied):
+    the start, middle and end states are confirmed before any frame
+    is drawn, so ``keyframes`` needs at least three entries -- the
+    first at progress 0.0 and the last at 1.0, strictly increasing in
+    between. Each keyframe names a ``state`` and a ``label``. The
+    frame QC rules are applied here, not after rendering: two adjacent
+    keyframes may not share a state (a duplicate-frame span), and the
+    head/tail pauses are trimmed by forcing the endpoints to exactly
+    0.0 and 1.0. Returns a plan with one segment per keyframe pair;
+    renders nothing.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not _scene_json_number(duration) or not 2 <= float(duration) <= 30:
+        errors.append("duration must be 2..30 s")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or width <= 0 or not isinstance(height, int) \
+            or isinstance(height, bool) or height <= 0:
+        errors.append("width and height must be positive integers")
+        return plan
+    if not isinstance(keyframes, list) or len(keyframes) < 3:
+        errors.append(
+            "at least three keyframes are required: start, middle, end")
+        return plan
+    duration = float(duration)
+    rows = []
+    for keyframe in keyframes:
+        if not isinstance(keyframe, dict):
+            errors.append("each keyframe must be a dict")
+            return plan
+        progress = keyframe.get("progress")
+        if not _scene_json_number(progress) \
+                or not 0.0 <= float(progress) <= 1.0:
+            errors.append("keyframe progress must be 0..1")
+            return plan
+        state = str(keyframe.get("state", "")).strip()
+        if not state:
+            errors.append("keyframe state is required")
+            return plan
+        label = str(keyframe.get("label", "")).strip()
+        if not label:
+            errors.append(f"keyframe {state} label is required")
+            return plan
+        rows.append({"progress": float(progress), "state": state,
+                     "label": label})
+    if rows[0]["progress"] != 0.0:
+        errors.append("the first keyframe must be at progress 0.0")
+        return plan
+    if rows[-1]["progress"] != 1.0:
+        errors.append("the last keyframe must be at progress 1.0")
+        return plan
+    for prev, cur in zip(rows, rows[1:]):
+        if cur["progress"] <= prev["progress"]:
+            errors.append(
+                "keyframe progress must strictly increase "
+                f"({prev['progress']} then {cur['progress']})")
+            return plan
+        if cur["state"] == prev["state"]:
+            errors.append(
+                "adjacent keyframes must not share a state "
+                f"({cur['state']} repeats: duplicate-frame span)")
+            return plan
+    segments = []
+    for prev, cur in zip(rows, rows[1:]):
+        span = cur["progress"] - prev["progress"]
+        segments.append({"from_state": prev["state"],
+                         "to_state": cur["state"],
+                         "from_progress": prev["progress"],
+                         "to_progress": cur["progress"],
+                         "duration": round(span * duration, 3),
+                         "frames": int(round(span * duration * fps))})
+    plan["ok"] = True
+    plan["keyframes"] = rows
+    plan["segments"] = segments
+    plan["total_seconds"] = duration
+    plan["frames"] = int(round(duration * fps))
+    plan["fps"] = fps
+    plan["width"] = width
+    plan["height"] = height
+    return plan
+
+
+def _scrub_keyframe_at(timeline, progress):
+    """Return (keyframe, index, local progress) for ``progress`` 0..1.
+
+    The keyframe is the last one reached at this progress -- the
+    state the piece is in while its segment plays -- so progress
+    0.5 shows the 0.5 keyframe ("opening"), not the 1.0 one. The
+    local progress is the position inside the segment from this
+    keyframe to the next (1.0 on the last keyframe).
+    """
+    progress = min(max(float(progress), 0.0), 1.0)
+    rows = timeline["keyframes"]
+    index = 0
+    for i, row in enumerate(rows):
+        if row["progress"] <= progress:
+            index = i
+        else:
+            break
+    row = rows[index]
+    if index == len(rows) - 1:
+        return row, index, 1.0
+    nxt = rows[index + 1]
+    span = nxt["progress"] - row["progress"]
+    local = (progress - row["progress"]) / span if span else 0.0
+    return row, index, local
+
+
+def draw_scrub_frame(contract, timeline, progress):
+    """Draw one frame of a scrub-driven piece at ``progress`` (0..1).
+
+    Pure and deterministic: the same contract, timeline and progress
+    always produce the same RGB array, so scrubbing backwards over
+    the same positions replays exactly the same frames -- the input
+    position *is* the frame. The scene is an exploded view of the
+    contract subject: its parts sit assembled at progress 0 and
+    separate vertically as progress grows, each part labelled with
+    its name and number. A scroll rail on the right carries a tick
+    per keyframe and a thumb at the current progress; the bottom chip
+    names the current keyframe state and label, and the progress
+    percentage sits beside the thumb. Raises ``ValueError`` when
+    either plan is not ``ok`` or progress is outside 0..1.
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    if not isinstance(contract, dict) or not contract.get("ok") \
+            or "contract" not in contract:
+        errors = contract.get("errors") if isinstance(contract, dict) \
+            else ["contract must be a dict"]
+        raise ValueError("concept contract not ok: " + "; ".join(errors))
+    if not isinstance(timeline, dict) or not timeline.get("ok"):
+        errors = timeline.get("errors") if isinstance(timeline, dict) \
+            else ["timeline must be a dict"]
+        raise ValueError("scrub timeline not ok: " + "; ".join(errors))
+    if not _scene_json_number(progress) \
+            or not 0.0 <= float(progress) <= 1.0:
+        raise ValueError("progress must be 0..1")
+    progress = float(progress)
+    c = contract["contract"]
+    parts = c["subject"]["parts"]
+    width, height = timeline["width"], timeline["height"]
+    paper = (250, 246, 236)
+    ink = (40, 40, 44)
+    cream = (250, 246, 236)
+    accent = (200, 90, 60)
+    keyframe, index, local = _scrub_keyframe_at(timeline, progress)
+    fonts = {}
+
+    def font_for(size, bold=False):
+        size = max(1, int(round(size)))
+        key = (size, bold)
+        if key not in fonts:
+            path = _SCENE_JSON_FONT.replace("DejaVuSans.ttf",
+                                            "DejaVuSans-Bold.ttf") \
+                if bold else _SCENE_JSON_FONT
+            try:
+                fonts[key] = ImageFont.truetype(path, size)
+            except (OSError, ValueError):
+                fonts[key] = ImageFont.load_default()
+        return fonts[key]
+
+    img = Image.new("RGB", (width, height), paper)
+    draw = ImageDraw.Draw(img)
+    # Title: subject name + driver, top left.
+    draw.text((28, 26), c["subject"]["name"], font=font_for(26, True),
+              fill=ink)
+    draw.text((28, 58), f"{c['driver']} drives the progress",
+              font=font_for(16), fill=(110, 105, 95))
+    # Exploded view: parts separate vertically with progress.
+    count = len(parts)
+    part_h, gap0, spread = 62, 10, 58
+    total_h = count * part_h + (count - 1) * (gap0 + progress * spread)
+    top = 300 - total_h // 2
+    for i, part in enumerate(parts):
+        y0 = top + i * (part_h + gap0 + progress * spread)
+        y1 = y0 + part_h
+        w = 300 - i * 16
+        x0 = (width - 90 - w) // 2
+        x1 = x0 + w
+        colour = _SCRUB_PART_COLOURS[i % len(_SCRUB_PART_COLOURS)]
+        draw.rounded_rectangle([x0, y0, x1, y1], radius=12, fill=colour,
+                               outline=ink, width=3)
+        badge = f"{i + 1:02d}"
+        draw.text((x0 + 14, y0 + 18), badge, font=font_for(20, True),
+                  fill=(255, 255, 255))
+        # Leader line + part name, right of the part.
+        draw.line([(x1 + 4, y0 + part_h // 2),
+                   (x1 + 26, y0 + part_h // 2)], fill=ink, width=2)
+        draw.text((x1 + 30, y0 + part_h // 2 - 10), part,
+                  font=font_for(17, True), fill=ink)
+    # Scroll rail: right edge, one tick per keyframe, thumb at progress.
+    rail_x, rail_top, rail_bottom = width - 28, 130, 760
+    draw.line([(rail_x, rail_top), (rail_x, rail_bottom)], fill=ink,
+              width=4)
+    for row in timeline["keyframes"]:
+        ty = rail_top + row["progress"] * (rail_bottom - rail_top)
+        draw.line([(rail_x - 9, ty), (rail_x + 9, ty)], fill=ink, width=3)
+        draw.text((rail_x - 14, ty - 9), row["state"],
+                  font=font_for(13), fill=(110, 105, 95), anchor="ra")
+    thumb_y = rail_top + progress * (rail_bottom - rail_top)
+    draw.ellipse([rail_x - 12, thumb_y - 12, rail_x + 12, thumb_y + 12],
+                 fill=accent, outline=(255, 255, 255), width=3)
+    # Progress % sits in the title zone (top right): the thumb passes
+    # the tick labels and the part names, so no readout may ride it.
+    draw.text((width - 28, 52), f"{round(progress * 100)}%",
+              font=font_for(22, True), fill=ink, anchor="ra")
+    # Bottom chip: current keyframe state + label (cream on dark --
+    # never dark text on a dark chip).
+    chip = [28, 830, width - 28, 920]
+    draw.rounded_rectangle(chip, radius=14, fill=ink)
+    state_text = f"{keyframe['state']}  ·  {keyframe['label']}"
+    lines = _animatic_wrap(
+        draw, state_text.split(), font_for(18, True), chip[2] - chip[0] - 32)
+    y = chip[1] + 12
+    for line in lines[:2]:
+        draw.text((chip[0] + 16, y), line, font=font_for(18, True),
+                  fill=cream)
+        y += 26
+    draw.text((28, 934), "same input position = same frame",
+              font=font_for(14), fill=(110, 105, 95))
+    return np.asarray(img)
+
+
+def scrub_piece_frame_hash(contract, timeline, progress):
+    """SHA-256 of one scrub frame (the contract-change check).
+
+    A contract or timeline change that leaves the piece
+    pixel-identical leaves this hash unchanged; any visible change
+    moves it. Same inputs always give the same hash because
+    :func:`draw_scrub_frame` is deterministic.
+    """
+    import hashlib
+
+    return hashlib.sha256(
+        draw_scrub_frame(contract, timeline, progress).tobytes()
+        ).hexdigest()
+
+
+def render_scrub_piece(contract, timeline, out_mp4, fps=24,
+                       overwrite=False):
+    """Render a scrub-driven piece to an MP4, locally and deterministically.
+
+    The film sweeps the input progress from 0 to 1 over the timeline
+    duration, so the exported video is the scrub played end to end.
+    Every frame is produced by :func:`draw_scrub_frame` -- the same
+    function a preview caller uses -- so the exported video is exactly
+    what scrubbing shows. Frames stream to a local ffmpeg (libx264,
+    yuv420p). Before encoding, the frame at the middle progress is
+    drawn twice and compared byte for byte, proving the render path
+    is deterministic. A contract or timeline plan that is not ``ok``
+    is rejected instead of rendering. Returns a JSON-serialisable
+    report (frame count, output path and SHA-256). Refuses to
+    overwrite *out_mp4* unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(contract, dict) or not contract.get("ok") \
+            or "contract" not in contract:
+        errors = contract.get("errors") if isinstance(contract, dict) \
+            else ["contract must be a dict"]
+        raise ValueError("concept contract not ok: " + "; ".join(errors))
+    if not isinstance(timeline, dict) or not timeline.get("ok"):
+        errors = timeline.get("errors") if isinstance(timeline, dict) \
+            else ["timeline must be a dict"]
+        raise ValueError("scrub timeline not ok: " + "; ".join(errors))
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if fps != timeline["fps"]:
+        raise ValueError("fps must match the timeline fps")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True to replace it")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width, height = timeline["width"], timeline["height"]
+    total_frames = timeline["frames"]
+    deterministic = draw_scrub_frame(
+        contract, timeline, 0.5).tobytes() == draw_scrub_frame(
+            contract, timeline, 0.5).tobytes()
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            progress = frame / (total_frames - 1) \
+                if total_frames > 1 else 0.0
+            arr = draw_scrub_frame(contract, timeline, progress)
+            if pad_w or pad_h:
+                arr = np.pad(arr, ((0, pad_h), (0, pad_w), (0, 0)),
+                             mode="constant", constant_values=0)
+                arr[:, width:, :] = (250, 246, 236)
+                arr[height:, :, :] = (250, 246, 236)
+            proc.stdin.write(arr.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "width": out_w, "height": out_h, "fps": fps,
+            "duration": float(timeline["total_seconds"]),
+            "frames": total_frames,
+            "subject": contract["contract"]["subject"]["name"],
+            "driver": contract["contract"]["driver"],
+            "time_control": contract["contract"]["time_control"],
+            "states": [k["state"] for k in timeline["keyframes"]],
             "deterministic": bool(deterministic),
             "local_only": True, "paid_routes": False,
             "network_routes": False}

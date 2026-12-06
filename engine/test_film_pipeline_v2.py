@@ -4251,6 +4251,138 @@ def test_render_style_piece_styles_and_boil():
             except ValueError:
                 pass
 
+
+def _scrub_contract():
+    from film_pipeline import concept_contract_plan
+    return concept_contract_plan(
+        {"name": "Lantern", "identity": ["brass body", "warm glass"],
+         "parts": ["cap", "glass", "ring", "base"]},
+        "warm workshop", "parts separate as you scroll",
+        "separate", "scroll", "scrub",
+        ["brass stays brass", "glass stays warm"])
+
+
+def _scrub_timeline():
+    from film_pipeline import scrub_timeline_plan
+    return scrub_timeline_plan([
+        {"progress": 0.0, "state": "assembled",
+         "label": "the lantern whole"},
+        {"progress": 0.5, "state": "opening",
+         "label": "parts lift apart"},
+        {"progress": 1.0, "state": "exploded",
+         "label": "every part on show"}], 3.0, fps=24)
+
+
+def test_concept_contract_plan_accepts_and_rejects():
+    from film_pipeline import concept_contract_plan
+    contract = _scrub_contract()
+    assert contract["ok"] and contract["errors"] == []
+    assert contract["contract"]["subject"]["parts"] == [
+        "cap", "glass", "ring", "base"]
+    assert contract["contract"]["driver"] == "scroll"
+    assert contract["contract"]["fallback"] == "static_first_frame"
+    bad = concept_contract_plan(
+        {"name": " ", "identity": ["x"], "parts": ["a", "b"]},
+        "s", "m", "separate", "scroll", "scrub", ["c"])
+    assert not bad["ok"] and "subject name" in bad["errors"][0]
+    bad = concept_contract_plan(
+        {"name": "L", "identity": [], "parts": ["a", "b"]},
+        "s", "m", "separate", "scroll", "scrub", ["c"])
+    assert not bad["ok"] and "identity" in bad["errors"][0]
+    bad = concept_contract_plan(
+        {"name": "L", "identity": ["x"], "parts": ["only-one"]},
+        "s", "m", "separate", "scroll", "scrub", ["c"])
+    assert not bad["ok"] and "parts" in bad["errors"][0]
+    bad = concept_contract_plan(
+        {"name": "L", "identity": ["x"], "parts": ["a", "b"]},
+        "s", "m", "separate", "mouse", "scrub", ["c"])
+    assert not bad["ok"] and "driver" in bad["errors"][0]
+    bad = concept_contract_plan(
+        {"name": "L", "identity": ["x"], "parts": ["a", "b"]},
+        "s", "m", "baked-in", "scroll", "scrub", ["c"])
+    assert not bad["ok"] and "background_owner" in bad["errors"][0]
+    bad = concept_contract_plan(
+        {"name": "L", "identity": ["x"], "parts": ["a", "b"]},
+        "s", "m", "separate", "scroll", "scrub", ["c"],
+        fallback="vanish")
+    assert not bad["ok"] and "fallback" in bad["errors"][0]
+
+
+def test_scrub_timeline_plan_rejects_bad():
+    from film_pipeline import scrub_timeline_plan
+    timeline = _scrub_timeline()
+    assert timeline["ok"] and timeline["errors"] == []
+    assert timeline["frames"] == 72
+    assert [s["from_state"] for s in timeline["segments"]] == [
+        "assembled", "opening"]
+    assert timeline["segments"][0]["frames"] == 36
+    too_few = scrub_timeline_plan([
+        {"progress": 0.0, "state": "a", "label": "start"},
+        {"progress": 1.0, "state": "b", "label": "end"}], 3.0)
+    assert not too_few["ok"] and "three keyframes" in too_few["errors"][0]
+    no_start = scrub_timeline_plan([
+        {"progress": 0.1, "state": "a", "label": "start"},
+        {"progress": 0.5, "state": "b", "label": "mid"},
+        {"progress": 1.0, "state": "c", "label": "end"}], 3.0)
+    assert not no_start["ok"] and "0.0" in no_start["errors"][0]
+    no_end = scrub_timeline_plan([
+        {"progress": 0.0, "state": "a", "label": "start"},
+        {"progress": 0.5, "state": "b", "label": "mid"},
+        {"progress": 0.9, "state": "c", "label": "end"}], 3.0)
+    assert not no_end["ok"] and "1.0" in no_end["errors"][0]
+    backwards = scrub_timeline_plan([
+        {"progress": 0.0, "state": "a", "label": "start"},
+        {"progress": 0.6, "state": "b", "label": "mid"},
+        {"progress": 0.5, "state": "c", "label": "end"},
+        {"progress": 1.0, "state": "d", "label": "done"}], 3.0)
+    assert not backwards["ok"] and "increase" in backwards["errors"][0]
+    duplicate = scrub_timeline_plan([
+        {"progress": 0.0, "state": "a", "label": "start"},
+        {"progress": 0.5, "state": "a", "label": "same again"},
+        {"progress": 1.0, "state": "b", "label": "end"}], 3.0)
+    assert not duplicate["ok"] and "duplicate-frame" in duplicate["errors"][0]
+
+
+def test_scrub_piece_renders_and_hashes():
+    from film_pipeline import (concept_contract_plan, draw_scrub_frame,
+                               render_scrub_piece, scrub_piece_frame_hash)
+    contract = _scrub_contract()
+    timeline = _scrub_timeline()
+    h0 = scrub_piece_frame_hash(contract, timeline, 0.0)
+    assert h0 == scrub_piece_frame_hash(contract, timeline, 0.0)
+    assert len(h0) == 64
+    assert h0 != scrub_piece_frame_hash(contract, timeline, 0.5)
+    assert h0 != scrub_piece_frame_hash(contract, timeline, 1.0)
+    other = concept_contract_plan(
+        {"name": "Lantern", "identity": ["brass body", "warm glass"],
+         "parts": ["cap", "glass", "ring"]},
+        "warm workshop", "parts separate as you scroll",
+        "separate", "scroll", "scrub",
+        ["brass stays brass", "glass stays warm"])
+    assert scrub_piece_frame_hash(other, timeline, 0.5) != \
+        scrub_piece_frame_hash(contract, timeline, 0.5)
+    import numpy as np
+    import tempfile
+    start = draw_scrub_frame(contract, timeline, 0.0)
+    end = draw_scrub_frame(contract, timeline, 1.0)
+    assert start.shape == (960, 540, 3) and end.shape == (960, 540, 3)
+    assert not np.array_equal(start, end)
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "scrub.mp4")
+        rep = render_scrub_piece(contract, timeline, out, fps=24,
+                                 overwrite=False)
+        assert rep["ok"] and rep["frames"] == 72, rep
+        assert rep["deterministic"] and len(rep["sha256"]) == 64
+        assert rep["driver"] == "scroll"
+        assert rep["states"] == ["assembled", "opening", "exploded"]
+        assert os.path.getsize(out) > 1000
+        try:
+            render_scrub_piece(contract, timeline, out, fps=24,
+                               overwrite=False)
+            raise AssertionError("overwrite without flag rendered")
+        except ValueError:
+            pass
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

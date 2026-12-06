@@ -12,7 +12,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       walkthrough.mp4 + walkthrough_report.json,
       launch_film.mp4 + launch_film_report.json,
       animatic.mp4 + animatic_report.json,
-      style_piece.mp4 + style_piece_report.json.
+      style_piece.mp4 + style_piece_report.json,
+      scrub_piece.mp4 + scrub_piece_report.json.
 """
 import json
 import os
@@ -20,14 +21,17 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from film_pipeline import (animatic_plan, launch_film_structure_plan,
+from film_pipeline import (animatic_plan, concept_contract_plan,
+                           launch_film_structure_plan,
                            make_shot, make_storyboard,
                            render_animatic, render_diary_page_reveal,
                            render_launch_film, render_motion_ir,
                            render_paper_collage_scene, render_scene_json,
-                           render_style_piece, render_thread_video,
+                           render_scrub_piece, render_style_piece,
+                           render_thread_video,
                            render_walkthrough, render_whiteboard_drawon,
-                           run_pipeline, story_grammar_plan,
+                           run_pipeline, scrub_timeline_plan,
+                           story_grammar_plan,
                            style_kit_plan, total_duration,
                            upgrade_manifest_plan, validate_storyboard,
                            vo_word_budget_plan)
@@ -423,6 +427,38 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(style_video, fh, indent=2)
 
+    # Scrub-driven piece: a lantern that comes apart as you scroll
+    # (oil-oil/oil-motion model) -- the contract locks the subject,
+    # the keyframes are confirmed first, and the same input position
+    # always shows the same frame.
+    scrub_contract = concept_contract_plan(
+        {"name": "Lantern",
+         "identity": ["brass body", "warm glass"],
+         "parts": ["cap", "glass", "ring", "base"]},
+        "warm workshop", "parts separate as you scroll",
+        "separate", "scroll", "scrub",
+        ["brass stays brass", "glass stays warm"])
+    assert scrub_contract["ok"], scrub_contract["errors"]
+    scrub_timeline = scrub_timeline_plan([
+        {"progress": 0.0, "state": "assembled",
+         "label": "the lantern whole"},
+        {"progress": 0.5, "state": "opening",
+         "label": "parts lift apart"},
+        {"progress": 1.0, "state": "exploded",
+         "label": "every part on show"}], 3.0, fps=24)
+    assert scrub_timeline["ok"], scrub_timeline["errors"]
+    scrub_video = render_scrub_piece(
+        scrub_contract, scrub_timeline,
+        os.path.join(OUT_DIR, "scrub_piece.mp4"), fps=24, overwrite=True)
+    print("scrub piece:", scrub_video["subject"], scrub_video["frames"],
+          "frames,", scrub_video["duration"], "s, driver:",
+          scrub_video["driver"], ", deterministic:",
+          scrub_video["deterministic"])
+    print("wrote", scrub_video["out_mp4"], scrub_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "scrub_piece_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(scrub_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -437,7 +473,8 @@ def main():
                    "walkthrough": walkthrough_video,
                    "launch_film": launch_film_video,
                    "animatic": animatic_video,
-                   "style_piece": style_video}, fh, indent=2)
+                   "style_piece": style_video,
+                   "scrub_piece": scrub_video}, fh, indent=2)
     print("wrote", out)
     return 0
 
