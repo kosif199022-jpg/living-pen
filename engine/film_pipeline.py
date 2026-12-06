@@ -293,6 +293,14 @@ __all__ = [
     "draw_launch_pack_frame",
     "launch_pack_frame_hash",
     "render_launch_pack_piece",
+    # UI continuity (WoYun520/continuity-craft study,
+    # MIT -- model only).
+    "flip_opacity",
+    "flip_transition_plan",
+    "continuity_compare_plan",
+    "draw_flip_frame",
+    "flip_frame_hash",
+    "render_flip_reel",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -15534,3 +15542,524 @@ def verify_delivery(path, expected=None, max_peak_dbfs=-1.0,
         checks["mean_loudness"] = True
     report["ok"] = all(checks.values())
     return report
+
+# ---------------------------------------------------------------------------
+# UI continuity: FLIP shared-element transitions + anti-ghosting windows
+# (WoYun520/continuity-craft study, MIT -- model only).
+# ---------------------------------------------------------------------------
+
+_FLIP_GHOST_OUT = (0.25, 0.35)
+_FLIP_GHOST_IN = (0.45, 0.55)
+_FLIP_DESKTOP_FACTOR = 2.0 / 3.0
+_FLIP_DURATION_MIN_S = 0.3
+_FLIP_DURATION_MAX_S = 1.2
+_FLIP_CANVAS_MARGIN_PX = 8
+_FLIP_GRID_GAP_PX = 16
+_FLIP_PAPER = (244, 240, 232)
+_FLIP_INK = (28, 28, 32)
+_FLIP_MUTED = (120, 118, 112)
+_FLIP_CARD = (0, 150, 136)
+_FLIP_SIBLING = (198, 194, 186)
+_FLIP_DIVIDER = (180, 176, 168)
+_FLIP_BAR_BG = (210, 206, 198)
+
+
+def flip_opacity(progress, role):
+    """Opacity of an element at transition progress ``progress``.
+
+    Model only (continuity-craft study, MIT): the anti-ghosting
+    windows -- an outgoing element fades out inside 25-35% of the
+    transition, an incoming element fades in past 45-55%, so the
+    two never overlap as ghosts. ``role`` is "outgoing" or
+    "incoming"; anything else, or a progress outside 0..1, is
+    refused. Returns a float 0..1.
+    """
+    if not _workprint_number(progress) \
+            or not 0.0 <= float(progress) <= 1.0:
+        raise ValueError("progress must be a number in 0..1")
+    if role == "outgoing":
+        start, end = _FLIP_GHOST_OUT
+        if progress <= start:
+            return 1.0
+        if progress >= end:
+            return 0.0
+        return 1.0 - (float(progress) - start) / (end - start)
+    if role == "incoming":
+        start, end = _FLIP_GHOST_IN
+        if progress <= start:
+            return 0.0
+        if progress >= end:
+            return 1.0
+        return (float(progress) - start) / (end - start)
+    raise ValueError("role must be 'outgoing' or 'incoming'")
+
+
+def _flip_rect(value, name, width, height):
+    """Validate a (x, y, w, h) rect inside the canvas."""
+    if not isinstance(value, (tuple, list)) or len(value) != 4:
+        raise ValueError(f"{name} must be a (x, y, w, h) rect")
+    if any(not isinstance(v, int) or isinstance(v, bool)
+           for v in value):
+        raise ValueError(f"{name} must hold four integers")
+    x, y, w, h = value
+    if w <= 0 or h <= 0:
+        raise ValueError(f"{name} must have positive size")
+    if x < _FLIP_CANVAS_MARGIN_PX or y < _FLIP_CANVAS_MARGIN_PX \
+            or x + w > width - _FLIP_CANVAS_MARGIN_PX \
+            or y + h > height - _FLIP_CANVAS_MARGIN_PX:
+        raise ValueError(
+            f"{name} must sit inside the canvas with a "
+            f"{_FLIP_CANVAS_MARGIN_PX} px margin")
+    return (x, y, w, h)
+
+
+def _flip_grid_cells(from_rect):
+    """The 2x2 grid cells around ``from_rect`` (top-left cell)."""
+    x, y, w, h = from_rect
+    gap = _FLIP_GRID_GAP_PX
+    return [(x, y, w, h), (x + w + gap, y, w, h),
+            (x, y + h + gap, w, h),
+            (x + w + gap, y + h + gap, w, h)]
+
+
+def flip_transition_plan(from_rect, to_rect, label, device="mobile",
+                         duration=None, width=540, height=480,
+                         fps=24):
+    """Plan a FLIP shared-element transition (First/Last/Invert/Play).
+
+    Model only (continuity-craft study, MIT): one element moves
+    from its grid cell (``from_rect``) to its hero place
+    (``to_rect``) while the card's old-position ghost fades out
+    inside the 25-35% window and the hero content fades in past
+    45-55% -- transform and opacity only, never layout jumps.
+    The sibling cards stay put: only the moving element and its
+    ghost take part in the transition. ``duration``
+    is the mobile duration, 0.3..1.2 s (default 0.6); on desktop
+    the same transition runs at ~2/3 of the mobile duration, the
+    study's desktop speed calibration. ``from_rect`` and
+    ``to_rect`` must differ, or nothing moves and there is no
+    transition. The plan is in one half's space (default
+    540x480); the compare reel stacks two halves. Returns a
+    plan; renders nothing.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or width <= 0 or not isinstance(height, int) \
+            or isinstance(height, bool) or height <= 0:
+        errors.append("width and height must be positive integers")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    try:
+        from_rect = _flip_rect(from_rect, "from_rect", width, height)
+        to_rect = _flip_rect(to_rect, "to_rect", width, height)
+    except ValueError as exc:
+        errors.append(str(exc))
+        return plan
+    if from_rect == to_rect:
+        errors.append(
+            "from_rect and to_rect must differ -- nothing moves, "
+            "so there is no transition")
+        return plan
+    label = label.strip() if isinstance(label, str) else ""
+    if not label:
+        errors.append("label must name the moving element")
+        return plan
+    if len(label) > 40:
+        errors.append("label must fit in 40 characters")
+        return plan
+    if device not in ("mobile", "desktop"):
+        errors.append("device must be 'mobile' or 'desktop'")
+        return plan
+    if duration is None:
+        duration_mobile = 0.6
+    elif _workprint_number(duration) \
+            and _FLIP_DURATION_MIN_S <= float(duration) \
+            <= _FLIP_DURATION_MAX_S:
+        duration_mobile = float(duration)
+    else:
+        errors.append(
+            "duration must be 0.3..1.2 s (mobile)")
+        return plan
+    if device == "desktop":
+        duration_eff = round(
+            duration_mobile * _FLIP_DESKTOP_FACTOR, 3)
+    else:
+        duration_eff = duration_mobile
+    fingerprint = hashlib.sha256(json.dumps(
+        {"from_rect": from_rect, "to_rect": to_rect,
+         "label": label, "device": device,
+         "duration_mobile": duration_mobile,
+         "duration": duration_eff, "width": width,
+         "height": height, "fps": fps,
+         "ghost_out": _FLIP_GHOST_OUT,
+         "ghost_in": _FLIP_GHOST_IN},
+        sort_keys=True).encode("utf-8")).hexdigest()
+    plan["ok"] = True
+    plan["from_rect"] = from_rect
+    plan["to_rect"] = to_rect
+    plan["label"] = label
+    plan["device"] = device
+    plan["duration_mobile"] = duration_mobile
+    plan["duration"] = duration_eff
+    plan["fps"] = fps
+    plan["width"] = width
+    plan["height"] = height
+    plan["frames"] = int(round(duration_eff * fps))
+    plan["ghost_out"] = _FLIP_GHOST_OUT
+    plan["ghost_in"] = _FLIP_GHOST_IN
+    plan["easing"] = "spring"
+    plan["fingerprint"] = fingerprint
+    return plan
+
+
+def continuity_compare_plan(flip_plan, duration=4.0, fps=24):
+    """Plan a before/after compare reel: Default AI snap vs FLIP.
+
+    Model only (continuity-craft study, MIT): the study's Live
+    Studio shows every pattern as a synced Before (``Default
+    AI``) vs After (``Continuity``) compare -- the same content,
+    the same clock, the difference is the motion. The top half
+    teleports the card at the midpoint of the transition window
+    with no easing and no ghost windows; the bottom half runs
+    the FLIP with the anti-ghosting windows. The transition
+    runs in the middle 60% of the duration (start 20%, end
+    80%) so the viewer sees the grid state, the move, and the
+    hero state. Both halves end on the same frame -- the grid
+    plus the hero card -- so the compare is the motion, not a
+    different end state. The 2x2 grid around the moving card must fit in
+    the half and the hero rect must sit below it, or the plan
+    is refused naming the clash. Returns a plan keyed to the
+    flip plan by fingerprint; renders nothing.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(flip_plan, dict) or not flip_plan.get("ok") \
+            or "fingerprint" not in flip_plan:
+        errors.append("flip plan must be an ok flip_transition_plan")
+        return plan
+    if not _workprint_number(duration) \
+            or not 2 <= float(duration) <= 8:
+        errors.append("duration must be 2..8 s")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    if fps != flip_plan["fps"]:
+        errors.append("fps must match the flip plan")
+        return plan
+    duration = float(duration)
+    width, half_h = flip_plan["width"], flip_plan["height"]
+    cells = _flip_grid_cells(flip_plan["from_rect"])
+    for cell in cells:
+        try:
+            _flip_rect(cell, "grid cell", width, half_h)
+        except ValueError as exc:
+            errors.append(str(exc))
+            return plan
+    grid_bottom = max(c[1] + c[3] for c in cells)
+    if flip_plan["to_rect"][1] < grid_bottom + 12:
+        errors.append(
+            "to_rect must sit below the grid (at least 12 px "
+            f"under its bottom at y={grid_bottom})")
+        return plan
+    start = round(0.2 * duration, 3)
+    end = round(0.8 * duration, 3)
+    fingerprint = hashlib.sha256(json.dumps(
+        {"flip_fingerprint": flip_plan["fingerprint"],
+         "duration": duration, "fps": fps,
+         "start": start, "end": end},
+        sort_keys=True).encode("utf-8")).hexdigest()
+    plan["ok"] = True
+    plan["flip"] = flip_plan
+    plan["grid"] = cells
+    plan["duration"] = duration
+    plan["fps"] = fps
+    plan["width"] = width
+    plan["height"] = half_h * 2
+    plan["half_height"] = half_h
+    plan["start"] = start
+    plan["end"] = end
+    plan["halves"] = ("snap", "flip")
+    plan["labels"] = ("DEFAULT AI · SNAP", "CONTINUITY · FLIP")
+    plan["frames"] = int(round(duration * fps))
+    plan["fingerprint"] = fingerprint
+    return plan
+
+
+def _flip_lerp_rect(from_rect, to_rect, e):
+    """Interpolate a rect by factor ``e`` (spring may overshoot)."""
+    return tuple(int(round(f + (t - f) * e))
+                 for f, t in zip(from_rect, to_rect))
+
+
+def _flip_clamp_rect(rect, width, height):
+    """Keep a rect inside the canvas (spring overshoot guard)."""
+    x, y, w, h = rect
+    x = max(_FLIP_CANVAS_MARGIN_PX,
+            min(x, width - _FLIP_CANVAS_MARGIN_PX - w))
+    y = max(_FLIP_CANVAS_MARGIN_PX,
+            min(y, height - _FLIP_CANVAS_MARGIN_PX - h))
+    return (x, y, w, h)
+
+
+def draw_flip_frame(compare_plan, t):
+    """Draw one frame of the compare reel.
+
+    One pure deterministic drawFrame shared by preview and MP4
+    export: the same (plan, t) always draws the same pixels.
+    The top half is the snap: the card sits in its grid cell
+    until the midpoint of the transition window, then teleports
+    to the hero rect and its content appears at once. The bottom
+    half is the FLIP: the card travels with a spring ease, its
+    old-position ghost outline fades out inside 25-35% of the
+    window, and the hero content fades in past 45-55%. The
+    sibling cards stay visible in both halves, so both halves
+    end on the same frame. A progress bar at the bottom of
+    each half shows the transition. Returns a uint8
+    ``(H, W, 3)`` array.
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(compare_plan, dict) \
+            or not compare_plan.get("ok") \
+            or "flip" not in compare_plan:
+        raise ValueError("compare plan not ok")
+    duration = compare_plan["duration"]
+    if not _scene_json_number(t) or not 0 <= float(t) <= duration:
+        raise ValueError("t must be within the compare duration")
+    t = float(t)
+    flip = compare_plan["flip"]
+    width, height = compare_plan["width"], compare_plan["height"]
+    half_h = compare_plan["half_height"]
+    start, end = compare_plan["start"], compare_plan["end"]
+    if t <= start:
+        progress = 0.0
+    elif t >= end:
+        progress = 1.0
+    else:
+        progress = (t - start) / (end - start)
+    # The window edges are rounded seconds, so the raw ratio
+    # lands on 0.4999999999999999 at the exact midpoint; round
+    # it, or the snap teleport and the ghost windows miss their
+    # boundary frames by one.
+    progress = round(progress, 6)
+    img = Image.new("RGB", (width, height), _FLIP_PAPER)
+    draw = ImageDraw.Draw(img)
+    label_font = _taste_font(20, bold=True)
+    title_font = _taste_font(24, bold=True)
+    small_font = _taste_font(18)
+    from_rect = flip["from_rect"]
+    to_rect = flip["to_rect"]
+    siblings = [c for c in compare_plan["grid"]
+                if c != from_rect]
+    for half, oy in enumerate((0, half_h)):
+        kind = compare_plan["halves"][half]
+        draw.text((24, oy + 16), compare_plan["labels"][half],
+                  font=label_font, fill=_FLIP_INK)
+        # Sibling cards stay visible in both halves: they are
+        # not part of the transition, only the moving card and
+        # its ghost are.
+        for cell in siblings:
+            draw.rounded_rectangle(
+                [cell[0], oy + cell[1],
+                 cell[0] + cell[2], oy + cell[1] + cell[3]],
+                radius=10, fill=_FLIP_SIBLING,
+                outline=_FLIP_MUTED, width=2)
+        # The FLIP's outgoing ghost: the card's old-position
+        # outline, fading out inside the 25-35% window. It is
+        # drawn under the card, so at progress 0 it is hidden
+        # behind it and only shows once the card has left.
+        if kind == "flip":
+            ghost_opacity = flip_opacity(progress, "outgoing")
+            if ghost_opacity > 0.0:
+                ghost = _taste_mix(_FLIP_PAPER, _FLIP_CARD,
+                                   ghost_opacity)
+                draw.rounded_rectangle(
+                    [from_rect[0], oy + from_rect[1],
+                     from_rect[0] + from_rect[2],
+                     oy + from_rect[1] + from_rect[3]],
+                    radius=10, outline=ghost, width=3)
+        # The moving card.
+        if kind == "snap":
+            rect = from_rect if progress < 0.5 else to_rect
+            content_opacity = 1.0 if progress >= 0.5 else 0.0
+        else:
+            eased = _taste_ease("spring", progress)
+            rect = _flip_clamp_rect(
+                _flip_lerp_rect(from_rect, to_rect, eased),
+                width, half_h)
+            content_opacity = flip_opacity(progress, "incoming")
+        draw.rounded_rectangle(
+            [rect[0], oy + rect[1],
+             rect[0] + rect[2], oy + rect[1] + rect[3]],
+            radius=10, fill=_FLIP_CARD)
+        # Hero content: the label plus two text bars, fading in
+        # with the incoming ghost window (FLIP) or appearing at
+        # once with the teleport (snap).
+        if content_opacity > 0.0 and rect[2] >= 200:
+            text_fill = _taste_mix(
+                _FLIP_CARD, (255, 255, 255), content_opacity)
+            bar_fill = _taste_mix(
+                _FLIP_CARD, (220, 245, 242), content_opacity)
+            draw.text((rect[0] + 16, oy + rect[1] + 16),
+                      flip["label"], font=title_font, fill=text_fill)
+            bar_w = int((rect[2] - 32) * 0.85)
+            draw.rectangle(
+                [rect[0] + 16, oy + rect[1] + 58,
+                 rect[0] + 16 + bar_w, oy + rect[1] + 68],
+                fill=bar_fill)
+            draw.rectangle(
+                [rect[0] + 16, oy + rect[1] + 78,
+                 rect[0] + 16 + int(bar_w * 0.7),
+                 oy + rect[1] + 88],
+                fill=bar_fill)
+        # Transition progress bar at the bottom of the half.
+        bar_y = oy + half_h - 24
+        draw.rectangle([24, bar_y, width - 24, bar_y + 6],
+                       fill=_FLIP_BAR_BG)
+        draw.rectangle(
+            [24, bar_y,
+             24 + int((width - 48) * progress), bar_y + 6],
+            fill=_FLIP_CARD)
+        # Top-right, not bottom-left: the hero card grows over
+        # the bottom-left corner once it has landed.
+        draw.text((width - 64, oy + 16),
+                  f"{int(round(progress * 100))}%",
+                  font=small_font, fill=_FLIP_MUTED)
+    draw.line([(0, half_h), (width, half_h)], fill=_FLIP_DIVIDER,
+              width=3)
+    return np.asarray(img, dtype=np.uint8)
+
+
+def flip_frame_hash(compare_plan, t):
+    """SHA-256 of one compare-reel frame (determinism proof)."""
+    import hashlib
+    return hashlib.sha256(
+        draw_flip_frame(compare_plan, t).tobytes()).hexdigest()
+
+
+def render_flip_reel(compare_plan, out_dir, fps=24, overwrite=False):
+    """Render the before/after compare reel as one MP4.
+
+    Model only (continuity-craft study, MIT): the reel runs the
+    same card move twice on one clock -- snap on top, FLIP below
+    -- from the same deterministic drawFrame a preview caller
+    uses, so preview and export are frame for frame the same.
+    The render is refused unless the compare plan is ``ok`` and
+    ``fps`` matches it. Before encoding, the mid-time frame is
+    drawn twice and compared byte for byte, proving the render
+    path is deterministic. Returns a JSON-serialisable report.
+    Refuses to overwrite an existing MP4 unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(compare_plan, dict) \
+            or not compare_plan.get("ok") \
+            or "fingerprint" not in compare_plan \
+            or "flip" not in compare_plan \
+            or "duration" not in compare_plan \
+            or "fps" not in compare_plan:
+        errors = compare_plan.get("errors") \
+            if isinstance(compare_plan, dict) \
+            else ["compare plan must be a dict"]
+        raise ValueError("compare plan not ok: "
+                         + "; ".join(errors))
+    # The stored fingerprint must match a fresh recomputation
+    # from the embedded flip plan: a tampered fingerprint, or a
+    # flip plan swapped after the compare was made, is refused.
+    expect = continuity_compare_plan(
+        compare_plan.get("flip"), duration=compare_plan["duration"],
+        fps=compare_plan["fps"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != compare_plan["fingerprint"]:
+        raise ValueError(
+            "compare plan fingerprint mismatch: the flip plan "
+            "does not match the compare plan")
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if fps != compare_plan["fps"]:
+        raise ValueError("fps must match the compare plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = compare_plan["width"]
+    height = compare_plan["height"]
+    duration = compare_plan["duration"]
+    total_frames = int(round(duration * fps))
+    out_mp4 = os.path.join(out_dir, "flip_compare.mp4")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(f"{out_mp4} exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = draw_flip_frame(compare_plan, t)
+        arr = np.asarray(arr)
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_flip_frame must return a uint8 array of "
+                f"shape (height, width, 3), got shape {arr.shape} "
+                f"dtype {arr.dtype}")
+        return arr
+
+    mid = duration / 2
+    deterministic = _draw(mid).tobytes() == _draw(mid).tobytes()
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
+           "-r", str(fps), "-i", "-", "-an",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            proc.stdin.write(_draw(frame / fps).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(
+                f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(), "frames": total_frames,
+            "duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "deterministic": bool(deterministic),
+            "compare_fingerprint": compare_plan["fingerprint"],
+            "flip_fingerprint":
+                compare_plan["flip"]["fingerprint"],
+            "halves": compare_plan["halves"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}

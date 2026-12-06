@@ -24,7 +24,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       launch_pack.mp4 + launch_pack_qa_sheet.png
       + launch_pack_report.json,
       style_batch/ + style_batch_report.json,
-      workprint/workprint.mp4 + workprint_report.json.
+      workprint/workprint.mp4 + workprint_report.json,
+      flip_compare/flip_compare.mp4 + flip_compare_report.json.
 """
 import json
 import os
@@ -33,13 +34,16 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_pipeline import (animatic_plan, causal_arc_plan,
-                           concept_contract_plan, doubt_proof_plan,
-                           dual_master_audio_plan, graph_countup_plan,
+                           concept_contract_plan,
+                           continuity_compare_plan, doubt_proof_plan,
+                           draw_flip_frame, dual_master_audio_plan,
+                           flip_transition_plan, graph_countup_plan,
                            launch_film_structure_plan, launch_pack_plan,
                            make_shot, make_storyboard,
                            math_explainer_plan, qa_sheet_gate_plan,
                            qc_rendered_video, render_animatic,
-                           render_diary_page_reveal, render_graph_countup,
+                           render_diary_page_reveal, render_flip_reel,
+                           render_graph_countup,
                            render_launch_film, render_launch_pack_piece,
                            render_math_explainer, render_motion_ir,
                            render_paper_collage_scene, render_qc_plan,
@@ -692,6 +696,52 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(workprint_video, fh, indent=2)
 
+    # UI continuity compare (continuity-craft model, wired in):
+    # one card FLIPs from its grid cell to the hero card; the
+    # top half teleports it (Default AI snap), the bottom half
+    # runs the FLIP with the anti-ghosting windows.
+    flip_plan = flip_transition_plan(
+        (142, 60, 120, 90), (40, 270, 460, 140), "Card title",
+        device="mobile", duration=0.6, width=540, height=480,
+        fps=24)
+    assert flip_plan["ok"], flip_plan["errors"]
+    flip_compare = continuity_compare_plan(flip_plan, duration=4.0,
+                                          fps=24)
+    assert flip_compare["ok"], flip_compare["errors"]
+    flip_video = render_flip_reel(
+        flip_compare, os.path.join(OUT_DIR, "flip_compare"),
+        fps=24, overwrite=True)
+    flip_delivery = verify_delivery(
+        flip_video["out_mp4"],
+        {"duration_s": 4.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert flip_delivery["ok"], flip_delivery
+    flip_video["delivery"] = flip_delivery
+    # Frame hashes at the window edges prove the same drawFrame
+    # feeds preview and export.
+    import hashlib
+
+    flip_hashes = {
+        "hash_t0.4": hashlib.sha256(
+            draw_flip_frame(flip_compare, 0.4).tobytes()
+            ).hexdigest(),
+        "hash_t2.0": hashlib.sha256(
+            draw_flip_frame(flip_compare, 2.0).tobytes()
+            ).hexdigest(),
+        "hash_t3.8": hashlib.sha256(
+            draw_flip_frame(flip_compare, 3.8).tobytes()
+            ).hexdigest(),
+    }
+    flip_video["frame_hashes"] = flip_hashes
+    print("flip_compare:", flip_video["frames"], "frames,",
+          "deterministic:", flip_video["deterministic"],
+          "delivery ok:", flip_delivery["ok"])
+    print("wrote", flip_video["out_mp4"],
+          flip_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "flip_compare_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(flip_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -714,7 +764,8 @@ def main():
                    "taste_qc": taste_qc,
                    "launch_pack": launch_pack_video,
                    "style_batch": style_batch_video,
-                   "workprint": workprint_video}, fh, indent=2)
+                   "workprint": workprint_video,
+                   "flip_compare": flip_video}, fh, indent=2)
     print("wrote", out)
     return 0
 

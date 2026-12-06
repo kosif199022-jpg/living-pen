@@ -5474,6 +5474,183 @@ def test_render_workprint_and_verify_delivery():
         assert heard["checks"]["peak_headroom"] is True
 
 
+def _flip_plan():
+    from film_pipeline import flip_transition_plan
+    return flip_transition_plan(
+        (142, 60, 120, 90), (40, 270, 460, 140), "Card title",
+        device="mobile", duration=0.6, width=540, height=480,
+        fps=24)
+
+
+def _flip_compare():
+    from film_pipeline import continuity_compare_plan
+    return continuity_compare_plan(_flip_plan(), duration=4.0,
+                                   fps=24)
+
+
+def test_flip_opacity_ghost_windows():
+    from film_pipeline import flip_opacity
+    # Outgoing: fully there until 25%, gone by 35%.
+    assert flip_opacity(0.0, "outgoing") == 1.0
+    assert flip_opacity(0.2, "outgoing") == 1.0
+    assert flip_opacity(0.25, "outgoing") == 1.0
+    assert abs(flip_opacity(0.30, "outgoing") - 0.5) < 1e-9
+    assert flip_opacity(0.35, "outgoing") == 0.0
+    assert flip_opacity(1.0, "outgoing") == 0.0
+    # Incoming: absent until 45%, fully there past 55%.
+    assert flip_opacity(0.0, "incoming") == 0.0
+    assert flip_opacity(0.44, "incoming") == 0.0
+    assert flip_opacity(0.45, "incoming") == 0.0
+    assert abs(flip_opacity(0.50, "incoming") - 0.5) < 1e-9
+    assert flip_opacity(0.55, "incoming") == 1.0
+    assert flip_opacity(1.0, "incoming") == 1.0
+    # The windows never overlap: at every progress at most one
+    # of the two is partial, so no ghost frame exists.
+    for i in range(101):
+        p = i / 100.0
+        assert flip_opacity(p, "outgoing") == 0.0 \
+            or flip_opacity(p, "incoming") == 0.0
+    # A bad role or a progress outside 0..1 is refused.
+    try:
+        flip_opacity(0.5, "middle")
+        raise AssertionError("bad role accepted")
+    except ValueError:
+        pass
+    try:
+        flip_opacity(1.5, "outgoing")
+        raise AssertionError("progress > 1 accepted")
+    except ValueError:
+        pass
+
+
+def test_flip_plan_device_calibration_and_refusals():
+    from film_pipeline import (continuity_compare_plan,
+                               flip_transition_plan)
+    mobile = _flip_plan()
+    assert mobile["ok"] and mobile["duration"] == 0.6
+    assert mobile["duration_mobile"] == 0.6
+    assert mobile["frames"] == 14
+    assert mobile["ghost_out"] == (0.25, 0.35)
+    assert mobile["ghost_in"] == (0.45, 0.55)
+    assert mobile["easing"] == "spring"
+    assert len(mobile["fingerprint"]) == 64
+    # Desktop runs the same move at ~2/3 of the mobile duration.
+    desktop = flip_transition_plan(
+        (142, 60, 120, 90), (40, 270, 460, 140), "Card title",
+        device="desktop", duration=0.6, width=540, height=480,
+        fps=24)
+    assert desktop["ok"] and desktop["duration"] == 0.4
+    assert desktop["duration_mobile"] == 0.6
+    assert desktop["frames"] == 10
+    # A move that goes nowhere is refused.
+    still = flip_transition_plan(
+        (142, 60, 120, 90), (142, 60, 120, 90), "Card title")
+    assert not still["ok"]
+    assert "differ" in still["errors"][0]
+    # Rects outside the canvas, bad durations, bad labels, bad
+    # devices are all refused and named.
+    outside = flip_transition_plan(
+        (500, 60, 120, 90), (40, 270, 460, 140), "Card title")
+    assert not outside["ok"] and "margin" in outside["errors"][0]
+    fast = flip_transition_plan(
+        (142, 60, 120, 90), (40, 270, 460, 140), "Card title",
+        duration=0.2)
+    assert not fast["ok"] and "0.3..1.2" in fast["errors"][0]
+    slow = flip_transition_plan(
+        (142, 60, 120, 90), (40, 270, 460, 140), "Card title",
+        duration=1.5)
+    assert not slow["ok"] and "0.3..1.2" in slow["errors"][0]
+    assert not flip_transition_plan(
+        (142, 60, 120, 90), (40, 270, 460, 140), "  ")["ok"]
+    assert not flip_transition_plan(
+        (142, 60, 120, 90), (40, 270, 460, 140), "Card title",
+        device="tablet")["ok"]
+    # The compare plan: window in the middle 60%, grid fits, hero
+    # below the grid, keyed to the flip plan.
+    cmp_plan = _flip_compare()
+    assert cmp_plan["ok"] and cmp_plan["duration"] == 4.0
+    assert cmp_plan["start"] == 0.8 and cmp_plan["end"] == 3.2
+    assert cmp_plan["height"] == 960 and cmp_plan["frames"] == 96
+    assert cmp_plan["halves"] == ("snap", "flip")
+    assert len(cmp_plan["fingerprint"]) == 64
+    assert len(cmp_plan["grid"]) == 4
+    assert cmp_plan["grid"][0] == (142, 60, 120, 90)
+    # Too short a reel, a mismatched fps, and a hero rect above
+    # the grid are refused.
+    assert not continuity_compare_plan(mobile, duration=1.0)["ok"]
+    assert not continuity_compare_plan(mobile, duration=4.0,
+                                       fps=30)["ok"]
+    high_hero = flip_transition_plan(
+        (142, 60, 120, 90), (40, 100, 460, 150), "Card title")
+    assert high_hero["ok"]
+    clash = continuity_compare_plan(high_hero, duration=4.0)
+    assert not clash["ok"] and "below the grid" in clash["errors"][0]
+
+
+def test_render_flip_reel_compare():
+    import tempfile
+
+    from film_pipeline import (draw_flip_frame, flip_frame_hash,
+                               render_flip_reel, verify_delivery)
+    cmp_plan = _flip_compare()
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "flip")
+        rep = render_flip_reel(cmp_plan, out_dir, fps=24)
+        assert rep["ok"], rep
+        assert rep["frames"] == 96 and rep["duration"] == 4.0
+        assert rep["fps"] == 24
+        assert rep["width"] == 540 and rep["height"] == 960
+        assert rep["deterministic"] is True
+        assert len(rep["sha256"]) == 64
+        assert os.path.getsize(rep["out_mp4"]) > 1000
+        assert rep["halves"] == ("snap", "flip")
+        # The delivered file verifies by measurement.
+        check = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 4.0, "width": 540, "height": 960,
+             "fps": 24})
+        assert check["ok"], check
+        assert check["measurements"]["duration_s"] == 4.0
+        # The transition actually moves pixels: the frame at the
+        # start of the window differs from mid-transition.
+        assert flip_frame_hash(cmp_plan, 0.8) \
+            != flip_frame_hash(cmp_plan, 2.0)
+        # And the two halves actually differ mid-transition: the
+        # snap has teleported while the FLIP is still travelling.
+        # (Rows 0..47 hold the half's own label, so the halves
+        # are compared below the label strip.)
+        mid = draw_flip_frame(cmp_plan, 2.0)
+        top = mid[48:479, :, :]
+        bottom = mid[480 + 48:959, :, :]
+        assert not (top == bottom).all()
+        # At the start both halves agree (same grid state)...
+        start = draw_flip_frame(cmp_plan, 0.4)
+        assert (start[48:479, :, :]
+                == start[480 + 48:959, :, :]).all()
+        # ...and at the end both agree again (same hero state).
+        end = draw_flip_frame(cmp_plan, 3.8)
+        assert (end[48:479, :, :]
+                == end[480 + 48:959, :, :]).all()
+        # A compare plan whose flip fingerprint was tampered with
+        # after planning is refused: the stored compare
+        # fingerprint no longer matches a fresh recomputation.
+        bad = _flip_compare()
+        bad["flip"] = dict(bad["flip"])
+        bad["flip"]["fingerprint"] = "0" * 64
+        try:
+            render_flip_reel(bad, os.path.join(tmp, "blocked"),
+                             fps=24)
+            raise AssertionError("mismatched compare rendered")
+        except ValueError:
+            pass
+        # Overwrite is refused without the flag.
+        try:
+            render_flip_reel(cmp_plan, out_dir, fps=24)
+            raise AssertionError("overwrite without flag rendered")
+        except ValueError:
+            pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
