@@ -2282,6 +2282,54 @@ def test_clip_and_layout_reject_bad():
         except ValueError: pass
 
 
+def test_retime_segment_plan():
+    from film_pipeline import retime_segment_plan
+    r=retime_segment_plan([
+        {"mode":"normal","source_start":0,"source_end":4,"speed":2},
+        {"mode":"freeze","source_start":4,"freeze_seconds":1.5},
+        {"mode":"ramp","source_start":4,"source_end":10,
+         "speed_start":1,"speed_end":3},
+        {"mode":"reverse","source_start":10,"source_end":13,"speed":1.5}])
+    assert [x["output_seconds"] for x in r["segments"]]==[2.0,1.5,3.0,2.0]
+    assert r["output_seconds"]==8.5 and r["output_frames"]==255
+    assert r["segments"][3]["reverse"] and r["ramp_model"]=="mean_speed"
+
+def test_pip_chroma_plan():
+    from film_pipeline import pip_chroma_plan
+    r=pip_chroma_plan([
+        {"name":"face","kind":"pip","x":700,"y":1400,"width":320,
+         "height":400,"z":2},
+        {"name":"hero","kind":"chroma","x":0,"y":0,"width":1080,
+         "height":1200,"z":1,"key_colour":"#00B140","similarity":0.2}])
+    assert [o["name"] for o in r["overlays"]]==["hero","face"]
+    assert r["overlays"][0]["key_colour"]=="#00b140"
+    assert 0<r["overlays"][1]["area_fraction"]<0.1
+
+def test_retime_and_pip_reject_bad():
+    from film_pipeline import retime_segment_plan, pip_chroma_plan
+    for fn in (lambda: retime_segment_plan([]),
+               lambda: retime_segment_plan([{"mode":"warp",
+                   "source_start":0,"source_end":1}]),
+               lambda: retime_segment_plan([{"mode":"freeze",
+                   "source_start":0}]),
+               lambda: retime_segment_plan([{"mode":"ramp",
+                   "source_start":0,"source_end":2,
+                   "speed_start":1,"speed_end":1}]),
+               lambda: retime_segment_plan([{"mode":"normal",
+                   "source_start":2,"source_end":1}]),
+               lambda: pip_chroma_plan([]),
+               lambda: pip_chroma_plan([{"name":"a","x":900,"y":0,
+                   "width":400,"height":400,"z":1}]),
+               lambda: pip_chroma_plan([{"name":"a","kind":"chroma",
+                   "x":0,"y":0,"width":100,"height":100,"z":1}]),
+               lambda: pip_chroma_plan([
+                   {"name":"a","x":0,"y":0,"width":100,"height":100,"z":1},
+                   {"name":"b","x":0,"y":0,"width":100,"height":100,"z":1}])):
+        try:
+            fn(); raise AssertionError("bad retime/pip plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

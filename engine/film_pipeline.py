@@ -166,6 +166,8 @@ __all__ = [
     "film_manifest_timeline_plan",
     "clip_candidate_plan",
     "vertical_clip_layout_plan",
+    "retime_segment_plan",
+    "pip_chroma_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -5321,3 +5323,115 @@ def vertical_clip_layout_plan(layout="auto", source_width=1920,
         plan["background"] = "audiogram"
         plan["waveform"] = True
     return plan
+
+
+def retime_segment_plan(segments, fps=30):
+    """Plan trim/speed-ramp/reverse/freeze retiming of one clip.
+
+    Model only (editify study): a local timeline editor retimes
+    segments with constant speed, a linear speed ramp, reverse
+    playback, or a freeze frame. Output time is computed here, never
+    guessed: constant/reverse divide by speed, a ramp divides by the
+    mean of its end speeds (declared model), freeze adds its hold.
+    Segments tile the output contiguously in declared order.
+    """
+    fps = int(fps)
+    if fps <= 0:
+        raise ValueError("fps positive")
+    rows, out_t = [], 0.0
+    for seg in segments or ():
+        mode = str(seg.get("mode", "normal")).strip().lower()
+        if mode not in ("normal", "ramp", "reverse", "freeze"):
+            raise ValueError("mode normal/ramp/reverse/freeze")
+        start = float(seg.get("source_start", -1))
+        if start < 0:
+            raise ValueError("source_start >= 0")
+        if mode == "freeze":
+            hold = float(seg.get("freeze_seconds", 0))
+            if hold <= 0:
+                raise ValueError("freeze needs freeze_seconds > 0")
+            src_len, out_len, speeds = 0.0, hold, (0.0, 0.0)
+        else:
+            end = float(seg.get("source_end", -1))
+            if end <= start:
+                raise ValueError("source_end > source_start")
+            src_len = end - start
+            if mode == "ramp":
+                a = float(seg.get("speed_start", 0))
+                b = float(seg.get("speed_end", 0))
+                if not (0.1 <= a <= 8 and 0.1 <= b <= 8) or a == b:
+                    raise ValueError("ramp speeds 0.1..8 and different")
+                speeds = (a, b)
+                out_len = src_len / ((a + b) / 2)
+            else:
+                v = float(seg.get("speed", 1.0))
+                if not 0.1 <= v <= 8:
+                    raise ValueError("speed 0.1..8")
+                speeds = (v, v)
+                out_len = src_len / v
+        rows.append({"mode": mode, "source_start": start,
+                     "source_seconds": round(src_len, 6),
+                     "speed_start": speeds[0], "speed_end": speeds[1],
+                     "output_start": round(out_t, 6),
+                     "output_seconds": round(out_len, 6),
+                     "output_frames": int(round(out_len * fps)),
+                     "reverse": mode == "reverse"})
+        out_t += out_len
+    if not rows:
+        raise ValueError("segments required")
+    return {"ok": True, "segments": rows,
+            "output_seconds": round(out_t, 6),
+            "output_frames": sum(r["output_frames"] for r in rows),
+            "fps": fps, "ramp_model": "mean_speed",
+            "local_only": True, "paid_routes": False}
+
+
+def pip_chroma_plan(overlays, canvas_width=1080, canvas_height=1920):
+    """Plan picture-in-picture / chroma-key overlays on a canvas.
+
+    Model only (editify study): local timeline overlays are PiP
+    rectangles or green-screen (chroma) layers with keyframes
+    upstream. Here every overlay rect must sit inside the canvas,
+    z-order is unique, and a chroma layer declares its key colour
+    plus bounded similarity/blend so the key is reproducible.
+    """
+    cw, ch = int(canvas_width), int(canvas_height)
+    if cw <= 0 or ch <= 0 or cw % 2 or ch % 2:
+        raise ValueError("canvas positive even dims")
+    rows, seen_z = [], set()
+    for ov in overlays or ():
+        kind = str(ov.get("kind", "pip")).strip().lower()
+        if kind not in ("pip", "chroma"):
+            raise ValueError("kind pip/chroma")
+        name = str(ov.get("name", "")).strip()
+        x, y = int(ov.get("x", -1)), int(ov.get("y", -1))
+        w, h = int(ov.get("width", 0)), int(ov.get("height", 0))
+        z = int(ov.get("z", 0))
+        if not name or w <= 0 or h <= 0:
+            raise ValueError("overlay name and size required")
+        if x < 0 or y < 0 or x + w > cw or y + h > ch:
+            raise ValueError("overlay inside canvas")
+        if z in seen_z:
+            raise ValueError("z-order unique")
+        seen_z.add(z)
+        row = {"name": name, "kind": kind, "x": x, "y": y,
+               "width": w, "height": h, "z": z,
+               "area_fraction": round(w * h / (cw * ch), 6)}
+        if kind == "chroma":
+            key = str(ov.get("key_colour", "")).strip().lower()
+            if len(key) != 7 or key[0] != "#" or any(
+                    c not in "0123456789abcdef" for c in key[1:]):
+                raise ValueError("chroma key_colour #rrggbb")
+            sim = float(ov.get("similarity", 0.1))
+            blend = float(ov.get("blend", 0.0))
+            if not 0.01 <= sim <= 1 or not 0 <= blend <= 1:
+                raise ValueError("similarity 0.01..1, blend 0..1")
+            row.update({"key_colour": key, "similarity": sim,
+                        "blend": blend})
+        rows.append(row)
+    if not rows:
+        raise ValueError("overlays required")
+    rows.sort(key=lambda r: r["z"])
+    return {"ok": True, "overlays": rows, "overlay_count": len(rows),
+            "canvas_width": cw, "canvas_height": ch,
+            "local_only": True, "paid_routes": False}
