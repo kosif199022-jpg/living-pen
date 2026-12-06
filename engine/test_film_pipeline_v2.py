@@ -5972,6 +5972,175 @@ def test_render_lower_third():
             pass
 
 
+def _render_budget():
+    from film_pipeline import render_budget_plan
+    shots = [{"name": "alone", "duration_s": 3.0},
+             {"name": "found", "duration_s": 3.0},
+             {"name": "lost", "duration_s": 4.0},
+             {"name": "keep-warm", "duration_s": 5.0},
+             {"name": "glow", "duration_s": 3.0},
+             {"name": "together", "duration_s": 3.0}]
+    steps = [{"quality": "full", "seconds_per_frame": 1.6},
+             {"quality": "draft", "seconds_per_frame": 0.8},
+             {"quality": "sketch", "seconds_per_frame": 0.4}]
+    plan = render_budget_plan(shots, 500.0, 1.6, fps=24,
+                              quality_steps=steps)
+    assert plan["ok"], plan["errors"]
+    return plan
+
+
+def test_render_budget_plan_rejects_bad():
+    from film_pipeline import render_budget_plan
+    good = _render_budget()
+
+    def _bad(**over):
+        kw = {"shots": [{"name": s["name"],
+                         "frames": s["frames"]}
+                        for s in good["shots"]],
+              "budget_seconds": good["budget_seconds"],
+              "seconds_per_frame": good["seconds_per_frame"],
+              "fps": good["fps"],
+              "quality_steps": good["quality_steps"]}
+        kw.update(over)
+        return render_budget_plan(**kw)
+
+    bad = _bad(shots=[])
+    assert not bad["ok"]
+    bad = _bad(shots=[{"name": "a", "frames": 10},
+                      {"name": "a", "frames": 10}])
+    assert not bad["ok"]
+    bad = _bad(shots=[{"name": "a", "frames": 0}])
+    assert not bad["ok"]
+    bad = _bad(shots=[{"name": "a", "frames": 10.5}])
+    assert not bad["ok"]
+    bad = _bad(shots=[{"name": "a", "duration_s": -1.0}])
+    assert not bad["ok"]
+    bad = _bad(shots=[{"name": "a"}])
+    assert not bad["ok"]
+    bad = _bad(shots=[{"name": "a", "frames": 10, "extra": 1}])
+    assert not bad["ok"]
+    bad = _bad(budget_seconds=0)
+    assert not bad["ok"]
+    bad = _bad(seconds_per_frame=0)
+    assert not bad["ok"]
+    bad = _bad(fps=0)
+    assert not bad["ok"]
+    # Steps must get strictly cheaper.
+    bad = _bad(quality_steps=[
+        {"quality": "full", "seconds_per_frame": 1.6},
+        {"quality": "draft", "seconds_per_frame": 1.6}])
+    assert not bad["ok"]
+    bad = _bad(quality_steps=[
+        {"quality": "full", "seconds_per_frame": 1.6},
+        {"quality": "draft", "seconds_per_frame": 2.0}])
+    assert not bad["ok"]
+    # The first step must match seconds_per_frame.
+    bad = _bad(quality_steps=[
+        {"quality": "full", "seconds_per_frame": 1.5},
+        {"quality": "draft", "seconds_per_frame": 0.8}])
+    assert not bad["ok"]
+    bad = _bad(quality_steps=[
+        {"quality": "full", "seconds_per_frame": 1.6},
+        {"quality": "full", "seconds_per_frame": 0.8}])
+    assert not bad["ok"]
+    # Geometry: six shots, 504 frames, fingerprint is a hash.
+    assert good["total_frames"] == 504
+    assert len(good["fingerprint"]) == 64
+
+
+def test_render_budget_plan_steps_down_to_fit():
+    from film_pipeline import render_budget_plan
+    plan = _render_budget()
+    # Full quality would cost 806.4 s; the 500 s budget steps
+    # the heaviest shots down to draft, one at a time, until
+    # it fits -- the lightest shot stays full.
+    assert plan["total_estimated_seconds"] == 460.8
+    assert plan["headroom_seconds"] == 39.2
+    assert plan["stepped_down"] == ["keep-warm", "lost", "alone",
+                                    "found", "glow"]
+    by_name = {s["name"]: s for s in plan["shots"]}
+    assert by_name["together"]["quality"] == "full"
+    assert by_name["keep-warm"]["quality"] == "draft"
+    assert by_name["keep-warm"]["estimated_seconds"] == 96.0
+    # Even the cheapest quality cannot fit a 100 s budget:
+    # refused, with the shortfall named in seconds.
+    bad = render_budget_plan(
+        [{"name": s["name"], "frames": s["frames"]}
+         for s in plan["shots"]],
+        100.0, 1.6, fps=24, quality_steps=plan["quality_steps"])
+    assert not bad["ok"]
+    assert "short" in " ".join(bad["errors"])
+    assert "101.6" in " ".join(bad["errors"])
+    # A generous budget needs no step-down at all.
+    roomy = render_budget_plan(
+        [{"name": s["name"], "frames": s["frames"]}
+         for s in plan["shots"]],
+        900.0, 1.6, fps=24, quality_steps=plan["quality_steps"])
+    assert roomy["ok"], roomy["errors"]
+    assert roomy["stepped_down"] == []
+    assert roomy["total_estimated_seconds"] == 806.4
+
+
+def test_render_budget_report_and_timed_render():
+    from film_pipeline import (render_budget_report,
+                               render_with_budget)
+    plan = _render_budget()
+    # One shot measured, the rest pending: the report gives
+    # the measured total and the projected total (measured +
+    # pending estimates) against the budget.
+    rep = render_budget_report(plan, {"glow": 2.5})
+    assert rep["ok"] and rep["status"] == "ok"
+    assert rep["measured_total_seconds"] == 2.5
+    assert rep["pending_estimate_seconds"] == 403.2
+    assert rep["projected_total_seconds"] == 405.7
+    assert rep["over_budget"] is False
+    assert rep["headroom_seconds"] == 94.3
+    glow = [r for r in rep["shots"] if r["name"] == "glow"][0]
+    assert glow["status"] == "measured"
+    assert glow["estimated_seconds"] == 57.6
+    assert glow["delta_seconds"] == -55.1
+    assert glow["over_estimate"] is False
+    pending = [r for r in rep["shots"]
+               if r["name"] == "together"][0]
+    assert pending["status"] == "pending"
+    assert pending["actual_seconds"] is None
+    assert len(rep["report_sha256"]) == 64
+    # A slow shot pushes the projection over the budget.
+    over = render_budget_report(plan, {"glow": 600.0})
+    assert over["status"] == "over"
+    assert over["over_budget"] is True
+    assert over["projected_total_seconds"] == 1003.2
+    # Unknown shots and negative actuals are refused.
+    for bad_actuals in ({"nope": 1.0}, {"glow": -1.0}):
+        try:
+            render_budget_report(plan, bad_actuals)
+            raise AssertionError("bad actuals accepted")
+        except ValueError:
+            pass
+    # A plan whose fingerprint was tampered with is refused.
+    bad = _render_budget()
+    bad["fingerprint"] = "0" * 64
+    try:
+        render_budget_report(bad, {"glow": 2.5})
+        raise AssertionError("mismatched plan reported")
+    except ValueError:
+        pass
+    # render_with_budget times the call and passes the result
+    # through; an unknown shot is refused.
+    timed = render_with_budget(plan, "glow",
+                               lambda: {"sentinel": 7})
+    assert timed["shot"] == "glow"
+    assert timed["actual_seconds"] >= 0.0
+    assert timed["estimated_seconds"] == 57.6
+    assert timed["over_estimate"] is False
+    assert timed["result"] == {"sentinel": 7}
+    try:
+        render_with_budget(plan, "nope", lambda: None)
+        raise AssertionError("unknown shot timed")
+    except ValueError:
+        pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

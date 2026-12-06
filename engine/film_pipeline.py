@@ -17243,3 +17243,354 @@ def render_lower_third(plan, out_dir, fps=24, overwrite=False):
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,
             "network_routes": False}
+
+
+def _render_budget_shot_frames(shot, fps):
+    """Resolve one budget shot to a frame count, else an error.
+
+    A shot is ``{"name": ..., "frames": int}`` or
+    ``{"name": ..., "duration_s": float}``; ``frames`` wins
+    when both are given. Returns ``(frames, None)`` or
+    ``(None, error)``.
+    """
+    name = shot.get("name") if isinstance(shot, dict) else None
+    if not isinstance(name, str) or not name.strip():
+        return None, "every shot needs a non-empty name"
+    name = name.strip()
+    if "frames" in shot:
+        frames = shot["frames"]
+        if not isinstance(frames, int) or isinstance(frames, bool) \
+                or frames <= 0:
+            return None, (f"shot {name!r}: frames must be a "
+                          "positive integer")
+        return frames, None
+    if "duration_s" in shot:
+        seconds = shot["duration_s"]
+        if not _scene_json_number(seconds) or float(seconds) <= 0:
+            return None, (f"shot {name!r}: duration_s must be a "
+                          "positive number")
+        frames = int(round(float(seconds) * fps))
+        if frames < 1:
+            return None, (f"shot {name!r}: duration_s is too "
+                          f"short for {fps} fps")
+        return frames, None
+    return None, (f"shot {name!r} needs frames or duration_s")
+
+
+def render_budget_plan(shots, budget_seconds, seconds_per_frame,
+                       fps=24, quality_steps=None):
+    """Plan a film render against a wall-clock time budget.
+
+    Model only (keep-warm study, awesomeguy2323/keep-warm --
+    no licence declared, no code copied): the film had to
+    render within 3 hours on one fanless laptop, so its
+    resumable renderer adjusted samples between shots to
+    fit the budget. This plan does the same for the Pen's
+    code-drawn pipeline: ``shots`` is a list of
+    ``{"name": ..., "frames": int}`` or
+    ``{"name": ..., "duration_s": float}``; ``budget_seconds``
+    is the wall-clock budget; ``seconds_per_frame`` is the
+    measured cost of one frame at full quality (the Pen
+    measures ~1.6 s/frame at 1080p on this VM, no GPU).
+    ``quality_steps`` is an optional list of
+    ``{"quality": name, "seconds_per_frame": cost}`` from
+    full quality down -- the first step must match
+    ``seconds_per_frame`` and each later step must be
+    strictly cheaper. When the full-quality estimate exceeds
+    the budget, the heaviest shot steps down one quality
+    at a time until the plan fits; when even the cheapest
+    step cannot fit, the plan is refused with the shortfall
+    named in seconds. Returns ``{"ok": True, "fingerprint":
+    ...}`` with per-shot estimates, or ``{"ok": False,
+    "errors": [...]}``.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors}
+    if not isinstance(shots, (list, tuple)) or not shots:
+        errors.append("shots must be a non-empty list")
+        return plan
+    if not _scene_json_number(budget_seconds) \
+            or not 0 < float(budget_seconds) <= 24 * 3600:
+        errors.append("budget_seconds must be 0..86400 s")
+        return plan
+    budget_seconds = float(budget_seconds)
+    if not _scene_json_number(seconds_per_frame) \
+            or float(seconds_per_frame) <= 0:
+        errors.append("seconds_per_frame must be positive")
+        return plan
+    seconds_per_frame = float(seconds_per_frame)
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 1 <= fps <= 60:
+        errors.append("fps must be an integer 1..60")
+        return plan
+    if quality_steps is None:
+        quality_steps = [{"quality": "full",
+                          "seconds_per_frame": seconds_per_frame}]
+    if not isinstance(quality_steps, (list, tuple)) \
+            or not quality_steps:
+        errors.append("quality_steps must be a non-empty list")
+        return plan
+    steps = []
+    seen_qualities = set()
+    prev_cost = None
+    for index, step in enumerate(quality_steps):
+        if not isinstance(step, dict):
+            errors.append(f"quality step {index} must be an object")
+            return plan
+        quality = step.get("quality")
+        cost = step.get("seconds_per_frame")
+        if not isinstance(quality, str) or not quality.strip():
+            errors.append(
+                f"quality step {index} needs a non-empty quality "
+                "name")
+            return plan
+        quality = quality.strip()
+        if quality in seen_qualities:
+            errors.append(f"quality {quality!r} is listed twice")
+            return plan
+        seen_qualities.add(quality)
+        if set(step) - {"quality", "seconds_per_frame"}:
+            errors.append(
+                f"quality step {quality!r} has unknown fields")
+            return plan
+        if not _scene_json_number(cost) or float(cost) <= 0:
+            errors.append(
+                f"quality step {quality!r}: seconds_per_frame "
+                "must be positive")
+            return plan
+        cost = float(cost)
+        if prev_cost is not None and cost >= prev_cost:
+            errors.append(
+                "quality_steps must get strictly cheaper: "
+                f"{quality!r} at {cost} s/frame is not cheaper "
+                f"than {prev_cost} s/frame")
+            return plan
+        if index == 0 and cost != seconds_per_frame:
+            errors.append(
+                "the first quality step must match "
+                f"seconds_per_frame ({seconds_per_frame} s/frame), "
+                f"got {cost} s/frame")
+            return plan
+        prev_cost = cost
+        steps.append({"quality": quality,
+                      "seconds_per_frame": cost})
+    resolved = []
+    seen_names = set()
+    for shot in shots:
+        if not isinstance(shot, dict):
+            errors.append("every shot must be an object")
+            return plan
+        if set(shot) - {"name", "frames", "duration_s"}:
+            errors.append(
+                f"shot {shot.get('name')!r} has unknown fields")
+            return plan
+        frames, err = _render_budget_shot_frames(shot, fps)
+        if err is not None:
+            errors.append(err)
+            return plan
+        name = shot["name"].strip()
+        if name in seen_names:
+            errors.append(f"shot {name!r} is listed twice")
+            return plan
+        seen_names.add(name)
+        resolved.append({"name": name, "frames": frames,
+                         "duration_s": round(frames / fps, 6),
+                         "quality": steps[0]["quality"],
+                         "seconds_per_frame": steps[0][
+                             "seconds_per_frame"],
+                         "estimated_seconds": round(
+                             frames * steps[0]["seconds_per_frame"],
+                             6)})
+    total = round(sum(s["estimated_seconds"] for s in resolved), 6)
+    stepped_down = []
+    # Step the heaviest shot down one quality at a time
+    # until the plan fits the budget.
+    while total > budget_seconds:
+        candidates = [s for s in resolved
+                      if s["quality"] != steps[-1]["quality"]]
+        if not candidates:
+            cheapest = round(
+                sum(s["frames"] * steps[-1]["seconds_per_frame"]
+                    for s in resolved), 6)
+            errors.append(
+                f"budget {budget_seconds:.1f} s is "
+                f"{total - budget_seconds:.1f} s short even at "
+                f"the cheapest quality ({steps[-1]['quality']}, "
+                f"{cheapest:.1f} s total); cut "
+                f"{total - budget_seconds:.1f} s of frames or "
+                "raise the budget")
+            return plan
+        heaviest = max(candidates,
+                       key=lambda s: s["estimated_seconds"])
+        level = [s["quality"] for s in steps].index(
+            heaviest["quality"])
+        nxt = steps[level + 1]
+        heaviest["quality"] = nxt["quality"]
+        heaviest["seconds_per_frame"] = nxt["seconds_per_frame"]
+        heaviest["estimated_seconds"] = round(
+            heaviest["frames"] * nxt["seconds_per_frame"], 6)
+        stepped_down.append(heaviest["name"])
+        total = round(sum(s["estimated_seconds"]
+                          for s in resolved), 6)
+    total_frames = sum(s["frames"] for s in resolved)
+    normalized = {"shots": resolved,
+                  "budget_seconds": budget_seconds,
+                  "seconds_per_frame": seconds_per_frame,
+                  "fps": fps, "quality_steps": steps,
+                  "total_frames": total_frames,
+                  "total_estimated_seconds": total,
+                  "headroom_seconds": round(
+                      budget_seconds - total, 6),
+                  "stepped_down": stepped_down}
+    fingerprint = hashlib.sha256(json.dumps(
+        normalized, sort_keys=True).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "fingerprint": fingerprint,
+                 "shots": resolved,
+                 "budget_seconds": budget_seconds,
+                 "seconds_per_frame": seconds_per_frame,
+                 "fps": fps, "quality_steps": steps,
+                 "total_frames": total_frames,
+                 "total_estimated_seconds": total,
+                 "headroom_seconds": round(
+                     budget_seconds - total, 6),
+                 "stepped_down": stepped_down})
+    return plan
+
+
+def render_budget_report(plan, actuals):
+    """Report measured render times against a budget plan.
+
+    ``actuals`` maps shot names to measured wall-clock
+    seconds; shots not yet rendered may be left out and
+    are reported ``pending`` at their estimate, so the
+    report works shot by shot like a resumable renderer.
+    The plan's fingerprint is recomputed from its embedded
+    inputs first -- a tampered plan is refused. Returns a
+    JSON-serialisable report with per-shot estimated vs
+    actual seconds, the measured total, the projected total
+    (measured + pending estimates), and ``status`` ``"ok"``
+    or ``"over"`` against the budget. Refuses unknown shot
+    names and negative actuals.
+    """
+    import hashlib
+    import json
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan \
+            or "shots" not in plan:
+        errors = plan.get("errors") if isinstance(plan, dict) \
+            else ["render budget plan must be a dict"]
+        raise ValueError("render budget plan not ok: "
+                         + "; ".join(errors))
+    expect = render_budget_plan(
+        shots=[{"name": s["name"], "frames": s["frames"]}
+               for s in plan["shots"]],
+        budget_seconds=plan["budget_seconds"],
+        seconds_per_frame=plan["seconds_per_frame"],
+        fps=plan["fps"], quality_steps=plan["quality_steps"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "render budget plan fingerprint mismatch: the "
+            "embedded inputs do not match the plan")
+    if not isinstance(actuals, dict):
+        raise ValueError("actuals must map shot names to seconds")
+    known = {s["name"]: s for s in plan["shots"]}
+    for name in actuals:
+        if name not in known:
+            raise ValueError(f"unknown shot in actuals: {name!r}")
+    rows = []
+    measured_total = 0.0
+    pending_total = 0.0
+    for shot in plan["shots"]:
+        name = shot["name"]
+        estimated = shot["estimated_seconds"]
+        if name in actuals:
+            actual = actuals[name]
+            if not _scene_json_number(actual) \
+                    or float(actual) < 0:
+                raise ValueError(
+                    f"actual seconds for shot {name!r} must be "
+                    "a non-negative number")
+            actual = float(actual)
+            measured_total += actual
+            rows.append({"name": name,
+                         "frames": shot["frames"],
+                         "quality": shot["quality"],
+                         "estimated_seconds": estimated,
+                         "actual_seconds": round(actual, 6),
+                         "delta_seconds": round(
+                             actual - estimated, 6),
+                         "ratio": round(actual / estimated, 6)
+                         if estimated > 0 else None,
+                         "over_estimate": actual > estimated,
+                         "status": "measured"})
+        else:
+            pending_total += estimated
+            rows.append({"name": name,
+                         "frames": shot["frames"],
+                         "quality": shot["quality"],
+                         "estimated_seconds": estimated,
+                         "actual_seconds": None,
+                         "delta_seconds": None,
+                         "ratio": None,
+                         "over_estimate": False,
+                         "status": "pending"})
+    measured_total = round(measured_total, 6)
+    pending_total = round(pending_total, 6)
+    projected = round(measured_total + pending_total, 6)
+    budget = plan["budget_seconds"]
+    report = {"ok": True, "fingerprint": plan["fingerprint"],
+              "shots": rows,
+              "measured_total_seconds": measured_total,
+              "pending_estimate_seconds": pending_total,
+              "projected_total_seconds": projected,
+              "total_estimated_seconds":
+                  plan["total_estimated_seconds"],
+              "budget_seconds": budget,
+              "headroom_seconds": round(budget - projected, 6),
+              "over_budget": projected > budget,
+              "status": "over" if projected > budget else "ok"}
+    report["report_sha256"] = hashlib.sha256(json.dumps(
+        report, sort_keys=True).encode("utf-8")).hexdigest()
+    return report
+
+
+def render_with_budget(plan, shot_name, render_fn, *args, **kwargs):
+    """Time one shot's render against its budget estimate.
+
+    Calls ``render_fn(*args, **kwargs)`` and measures the
+    wall-clock seconds it took, returning
+    ``{"shot": ..., "actual_seconds": ..., "estimated_seconds":
+    ..., "over_estimate": ..., "result": <render_fn return>}``.
+    The caller feeds ``actual_seconds`` into
+    ``render_budget_report``. Refuses an unknown shot name
+    or a ``render_fn`` that is not callable.
+    """
+    import time
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "shots" not in plan:
+        errors = plan.get("errors") if isinstance(plan, dict) \
+            else ["render budget plan must be a dict"]
+        raise ValueError("render budget plan not ok: "
+                         + "; ".join(errors))
+    known = {s["name"]: s for s in plan["shots"]}
+    if shot_name not in known:
+        raise ValueError(f"unknown shot in budget plan: "
+                         f"{shot_name!r}")
+    if not callable(render_fn):
+        raise ValueError("render_fn must be callable")
+    shot = known[shot_name]
+    started = time.perf_counter()
+    result = render_fn(*args, **kwargs)
+    actual = time.perf_counter() - started
+    estimated = shot["estimated_seconds"]
+    return {"shot": shot_name,
+            "actual_seconds": round(actual, 6),
+            "estimated_seconds": estimated,
+            "over_estimate": actual > estimated,
+            "result": result}

@@ -27,7 +27,9 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       workprint/workprint.mp4 + workprint_report.json,
       flip_compare/flip_compare.mp4 + flip_compare_report.json,
       scene_graph/scene_graph.mp4 + scene_graph_report.json,
-      lower_third/lower_third.mp4 + lower_third_report.json.
+      lower_third/lower_third.mp4 + lower_third_report.json,
+      render_budget/glow/lower_third.mp4
+      + render_budget_report.json.
 """
 import json
 import os
@@ -46,6 +48,7 @@ from film_pipeline import (animatic_plan, causal_arc_plan,
                            lower_third_plan, make_shot, make_storyboard,
                            math_explainer_plan, qa_sheet_gate_plan,
                            qc_rendered_video, render_animatic,
+                           render_budget_plan, render_budget_report,
                            render_diary_page_reveal, render_flip_reel,
                            render_graph_countup,
                            render_launch_film, render_launch_pack_piece,
@@ -56,7 +59,8 @@ from film_pipeline import (animatic_plan, causal_arc_plan,
                            render_style_batch, render_style_piece,
                            render_taste_reel,
                            render_thread_video, render_walkthrough,
-                           render_whiteboard_drawon, render_workprint,
+                           render_whiteboard_drawon, render_with_budget,
+                           render_workprint,
                            run_pipeline, scene_graph_plan,
                            safe_area_contact_sheet_plan, scrub_timeline_plan,
                            story_grammar_plan, style_batch_plan,
@@ -838,6 +842,53 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(lower_third_video, fh, indent=2)
 
+    # Render budget (keep-warm model, wired in): the film must
+    # fit a wall-clock budget -- the Pen measures ~1.6 s/frame
+    # at 1080p on this VM, no GPU -- so the heaviest shots step
+    # down a quality until the plan fits. One real shot (the
+    # "glow" shot, a 3 s lower third) is then rendered and
+    # timed, and the measured seconds go into the report; the
+    # other five shots stay pending at their estimates.
+    budget_plan = render_budget_plan(
+        [{"name": "alone", "duration_s": 3.0},
+         {"name": "found", "duration_s": 3.0},
+         {"name": "lost", "duration_s": 4.0},
+         {"name": "keep-warm", "duration_s": 5.0},
+         {"name": "glow", "duration_s": 3.0},
+         {"name": "together", "duration_s": 3.0}],
+        500.0, 1.6, fps=24,
+        quality_steps=[{"quality": "full",
+                        "seconds_per_frame": 1.6},
+                       {"quality": "draft",
+                        "seconds_per_frame": 0.8},
+                       {"quality": "sketch",
+                        "seconds_per_frame": 0.4}])
+    assert budget_plan["ok"], budget_plan["errors"]
+    glow_plan = lower_third_plan(
+        name="@elkosif", title="Living Pen · made in code",
+        duration=3.0, fps=24)
+    assert glow_plan["ok"], glow_plan["errors"]
+    glow_timed = render_with_budget(
+        budget_plan, "glow", render_lower_third, glow_plan,
+        os.path.join(OUT_DIR, "render_budget", "glow"),
+        fps=24, overwrite=True)
+    budget_report = render_budget_report(
+        budget_plan, {"glow": glow_timed["actual_seconds"]})
+    render_budget = {"plan": budget_plan,
+                     "glow_timed": glow_timed,
+                     "report": budget_report}
+    print("render_budget: estimated",
+          budget_plan["total_estimated_seconds"], "s, budget",
+          budget_plan["budget_seconds"], "s, glow measured",
+          glow_timed["actual_seconds"], "s, projected",
+          budget_report["projected_total_seconds"], "s, status",
+          budget_report["status"])
+    print("wrote", glow_timed["result"]["out_mp4"],
+          glow_timed["result"]["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "render_budget_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(render_budget, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -863,7 +914,8 @@ def main():
                    "workprint": workprint_video,
                    "flip_compare": flip_video,
                    "scene_graph": scene_graph_video,
-                   "lower_third": lower_third_video}, fh, indent=2)
+                   "lower_third": lower_third_video,
+                   "render_budget": render_budget}, fh, indent=2)
     print("wrote", out)
     return 0
 
