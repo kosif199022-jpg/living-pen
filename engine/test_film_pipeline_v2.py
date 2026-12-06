@@ -2372,6 +2372,48 @@ def test_editable_and_rerender_reject_bad():
         except ValueError: pass
 
 
+
+def test_beat_map_still_plan():
+    from film_pipeline import beat_map_still_plan
+    r=beat_map_still_plan([{"name":"hook","duration_seconds":2},
+        {"name":"payoff","duration_seconds":1}],fps=30)
+    assert r["total_seconds"]==3 and r["total_frames"]==90
+    assert r["still_frames"]==[30,75] and r["render_gated_on_stills"]
+    assert all(b["cut_on_beat"] for b in r["beats"])
+
+def test_sfx_peak_align_plan():
+    from film_pipeline import sfx_peak_align_plan
+    r=sfx_peak_align_plan([{"name":"whoosh","hit_seconds":2.0,
+        "peak_offset_seconds":0.25},{"name":"hit","hit_seconds":1.0,
+        "peak_offset_seconds":0.0}])
+    assert [c["name"] for c in r["cues"]]==["hit","whoosh"]
+    assert r["cues"][1]["start_seconds"]==1.75
+    assert r["cues"][1]["start_sample"]==84000
+    assert r["cues"][1]["hit_sample"]==96000 and r["peak_aligned"]
+
+def test_beat_map_and_sfx_reject_bad():
+    from film_pipeline import beat_map_still_plan, sfx_peak_align_plan
+    for fn in (lambda: beat_map_still_plan([]),
+               lambda: beat_map_still_plan(
+                   [{"name":"a","duration_seconds":0}]),
+               lambda: beat_map_still_plan(
+                   [{"name":"a","duration_seconds":0.05}],fps=30),
+               lambda: beat_map_still_plan(
+                   [{"name":"a","duration_seconds":1}],fps=0),
+               lambda: sfx_peak_align_plan([]),
+               lambda: sfx_peak_align_plan(
+                   [{"name":"a","hit_seconds":0.1,
+                     "peak_offset_seconds":0.5}]),
+               lambda: sfx_peak_align_plan(
+                   [{"name":"a","hit_seconds":-1,
+                     "peak_offset_seconds":0}]),
+               lambda: sfx_peak_align_plan(
+                   [{"name":"a","hit_seconds":1,
+                     "peak_offset_seconds":0}],sample_rate=0)):
+        try:
+            fn(); raise AssertionError("bad beat-map/sfx plan")
+        except ValueError: pass
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

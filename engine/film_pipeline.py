@@ -5509,3 +5509,76 @@ def rerender_variant_plan(duration_seconds, variants):
     return {"ok": True, "variants": rows,
             "duration_seconds": dur, "content_reapproved": False,
             "local_only": True, "paid_routes": False}
+
+
+def beat_map_still_plan(beats, fps=30):
+    """Plan brief -> beat map -> preview stills before any full render.
+
+    Model only (howseen-ai/claude-motion-design study, MIT; no code
+    copied): cuts land on music beats and cheap stills are probed
+    first. Here beats tile the film contiguously from 0, each beat
+    gets one preview still at its midpoint frame, and the full
+    render is gated on every still being approved.
+    """
+    fps = int(fps)
+    if fps <= 0:
+        raise ValueError("fps positive")
+    rows, cursor = [], 0.0
+    for b in beats or ():
+        name = str(b.get("name", "")).strip()
+        dur = float(b.get("duration_seconds", 0))
+        if not name or dur <= 0:
+            raise ValueError("beat name and duration>0 required")
+        frames = dur * fps
+        if abs(frames - round(frames)) > 1e-9:
+            raise ValueError("beat duration*fps must be whole frames")
+        start_frame = int(round(cursor * fps))
+        rows.append({"name": name, "start_seconds": round(cursor, 6),
+                     "duration_seconds": dur, "start_frame": start_frame,
+                     "frames": int(round(frames)),
+                     "still_frame": start_frame + int(round(frames)) // 2,
+                     "cut_on_beat": True})
+        cursor += dur
+    if not rows:
+        raise ValueError("beats required")
+    return {"ok": True, "beats": rows, "fps": fps,
+            "total_seconds": round(cursor, 6),
+            "total_frames": int(round(cursor * fps)),
+            "still_frames": [r["still_frame"] for r in rows],
+            "render_gated_on_stills": True,
+            "local_only": True, "paid_routes": False}
+
+
+def sfx_peak_align_plan(cues, sample_rate=48000):
+    """Plan SFX cues so each sound's measured peak lands on its hit.
+
+    Model only (same study): every effect lands on its measured
+    peak, not its file start. Here each cue declares the hit time
+    and the peak offset inside the sound; the placed start is
+    hit minus offset, must not go before zero, and starts are
+    sample-exact at the declared rate.
+    """
+    sr = int(sample_rate)
+    if sr <= 0:
+        raise ValueError("sample_rate positive")
+    rows = []
+    for c in cues or ():
+        name = str(c.get("name", "")).strip()
+        hit = float(c.get("hit_seconds", -1))
+        peak = float(c.get("peak_offset_seconds", -1))
+        if not name or hit < 0 or peak < 0:
+            raise ValueError("cue name, hit>=0, peak_offset>=0 required")
+        start = hit - peak
+        if start < 0:
+            raise ValueError("peak would land before zero")
+        rows.append({"name": name, "hit_seconds": hit,
+                     "peak_offset_seconds": peak,
+                     "start_seconds": round(start, 6),
+                     "start_sample": int(round(start * sr)),
+                     "hit_sample": int(round(hit * sr))})
+    if not rows:
+        raise ValueError("cues required")
+    rows.sort(key=lambda r: r["hit_sample"])
+    return {"ok": True, "cues": rows, "sample_rate": sr,
+            "cue_count": len(rows), "peak_aligned": True,
+            "local_only": True, "paid_routes": False}
