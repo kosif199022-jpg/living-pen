@@ -160,6 +160,8 @@ __all__ = [
     "storyboard_zoom_plan",
     "zero_asset_film_plan",
     "reference_film_target_plan",
+    "axis_camera_plan",
+    "continuity_reference_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -4951,4 +4953,131 @@ def reference_film_target_plan(planned, reference,
     return {"ok": True, "checks": checks, "mismatches": mismatches,
             "within_target": not mismatches,
             "shape_only_never_copy_content": True,
+            "local_only": True, "paid_routes": False}
+
+
+def axis_camera_plan(subject_a, subject_b, cameras, fov_degrees=50):
+    """Check camera placement against the 180-degree axis of action.
+
+    Model only, original code: two subjects define the axis; every
+    camera must stay on the side the first camera establishes, unless
+    a crossing is declared intentional (and then it is recorded, not
+    silent). Each camera reports its side, distance to the subject
+    midpoint, compass bearing toward that midpoint and the declared
+    field of view. A camera on the axis itself is rejected: its
+    screen direction would be ambiguous. Plan only; renders nothing.
+    """
+    import math
+    try:
+        ax, ay = (float(v) for v in subject_a)
+        bx, by = (float(v) for v in subject_b)
+    except (TypeError, ValueError):
+        raise ValueError("subjects are (x, y) positions")
+    if (ax, ay) == (bx, by):
+        raise ValueError("subjects must not coincide")
+    if not cameras:
+        raise ValueError("need at least one camera")
+    fov = float(fov_degrees)
+    if not 10 <= fov <= 170:
+        raise ValueError("fov_degrees 10..170")
+    vx, vy = bx - ax, by - ay
+    mx, my = (ax + bx) / 2.0, (ay + by) / 2.0
+    compass = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+    rows, seen, first_side = [], set(), None
+    crossings, allowed = [], []
+    for i, cam in enumerate(cameras):
+        try:
+            name = str(cam["name"]).strip()
+            cx, cy = (float(v) for v in cam["position"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise ValueError(f"camera {i} malformed")
+        if not name or name in seen:
+            raise ValueError("camera names unique and non-empty")
+        seen.add(name)
+        cross = vx * (cy - ay) - vy * (cx - ax)
+        if abs(cross) < 1e-9:
+            raise ValueError(f"camera {name} sits on the axis")
+        side = "left" if cross > 0 else "right"
+        if first_side is None:
+            first_side = side
+        intentional = bool(cam.get("intentional_crossing"))
+        if side != first_side:
+            (allowed if intentional else crossings).append(name)
+        dx, dy = mx - cx, my - cy
+        dist = math.hypot(dx, dy)
+        if dist < 1e-9:
+            raise ValueError(f"camera {name} at subject midpoint")
+        bearing = math.degrees(math.atan2(dx, dy)) % 360.0
+        rows.append({"camera": name, "side": side,
+                     "distance_to_midpoint": round(dist, 6),
+                     "bearing_degrees": round(bearing, 6),
+                     "compass": compass[int((bearing + 22.5) // 45) % 8],
+                     "fov_degrees": fov,
+                     "intentional_crossing": intentional})
+    return {"ok": True, "axis_side": first_side, "cameras": rows,
+            "camera_count": len(rows),
+            "axis_crossings": crossings,
+            "allowed_crossings": allowed,
+            "stays_on_axis_side": not crossings,
+            "local_only": True, "paid_routes": False}
+
+
+def continuity_reference_plan(shots, references):
+    """Keep character/location references consistent across shots.
+
+    Model only, original code: every entity a shot shows must carry
+    the one canonical local reference declared for it, so the same
+    character or place looks the same in every frame. A shot may
+    override a reference only by declaring the change intentional;
+    silent swaps and missing references are named, never passed.
+    Remote references are rejected. Plan only; generates nothing.
+    """
+    if not shots or not references:
+        raise ValueError("need shots and references")
+    canon = {}
+    for entity, ref in references.items():
+        entity, ref = str(entity).strip(), str(ref).strip()
+        if not entity or not ref:
+            raise ValueError("reference entity/ref non-empty")
+        if ref.startswith(("http://", "https://")):
+            raise ValueError("references are local only")
+        canon[entity] = ref
+    rows, seen, missing, mismatches, changes = [], set(), [], [], []
+    for i, shot in enumerate(shots):
+        try:
+            name = str(shot["name"]).strip()
+            entities = [str(e).strip() for e in shot["entities"]]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise ValueError(f"shot {i} malformed")
+        if not name or name in seen or not entities:
+            raise ValueError("shot names unique, entities non-empty")
+        if len(set(entities)) != len(entities) or not all(entities):
+            raise ValueError(f"shot {name} entities unique non-empty")
+        seen.add(name)
+        overrides = {str(k).strip(): str(v).strip() for k, v in
+                     (shot.get("reference_overrides") or {}).items()}
+        intentional = {str(e).strip() for e in
+                       (shot.get("intentional_change") or ())}
+        if not set(overrides) <= set(entities):
+            raise ValueError(f"shot {name} overrides an absent entity")
+        used = {}
+        for entity in entities:
+            ref = overrides.get(entity, canon.get(entity, ""))
+            if ref.startswith(("http://", "https://")):
+                raise ValueError("references are local only")
+            if not ref:
+                missing.append({"shot": name, "entity": entity})
+                continue
+            used[entity] = ref
+            if entity in canon and ref != canon[entity]:
+                entry = {"shot": name, "entity": entity,
+                         "canonical": canon[entity], "used": ref}
+                (changes if entity in intentional
+                 else mismatches).append(entry)
+        rows.append({"shot": name, "references": used})
+    return {"ok": True, "shots": rows, "shot_count": len(rows),
+            "entity_count": len(canon), "missing": missing,
+            "mismatches": mismatches,
+            "intentional_changes": changes,
+            "consistent": not missing and not mismatches,
             "local_only": True, "paid_routes": False}

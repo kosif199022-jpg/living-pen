@@ -2133,6 +2133,60 @@ def test_zero_asset_and_reference_reject_bad():
         except ValueError: pass
 
 
+
+def test_axis_camera_plan():
+    from film_pipeline import axis_camera_plan
+    r=axis_camera_plan((0,0),(10,0),[
+        {"name":"wide","position":(5,-8)},
+        {"name":"close","position":(2,-3)},
+        {"name":"reverse","position":(5,8),
+         "intentional_crossing":True}])
+    assert r["stays_on_axis_side"] and r["axis_crossings"]==[]
+    assert r["allowed_crossings"]==["reverse"]
+    assert r["cameras"][0]["compass"]=="N"
+    r2=axis_camera_plan((0,0),(10,0),[
+        {"name":"a","position":(5,-8)},
+        {"name":"b","position":(5,8)}])
+    assert r2["axis_crossings"]==["b"] and not r2["stays_on_axis_side"]
+
+def test_continuity_reference_plan():
+    from film_pipeline import continuity_reference_plan
+    refs={"girl":"refs/girl.png","boy":"refs/boy.png",
+          "street":"refs/street.png"}
+    r=continuity_reference_plan([
+        {"name":"s1","entities":["girl","street"]},
+        {"name":"s2","entities":["girl","boy"],
+         "reference_overrides":{"boy":"refs/boy-coat.png"},
+         "intentional_change":["boy"]}],refs)
+    assert r["consistent"] and len(r["intentional_changes"])==1
+    r2=continuity_reference_plan([
+        {"name":"s1","entities":["girl","cat"],
+         "reference_overrides":{"girl":"refs/other.png"}}],refs)
+    assert not r2["consistent"] and len(r2["missing"])==1
+    assert len(r2["mismatches"])==1
+
+def test_axis_and_continuity_reject_bad():
+    from film_pipeline import (axis_camera_plan,
+                               continuity_reference_plan)
+    cam={"name":"a","position":(5,-8)}
+    for fn in (lambda: axis_camera_plan((0,0),(0,0),[cam]),
+               lambda: axis_camera_plan((0,0),(10,0),
+                   [{"name":"on","position":(5,0)}]),
+               lambda: axis_camera_plan((0,0),(10,0),[cam,cam]),
+               lambda: axis_camera_plan((0,0),(10,0),[cam],
+                   fov_degrees=200),
+               lambda: continuity_reference_plan([],{"a":"x.png"}),
+               lambda: continuity_reference_plan(
+                   [{"name":"s","entities":["a"]}],
+                   {"a":"https://example.com/a.png"}),
+               lambda: continuity_reference_plan(
+                   [{"name":"s","entities":["a"],
+                     "reference_overrides":{"b":"y.png"}}],
+                   {"a":"x.png"})):
+        try:
+            fn(); raise AssertionError("bad axis/continuity plan")
+        except ValueError: pass
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
