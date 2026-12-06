@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from film_typography import (
     KARAOKE_HIGHLIGHT,
     caption_band_9_16,
+    caption_qc_plan,
     caption_safe_box,
     check_film_captions,
     check_karaoke_timing,
@@ -23,6 +24,7 @@ from film_typography import (
     plain_subtitle,
     pop_scale,
     read_time_s,
+    subtitle_format_loss_plan,
     subtitle_min_px,
     validate_caption,
     wrap_caption,
@@ -225,6 +227,40 @@ def test_kinetic_phrase_check_overlap_and_label():
     v=kinetic_phrase_check(phrases)
     assert any("under 0.8s" in x for x in v)
     assert any("overlaps" in x for x in v)
+
+
+def test_caption_qc_plan_ok_and_violations():
+    ok=[{"text":"hello there","start_s":0.0,"end_s":1.5},
+        {"text":"second line","start_s":1.7,"end_s":3.2}]
+    r=caption_qc_plan(ok); assert r["ok"] and r["rows"][0]["chars"]==11
+    bad=[{"text":"x"*60,"start_s":0.0,"end_s":1.0},
+         {"text":"hi","start_s":1.02,"end_s":1.4}]
+    v=caption_qc_plan(bad)["violations"]
+    assert any("cps over" in x for x in v)
+    assert any("line 60" in x for x in v)
+    assert any("flickers" in x for x in v)
+    assert any("under minimum" in x for x in v)
+
+
+def test_caption_qc_plan_overlap_and_errors():
+    caps=[{"text":"a","start_s":0.0,"end_s":2.0},
+          {"text":"b","start_s":1.5,"end_s":3.0}]
+    assert any("overlaps" in x for x in caption_qc_plan(caps)["violations"])
+    for fn in (lambda: caption_qc_plan([{"text":"a","start_s":1,"end_s":1}]),
+               lambda: caption_qc_plan([], max_cps=0)):
+        try: fn(); assert False
+        except ValueError: pass
+
+
+def test_subtitle_format_loss_plan():
+    feats=["timing","karaoke_sweep","colour"]
+    assert subtitle_format_loss_plan(feats,"ass")["lossless"]
+    r=subtitle_format_loss_plan(feats,"srt")
+    assert r["kept"]==["timing"] and r["lost"]==["colour","karaoke_sweep"]
+    for fn in (lambda: subtitle_format_loss_plan(feats,"xyz"),
+               lambda: subtitle_format_loss_plan(["nope"],"srt")):
+        try: fn(); assert False
+        except ValueError: pass
 
 
 if __name__ == "__main__":

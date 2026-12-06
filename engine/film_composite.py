@@ -527,3 +527,51 @@ def track_mix_plan(tracks):
                      "right": round(eff * math.sin(angle), 6)})
     return {"tracks": rows, "any_solo": any_solo,
             "audible_count": sum(r["audible"] for r in rows)}
+
+
+def proxy_plan(width, height, threshold=1920):
+    """Plan a session-only editing proxy (videoh model, from scratch).
+
+    Sources whose longest side exceeds *threshold* get a downscaled
+    proxy for preview/scrubbing only; export always reads the original,
+    so proxy softness can never leak into the master. Small sources
+    need no proxy. Dimensions stay even (codec-friendly), aspect kept,
+    never upscaled.
+    """
+    w, h, t = int(width), int(height), int(threshold)
+    if w <= 0 or h <= 0 or t <= 0:
+        raise ValueError("width, height and threshold must be positive")
+    longest = max(w, h)
+    if longest <= t:
+        return {"needs_proxy": False, "width": w, "height": h,
+                "scale": 1.0, "session_only": True,
+                "export_source": "original"}
+    scale = t / longest
+    out_w = max(2, int(w * scale) // 2 * 2)
+    out_h = max(2, int(h * scale) // 2 * 2)
+    return {"needs_proxy": True, "width": out_w, "height": out_h,
+            "scale": round(scale, 6), "session_only": True,
+            "export_source": "original"}
+
+
+def snap_plan(position, targets, threshold):
+    """Snap a dragged edge to the nearest target (videoh model).
+
+    *targets* maps names (playhead, clip edges, markers) to positions.
+    The nearest target within *threshold* (inclusive) wins; ties break
+    by target name for determinism. Outside the threshold the position
+    is returned unchanged and ``snapped_to`` is None — snapping must
+    never pull an edit further than the editor asked.
+    """
+    pos, thr = float(position), float(threshold)
+    if thr < 0:
+        raise ValueError("threshold must be >= 0")
+    best = None
+    for name in sorted(targets):
+        dist = abs(float(targets[name]) - pos)
+        if dist <= thr and (best is None or dist < best[1]):
+            best = (name, dist, float(targets[name]))
+    if best is None:
+        return {"position": pos, "snapped_to": None, "distance": None}
+    return {"position": best[2], "snapped_to": best[0],
+            "distance": round(best[1], 6)}

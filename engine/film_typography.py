@@ -432,3 +432,82 @@ def kinetic_phrase_check(phrases, enter_s=0.25, exit_s=0.15):
             violations.append(f"phrase {i}: overlaps the previous phrase")
         prev_end = max(prev_end or end, end)
     return violations
+
+
+def caption_qc_plan(captions, max_cps=20.0, max_line_chars=42,
+                    min_duration_s=0.8, max_duration_s=7.0,
+                    min_gap_s=0.08):
+    """QC a caption track: reading speed, line length, timing hygiene.
+
+    Each caption is a dict with text/start_s/end_s. Reports per-caption
+    characters-per-second (visible chars, newlines excluded), the
+    longest line, and violations: over max_cps, line over
+    max_line_chars, duration outside [min,max], overlap with the
+    previous caption, or a gap under min_gap_s (flicker). Pure plan;
+    nothing is retimed.
+    """
+    if max_cps <= 0 or max_line_chars <= 0:
+        raise ValueError("max_cps and max_line_chars must be positive")
+    if not 0 < min_duration_s <= max_duration_s or min_gap_s < 0:
+        raise ValueError("bad duration/gap limits")
+    rows, violations, prev_end = [], [], None
+    for i, cap in enumerate(captions):
+        text = str(cap.get("text", ""))
+        start, end = float(cap["start_s"]), float(cap["end_s"])
+        dur = end - start
+        if dur <= 0:
+            raise ValueError(f"caption {i}: end_s must exceed start_s")
+        chars = len(text.replace("\n", ""))
+        cps = chars / dur
+        longest = max((len(ln) for ln in text.split("\n")), default=0)
+        gap = None if prev_end is None else start - prev_end
+        rows.append({"index": i, "duration_s": dur, "chars": chars,
+                     "cps": cps, "longest_line": longest, "gap_s": gap})
+        if cps > max_cps:
+            violations.append(f"caption {i}: {cps:.1f} cps over {max_cps}")
+        if longest > max_line_chars:
+            violations.append(
+                f"caption {i}: line {longest} chars over {max_line_chars}")
+        if dur < min_duration_s:
+            violations.append(f"caption {i}: {dur:.2f}s under minimum")
+        if dur > max_duration_s:
+            violations.append(f"caption {i}: {dur:.2f}s over maximum")
+        if gap is not None and gap < 0:
+            violations.append(f"caption {i}: overlaps previous caption")
+        elif gap is not None and gap < min_gap_s:
+            violations.append(f"caption {i}: gap {gap:.3f}s flickers")
+        prev_end = max(prev_end or end, end)
+    return {"rows": rows, "violations": violations,
+            "ok": not violations,
+            "max_cps_seen": max((r["cps"] for r in rows), default=0.0)}
+
+
+_FORMAT_FEATURES = {
+    "srt": {"timing", "plain_text"},
+    "vtt": {"timing", "plain_text", "position", "bold_italic"},
+    "ass": {"timing", "plain_text", "position", "bold_italic", "colour",
+            "karaoke_sweep", "font", "outline", "animation_tags"},
+    "ttml": {"timing", "plain_text", "position", "colour", "font"},
+}
+
+
+def subtitle_format_loss_plan(features, target):
+    """Report what a subtitle export target cannot carry.
+
+    ``features`` is an iterable of feature names the track uses;
+    ``target`` one of srt/vtt/ass/ttml. Returns kept vs lost (sorted)
+    and lossless flag, so an export never silently drops karaoke
+    sweeps or styling. Unknown target/feature raises ValueError.
+    """
+    target = str(target).lower()
+    if target not in _FORMAT_FEATURES:
+        raise ValueError(f"unknown subtitle format: {target}")
+    used = {str(f) for f in features}
+    known = set().union(*_FORMAT_FEATURES.values())
+    unknown = used - known
+    if unknown:
+        raise ValueError(f"unknown features: {sorted(unknown)}")
+    kept = sorted(used & _FORMAT_FEATURES[target])
+    lost = sorted(used - _FORMAT_FEATURES[target])
+    return {"target": target, "kept": kept, "lost": lost,
+            "lossless": not lost}

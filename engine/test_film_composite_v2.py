@@ -16,7 +16,7 @@ from film_composite import (  # noqa: E402
     composer_pipeline, edge_unmix, ink_width_px, measure_plate,
     stacked_alpha_frame, stacked_alpha_plan, tonemap_neutral,
     chunk_plan, resolution_scale_plan, under_layer_bloom,
-    lut_cube_plan, track_mix_plan,
+    lut_cube_plan, track_mix_plan, proxy_plan, snap_plan,
 )
 
 
@@ -199,6 +199,34 @@ def test_track_mix_constant_power_pan():
         pass
     else:
         raise AssertionError("duplicate accepted")
+
+
+def test_proxy_plan_only_above_threshold_export_original():
+    big = proxy_plan(3840, 2160)
+    assert big["needs_proxy"] and max(big["width"], big["height"]) <= 1920
+    assert big["width"] % 2 == 0 and big["height"] % 2 == 0
+    assert big["session_only"] and big["export_source"] == "original"
+    small = proxy_plan(1080, 1920)
+    assert not small["needs_proxy"] and small["scale"] == 1.0
+
+
+def test_snap_plan_nearest_within_threshold_only():
+    targets = {"playhead": 10.0, "marker": 12.0, "edge": 9.6}
+    hit = snap_plan(9.8, targets, 0.5)
+    assert hit["snapped_to"] == "playhead" and hit["position"] == 10.0
+    miss = snap_plan(20.0, targets, 0.5)
+    assert miss["snapped_to"] is None and miss["position"] == 20.0
+
+
+def test_proxy_and_snap_reject_bad_values():
+    for fn, args in ((proxy_plan, (0, 100)), (proxy_plan, (100, 100, 0)),
+                     (snap_plan, (1.0, {}, -1.0))):
+        try:
+            fn(*args)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"accepted {args}")
 
 
 if __name__ == "__main__":
