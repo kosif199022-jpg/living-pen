@@ -174,6 +174,8 @@ __all__ = [
     "sfx_peak_align_plan",
     "ffmpeg_tool_contract_plan",
     "edit_review_sheet_plan",
+    "role_layer_edit_plan",
+    "notes_driven_edit_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -5666,4 +5668,53 @@ def edit_review_sheet_plan(sources, steps, result_width=1080,
                                      "height": h - 2 * margin}},
             "failed_checks": failed,
             "delivery_blocked": bool(failed),
+            "local_only": True, "paid_routes": False}
+
+
+def role_layer_edit_plan(stages):
+    """Split an edit into intent/mechanical/visual role layers.
+
+    Modelled on a local editor where notes hold intent, FFmpeg does
+    mechanical cut/trim/mux work, and code draws overlays/captions.
+    Layers must appear once each, in that order, all local; any
+    upload/render-farm/paid stage is rejected.
+    """
+    order = ("intent", "mechanical", "visual")
+    tools = {"intent": ("notes", "script"), "mechanical": ("ffmpeg",),
+             "visual": ("code", "pen")}
+    rows = []
+    for st in stages or ():
+        role = str(st.get("role", "")).strip().lower()
+        tool = str(st.get("tool", "")).strip().lower()
+        if role not in order or tool not in tools[role]:
+            raise ValueError("role/tool layer mismatch")
+        if st.get("upload") or st.get("paid") or st.get("render_farm"):
+            raise ValueError("local only: no upload, paid, or render farm")
+        rows.append({"role": role, "tool": tool, "local_only": True})
+    if [r["role"] for r in rows] != list(order):
+        raise ValueError("stages must be intent, mechanical, visual once each")
+    return {"ok": True, "stages": rows, "local_only": True,
+            "paid_routes": False, "source_kept": True}
+
+
+def notes_driven_edit_plan(notes, decisions):
+    """Every edit decision must trace to a declared local note.
+
+    Notes are read-only intent; decisions naming an unknown note,
+    or with no note, are rejected so nothing is edited untraced.
+    """
+    ids = [str(n.get("id", "")).strip() for n in notes or ()]
+    if not ids or not all(ids) or len(set(ids)) != len(ids):
+        raise ValueError("unique note ids required")
+    rows = []
+    for d in decisions or ():
+        action = str(d.get("action", "")).strip()
+        note = str(d.get("note_id", "")).strip()
+        if not action or note not in ids:
+            raise ValueError("decision action and known note_id required")
+        rows.append({"action": action, "note_id": note, "traced": True})
+    if not rows:
+        raise ValueError("decisions required")
+    return {"ok": True, "notes": ids, "decisions": rows,
+            "decision_count": len(rows), "notes_unchanged": True,
             "local_only": True, "paid_routes": False}

@@ -2460,6 +2460,45 @@ def test_ffmpeg_contract_and_review_reject_bad():
         except ValueError: pass
 
 
+def test_role_layer_edit_plan():
+    from film_pipeline import role_layer_edit_plan
+    r=role_layer_edit_plan([
+        {"role":"intent","tool":"notes"},
+        {"role":"mechanical","tool":"ffmpeg"},
+        {"role":"visual","tool":"code"}])
+    assert [s["role"] for s in r["stages"]]==["intent","mechanical","visual"]
+    assert r["local_only"] and not r["paid_routes"] and r["source_kept"]
+
+def test_notes_driven_edit_plan():
+    from film_pipeline import notes_driven_edit_plan
+    r=notes_driven_edit_plan([{"id":"n1"},{"id":"n2"}],[
+        {"action":"cut intro","note_id":"n1"},
+        {"action":"caption hook","note_id":"n2"}])
+    assert r["decision_count"]==2 and r["notes_unchanged"]
+    assert all(d["traced"] for d in r["decisions"])
+
+def test_role_notes_reject_bad():
+    from film_pipeline import role_layer_edit_plan, notes_driven_edit_plan
+    good=[{"role":"intent","tool":"notes"},
+          {"role":"mechanical","tool":"ffmpeg"},
+          {"role":"visual","tool":"code"}]
+    for fn in (lambda: role_layer_edit_plan([]),
+               lambda: role_layer_edit_plan(good[::-1]),
+               lambda: role_layer_edit_plan(
+                   [{**good[0],"tool":"ffmpeg"}]+good[1:]),
+               lambda: role_layer_edit_plan(
+                   good[:2]+[{**good[2],"upload":True}]),
+               lambda: notes_driven_edit_plan([],[{"action":"x","note_id":"n"}]),
+               lambda: notes_driven_edit_plan([{"id":"n"},{"id":"n"}],
+                   [{"action":"x","note_id":"n"}]),
+               lambda: notes_driven_edit_plan([{"id":"n"}],
+                   [{"action":"x","note_id":"missing"}]),
+               lambda: notes_driven_edit_plan([{"id":"n"}],[])):
+        try:
+            fn(); raise AssertionError("bad role/notes plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
