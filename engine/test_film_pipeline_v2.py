@@ -3599,6 +3599,176 @@ def test_render_thread_video():
             raise AssertionError("overwrite without flag accepted")
 
 
+def _motion_ir():
+    return {
+        "width": 540, "height": 960, "background": "#F5EBD7",
+        "duration": 2.0,
+        "tracks": [
+            {"id": "panel", "kind": "rect", "fill": "#1E78C8",
+             "keyframes": [
+                 {"t": 0.0, "x": 40, "y": 400, "w": 200, "h": 120,
+                  "opacity": 1.0, "scale": 1.0},
+                 {"t": 2.0, "x": 40, "y": 400, "w": 200, "h": 120,
+                  "opacity": 1.0, "scale": 1.0}]},
+            {"id": "title", "kind": "text", "fill": "#202020",
+             "text": "MOTION IR", "size": 64,
+             "keyframes": [{"t": 0.0, "x": 60, "y": 120, "opacity": 1.0},
+                           {"t": 2.0, "x": 60, "y": 120, "opacity": 1.0}]},
+            {"id": "cam", "kind": "camera",
+             "keyframes": [{"t": 0.0, "cx": 270, "cy": 480, "zoom": 1.0},
+                           {"t": 2.0, "cx": 270, "cy": 480, "zoom": 1.0}]},
+            {"id": "cursor", "kind": "pointer",
+             "keyframes": [{"t": 0.0, "x": 60, "y": 800},
+                           {"t": 1.0, "x": 140, "y": 480},
+                           {"t": 2.0, "x": 140, "y": 480}],
+             "hotspots": [{"t": 1.0, "x": 140, "y": 480,
+                           "label": "panel"}]},
+        ],
+    }
+
+
+def test_motion_ir_plan_gates():
+    from film_pipeline import motion_ir_plan
+    plan = motion_ir_plan(_motion_ir(), fps=60)
+    assert plan["ok"] and plan["gates_passed"] == "11/11"
+    assert plan["frames"] == 120 and plan["tracks"] == 4
+    assert plan["camera"] is True and plan["pointer"] is True
+    assert plan["max_snap_seconds"] == 0.0
+    assert plan["quantized"]["tracks"][0]["keyframes"][0]["t"] == 0.0
+    # Off-grid time: 0.3333 is not a multiple of 1/60; gate 1 fails
+    # and the plan snaps it to 0.3333333333333333 (20/60).
+    bad = _motion_ir()
+    bad["tracks"][3]["keyframes"][1]["t"] = 0.3333
+    bad["tracks"][3]["hotspots"][0]["t"] = 0.3333
+    plan = motion_ir_plan(bad, fps=60)
+    assert plan["ok"] is False
+    assert plan["gates"][1]["pass"] is False
+    assert plan["gates"][1]["name"] == "clock"
+    assert plan["max_snap_seconds"] > 0
+    # Hotspot 10 px away from the pointer path: gate 5 fails.
+    bad = _motion_ir()
+    bad["tracks"][3]["hotspots"][0]["x"] = 150
+    plan = motion_ir_plan(bad, fps=60)
+    assert plan["ok"] is False
+    assert plan["gates"][5]["pass"] is False
+    assert plan["gates"][5]["name"] == "hotspots"
+    # Shape fully off-canvas: gate 3 fails.
+    bad = _motion_ir()
+    bad["tracks"][0]["keyframes"][0]["x"] = -500
+    bad["tracks"][0]["keyframes"][1]["x"] = -500
+    plan = motion_ir_plan(bad, fps=60)
+    assert plan["ok"] is False
+    assert plan["gates"][3]["pass"] is False
+    assert plan["gates"][3]["name"] == "bounds"
+    # Camera window leaving the canvas: gate 4 fails (zooming out
+    # past the board edge shows outside the world).
+    bad = _motion_ir()
+    bad["tracks"][2]["keyframes"][1]["zoom"] = 0.5
+    plan = motion_ir_plan(bad, fps=60)
+    assert plan["ok"] is False
+    assert plan["gates"][4]["pass"] is False
+    # Duplicate track id: gate 7 fails. Not a dict: raises.
+    bad = _motion_ir()
+    bad["tracks"][1]["id"] = "panel"
+    plan = motion_ir_plan(bad, fps=60)
+    assert plan["ok"] is False
+    assert plan["gates"][7]["pass"] is False
+    try:
+        motion_ir_plan("not a dict", fps=60)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("non-dict IR accepted")
+
+
+def test_draw_motion_ir_frame():
+    from film_pipeline import draw_motion_ir_frame, motion_ir_plan
+    ir = _motion_ir()
+    plan = motion_ir_plan(ir, fps=60)
+    a = draw_motion_ir_frame(ir, 1.0, plan)
+    b = draw_motion_ir_frame(ir, 1.0, plan)
+    assert a.tobytes() == b.tobytes()
+    assert a.shape == (960, 540, 3)
+    # Pointer dot is drawn at the interpolated pointer position:
+    # at t=1.0 the pointer sits exactly on the hotspot (140, 480).
+    assert tuple(int(v) for v in a[480, 140]) == (220, 60, 40)
+    # A zoomed camera changes the frame.
+    zoomed = _motion_ir()
+    zoomed["tracks"][2]["keyframes"][1]["zoom"] = 1.08
+    zoomed["tracks"][2]["keyframes"][1]["cx"] = 270
+    zoomed["tracks"][2]["keyframes"][1]["cy"] = 480
+    plan_z = motion_ir_plan(zoomed, fps=60)
+    assert plan_z["ok"] is True
+    assert draw_motion_ir_frame(zoomed, 2.0, plan_z).tobytes() != \
+        draw_motion_ir_frame(ir, 2.0, plan).tobytes()
+    # 3-subframe blur differs from a single draw while the panel moves.
+    moving = _motion_ir()
+    moving["tracks"][0]["keyframes"][0]["x"] = 0
+    moving["tracks"][0]["keyframes"][1]["x"] = 500
+    moving["tracks"][0]["keyframes"][1]["t"] = 0.5
+    plan_m = motion_ir_plan(moving, fps=60)
+    assert plan_m["ok"] is True
+    single = draw_motion_ir_frame(moving, 0.25, plan_m, subframes=1)
+    blurred = draw_motion_ir_frame(moving, 0.25, plan_m, subframes=3)
+    assert single.tobytes() != blurred.tobytes()
+    assert draw_motion_ir_frame(moving, 0.25, plan_m,
+                                subframes=3).tobytes() == blurred.tobytes()
+    try:
+        draw_motion_ir_frame(ir, 1.0, plan, subframes=2)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("subframes=2 accepted")
+    # A failing plan is refused instead of drawn.
+    bad = _motion_ir()
+    bad["tracks"][3]["hotspots"][0]["x"] = 150
+    bad_plan = motion_ir_plan(bad, fps=60)
+    try:
+        draw_motion_ir_frame(bad, 1.0, bad_plan)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("failing plan drawn")
+
+
+def test_render_motion_ir():
+    import hashlib
+    import os
+    import tempfile
+    from film_pipeline import (draw_motion_ir_frame, motion_ir_plan,
+                               render_motion_ir)
+    ir = _motion_ir()
+    plan = motion_ir_plan(ir, fps=24)
+    assert plan["frames"] == 48
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "motion_ir.mp4")
+        report = render_motion_ir(ir, out, fps=24, motion_blur=True)
+        assert report["ok"] and report["frames"] == 48
+        assert report["gates_passed"] == "11/11"
+        assert report["deterministic"] is True
+        assert report["motion_blur"] is True
+        assert report["local_only"] is True
+        assert len(report["sha256"]) == 64 and os.path.exists(out)
+        assert os.path.getsize(out) > 1000
+        digest = hashlib.sha256(open(out, "rb").read()).hexdigest()
+        assert digest == report["sha256"]
+        try:
+            render_motion_ir(ir, out, fps=24)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("overwrite without flag accepted")
+        bad = _motion_ir()
+        bad["tracks"][0]["keyframes"][0]["x"] = -500
+        bad["tracks"][0]["keyframes"][1]["x"] = -500
+        try:
+            render_motion_ir(bad, os.path.join(tmp, "bad.mp4"), fps=24)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("failing IR rendered")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

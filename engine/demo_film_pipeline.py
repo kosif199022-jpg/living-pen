@@ -7,7 +7,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       scene_json.mp4 + scene_json_report.json,
       paper_collage.mp4 + paper_collage_report.json,
       diary_master.png, diary_reveal.mp4 + diary_reveal_report.json,
-      thread_video.mp4 + thread_video_report.json.
+      thread_video.mp4 + thread_video_report.json,
+      motion_ir.mp4 + motion_ir_report.json.
 """
 import json
 import os
@@ -16,7 +17,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_pipeline import (animatic_plan, make_shot, make_storyboard,
-                           render_diary_page_reveal,
+                           render_diary_page_reveal, render_motion_ir,
                            render_paper_collage_scene, render_scene_json,
                            render_thread_video, render_whiteboard_drawon,
                            run_pipeline, total_duration,
@@ -221,6 +222,55 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(thread_video, fh, indent=2)
 
+    # Motion IR: a declarative vector-motion timeline (panel slides in,
+    # title fades in, slow camera zoom, pointer lands on its hotspot)
+    # rendered with the 11 anti-flop gates and 3-subframe motion blur.
+    motion_ir = {
+        "width": 540, "height": 960, "background": "#F5EBD7",
+        "duration": 3.0,
+        "tracks": [
+            {"id": "panel", "kind": "rect", "fill": "#1E78C8",
+             "keyframes": [
+                 {"t": 0.0, "x": -160, "y": 400, "w": 200, "h": 120,
+                  "opacity": 1.0, "scale": 1.0},
+                 {"t": 1.0, "x": 40, "y": 400, "w": 200, "h": 120,
+                  "opacity": 1.0, "scale": 1.0},
+                 {"t": 3.0, "x": 40, "y": 400, "w": 200, "h": 120,
+                  "opacity": 1.0, "scale": 1.0}]},
+            {"id": "sun", "kind": "ellipse", "fill": "#E8A020",
+             "keyframes": [
+                 {"t": 0.0, "x": 400, "y": 150, "w": 90, "h": 90,
+                  "opacity": 1.0, "scale": 1.0},
+                 {"t": 3.0, "x": 400, "y": 150, "w": 90, "h": 90,
+                  "opacity": 1.0, "scale": 1.0}]},
+            {"id": "title", "kind": "text", "fill": "#202020",
+             "text": "MOTION IR", "size": 64,
+             "keyframes": [{"t": 0.0, "x": 60, "y": 120, "opacity": 0.0},
+                           {"t": 1.0, "x": 60, "y": 120, "opacity": 1.0},
+                           {"t": 3.0, "x": 60, "y": 120, "opacity": 1.0}]},
+            {"id": "cam", "kind": "camera",
+             "keyframes": [{"t": 0.0, "cx": 270, "cy": 480, "zoom": 1.0},
+                           {"t": 3.0, "cx": 270, "cy": 480, "zoom": 1.08}]},
+            {"id": "cursor", "kind": "pointer",
+             "keyframes": [{"t": 0.0, "x": 60, "y": 800},
+                           {"t": 1.5, "x": 140, "y": 480},
+                           {"t": 3.0, "x": 140, "y": 480}],
+             "hotspots": [{"t": 1.5, "x": 140, "y": 480,
+                           "label": "panel"}]},
+        ],
+    }
+    motion_ir_video = render_motion_ir(
+        motion_ir, os.path.join(OUT_DIR, "motion_ir.mp4"),
+        fps=24, overwrite=True, motion_blur=True)
+    print("motion IR:", motion_ir_video["frames"], "frames, gates",
+          motion_ir_video["gates_passed"], ", deterministic:",
+          motion_ir_video["deterministic"])
+    print("wrote", motion_ir_video["out_mp4"],
+          motion_ir_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "motion_ir_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(motion_ir_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -230,7 +280,8 @@ def main():
                    "scene_json": scene_json,
                    "paper_collage": paper_collage,
                    "diary_reveal": diary_reveal,
-                   "thread_video": thread_video}, fh, indent=2)
+                   "thread_video": thread_video,
+                   "motion_ir": motion_ir_video}, fh, indent=2)
     print("wrote", out)
     return 0
 

@@ -219,6 +219,9 @@ __all__ = [
     "thread_video_plan",
     "draw_thread_frame",
     "render_thread_video",
+    "motion_ir_plan",
+    "draw_motion_ir_frame",
+    "render_motion_ir",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -8587,6 +8590,645 @@ def render_thread_video(thread, out_mp4, fps=24, overwrite=False,
             "duration": duration, "frames": total_frames,
             "subreddit": plan["subreddit"],
             "segments": len(plan["segments"]),
+            "deterministic": bool(deterministic),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# ---------------------------------------------------------------------------
+# Motion IR + Anti-Flop gates (design-os-svg-animation model, PolyForm
+# Shield 1.0.0 — model only, no code copied, no clone/install).
+#
+# A motion IR is a declarative JSON timeline: shape tracks with keyframed
+# transforms, one optional camera track (decoupled from the pointer) and
+# one optional pointer track with click hotspots.  Every time is quantized
+# to the virtual clock (frame grid): ``t_q = round(t*fps)/fps``.  Eleven
+# anti-flop gates (0..10) verify the IR before any frame is drawn; the
+# renderer refuses an IR whose plan is not ok.  One pure deterministic
+# ``drawFrame(ir, t)`` is shared by preview and export, with an optional
+# 3-subframe shutter motion blur.
+# ---------------------------------------------------------------------------
+
+_MOTION_IR_SHAPE_KINDS = ("rect", "ellipse", "line", "text")
+_MOTION_IR_GATE_NAMES = (
+    "schema", "clock", "keyframes", "bounds", "camera", "hotspots",
+    "text", "tracks", "determinism", "export", "showreel",
+)
+_MOTION_IR_MAX_FRAMES = 3600
+
+
+def _motion_ir_quantize(t, fps):
+    return round(float(t) * fps) / fps
+
+
+def _motion_ir_clean(motion_ir, fps):
+    """Return a cleaned copy of a motion IR with every time quantized.
+
+    Assumes the input passed the structural checks (dict input, known
+    kinds, keyframe lists present).  Keyframe and hotspot times are
+    snapped to the frame grid; everything else is copied through.
+    """
+    cleaned = {"width": motion_ir["width"], "height": motion_ir["height"],
+               "background": motion_ir["background"],
+               "duration": float(motion_ir["duration"]), "tracks": []}
+    for track in motion_ir["tracks"]:
+        ct = dict(track)
+        ct["keyframes"] = [dict(kf) for kf in track["keyframes"]]
+        for kf in ct["keyframes"]:
+            kf["t"] = _motion_ir_quantize(kf["t"], fps)
+        if track["kind"] == "pointer" and track.get("hotspots"):
+            ct["hotspots"] = [dict(hs) for hs in track["hotspots"]]
+            for hs in ct["hotspots"]:
+                hs["t"] = _motion_ir_quantize(hs["t"], fps)
+        cleaned["tracks"].append(ct)
+    return cleaned
+
+
+def _motion_ir_sample(keyframes, t):
+    """Linearly interpolate the numeric fields of sorted keyframes at ``t``.
+
+    Holds the first keyframe before its time and the last one after it.
+    Non-numeric fields are held from the earlier keyframe.
+    """
+    if t <= keyframes[0]["t"]:
+        return dict(keyframes[0])
+    if t >= keyframes[-1]["t"]:
+        return dict(keyframes[-1])
+    for a, b in zip(keyframes, keyframes[1:]):
+        if a["t"] <= t <= b["t"]:
+            span = b["t"] - a["t"]
+            f = 0.0 if span == 0 else (t - a["t"]) / span
+            out = dict(a)
+            for key in set(a) | set(b):
+                if key == "t":
+                    continue
+                va, vb = a.get(key), b.get(key)
+                if isinstance(va, (int, float)) and not isinstance(va, bool) \
+                        and isinstance(vb, (int, float)) \
+                        and not isinstance(vb, bool):
+                    out[key] = va + (vb - va) * f
+                elif key not in out:
+                    out[key] = vb
+            out["t"] = t
+            return out
+    return dict(keyframes[-1])
+
+
+def motion_ir_plan(motion_ir, fps=60, hotspot_tolerance_px=1.0):
+    """Validate a declarative vector-motion IR and run 11 anti-flop gates.
+
+    ``motion_ir`` is a dict with ``width``, ``height``, ``background``
+    (colour), ``duration`` (seconds > 0) and ``tracks`` — a non-empty
+    list.  A shape track has ``id``, ``kind`` (``rect``/``ellipse``/
+    ``line``/``text``), ``fill`` and ``keyframes`` (``t`` plus the
+    shape's numbers; ``opacity`` 0..1 and ``scale`` > 0 default to 1;
+    text tracks carry ``text`` and ``size`` at track level).  A camera
+    track has keyframes with ``cx``, ``cy`` and ``zoom`` > 0; a pointer
+    track has ``x``/``y`` keyframes and optional ``hotspots`` (``t``,
+    ``x``, ``y``, ``label``).
+
+    Gates 0..10 (``schema``, ``clock``, ``keyframes``, ``bounds``,
+    ``camera``, ``hotspots``, ``text``, ``tracks``, ``determinism``,
+    ``export``, ``showreel``) are evaluated in order and reported with
+    a pass/fail flag and a detail string; the plan's ``ok`` is True only
+    when every gate passes.  Off-grid times are snapped to the frame
+    grid in the returned ``quantized`` IR and the worst snap is
+    reported, but gate 1 still fails so authors fix their timeline.
+    Raises ``ValueError`` only for input so malformed the gates cannot
+    be evaluated at all (not a dict, tracks missing/not a list, a track
+    that is not a dict, an unknown kind, keyframes missing/not a list).
+    Plan only; draws nothing.
+    """
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    try:
+        tol = float(hotspot_tolerance_px)
+    except (TypeError, ValueError):
+        raise ValueError(
+            "hotspot_tolerance_px must be a number") from None
+    if tol < 0:
+        raise ValueError("hotspot_tolerance_px must be >= 0")
+    if not isinstance(motion_ir, dict):
+        raise ValueError("motion_ir must be a dict")
+    tracks = motion_ir.get("tracks")
+    if not isinstance(tracks, list):
+        raise ValueError("motion_ir tracks must be a list")
+
+    gates = {name: {"gate": i, "name": name, "pass": True, "detail": ""}
+             for i, name in enumerate(_MOTION_IR_GATE_NAMES)}
+
+    def fail(name, detail):
+        gates[name]["pass"] = False
+        gates[name]["detail"] = detail
+
+    width, height = motion_ir.get("width"), motion_ir.get("height")
+    canvas_ok = isinstance(width, int) and not isinstance(width, bool) \
+        and 2 <= width <= 4096 \
+        and isinstance(height, int) and not isinstance(height, bool) \
+        and 2 <= height <= 4096
+    duration = motion_ir.get("duration")
+    duration_ok = _scene_json_number(duration) and duration > 0
+    background_ok = _scene_json_colour(motion_ir.get("background")) \
+        is not None
+    usable = []
+    for ti, track in enumerate(tracks):
+        where = f"tracks[{ti}]"
+        if not isinstance(track, dict):
+            fail("schema", f"{where} must be an object")
+            continue
+        tid = track.get("id")
+        if not isinstance(tid, str) or not tid:
+            fail("schema", f"{where}.id must be a non-empty string")
+        kind = track.get("kind")
+        if kind not in _MOTION_IR_SHAPE_KINDS + ("camera", "pointer"):
+            fail("schema", f"{where}.kind must be a shape, camera or "
+                           f"pointer kind")
+            continue
+        keyframes = track.get("keyframes")
+        if not isinstance(keyframes, list):
+            raise ValueError(f"{where}.keyframes must be a list")
+        usable.append(track)
+    if not canvas_ok:
+        fail("schema", "width/height must be integers 2..4096")
+    if not duration_ok:
+        fail("schema", "duration must be a number > 0")
+    if not background_ok:
+        fail("schema", "background must be an [r, g, b] colour or "
+                       "#RRGGBB")
+    if not tracks:
+        fail("schema", "tracks must be a non-empty list")
+
+    # Gate 1 — clock: every authored time exactly on the frame grid.
+    off_grid = []
+    max_snap = 0.0
+    for track in usable:
+        for kf in track["keyframes"]:
+            if not isinstance(kf, dict) or not _scene_json_number(kf.get("t")):
+                continue
+            snap = abs(_motion_ir_quantize(kf["t"], fps) - float(kf["t"]))
+            max_snap = max(max_snap, snap)
+            if snap > 1e-9:
+                off_grid.append(f"{track.get('id')}@{kf['t']}")
+        if track["kind"] == "pointer":
+            for hs in track.get("hotspots") or []:
+                if not isinstance(hs, dict) \
+                        or not _scene_json_number(hs.get("t")):
+                    continue
+                snap = abs(_motion_ir_quantize(hs["t"], fps)
+                           - float(hs["t"]))
+                max_snap = max(max_snap, snap)
+                if snap > 1e-9:
+                    off_grid.append(f"{track.get('id')} hotspot@{hs['t']}")
+    if off_grid:
+        fail("clock", "off-grid times (snapped in the plan): "
+                      + ", ".join(off_grid[:5]))
+    else:
+        gates["clock"]["detail"] = "all times on the frame grid"
+
+    # Gate 2 — keyframes: at least one per track, strictly increasing.
+    for track in usable:
+        keyframes = track["keyframes"]
+        if not keyframes:
+            fail("keyframes",
+                 f"{track.get('id')!r} needs at least one keyframe")
+            continue
+        times = []
+        bad = False
+        for kf in keyframes:
+            if not isinstance(kf, dict) \
+                    or not _scene_json_number(kf.get("t")):
+                bad = True
+                break
+            times.append(_motion_ir_quantize(kf["t"], fps))
+        if bad:
+            fail("keyframes",
+                 f"{track.get('id')!r} keyframes need numeric t")
+            continue
+        if any(b <= a for a, b in zip(times, times[1:])):
+            fail("keyframes",
+                 f"{track.get('id')!r} keyframe times must strictly "
+                 f"increase after quantization")
+
+    # Gate 3 — bounds: every shape at least partly on canvas.
+    if canvas_ok:
+        for track in usable:
+            kind = track["kind"]
+            if kind in ("camera", "pointer"):
+                continue
+            for kf in track["keyframes"]:
+                if not isinstance(kf, dict):
+                    continue
+                scale = kf.get("scale", 1.0)
+                opacity = kf.get("opacity", 1.0)
+                if not _scene_json_number(scale) or scale <= 0:
+                    fail("bounds", f"{track.get('id')!r} scale must be > 0")
+                    break
+                if not _scene_json_number(opacity) \
+                        or not 0 <= opacity <= 1:
+                    fail("bounds",
+                         f"{track.get('id')!r} opacity must be 0..1")
+                    break
+                if kind in ("rect", "ellipse"):
+                    nums = [kf.get(f) for f in ("x", "y", "w", "h")]
+                    if not all(_scene_json_number(v) for v in nums):
+                        fail("bounds",
+                             f"{track.get('id')!r} needs numeric x/y/w/h")
+                        break
+                    if kf["w"] <= 0 or kf["h"] <= 0:
+                        fail("bounds",
+                             f"{track.get('id')!r} w/h must be positive")
+                        break
+                    x0, y0 = kf["x"], kf["y"]
+                    x1, y1 = x0 + kf["w"] * scale, y0 + kf["h"] * scale
+                    if x1 <= 0 or x0 >= width or y1 <= 0 or y0 >= height:
+                        fail("bounds",
+                             f"{track.get('id')!r} is fully off-canvas")
+                        break
+                elif kind == "line":
+                    nums = [kf.get(f) for f in ("x1", "y1", "x2", "y2")]
+                    if not all(_scene_json_number(v) for v in nums):
+                        fail("bounds",
+                             f"{track.get('id')!r} needs numeric "
+                             f"x1/y1/x2/y2")
+                        break
+                    xs, ys = (kf["x1"], kf["x2"]), (kf["y1"], kf["y2"])
+                    if (max(xs) <= 0 or min(xs) >= width
+                            or max(ys) <= 0 or min(ys) >= height):
+                        fail("bounds",
+                             f"{track.get('id')!r} is fully off-canvas")
+                        break
+                else:  # text
+                    if not _scene_json_number(kf.get("x")) \
+                            or not _scene_json_number(kf.get("y")):
+                        fail("bounds",
+                             f"{track.get('id')!r} needs numeric x/y")
+                        break
+
+    # Gate 4 — camera: at most one, window inside the canvas.
+    cameras = [t for t in usable if t["kind"] == "camera"]
+    if len(cameras) > 1:
+        fail("camera", "at most one camera track")
+    elif cameras and canvas_ok:
+        for kf in cameras[0]["keyframes"]:
+            if not isinstance(kf, dict):
+                continue
+            zoom = kf.get("zoom")
+            cx, cy = kf.get("cx"), kf.get("cy")
+            if not _scene_json_number(zoom) or zoom <= 0:
+                fail("camera", "camera zoom must be > 0")
+                break
+            if not _scene_json_number(cx) or not _scene_json_number(cy):
+                fail("camera", "camera needs numeric cx/cy")
+                break
+            if cx - width / (2 * zoom) < 0 \
+                    or cx + width / (2 * zoom) > width \
+                    or cy - height / (2 * zoom) < 0 \
+                    or cy + height / (2 * zoom) > height:
+                fail("camera", "camera window leaves the canvas "
+                               f"at t={kf.get('t')}")
+                break
+
+    # Gate 5 — hotspots: each within tolerance of the pointer path.
+    pointers = [t for t in usable if t["kind"] == "pointer"]
+    if len(pointers) > 1:
+        fail("hotspots", "at most one pointer track")
+    elif pointers:
+        pointer = pointers[0]
+        pointer_numeric = all(
+            isinstance(kf, dict)
+            and _scene_json_number(kf.get("t"))
+            and _scene_json_number(kf.get("x"))
+            and _scene_json_number(kf.get("y"))
+            for kf in pointer["keyframes"])
+        if not pointer_numeric:
+            fail("hotspots", "pointer keyframes need numeric t/x/y")
+            hotspots = []
+        else:
+            hotspots = pointer.get("hotspots") or []
+        for hs in hotspots:
+            if not isinstance(hs, dict):
+                fail("hotspots", "hotspot must be an object")
+                break
+            label = hs.get("label")
+            if not isinstance(label, str) or not label:
+                fail("hotspots", "hotspot needs a non-empty label")
+                break
+            ht = hs.get("t")
+            if not _scene_json_number(ht) \
+                    or not duration_ok \
+                    or not 0 <= ht <= duration:
+                fail("hotspots", f"hotspot {label!r} t must be inside "
+                                 f"[0, duration]")
+                break
+            if not _scene_json_number(hs.get("x")) \
+                    or not _scene_json_number(hs.get("y")):
+                fail("hotspots", f"hotspot {label!r} needs numeric x/y")
+                break
+            pos = _motion_ir_sample(pointer["keyframes"],
+                                    _motion_ir_quantize(ht, fps))
+            dx = float(pos.get("x", 0)) - float(hs["x"])
+            dy = float(pos.get("y", 0)) - float(hs["y"])
+            if (dx * dx + dy * dy) ** 0.5 > tol:
+                fail("hotspots",
+                     f"hotspot {label!r} is "
+                     f"{(dx * dx + dy * dy) ** 0.5:.2f}px from the "
+                     f"pointer path (tolerance {tol:g}px)")
+                break
+
+    # Gate 6 — text: non-empty text, positive size, box on canvas.
+    if canvas_ok:
+        for track in usable:
+            if track["kind"] != "text":
+                continue
+            text = track.get("text")
+            size = track.get("size", 32)
+            if not isinstance(text, str) or not text:
+                fail("text", f"{track.get('id')!r} text must be non-empty")
+                break
+            if not isinstance(size, int) or isinstance(size, bool) \
+                    or size <= 0:
+                fail("text", f"{track.get('id')!r} size must be a "
+                             f"positive int")
+                break
+            est_w = len(text) * size * 0.6
+            for kf in track["keyframes"]:
+                if not isinstance(kf, dict):
+                    continue
+                if not _scene_json_number(kf.get("x")) \
+                        or not _scene_json_number(kf.get("y")):
+                    fail("text", f"{track.get('id')!r} needs numeric x/y")
+                    break
+                if kf["x"] + est_w <= 0 or kf["x"] >= width \
+                        or kf["y"] + size <= 0 or kf["y"] >= height:
+                    fail("text", f"{track.get('id')!r} is fully "
+                                 f"off-canvas")
+                    break
+            else:
+                continue
+            break
+
+    # Gate 7 — tracks: unique ids.
+    ids = [t.get("id") for t in usable
+           if isinstance(t.get("id"), str) and t.get("id")]
+    if len(ids) != len(set(ids)):
+        seen = set()
+        dup = next(i for i in ids if i in seen or seen.add(i))
+        fail("tracks", f"duplicate track id {dup!r}")
+
+    # Gate 8 — determinism: cleaning the IR twice gives the same plan.
+    cleaned = None
+    try:
+        cleaned = _motion_ir_clean(motion_ir, fps)
+        if _motion_ir_clean(motion_ir, fps) != cleaned:
+            fail("determinism", "cleaning the IR is not reproducible")
+        import json as _json
+        if _json.loads(_json.dumps(cleaned)) != cleaned:
+            fail("determinism", "cleaned IR is not JSON-stable")
+    except (KeyError, TypeError, ValueError):
+        fail("determinism", "IR cannot be cleaned deterministically")
+
+    # Gate 9 — export: fps/resolution declared, integer frame count.
+    frames = None
+    if duration_ok:
+        frames = max(1, round(float(duration) * fps))
+        if abs(frames / fps - float(duration)) > 0.5 / fps:
+            fail("export", "duration does not land on the frame grid")
+    else:
+        fail("export", "duration unknown")
+
+    # Gate 10 — showreel: frame budget fits a local render.
+    if frames is not None:
+        if frames > _MOTION_IR_MAX_FRAMES:
+            fail("showreel",
+                 f"{frames} frames exceeds the local cap "
+                 f"{_MOTION_IR_MAX_FRAMES}")
+        else:
+            gates["showreel"]["detail"] = (
+                f"{frames} frames; 3-subframe blur clamps one sample "
+                f"at the first/last frame only")
+
+    gate_list = [gates[name] for name in _MOTION_IR_GATE_NAMES]
+    return {"ok": all(g["pass"] for g in gate_list),
+            "gates": gate_list,
+            "gates_passed": f"{sum(g['pass'] for g in gate_list)}/11",
+            "fps": fps, "duration": float(duration) if duration_ok else None,
+            "frames": frames, "width": width, "height": height,
+            "tracks": len(usable),
+            "camera": bool(cameras), "pointer": bool(pointers),
+            "max_snap_seconds": max_snap,
+            "quantized": cleaned,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def _motion_ir_camera_sample(cleaned, t):
+    for track in cleaned["tracks"]:
+        if track["kind"] == "camera":
+            return _motion_ir_sample(track["keyframes"], t)
+    return None
+
+
+def _motion_ir_draw_single(cleaned, t, fps):
+    """Draw one quantized frame of a cleaned motion IR (no blur)."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    width, height = cleaned["width"], cleaned["height"]
+    base = Image.new("RGB", (width, height),
+                     _scene_json_colour(cleaned["background"]))
+    overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    cam = _motion_ir_camera_sample(cleaned, t)
+    if cam is None:
+        cx, cy, zoom = width / 2.0, height / 2.0, 1.0
+    else:
+        cx, cy, zoom = float(cam["cx"]), float(cam["cy"]), float(cam["zoom"])
+
+    def sx(x):
+        return (float(x) - cx) * zoom + width / 2.0
+
+    def sy(y):
+        return (float(y) - cy) * zoom + height / 2.0
+
+    fonts = {}
+
+    def font_for(size):
+        size = max(1, int(round(size)))
+        if size not in fonts:
+            try:
+                fonts[size] = ImageFont.truetype(_SCENE_JSON_FONT, size)
+            except (OSError, ValueError):
+                fonts[size] = ImageFont.load_default()
+        return fonts[size]
+
+    for track in cleaned["tracks"]:
+        kind = track["kind"]
+        if kind in ("camera", "pointer"):
+            continue
+        kf = _motion_ir_sample(track["keyframes"], t)
+        opacity = float(kf.get("opacity", 1.0))
+        alpha = max(0, min(255, int(round(opacity * 255))))
+        fill = _scene_json_colour(track["fill"]) + (alpha,)
+        scale = float(kf.get("scale", 1.0))
+        if kind == "rect":
+            draw.rectangle([sx(kf["x"]), sy(kf["y"]),
+                            sx(kf["x"] + kf["w"] * scale),
+                            sy(kf["y"] + kf["h"] * scale)], fill=fill)
+        elif kind == "ellipse":
+            draw.ellipse([sx(kf["x"]), sy(kf["y"]),
+                          sx(kf["x"] + kf["w"] * scale),
+                          sy(kf["y"] + kf["h"] * scale)], fill=fill)
+        elif kind == "line":
+            wdt = max(1, int(round(float(
+                kf.get("width", track.get("width", 1))) * zoom)))
+            draw.line([sx(kf["x1"]), sy(kf["y1"]),
+                       sx(kf["x2"]), sy(kf["y2"])], fill=fill, width=wdt)
+        else:  # text
+            size = float(kf.get("size", track.get("size", 32))) * zoom
+            draw.text((sx(kf["x"]), sy(kf["y"])), track["text"],
+                      fill=fill, font=font_for(size))
+    for track in cleaned["tracks"]:
+        if track["kind"] != "pointer":
+            continue
+        kf = _motion_ir_sample(track["keyframes"], t)
+        px, py = sx(kf["x"]), sy(kf["y"])
+        draw.ellipse([px - 11, py - 11, px + 11, py + 11],
+                     outline=(220, 60, 40, 255), width=2)
+        draw.ellipse([px - 7, py - 7, px + 7, py + 7],
+                     fill=(220, 60, 40, 255))
+    out = Image.alpha_composite(base.convert("RGBA"), overlay)
+    return np.asarray(out.convert("RGB")).copy()
+
+
+def draw_motion_ir_frame(motion_ir, t, plan=None, subframes=1, fps=60):
+    """Draw one frame of a motion IR at time ``t`` (seconds).
+
+    Pure and deterministic: the same IR and ``t`` always produce the
+    same RGB array.  ``t`` is quantized to the virtual clock
+    (``round(t*fps)/fps``) before drawing, so preview and export — both
+    call this function — can never drift apart.  With ``subframes=3``
+    the frame is the mean of three draws at ``t - dt``, ``t`` and
+    ``t + dt`` (``dt = 1/(3*fps)``), a 3-subframe shutter motion blur;
+    ``subframes=1`` draws once.  Raises ``ValueError`` when the plan
+    fails any anti-flop gate.
+    """
+    import numpy as np
+
+    if subframes not in (1, 3):
+        raise ValueError("subframes must be 1 or 3")
+    if plan is None:
+        plan = motion_ir_plan(motion_ir, fps=fps)
+    if not plan["ok"]:
+        failed = [g["name"] for g in plan["gates"] if not g["pass"]]
+        raise ValueError("motion IR fails anti-flop gates: "
+                         + ", ".join(failed))
+    fps = plan["fps"]
+    duration = plan["duration"]
+    if not _scene_json_number(t) or t < 0:
+        raise ValueError("t must be a non-negative number")
+    t_q = min(max(_motion_ir_quantize(t, fps), 0.0), duration)
+    cleaned = plan["quantized"]
+    if subframes == 1:
+        return _motion_ir_draw_single(cleaned, t_q, fps)
+    dt = 1.0 / (3 * fps)
+    samples = [_motion_ir_draw_single(
+        cleaned, min(max(t_q + off, 0.0), duration), fps)
+        for off in (-dt, 0.0, dt)]
+    return np.mean(np.stack(samples), axis=0).astype("uint8")
+
+
+def render_motion_ir(motion_ir, out_mp4, fps=60, overwrite=False,
+                     motion_blur=False):
+    """Render a motion IR to an MP4, locally and deterministically.
+
+    Every frame is produced by :func:`draw_motion_ir_frame` — the same
+    function a preview caller uses — so the exported video is exactly
+    what the preview shows.  Frames stream to a local ffmpeg (libx264,
+    yuv420p); the canvas is padded to even dimensions with the
+    background colour when needed.  Before encoding, the frame at the
+    middle of the project is drawn twice and compared byte for byte,
+    proving the render path is deterministic.  An IR that fails any
+    anti-flop gate is rejected instead of rendering.  Returns a
+    JSON-serialisable report (frame count, gate result, output path and
+    SHA-256).  Refuses to overwrite *out_mp4* unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    plan = motion_ir_plan(motion_ir, fps=fps)
+    if not plan["ok"]:
+        failed = [g["name"] for g in plan["gates"] if not g["pass"]]
+        raise ValueError("motion IR fails anti-flop gates: "
+                         + ", ".join(failed))
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True to replace it")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width, height = plan["width"], plan["height"]
+    background = _scene_json_colour(motion_ir["background"])
+    duration = plan["duration"]
+    total_frames = plan["frames"]
+    subframes = 3 if motion_blur else 1
+    # Preview == export proof: the same (ir, t) drawn twice must be
+    # byte-identical.
+    mid_t = duration / 2.0
+    deterministic = draw_motion_ir_frame(
+        motion_ir, mid_t, plan, subframes).tobytes() == \
+        draw_motion_ir_frame(motion_ir, mid_t, plan, subframes).tobytes()
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            arr = draw_motion_ir_frame(motion_ir, frame / fps, plan,
+                                       subframes)
+            if pad_w or pad_h:
+                arr = np.pad(arr, ((0, pad_h), (0, pad_w), (0, 0)),
+                             mode="constant",
+                             constant_values=0)
+                arr[:, width:, :] = background
+                arr[height:, :, :] = background
+            proc.stdin.write(arr.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "width": out_w, "height": out_h, "fps": fps,
+            "duration": float(duration), "frames": total_frames,
+            "tracks": plan["tracks"], "camera": plan["camera"],
+            "pointer": plan["pointer"],
+            "gates_passed": plan["gates_passed"],
+            "motion_blur": bool(motion_blur),
             "deterministic": bool(deterministic),
             "local_only": True, "paid_routes": False,
             "network_routes": False}
