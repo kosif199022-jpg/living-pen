@@ -2414,6 +2414,52 @@ def test_beat_map_and_sfx_reject_bad():
             fn(); raise AssertionError("bad beat-map/sfx plan")
         except ValueError: pass
 
+def test_ffmpeg_tool_contract_plan():
+    from film_pipeline import ffmpeg_tool_contract_plan
+    r=ffmpeg_tool_contract_plan([
+        {"name":"cut","inputs":["source","range"],"outputs":["clip"],
+         "checks":["duration","streams"]},
+        {"name":"captions","inputs":["clip","cues"],"outputs":["captioned"],
+         "checks":["safe_area"]}])
+    assert r["tool_count"]==2 and r["machine_readable"]
+    assert r["contract_version"]==1 and r["local_only"]
+    assert all(t["local_only"] for t in r["tools"])
+
+def test_edit_review_sheet_plan():
+    from film_pipeline import edit_review_sheet_plan
+    r=edit_review_sheet_plan(["a.mp4"],[
+        {"name":"cut","duration_seconds":2,
+         "checks":[{"name":"duration","passed":True}]},
+        {"name":"caption","duration_seconds":1,
+         "checks":[{"name":"safe_area","passed":False}]}])
+    assert r["total_seconds"]==3 and r["steps"][1]["start_seconds"]==2
+    assert r["result"]["safe_area"]=={"x":64,"y":64,"width":952,"height":1792}
+    assert r["failed_checks"]==["caption:safe_area"]
+    assert r["delivery_blocked"] and not r["ok"]
+
+def test_ffmpeg_contract_and_review_reject_bad():
+    from film_pipeline import ffmpeg_tool_contract_plan, edit_review_sheet_plan
+    tool={"name":"cut","inputs":["a"],"outputs":["b"],"checks":["c"]}
+    for fn in (lambda: ffmpeg_tool_contract_plan([]),
+               lambda: ffmpeg_tool_contract_plan([tool,tool]),
+               lambda: ffmpeg_tool_contract_plan([{**tool,"api_key":True}]),
+               lambda: ffmpeg_tool_contract_plan([{**tool,"checks":[]}]),
+               lambda: ffmpeg_tool_contract_plan([tool],contract_version=0),
+               lambda: edit_review_sheet_plan([],[{"name":"a",
+                   "duration_seconds":1,"checks":[{"name":"c","passed":True}]}]),
+               lambda: edit_review_sheet_plan(["a"],[]),
+               lambda: edit_review_sheet_plan(["a"],[{"name":"a",
+                   "duration_seconds":1,"checks":[]}]),
+               lambda: edit_review_sheet_plan(["a"],[{"name":"a",
+                   "duration_seconds":1,"checks":[{"name":"c","passed":"yes"}]}]),
+               lambda: edit_review_sheet_plan(["a"],[{"name":"a",
+                   "duration_seconds":1,"checks":[{"name":"c","passed":True}]}],
+                   safe_margin_px=600)):
+        try:
+            fn(); raise AssertionError("bad contract/review plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

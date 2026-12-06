@@ -170,6 +170,10 @@ __all__ = [
     "pip_chroma_plan",
     "editable_code_artifact_plan",
     "rerender_variant_plan",
+    "beat_map_still_plan",
+    "sfx_peak_align_plan",
+    "ffmpeg_tool_contract_plan",
+    "edit_review_sheet_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -5581,4 +5585,85 @@ def sfx_peak_align_plan(cues, sample_rate=48000):
     rows.sort(key=lambda r: r["hit_sample"])
     return {"ok": True, "cues": rows, "sample_rate": sr,
             "cue_count": len(rows), "peak_aligned": True,
+            "local_only": True, "paid_routes": False}
+
+
+def ffmpeg_tool_contract_plan(tools, contract_version=1):
+    """Plan a machine-readable contract for local FFmpeg edit tools.
+
+    Model only (kajisho5/ffmpeg-skill study, MIT per listing; no code
+    copied): many local tools behind one contract an agent can read.
+    Here every tool declares name, inputs, outputs and self-checks;
+    names are unique, nothing needs network or an API key, and the
+    contract is versioned so callers can pin it.
+    """
+    version = int(contract_version)
+    if version <= 0:
+        raise ValueError("contract_version positive")
+    rows, seen = [], set()
+    for t in tools or ():
+        name = str(t.get("name", "")).strip()
+        if not name or name in seen:
+            raise ValueError("unique tool name required")
+        if t.get("network") or t.get("api_key"):
+            raise ValueError("tools must be local, no api key")
+        fields = {}
+        for key in ("inputs", "outputs", "checks"):
+            vals = [str(v).strip() for v in (t.get(key) or ())]
+            if not vals or not all(vals) or len(set(vals)) != len(vals):
+                raise ValueError(f"{key} must be unique non-empty names")
+            fields[key] = vals
+        seen.add(name)
+        rows.append({"name": name, **fields, "local_only": True})
+    if not rows:
+        raise ValueError("tools required")
+    return {"ok": True, "tools": rows, "tool_count": len(rows),
+            "contract_version": version, "machine_readable": True,
+            "local_only": True, "paid_routes": False}
+
+
+def edit_review_sheet_plan(sources, steps, result_width=1080,
+                           result_height=1920, safe_margin_px=64):
+    """Plan one review sheet: sources, checked steps, framed result.
+
+    Model only (same study): a single local review page shows the
+    sources, every step with its checks, the result in a phone frame
+    with the platform safe area, and a timeline. Here steps tile the
+    result timeline contiguously from 0, every step carries checks,
+    and any failed check blocks delivery by name.
+    """
+    srcs = [str(s).strip() for s in (sources or ())]
+    if not srcs or not all(srcs):
+        raise ValueError("sources required")
+    w, h, margin = int(result_width), int(result_height), int(safe_margin_px)
+    if w <= 0 or h <= 0 or margin < 0 or 2 * margin >= min(w, h):
+        raise ValueError("result size and safe margin invalid")
+    rows, failed, cursor = [], [], 0.0
+    for s in steps or ():
+        name = str(s.get("name", "")).strip()
+        dur = float(s.get("duration_seconds", 0))
+        checks = s.get("checks") or ()
+        if not name or dur <= 0 or not checks:
+            raise ValueError("step name, duration>0, checks required")
+        crows = []
+        for c in checks:
+            cname = str(c.get("name", "")).strip()
+            if not cname or not isinstance(c.get("passed"), bool):
+                raise ValueError("check name and passed bool required")
+            crows.append({"name": cname, "passed": c["passed"]})
+            if not c["passed"]:
+                failed.append(f"{name}:{cname}")
+        rows.append({"name": name, "start_seconds": round(cursor, 6),
+                     "duration_seconds": dur, "checks": crows})
+        cursor += dur
+    if not rows:
+        raise ValueError("steps required")
+    return {"ok": not failed, "sources": srcs, "steps": rows,
+            "total_seconds": round(cursor, 6),
+            "result": {"width": w, "height": h,
+                       "safe_area": {"x": margin, "y": margin,
+                                     "width": w - 2 * margin,
+                                     "height": h - 2 * margin}},
+            "failed_checks": failed,
+            "delivery_blocked": bool(failed),
             "local_only": True, "paid_routes": False}
