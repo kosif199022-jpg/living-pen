@@ -202,6 +202,7 @@ __all__ = [
     "scene_asset_pair_plan",
     "ink_component_order_plan",
     "stroke_reveal_time_plan",
+    "render_whiteboard_drawon",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -6886,3 +6887,183 @@ def stroke_reveal_time_plan(strokes, total_frames=240, brush_threshold=10000):
         frame=end
     return {"ok":True,"windows":windows,"total_frames":total_frames,
             "local_only":True,"paid_routes":False,"network_routes":False}
+
+
+def render_whiteboard_drawon(image_path, out_mp4, duration=8.0, fps=24,
+                             hold_seconds=1.0, ink_threshold=180,
+                             overwrite=False):
+    """Render a finished ink-on-light image as a draw-on MP4, locally.
+
+    Executable counterpart of :func:`ink_component_order_plan`: the ink
+    pixels of *image_path* are split into 8-connected components, the
+    components are ordered top-to-bottom/left-to-right in row bands and
+    timed by that plan (slots scale with sqrt(area)), and inside each
+    component pixels appear in breadth-first order from its
+    topmost-leftmost ink pixel, so a stroke grows from one end instead
+    of fading in.  Frames stream to a local ffmpeg (libx264, yuv420p);
+    the finished image is then held for *hold_seconds*.  No network, no
+    model, no paid route — Pillow + NumPy + ffmpeg only.
+
+    Returns a JSON-serialisable report (components, slots, frame count,
+    output path and SHA-256) so callers can keep it beside the MP4.
+    Refuses to overwrite *out_mp4* unless ``overwrite=True``; a blank
+    (ink-free) image is rejected instead of rendering an empty video.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+    from collections import deque
+
+    if not isinstance(duration, (int, float)) or isinstance(duration, bool) \
+            or duration <= 0:
+        raise ValueError("duration must be positive")
+    if not isinstance(hold_seconds, (int, float)) \
+            or isinstance(hold_seconds, bool) or hold_seconds < 0:
+        raise ValueError("hold_seconds must be non-negative")
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if not isinstance(ink_threshold, (int, float)) \
+            or isinstance(ink_threshold, bool) \
+            or not 0 < ink_threshold < 255:
+        raise ValueError("ink_threshold must be between 0 and 255")
+    if not os.path.isfile(image_path):
+        raise ValueError("image_path must be an existing file")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True to replace it")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    import numpy as np
+    from PIL import Image
+
+    with Image.open(image_path) as img:
+        rgb = np.asarray(img.convert("RGB")).copy()
+    height, width = rgb.shape[:2]
+    if width < 2 or height < 2:
+        raise ValueError("image too small to render")
+    # H.264 yuv420p needs even dimensions: pad right/bottom with the
+    # border colour instead of cropping the drawing.
+    border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+    background = np.median(border, axis=0).astype(np.uint8)
+    pad_w, pad_h = width % 2, height % 2
+    if pad_w or pad_h:
+        padded = np.tile(background, (height + pad_h, width + pad_w, 1))
+        padded[:height, :width] = rgb
+        rgb = padded
+        height, width = rgb.shape[:2]
+
+    ink = rgb.min(axis=2) < ink_threshold
+    if not ink.any():
+        raise ValueError("image has no ink below ink_threshold")
+
+    # 8-connected ink components, each in BFS reveal order.
+    visited = np.zeros_like(ink)
+    components = []
+    neighbours = [(-1, -1), (-1, 0), (-1, 1), (0, -1),
+                  (0, 1), (1, -1), (1, 0), (1, 1)]
+    for sy, sx in np.argwhere(ink):
+        if visited[sy, sx]:
+            continue
+        pixels = []
+        queue = deque([(int(sy), int(sx))])
+        visited[sy, sx] = True
+        while queue:
+            cy, cx = queue.popleft()
+            pixels.append((cy, cx))
+            for dy, dx in neighbours:
+                ny, nx = cy + dy, cx + dx
+                if 0 <= ny < height and 0 <= nx < width \
+                        and ink[ny, nx] and not visited[ny, nx]:
+                    visited[ny, nx] = True
+                    queue.append((ny, nx))
+        ys = [p[0] for p in pixels]
+        xs = [p[1] for p in pixels]
+        # Re-walk the component from its topmost-leftmost pixel so the
+        # reveal front travels along the stroke.
+        pixel_set = set(pixels)
+        start = min(pixels, key=lambda p: (p[0] + p[1], p[0]))
+        ordered, seen = [], {start}
+        queue = deque([start])
+        while queue:
+            cy, cx = queue.popleft()
+            ordered.append((cy, cx))
+            for dy, dx in neighbours:
+                nxt = (cy + dy, cx + dx)
+                if nxt in pixel_set and nxt not in seen:
+                    seen.add(nxt)
+                    queue.append(nxt)
+        components.append({
+            "pixels": ordered,
+            "area": len(ordered),
+            "bbox": [min(xs), min(ys), max(xs), max(ys)],
+        })
+
+    band = max(16, height // 12)
+    components.sort(key=lambda c: (c["bbox"][1] // band, c["bbox"][0],
+                                   c["bbox"][1]))
+    plan = ink_component_order_plan(
+        [{"id": f"c{i}", "kind": "text", "area": c["area"],
+          "reading_order": i} for i, c in enumerate(components)],
+        duration=float(duration))
+
+    draw_frames = max(1, round(float(duration) * fps))
+    total_frames = draw_frames + round(float(hold_seconds) * fps)
+    reveal = np.full((height, width), -1, dtype=np.int32)
+    detail = []
+    for comp, slot in zip(components, plan["slots"]):
+        start_f = min(draw_frames - 1, round(slot["start"] * fps))
+        end_f = max(start_f + 1, min(draw_frames, round(slot["end"] * fps)))
+        span = end_f - start_f
+        for rank, (py, px) in enumerate(comp["pixels"]):
+            reveal[py, px] = start_f + min(
+                span - 1, int(rank / comp["area"] * span))
+        detail.append({"id": slot["id"], "area": comp["area"],
+                       "bbox": comp["bbox"], "start": slot["start"],
+                       "end": slot["end"]})
+
+    ys, xs = np.nonzero(ink)
+    order = np.argsort(reveal[ys, xs], kind="stable")
+    ys, xs = ys[order], xs[order]
+    frames_of = reveal[ys, xs]
+
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        canvas = np.tile(background, (height, width, 1))
+        ptr = 0
+        for frame in range(total_frames):
+            while ptr < len(ys) and frames_of[ptr] <= frame:
+                canvas[ys[ptr], xs[ptr]] = rgb[ys[ptr], xs[ptr]]
+                ptr += 1
+            proc.stdin.write(canvas.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4), "sha256": digest.hexdigest(),
+            "width": width, "height": height, "fps": fps,
+            "duration": float(duration), "hold_seconds": float(hold_seconds),
+            "frames": total_frames, "ink_pixels": int(ink.sum()),
+            "component_count": len(components), "components": detail,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}

@@ -1,7 +1,8 @@
-"""Demo: film_pipeline — storyboard, animatic plan, stage runner.
+"""Demo: film_pipeline — storyboard, animatic, whiteboard draw-on render.
 
 Run:  python3 demo_film_pipeline.py
-Out:  film_demo_out/pipeline_plan.json + a printed stage report.
+Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
+      whiteboard_drawon.mp4 + whiteboard_drawon_report.json.
 """
 import json
 import os
@@ -10,8 +11,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_pipeline import (animatic_plan, make_shot, make_storyboard,
-                           run_pipeline, total_duration,
-                           validate_storyboard)
+                           render_whiteboard_drawon, run_pipeline,
+                           total_duration, validate_storyboard)
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "film_demo_out")
@@ -50,11 +51,48 @@ def main():
     print("pipeline ok:", report["ok"])
     for s in report["stages"]:
         print(" ", s["stage"], s["status"], s["detail"])
+    # Whiteboard draw-on: a finished line drawing rendered stroke by
+    # stroke into a real MP4 (the executable ink-component path).
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (540, 960), (255, 255, 255))
+    d = ImageDraw.Draw(img)
+    ink = (30, 30, 90)
+    d.ellipse([380, 70, 480, 170], outline=(200, 120, 20), width=7)
+    for x1, y1, x2, y2 in [(430, 30, 430, 55), (495, 120, 520, 120),
+                           (365, 120, 340, 120), (480, 55, 500, 35),
+                           (380, 55, 360, 35)]:
+        d.line([x1, y1, x2, y2], fill=(200, 120, 20), width=7)
+    d.arc([60, 110, 240, 210], start=180, end=360, fill=ink, width=7)
+    d.line([60, 160, 240, 160], fill=ink, width=7)
+    d.rectangle([140, 480, 400, 760], outline=ink, width=8)
+    d.line([110, 480, 270, 340], fill=(160, 40, 40), width=9)
+    d.line([270, 340, 430, 480], fill=(160, 40, 40), width=9)
+    d.rectangle([235, 610, 305, 760], outline=ink, width=7)
+    d.ellipse([255, 680, 270, 695], fill=ink)
+    d.rectangle([165, 530, 225, 590], outline=ink, width=6)
+    d.line([90, 760, 90, 620], fill=(40, 110, 50), width=9)
+    d.ellipse([35, 500, 145, 625], outline=(40, 110, 50), width=7)
+    d.line([40, 800, 500, 800], fill=ink, width=8)
+    for x in range(70, 500, 55):
+        d.line([x, 800, x - 14, 845], fill=(40, 110, 50), width=6)
+    input_png = os.path.join(OUT_DIR, "whiteboard_input.png")
+    img.save(input_png)
+    drawon = render_whiteboard_drawon(
+        input_png, os.path.join(OUT_DIR, "whiteboard_drawon.mp4"),
+        duration=4.0, fps=24, hold_seconds=1.0, overwrite=True)
+    print("whiteboard draw-on:", drawon["component_count"], "components,",
+          drawon["ink_pixels"], "ink px,", drawon["frames"], "frames")
+    print("wrote", drawon["out_mp4"], drawon["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "whiteboard_drawon_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(drawon, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
                              "width": board.width, "height": board.height},
-                   "plan": plan, "report": report}, fh, indent=2)
+                   "plan": plan, "report": report,
+                   "whiteboard_drawon": drawon}, fh, indent=2)
     print("wrote", out)
     return 0
 

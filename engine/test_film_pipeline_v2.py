@@ -2995,6 +2995,68 @@ def test_ink_stroke_reject_bad():
         except ValueError: pass
 
 
+def _drawon_fixture(tmp):
+    from PIL import Image, ImageDraw
+    img=Image.new("RGB",(160,120),(255,255,255)); d=ImageDraw.Draw(img)
+    d.ellipse([110,10,145,45],outline=(200,120,20),width=4)
+    d.rectangle([20,55,90,105],outline=(30,30,90),width=4)
+    d.line([10,112,150,112],fill=(30,30,90),width=4)
+    p=tmp+"/in.png"; img.save(p); return p
+
+def test_render_whiteboard_drawon_mp4():
+    import hashlib, os, tempfile
+    from film_pipeline import render_whiteboard_drawon
+    with tempfile.TemporaryDirectory() as tmp:
+        src=_drawon_fixture(tmp); out=tmp+"/out.mp4"
+        r=render_whiteboard_drawon(src,out,duration=1.0,fps=10,
+                                   hold_seconds=0.5)
+        assert r["ok"] and r["frames"]==15 and r["component_count"]>=3
+        assert r["ink_pixels"]>200 and os.path.getsize(out)>1000
+        assert hashlib.sha256(open(out,"rb").read()).hexdigest()==r["sha256"]
+        assert r["components"][0]["start"]==0
+        assert r["components"][-1]["end"]==1.0
+
+def test_render_whiteboard_drawon_final_frame():
+    import subprocess, tempfile
+    import numpy as np
+    from PIL import Image
+    from film_pipeline import render_whiteboard_drawon
+    with tempfile.TemporaryDirectory() as tmp:
+        src=_drawon_fixture(tmp); out=tmp+"/out.mp4"
+        r=render_whiteboard_drawon(src,out,duration=1.0,fps=10,
+                                   hold_seconds=0.5)
+        last=tmp+"/last.png"
+        subprocess.run(["ffmpeg","-y","-v","error","-sseof","-0.2",
+                        "-i",out,"-frames:v","1",last],check=True)
+        ink=int((np.asarray(Image.open(last).convert("RGB"))
+                 .min(axis=2)<180).sum())
+        assert ink>=0.9*r["ink_pixels"], (ink,r["ink_pixels"])
+
+def test_render_whiteboard_drawon_reject_bad():
+    import tempfile
+    from PIL import Image
+    from film_pipeline import render_whiteboard_drawon
+    with tempfile.TemporaryDirectory() as tmp:
+        src=_drawon_fixture(tmp); out=tmp+"/out.mp4"
+        render_whiteboard_drawon(src,out,duration=0.5,fps=10,
+                                 hold_seconds=0)
+        blank=tmp+"/blank.png"
+        Image.new("RGB",(80,60),(255,255,255)).save(blank)
+        for fn in (lambda: render_whiteboard_drawon(
+                       tmp+"/missing.png",tmp+"/x.mp4"),
+                   lambda: render_whiteboard_drawon(blank,tmp+"/x.mp4"),
+                   lambda: render_whiteboard_drawon(src,out),
+                   lambda: render_whiteboard_drawon(
+                       src,tmp+"/x.mp4",fps=0),
+                   lambda: render_whiteboard_drawon(
+                       src,tmp+"/x.mp4",duration=0),
+                   lambda: render_whiteboard_drawon(
+                       src,tmp+"/x.mp4",ink_threshold=255)):
+            try:
+                fn(); raise AssertionError("bad draw-on render")
+            except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
