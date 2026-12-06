@@ -278,6 +278,12 @@ __all__ = [
     "draw_style_batch_frame",
     "style_batch_frame_hash",
     "render_style_batch",
+    # Workprint loop (JamesDimachkie/make-the-film study,
+    # Apache-2.0 -- model only).
+    "causal_arc_plan",
+    "doubt_proof_plan",
+    "render_workprint",
+    "verify_delivery",
     # Commercial launch packs (WoYun520/codefilm-studio study,
     # Apache-2.0 -- model only).
     "LAUNCH_PACKS",
@@ -15082,3 +15088,449 @@ def render_style_batch(batch_plan, preflight, out_dir, fps=24,
                 "safe_width_px": preflight["safe_width_px"]},
             "local_only": True, "paid_routes": False,
             "network_routes": False}
+
+
+# ---------------------------------------------------------------------------
+# Workprint loop (JamesDimachkie/make-the-film study, Apache-2.0 --
+# model only, nothing copied). A film is built in five steps: state
+# the causal arc in two sentences, prove the biggest doubt cheaply,
+# build a low-resolution workprint with synced sound early and keep
+# it as the baseline, inspect first frame / last frame / every join
+# (already covered by film_check gates + qc_rendered_video), and
+# verify the delivered master by measurement, reporting unheard
+# audio honestly instead of claiming sound nobody heard.
+# ---------------------------------------------------------------------------
+
+_WORKPRINT_SCALE = 2  # Workprint is half the master resolution per side.
+_WORKPRINT_AV_SYNC_TOL_S = 0.15
+_WORKPRINT_DURATION_TOL_S = 0.1
+_WORKPRINT_SILENT_DB = -60.0
+
+
+def _workprint_number(value):
+    """True for a real (non-bool) int/float."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _workprint_words(text):
+    """Word count of a stripped string (0 for a non-string)."""
+    if not isinstance(text, str):
+        return 0
+    return len(text.strip().split())
+
+
+def causal_arc_plan(subject, happens, consequence, hook, duration,
+                    fps=24, width=540, height=960):
+    """Plan a film as a causal arc in two sentences (step 1).
+
+    Model only (make-the-film study, Apache-2.0): the film is
+    stated as ``"this happens, so that happens"`` -- ``happens``
+    names what the subject does, ``consequence`` names what that
+    causes, and the two must differ, or nothing changes and there
+    is no film. ``subject`` must name an actor and what it does
+    (at least two words); a one-word subject carries no motion
+    and is refused. ``hook`` is what the viewer sees in frame
+    one -- a film with no first-frame hook is refused. ``duration``
+    is 3..60 s. Returns a plan; renders nothing.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    subject = subject.strip() if isinstance(subject, str) else ""
+    if _workprint_words(subject) < 2:
+        errors.append(
+            "subject must name an actor and what it does "
+            "(at least two words): " + repr(subject))
+        return plan
+    happens = happens.strip() if isinstance(happens, str) else ""
+    if _workprint_words(happens) < 2:
+        errors.append(
+            "happens must be a clause of at least two words: "
+            + repr(happens))
+        return plan
+    consequence = consequence.strip() \
+        if isinstance(consequence, str) else ""
+    if _workprint_words(consequence) < 2:
+        errors.append(
+            "consequence must be a clause of at least two words: "
+            + repr(consequence))
+        return plan
+    if happens == consequence:
+        errors.append(
+            "happens and consequence must differ -- nothing "
+            "changes, so there is no film")
+        return plan
+    hook = hook.strip() if isinstance(hook, str) else ""
+    if not hook:
+        errors.append(
+            "hook must name what the viewer sees in frame one")
+        return plan
+    if not _workprint_number(duration) \
+            or not 3 <= float(duration) <= 60:
+        errors.append("duration must be 3..60 s")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or width <= 0 or not isinstance(height, int) \
+            or isinstance(height, bool) or height <= 0:
+        errors.append("width and height must be positive integers")
+        return plan
+    duration = float(duration)
+    fingerprint = hashlib.sha256(json.dumps(
+        {"subject": subject, "happens": happens,
+         "consequence": consequence, "hook": hook,
+         "duration": duration, "fps": fps, "width": width,
+         "height": height},
+        sort_keys=True).encode("utf-8")).hexdigest()
+    plan["ok"] = True
+    plan["subject"] = subject
+    plan["happens"] = happens
+    plan["consequence"] = consequence
+    plan["hook"] = hook
+    plan["duration"] = duration
+    plan["fps"] = fps
+    plan["width"] = width
+    plan["height"] = height
+    plan["frames"] = int(round(duration * fps))
+    plan["fingerprint"] = fingerprint
+    return plan
+
+
+def doubt_proof_plan(arc_plan, doubt, test_t, pass_criterion):
+    """Name the biggest doubt and the cheap test that proves it.
+
+    Model only (make-the-film study, Apache-2.0): before the
+    rest of the film is built, the riskiest visual, contact
+    point or transition is named (``doubt``), one frame time
+    inside the arc is picked to inspect (``test_t``), and the
+    pass criterion is written down first (``pass_criterion``) --
+    what must be visible or true at that frame. Returns a plan
+    keyed to the arc by fingerprint; renders nothing.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(arc_plan, dict) or not arc_plan.get("ok") \
+            or "fingerprint" not in arc_plan:
+        errors.append("arc plan must be an ok causal_arc_plan")
+        return plan
+    doubt = doubt.strip() if isinstance(doubt, str) else ""
+    if not doubt:
+        errors.append(
+            "doubt must name the riskiest visual, contact point "
+            "or transition")
+        return plan
+    if not _workprint_number(test_t) \
+            or not 0 <= float(test_t) <= arc_plan["duration"]:
+        errors.append(
+            f"test_t must be within the arc (0.."
+            f"{arc_plan['duration']} s)")
+        return plan
+    pass_criterion = pass_criterion.strip() \
+        if isinstance(pass_criterion, str) else ""
+    if not pass_criterion:
+        errors.append(
+            "pass_criterion must say what must be visible or "
+            "true at the test frame")
+        return plan
+    fingerprint = hashlib.sha256(json.dumps(
+        {"arc_fingerprint": arc_plan["fingerprint"], "doubt": doubt,
+         "test_t": float(test_t),
+         "pass_criterion": pass_criterion},
+        sort_keys=True).encode("utf-8")).hexdigest()
+    plan["ok"] = True
+    plan["arc_fingerprint"] = arc_plan["fingerprint"]
+    plan["doubt"] = doubt
+    plan["test_t"] = float(test_t)
+    plan["pass_criterion"] = pass_criterion
+    plan["fingerprint"] = fingerprint
+    return plan
+
+
+def render_workprint(arc_plan, doubt_plan, draw_frame, out_dir,
+                     fps=24, audio_path=None, overwrite=False):
+    """Render the low-resolution workprint (step 3) -- the baseline.
+
+    Model only (make-the-film study, Apache-2.0): the full
+    timeline runs end to end early, at half resolution per side,
+    with the same synced sound the master will carry, and the
+    workprint is kept as the baseline the master is judged
+    against. ``draw_frame`` is a caller-supplied deterministic
+    function ``draw_frame(t, width, height)`` returning a
+    ``(H, W, 3)`` uint8 array -- the same function a preview
+    caller uses, so preview and workprint are frame for frame
+    the same. The render is refused unless the arc and doubt
+    plans are ``ok`` and the doubt plan belongs to this arc.
+    Before encoding, the mid-time frame is drawn twice and
+    compared byte for byte, proving the render path is
+    deterministic. ``audio_path``, when given, is muxed in (AAC,
+    ``-shortest``) so picture and sound share one clock from
+    the first cut. Returns a JSON-serialisable report.
+    Refuses to overwrite an existing MP4 unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(arc_plan, dict) or not arc_plan.get("ok") \
+            or "fingerprint" not in arc_plan:
+        errors = arc_plan.get("errors") \
+            if isinstance(arc_plan, dict) \
+            else ["arc plan must be a dict"]
+        raise ValueError("causal arc plan not ok: "
+                         + "; ".join(errors))
+    if not isinstance(doubt_plan, dict) or not doubt_plan.get("ok") \
+            or doubt_plan.get("arc_fingerprint") \
+            != arc_plan["fingerprint"]:
+        errors = doubt_plan.get("errors") \
+            if isinstance(doubt_plan, dict) \
+            else ["doubt plan must be a dict"]
+        raise ValueError(
+            "doubt proof plan not ok for this arc: "
+            + "; ".join(errors))
+    if not callable(draw_frame):
+        raise ValueError("draw_frame must be callable(t, width, height)")
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if fps != arc_plan["fps"]:
+        raise ValueError("fps must match the arc plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if audio_path is not None:
+        if not isinstance(audio_path, str) or not audio_path.strip():
+            raise ValueError("audio_path must be a non-empty string")
+        if not os.path.exists(audio_path):
+            raise ValueError(f"audio not found: {audio_path}")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = arc_plan["width"] // _WORKPRINT_SCALE
+    height = arc_plan["height"] // _WORKPRINT_SCALE
+    width -= width % 2
+    height -= height % 2
+    duration = arc_plan["duration"]
+    total_frames = int(round(duration * fps))
+    out_mp4 = os.path.join(out_dir, "workprint.mp4")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(f"{out_mp4} exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = draw_frame(t, width, height)
+        arr = np.asarray(arr)
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_frame must return a uint8 array of shape "
+                f"(height, width, 3), got shape {arr.shape} dtype "
+                f"{arr.dtype}")
+        return arr
+
+    mid = duration / 2
+    deterministic = _draw(mid).tobytes() == _draw(mid).tobytes()
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
+           "-r", str(fps), "-i", "-"]
+    if audio_path is not None:
+        cmd += ["-i", str(audio_path), "-map", "0:v:0",
+                "-map", "1:a:0", "-c:a", "aac", "-b:a", "128k",
+                "-shortest"]
+    else:
+        cmd += ["-an"]
+    cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+            "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            proc.stdin.write(_draw(frame / fps).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(
+                f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(), "frames": total_frames,
+            "duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "deterministic": bool(deterministic),
+            "audio_present": audio_path is not None,
+            "audio_path": str(audio_path) if audio_path else None,
+            "arc_fingerprint": arc_plan["fingerprint"],
+            "doubt_fingerprint": doubt_plan["fingerprint"],
+            "subject": arc_plan["subject"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def verify_delivery(path, expected=None, max_peak_dbfs=-1.0,
+                    min_mean_db=None):
+    """Verify the delivered master by measurement (step 5).
+
+    Model only (make-the-film study, Apache-2.0): the exported
+    file is verified on the final file itself -- clean decode,
+    exact duration, A/V sync, loudness and peak headroom -- and
+    unheard audio is reported honestly instead of claimed.
+    ``expected`` is an optional dict with ``duration_s``,
+    ``width``, ``height``, ``fps`` and ``expect_audio``; anything
+    left out is not checked for that key. The preset checks
+    (resolution, fps, codec, audio presence) reuse
+    :func:`film_export.verify_output` instead of re-implementing
+    them; this function adds the measurements only it can make:
+    a clean full decode, the exact duration within 0.1 s, the
+    video/audio stream durations within 0.15 s of each other,
+    and ``volumedetect`` loudness (mean/max) with a peak-headroom
+    ceiling (default -1.0 dBFS). ``audio_heard`` is True only
+    when an audio stream exists and its mean volume is above
+    -60 dB -- a silent track counts as unheard. Returns a
+    JSON-serialisable report; ``ok`` is False (never a raise)
+    when the file is missing or any named check fails.
+    """
+    import json
+    import os
+    import re
+    import subprocess
+
+    expected = dict(expected or {})
+    measurements = {"duration_s": None, "width": None,
+                    "height": None, "fps": None,
+                    "video_codec": None, "has_audio": False,
+                    "audio_codec": None,
+                    "video_duration_s": None,
+                    "audio_duration_s": None,
+                    "mean_volume_db": None, "max_volume_db": None}
+    checks = {"exists": os.path.exists(str(path)) if path else False,
+              "clean_decode": False, "video_codec_h264": False,
+              "resolution": False, "fps": False,
+              "audio_present": False, "exact_duration": False,
+              "av_sync": False, "peak_headroom": False,
+              "mean_loudness": False}
+    report = {"ok": False, "checks": checks,
+              "measurements": measurements, "audio_heard": False,
+              "local_only": True, "paid_routes": False,
+              "network_routes": False}
+    if not checks["exists"]:
+        return report
+
+    from film_export import ffprobe_info, verify_output
+
+    info = ffprobe_info(path)
+    measurements.update(
+        {"duration_s": info["duration_s"], "width": info["width"],
+         "height": info["height"], "fps": info["fps"],
+         "video_codec": info["video_codec"],
+         "has_audio": info["has_audio"],
+         "audio_codec": info["audio_codec"]})
+    preset = {"width": expected.get("width", info["width"]),
+              "height": expected.get("height", info["height"]),
+              "fps": expected.get("fps", info["fps"])}
+    base = verify_output(path, preset=preset,
+                         expect_audio=bool(
+                             expected.get("expect_audio", False)),
+                         min_duration_s=0.0)
+    # verify_output's "duration" is only a >= 0 floor -- the exact
+    # duration is measured below, so it is not merged in.
+    checks["exists"] = bool(base["checks"]["exists"])
+    checks["resolution"] = bool(base["checks"]["resolution"])
+    checks["fps"] = bool(base["checks"]["fps"])
+    checks["video_codec_h264"] = bool(base["checks"]["video_codec"])
+    checks["audio_present"] = bool(base["checks"]["audio_present"])
+
+    decode = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-f", "null", "-"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    checks["clean_decode"] = decode.returncode == 0 \
+        and not decode.stderr.strip()
+
+    probe = subprocess.run(
+        ["ffprobe", "-v", "quiet", "-print_format", "json",
+         "-show_streams", "-show_format", str(path)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if probe.returncode == 0:
+        data = json.loads(probe.stdout.decode("utf-8"))
+        fmt_dur = data.get("format", {}).get("duration")
+        for stream in data.get("streams", []):
+            dur = stream.get("duration") or fmt_dur
+            if stream.get("codec_type") == "video" and dur:
+                measurements["video_duration_s"] = float(dur)
+            elif stream.get("codec_type") == "audio" and dur:
+                measurements["audio_duration_s"] = float(dur)
+    if "duration_s" in expected and expected["duration_s"] is not None:
+        checks["exact_duration"] = \
+            measurements["duration_s"] is not None and abs(
+                measurements["duration_s"]
+                - float(expected["duration_s"])) \
+            <= _WORKPRINT_DURATION_TOL_S
+    else:
+        checks["exact_duration"] = True
+    if measurements["has_audio"] \
+            and measurements["video_duration_s"] is not None \
+            and measurements["audio_duration_s"] is not None:
+        checks["av_sync"] = abs(
+            measurements["video_duration_s"]
+            - measurements["audio_duration_s"]) \
+            <= _WORKPRINT_AV_SYNC_TOL_S
+    else:
+        checks["av_sync"] = True
+
+    if measurements["has_audio"]:
+        loud = subprocess.run(
+            ["ffmpeg", "-v", "info", "-i", str(path), "-vn",
+             "-af", "volumedetect", "-f", "null", "-"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        text = loud.stderr.decode("utf-8", "replace")
+
+        def _db(name):
+            match = re.search(
+                name + r":\s*(-?\d+(?:\.\d+)?|-inf)\s*dB", text)
+            if not match or match.group(1) == "-inf":
+                return None
+            return float(match.group(1))
+
+        measurements["mean_volume_db"] = _db("mean_volume")
+        measurements["max_volume_db"] = _db("max_volume")
+        if measurements["max_volume_db"] is not None:
+            checks["peak_headroom"] = measurements["max_volume_db"] \
+                <= float(max_peak_dbfs)
+        else:
+            # Silent track: no peak exists to exceed the ceiling;
+            # the silence itself is reported via audio_heard=False.
+            checks["peak_headroom"] = True
+        if min_mean_db is not None:
+            checks["mean_loudness"] = \
+                measurements["mean_volume_db"] is not None and \
+                measurements["mean_volume_db"] >= float(min_mean_db)
+        else:
+            checks["mean_loudness"] = True
+        report["audio_heard"] = \
+            measurements["mean_volume_db"] is not None and \
+            measurements["mean_volume_db"] > _WORKPRINT_SILENT_DB
+    else:
+        checks["peak_headroom"] = True
+        checks["mean_loudness"] = True
+    report["ok"] = all(checks.values())
+    return report

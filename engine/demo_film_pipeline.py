@@ -23,7 +23,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       taste_qc_report.json + taste_qc_sheet.png,
       launch_pack.mp4 + launch_pack_qa_sheet.png
       + launch_pack_report.json,
-      style_batch/ + style_batch_report.json.
+      style_batch/ + style_batch_report.json,
+      workprint/workprint.mp4 + workprint_report.json.
 """
 import json
 import os
@@ -31,7 +32,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from film_pipeline import (animatic_plan, concept_contract_plan,
+from film_pipeline import (animatic_plan, causal_arc_plan,
+                           concept_contract_plan, doubt_proof_plan,
                            dual_master_audio_plan, graph_countup_plan,
                            launch_film_structure_plan, launch_pack_plan,
                            make_shot, make_storyboard,
@@ -45,14 +47,15 @@ from film_pipeline import (animatic_plan, concept_contract_plan,
                            render_style_batch, render_style_piece,
                            render_taste_reel,
                            render_thread_video, render_walkthrough,
-                           render_whiteboard_drawon, run_pipeline,
+                           render_whiteboard_drawon, render_workprint,
+                           run_pipeline,
                            safe_area_contact_sheet_plan, scrub_timeline_plan,
                            story_grammar_plan, style_batch_plan,
                            style_kit_plan,
                            taste_dials_plan, text_preflight_plan,
                            total_duration,
                            upgrade_manifest_plan, validate_storyboard,
-                           vo_word_budget_plan)
+                           verify_delivery, vo_word_budget_plan)
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "film_demo_out")
@@ -626,6 +629,69 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(style_batch_video, fh, indent=2)
 
+    # Workprint loop (make-the-film model, wired in): causal arc,
+    # doubt proof, low-res workprint, delivery verification.
+    from PIL import Image, ImageDraw
+
+    import numpy as np
+
+    def _crane_frame(t, width, height):
+        img = Image.new("RGB", (width, height), (245, 235, 215))
+        draw = ImageDraw.Draw(img)
+        sun_x = int(width * (0.2 + 0.6 * (t / 3.0)))
+        draw.ellipse([sun_x - 18, 60, sun_x + 18, 96],
+                     fill=(255, 180, 60))
+        draw.line([(0, int(height * 0.75)),
+                   (width, int(height * 0.75))],
+                  fill=(90, 70, 50), width=3)
+        cx = int(width * (0.3 + 0.4 * (t / 3.0)))
+        flap = int(14 * abs(((t * 2) % 2) - 1))
+        # The arc says the crane lifts off after t=1.0 s: it must
+        # visibly rise off the desk line, not just bob on it.
+        lift = int(120 * max(0.0, (t - 1.0) / 2.0))
+        cy = int(height * 0.75 - 30 - flap - lift)
+        draw.polygon([(cx, cy - 14), (cx - 22, cy + 10),
+                      (cx + 22, cy + 10)], fill=(60, 60, 120))
+        draw.polygon([(cx, cy - 14), (cx - 30, cy - 2),
+                      (cx, cy + 2)], fill=(90, 90, 150))
+        draw.polygon([(cx, cy - 14), (cx + 30, cy - 2),
+                      (cx, cy + 2)], fill=(90, 90, 150))
+        return np.asarray(img)
+
+    workprint_arc = causal_arc_plan(
+        "a paper crane learning to fly",
+        "the crane folds its wings and lifts off the desk",
+        "the crane circles the room and lands on the windowsill",
+        "a folded paper crane on a sunlit desk, wings half open",
+        3.0, fps=24)
+    assert workprint_arc["ok"], workprint_arc["errors"]
+    workprint_doubt = doubt_proof_plan(
+        workprint_arc,
+        "the crane wing tip crossing the fold line at lift-off",
+        1.0, "wing tip stays inside the frame and the fold line "
+        "is visible")
+    assert workprint_doubt["ok"], workprint_doubt["errors"]
+    workprint_video = render_workprint(
+        workprint_arc, workprint_doubt, _crane_frame,
+        os.path.join(OUT_DIR, "workprint"),
+        fps=24, overwrite=True)
+    workprint_delivery = verify_delivery(
+        workprint_video["out_mp4"],
+        {"duration_s": 3.0, "width": 270, "height": 480,
+         "fps": 24, "expect_audio": False})
+    assert workprint_delivery["ok"], workprint_delivery
+    assert workprint_delivery["audio_heard"] is False
+    workprint_video["delivery"] = workprint_delivery
+    print("workprint:", workprint_video["frames"], "frames,",
+          "deterministic:", workprint_video["deterministic"],
+          "delivery ok:", workprint_delivery["ok"],
+          "audio heard:", workprint_delivery["audio_heard"])
+    print("wrote", workprint_video["out_mp4"],
+          workprint_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "workprint_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(workprint_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -647,7 +713,8 @@ def main():
                    "taste_reel": taste_video,
                    "taste_qc": taste_qc,
                    "launch_pack": launch_pack_video,
-                   "style_batch": style_batch_video}, fh, indent=2)
+                   "style_batch": style_batch_video,
+                   "workprint": workprint_video}, fh, indent=2)
     print("wrote", out)
     return 0
 

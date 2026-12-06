@@ -5284,6 +5284,196 @@ def test_render_style_batch():
             pass
 
 
+def _workprint_arc():
+    from film_pipeline import causal_arc_plan
+    return causal_arc_plan(
+        "a paper crane learning to fly",
+        "the crane folds its wings and lifts off the desk",
+        "the crane circles the room and lands on the windowsill",
+        "a folded paper crane on a sunlit desk, wings half open",
+        3.0, fps=24)
+
+
+def _workprint_doubt(arc):
+    from film_pipeline import doubt_proof_plan
+    return doubt_proof_plan(
+        arc, "the crane wing tip crossing the fold line at lift-off",
+        1.0, "wing tip stays inside the frame and the fold line "
+        "is visible")
+
+
+def _workprint_draw(t, width, height):
+    import numpy as np
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (width, height), (245, 235, 215))
+    draw = ImageDraw.Draw(img)
+    x = int(width * (0.25 + 0.5 * (t / 3.0)))
+    draw.ellipse([x - 18, 60, x + 18, 96], fill=(255, 180, 60))
+    draw.line([(0, int(height * 0.75)), (width, int(height * 0.75))],
+              fill=(90, 70, 50), width=3)
+    y = int(height * 0.75 - 10
+            - 20 * abs(((t * 2) % 2) - 1))
+    draw.polygon([(x, y - 12), (x - 14, y + 8), (x + 14, y + 8)],
+                 fill=(60, 60, 120))
+    return np.asarray(img)
+
+
+def _workprint_tone_wav(path, duration=3.0):
+    import wave
+
+    import numpy as np
+    rate = 44100
+    n = int(duration * rate)
+    samples = (0.5 * np.sin(2 * np.pi * 440
+                             * np.arange(n) / rate) * 32767)
+    samples = samples.astype(np.int16)
+    with wave.open(path, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes(samples.tobytes())
+
+
+def test_causal_arc_and_doubt_plans_accept_and_reject():
+    from film_pipeline import (causal_arc_plan, doubt_proof_plan)
+    arc = _workprint_arc()
+    assert arc["ok"] and arc["frames"] == 72
+    assert arc["duration"] == 3.0 and arc["fps"] == 24
+    assert len(arc["fingerprint"]) == 64
+    assert causal_arc_plan(
+        "a paper crane learning to fly",
+        "the crane folds its wings and lifts off the desk",
+        "the crane circles the room and lands on the windowsill",
+        "a folded paper crane on a sunlit desk, wings half open",
+        3.0, fps=24)["fingerprint"] == arc["fingerprint"]
+    # A one-word subject carries no motion and is refused.
+    assert not causal_arc_plan(
+        "crane", "it folds its wings", "it flies away",
+        "a crane", 3.0)["ok"]
+    # No first-frame hook is refused.
+    assert not causal_arc_plan(
+        "a paper crane", "it folds its wings", "it flies away",
+        " ", 3.0)["ok"]
+    # Happens == consequence means nothing changes: refused.
+    assert not causal_arc_plan(
+        "a paper crane", "it flies away", "it flies away",
+        "a crane", 3.0)["ok"]
+    # A one-clause happens/consequence is refused.
+    assert not causal_arc_plan(
+        "a paper crane", "flies", "it flies away",
+        "a crane", 3.0)["ok"]
+    # Duration outside 3..60 s is refused.
+    assert not causal_arc_plan(
+        "a paper crane", "it folds its wings", "it flies away",
+        "a crane", 2.0)["ok"]
+    # The doubt plan: valid, and keyed to this arc.
+    doubt = _workprint_doubt(arc)
+    assert doubt["ok"] and doubt["test_t"] == 1.0
+    assert doubt["arc_fingerprint"] == arc["fingerprint"]
+    assert len(doubt["fingerprint"]) == 64
+    # Test time outside the arc is refused.
+    assert not doubt_proof_plan(
+        arc, "wing tip", 5.0, "visible")["ok"]
+    # An empty doubt or criterion is refused.
+    assert not doubt_proof_plan(arc, " ", 1.0, "visible")["ok"]
+    assert not doubt_proof_plan(arc, "wing tip", 1.0, " ")["ok"]
+    # A doubt plan needs an ok arc.
+    assert not doubt_proof_plan({"ok": False}, "d", 1.0, "c")["ok"]
+
+
+def test_workprint_frame_draw_is_deterministic():
+    import numpy as np
+    a = _workprint_draw(1.0, 270, 480)
+    b = _workprint_draw(1.0, 270, 480)
+    assert a.shape == (480, 270, 3) and a.dtype == np.uint8
+    assert np.array_equal(a, b)
+    # A different time draws different pixels (sun moves).
+    later = _workprint_draw(2.0, 270, 480)
+    assert not np.array_equal(a, later)
+    # The sun zone holds real ink, not bare paper.
+    assert np.any(np.any(a[60:97, 60:110] != (245, 235, 215),
+                         axis=2))
+
+
+def test_render_workprint_and_verify_delivery():
+    import tempfile
+
+    from film_pipeline import (causal_arc_plan, doubt_proof_plan,
+                               render_workprint, verify_delivery)
+    arc = _workprint_arc()
+    doubt = _workprint_doubt(arc)
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "workprint")
+        rep = render_workprint(arc, doubt, _workprint_draw,
+                               out_dir, fps=24)
+        assert rep["ok"] and rep["frames"] == 72, rep
+        assert rep["duration"] == 3.0 and rep["fps"] == 24
+        assert rep["width"] == 270 and rep["height"] == 480
+        assert rep["deterministic"] is True
+        assert rep["audio_present"] is False
+        assert len(rep["sha256"]) == 64
+        assert os.path.getsize(rep["out_mp4"]) > 1000
+        # Delivery verification: exact duration, resolution,
+        # clean decode -- and honestly unheard audio.
+        check = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 3.0, "width": 270, "height": 480,
+             "fps": 24, "expect_audio": False})
+        assert check["ok"], check
+        assert check["audio_heard"] is False
+        assert check["measurements"]["duration_s"] == 3.0
+        assert check["measurements"]["video_codec"] == "h264"
+        # A wrong expected duration fails by name.
+        wrong = verify_delivery(
+            rep["out_mp4"], {"duration_s": 4.0})
+        assert not wrong["ok"]
+        assert wrong["checks"]["exact_duration"] is False
+        # A missing file fails without raising.
+        missing = verify_delivery(os.path.join(tmp, "nope.mp4"))
+        assert not missing["ok"]
+        assert missing["checks"]["exists"] is False
+        # A doubt plan for a different arc is refused at render.
+        other_arc = causal_arc_plan(
+            "a paper crane learning to fly",
+            "the crane folds its wings and lifts off the desk",
+            "the crane lands on the windowsill instead",
+            "a folded paper crane on a sunlit desk", 3.0, fps=24)
+        other_doubt = doubt_proof_plan(
+            other_arc, "wing tip", 1.0, "visible")
+        try:
+            render_workprint(arc, other_doubt, _workprint_draw,
+                             os.path.join(tmp, "blocked"), fps=24)
+            raise AssertionError("mismatched doubt rendered")
+        except ValueError:
+            pass
+        # Overwrite is refused without the flag.
+        try:
+            render_workprint(arc, doubt, _workprint_draw,
+                             out_dir, fps=24)
+            raise AssertionError("overwrite without flag rendered")
+        except ValueError:
+            pass
+        # With synced sound: the same workprint carries audio,
+        # and delivery verification hears it.
+        wav = os.path.join(tmp, "tone.wav")
+        _workprint_tone_wav(wav)
+        audio_dir = os.path.join(tmp, "workprint_audio")
+        rep_audio = render_workprint(
+            arc, doubt, _workprint_draw, audio_dir, fps=24,
+            audio_path=wav)
+        assert rep_audio["audio_present"] is True
+        heard = verify_delivery(
+            rep_audio["out_mp4"],
+            {"duration_s": 3.0, "width": 270, "height": 480,
+             "fps": 24, "expect_audio": True})
+        assert heard["ok"], heard
+        assert heard["audio_heard"] is True
+        assert heard["measurements"]["mean_volume_db"] is not None
+        assert heard["measurements"]["max_volume_db"] <= -1.0
+        assert heard["checks"]["av_sync"] is True
+        assert heard["checks"]["peak_headroom"] is True
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
