@@ -26,7 +26,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       style_batch/ + style_batch_report.json,
       workprint/workprint.mp4 + workprint_report.json,
       flip_compare/flip_compare.mp4 + flip_compare_report.json,
-      scene_graph/scene_graph.mp4 + scene_graph_report.json.
+      scene_graph/scene_graph.mp4 + scene_graph_report.json,
+      lower_third/lower_third.mp4 + lower_third_report.json.
 """
 import json
 import os
@@ -37,17 +38,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from film_pipeline import (animatic_plan, causal_arc_plan,
                            concept_contract_plan,
                            continuity_compare_plan, doubt_proof_plan,
-                           draw_flip_frame, draw_scene_graph_frame,
+                           draw_flip_frame, draw_lower_third_frame,
+                           draw_scene_graph_frame,
                            dual_master_audio_plan,
                            flip_transition_plan, graph_countup_plan,
                            launch_film_structure_plan, launch_pack_plan,
-                           make_shot, make_storyboard,
+                           lower_third_plan, make_shot, make_storyboard,
                            math_explainer_plan, qa_sheet_gate_plan,
                            qc_rendered_video, render_animatic,
                            render_diary_page_reveal, render_flip_reel,
                            render_graph_countup,
                            render_launch_film, render_launch_pack_piece,
-                           render_math_explainer, render_motion_ir,
+                           render_lower_third, render_math_explainer, render_motion_ir,
                            render_paper_collage_scene, render_qc_plan,
                            render_scene_graph, render_scene_json,
                            render_scrub_piece,
@@ -798,6 +800,44 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(scene_graph_video, fh, indent=2)
 
+    # Lower third (pymotion model, wired in): a broadcast
+    # name/title bar that slides in from the left, holds with
+    # a gold progress line along its bottom edge, then slides
+    # down and fades out -- the overlay the owner's reels use
+    # to name a speaker or a channel.
+    lower_third = lower_third_plan(
+        name="@elkosif", title="Living Pen · made in code",
+        duration=4.0, fps=24)
+    assert lower_third["ok"], lower_third["errors"]
+    lower_third_video = render_lower_third(
+        lower_third, os.path.join(OUT_DIR, "lower_third"),
+        fps=24, overwrite=True)
+    lower_third_delivery = verify_delivery(
+        lower_third_video["out_mp4"],
+        {"duration_s": 4.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert lower_third_delivery["ok"], lower_third_delivery
+    lower_third_video["delivery"] = lower_third_delivery
+    lower_third_video["frame_hashes"] = {
+        "hash_t0.2": hashlib.sha256(
+            draw_lower_third_frame(lower_third, 0.2).tobytes()
+            ).hexdigest(),
+        "hash_t2.0": hashlib.sha256(
+            draw_lower_third_frame(lower_third, 2.0).tobytes()
+            ).hexdigest(),
+        "hash_t3.8": hashlib.sha256(
+            draw_lower_third_frame(lower_third, 3.8).tobytes()
+            ).hexdigest(),
+    }
+    print("lower_third:", lower_third_video["frames"], "frames,",
+          "deterministic:", lower_third_video["deterministic"],
+          "delivery ok:", lower_third_delivery["ok"])
+    print("wrote", lower_third_video["out_mp4"],
+          lower_third_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "lower_third_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(lower_third_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -822,7 +862,8 @@ def main():
                    "style_batch": style_batch_video,
                    "workprint": workprint_video,
                    "flip_compare": flip_video,
-                   "scene_graph": scene_graph_video}, fh, indent=2)
+                   "scene_graph": scene_graph_video,
+                   "lower_third": lower_third_video}, fh, indent=2)
     print("wrote", out)
     return 0
 

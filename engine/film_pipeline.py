@@ -307,6 +307,12 @@ __all__ = [
     "draw_scene_graph_frame",
     "scene_graph_frame_hash",
     "render_scene_graph",
+    # Lower-third overlays (Ohswedd/pymotion study, PyMotion
+    # Source Available License 1.0 -- model only).
+    "lower_third_plan",
+    "draw_lower_third_frame",
+    "lower_third_frame_hash",
+    "render_lower_third",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -16776,6 +16782,426 @@ def render_scene_graph(plan, out_dir, fps=24, overwrite=False):
                 or arr.dtype != np.uint8:
             raise ValueError(
                 "draw_scene_graph_frame must return a uint8 "
+                f"array of shape (height, width, 3), got shape "
+                f"{arr.shape} dtype {arr.dtype}")
+        return arr
+
+    mid = duration / 2
+    deterministic = _draw(mid).tobytes() == _draw(mid).tobytes()
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
+           "-r", str(fps), "-i", "-", "-an",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            proc.stdin.write(_draw(frame / fps).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(
+                f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(), "frames": total_frames,
+            "duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# ---------------------------------------------------------------------------
+# Lower-third overlays (Ohswedd/pymotion study -- PyMotion Source
+# Available License 1.0, model only: no code copied, nothing
+# installed, nothing imported from the repo. PyMotion's
+# LowerThird is a broadcast name/title bar that slides in,
+# holds, and slides out; the Pen's version is drawn from
+# scratch with Pillow on the same deterministic drawFrame
+# contract as every other film_pipeline renderer, so a preview
+# frame and the exported frame are pixel-identical. The bar is
+# a compact name/title card anchored to the lower safe area,
+# with an accent strip, a progress line along its bottom edge,
+# and a slide-in / slide-down-plus-fade exit.
+# ---------------------------------------------------------------------------
+
+_LOWER_THIRD_NAME_PX = 34
+_LOWER_THIRD_TITLE_PX = 24
+_LOWER_THIRD_STRIP_PX = 8
+_LOWER_THIRD_PAD_LEFT_PX = 28
+_LOWER_THIRD_PAD_RIGHT_PX = 24
+_LOWER_THIRD_BAR_H_TWO_LINES = 96
+_LOWER_THIRD_BAR_H_ONE_LINE = 64
+_LOWER_THIRD_PROGRESS_PX = 4
+_LOWER_THIRD_BAR_RGB = (18, 24, 38)
+_LOWER_THIRD_NAME_RGB = (245, 245, 240)
+_LOWER_THIRD_TITLE_RGB = (200, 205, 215)
+
+
+def _lower_third_hex(value, field):
+    """An ``#RRGGBB`` string as an (r, g, b) tuple, else None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if len(text) != 7 or not text.startswith("#"):
+        return None
+    try:
+        return (int(text[1:3], 16), int(text[3:5], 16),
+                int(text[5:7], 16))
+    except ValueError:
+        return None
+
+
+def _lower_third_ease_out(p):
+    """Ease-out cubic: fast start, soft landing (enter slide)."""
+    p = max(0.0, min(1.0, float(p)))
+    return 1.0 - (1.0 - p) ** 3
+
+
+def lower_third_plan(name, title=None, duration=4.0, fps=24,
+                     width=540, height=960, enter_s=0.5,
+                     exit_s=0.5, accent="#C9A227",
+                     safe_margin=48, align="left"):
+    """Plan a lower-third name/title bar.
+
+    ``name`` is the bold line (1..40 chars), ``title`` the
+    smaller line under it (0..60 chars; ``None`` or ``""`` for
+    a name-only bar). The bar is compact -- its width follows
+    the longest measured line -- and sits on the lower safe
+    area, ``safe_margin`` px from the bottom and the side.
+    The plan refuses an empty or overlong name/title, text
+    that measures wider than the safe area allows (the real
+    DejaVu font is measured, not guessed), an enter+exit
+    longer than the duration, a bad accent colour, a bad
+    safe margin, or an unknown alignment. Returns
+    ``{"ok": True, "fingerprint": ...}`` with the resolved
+    geometry, or ``{"ok": False, "errors": [...]}``.
+    """
+    import hashlib
+    import json
+
+    from PIL import Image, ImageDraw
+
+    errors = []
+    plan = {"ok": False, "errors": errors}
+    if not isinstance(name, str) or not name.strip() \
+            or len(name) > 40:
+        errors.append("name must be 1..40 characters")
+        return plan
+    name = name.strip()
+    if title is None:
+        title = ""
+    if not isinstance(title, str) or len(title) > 60:
+        errors.append("title must be 0..60 characters")
+        return plan
+    title = title.strip()
+    if not _scene_json_number(duration) \
+            or not 2.0 <= float(duration) <= 12.0:
+        errors.append("duration must be 2.0..12.0 s")
+        return plan
+    duration = float(duration)
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 1 <= fps <= 60:
+        errors.append("fps must be an integer 1..60")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    if not _scene_json_number(enter_s) \
+            or not 0.2 <= float(enter_s) <= 1.5:
+        errors.append("enter_s must be 0.2..1.5 s")
+        return plan
+    enter_s = float(enter_s)
+    if not _scene_json_number(exit_s) \
+            or not 0.2 <= float(exit_s) <= 1.5:
+        errors.append("exit_s must be 0.2..1.5 s")
+        return plan
+    exit_s = float(exit_s)
+    if enter_s + exit_s >= duration:
+        errors.append(
+            f"enter_s + exit_s ({enter_s + exit_s:.2f} s) must "
+            f"leave a hold inside duration {duration:.2f} s")
+        return plan
+    accent_rgb = _lower_third_hex(accent, "accent")
+    if accent_rgb is None:
+        errors.append("accent must be an #RRGGBB colour")
+        return plan
+    if not isinstance(safe_margin, int) \
+            or isinstance(safe_margin, bool) \
+            or not 24 <= safe_margin <= 120:
+        errors.append("safe_margin must be an integer 24..120")
+        return plan
+    if align not in ("left", "right"):
+        errors.append("align must be 'left' or 'right'")
+        return plan
+    # Measure the real font: a name that does not fit the
+    # safe area is refused with the measured width named,
+    # never silently clipped or shrunk.
+    scratch = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    name_font = _thread_font(_LOWER_THIRD_NAME_PX, bold=True)
+    title_font = _thread_font(_LOWER_THIRD_TITLE_PX)
+    name_w = int(round(scratch.textlength(name, font=name_font)))
+    title_w = int(round(scratch.textlength(title, font=title_font))) \
+        if title else 0
+    text_w = max(name_w, title_w)
+    max_text_w = (width - 2 * safe_margin
+                  - _LOWER_THIRD_STRIP_PX
+                  - _LOWER_THIRD_PAD_LEFT_PX
+                  - _LOWER_THIRD_PAD_RIGHT_PX)
+    if text_w > max_text_w:
+        errors.append(
+            f"text measures {text_w} px wide, wider than the "
+            f"{max_text_w} px the safe area allows")
+        return plan
+    bar_w = (text_w + _LOWER_THIRD_STRIP_PX
+             + _LOWER_THIRD_PAD_LEFT_PX
+             + _LOWER_THIRD_PAD_RIGHT_PX)
+    bar_h = (_LOWER_THIRD_BAR_H_TWO_LINES if title
+             else _LOWER_THIRD_BAR_H_ONE_LINE)
+    bar_y = height - safe_margin - bar_h
+    if bar_y < 0:
+        errors.append(
+            f"bar of {bar_h} px does not fit above the "
+            f"{safe_margin} px safe margin on a {height} px canvas")
+        return plan
+    bar_x = (safe_margin if align == "left"
+             else width - safe_margin - bar_w)
+    normalized = {"name": name, "title": title,
+                  "duration": duration, "fps": fps,
+                  "width": width, "height": height,
+                  "enter_s": enter_s, "exit_s": exit_s,
+                  "accent": accent_rgb, "safe_margin": safe_margin,
+                  "align": align, "bar_x": bar_x, "bar_y": bar_y,
+                  "bar_w": bar_w, "bar_h": bar_h,
+                  "name_w": name_w, "title_w": title_w}
+    fingerprint = hashlib.sha256(json.dumps(
+        normalized, sort_keys=True).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "fingerprint": fingerprint,
+                 "name": name, "title": title,
+                 "duration": duration, "fps": fps,
+                 "width": width, "height": height,
+                 "enter_s": enter_s, "exit_s": exit_s,
+                 "accent": accent_rgb, "safe_margin": safe_margin,
+                 "align": align, "bar_x": bar_x, "bar_y": bar_y,
+                 "bar_w": bar_w, "bar_h": bar_h,
+                 "name_w": name_w, "title_w": title_w})
+    return plan
+
+
+def _lower_third_backdrop(width, height):
+    """A quiet slate backdrop to stand in for footage.
+
+    Vertical gradient, a lighter horizon band, and three
+    soft circles -- deterministic, no randomness, so the
+    overlay is the only thing that moves.
+    """
+    import numpy as np
+
+    from PIL import Image, ImageDraw
+
+    top = np.array([26.0, 32.0, 48.0])
+    bottom = np.array([12.0, 16.0, 28.0])
+    mix = np.linspace(0.0, 1.0, height)[:, None, None]
+    grad = top[None, None, :] * (1.0 - mix) \
+        + bottom[None, None, :] * mix
+    arr = np.repeat(grad, width, axis=1)
+    img = Image.fromarray(arr.astype(np.uint8), "RGB")
+    draw = ImageDraw.Draw(img)
+    band_y = int(height * 0.62)
+    draw.rectangle([0, band_y, width, band_y + 10],
+                   fill=(38, 46, 66))
+    draw.ellipse([int(width * 0.12), int(height * 0.18),
+                  int(width * 0.42), int(height * 0.34)],
+                 fill=(34, 42, 60))
+    draw.ellipse([int(width * 0.58), int(height * 0.08),
+                  int(width * 0.88), int(height * 0.24)],
+                 fill=(30, 38, 56))
+    draw.ellipse([int(width * 0.68), int(height * 0.38),
+                  int(width * 0.94), int(height * 0.52)],
+                 fill=(40, 50, 72))
+    return img
+
+
+def draw_lower_third_frame(plan, t):
+    """Draw one frame of the lower-third overlay at time ``t``.
+
+    Pure and deterministic: the same plan and time always
+    produce the same RGB array. The bar slides in from its
+    side during ``enter_s`` (ease-out cubic), holds, then
+    slides down and fades during ``exit_s``; a gold progress
+    line along the bar's bottom edge marks ``t / duration``.
+    Raises ``ValueError`` when the plan is not ``ok`` or
+    ``t`` is outside 0..duration.
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "bar_x" not in plan or "fingerprint" not in plan:
+        errors = plan.get("errors") if isinstance(plan, dict) \
+            else ["lower third plan must be a dict"]
+        raise ValueError("lower third plan not ok: "
+                         + "; ".join(errors))
+    if not _scene_json_number(t) \
+            or not 0.0 <= float(t) <= plan["duration"]:
+        raise ValueError("t must be inside 0..duration")
+    t = float(t)
+    width, height = plan["width"], plan["height"]
+    bar_x, bar_y = plan["bar_x"], plan["bar_y"]
+    bar_w, bar_h = plan["bar_w"], plan["bar_h"]
+    enter_s, exit_s = plan["enter_s"], plan["exit_s"]
+    duration = plan["duration"]
+
+    # Horizontal slide on enter, vertical slide + fade on exit.
+    x_off = 0
+    y_off = 0
+    fade = 1.0
+    if t < enter_s:
+        travel = bar_w + plan["safe_margin"] + 8
+        slide = (1.0 - _lower_third_ease_out(t / enter_s)) \
+            * travel
+        x_off = -int(round(slide)) if plan["align"] == "left" \
+            else int(round(slide))
+    elif t > duration - exit_s:
+        q = (t - (duration - exit_s)) / exit_s
+        y_off = int(round(q * (bar_h + plan["safe_margin"])))
+        fade = max(0.0, 1.0 - q)
+
+    base = _lower_third_backdrop(width, height).convert("RGBA")
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    bx, by = bar_x + x_off, bar_y + y_off
+    draw.rectangle([bx, by, bx + bar_w, by + bar_h],
+                   fill=_LOWER_THIRD_BAR_RGB + (232,))
+    draw.rectangle([bx, by, bx + _LOWER_THIRD_STRIP_PX,
+                    by + bar_h],
+                   fill=plan["accent"] + (255,))
+    text_x = bx + _LOWER_THIRD_STRIP_PX + _LOWER_THIRD_PAD_LEFT_PX
+    name_font = _thread_font(_LOWER_THIRD_NAME_PX, bold=True)
+    if plan["title"]:
+        draw.text((text_x, by + 14), plan["name"],
+                  font=name_font, fill=_LOWER_THIRD_NAME_RGB + (255,))
+        title_font = _thread_font(_LOWER_THIRD_TITLE_PX)
+        draw.text((text_x, by + 56), plan["title"],
+                  font=title_font,
+                  fill=_LOWER_THIRD_TITLE_RGB + (255,))
+    else:
+        draw.text((text_x, by + (bar_h - _LOWER_THIRD_NAME_PX) // 2),
+                  plan["name"], font=name_font,
+                  fill=_LOWER_THIRD_NAME_RGB + (255,))
+    progress = max(0.0, min(1.0, t / duration))
+    prog_w = int(round(bar_w * progress))
+    if prog_w > 0:
+        draw.rectangle([bx, by + bar_h - _LOWER_THIRD_PROGRESS_PX,
+                        bx + prog_w, by + bar_h],
+                       fill=plan["accent"] + (255,))
+    if fade < 1.0:
+        alpha = layer.split()[3].point(
+            lambda v: int(v * fade))
+        layer.putalpha(alpha)
+    frame = Image.alpha_composite(base, layer).convert("RGB")
+    return np.asarray(frame, dtype=np.uint8)
+
+
+def lower_third_frame_hash(plan, t):
+    """SHA-256 of one lower-third frame (determinism proof)."""
+    import hashlib
+    return hashlib.sha256(
+        draw_lower_third_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_lower_third(plan, out_dir, fps=24, overwrite=False):
+    """Render the lower-third overlay as one MP4.
+
+    Model only (pymotion study, PyMotion Source Available
+    License 1.0): the reel runs the same deterministic
+    drawFrame a preview caller uses, so preview and export
+    are frame for frame the same. The render is refused
+    unless the plan is ``ok`` and ``fps`` matches it, and
+    unless a fresh recomputation from the plan's embedded
+    inputs reproduces its fingerprint -- a tampered plan is
+    refused. Before encoding, the mid-time frame is drawn
+    twice and compared byte for byte, proving the render
+    path is deterministic. Returns a JSON-serialisable
+    report. Refuses to overwrite an existing MP4 unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan \
+            or "name" not in plan or "duration" not in plan \
+            or "fps" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["lower third plan must be a dict"]
+        raise ValueError("lower third plan not ok: "
+                         + "; ".join(errors))
+    # The stored fingerprint must match a fresh recomputation
+    # from the embedded inputs: a plan edited after planning
+    # is refused.
+    expect = lower_third_plan(
+        name=plan["name"], title=plan["title"],
+        duration=plan["duration"], fps=plan["fps"],
+        width=plan["width"], height=plan["height"],
+        enter_s=plan["enter_s"], exit_s=plan["exit_s"],
+        accent="#%02x%02x%02x" % plan["accent"],
+        safe_margin=plan["safe_margin"], align=plan["align"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "lower third plan fingerprint mismatch: the "
+            "embedded inputs do not match the plan")
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if fps != plan["fps"]:
+        raise ValueError("fps must match the lower third plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    duration = plan["duration"]
+    total_frames = int(round(duration * fps))
+    out_mp4 = os.path.join(out_dir, "lower_third.mp4")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(f"{out_mp4} exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = draw_lower_third_frame(plan, t)
+        arr = np.asarray(arr)
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_lower_third_frame must return a uint8 "
                 f"array of shape (height, width, 3), got shape "
                 f"{arr.shape} dtype {arr.dtype}")
         return arr

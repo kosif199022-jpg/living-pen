@@ -5824,6 +5824,154 @@ def test_render_scene_graph():
             pass
 
 
+def _lower_third():
+    from film_pipeline import lower_third_plan
+    plan = lower_third_plan(
+        name="@elkosif", title="Living Pen · made in code",
+        duration=4.0, fps=24)
+    assert plan["ok"], plan["errors"]
+    return plan
+
+
+def test_lower_third_plan_rejects_bad():
+    from film_pipeline import lower_third_plan
+    good = _lower_third()
+
+    def _bad(**over):
+        kw = {"name": good["name"], "title": good["title"],
+              "duration": good["duration"], "fps": good["fps"],
+              "width": good["width"], "height": good["height"],
+              "enter_s": good["enter_s"],
+              "exit_s": good["exit_s"],
+              "accent": "#%02x%02x%02x" % good["accent"],
+              "safe_margin": good["safe_margin"],
+              "align": good["align"]}
+        kw.update(over)
+        return lower_third_plan(**kw)
+
+    # An empty name is refused, not rendered as a blank bar.
+    bad = _bad(name="   ")
+    assert not bad["ok"]
+    bad = _bad(name="N" * 41)
+    assert not bad["ok"]
+    bad = _bad(title="T" * 61)
+    assert not bad["ok"]
+    # Enter + exit must leave a hold inside the duration.
+    bad = _bad(enter_s=1.5, exit_s=1.5, duration=3.0)
+    assert not bad["ok"] and "hold" in " ".join(bad["errors"])
+    bad = _bad(accent="gold")
+    assert not bad["ok"]
+    bad = _bad(accent="#GGGGGG")
+    assert not bad["ok"]
+    bad = _bad(safe_margin=10)
+    assert not bad["ok"]
+    bad = _bad(align="center")
+    assert not bad["ok"]
+    # Text wider than the safe area is refused with the
+    # measured width named, never clipped or shrunk.
+    bad = _bad(name="W" * 40, title="", width=270)
+    assert not bad["ok"] and "px wide" in " ".join(bad["errors"])
+    # Geometry: two lines with a title, one line without.
+    assert good["bar_h"] == 96
+    assert good["bar_y"] == 960 - 48 - 96
+    assert good["bar_x"] == 48
+    single = lower_third_plan(name="@elkosif", title=None,
+                              duration=4.0, fps=24)
+    assert single["ok"] and single["bar_h"] == 64
+    assert len(good["fingerprint"]) == 64
+
+
+def test_lower_third_frame_timing():
+    import numpy as np
+
+    from film_pipeline import (draw_lower_third_frame,
+                               lower_third_frame_hash)
+    plan = _lower_third()
+    # Same (plan, t) draws the same pixels, twice.
+    assert lower_third_frame_hash(plan, 2.0) \
+        == lower_third_frame_hash(plan, 2.0)
+    assert (draw_lower_third_frame(plan, 2.0)
+            == draw_lower_third_frame(plan, 2.0)).all()
+    # The bar moves: entering differs from holding.
+    assert lower_third_frame_hash(plan, 0.1) \
+        != lower_third_frame_hash(plan, 2.0)
+    assert lower_third_frame_hash(plan, 2.0) \
+        != lower_third_frame_hash(plan, 3.9)
+    # Held frame: the accent strip pixel is gold, and the
+    # name line holds near-white pixels.
+    accent = plan["accent"]
+    held = draw_lower_third_frame(plan, 2.0)
+    assert tuple(held[860, 52]) == accent
+    name_box = held[plan["bar_y"] + 14:plan["bar_y"] + 48,
+                    plan["bar_x"] + 36:plan["bar_x"] + 220]
+    assert ((name_box[:, :, 0] > 230)
+            & (name_box[:, :, 1] > 230)
+            & (name_box[:, :, 2] > 230)).any()
+    # At t=0 the bar is still off the left edge: the strip
+    # pixel is backdrop, not gold.
+    entering = draw_lower_third_frame(plan, 0.0)
+    assert tuple(entering[860, 52]) != accent
+    # At the end of the exit the bar has slid down and
+    # faded: the strip pixel is backdrop again.
+    exiting = draw_lower_third_frame(plan, 3.9)
+    assert tuple(exiting[860, 52]) != accent
+    # Right-aligned: the strip sits on the right safe edge.
+    from film_pipeline import lower_third_plan
+    right = lower_third_plan(
+        name="@elkosif", title="Living Pen · made in code",
+        duration=4.0, fps=24, align="right")
+    assert right["ok"], right["errors"]
+    assert right["bar_x"] + right["bar_w"] == 540 - 48
+    frame = draw_lower_third_frame(right, 2.0)
+    assert tuple(frame[860, right["bar_x"] + 4]) == accent
+
+
+def test_render_lower_third():
+    import tempfile
+
+    from film_pipeline import (lower_third_frame_hash,
+                               render_lower_third,
+                               verify_delivery)
+    plan = _lower_third()
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "third")
+        rep = render_lower_third(plan, out_dir, fps=24)
+        assert rep["ok"], rep
+        assert rep["frames"] == 96 and rep["duration"] == 4.0
+        assert rep["fps"] == 24
+        assert rep["width"] == 540 and rep["height"] == 960
+        assert rep["deterministic"] is True
+        assert len(rep["sha256"]) == 64
+        assert os.path.getsize(rep["out_mp4"]) > 1000
+        assert rep["fingerprint"] == plan["fingerprint"]
+        # The delivered file verifies by measurement.
+        check = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 4.0, "width": 540, "height": 960,
+             "fps": 24})
+        assert check["ok"], check
+        assert check["measurements"]["duration_s"] == 4.0
+        # The bar actually moves: entering differs from held.
+        assert lower_third_frame_hash(plan, 0.1) \
+            != lower_third_frame_hash(plan, 2.0)
+        # A plan whose fingerprint was tampered with after
+        # planning is refused.
+        bad = _lower_third()
+        bad["fingerprint"] = "0" * 64
+        try:
+            render_lower_third(bad, os.path.join(tmp, "blocked"),
+                               fps=24)
+            raise AssertionError("mismatched plan rendered")
+        except ValueError:
+            pass
+        # Overwrite is refused without the flag.
+        try:
+            render_lower_third(plan, out_dir, fps=24)
+            raise AssertionError("overwrite without flag rendered")
+        except ValueError:
+            pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
