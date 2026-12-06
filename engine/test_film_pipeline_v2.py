@@ -2330,6 +2330,48 @@ def test_retime_and_pip_reject_bad():
         except ValueError: pass
 
 
+
+def test_editable_code_artifact_plan():
+    from film_pipeline import editable_code_artifact_plan
+    r=editable_code_artifact_plan([
+        {"name":"open","duration_seconds":3,"params":{"bg":"#111111"}},
+        {"name":"close","duration_seconds":2,"params":{"bg":"#222222"}}],
+        tweaks=[{"scene":"open","param":"bg","value":"#333333"}])
+    assert r["total_seconds"]==5 and r["regenerated_scenes"]==0
+    assert r["scenes"][0]["version"]==2 and r["scenes"][1]["version"]==1
+    assert r["scenes"][0]["params"]["bg"]=="#333333"
+
+def test_rerender_variant_plan():
+    from film_pipeline import rerender_variant_plan
+    r=rerender_variant_plan(6,[
+        {"name":"master","fps":30,"width":1080,"height":1920},
+        {"name":"smooth","fps":60,"width":1080,"height":1920},
+        {"name":"comp","fps":24,"width":1080,"height":1920,"alpha":True}])
+    assert [v["frames"] for v in r["variants"]]==[180,360,144]
+    assert r["variants"][2]["background"]=="transparent"
+    assert not r["content_reapproved"]
+
+def test_editable_and_rerender_reject_bad():
+    from film_pipeline import (editable_code_artifact_plan,
+                               rerender_variant_plan)
+    for fn in (lambda: editable_code_artifact_plan([]),
+               lambda: editable_code_artifact_plan(
+                   [{"name":"a","duration_seconds":1,"params":{}}],
+                   tweaks=[{"scene":"a","param":"x","value":1}]),
+               lambda: editable_code_artifact_plan(
+                   [{"name":"a","duration_seconds":0}]),
+               lambda: rerender_variant_plan(0,[{"name":"a","fps":30,
+                   "width":100,"height":100}]),
+               lambda: rerender_variant_plan(1.5,[{"name":"a","fps":25,
+                   "width":100,"height":100}]),
+               lambda: rerender_variant_plan(2,[{"name":"a","fps":30,
+                   "width":101,"height":100}]),
+               lambda: rerender_variant_plan(2,[])):
+        try:
+            fn(); raise AssertionError("bad editable/rerender plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

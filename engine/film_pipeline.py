@@ -168,6 +168,8 @@ __all__ = [
     "vertical_clip_layout_plan",
     "retime_segment_plan",
     "pip_chroma_plan",
+    "editable_code_artifact_plan",
+    "rerender_variant_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -5434,4 +5436,76 @@ def pip_chroma_plan(overlays, canvas_width=1080, canvas_height=1920):
     rows.sort(key=lambda r: r["z"])
     return {"ok": True, "overlays": rows, "overlay_count": len(rows),
             "canvas_width": cw, "canvas_height": ch,
+            "local_only": True, "paid_routes": False}
+
+
+def editable_code_artifact_plan(scenes, tweaks=()):
+    """Plan a film kept as editable code scenes, tweaked not regenerated.
+
+    Model only (SenseNova Code2Video study; the model/generation route
+    is excluded): the deliverable is editable rendering code, so a
+    colour/timing/resolution tweak edits declared parameters of one
+    scene and bumps only its version -- no scene is regenerated.
+    """
+    rows, seen = [], set()
+    for sc in scenes or ():
+        name = str(sc.get("name", "")).strip()
+        dur = float(sc.get("duration_seconds", 0))
+        params = sc.get("params") or {}
+        if not name or name in seen or dur <= 0 or not isinstance(params, dict):
+            raise ValueError("unique scene name, duration>0, params dict")
+        seen.add(name)
+        rows.append({"name": name, "duration_seconds": dur,
+                     "params": dict(params), "version": 1})
+    if not rows:
+        raise ValueError("scenes required")
+    by_name = {r["name"]: r for r in rows}
+    for tw in tweaks or ():
+        name = str(tw.get("scene", "")).strip()
+        param = str(tw.get("param", "")).strip()
+        if name not in by_name or param not in by_name[name]["params"]:
+            raise ValueError("tweak targets a declared scene param")
+        if "value" not in tw:
+            raise ValueError("tweak value required")
+        by_name[name]["params"][param] = tw["value"]
+        by_name[name]["version"] += 1
+    return {"ok": True, "scenes": rows,
+            "total_seconds": round(sum(r["duration_seconds"] for r in rows), 6),
+            "tweaks_applied": len(list(tweaks or ())),
+            "regenerated_scenes": 0, "editable_source": True,
+            "local_only": True, "paid_routes": False}
+
+
+def rerender_variant_plan(duration_seconds, variants):
+    """Plan re-rendering one approved sequence as fps/size/alpha variants.
+
+    Model only (same study): because frames are a deterministic
+    function of time, the approved sequence re-renders at another fps
+    or resolution, or with alpha for compositing, without re-approval
+    of content. Frame counts are exact duration*fps and must be whole.
+    """
+    dur = float(duration_seconds)
+    if dur <= 0:
+        raise ValueError("duration positive")
+    rows, seen = [], set()
+    for v in variants or ():
+        name = str(v.get("name", "")).strip()
+        fps = int(v.get("fps", 0))
+        w, h = int(v.get("width", 0)), int(v.get("height", 0))
+        alpha = bool(v.get("alpha", False))
+        if not name or name in seen or fps <= 0 or w <= 0 or h <= 0:
+            raise ValueError("unique variant name, fps/size positive")
+        if not alpha and (w % 2 or h % 2):
+            raise ValueError("opaque variant needs even dims")
+        frames = dur * fps
+        if abs(frames - round(frames)) > 1e-9:
+            raise ValueError("duration*fps must be whole frames")
+        seen.add(name)
+        rows.append({"name": name, "fps": fps, "width": w, "height": h,
+                     "alpha": alpha, "frames": int(round(frames)),
+                     "background": "transparent" if alpha else "opaque"})
+    if not rows:
+        raise ValueError("variants required")
+    return {"ok": True, "variants": rows,
+            "duration_seconds": dur, "content_reapproved": False,
             "local_only": True, "paid_routes": False}
