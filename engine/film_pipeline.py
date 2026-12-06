@@ -233,6 +233,11 @@ __all__ = [
     "upgrade_manifest_plan",
     "draw_animatic_frame",
     "render_animatic",
+    "style_kit_plan",
+    "story_grammar_plan",
+    "draw_style_frame",
+    "style_piece_frame_hash",
+    "render_style_piece",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -10601,6 +10606,583 @@ def render_animatic(manifest, out_mp4, fps=24, overwrite=False):
             "duration": float(duration), "frames": total_frames,
             "shots": [s["id"] for s in manifest["shots"]],
             "greybox_count": manifest["greybox_count"],
+            "deterministic": bool(deterministic),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+# ---------------------------------------------------------------------------
+# Procedural style kits (cth9191/animate model, MIT -- model only,
+# nothing copied; original code). A style is a plug-in: the story
+# grammar, the timing and the renderer stay the same; the style
+# supplies the drawing kit. One piece, one style, one hero (here a
+# "spark") that gains a ray each beat; every format is laid out for
+# its own shape, never cropped. Headless-browser / Node / ElevenLabs
+# routes are excluded: the Pen renders with Pillow + NumPy + ffmpeg.
+# ---------------------------------------------------------------------------
+
+_STYLE_KIT_CATALOGUE = {
+    "cut_paper": {
+        "paper": (245, 235, 215),
+        "inks": [(200, 120, 20), (160, 40, 40), (40, 110, 50)],
+        "accent": (200, 120, 20), "texture": "torn", "boil": False,
+        "line_weight": (2, 6)},
+    "crosshatch": {
+        "paper": (245, 232, 205), "inks": [(30, 40, 80)],
+        "accent": (30, 40, 80), "texture": "hatch", "boil": True,
+        "line_weight": (1, 5)},
+    "riso": {
+        "paper": (250, 246, 235),
+        "inks": [(0, 120, 140), (200, 40, 90), (235, 170, 0)],
+        "accent": (200, 40, 90), "texture": "halftone", "boil": False,
+        "line_weight": (1, 4), "misregistration": (0, 6)},
+    "sketchbook": {
+        "paper": (250, 248, 240), "inks": [(60, 60, 60)],
+        "accent": (200, 60, 40), "texture": "grain", "boil": False,
+        "line_weight": (1, 6)},
+    "math": {
+        "paper": (12, 12, 16),
+        "inks": [(232, 163, 61), (31, 120, 140)],
+        "accent": (232, 163, 61), "texture": "grid", "boil": False,
+        "line_weight": (1, 5)},
+    "pixel": {
+        "paper": (245, 235, 215),
+        "inks": [(200, 120, 20), (30, 30, 90)],
+        "accent": (200, 120, 20), "texture": "pixel", "boil": False,
+        "line_weight": (1, 2), "pixel_scale": (2, 8)},
+    "isometric": {
+        "paper": (250, 250, 248), "inks": [(30, 30, 30)],
+        "accent": (160, 40, 40), "texture": "iso", "boil": False,
+        "line_weight": (1, 3)},
+}
+
+_STYLE_GRAMMAR_FORMATS = ("chronology", "mission", "explainer", "story")
+
+
+def _style_rgb(value):
+    """True when ``value`` is an RGB triple of ints 0..255."""
+    return (isinstance(value, (list, tuple)) and len(value) == 3
+            and all(isinstance(c, int) and not isinstance(c, bool)
+                    and 0 <= c <= 255 for c in value))
+
+
+def style_kit_plan(style, line_weight=None, seed=7, inks=None,
+                   pixel_scale=4, misregistration=2):
+    """Plan one procedural style kit (a drawing plug-in, not a render).
+
+    Model only (cth9191/animate study, MIT -- nothing copied): the
+    style supplies the palette, the texture and the line habits; the
+    story grammar, timing and renderer stay shared. ``style`` must be
+    one of the seven built-in kits (cut_paper, crosshatch, riso,
+    sketchbook, math, pixel, isometric). ``line_weight`` must sit in
+    the kit's own range; ``riso`` needs exactly three inks (the
+    three-ink risograph print); ``pixel`` needs an integer
+    ``pixel_scale`` 2..8 (drawn at the true low resolution, upscaled
+    nearest-neighbour); ``misregistration`` 0..6 px applies to riso
+    only. Returns a plan; renders nothing.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    entry = _STYLE_KIT_CATALOGUE.get(style) \
+        if isinstance(style, str) else None
+    if entry is None:
+        errors.append(
+            "style must be one of " + ", ".join(
+                sorted(_STYLE_KIT_CATALOGUE)))
+        return plan
+    lo, hi = entry["line_weight"]
+    if line_weight is None:
+        line_weight = min(3, hi)
+    if not isinstance(line_weight, int) or isinstance(line_weight, bool) \
+            or not lo <= line_weight <= hi:
+        errors.append(
+            f"line_weight for {style} must be an integer {lo}..{hi}")
+        return plan
+    if not isinstance(seed, int) or isinstance(seed, bool) or seed < 0:
+        errors.append("seed must be a non-negative integer")
+        return plan
+    if inks is None:
+        inks = [tuple(c) for c in entry["inks"]]
+    else:
+        if not isinstance(inks, (list, tuple)) \
+                or not all(_style_rgb(c) for c in inks):
+            errors.append("inks must be a list of RGB triples")
+            return plan
+        inks = [tuple(c) for c in inks]
+        if style == "riso" and len(inks) != 3:
+            errors.append("riso needs exactly three inks")
+            return plan
+        if style != "riso" and not 1 <= len(inks) <= 4:
+            errors.append(f"{style} needs 1..4 inks")
+            return plan
+    if style == "pixel":
+        plo, phi = entry["pixel_scale"]
+        if not isinstance(pixel_scale, int) \
+                or isinstance(pixel_scale, bool) \
+                or not plo <= pixel_scale <= phi:
+            errors.append(
+                f"pixel_scale for pixel must be an integer {plo}..{phi}")
+            return plan
+    else:
+        pixel_scale = 1
+    if style == "riso":
+        mlo, mhi = entry["misregistration"]
+        if not isinstance(misregistration, int) \
+                or isinstance(misregistration, bool) \
+                or not mlo <= misregistration <= mhi:
+            errors.append(
+                f"misregistration for riso must be an integer "
+                f"{mlo}..{mhi}")
+            return plan
+    else:
+        misregistration = 0
+    plan["ok"] = True
+    plan["kit"] = {
+        "style": style, "paper": tuple(entry["paper"]),
+        "inks": inks, "accent": tuple(entry["accent"]),
+        "texture": entry["texture"], "boil": bool(entry["boil"]),
+        "line_weight": line_weight, "seed": seed,
+        "pixel_scale": pixel_scale, "misregistration": misregistration}
+    return plan
+
+
+def story_grammar_plan(format, beats, duration, hero, fps=24,
+                       width=540, height=960):
+    """Plan the story grammar for one style-kit piece.
+
+    Model only (cth9191/animate study, MIT -- nothing copied): the
+    grammar every piece follows -- one constant (the hero is named in
+    every beat), colour means one thing (only the hero wears the
+    accent), silence before the payoff (the beat right before the
+    last must be silent), and the end is the start changed (the first
+    and last beats carry different hero states). Beats tile one
+    contiguous timeline from zero; their durations must sum to
+    ``duration``. Returns a plan; renders nothing.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if format not in _STYLE_GRAMMAR_FORMATS:
+        errors.append(
+            "format must be one of " + ", ".join(
+                _STYLE_GRAMMAR_FORMATS))
+        return plan
+    if not isinstance(hero, str) or not hero.strip():
+        errors.append("hero must be a non-empty name")
+        return plan
+    hero = hero.strip()
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or width <= 0 or not isinstance(height, int) \
+            or isinstance(height, bool) or height <= 0:
+        errors.append("width and height must be positive integers")
+        return plan
+    if not _scene_json_number(duration) or not 2 <= float(duration) <= 120:
+        errors.append("duration must be 2..120 s")
+        return plan
+    if not beats or not isinstance(beats, list) or len(beats) < 2:
+        errors.append("at least two beats are required")
+        return plan
+    duration = float(duration)
+    seen, rows, cursor = set(), [], 0.0
+    for beat in beats:
+        if not isinstance(beat, dict):
+            errors.append("each beat must be a dict")
+            return plan
+        bid = str(beat.get("id", "")).strip()
+        if not bid or bid in seen:
+            errors.append("beat ids must be unique and non-empty")
+            return plan
+        seen.add(bid)
+        text = str(beat.get("text", "")).strip()
+        if not text:
+            errors.append(f"beat {bid} text is required")
+            return plan
+        if hero.lower() not in text.lower():
+            errors.append(
+                f"beat {bid} must name the hero ({hero}): one constant")
+            return plan
+        state = str(beat.get("state", "")).strip()
+        if not state:
+            errors.append(f"beat {bid} state is required")
+            return plan
+        beat_duration = beat.get("duration")
+        if not _scene_json_number(beat_duration) \
+                or not 0 < float(beat_duration) <= 60:
+            errors.append(f"beat {bid} duration must be 0..60 s")
+            return plan
+        silence = beat.get("silence", False)
+        if not isinstance(silence, bool):
+            errors.append(f"beat {bid} silence must be a boolean")
+            return plan
+        beat_duration = float(beat_duration)
+        rows.append({"id": bid, "text": text, "state": state,
+                     "silence": silence, "duration": beat_duration,
+                     "start": round(cursor, 3),
+                     "end": round(cursor + beat_duration, 3),
+                     "frames": int(round(beat_duration * fps))})
+        cursor += beat_duration
+    if abs(cursor - duration) > 0.001:
+        errors.append(
+            f"beat durations sum to {cursor:.3f} s, not {duration:.3f} s")
+        return plan
+    if rows[0]["state"] == rows[-1]["state"]:
+        errors.append(
+            "the end must be the start changed: first and last beat "
+            "states must differ")
+        return plan
+    if not rows[-2]["silence"]:
+        errors.append(
+            "silence before the payoff: the beat before the last "
+            "must be silent")
+        return plan
+    plan["ok"] = True
+    plan["format"] = format
+    plan["hero"] = hero
+    plan["beats"] = rows
+    plan["beat_count"] = len(rows)
+    plan["total_seconds"] = duration
+    plan["frames"] = sum(r["frames"] for r in rows)
+    plan["fps"] = fps
+    plan["width"] = width
+    plan["height"] = height
+    return plan
+
+
+def _style_beat_at(grammar, t):
+    """Return (beat, local_t, index) for absolute time ``t``."""
+    duration = grammar["total_seconds"]
+    t = min(max(float(t), 0.0), duration)
+    for index, beat in enumerate(grammar["beats"]):
+        if beat["start"] <= t < beat["end"]:
+            return beat, t - beat["start"], index
+    last = grammar["beats"][-1]
+    return last, last["duration"], len(grammar["beats"]) - 1
+
+
+def _style_spark_rays(draw, cx, cy, r, rays, colour, width):
+    """Draw ``rays`` rays out of a spark centre (one more per beat)."""
+    import math
+
+    for i in range(rays):
+        angle = -math.pi / 2 + 2 * math.pi * i / max(rays, 1)
+        x2 = cx + (r + 34) * math.cos(angle)
+        y2 = cy + (r + 34) * math.sin(angle)
+        x1 = cx + (r + 6) * math.cos(angle)
+        y1 = cy + (r + 6) * math.sin(angle)
+        draw.line([x1, y1, x2, y2], fill=colour, width=width)
+
+
+def _style_jagged_disc(rng, cx, cy, r, jitter=8, points=18):
+    """A torn-paper disc: radius jittered per vertex, seeded."""
+    import math
+
+    pts = []
+    for i in range(points):
+        angle = 2 * math.pi * i / points
+        rr = r + rng.uniform(-jitter, jitter)
+        pts.append((cx + rr * math.cos(angle), cy + rr * math.sin(angle)))
+    return pts
+
+
+def _style_halftone_disc(draw, cx, cy, r, angle_deg, spacing, dot_r,
+                         colour):
+    """Halftone screen: dots on a grid rotated by ``angle_deg``."""
+    import math
+
+    angle = math.radians(angle_deg)
+    cos_a, sin_a = math.cos(angle), math.sin(angle)
+    span = int(r * 1.5) + spacing
+    for gx in range(-span, span + 1, spacing):
+        for gy in range(-span, span + 1, spacing):
+            rx = gx * cos_a - gy * sin_a
+            ry = gx * sin_a + gy * cos_a
+            if rx * rx + ry * ry <= r * r:
+                x, y = cx + rx, cy + ry
+                draw.ellipse([x - dot_r, y - dot_r, x + dot_r, y + dot_r],
+                             fill=colour)
+
+
+def draw_style_frame(kit, grammar, t):
+    """Draw one frame of a style-kit piece at time ``t`` (seconds).
+
+    Pure and deterministic: the same kit, grammar and ``t`` always
+    produce the same RGB array. The scene is shared -- a spark hero
+    that gains one ray each beat, a beat chip, the beat line at the
+    bottom and a progress bar -- and each style draws it with its own
+    kit: cut paper tears the disc and the caption band, crosshatch
+    boils its ink line on 2s (the line changes every second frame),
+    riso prints three halftone inks at their own angles with a small
+    misregistration, sketchbook adds grain and graphite, math puts
+    the spark on a colour-coded sine curve, pixel draws at the true
+    low resolution and upscales nearest-neighbour, isometric seats
+    the spark on a hairline slab. Raises ``ValueError`` when either
+    plan is not ``ok``.
+    """
+    import math
+    import random
+
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    if not isinstance(kit, dict) or not kit.get("ok") \
+            or "kit" not in kit:
+        errors = kit.get("errors") if isinstance(kit, dict) \
+            else ["kit must be a dict"]
+        raise ValueError("style kit not ok: " + "; ".join(errors))
+    if not isinstance(grammar, dict) or not grammar.get("ok"):
+        errors = grammar.get("errors") if isinstance(grammar, dict) \
+            else ["grammar must be a dict"]
+        raise ValueError("story grammar not ok: " + "; ".join(errors))
+    if not _scene_json_number(t) or t < 0:
+        raise ValueError("t must be a non-negative number")
+    k = kit["kit"]
+    style = k["style"]
+    width, height = grammar["width"], grammar["height"]
+    fps = grammar["fps"]
+    beat, local_t, index = _style_beat_at(grammar, t)
+    rng = random.Random(k["seed"] + index)
+    fonts = {}
+
+    def font_for(size):
+        size = max(1, int(round(size)))
+        if size not in fonts:
+            try:
+                fonts[size] = ImageFont.truetype(_SCENE_JSON_FONT, size)
+            except (OSError, ValueError):
+                fonts[size] = ImageFont.load_default()
+        return fonts[size]
+
+    if style == "pixel":
+        scale = k["pixel_scale"]
+        small_w, small_h = width // scale, height // scale
+        small = Image.new("RGB", (small_w, small_h), k["paper"])
+        sd = ImageDraw.Draw(small)
+        scx, scy, sr = small_w // 2, small_h // 3, small_h // 12
+        sd.ellipse([scx - sr, scy - sr, scx + sr, scy + sr],
+                   fill=k["accent"])
+        _style_spark_rays(sd, scx, scy, sr, 4 + index, k["accent"], 2)
+        sd.rectangle([4, small_h - 18, small_w - 4, small_h - 4],
+                     fill=k["inks"][0])
+        img = small.resize((width, height), Image.NEAREST)
+        draw = ImageDraw.Draw(img)
+    else:
+        img = Image.new("RGB", (width, height), k["paper"])
+        draw = ImageDraw.Draw(img)
+        cx, cy, r = width // 2, height // 3, 80
+        rays = 4 + index
+        if style == "cut_paper":
+            shadow = _style_jagged_disc(rng, cx + 12, cy + 14, r)
+            draw.polygon(shadow, fill=(180, 175, 160))
+            disc = _style_jagged_disc(rng, cx, cy, r)
+            draw.polygon(disc, fill=k["accent"])
+            _style_spark_rays(draw, cx, cy, r, rays, k["inks"][1], 5)
+            draw.polygon([(36, height - 170), (width - 36, height - 170),
+                          (width - 36, height - 90), (36, height - 90)],
+                         fill=(255, 250, 238))
+        elif style == "crosshatch":
+            # The ink line boils on 2s: it changes every second
+            # frame, never inside a hold.
+            frame = int(float(t) * fps)
+            hold = frame // 2
+            jx = ((hold * 7) % 5) - 2
+            jy = ((hold * 11) % 5) - 2
+            for yy in range(560, 700, 14):
+                draw.line([40, yy, width - 40, yy - 90],
+                          fill=k["inks"][0], width=2)
+            draw.ellipse([cx - r + jx, cy - r + jy, cx + r + jx,
+                          cy + r + jy], outline=k["inks"][0],
+                         width=k["line_weight"])
+            _style_spark_rays(draw, cx + jx, cy + jy, r, rays,
+                              k["accent"], k["line_weight"])
+        elif style == "riso":
+            angles = (0, 15, 45)
+            for i, ink in enumerate(k["inks"]):
+                off = k["misregistration"] * (i - 1)
+                _style_halftone_disc(draw, cx + off, cy, r, angles[i],
+                                     11, 3, ink)
+            draw.ellipse([cx - 26, cy - 26, cx + 26, cy + 26],
+                         fill=k["accent"])
+            _style_spark_rays(draw, cx, cy, 26, rays, k["accent"], 4)
+        elif style == "sketchbook":
+            for _ in range(400):
+                gx = rng.randrange(width)
+                gy = rng.randrange(height)
+                draw.point((gx, gy), fill=(225, 222, 212))
+            draw.ellipse([cx - r, cy - r, cx + r, cy + r],
+                         outline=k["inks"][0], width=k["line_weight"])
+            _style_spark_rays(draw, cx, cy, r, rays, k["accent"], 4)
+        elif style == "math":
+            draw.line([60, 560, width - 60, 560], fill=k["inks"][0],
+                      width=3)
+            draw.line([60, 140, 60, 700], fill=k["inks"][1], width=3)
+            curve = []
+            for x in range(60, width - 59, 6):
+                y = 480 + 120 * math.sin((x - 60) / 90.0)
+                curve.append((x, y))
+            draw.line(curve, fill=k["inks"][0], width=3)
+            px = 60 + (width - 120) * min(
+                max(local_t / beat["duration"], 0.0), 1.0)
+            py = 480 + 120 * math.sin((px - 60) / 90.0)
+            draw.ellipse([px - 12, py - 12, px + 12, py + 12],
+                         fill=k["accent"])
+            draw.text((width - 120, 150), "x", fill=k["inks"][0],
+                      font=font_for(36))
+            draw.text((76, 660), "y", fill=k["inks"][1],
+                      font=font_for(36))
+        elif style == "isometric":
+            top = [(cx, cy - 120), (cx + 150, cy - 40), (cx, cy + 40),
+                   (cx - 150, cy - 40)]
+            left = [(cx - 150, cy - 40), (cx, cy + 40), (cx, cy + 140),
+                    (cx - 150, cy + 60)]
+            right = [(cx + 150, cy - 40), (cx, cy + 40), (cx, cy + 140),
+                     (cx + 150, cy + 60)]
+            draw.polygon(top, fill=(255, 255, 255),
+                         outline=k["inks"][0])
+            draw.polygon(left, fill=(235, 235, 230),
+                         outline=k["inks"][0])
+            draw.polygon(right, fill=(215, 215, 210),
+                         outline=k["inks"][0])
+            draw.ellipse([cx - 40, cy - 110, cx + 40, cy - 30],
+                         fill=k["accent"])
+            _style_spark_rays(draw, cx, cy - 70, 40, rays, k["accent"],
+                              3)
+            draw.line([cx - 150, cy - 40, cx, cy + 40],
+                      fill=k["accent"], width=k["line_weight"])
+        else:  # pragma: no cover - catalogue is closed
+            raise ValueError(f"unknown style {style!r}")
+    # Shared chrome: beat chip, beat line, progress bar.
+    chip = f"{style.upper()}  BEAT {index + 1}/{grammar['beat_count']} " \
+        f"— {beat['id']}"
+    chip_font = font_for(22)
+    tw = draw.textlength(chip, font=chip_font)
+    chip_fill = (30, 30, 30) if style == "math" else (245, 235, 215)
+    chip_bg = k["accent"] if style != "math" else (232, 163, 61)
+    draw.rounded_rectangle([36, 36, 36 + tw + 28, 36 + 42], radius=10,
+                           fill=chip_bg)
+    draw.text((36 + 14, 36 + 7), chip, fill=chip_fill, font=chip_font)
+    caption_fill = (245, 235, 215) if style == "math" else (30, 30, 30)
+    cap_font = font_for(28)
+    lines = _animatic_wrap(draw, beat["text"].split(), cap_font,
+                           width - 96)
+    y = height - 150
+    for line in lines:
+        tw = draw.textlength(line, font=cap_font)
+        draw.text(((width - tw) / 2, y), line, fill=caption_fill,
+                  font=cap_font)
+        y += 40
+    bar_y = height - 56
+    draw.rectangle([48, bar_y, width - 48, bar_y + 12], fill=(190, 185, 170))
+    frac = min(max(float(t) / grammar["total_seconds"], 0.0), 1.0)
+    draw.rectangle([48, bar_y, 48 + (width - 96) * frac, bar_y + 12],
+                   fill=k["accent"])
+    return np.asarray(img)
+
+
+def style_piece_frame_hash(kit, grammar, t):
+    """SHA-256 of one style-kit frame (the kit-change check).
+
+    A kit change that leaves a piece pixel-identical leaves this hash
+    unchanged; any visible change moves it. Same inputs always give
+    the same hash because :func:`draw_style_frame` is deterministic.
+    """
+    import hashlib
+
+    return hashlib.sha256(
+        draw_style_frame(kit, grammar, t).tobytes()).hexdigest()
+
+
+def render_style_piece(kit, grammar, out_mp4, fps=24, overwrite=False):
+    """Render a style-kit piece to an MP4, locally and deterministically.
+
+    Every frame is produced by :func:`draw_style_frame` -- the same
+    function a preview caller uses -- so the exported video is exactly
+    what the preview shows. Frames stream to a local ffmpeg (libx264,
+    yuv420p). Before encoding, the frame at the middle of the film is
+    drawn twice and compared byte for byte, proving the render path is
+    deterministic. A kit or grammar plan that is not ``ok`` is rejected
+    instead of rendering. Returns a JSON-serialisable report (frame
+    count, output path and SHA-256). Refuses to overwrite *out_mp4*
+    unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(kit, dict) or not kit.get("ok") or "kit" not in kit:
+        errors = kit.get("errors") if isinstance(kit, dict) \
+            else ["kit must be a dict"]
+        raise ValueError("style kit not ok: " + "; ".join(errors))
+    if not isinstance(grammar, dict) or not grammar.get("ok"):
+        errors = grammar.get("errors") if isinstance(grammar, dict) \
+            else ["grammar must be a dict"]
+        raise ValueError("story grammar not ok: " + "; ".join(errors))
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if fps != grammar["fps"]:
+        raise ValueError("fps must match the grammar fps")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True to replace it")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width, height = grammar["width"], grammar["height"]
+    duration = grammar["total_seconds"]
+    total_frames = grammar["frames"]
+    mid_t = duration / 2.0
+    deterministic = draw_style_frame(
+        kit, grammar, mid_t).tobytes() == draw_style_frame(
+            kit, grammar, mid_t).tobytes()
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+    background = kit["kit"]["paper"]
+
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            arr = draw_style_frame(kit, grammar, frame / fps)
+            if pad_w or pad_h:
+                arr = np.pad(arr, ((0, pad_h), (0, pad_w), (0, 0)),
+                             mode="constant", constant_values=0)
+                arr[:, width:, :] = background
+                arr[height:, :, :] = background
+            proc.stdin.write(arr.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "width": out_w, "height": out_h, "fps": fps,
+            "duration": float(duration), "frames": total_frames,
+            "style": kit["kit"]["style"],
+            "format": grammar["format"],
+            "beats": [b["id"] for b in grammar["beats"]],
             "deterministic": bool(deterministic),
             "local_only": True, "paid_routes": False,
             "network_routes": False}

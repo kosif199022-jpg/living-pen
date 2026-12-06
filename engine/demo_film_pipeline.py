@@ -11,7 +11,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       motion_ir.mp4 + motion_ir_report.json,
       walkthrough.mp4 + walkthrough_report.json,
       launch_film.mp4 + launch_film_report.json,
-      animatic.mp4 + animatic_report.json.
+      animatic.mp4 + animatic_report.json,
+      style_piece.mp4 + style_piece_report.json.
 """
 import json
 import os
@@ -24,10 +25,12 @@ from film_pipeline import (animatic_plan, launch_film_structure_plan,
                            render_animatic, render_diary_page_reveal,
                            render_launch_film, render_motion_ir,
                            render_paper_collage_scene, render_scene_json,
-                           render_thread_video, render_walkthrough,
-                           render_whiteboard_drawon, run_pipeline,
-                           total_duration, upgrade_manifest_plan,
-                           validate_storyboard, vo_word_budget_plan)
+                           render_style_piece, render_thread_video,
+                           render_walkthrough, render_whiteboard_drawon,
+                           run_pipeline, story_grammar_plan,
+                           style_kit_plan, total_duration,
+                           upgrade_manifest_plan, validate_storyboard,
+                           vo_word_budget_plan)
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "film_demo_out")
@@ -394,6 +397,32 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(animatic_video, fh, indent=2)
 
+    # Style-kit piece: one story grammar, one drawing kit
+    # (cth9191/animate model) — the spark gains a ray each beat,
+    # the crosshatch ink line boils on 2s, silence sits before the
+    # payoff, and the end (shining) is the start (asleep) changed.
+    style_kit = style_kit_plan("crosshatch")
+    assert style_kit["ok"], style_kit["errors"]
+    style_grammar = story_grammar_plan("chronology", [
+        {"id": "dawn", "text": "The spark wakes at dawn",
+         "duration": 1.0, "silence": False, "state": "asleep"},
+        {"id": "rise", "text": "The spark climbs the hill",
+         "duration": 1.0, "silence": True, "state": "climbing"},
+        {"id": "shine", "text": "The spark shines over the town",
+         "duration": 1.0, "silence": False, "state": "shining"}],
+        3.0, hero="spark", fps=24)
+    assert style_grammar["ok"], style_grammar["errors"]
+    style_video = render_style_piece(
+        style_kit, style_grammar,
+        os.path.join(OUT_DIR, "style_piece.mp4"), fps=24, overwrite=True)
+    print("style piece:", style_video["style"], style_video["frames"],
+          "frames,", style_video["duration"], "s, deterministic:",
+          style_video["deterministic"])
+    print("wrote", style_video["out_mp4"], style_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "style_piece_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(style_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -407,7 +436,8 @@ def main():
                    "motion_ir": motion_ir_video,
                    "walkthrough": walkthrough_video,
                    "launch_film": launch_film_video,
-                   "animatic": animatic_video}, fh, indent=2)
+                   "animatic": animatic_video,
+                   "style_piece": style_video}, fh, indent=2)
     print("wrote", out)
     return 0
 

@@ -4115,6 +4115,142 @@ def test_render_animatic_deterministic_and_greybox():
             pass
 
 
+def _style_grammar(fps=12, duration=2.0, silence_first=True):
+    from film_pipeline import story_grammar_plan
+    return story_grammar_plan("chronology", [
+        {"id": "dawn", "text": "The spark wakes at dawn",
+         "duration": 1.0, "silence": silence_first, "state": "asleep"},
+        {"id": "rise", "text": "The spark rises over the hill",
+         "duration": 1.0, "silence": False, "state": "awake"}],
+        duration, hero="spark", fps=fps)
+
+
+def test_style_kit_plan_accepts_and_rejects():
+    from film_pipeline import style_kit_plan
+    for style in ("cut_paper", "crosshatch", "riso", "sketchbook",
+                  "math", "pixel", "isometric"):
+        kit = style_kit_plan(style)
+        assert kit["ok"], kit["errors"]
+        assert kit["kit"]["style"] == style
+        assert kit["kit"]["paper"] and kit["kit"]["inks"]
+    assert style_kit_plan("riso")["kit"]["inks"] and \
+        len(style_kit_plan("riso")["kit"]["inks"]) == 3
+    bad = style_kit_plan("watercolour")
+    assert not bad["ok"] and any("style must be" in e
+                                 for e in bad["errors"])
+    bad = style_kit_plan("crosshatch", line_weight=0)
+    assert not bad["ok"] and any("line_weight" in e
+                                 for e in bad["errors"])
+    bad = style_kit_plan("riso", inks=[(0, 0, 0), (255, 255, 255)])
+    assert not bad["ok"] and any("three inks" in e
+                                 for e in bad["errors"])
+    bad = style_kit_plan("pixel", pixel_scale=9)
+    assert not bad["ok"] and any("pixel_scale" in e
+                                 for e in bad["errors"])
+    bad = style_kit_plan("riso", misregistration=7)
+    assert not bad["ok"] and any("misregistration" in e
+                                 for e in bad["errors"])
+    bad = style_kit_plan("cut_paper", seed=-1)
+    assert not bad["ok"] and any("seed" in e for e in bad["errors"])
+
+
+def test_story_grammar_plan_rules():
+    from film_pipeline import story_grammar_plan
+    plan = _style_grammar()
+    assert plan["ok"], plan["errors"]
+    assert plan["total_seconds"] == 2.0 and plan["frames"] == 24
+    assert [b["start"] for b in plan["beats"]] == [0.0, 1.0]
+    assert plan["beats"][0]["silence"] is True
+    bad = _style_grammar(silence_first=False)
+    assert not bad["ok"] and any("silence before the payoff" in e
+                                 for e in bad["errors"])
+    bad = story_grammar_plan("chronology", [
+        {"id": "a", "text": "The spark sleeps", "duration": 1.0,
+         "silence": True, "state": "asleep"},
+        {"id": "b", "text": "The spark still sleeps", "duration": 1.0,
+         "silence": False, "state": "asleep"}],
+        2.0, hero="spark", fps=12)
+    assert not bad["ok"] and any("start changed" in e
+                                 for e in bad["errors"])
+    bad = story_grammar_plan("chronology", [
+        {"id": "a", "text": "The spark wakes", "duration": 1.0,
+         "silence": True, "state": "asleep"},
+        {"id": "b", "text": "The sun rises", "duration": 1.0,
+         "silence": False, "state": "awake"}],
+        2.0, hero="spark", fps=12)
+    assert not bad["ok"] and any("one constant" in e
+                                 for e in bad["errors"])
+    bad = story_grammar_plan("chronology", [
+        {"id": "a", "text": "The spark wakes", "duration": 1.0,
+         "silence": True, "state": "asleep"},
+        {"id": "b", "text": "The spark rises", "duration": 1.0,
+         "silence": False, "state": "awake"}],
+        3.0, hero="spark", fps=12)
+    assert not bad["ok"] and any("sum to" in e for e in bad["errors"])
+    bad = story_grammar_plan("opera", [
+        {"id": "a", "text": "The spark wakes", "duration": 1.0,
+         "silence": True, "state": "asleep"},
+        {"id": "b", "text": "The spark rises", "duration": 1.0,
+         "silence": False, "state": "awake"}],
+        2.0, hero="spark", fps=12)
+    assert not bad["ok"] and any("format must be" in e
+                                 for e in bad["errors"])
+
+
+def test_render_style_piece_styles_and_boil():
+    import numpy as np
+    import tempfile
+
+    from film_pipeline import (draw_style_frame, render_style_piece,
+                               style_kit_plan, style_piece_frame_hash)
+    grammar = _style_grammar()
+    assert grammar["ok"]
+    cross = style_kit_plan("crosshatch")
+    pixel = style_kit_plan("pixel")
+    riso = style_kit_plan("riso")
+    # Determinism: same kit, grammar and t give the same frame.
+    a = draw_style_frame(cross, grammar, 0.5)
+    b = draw_style_frame(cross, grammar, 0.5)
+    assert np.array_equal(a, b), "style frame must be deterministic"
+    assert a.shape == (960, 540, 3)
+    # Boil on 2s: the ink line holds for two frames, then moves.
+    # (Compare the hero crop only: the progress bar moves every
+    # frame by design.)
+    def hero_crop(frame):
+        return frame[200:560, 120:420]
+    assert np.array_equal(
+        hero_crop(draw_style_frame(cross, grammar, 0.0)),
+        hero_crop(draw_style_frame(cross, grammar, 1 / 12)))
+    assert not np.array_equal(
+        hero_crop(draw_style_frame(cross, grammar, 0.0)),
+        hero_crop(draw_style_frame(cross, grammar, 2 / 12)))
+    # Frame hash: stable across calls, moves across styles and across
+    # a riso misregistration change.
+    h1 = style_piece_frame_hash(cross, grammar, 0.5)
+    assert h1 == style_piece_frame_hash(cross, grammar, 0.5)
+    assert len(h1) == 64
+    assert h1 != style_piece_frame_hash(pixel, grammar, 0.5)
+    riso_shifted = style_kit_plan("riso", misregistration=5)
+    assert style_piece_frame_hash(riso, grammar, 0.5) != \
+        style_piece_frame_hash(riso_shifted, grammar, 0.5)
+    with tempfile.TemporaryDirectory() as tmp:
+        for kit, name in ((cross, "crosshatch"), (pixel, "pixel"),
+                          (riso, "riso")):
+            out = os.path.join(tmp, f"style_{name}.mp4")
+            rep = render_style_piece(kit, grammar, out, fps=12,
+                                     overwrite=False)
+            assert rep["ok"] and rep["frames"] == 24, rep
+            assert rep["deterministic"] and len(rep["sha256"]) == 64
+            assert rep["style"] == name and rep["beats"] == ["dawn",
+                                                             "rise"]
+            assert os.path.getsize(out) > 1000
+            try:
+                render_style_piece(kit, grammar, out, fps=12,
+                                   overwrite=False)
+                raise AssertionError("overwrite without flag rendered")
+            except ValueError:
+                pass
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
