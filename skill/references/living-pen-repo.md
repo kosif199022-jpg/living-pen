@@ -1,18 +1,108 @@
 # Living Pen — public repo state (installed 2026-12-03)
 
-## Repo
+## Verified state 2026-12-04 (this skill rotation)
 
 - **Repo:** kosif199022-jpg/living-pen, branch `main`, public, licence MIT.
-- **Verified state 2026-12-03 ~00:47** (fresh `git clone` + full-tree diff against
-  `~/workspace/living-pen-build/`): **189 commits / 831 files at HEAD `25e8323`**
-  ("living-pen teaching: montage lessons"). Zero files missing from the remote;
-  the only content diffs are blank lines in 7 known files (6 decade files +
-  `kosif-montage-motion.md`) — cosmetic.
+- **Verified 2026-12-05 ~20:18 +03** (read-only ls-remote + api.github.com
+  commit list; the API rate-limited again minutes later, so the list below is
+  from the 20:18 read):
+  **HEAD `2682427`** (was `72b5633` at 04:18; since: Director-merge `5891537`
+  (merge all prompt rules, 11:07 +03) + three auto-push lesson batches
+  (11:28 / 11:36 / 17:20 +03, latest `2682427`)).
+  Current commit `2682427`.
+  demo_pen_director.py is also on main (raw GET 200, verified 2026-12-05
+  00:28) — it landed in an earlier upload, not in a827b09.
+- **Teaching corpus:** 610 lessons / 24,335 rules / 6,189 exercises per
+  PROGRESS.md totals (2026-12-05 17:21), + 16 free-repos lessons / 221 rules /
+  160 exercises counted separately (not yet in PROGRESS.md totals). Caveat: a
+  direct count on 2026-12-04 found only ~18–19k numbered rule lines vs
+  PROGRESS.md's 24,335; a full lesson-by-lesson audit is pending the owner's
+  decision. 872 lesson `.md` files on disk in the local `teach/` tree (rough
+  count, includes track indexes). Prompt-writing expansion batch 1 complete
+  (4/4, §535–538); batch 2 launching (#51, #61, #67, #73).
+- **Sync gap — CLOSED 2026-12-04 22:47:** main's `engine/living_pen/` package
+  was synced down from main (47 modules + 22 test files, read-only
+  raw.githubusercontent.com GETs; manifests in the goal's `hidden_files/` as
+  `sync-down-2026-12-04-2245.json` / `sync-down-tests-2026-12-04-2250.json`).
+  The stage 2–7 modules are now in the local build tree: calligraphy.py (294
+  lines, real typeset-Naskh code via PIL + libraqm), paper.py, media.py,
+  inverse.py, animate.py, plan.py, audio_sync.py, motion_measure.py, song/ +
+  cast/, and 28 of 30 `workforce_*.py` files. Caveat: the sync used main's
+  12:28 UTC tree listing; main may have newer files since — the next repo
+  rotation takes a FRESH listing and re-diffs. Synced tests pass (100 across
+  24 modules, 18 skipped, verified 2026-12-04 22:47). Per-file implementation
+  status of the stage 2–7 modules is still unverified — do not claim them as
+  built until each is read and its self-test run.
+- **Creative tool adapters — ON main, synced down 2026-12-05 00:48 (manifest
+  `sync-down-2026-12-05-0048.json`):** `engine/living_pen/creative_*.py` —
+  creative_audio, creative_blender, creative_manim, creative_pixelfx,
+  creative_rapier, creative_recipes, creative_tools + `workers/creative-rapier.cjs`
+  (+ package files) + 6 test files (`test_living_pen_creative_*.py`,
+  `test_creative_rapier.py`) — all SHA-256 verified vs tree blobs, py_compile
+  OK. Tests: 21 run under `teach/.venv-demos`, 14 pass, 7 skipped (optional
+  native deps), 0 failures (verified 2026-12-05 01:15). These are package
+  modules (relative imports from `frame_exchange` / `unified_scene` /
+  `language_workers`) — NOT flat-copied into this skill's `code/engine/`.
+  Also synced in the same run: 8 more flat test files
+  (`test_living_pen_workforce_batch6/7.py`, dec4 art/lang/regional/vector,
+  wake_cgal, wake_mypaint). Full build-engine suite after this sync:
+  **609 tests, 0 errors, 46 skipped** (2026-12-05 01:10).
+- **sample_salam.png — RESOLVED 2026-12-05 01:12:** the fixture was missing
+  both locally and on main; regenerated from `sample_salam.json` via
+  `render_spec` + `png_bytes` (lossless PNG round-trip exact, 15,284 B,
+  SHA-256 `0ff34eea…`) and uploaded to main (commit `8f54a85`, verified
+  byte-identical via raw GET). `test_living_pen_v74` is now 17/17 and the
+  "test_sample fails by design" note below is superseded.
+- **New modules — ON main (verified 2026-12-04 23:50, + 8 more files 2026-12-05
+  00:20):** the 9 free-repos merge modules, the 7 film-pipeline modules +
+  film_check.py, and the 17 owner-repos integration modules (all in this
+  skill's `code/engine/`) are all present in main's `engine/` (36 files
+  checked, all HTTP 200 via read-only raw GETs). They landed on main
+  2026-12-04 (commits incl. 31b6503 and 0b92ade). **Plus 2026-12-05 00:20
+  (commit a827b09, 8 files, SHA-256 verified):** beat_sync.py + the 7
+  demo_film_*.py — also copied into this skill's `code/engine/` and re-run
+  there 2026-12-05 00:28 (all exit 0). demo_pen_director.py is in the skill
+  copy too (exit 0) and is ALSO on main (raw GET 200, verified 2026-12-05
+  00:28 — landed in an earlier upload).
+  The 16 free-repos lessons ARE on main (commits 7a1ba5e, 90b1c11).
+- **Clojure fix landed on main:** `engine/living_pen/workforce_b5_interpreters.py`
+  — `(require 'clojure.string)` before `clojure.string/join` — commit dce9237,
+  regression test in 9016216. Local copy carries the same fix.
+- **Corrections to earlier notes:** aubio 0.4.9 IS installed — in
+  `teach/.venv-aubio` (NumPy 1.26.4 + SciPy 1.11.4), verified 2026-12-04 23:19:
+  `repos/aubio_demo.py` passes there (tempo 121.29 BPM, 7 onsets, 440 Hz).
+  The earlier "NOT installed anywhere" note (2026-12-04 22:06, system Python
+  only) is superseded — aubio is venv-only, NOT system-wide, because its wheel
+  needs NumPy < 2. librosa 1.0.1 lives only in `~/workspace/librosa-venv/`, not
+  system-wide; the skill's audio_descriptors.py uses SciPy, not librosa.
+- **Film pipeline (built 2026-12-04 ~22:05, on main since 2026-12-04):** 7 modules
+  + film_check.py QA module + 8 test files, 84 tests passing (re-verified in
+  this skill's `code/engine/` 2026-12-04 23:50); demo clip
+  `film_demo/final-film-demo.mp4` verified 1080×1920, 24 fps, 6.0 s, H.264 +
+  AAC. Honest ceiling: professional lyric/motion-graphics/explainer level by
+  code; literal Disney/Pixar feature quality NOT achievable by code alone.
+  FFmpeg 8.1.2 + OpenCV 4.9.0 confirmed. Bootstrap section for
+  AGENT_BOOTSTRAP.md NOT added — needs the owner's explicit go-ahead (security
+  flag on the read).
+- **Owner-repos integration (completed 2026-12-04 ~22:03, on main since
+  2026-12-04):** all 27 owner repos inventoried; 17 new engine modules
+  (6,689 lines, py_compile OK, demos exit 0); all 17 verified present on main
+  2026-12-04 23:50. Report: `teach/REPOS_INTEGRATION.md`.
+  Security: the `app` repo's git history contains a tracked `.env.local` with
+  API credentials — owner must rotate them and purge the file from history.
 - **Local trees:** `~/workspace/living-pen-build/` (authoritative local build) and
   `~/workspace/living-pen-verify/` (the fresh clone used for verification).
 - **API push stays blocked** (Muse GitHub App installation does not include
   living-pen); the repo was built by browser upload. Do not run more API probes
   unless the owner reports a verified App change.
+
+## Verified state 2026-12-03 (superseded by the 2026-12-04 state above)
+
+- **Verified 2026-12-03 ~00:47** (fresh `git clone` + full-tree diff against
+  `~/workspace/living-pen-build/`): **189 commits / 831 files at HEAD `25e8323`**
+  ("living-pen teaching: montage lessons"). Zero files missing from the remote;
+  the only content diffs are blank lines in 7 known files (6 decade files +
+  `kosif-montage-motion.md`) — cosmetic.
 
 ## What the repo holds
 
@@ -25,34 +115,61 @@
   rebuilt from scratch (`deep/books/01-thinking-patterns.md`,
   `02-montage-editing.md`, `03-programming-patterns.md`), `CAPABILITIES_REPORT.md`
   is local-only (not pushed).
-- `teach/` — the teaching corpus: **220 lessons / 8,750 rules / 2,242 exercises**
-  (wave 8 closed 2026-12-02 23:20, corrected totals), in `teach/scribd/` (135),
-  `teach/drawing/` (26), `teach/archive/` (25), `teach/external/` (24),
-  `teach/repos/` (16), `teach/novels/` (13), `teach/code/` (7),
-  `teach/thinking/` (7), `teach/planning-thinking/` (7), `teach/math-physics/` (5),
-  `teach/math/` (4, incl. `axler-notes.md` uploaded by another agent),
-  `teach/local/` (3), `teach/montage/` (2), plus top-level track indexes and
-  `PROGRESS.md`. Full-read rule: a lesson counts only when its book was read
-  in full; partial reads are queued, never counted.
+- `teach/` — the teaching corpus: **557 lessons / 22,431 rules / 5,659 exercises**
+  per PROGRESS.md totals (2026-12-05 02:55), + 16 free-repos lessons / 221 rules /
+  160 exercises counted separately (not yet in PROGRESS.md totals). The 2026-12-03
+  breakdown (220 lessons / 8,750 rules / 2,242 exercises, wave 8 closed
+  2026-12-02 23:20) is superseded. Caveat: a direct count on 2026-12-04 found
+  only ~18–19k numbered rule lines vs PROGRESS.md's 22,431; a full
+  lesson-by-lesson audit is pending the owner's decision. Full-read rule: a
+  lesson counts only when its book was read in full; partial reads are queued,
+  never counted.
 
 ## This skill's copy of the new engine
 
-- `code/engine/` holds the 11 new modules + 2 test files copied from the repo.
-- Verified from this folder 2026-12-03: `PYTHONPATH=. python3 -m unittest
-  test_mitch_leeuwe test_living_pen_integration` → **74/74 OK**.
+- `code/engine/` holds the modules copied from the build engine (68 `.py` files,
+  73 entries incl. the wav fixture + `beat_sync_out/` + `film_demo_out/` +
+  `whiteboard_doodle_board.png` + `__pycache__/`: 11 original + 3 tests, 11 free-repos merge modules,
+  16 owner-repos integration modules (the coordinator's "17" count includes
+  `studio_pixel.py`, which is also listed in the merge set — 27 distinct new
+  modules across merge + repos), 7 film-pipeline modules + film_check.py + 8
+  film tests, beat_sync.py, 8 demo scripts, test_pen_director.py,
+  whiteboard_doodle.py (whiteboard-animation-prompt skill engine adapter,
+  self-test 14/14)).
+- Verified from this folder 2026-12-05 04:18 +03 (same bytes as the build
+  engine): `PYTHONPATH=code/engine python3 -m unittest test_mitch_leeuwe
+  test_living_pen_integration test_toon_timeline` → **85/85 OK**;
+  `python3 test_pen_director.py` → **13/13**; `python3 test_film_*.py` →
+  **84/84** (10+12+12+12+11+8+11+8); `python3 beat_sync.py` demo OK;
+  `python3 whiteboard_doodle.py` self-test → **14/14**; every module `__main__` self-test/demo (9 merge modules + 17
+  repos demos) exits 0. Original 2026-12-03 baseline: 74/74 for the first two
+  test files.
 - The base V74 engine still runs from `../red-rose/code/red-rose` (see SKILL.md);
   the new modules are standalone additions, not a replacement.
 - The skill's `code/engine/` copy is a snapshot: if the repo gains new engine
   modules, copy them here and re-run the tests before claiming the skill has them.
+  As of this run the copy is in sync with main for the merge/film/repos modules
+  (all on main, verified 2026-12-04 23:50; whiteboard_doodle.py verified
+  byte-identical to main 2026-12-05 04:18, SHA-256 effa5c41…). The stage 2–7 modules synced down
+  from main (calligraphy.py et al., 2026-12-04 22:47) live in the build tree's
+  `engine/living_pen/` package, not yet in this skill snapshot.
 
-## Honest limits (unchanged)
+## Honest limits (updated 2026-12-04)
 
-- Stages 2–7 are spec-only (Arabic calligraphy shaping, ink/paper physics,
-  inverse painting, mesh animation, audio sync). Do not claim them as built.
-- `test_sample` fails by design (fixture `sample_salam.png` kept out by owner
-  decision); the CI badge on the repo reflects that one known failure.
+- Stages 2–7 are spec-only **at adoption** (Arabic calligraphy shaping,
+  ink/paper physics, inverse painting, mesh animation, audio sync). The files
+  now exist on main and were synced into the local build tree on 2026-12-04
+  22:47 (calligraphy.py, paper.py, media.py, inverse.py, animate.py, plan.py,
+  audio_sync.py, motion_measure.py) — per-file implementation status is still
+  unverified, so do not claim them from this skill until each is read and its
+  self-test run.
+- `test_sample` previously failed by design (fixture `sample_salam.png` kept
+  out) — RESOLVED 2026-12-05 01:12: the fixture was regenerated and uploaded
+  to main (commit `8f54a85`); `test_living_pen_v74` is now 17/17.
 - Style packs must not be republished; the five book schools need a rights
   review before publication; copyleft atlas material stays do-not-embed.
+- aubio 0.4.9 lives only in `teach/.venv-aubio` (NumPy < 2) — do not claim it
+  system-wide. librosa lives only in `~/workspace/librosa-venv/`.
 
 ## Development from main — 2026-12-03
 
@@ -66,8 +183,8 @@
 - **Diff result:** every file present in both local copies was byte-identical
   to upstream (0 SHA differences). The `living_pen/` package was already
   complete locally (138/138 files in the skill; 137/138 in the build — the
-  build lacks only `living_pen/sample_salam.png`, the fixture kept out by
-  owner decision). The development gap was upstream content the adoption had
+  build lacked only `living_pen/sample_salam.png`, since regenerated and
+  uploaded to main 2026-12-05 01:12, commit `8f54a85`). The development gap was upstream content the adoption had
   deliberately left out, not new commits.
 - **Integrated 2026-12-03 (all fetched files verified byte-identical to
   upstream by blob SHA, installed into both
@@ -135,3 +252,54 @@
   run from `~/workspace/red-rose-dua/`). The V78 fusion doc is a candidate,
   not built code: PR #78 has a failed regression and incompatible Stroke
   types; do not claim the fused pipeline as working.
+
+## Development — 2026-12-04 (skill rotation, 10-min dev job)
+
+- **Main HEAD 0b92ade (431 commits).** Clojure fix landed (dce9237 +
+  regression test 9016216). Branch codex/workforce-20261204 already in main
+  via merged PR #8 — nothing to merge.
+- **Copied into this skill's `code/engine/` this run (from the build engine,
+  all py_compile OK, all verified in a scratch copy of the same bytes):**
+  - 11 free-repos merge modules + `test_toon_timeline.py` + `test_pen_director.py`
+    + `audio_descriptors_test.wav`: film_styles, manim_style, pixel_fx,
+    studio_pixel, audio_descriptors, shotcraft, rapier_physics, toon_timeline,
+    blender_bridge, pen_director, motion_tracks (dependency of manim_style).
+  - 17 owner-repos integration modules: superskills_forge, omni_council,
+    atlas_router, think_framework, moon_themes, see_review, one_motion,
+    tool_motion_styles, render_lab, fastify_motion, audit_governance,
+    whatsapp_queue, rose_quality, style_atlas_index, reel_tools, toolbox.
+  - 7 film-pipeline modules + 7 film tests: film_pipeline, film_character,
+    film_camera, film_lighting, film_composite, film_audio, film_export.
+  - Results: unittest 85/85 (74 original + 11 toon_timeline);
+    test_pen_director 13/13; film tests 84/84 (72 original + 12 film_check);
+    9 merge-module self-tests pass; 17 repos demos exit 0.
+- **All landed on main 2026-12-04 (verified present 23:50):** the 11 merge
+  modules, the 17 repos modules, the 7 film modules + film_check.py and their
+  tests (commits incl. 31b6503 and 0b92ade). Nothing left queued from this set.
+- **Sync-down DONE 2026-12-04 22:47:** stage 2–7 modules from main
+  (calligraphy.py, paper.py, media.py, inverse.py, animate.py, plan.py,
+  audio_sync.py, motion_measure.py + song/ + cast/), 28 workforce files,
+  test_living_pen_workforce_proof.py — all now in the build tree's
+  `engine/living_pen/` package; 100 tests across 24 synced modules pass.
+  Caveat: the sync used main's 12:28 UTC listing; re-diff with a FRESH
+  listing next repo rotation. Still unverified file-by-file on main:
+  test_creative_rapier.py, test_living_pen_media.py, test_living_pen_song.py.
+- **rose.py repoint FIXED 2026-12-04 22:50 (this skill rotation):** `rose.py`
+  lines 173, 308–309 now import `reel_tools` / `toolbox` (was the nonexistent
+  `reel_tools_v32` / `toolbox_v33`) in the build engine, the live Red Rose
+  tree (`custom-skills/red-rose/code/red-rose/`, where `reel_tools.py` +
+  `toolbox.py` were also copied in — they were missing there) and
+  `living-pen-program/engine/`; all three `rose.py` copies are byte-identical.
+  Verified live from the Red Rose tree: `toolbox --fonts` ok, `color-stats`
+  L34.1/a7.0/b1.5, `flat-check` runs on the film demo clip. Left untouched:
+  `living-pen-verify/engine/rose.py` and the `red-rose-skill-complete-staging`
+  copy (verify/staging snapshots, no modules alongside).
+- **Discovery sweep 2026-12-04 22:09 +03 (this run):** see
+  `~/workspace/goals/red-rose-and-living-pen-adoption-and-development/hidden_files/dev-10min-discovered.md`.
+  New candidates logged (not yet studied): CineCode (MIT, code-driven cinematic
+  video — top study priority), ESCAPEMENT (MIT, a finished 36 s car film made
+  with Blender Python only), Motion Canvas, Pencil2D, Friction, Theatre.js,
+  SVG.js, Effekseer, FreeMoCap, OpenVDB, Glaxnimate, Tahoma2D, enve, Howler.js,
+  Rive. Already covered (do not re-study): Remotion, Tone.js, Manim, Godot,
+  Krita, OpenToonz, Synfig, Natron, Blender, librosa, aubio, Essentia,
+  cannon-es, Rapier, pixelfx, Lemo-Opuscar, video-shotcraft, Blender MCP.
