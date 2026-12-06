@@ -2561,6 +2561,43 @@ def test_lease_dry_run_reject_bad():
         except ValueError: pass
 
 
+def test_ik_pose_frame_plan():
+    from film_pipeline import ik_pose_frame_plan
+    r=ik_pose_frame_plan(
+        [{"joints":{"hip":[0,10],"knee":[0,0],"foot":[10,0]}},
+         {"joints":{"hip":[6,8],"knee":[0,0],"foot":[10,0]}}],
+        [{"a":"hip","b":"knee","length":10},{"a":"knee","b":"foot","length":10}],
+        pinned=["foot"])
+    assert r["frame_count"]==2 and r["lengths_preserved"] and r["pinned"]==["foot"]
+    assert r["frames"][0]["onion_next"]==1 and r["frames"][1]["onion_prev"]==0
+    assert r["frames"][1]["onion_next"] is None
+
+def test_legacy_project_import_plan():
+    from film_pipeline import legacy_project_import_plan
+    r=legacy_project_import_plan([{"name":"fight.piv","figures":2,"frames":48},
+                                  {"name":"walk.STK","figures":1,"frames":24}])
+    assert r["file_count"]==2 and r["total_frames"]==72 and r["total_figures"]==3
+    assert r["formats"]==["piv","stk"] and r["local_only"]
+
+def test_ik_legacy_reject_bad():
+    from film_pipeline import ik_pose_frame_plan, legacy_project_import_plan
+    segs=[{"a":"hip","b":"knee","length":10}]
+    for fn in (lambda: ik_pose_frame_plan([{"joints":{"hip":[0,10],"knee":[0,0]}}],segs),
+               lambda: ik_pose_frame_plan(
+                   [{"joints":{"hip":[0,10],"knee":[0,0]}},
+                    {"joints":{"hip":[0,9],"knee":[0,0]}}],segs),
+               lambda: ik_pose_frame_plan(
+                   [{"joints":{"hip":[0,10],"knee":[0,0]}},
+                    {"joints":{"hip":[6,8],"knee":[1,0]}}],segs,pinned=["knee"]),
+               lambda: legacy_project_import_plan([]),
+               lambda: legacy_project_import_plan([{"name":"x.mp4"}]),
+               lambda: legacy_project_import_plan([{"name":"https://e/x.piv"}]),
+               lambda: legacy_project_import_plan([{"name":"a.piv"},{"name":"a.piv"}])):
+        try:
+            fn(); raise AssertionError("bad ik/legacy plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

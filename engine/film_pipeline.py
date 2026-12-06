@@ -180,6 +180,8 @@ __all__ = [
     "sprite_sheet_export_plan",
     "edit_lease_plan",
     "dry_run_edit_plan",
+    "ik_pose_frame_plan",
+    "legacy_project_import_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -5850,3 +5852,88 @@ def dry_run_edit_plan(base_revision, commands):
     return {"ok": True, "steps": rows, "final_revision": rev,
             "preview_before_apply": True, "undo_available": True,
             "local_only": True, "paid_routes": False}
+
+
+def ik_pose_frame_plan(frames, segment_lengths, pinned=()):
+    """Plan frame-by-frame IK posing with preserved segment lengths.
+
+    Modelled on a local stick-figure animator: drag a joint and IK
+    moves the chain, pin a foot and it stays put, onion skin shows
+    neighbouring frames. Each frame declares joint positions; every
+    declared segment must keep its length (within tolerance) across
+    frames, and pinned joints must not move between frames.
+    """
+    lengths={}
+    for seg in segment_lengths or ():
+        a,b=str(seg.get("a","")).strip(),str(seg.get("b","")).strip()
+        ln=float(seg.get("length",0))
+        if not a or not b or a==b or ln<=0 or (a,b) in lengths:
+            raise ValueError("unique segment a/b with length>0 required")
+        lengths[(a,b)]=ln
+    if not lengths:
+        raise ValueError("segment_lengths required")
+    pin=[str(x).strip() for x in (pinned or ())]
+    if any(not x for x in pin) or len(set(pin))!=len(pin):
+        raise ValueError("unique pinned joints required")
+    rows=[]; first=None
+    for i,f in enumerate(frames or ()):
+        joints=f.get("joints") or {}
+        pos={}
+        for name,xy in joints.items():
+            if len(xy)!=2: raise ValueError("joint xy pair required")
+            pos[str(name)]=(float(xy[0]),float(xy[1]))
+        for (a,b),ln in lengths.items():
+            if a not in pos or b not in pos:
+                raise ValueError(f"frame {i} missing segment joint")
+            d=((pos[a][0]-pos[b][0])**2+(pos[a][1]-pos[b][1])**2)**0.5
+            if abs(d-ln)>1e-6:
+                raise ValueError(f"segment {a}-{b} length changed frame {i}")
+        for name in pin:
+            if name not in pos: raise ValueError("pinned joint missing")
+        if first is None: first=pos
+        else:
+            for name in pin:
+                if pos[name]!=first[name]:
+                    raise ValueError(f"pinned joint {name} moved")
+        rows.append({"index":i,"joints":{k:list(v) for k,v in pos.items()},
+                     "onion_prev":i-1 if i else None,
+                     "onion_next":i+1})
+    if len(rows)<2: raise ValueError("at least two frames required")
+    rows[-1]["onion_next"]=None
+    return {"ok":True,"frames":rows,"frame_count":len(rows),
+            "segments":[[a,b,ln] for (a,b),ln in lengths.items()],
+            "pinned":pin,"lengths_preserved":True,
+            "local_only":True,"paid_routes":False}
+
+
+def legacy_project_import_plan(files, supported=(".piv",".stk",".stknds",".nodes",".nodemc")):
+    """Plan local import of legacy animation project files.
+
+    Modelled on a local animator opening older Pivot/Stick Nodes
+    projects: only declared local extensions are admitted, remote
+    paths are rejected, and every file keeps its name/format so an
+    unsupported item is named instead of silently dropped.
+    """
+    sup={str(x).lower() for x in (supported or ())}
+    if not sup or any(not x.startswith(".") for x in sup):
+        raise ValueError("supported extensions like .piv required")
+    rows=[]; seen=set()
+    for f in files or ():
+        name=str(f.get("name","")).strip()
+        if not name or name in seen or "://" in name or name.startswith("/"):
+            raise ValueError("unique local relative file name required")
+        ext="."+name.rsplit(".",1)[-1].lower() if "." in name else ""
+        if ext not in sup:
+            raise ValueError(f"unsupported legacy format: {name}")
+        seen.add(name)
+        rows.append({"name":name,"format":ext[1:],
+                     "figures":int(f.get("figures",0)),
+                     "frames":int(f.get("frames",0))})
+        if rows[-1]["figures"]<0 or rows[-1]["frames"]<0:
+            raise ValueError("figures/frames >=0 required")
+    if not rows: raise ValueError("files required")
+    return {"ok":True,"files":rows,"file_count":len(rows),
+            "total_figures":sum(r["figures"] for r in rows),
+            "total_frames":sum(r["frames"] for r in rows),
+            "formats":sorted({r["format"] for r in rows}),
+            "local_only":True,"paid_routes":False}
