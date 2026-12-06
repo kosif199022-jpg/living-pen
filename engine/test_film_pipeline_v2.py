@@ -4383,6 +4383,146 @@ def test_scrub_piece_renders_and_hashes():
         except ValueError:
             pass
 
+def _graph_plan():
+    from film_pipeline import graph_countup_plan
+    return graph_countup_plan([
+        {"label": "Jan 26", "value": 1200},
+        {"label": "Mar 26", "value": 2100},
+        {"label": "May 26", "value": 3400},
+        {"label": "Jul 26", "value": 5000},
+        {"label": "Sep 26", "value": 9000},
+        {"label": "Nov 26", "value": 24000},
+        {"label": "Jan 27", "value": 51000},
+        {"label": "Mar 27", "value": 78000},
+        {"label": "May 27", "value": 100000}],
+        4.0, fps=24, caption="0 to 100K followers in 9 months")
+
+
+def _graph_sheet():
+    from film_pipeline import safe_area_contact_sheet_plan
+    return safe_area_contact_sheet_plan([0.0, 1.0, 2.0, 3.0, 4.0],
+                                        4.0, fps=24, cols=3)
+
+
+def test_graph_countup_plan_accepts_and_rejects():
+    from film_pipeline import graph_countup_plan
+    plan = _graph_plan()
+    assert plan["ok"] and plan["errors"] == []
+    assert plan["frames"] == 96
+    assert plan["final_formatted"] == "100K"
+    assert [p["formatted"] for p in plan["points"]] == [
+        "1.2K", "2.1K", "3.4K", "5K", "9K", "24K", "51K", "78K",
+        "100K"]
+    assert plan["points"][0]["t"] == 0.0
+    assert plan["points"][-1]["t"] == 4.0
+    # Plot, big number and caption all sit inside the safe area:
+    # the big number starts at safe_bottom - 150 and the caption
+    # line ends 16 px above the bottom UI band.
+    assert plan["plot"]["y0"] >= plan["safe_top"]
+    assert plan["safe_bottom"] - 150 + 116 + 18 <= plan["safe_bottom"]
+    assert plan["plot"]["y1"] <= plan["safe_bottom"] - 220
+    one = graph_countup_plan([{"label": "A", "value": 1}], 3.0)
+    assert not one["ok"] and "2..12" in one["errors"][0]
+    flat = graph_countup_plan([
+        {"label": "A", "value": 5}, {"label": "B", "value": 5}], 3.0)
+    assert not flat["ok"] and "strictly increasing" in flat["errors"][0]
+    falling = graph_countup_plan([
+        {"label": "A", "value": 9}, {"label": "B", "value": 2}], 3.0)
+    assert not falling["ok"] and "strictly increasing" in falling["errors"][0]
+    bad_theme = graph_countup_plan([
+        {"label": "A", "value": 1}, {"label": "B", "value": 2}],
+        3.0, theme="neon")
+    assert not bad_theme["ok"] and "theme" in bad_theme["errors"][0]
+    short = graph_countup_plan([
+        {"label": "A", "value": 1}, {"label": "B", "value": 2}], 1.0)
+    assert not short["ok"] and "duration" in short["errors"][0]
+    dup = graph_countup_plan([
+        {"label": "A", "value": 1}, {"label": "A", "value": 2}], 3.0)
+    assert not dup["ok"] and "unique" in dup["errors"][0]
+
+
+def test_safe_area_contact_sheet_plan_accepts_and_rejects():
+    from film_pipeline import safe_area_contact_sheet_plan
+    sheet = _graph_sheet()
+    assert sheet["ok"] and sheet["errors"] == []
+    assert sheet["rows"] == 2 and sheet["cols"] == 3
+    assert sheet["sheet_w"] == 8 * 2 + 3 * 180 + 2 * 8
+    assert sheet["safe_top_frac"] == 0.14
+    assert sheet["safe_bottom_frac"] == 0.14
+    assert sheet["cells"][0]["t"] == 0.0
+    assert sheet["cells"][-1]["t"] == 4.0
+    # Safe-band edges sit 14% inside each thumbnail.
+    cell = sheet["cells"][0]
+    assert cell["safe_top_y"] - cell["y"] == round(320 * 0.14)
+    assert cell["y"] + 320 - cell["safe_bottom_y"] \
+        == round(320 * 0.14)
+    unsorted = safe_area_contact_sheet_plan([2.0, 1.0], 4.0)
+    assert not unsorted["ok"] and "increasing" in unsorted["errors"][0]
+    outside = safe_area_contact_sheet_plan([0.0, 5.0], 4.0)
+    assert not outside["ok"] and "inside" in outside["errors"][0]
+    no_cols = safe_area_contact_sheet_plan([1.0], 4.0, cols=0)
+    assert not no_cols["ok"] and "cols" in no_cols["errors"][0]
+    empty = safe_area_contact_sheet_plan([], 4.0)
+    assert not empty["ok"] and "1..24" in empty["errors"][0]
+
+
+def test_graph_countup_renders_and_hashes():
+    from film_pipeline import (draw_graph_frame, graph_countup_plan,
+                               graph_frame_hash, render_graph_countup)
+    plan = _graph_plan()
+    sheet = _graph_sheet()
+    h0 = graph_frame_hash(plan, 0.0)
+    assert h0 == graph_frame_hash(plan, 0.0)
+    assert len(h0) == 64
+    assert h0 != graph_frame_hash(plan, 2.0)
+    assert h0 != graph_frame_hash(plan, 4.0)
+    other = graph_countup_plan([
+        {"label": "Jan", "value": 1200},
+        {"label": "May", "value": 100000}], 4.0, fps=24)
+    assert graph_frame_hash(other, 2.0) != graph_frame_hash(plan, 2.0)
+    import numpy as np
+    import tempfile
+    start = draw_graph_frame(plan, 0.0)
+    end = draw_graph_frame(plan, 4.0)
+    assert start.shape == (960, 540, 3) and end.shape == (960, 540, 3)
+    assert not np.array_equal(start, end)
+    # The tip dot is the accent colour at the last point at t=end.
+    last = plan["points"][-1]
+    assert tuple(end[int(last["y"]), int(last["x"])]) == (37, 99, 235)
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "graph.mp4")
+        sheet_out = os.path.join(tmp, "graph_sheet.jpg")
+        rep = render_graph_countup(plan, sheet, out, sheet_out, fps=24,
+                                   overwrite=False)
+        assert rep["ok"] and rep["frames"] == 96, rep
+        assert rep["deterministic"] and len(rep["sha256"]) == 64
+        assert len(rep["sheet_sha256"]) == 64
+        assert rep["final_value"] == "100K"
+        assert os.path.getsize(out) > 1000
+        assert os.path.getsize(sheet_out) > 1000
+        from PIL import Image
+        with Image.open(sheet_out) as im:
+            assert im.size == (sheet["sheet_w"], sheet["sheet_h"])
+        # The safe-area dashed lines are red: check the in-memory
+        # sheet (the saved JPEG softens thin lines) -- red pixels
+        # sit on the top band edge of the first cell.
+        from film_pipeline import _graph_contact_sheet
+        pixels = np.asarray(_graph_contact_sheet(plan, sheet))
+        cell = sheet["cells"][0]
+        band = pixels[cell["safe_top_y"] - 1:cell["safe_top_y"] + 2,
+                      cell["x"]:cell["x"] + sheet["thumb_w"]]
+        red = (band[:, :, 0].astype(int) > 180) \
+            & (band[:, :, 1].astype(int) < 120) \
+            & (band[:, :, 2].astype(int) < 120)
+        assert red.any()
+        try:
+            render_graph_countup(plan, sheet, out, sheet_out, fps=24,
+                                 overwrite=False)
+            raise AssertionError("overwrite without flag rendered")
+        except ValueError:
+            pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

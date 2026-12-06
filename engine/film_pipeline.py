@@ -246,6 +246,16 @@ __all__ = [
     "draw_scrub_frame",
     "scrub_piece_frame_hash",
     "render_scrub_piece",
+    # Count-up graph reels (artemnovitckii/claude-animation-skills
+    # study, MIT -- model only).
+    "GRAPH_THEMES",
+    "GRAPH_SAFE_TOP_FRAC",
+    "GRAPH_SAFE_BOTTOM_FRAC",
+    "graph_countup_plan",
+    "safe_area_contact_sheet_plan",
+    "draw_graph_frame",
+    "graph_frame_hash",
+    "render_graph_countup",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -11657,6 +11667,551 @@ def render_scrub_piece(contract, timeline, out_mp4, fps=24,
             "driver": contract["contract"]["driver"],
             "time_control": contract["contract"]["time_control"],
             "states": [k["state"] for k in timeline["keyframes"]],
+            "deterministic": bool(deterministic),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+#: Count-up graph themes (artemnovitckii/claude-animation-skills
+#: ``/graph`` study, MIT -- model only): black on white, or white
+#: on black. No other theme is offered, so the reel can never drift
+#: into a third look halfway through.
+GRAPH_THEMES = ("light", "dark")
+
+#: Instagram safe-area fractions for a 9:16 reel: the top band holds
+#: the profile bar and the bottom band the caption and action row,
+#: so nothing the reel needs to be read may sit in either band. The
+#: same fractions are drawn on the contact sheet.
+GRAPH_SAFE_TOP_FRAC = 0.14
+GRAPH_SAFE_BOTTOM_FRAC = 0.14
+
+
+def _graph_format_value(value):
+    """Format a count-up value the way a reel caption would.
+
+    1,200 -> ``"1.2K"``, 100,000 -> ``"100K"``, 2,400,000 -> ``"2.4M"``;
+    small values stay plain (``"42"``). Trailing ``.0`` is trimmed so
+    the big number never reads ``"100.0K"``.
+    """
+    value = float(value)
+    if abs(value) >= 1_000_000:
+        return f"{value / 1_000_000:g}M"
+    if abs(value) >= 1_000:
+        return f"{value / 1_000:g}K"
+    if value == int(value):
+        return str(int(value))
+    return f"{value:g}"
+
+
+def graph_countup_plan(points, duration, fps=24, theme="light",
+                       caption="", width=540, height=960):
+    """Plan a spec-driven count-up graph reel (``/graph`` model).
+
+    Model only (artemnovitckii/claude-animation-skills study, MIT --
+    nothing copied): the reel is driven by a small spec -- a list of
+    ``{"label": ..., "value": ...}`` points, a target duration, a
+    theme and one caption line -- and the line draws itself while
+    one big number counts up with its tip, ending on the last value.
+    Values must be strictly increasing: a count-up reel tells a
+    growth story, so a flat or falling series is refused and named.
+    The plot, the big number and the caption are all placed inside
+    the Instagram safe area (top/bottom 14% kept clear); a layout
+    that would push any of them into the UI bands is refused.
+    Returns a plan; renders nothing.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(points, list) or not 2 <= len(points) <= 12:
+        errors.append("points must be a list of 2..12 label/value rows")
+        return plan
+    if not _scene_json_number(duration) or not 2 <= float(duration) <= 30:
+        errors.append("duration must be 2..30 s")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    if theme not in GRAPH_THEMES:
+        errors.append("theme must be light or dark")
+        return plan
+    if not isinstance(caption, str) or len(caption) > 80:
+        errors.append("caption must be a string of at most 80 characters")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or width <= 0 or not isinstance(height, int) \
+            or isinstance(height, bool) or height <= 0:
+        errors.append("width and height must be positive integers")
+        return plan
+    labels = []
+    values = []
+    for row in points:
+        if not isinstance(row, dict):
+            errors.append("each point must be a dict with label and value")
+            return plan
+        label = row.get("label")
+        if not isinstance(label, str) or not label.strip():
+            errors.append("point label must be a non-empty string")
+            return plan
+        value = row.get("value")
+        if not _scene_json_number(value):
+            errors.append(f"point {label!r} value must be a number")
+            return plan
+        labels.append(label.strip())
+        values.append(float(value))
+    if len(set(labels)) != len(labels):
+        errors.append("point labels must be unique")
+        return plan
+    if any(values[i] >= values[i + 1] for i in range(len(values) - 1)):
+        errors.append(
+            "point values must be strictly increasing: a count-up reel "
+            "ends higher than it starts")
+        return plan
+    duration = float(duration)
+    safe_top = round(height * GRAPH_SAFE_TOP_FRAC)
+    safe_bottom = height - round(height * GRAPH_SAFE_BOTTOM_FRAC)
+    plot = {"x0": 44, "x1": width - 44, "y0": safe_top + 36,
+            "y1": safe_bottom - 220}
+    if plot["y1"] - plot["y0"] < 120:
+        errors.append(
+            "canvas too short for a plot inside the safe area")
+        return plan
+    vmin, vmax = values[0], values[-1]
+    pad = (vmax - vmin) * 0.1 or 1.0
+    lo, hi = vmin - pad, vmax + pad
+    count = len(points)
+    rows = []
+    for i, (label, value) in enumerate(zip(labels, values)):
+        frac = i / (count - 1)
+        x = plot["x0"] + frac * (plot["x1"] - plot["x0"])
+        y = plot["y1"] - (value - lo) / (hi - lo) \
+            * (plot["y1"] - plot["y0"])
+        rows.append({"label": label, "value": value,
+                     "formatted": _graph_format_value(value),
+                     "x": x, "y": y, "t": frac * duration})
+    plan["ok"] = True
+    plan["points"] = rows
+    plan["duration"] = duration
+    plan["fps"] = fps
+    plan["frames"] = int(round(duration * fps))
+    plan["theme"] = theme
+    plan["caption"] = caption.strip()
+    plan["width"] = width
+    plan["height"] = height
+    plan["plot"] = plot
+    plan["safe_top"] = safe_top
+    plan["safe_bottom"] = safe_bottom
+    plan["final_value"] = values[-1]
+    plan["final_formatted"] = _graph_format_value(values[-1])
+    return plan
+
+
+def safe_area_contact_sheet_plan(frame_times, duration, fps=24,
+                                 cols=3, width=540, height=960):
+    """Plan a contact sheet that checks a reel against the safe area.
+
+    Model only (artemnovitckii/claude-animation-skills study, MIT --
+    nothing copied): every quick skill ships a contact sheet with
+    Instagram's safe area marked, so the sheet is the reel's QA
+    artefact, not a thumbnail gallery. ``frame_times`` are the
+    sampled seconds, strictly increasing and inside the duration;
+    each cell is a 180x320 thumbnail of the frame at that time with
+    the top/bottom 14% UI bands marked in red and its time printed
+    underneath. Returns a plan with the sheet geometry; renders
+    nothing.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(frame_times, list) or not 1 <= len(frame_times) <= 24:
+        errors.append("frame_times must be a list of 1..24 sample times")
+        return plan
+    if not _scene_json_number(duration) or not 0 < float(duration) <= 30:
+        errors.append("duration must be 0..30 s")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    if not isinstance(cols, int) or isinstance(cols, bool) \
+            or not 1 <= cols <= 6:
+        errors.append("cols must be 1..6")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or width <= 0 or not isinstance(height, int) \
+            or isinstance(height, bool) or height <= 0:
+        errors.append("width and height must be positive integers")
+        return plan
+    duration = float(duration)
+    times = []
+    for t in frame_times:
+        if not _scene_json_number(t) or not 0.0 <= float(t) <= duration:
+            errors.append(
+                f"sample time {t!r} must be inside 0..{duration:g} s")
+            return plan
+        times.append(float(t))
+    if any(times[i] >= times[i + 1] for i in range(len(times) - 1)):
+        errors.append("frame_times must be strictly increasing")
+        return plan
+    thumb_w, thumb_h, gap, margin, header = 180, 320, 8, 8, 46
+    label_h = 22
+    rows = (len(times) + cols - 1) // cols
+    sheet_w = margin * 2 + cols * thumb_w + (cols - 1) * gap
+    sheet_h = margin * 2 + header + rows * (thumb_h + label_h) \
+        + (rows - 1) * gap
+    cells = []
+    for i, t in enumerate(times):
+        r, c = divmod(i, cols)
+        x = margin + c * (thumb_w + gap)
+        y = margin + header + r * (thumb_h + label_h + gap)
+        cells.append({"t": t, "x": x, "y": y,
+                      "safe_top_y": y + round(
+                          thumb_h * GRAPH_SAFE_TOP_FRAC),
+                      "safe_bottom_y": y + thumb_h - round(
+                          thumb_h * GRAPH_SAFE_BOTTOM_FRAC)})
+    plan["ok"] = True
+    plan["frame_times"] = times
+    plan["duration"] = duration
+    plan["fps"] = fps
+    plan["cols"] = cols
+    plan["rows"] = rows
+    plan["thumb_w"] = thumb_w
+    plan["thumb_h"] = thumb_h
+    plan["sheet_w"] = sheet_w
+    plan["sheet_h"] = sheet_h
+    plan["cells"] = cells
+    plan["safe_top_frac"] = GRAPH_SAFE_TOP_FRAC
+    plan["safe_bottom_frac"] = GRAPH_SAFE_BOTTOM_FRAC
+    return plan
+
+
+def _graph_value_at(plan, t):
+    """Interpolated value (and tip position) at time ``t``.
+
+    The tip travels point to point at an even pace: the line is
+    fully drawn at the last point exactly when ``t`` reaches the
+    duration, so the count-up and the line always agree.
+    """
+    rows = plan["points"]
+    duration = plan["duration"]
+    if t <= 0:
+        return rows[0]["value"], rows[0]["x"], rows[0]["y"]
+    if t >= duration:
+        return rows[-1]["value"], rows[-1]["x"], rows[-1]["y"]
+    frac = t / duration
+    seg = frac * (len(rows) - 1)
+    i = min(int(seg), len(rows) - 2)
+    local = seg - i
+    a, b = rows[i], rows[i + 1]
+    value = a["value"] + local * (b["value"] - a["value"])
+    return value, a["x"] + local * (b["x"] - a["x"]), \
+        a["y"] + local * (b["y"] - a["y"])
+
+
+def draw_graph_frame(plan, t):
+    """Draw one frame of a count-up graph reel at time ``t``.
+
+    Pure and deterministic: the same plan and time always produce
+    the same RGB array. The line draws itself from the first point
+    to the tip, the big number at the bottom counts up with the tip
+    (formatted as ``1.2K`` / ``100K``), and the caption sits under
+    it -- plot, number and caption all inside the Instagram safe
+    area, so the reel is readable under the app's own UI. Raises
+    ``ValueError`` when the plan is not ``ok`` or ``t`` is outside
+    0..duration.
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "points" not in plan:
+        errors = plan.get("errors") if isinstance(plan, dict) \
+            else ["plan must be a dict"]
+        raise ValueError("graph count-up plan not ok: "
+                         + "; ".join(errors))
+    if not _scene_json_number(t) \
+            or not 0.0 <= float(t) <= plan["duration"]:
+        raise ValueError("t must be inside 0..duration")
+    t = float(t)
+    width, height = plan["width"], plan["height"]
+    plot = plan["plot"]
+    if plan["theme"] == "dark":
+        bg, ink, faint, grid = (12, 12, 12), (245, 245, 245), \
+            (140, 140, 140), (44, 44, 44)
+        accent = (96, 165, 250)
+    else:
+        bg, ink, faint, grid = (255, 255, 255), (18, 18, 18), \
+            (120, 120, 120), (232, 232, 232)
+        accent = (37, 99, 235)
+    fonts = {}
+
+    def font_for(size, bold=False):
+        size = max(1, int(round(size)))
+        key = (size, bold)
+        if key not in fonts:
+            path = _SCENE_JSON_FONT.replace("DejaVuSans.ttf",
+                                            "DejaVuSans-Bold.ttf") \
+                if bold else _SCENE_JSON_FONT
+            try:
+                fonts[key] = ImageFont.truetype(path, size)
+            except (OSError, ValueError):
+                fonts[key] = ImageFont.load_default()
+        return fonts[key]
+
+    img = Image.new("RGB", (width, height), bg)
+    draw = ImageDraw.Draw(img)
+    value, tip_x, tip_y = _graph_value_at(plan, t)
+    rows = plan["points"]
+    # Title: the story in one line, top left, inside the safe area
+    # with clear air under the top UI band.
+    draw.text((28, plan["safe_top"] + 20),
+              f"0 to {plan['final_formatted']}",
+              font=font_for(24, True), fill=ink)
+    draw.text((28, plan["safe_top"] + 52), "counted up, point by point",
+              font=font_for(16), fill=faint)
+    # Grid: three faint lines with the value each one stands for.
+    for frac, label in ((0.25, None), (0.5, None), (0.75, None)):
+        gy = plot["y1"] - frac * (plot["y1"] - plot["y0"])
+        draw.line([(plot["x0"], gy), (plot["x1"], gy)], fill=grid,
+                  width=1)
+    # Baseline.
+    draw.line([(plot["x0"], plot["y1"]), (plot["x1"], plot["y1"])],
+              fill=faint, width=2)
+    # The line so far: full segments plus the partial one to the tip.
+    drawn = [(rows[0]["x"], rows[0]["y"])]
+    frac = t / plan["duration"]
+    seg = frac * (len(rows) - 1)
+    for i in range(1, min(int(seg), len(rows) - 1) + 1):
+        drawn.append((rows[i]["x"], rows[i]["y"]))
+    if (tip_x, tip_y) != drawn[-1]:
+        drawn.append((tip_x, tip_y))
+    if len(drawn) >= 2:
+        draw.line(drawn, fill=accent, width=5, joint="curve")
+    # Point dots for the points already reached.
+    for i, row in enumerate(rows):
+        if row["t"] <= t + 1e-9:
+            draw.ellipse([row["x"] - 5, row["y"] - 5,
+                          row["x"] + 5, row["y"] + 5],
+                         fill=bg, outline=accent, width=3)
+    # First/last labels sit above their dots, inside the plot.
+    draw.text((rows[0]["x"], rows[0]["y"] - 30), rows[0]["label"],
+              font=font_for(15, True), fill=faint, anchor="mm")
+    draw.text((rows[-1]["x"], rows[-1]["y"] - 30),
+              rows[-1]["label"], font=font_for(15, True), fill=faint,
+              anchor="mm")
+    # Tip: halo + solid dot + white ring, so it reads at any size.
+    draw.ellipse([tip_x - 16, tip_y - 16, tip_x + 16, tip_y + 16],
+                 outline=accent, width=2)
+    draw.ellipse([tip_x - 9, tip_y - 9, tip_x + 9, tip_y + 9],
+                 fill=accent, outline=(255, 255, 255), width=2)
+    # Big number: the value at the tip, bottom left, inside the
+    # safe area; the caption sits under it, never in the UI band.
+    big_y = plan["safe_bottom"] - 150
+    draw.text((28, big_y), _graph_format_value(value),
+              font=font_for(64, True), fill=ink)
+    draw.text((28, big_y + 84), plan["points"][-1]["label"]
+              + "  ·  " + plan["final_formatted"] + " total",
+              font=font_for(18), fill=faint)
+    if plan["caption"]:
+        lines = _animatic_wrap(draw, plan["caption"].split(),
+                               font_for(18, True), width - 56)
+        cy = big_y + 116
+        for line in lines[:1]:
+            draw.text((28, cy), line, font=font_for(18, True),
+                      fill=ink)
+    return np.asarray(img)
+
+
+def graph_frame_hash(plan, t):
+    """SHA-256 of one graph frame (the spec-change check).
+
+    A spec change that leaves the reel pixel-identical leaves this
+    hash unchanged; any visible change moves it. Same inputs always
+    give the same hash because :func:`draw_graph_frame` is
+    deterministic.
+    """
+    import hashlib
+
+    return hashlib.sha256(
+        draw_graph_frame(plan, t).tobytes()).hexdigest()
+
+
+def _graph_contact_sheet(plan, sheet_plan):
+    """Build the safe-area contact sheet image for a graph reel.
+
+    Each sampled frame is thumbnailed into the sheet grid; the top
+    and bottom 14% of every cell -- the Instagram UI bands -- are
+    marked with dashed red lines and a small ``UI`` tag, and the
+    sample time is printed under the cell. The sheet is the reel's
+    QA artefact: any text or number crossing a red line is a failed
+    frame before the reel ever ships.
+    """
+    from PIL import Image, ImageDraw, ImageFont
+
+    sheet = Image.new("RGB", (sheet_plan["sheet_w"],
+                              sheet_plan["sheet_h"]),
+                      (255, 255, 255) if plan["theme"] == "light"
+                      else (12, 12, 12))
+    draw = ImageDraw.Draw(sheet)
+    ink = (18, 18, 18) if plan["theme"] == "light" else (245, 245, 245)
+    faint = (120, 120, 120) if plan["theme"] == "light" \
+        else (140, 140, 140)
+    red = (220, 60, 60)
+
+    def font_for(size, bold=False):
+        path = _SCENE_JSON_FONT.replace("DejaVuSans.ttf",
+                                        "DejaVuSans-Bold.ttf") \
+            if bold else _SCENE_JSON_FONT
+        try:
+            return ImageFont.truetype(path, max(1, int(size)))
+        except (OSError, ValueError):
+            return ImageFont.load_default()
+
+    draw.text((8, 10), "contact sheet — Instagram safe area marked",
+              font=font_for(18, True), fill=ink)
+    draw.text((8, 32), "red bands are the app UI zones: keep text "
+              "and numbers between them",
+              font=font_for(13), fill=faint)
+    for cell in sheet_plan["cells"]:
+        frame = Image.fromarray(draw_graph_frame(plan, cell["t"]))
+        thumb = frame.resize((sheet_plan["thumb_w"],
+                              sheet_plan["thumb_h"]),
+                             Image.LANCZOS)
+        sheet.paste(thumb, (cell["x"], cell["y"]))
+        # Dashed red lines at the safe-area edges of this cell.
+        for edge_y in (cell["safe_top_y"], cell["safe_bottom_y"]):
+            x = cell["x"]
+            while x < cell["x"] + sheet_plan["thumb_w"]:
+                draw.line([(x, edge_y),
+                           (min(x + 8, cell["x"]
+                                + sheet_plan["thumb_w"]), edge_y)],
+                          fill=red, width=2)
+                x += 14
+        # The UI tags sit inside the bands at the right edge, clear
+        # of the left-aligned title and caption: a tag on the left
+        # struck through both (visual QA, contact sheet).
+        draw.text((cell["x"] + sheet_plan["thumb_w"] - 24,
+                   cell["y"] + 8), "UI",
+                  font=font_for(11, True), fill=red)
+        draw.text((cell["x"] + sheet_plan["thumb_w"] - 24,
+                   cell["safe_bottom_y"] + 8), "UI",
+                  font=font_for(11, True), fill=red)
+        draw.text((cell["x"], cell["y"] + sheet_plan["thumb_h"] + 3),
+                  f"t={cell['t']:.2f}s", font=font_for(13, True),
+                  fill=ink)
+    return sheet
+
+
+def render_graph_countup(plan, sheet_plan, out_mp4, out_sheet, fps=24,
+                         overwrite=False):
+    """Render a count-up graph reel to MP4 + safe-area contact sheet.
+
+    Every frame is produced by :func:`draw_graph_frame` -- the same
+    function a preview caller uses -- so the exported video is
+    exactly what the preview shows. The contact sheet is built from
+    the same frames at the sheet plan's sample times, with the
+    Instagram UI bands marked in red. Frames stream to a local
+    ffmpeg (libx264, yuv420p). Before encoding, the frame at the
+    middle time is drawn twice and compared byte for byte, proving
+    the render path is deterministic. A plan that is not ``ok`` is
+    rejected instead of rendering. Returns a JSON-serialisable
+    report (frame count, output paths and SHA-256 of both files).
+    Refuses to overwrite either output unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "points" not in plan:
+        errors = plan.get("errors") if isinstance(plan, dict) \
+            else ["plan must be a dict"]
+        raise ValueError("graph count-up plan not ok: "
+                         + "; ".join(errors))
+    if not isinstance(sheet_plan, dict) or not sheet_plan.get("ok") \
+            or "cells" not in sheet_plan:
+        errors = sheet_plan.get("errors") if isinstance(sheet_plan, dict) \
+            else ["sheet plan must be a dict"]
+        raise ValueError("contact sheet plan not ok: "
+                         + "; ".join(errors))
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if fps != plan["fps"] or fps != sheet_plan["fps"]:
+        raise ValueError("fps must match both plans")
+    if sheet_plan["duration"] != plan["duration"]:
+        raise ValueError("sheet plan duration must match the graph plan")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True to replace it")
+    if os.path.exists(out_sheet) and not overwrite:
+        raise ValueError(
+            "out_sheet exists; pass overwrite=True to replace it")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width, height = plan["width"], plan["height"]
+    total_frames = plan["frames"]
+    duration = plan["duration"]
+    mid = duration / 2
+    deterministic = draw_graph_frame(
+        plan, mid).tobytes() == draw_graph_frame(plan, mid).tobytes()
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    sheet_parent = os.path.dirname(os.path.abspath(out_sheet))
+    os.makedirs(sheet_parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            t = frame / fps
+            arr = draw_graph_frame(plan, t)
+            if pad_w or pad_h:
+                arr = np.pad(arr, ((0, pad_h), (0, pad_w), (0, 0)),
+                             mode="constant", constant_values=0)
+                arr[:, width:, :] = (255, 255, 255) \
+                    if plan["theme"] == "light" else (12, 12, 12)
+                arr[height:, :, :] = (255, 255, 255) \
+                    if plan["theme"] == "light" else (12, 12, 12)
+            proc.stdin.write(arr.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    sheet = _graph_contact_sheet(plan, sheet_plan)
+    sheet.save(out_sheet, "JPEG", quality=90)
+
+    def _sha256(path):
+        digest = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "out_sheet": str(out_sheet),
+            "sha256": _sha256(out_mp4),
+            "sheet_sha256": _sha256(out_sheet),
+            "width": out_w, "height": out_h, "fps": fps,
+            "duration": float(duration),
+            "frames": total_frames,
+            "final_value": plan["final_formatted"],
+            "theme": plan["theme"],
             "deterministic": bool(deterministic),
             "local_only": True, "paid_routes": False,
             "network_routes": False}

@@ -13,7 +13,9 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       launch_film.mp4 + launch_film_report.json,
       animatic.mp4 + animatic_report.json,
       style_piece.mp4 + style_piece_report.json,
-      scrub_piece.mp4 + scrub_piece_report.json.
+      scrub_piece.mp4 + scrub_piece_report.json,
+      graph_countup.mp4 + graph_contact_sheet.jpg
+      + graph_countup_report.json.
 """
 import json
 import os
@@ -22,16 +24,16 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_pipeline import (animatic_plan, concept_contract_plan,
-                           launch_film_structure_plan,
-                           make_shot, make_storyboard,
-                           render_animatic, render_diary_page_reveal,
+                           graph_countup_plan, launch_film_structure_plan,
+                           make_shot, make_storyboard, render_animatic,
+                           render_diary_page_reveal, render_graph_countup,
                            render_launch_film, render_motion_ir,
                            render_paper_collage_scene, render_scene_json,
                            render_scrub_piece, render_style_piece,
                            render_thread_video,
                            render_walkthrough, render_whiteboard_drawon,
-                           run_pipeline, scrub_timeline_plan,
-                           story_grammar_plan,
+                           run_pipeline, safe_area_contact_sheet_plan,
+                           scrub_timeline_plan, story_grammar_plan,
                            style_kit_plan, total_duration,
                            upgrade_manifest_plan, validate_storyboard,
                            vo_word_budget_plan)
@@ -459,6 +461,37 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(scrub_video, fh, indent=2)
 
+    graph = graph_countup_plan([
+        {"label": "Jan 26", "value": 1200},
+        {"label": "Mar 26", "value": 2100},
+        {"label": "May 26", "value": 3400},
+        {"label": "Jul 26", "value": 5000},
+        {"label": "Sep 26", "value": 9000},
+        {"label": "Nov 26", "value": 24000},
+        {"label": "Jan 27", "value": 51000},
+        {"label": "Mar 27", "value": 78000},
+        {"label": "May 27", "value": 100000}],
+        4.0, fps=24, caption="0 to 100K followers in 9 months")
+    assert graph["ok"], graph["errors"]
+    graph_sheet = safe_area_contact_sheet_plan(
+        [0.0, 1.0, 2.0, 3.0, 4.0], 4.0, fps=24, cols=3)
+    assert graph_sheet["ok"], graph_sheet["errors"]
+    graph_video = render_graph_countup(
+        graph, graph_sheet,
+        os.path.join(OUT_DIR, "graph_countup.mp4"),
+        os.path.join(OUT_DIR, "graph_contact_sheet.jpg"),
+        fps=24, overwrite=True)
+    print("graph count-up:", graph_video["final_value"],
+          graph_video["frames"], "frames,",
+          graph_video["duration"], "s, deterministic:",
+          graph_video["deterministic"])
+    print("wrote", graph_video["out_mp4"], graph_video["sha256"][:16])
+    print("wrote", graph_video["out_sheet"],
+          graph_video["sheet_sha256"][:16])
+    with open(os.path.join(OUT_DIR, "graph_countup_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(graph_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -474,7 +507,8 @@ def main():
                    "launch_film": launch_film_video,
                    "animatic": animatic_video,
                    "style_piece": style_video,
-                   "scrub_piece": scrub_video}, fh, indent=2)
+                   "scrub_piece": scrub_video,
+                   "graph_countup": graph_video}, fh, indent=2)
     print("wrote", out)
     return 0
 
