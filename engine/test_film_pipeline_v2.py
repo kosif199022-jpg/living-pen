@@ -2009,6 +2009,43 @@ def test_morph_and_payoff_reject_bad():
         except ValueError: pass
 
 
+
+def test_directional_sprite_bake_plan():
+    from film_pipeline import directional_sprite_bake_plan
+    r=directional_sprite_bake_plan(8,8,128,1.0)
+    assert r["cell_count"]==64 and r["sheet_width_px"]==1024
+    assert [d["name"] for d in r["directions"]]==[
+        "s","se","e","ne","n","nw","w","sw"]
+    assert r["sample_times_seconds"][-1]==0.875  # endpoint skipped
+    assert r["in_place"] and r["endpoint_skipped_for_loop"]
+
+def test_framing_lock_plan():
+    from film_pipeline import framing_lock_plan
+    r=framing_lock_plan([[-0.5,0,0.5,1.8],[-0.7,0,0.6,1.6]],128)
+    assert r["union_bbox"]==[-0.7,0.0,0.6,1.8]
+    assert r["fitted_height_px"]==128.0
+    assert r["pivot_pixel"]==[64.0,128.0]
+    assert r["one_scale_for_all_frames"]
+
+def test_sprite_bake_and_framing_reject_bad():
+    from film_pipeline import (directional_sprite_bake_plan,
+                               framing_lock_plan)
+    for fn in (lambda: directional_sprite_bake_plan(7),
+               lambda: directional_sprite_bake_plan(32,8),  # 256>192
+               lambda: directional_sprite_bake_plan(
+                   keep_position_tracks=True),
+               lambda: directional_sprite_bake_plan(cell_px=100),
+               lambda: framing_lock_plan([]),
+               lambda: framing_lock_plan([[0,0,0,1]]),
+               lambda: framing_lock_plan([[0,0,1,1]],
+                                         lighting_lock="none"),
+               lambda: framing_lock_plan([[0,0,1,1]],
+                                         preview_first=False)):
+        try:
+            fn(); raise AssertionError("bad sprite bake plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

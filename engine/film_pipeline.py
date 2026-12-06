@@ -4643,3 +4643,96 @@ def payoff_silence_plan(duration_seconds, payoff_seconds, sections,
             "loudest_section": loudest["name"],
             "loudest_lufs": loudest["lufs"], "sections": planned,
             "local_only": True, "paid_routes": False}
+
+
+def directional_sprite_bake_plan(directions=8, frames_per_direction=8,
+                                 cell_px=128, clip_seconds=1.0,
+                                 projection="orthographic",
+                                 keep_position_tracks=False,
+                                 max_cells=192):
+    """Plan baking a rigged model into a multi-direction sprite sheet.
+
+    Model only, original code: rows are directions, columns are frames;
+    frames sample the clip evenly skipping the end point so the last
+    frame loops into the first; only rotation is kept (in-place), so
+    position tracks are dropped and movement belongs to the caller.
+    Plan only; renders nothing, paid generation routes excluded.
+    """
+    directions, frames = int(directions), int(frames_per_direction)
+    cell, clip = int(cell_px), float(clip_seconds)
+    if directions not in (1, 4, 8, 16, 32):
+        raise ValueError("directions must be 1/4/8/16/32")
+    if frames not in (4, 6, 8, 12, 16, 24, 32):
+        raise ValueError("frames_per_direction not a standard count")
+    if cell not in (64, 128, 256, 512) or clip <= 0:
+        raise ValueError("cell_px 64/128/256/512 and clip>0")
+    if projection not in ("orthographic", "long_lens_15deg"):
+        raise ValueError("projection orthographic or long_lens_15deg")
+    if keep_position_tracks:
+        raise ValueError("bake is in-place: position tracks dropped")
+    cells = directions * frames
+    if cells > int(max_cells):
+        raise ValueError(f"{cells} cells over max_cells {max_cells}")
+    names8 = ["s", "se", "e", "ne", "n", "nw", "w", "sw"]
+    rows = [{"row": r, "direction_degrees": round(r * 360 / directions, 3),
+             "name": names8[r] if directions == 8 else f"dir{r}"}
+            for r in range(directions)]
+    sample_times = [round(clip * i / frames, 6) for i in range(frames)]
+    return {"ok": True, "rows_are_directions": True,
+            "columns_are_frames": True, "directions": rows,
+            "frames_per_direction": frames, "cell_px": cell,
+            "sheet_width_px": frames * cell,
+            "sheet_height_px": directions * cell,
+            "cell_count": cells, "sample_times_seconds": sample_times,
+            "endpoint_skipped_for_loop": True, "in_place": True,
+            "projection": projection, "transparent_background": True,
+            "local_only": True, "paid_routes": False}
+
+
+def framing_lock_plan(bboxes, cell_px=128, pivot=(0.5, 1.0),
+                      lighting_lock="camera", preview_first=True):
+    """Plan one framing lock for a directional sprite bake.
+
+    Model only, original code: evaluate the subject bounding box at
+    every frame of every direction, take the union, derive ONE ortho
+    scale and camera target from it (never refit per frame, which
+    makes size/drift/lighting flicker), pin the pivot (feet) to a
+    fixed pixel, and lock lighting world- or camera-side. A small
+    preview of every direction precedes the full render.
+    """
+    cell = int(cell_px)
+    if cell not in (64, 128, 256, 512) or not bboxes:
+        raise ValueError("need bboxes and cell_px 64/128/256/512")
+    if lighting_lock not in ("world", "camera"):
+        raise ValueError("lighting_lock world or camera")
+    if not preview_first:
+        raise ValueError("preview every direction before full render")
+    try:
+        px, py = float(pivot[0]), float(pivot[1])
+    except (TypeError, ValueError, IndexError):
+        raise ValueError("pivot must be (x, y) fractions")
+    if not (0 <= px <= 1 and 0 <= py <= 1):
+        raise ValueError("pivot fractions within 0..1")
+    union = None
+    for i, b in enumerate(bboxes):
+        try:
+            x0, y0, x1, y1 = (float(b[0]), float(b[1]),
+                              float(b[2]), float(b[3]))
+        except (TypeError, ValueError, IndexError):
+            raise ValueError(f"bbox {i} malformed")
+        if x1 <= x0 or y1 <= y0:
+            raise ValueError(f"bbox {i} empty")
+        union = [x0, y0, x1, y1] if union is None else [
+            min(union[0], x0), min(union[1], y0),
+            max(union[2], x1), max(union[3], y1)]
+    w, h = union[2] - union[0], union[3] - union[1]
+    scale = cell / max(w, h)
+    return {"ok": True, "union_bbox": [round(v, 6) for v in union],
+            "bbox_count": len(bboxes), "cell_px": cell,
+            "ortho_scale_px_per_unit": round(scale, 6),
+            "fitted_width_px": round(w * scale, 3),
+            "fitted_height_px": round(h * scale, 3),
+            "pivot_pixel": [round(px * cell, 3), round(py * cell, 3)],
+            "one_scale_for_all_frames": True,
+            "lighting_lock": lighting_lock, "preview_first": True,
+            "local_only": True, "paid_routes": False}
