@@ -2951,6 +2951,50 @@ def test_recipe_pair_reject_bad():
         except ValueError: pass
 
 
+def test_ink_component_order_plan():
+    from film_pipeline import ink_component_order_plan
+    r=ink_component_order_plan([
+        {"id":"label","kind":"text","area":100,"parent":"box","reading_order":1},
+        {"id":"dot","kind":"dot","area":4,"parent":"box","glyph":"label"},
+        {"id":"box","kind":"container","area":10000},
+        {"id":"shape","kind":"shape","area":2500,"parent":"box"}],duration=8)
+    assert r["order"]==["box","shape","label","dot"]
+    assert r["slots"][0]["start"]==0 and r["slots"][-1]["end"]==8
+    assert all(a["end"]==b["start"] for a,b in zip(r["slots"],r["slots"][1:]))
+
+def test_stroke_reveal_time_plan():
+    from film_pipeline import stroke_reveal_time_plan
+    r=stroke_reveal_time_plan([
+        {"id":"v","kind":"outline","region":"a","pixels":400,"endpoints":2},
+        {"id":"ring","kind":"outline","region":"b","pixels":900,"closed":True},
+        {"id":"big","kind":"fill","region":"b","pixels":40000},
+        {"id":"word","kind":"text","region":"c","pixels":100}],total_frames=240)
+    modes=[w["mode"] for w in r["windows"]]
+    assert modes==["endpoint_skeleton","travelling_front","bristled_brush","word_write"]
+    assert r["windows"][1]["fronts"]==1
+    assert r["windows"][0]["start_frame"]==0 and r["windows"][-1]["end_frame"]==240
+
+def test_ink_stroke_reject_bad():
+    from film_pipeline import ink_component_order_plan, stroke_reveal_time_plan
+    for fn in (lambda: ink_component_order_plan([]),
+               lambda: ink_component_order_plan(
+                   [{"id":"d","kind":"dot","area":1}]),
+               lambda: ink_component_order_plan(
+                   [{"id":"a","kind":"shape","area":1,"parent":"b"},
+                    {"id":"b","kind":"shape","area":1,"parent":"a"}]),
+               lambda: stroke_reveal_time_plan([]),
+               lambda: stroke_reveal_time_plan(
+                   [{"id":"f","kind":"fill","region":"x","pixels":10}]),
+               lambda: stroke_reveal_time_plan(
+                   [{"id":"o","kind":"outline","region":"x","pixels":10,
+                     "closed":True,"endpoints":1}]),
+               lambda: stroke_reveal_time_plan(
+                   [{"id":"o","kind":"outline","region":"x","pixels":10}])):
+        try:
+            fn(); raise AssertionError("bad ink/stroke plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

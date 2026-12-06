@@ -188,6 +188,20 @@ __all__ = [
     "local_transcribe_model_plan",
     "repeated_take_cut_plan",
     "nle_handoff_plan",
+    "highlight_score_plan",
+    "conversational_edit_plan",
+    "acoustic_filler_cut_plan",
+    "camera_color_match_plan",
+    "style_rules_plan",
+    "inbox_drop_plan",
+    "best_take_selection_plan",
+    "face_safe_caption_plan",
+    "boundary_snap_plan",
+    "cursor_track_reframe_plan",
+    "visual_recipe_registry_plan",
+    "scene_asset_pair_plan",
+    "ink_component_order_plan",
+    "stroke_reveal_time_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -6752,3 +6766,123 @@ def scene_asset_pair_plan(scenes):
     return {"ok":not mismatched,"pairs":pairs,"mismatched":mismatched,
             "pair_count":len(pairs),"local_only":True,
             "paid_routes":False,"network_routes":False}
+
+
+def ink_component_order_plan(components, duration=8.0):
+    """Order ink components the way a hand would draw them.
+
+    Modelled on whiteboard-image animation: containers before their
+    contents, shapes before their labels, text in reading order and
+    small dots attached after the glyph they belong to.  Each time
+    slot scales with the square root of area so one big fill cannot
+    hog the whole timeline; slots tile the duration exactly.
+    """
+    import math
+    rows=list(components or ())
+    if not rows: raise ValueError("components required")
+    if not isinstance(duration,(int,float)) or isinstance(duration,bool) or duration<=0:
+        raise ValueError("duration must be positive")
+    kinds={"container":0,"shape":1,"fill":2,"text":3,"dot":4}
+    by_id={}
+    for r in rows:
+        if not isinstance(r,dict): raise ValueError("component must be a mapping")
+        cid=str(r.get("id","")).strip(); kind=str(r.get("kind","")).strip()
+        area=r.get("area")
+        if not cid or cid in by_id: raise ValueError("component ids must be unique")
+        if kind not in kinds: raise ValueError("unknown component kind")
+        if not isinstance(area,(int,float)) or isinstance(area,bool) or area<=0:
+            raise ValueError("area must be positive")
+        by_id[cid]=r
+    for r in rows:
+        for key in ("parent","label_for","glyph"):
+            ref=r.get(key)
+            if ref is not None and str(ref).strip() not in by_id:
+                raise ValueError("component reference must exist")
+        if r.get("kind")=="dot" and not r.get("glyph"):
+            raise ValueError("dot needs its glyph")
+    def depth(cid,seen=()):
+        if cid in seen: raise ValueError("parent cycle")
+        parent=by_id[cid].get("parent")
+        if not parent: return 0
+        return 1+depth(str(parent).strip(),seen+(cid,))
+    def key(r):
+        reading=r.get("reading_order",0)
+        if not isinstance(reading,(int,float)) or isinstance(reading,bool):
+            raise ValueError("reading_order must be numeric")
+        return (depth(str(r["id"]).strip()),kinds[r["kind"]],
+                reading if r["kind"]=="text" else 0,
+                str(r["id"]).strip())
+    ordered=sorted(rows,key=key)
+    weights=[math.sqrt(float(r["area"])) for r in ordered]
+    total=sum(weights); t=0.0; slots=[]
+    for r,w in zip(ordered,weights):
+        span=float(duration)*w/total
+        slots.append({"id":str(r["id"]).strip(),"kind":r["kind"],
+                      "start":round(t,6),"end":round(t+span,6),
+                      "weight":round(w,6)})
+        t+=span
+    slots[-1]["end"]=round(float(duration),6)
+    return {"ok":True,"order":[s["id"] for s in slots],"slots":slots,
+            "duration":float(duration),"local_only":True,
+            "paid_routes":False,"network_routes":False}
+
+
+def stroke_reveal_time_plan(strokes, total_frames=240, brush_threshold=10000):
+    """Assign every stroke a reveal window and reveal mode.
+
+    Modelled on skeleton-following whiteboard reveal: an open stroke
+    starts at a real endpoint (a V starts at a tip, not the apex), a
+    closed outline gets one travelling front, text is written word
+    by word, and a fill follows its region outline with an angled
+    sweep when small or bristled brush strokes when large.  Windows
+    tile the frame budget in order, weighted by sqrt(pixels).
+    """
+    import math
+    rows=list(strokes or ())
+    if not rows: raise ValueError("strokes required")
+    if not isinstance(total_frames,int) or isinstance(total_frames,bool) or total_frames<len(rows):
+        raise ValueError("total_frames must cover every stroke")
+    if not isinstance(brush_threshold,(int,float)) or brush_threshold<=0:
+        raise ValueError("brush_threshold must be positive")
+    seen=set(); outlined=set(); prepared=[]
+    for r in rows:
+        if not isinstance(r,dict): raise ValueError("stroke must be a mapping")
+        sid=str(r.get("id","")).strip(); kind=str(r.get("kind","")).strip()
+        region=str(r.get("region","")).strip(); pixels=r.get("pixels")
+        if not sid or sid in seen: raise ValueError("stroke ids must be unique")
+        seen.add(sid)
+        if kind not in ("outline","fill","text"):
+            raise ValueError("unknown stroke kind")
+        if not region: raise ValueError("stroke needs a region")
+        if not isinstance(pixels,(int,float)) or isinstance(pixels,bool) or pixels<=0:
+            raise ValueError("pixels must be positive")
+        closed=bool(r.get("closed",False)); endpoints=r.get("endpoints",0)
+        if not isinstance(endpoints,int) or isinstance(endpoints,bool) or endpoints<0:
+            raise ValueError("endpoints must be a non-negative integer")
+        if kind=="outline" and closed:
+            if endpoints!=0: raise ValueError("closed outline has no endpoints")
+            mode="travelling_front"
+        elif kind=="outline":
+            if endpoints<1: raise ValueError("open outline needs an endpoint")
+            mode="endpoint_skeleton"
+        elif kind=="text":
+            mode="word_write"
+        else:
+            if region not in outlined:
+                raise ValueError("fill needs its region outline first")
+            mode="bristled_brush" if pixels>=brush_threshold else "angled_sweep"
+        if kind=="outline": outlined.add(region)
+        prepared.append((sid,kind,region,mode,math.sqrt(float(pixels))))
+    total=sum(p[4] for p in prepared); frame=0; windows=[]
+    for i,(sid,kind,region,mode,w) in enumerate(prepared):
+        if i==len(prepared)-1:
+            end=total_frames
+        else:
+            end=max(frame+1,round(total_frames*sum(p[4] for p in prepared[:i+1])/total))
+            end=min(end,total_frames-(len(prepared)-i-1))
+        windows.append({"id":sid,"kind":kind,"region":region,"mode":mode,
+                        "start_frame":frame,"end_frame":end,
+                        "fronts":1 if mode=="travelling_front" else None})
+        frame=end
+    return {"ok":True,"windows":windows,"total_frames":total_frames,
+            "local_only":True,"paid_routes":False,"network_routes":False}
