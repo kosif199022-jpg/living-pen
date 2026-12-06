@@ -10,8 +10,9 @@
 * ``flicker`` measures frame-to-frame jitter on pixels that should stay still, and ``flow`` gives
   optical flow when OpenCV is installed (Farneback), to check motion against the handles.
 
-Not done (still prose): Igarashi's two-step scale-adjusted solver, automatic skinning from a
-skeleton, temporal coherence of re-drawn lines. Numpy + Pillow; ``flow`` needs cv2.
+``Igarashi`` is the two-step, scale-adjusted, iteration-free solver of Igarashi et al. 2005, and
+automatic skinning from a skeleton is in ``skin.py``. Not done (still prose): temporal coherence of
+re-drawn lines. Numpy + Pillow; ``flow`` needs cv2.
 """
 from __future__ import annotations
 
@@ -113,6 +114,103 @@ class ARAP:
         a = np.linalg.norm(self.V[E[:, 0]] - self.V[E[:, 1]], axis=1)
         b = np.linalg.norm(Q[E[:, 0]] - Q[E[:, 1]], axis=1)
         return float(np.mean(np.abs(b - a) / np.maximum(a, 1e-9)))
+
+
+class Igarashi:
+    """Igarashi, Moscovich & Hughes 2005, "As-Rigid-As-Possible Shape Manipulation": two linear steps.
+
+    1. *Similarity step.* For each triangle and each of its three vertices, the vertex is written in
+       the local frame of the opposite edge (v2 = v0 + x (v1 - v0) + y R90 (v1 - v0)); keeping those
+       (x, y) is a quadratic energy in the vertex positions, solved once with the handles fixed.
+       Triangles may rotate and scale uniformly.
+    2. *Scale adjustment.* Each triangle of step 1 is replaced by the rest triangle rotated and moved
+       onto it (no scaling, Procrustes), then the vertices are solved so every edge vector matches
+       its fitted triangle's edge (a second least-squares solve). Limbs keep their size.
+
+    Both systems are factored once per (mesh, handle set); a new pose is two back-substitutions,
+    no iterations (unlike ``ARAP``).
+    """
+
+    def __init__(self, V, T, handles):
+        self.V = np.asarray(V, np.float64)
+        self.T = np.asarray(T, np.int64)
+        self.h = np.asarray(handles, np.int64)
+        if len(self.h) == 0:
+            raise ValueError("Igarashi needs at least one handle")
+        n = len(self.V)
+        self.free = np.setdiff1d(np.arange(n), self.h)
+        rows = []                                    # each row: dict(index -> 2x2 block) for one 2-vector
+        self.local = []
+        for tri in self.T:
+            for k in range(3):
+                i0, i1, i2 = tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]
+                e = self.V[i1] - self.V[i0]
+                d = self.V[i2] - self.V[i0]
+                L2 = float(e @ e) or 1e-12
+                x = float(d @ e) / L2
+                y = float(d @ np.array([-e[1], e[0]])) / L2      # R90 e = (-e_y, e_x)
+                self.local.append((x, y))
+                I = np.eye(2)
+                R = np.array([[0.0, -1.0], [1.0, 0.0]])
+                # residual = v0 + x (v1 - v0) + y R (v1 - v0) - v2
+                rows.append({i0: I - x * I - y * R, i1: x * I + y * R, i2: -I})
+        A = np.zeros((2 * len(rows), 2 * n))
+        for r, blocks in enumerate(rows):
+            for idx, B in blocks.items():
+                A[2 * r:2 * r + 2, 2 * idx:2 * idx + 2] += B
+        G = A.T @ A
+        fi = np.ravel(np.column_stack([2 * self.free, 2 * self.free + 1]))
+        hi = np.ravel(np.column_stack([2 * self.h, 2 * self.h + 1]))
+        self._fi, self._hi = fi, hi
+        self._G1 = np.linalg.inv(G[np.ix_(fi, fi)]) @ G[np.ix_(fi, hi)]
+        # step 2: edge-vector fit, separable in x and y (a graph Laplacian over triangle edges)
+        E = np.concatenate([self.T[:, [0, 1]], self.T[:, [1, 2]], self.T[:, [2, 0]]])
+        self._edges = E
+        B = np.zeros((len(E), n))
+        B[np.arange(len(E)), E[:, 0]] = 1.0
+        B[np.arange(len(E)), E[:, 1]] = -1.0
+        self._B = B
+        L = B.T @ B
+        self._L2ff_inv = np.linalg.inv(L[np.ix_(self.free, self.free)])
+        self._L2fh = L[np.ix_(self.free, self.h)]
+
+    def similarity(self, targets):
+        """Step 1 only: positions that keep every triangle similar to itself as far as possible."""
+        Q = self.V.copy()
+        Q[self.h] = np.asarray(targets, np.float64)
+        flat = Q.ravel().copy()
+        flat[self._fi] = -self._G1 @ flat[self._hi]
+        return flat.reshape(-1, 2)
+
+    def solve(self, targets):
+        """Both steps: new vertex positions with handle i at targets[i]."""
+        Q1 = self.similarity(targets)
+        rhs = np.zeros((len(self._edges), 2))
+        tri_of_edge = np.tile(np.arange(len(self.T)), 3)
+        fitted = []
+        for t, tri in enumerate(self.T):              # rest triangle rotated + moved onto step-1 triangle
+            P, Qt = self.V[tri], Q1[tri]
+            pc, qc = P.mean(0), Qt.mean(0)
+            S = (P - pc).T @ (Qt - qc)
+            U, _, Vt = np.linalg.svd(S)
+            R = Vt.T @ U.T
+            if np.linalg.det(R) < 0:
+                Vt[-1] *= -1
+                R = Vt.T @ U.T
+            fitted.append((P - pc) @ R.T + qc)
+        fitted = np.array(fitted)
+        for k, (a, b) in enumerate(self._edges):
+            t = tri_of_edge[k]
+            tri = list(self.T[t])
+            rhs[k] = fitted[t][tri.index(a)] - fitted[t][tri.index(b)]
+        Q = Q1.copy()
+        Q[self.h] = np.asarray(targets, np.float64)
+        b = self._B.T @ rhs
+        Q[self.free] = self._L2ff_inv @ (b[self.free] - self._L2fh @ Q[self.h])
+        return Q
+
+    def rigidity(self, Q):
+        return ARAP.rigidity(self, Q)
 
 
 def warp(image, V, T, Q, background=(0, 0, 0, 0)):
