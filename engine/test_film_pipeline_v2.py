@@ -2912,6 +2912,44 @@ def test_snap_cursor_reject_bad():
         except ValueError: pass
 
 
+def test_visual_recipe_registry_plan():
+    from film_pipeline import visual_recipe_registry_plan
+    r=visual_recipe_registry_plan(
+        [{"name":"ink_reveal","version":2,"media":"whiteboard"},
+         {"name":"ink_reveal","version":3,"media":"whiteboard"}],
+        [{"id":"s1","recipe":"ink_reveal","version":2},
+         {"id":"s2","recipe":"ink_reveal","version":9}])
+    assert r["pinned"][0]["version"]==2 and r["unknown"]==["s2"]
+    assert not r["ok"] and r["recipe_count"]==2
+
+def test_scene_asset_pair_plan():
+    from film_pipeline import scene_asset_pair_plan
+    r=scene_asset_pair_plan([
+        {"id":"s1","colour":"a.png","line_art":"a_line.png",
+         "line_derived_from":"a.png","line_method":"local_extract"},
+        {"id":"s2","colour":"b.png","line_art":"b_line.png",
+         "line_derived_from":"other.png","line_method":"hand_drawn"}])
+    assert r["pair_count"]==1 and r["mismatched"]==["s2"] and not r["ok"]
+
+def test_recipe_pair_reject_bad():
+    from film_pipeline import visual_recipe_registry_plan, scene_asset_pair_plan
+    for fn in (lambda: visual_recipe_registry_plan([],[{"id":"s"}]),
+               lambda: visual_recipe_registry_plan(
+                   [{"name":"x","version":0,"media":"m"}],[{"id":"s"}]),
+               lambda: visual_recipe_registry_plan(
+                   [{"name":"x","version":1,"media":"m"},
+                    {"name":"x","version":1,"media":"m"}],[{"id":"s"}]),
+               lambda: scene_asset_pair_plan([]),
+               lambda: scene_asset_pair_plan(
+                   [{"id":"s","colour":"a","line_art":"b",
+                     "line_derived_from":"a","line_method":"generated"}]),
+               lambda: scene_asset_pair_plan(
+                   [{"id":"s","colour":"","line_art":"b",
+                     "line_derived_from":"","line_method":"hand_drawn"}])):
+        try:
+            fn(); raise AssertionError("bad recipe/pair plan")
+        except ValueError: pass
+
 
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())

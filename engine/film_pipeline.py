@@ -6683,3 +6683,72 @@ def cursor_track_reframe_plan(points, source_width=1920, source_height=1080,
     return {"ok":all(f["cursor_visible"] for f in frames),"frames":frames,
             "frame_count":len(frames),"local_only":True,
             "paid_routes":False,"network_routes":False}
+
+
+def visual_recipe_registry_plan(recipes, scenes):
+    """Register versioned, media-named visual recipes for scenes.
+
+    Modelled on a whiteboard engine's versioned recipe catalogue: each
+    recipe has a stable name, an integer version and a media kind, and
+    every scene must pin an exact registered name+version so a render
+    never silently drifts to a newer look.
+    """
+    rows=list(recipes or ()); sc=list(scenes or ())
+    if not rows or not sc: raise ValueError("recipes and scenes required")
+    reg={}
+    for r in rows:
+        if not isinstance(r,dict): raise ValueError("recipe must be a mapping")
+        name=str(r.get("name","")).strip(); media=str(r.get("media","")).strip()
+        ver=r.get("version")
+        if not name or not media: raise ValueError("recipe needs name and media")
+        if not isinstance(ver,int) or isinstance(ver,bool) or ver<1:
+            raise ValueError("recipe version must be a positive integer")
+        if (name,ver) in reg: raise ValueError("duplicate recipe name+version")
+        reg[(name,ver)]=media
+    seen=set(); pinned=[]; unknown=[]
+    for s in sc:
+        if not isinstance(s,dict): raise ValueError("scene must be a mapping")
+        sid=str(s.get("id","")).strip()
+        name=str(s.get("recipe","")).strip(); ver=s.get("version")
+        if not sid or sid in seen: raise ValueError("scene ids must be unique")
+        seen.add(sid)
+        if (name,ver) not in reg:
+            unknown.append(sid); continue
+        pinned.append({"scene":sid,"recipe":name,"version":ver,
+                       "media":reg[(name,ver)]})
+    return {"ok":not unknown,"pinned":pinned,"unknown":unknown,
+            "recipe_count":len(reg),"local_only":True,
+            "paid_routes":False,"network_routes":False}
+
+
+def scene_asset_pair_plan(scenes):
+    """Keep one registered colour+line-art asset pair per scene.
+
+    Modelled on storyboard/line-art pairing: the line art must be
+    derived locally from that scene's exact colour file (matching
+    source id), never generated separately, so what is drawn on the
+    board is provably the same picture as the approved storyboard.
+    """
+    rows=list(scenes or ())
+    if not rows: raise ValueError("scenes required")
+    seen=set(); pairs=[]; mismatched=[]
+    for s in rows:
+        if not isinstance(s,dict): raise ValueError("scene must be a mapping")
+        sid=str(s.get("id","")).strip()
+        colour=str(s.get("colour","")).strip()
+        line=str(s.get("line_art","")).strip()
+        derived=str(s.get("line_derived_from","")).strip()
+        method=str(s.get("line_method","")).strip()
+        if not sid or sid in seen: raise ValueError("scene ids must be unique")
+        seen.add(sid)
+        if not colour or not line:
+            raise ValueError("scene needs colour and line_art assets")
+        if method not in ("local_extract","hand_drawn"):
+            raise ValueError("line art must be local_extract or hand_drawn")
+        if derived!=colour:
+            mismatched.append(sid); continue
+        pairs.append({"scene":sid,"colour":colour,"line_art":line,
+                      "line_method":method,"registered_pair":True})
+    return {"ok":not mismatched,"pairs":pairs,"mismatched":mismatched,
+            "pair_count":len(pairs),"local_only":True,
+            "paid_routes":False,"network_routes":False}
