@@ -150,6 +150,8 @@ __all__ = [
     "chunked_render_stream_plan",
     "layered_text_crisp_plan",
     "vertical_relayout_plan",
+    "style_catalog_lookup_plan",
+    "render_at_export_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -4469,3 +4471,86 @@ def vertical_relayout_plan(lines, master_width=1920, master_height=1080,
             "lines": laid, "line_count": len(laid),
             "shared_timing": True, "local_only": True,
             "paid_routes": False}
+
+
+def style_catalog_lookup_plan(catalog, query_terms, selected_id,
+                              max_results=5):
+    """Plan a lightweight style-catalog lookup before loading a body.
+
+    Model only, original code: a large style library is searched
+    through a small index (id, series, tags, still/text-only) so
+    prompt bodies are never all loaded; the query returns at most
+    max_results ranked ids and only the selected style's body is
+    loaded. Plan only; reads nothing.
+    """
+    if not catalog or not query_terms or not 1 <= int(max_results) <= 20:
+        raise ValueError("need catalog, query terms, max_results 1..20")
+    terms = [str(t).strip().lower() for t in query_terms]
+    if any(not t for t in terms):
+        raise ValueError("query terms must be non-empty")
+    seen, scored = set(), []
+    for i, entry in enumerate(catalog):
+        sid = str(entry.get("id") or "").strip()
+        series = str(entry.get("series") or "").strip()
+        tags = [str(t).strip().lower() for t in (entry.get("tags") or [])]
+        if not sid or sid in seen or not series or not tags:
+            raise ValueError(f"catalog {i} needs unique id/series/tags")
+        if entry.get("body_loaded"):
+            raise ValueError("index lookup must not load prompt bodies")
+        seen.add(sid)
+        score = sum(1 for t in terms if t in tags or t in sid.lower())
+        if score:
+            scored.append((-score, sid, series,
+                           bool(entry.get("has_still"))))
+    if selected_id not in seen:
+        raise ValueError("selected style id not in catalog")
+    scored.sort()
+    results = [{"id": sid, "series": series, "has_still": still,
+                "score": -neg}
+               for neg, sid, series, still in scored[:int(max_results)]]
+    if selected_id not in [r["id"] for r in results]:
+        raise ValueError("selected style must be in lookup results")
+    return {"ok": True, "results": results,
+            "result_count": len(results),
+            "catalog_size": len(catalog), "selected_id": selected_id,
+            "bodies_loaded": [selected_id],
+            "index_only_search": True, "local_only": True,
+            "paid_routes": False}
+
+
+def render_at_export_plan(duration_seconds, fps=30, width=1920,
+                          height=1080, export_mode=True,
+                          live_timers=False, server_host="127.0.0.1",
+                          crf=18, audio="none"):
+    """Plan a deterministic renderAt(t) frame export.
+
+    Model only, original code: a scene exposes one time function
+    renderAt(t); export mode disables live timer loops, frames are
+    stepped at t = frame/fps exactly through a loopback-only local
+    server, and encoded locally (H.264 yuv420p, declared CRF,
+    optional local AAC). Plan only; renders nothing.
+    """
+    duration, fps = float(duration_seconds), int(fps)
+    if duration <= 0 or fps not in (24, 25, 30, 50, 60):
+        raise ValueError("need duration>0 and a standard fps")
+    if width <= 0 or height <= 0 or width % 2 or height % 2:
+        raise ValueError("frame size must be positive and even")
+    if not export_mode or live_timers:
+        raise ValueError("export needs export_mode with timers off")
+    if server_host not in ("127.0.0.1", "localhost", "::1"):
+        raise ValueError("export server must be loopback only")
+    if not 0 <= int(crf) <= 51 or audio not in ("none", "local-aac"):
+        raise ValueError("crf 0..51, audio none/local-aac")
+    frames = int(round(duration * fps))
+    if frames <= 0:
+        raise ValueError("duration yields no frames")
+    return {"ok": True, "interface": "renderAt(t)",
+            "export_mode": True, "live_timers": False,
+            "frame_count": frames, "fps": fps,
+            "first_frame_seconds": 0.0,
+            "last_frame_seconds": round((frames - 1) / fps, 6),
+            "frame_step_seconds": round(1 / fps, 6),
+            "width": int(width), "height": int(height),
+            "server_host": server_host, "codec": "libx264",
+            "pix_fmt": "yuv420p", "crf": int(crf), "audio": audio,
+            "local_only": True, "paid_routes": False}

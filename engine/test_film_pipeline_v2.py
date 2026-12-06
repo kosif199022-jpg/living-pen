@@ -1934,6 +1934,39 @@ def test_layered_and_relayout_reject_bad():
         except ValueError: pass
 
 
+def test_style_catalog_lookup_plan():
+    from film_pipeline import style_catalog_lookup_plan
+    cat=[{"id":"C1","series":"ink","tags":["ink","wash"],"has_still":True},
+         {"id":"A1","series":"type","tags":["type"],"has_still":False},
+         {"id":"C2","series":"ink","tags":["ink"],"has_still":True}]
+    r=style_catalog_lookup_plan(cat,["ink","wash"],"C1",max_results=2)
+    assert [x["id"] for x in r["results"]]==["C1","C2"]
+    assert r["bodies_loaded"]==["C1"] and r["catalog_size"]==3
+
+def test_render_at_export_plan():
+    from film_pipeline import render_at_export_plan
+    r=render_at_export_plan(12,fps=30)
+    assert r["frame_count"]==360 and r["last_frame_seconds"]==round(359/30,6)
+    assert r["live_timers"] is False and r["crf"]==18
+
+def test_catalog_and_render_at_reject_bad():
+    from film_pipeline import (style_catalog_lookup_plan,
+                               render_at_export_plan)
+    cat=[{"id":"C1","series":"ink","tags":["ink"]}]
+    for fn in (lambda: style_catalog_lookup_plan(cat,["ink"],"ZZ"),
+               lambda: style_catalog_lookup_plan(
+                   [{**cat[0],"body_loaded":True}],["ink"],"C1"),
+               lambda: style_catalog_lookup_plan(cat,[],"C1"),
+               lambda: render_at_export_plan(0),
+               lambda: render_at_export_plan(5,live_timers=True),
+               lambda: render_at_export_plan(5,export_mode=False),
+               lambda: render_at_export_plan(5,server_host="0.0.0.0"),
+               lambda: render_at_export_plan(5,width=1919)):
+        try:
+            fn(); raise AssertionError("bad catalog/renderAt plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
