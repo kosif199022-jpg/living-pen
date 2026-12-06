@@ -216,6 +216,9 @@ __all__ = [
     "page_flip_plan",
     "draw_diary_reveal_frame",
     "render_diary_page_reveal",
+    "thread_video_plan",
+    "draw_thread_frame",
+    "render_thread_video",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -8167,6 +8170,423 @@ def render_diary_page_reveal(master_path, out_mp4, fps=24, overwrite=False,
             "grayscale_seconds": plan["grayscale_seconds"],
             "colour_seconds": plan["colour_seconds"],
             "style_id": plan["style_id"],
+            "deterministic": bool(deterministic),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# ---------------------------------------------------------------------------
+# Reddit-thread video (RedditVideoMakerBot model — GPL-3.0, lesson-only:
+# reimplemented from scratch here; no code, assets or media copied).
+#
+# The model: a text thread (post + comments) becomes a 9:16 video — the
+# post and each comment appear as a card over a dimmed moving backdrop,
+# one card per spoken segment, with the words of the active card lighting
+# up as they are "spoken". The Pen version is fully local: the thread is
+# a local dict/JSON the owner supplies (no Reddit API, no Playwright
+# screenshots, no cloud TTS, no gameplay footage); the backdrop is a
+# procedural gradient with drifting soft light, and segment durations
+# come from a declared words-per-minute rate, never from a guess.
+# ---------------------------------------------------------------------------
+
+_THREAD_BG_TOP = (16, 16, 24)
+_THREAD_BG_BOTTOM = (40, 36, 56)
+_THREAD_CARD = (34, 34, 44)
+_THREAD_CARD_EDGE = (74, 74, 92)
+_THREAD_CARD_DIM = (26, 26, 34)
+_THREAD_CARD_EDGE_DIM = (54, 54, 68)
+_THREAD_HEADER = (22, 22, 30)
+_THREAD_TEXT = (226, 226, 232)
+_THREAD_MUTED = (148, 148, 160)
+_THREAD_ACCENT = (255, 140, 66)
+_THREAD_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+_THREAD_FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+_THREAD_SLIDE_SECONDS = 0.35
+_THREAD_MAX_TITLE_WORDS = 60
+_THREAD_MAX_COMMENT_WORDS = 120
+
+
+def _thread_font(size, bold=False):
+    """Load a DejaVu font at ``size``; fall back to Pillow's default."""
+    from PIL import ImageFont
+
+    path = _THREAD_FONT_BOLD if bold else _THREAD_FONT
+    try:
+        return ImageFont.truetype(path, size)
+    except (OSError, IOError):
+        return ImageFont.load_default()
+
+
+def _thread_wrap_words(draw, words, font, max_width):
+    """Greedy word wrap; returns lines of ``(word, x_offset)`` pairs."""
+    lines = []
+    current = []
+    x = 0
+    space_w = draw.textlength(" ", font=font)
+    for word in words:
+        w = draw.textlength(word, font=font)
+        if not current:
+            wx = 0
+        else:
+            wx = x + space_w
+        if current and wx + w > max_width:
+            lines.append(current)
+            current = [(word, 0)]
+            x = int(round(w))
+        else:
+            current.append((word, int(round(wx))))
+            x = int(round(wx + w))
+    if current:
+        lines.append(current)
+    return lines
+
+
+def thread_video_plan(thread, width=540, height=960, wpm=150.0,
+                      min_segment_seconds=1.5, title_pad_seconds=0.8,
+                      comment_pad_seconds=0.4):
+    """Validate a Reddit-thread-style video plan (RedditVideoMakerBot model).
+
+    ``thread`` is a local dict with ``title``, ``subreddit`` and
+    ``author`` (non-empty strings), optional ``upvotes`` (int >= 0) and
+    ``comments`` — a list of dicts with ``author`` and ``text``
+    (non-empty strings) plus optional ``upvotes``. The title is segment
+    0; each comment is one later segment, in order. A segment lasts
+    ``max(min_segment_seconds, words / wpm * 60 + pad)`` — the title pad
+    is longer than the comment pad so the post can settle before the
+    first reply. Segments tile the timeline contiguously from 0, so
+    there is no dead time and no overlap. Word caps (60 title, 120 per
+    comment) keep every card fittable on the canvas. Plan only; draws
+    nothing. Returns the cleaned plan with segments, durations and the
+    total duration.
+    """
+    if not isinstance(thread, dict):
+        raise ValueError("thread must be a dict")
+    title = str(thread.get("title") or "").strip()
+    subreddit = str(thread.get("subreddit") or "").strip()
+    author = str(thread.get("author") or "").strip()
+    if not title:
+        raise ValueError("thread needs a non-empty title")
+    if not subreddit:
+        raise ValueError("thread needs a non-empty subreddit")
+    if not author:
+        raise ValueError("thread needs a non-empty author")
+    upvotes = thread.get("upvotes", 0)
+    if isinstance(upvotes, bool) or not isinstance(upvotes, int) \
+            or upvotes < 0:
+        raise ValueError("upvotes must be an int >= 0")
+    comments = thread.get("comments", [])
+    if not isinstance(comments, (list, tuple)):
+        raise ValueError("comments must be a list")
+    cleaned_comments = []
+    for i, comment in enumerate(comments):
+        if not isinstance(comment, dict):
+            raise ValueError(f"comment {i} must be a dict")
+        cauthor = str(comment.get("author") or "").strip()
+        ctext = str(comment.get("text") or "").strip()
+        if not cauthor:
+            raise ValueError(f"comment {i} needs a non-empty author")
+        if not ctext:
+            raise ValueError(f"comment {i} needs non-empty text")
+        cupvotes = comment.get("upvotes", 0)
+        if isinstance(cupvotes, bool) or not isinstance(cupvotes, int) \
+                or cupvotes < 0:
+            raise ValueError(f"comment {i} upvotes must be an int >= 0")
+        cleaned_comments.append({"author": cauthor, "text": ctext,
+                                 "upvotes": cupvotes})
+    try:
+        width = int(width)
+        height = int(height)
+    except (TypeError, ValueError):
+        raise ValueError("width and height must be integers") from None
+    if width <= 0 or height <= 0:
+        raise ValueError("width and height must be positive")
+    try:
+        wpm = float(wpm)
+        min_segment_seconds = float(min_segment_seconds)
+        title_pad_seconds = float(title_pad_seconds)
+        comment_pad_seconds = float(comment_pad_seconds)
+    except (TypeError, ValueError):
+        raise ValueError(
+            "wpm, min_segment_seconds and pads must be numbers") from None
+    if wpm <= 0:
+        raise ValueError("wpm must be > 0")
+    if min_segment_seconds <= 0:
+        raise ValueError("min_segment_seconds must be > 0")
+    if title_pad_seconds < 0 or comment_pad_seconds < 0:
+        raise ValueError("pads must be >= 0")
+    title_words = title.split()
+    if len(title_words) > _THREAD_MAX_TITLE_WORDS:
+        raise ValueError(
+            f"title has {len(title_words)} words, max "
+            f"{_THREAD_MAX_TITLE_WORDS}")
+    for i, comment in enumerate(cleaned_comments):
+        words = len(comment["text"].split())
+        if words > _THREAD_MAX_COMMENT_WORDS:
+            raise ValueError(
+                f"comment {i} has {words} words, max "
+                f"{_THREAD_MAX_COMMENT_WORDS}")
+    segments = []
+    cursor = 0.0
+
+    def _add(kind, index, text, pad):
+        nonlocal cursor
+        words = len(text.split())
+        duration = max(min_segment_seconds,
+                       words / wpm * 60.0 + pad)
+        segments.append({"kind": kind, "index": index, "text": text,
+                         "words": words, "start": cursor,
+                         "end": cursor + duration, "duration": duration})
+        cursor += duration
+
+    _add("title", 0, title, title_pad_seconds)
+    for i, comment in enumerate(cleaned_comments):
+        _add("comment", i, comment["text"], comment_pad_seconds)
+    return {"ok": True, "width": width, "height": height,
+            "subreddit": subreddit, "author": author,
+            "upvotes": upvotes, "comments": cleaned_comments,
+            "segments": segments, "duration": cursor,
+            "wpm": wpm, "min_segment_seconds": min_segment_seconds,
+            "title_pad_seconds": title_pad_seconds,
+            "comment_pad_seconds": comment_pad_seconds,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def draw_thread_frame(thread, t, plan):
+    """Draw one frame of a thread video at time ``t``.
+
+    Pure and deterministic: the same ``(thread, t, plan)`` always draws
+    the same pixels, so this function is both the preview and the export
+    path. The backdrop is a dark vertical gradient with two soft light
+    blobs drifting slowly and a slow whole-frame breathing gain, so the
+    frame is never a still image. A header bar names the subreddit, the
+    author and the post upvotes. The active segment's card slides up
+    from the bottom over 0.35 s (ease-out cubic) into its slot; earlier
+    cards sit dimmed above it, scrolled up as the thread advances.
+    Inside the active card the words spoken so far (by elapsed fraction
+    of the segment) are bright and the rest are muted, like the
+    word-synced captions of the model. ``t`` must be inside the plan
+    duration. Returns an RGB NumPy array.
+    """
+    import math
+
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    plan = thread_video_plan(
+        thread, plan["width"], plan["height"], plan["wpm"],
+        plan["min_segment_seconds"], plan["title_pad_seconds"],
+        plan["comment_pad_seconds"])
+    duration = plan["duration"]
+    if not 0.0 <= t <= duration:
+        raise ValueError("t must be inside the thread duration")
+    width, height = plan["width"], plan["height"]
+    margin = 24
+    header_h = 64
+    card_w = width - 2 * margin
+    inner_w = card_w - 2 * 16
+    # Backdrop: vertical gradient, slow breathing gain, two drifting
+    # soft light blobs (pure functions of t — deterministic).
+    ys = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None]
+    top = np.asarray(_THREAD_BG_TOP, dtype=np.float32)
+    bottom = np.asarray(_THREAD_BG_BOTTOM, dtype=np.float32)
+    frame = (top[None, None, :] * (1.0 - ys[:, :, None])
+             + bottom[None, None, :] * ys[:, :, None])
+    frame = np.repeat(frame, width, axis=1)
+    gain = 1.0 + 0.06 * math.sin(0.15 * t)
+    frame = frame * gain
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    for cx0, cy0, radius, tint, speed in (
+            (0.28, 0.32, 0.34, (26, 18, 8), 0.11),
+            (0.72, 0.68, 0.38, (10, 16, 28), 0.07)):
+        cx = (cx0 + 0.10 * math.sin(speed * t)) * width
+        cy = (cy0 + 0.08 * math.cos(speed * t + 1.0)) * height
+        r = radius * width
+        fall = np.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (2.0 * r * r))
+        frame += (fall[:, :, None]
+                  * np.asarray(tint, dtype=np.float32)[None, None, :])
+    img = Image.fromarray(
+        np.clip(np.rint(frame), 0, 255).astype(np.uint8))
+    draw = ImageDraw.Draw(img, "RGBA")
+    # Header bar.
+    draw.rectangle([0, 0, width, header_h], fill=_THREAD_HEADER)
+    draw.text((margin, 10), f"r/{plan['subreddit']}",
+              font=_thread_font(22, bold=True), fill=_THREAD_TEXT)
+    draw.text((margin, 38),
+              f"u/{plan['author']}  ·  {plan['upvotes']} upvotes",
+              font=_thread_font(19), fill=_THREAD_MUTED)
+    # Active segment.
+    active = len(plan["segments"]) - 1
+    for i, seg in enumerate(plan["segments"]):
+        if seg["start"] <= t < seg["end"] or (
+                i == len(plan["segments"]) - 1 and t >= seg["end"]):
+            active = i
+            break
+    slot_y = header_h + 28
+
+    def card_layout(seg):
+        if seg["kind"] == "title":
+            font = _thread_font(26, bold=True)
+            line_h, head_h = 34, 24
+        else:
+            font = _thread_font(22)
+            line_h, head_h = 29, 26
+        lines = _thread_wrap_words(
+            draw, seg["text"].split(), font, inner_w)
+        height_px = 14 + head_h + 8 + len(lines) * line_h + 14
+        return lines, font, line_h, head_h, height_px
+
+    layouts = [card_layout(seg) for seg in plan["segments"]]
+    # Stack: active card in its slot; earlier cards above, dimmed.
+    tops = {}
+    cursor_y = slot_y
+    for i in range(active, -1, -1):
+        tops[i] = cursor_y
+        cursor_y -= 12 + layouts[i][4]
+    for i in range(active, -1, -1):
+        seg = plan["segments"][i]
+        lines, font, line_h, head_h, card_h = layouts[i]
+        y = tops[i]
+        if i == active:
+            slide = t - seg["start"]
+            if slide < _THREAD_SLIDE_SECONDS:
+                p = slide / _THREAD_SLIDE_SECONDS
+                ease = 1.0 - (1.0 - p) ** 3
+                y += (1.0 - ease) * (height - slot_y)
+        dimmed = i < active
+        fill = _THREAD_CARD_DIM if dimmed else _THREAD_CARD
+        edge = _THREAD_CARD_EDGE_DIM if dimmed else _THREAD_CARD_EDGE
+        y0 = int(round(y))
+        draw.rounded_rectangle(
+            [margin, y0, margin + card_w, y0 + card_h], radius=14,
+            fill=fill, outline=edge, width=2)
+        tx = margin + 16
+        if seg["kind"] == "title":
+            draw.text((tx, y0 + 14),
+                      f"u/{plan['author']}  ·  {plan['upvotes']} upvotes",
+                      font=_thread_font(19), fill=_THREAD_MUTED)
+        else:
+            comment = plan["comments"][seg["index"]]
+            draw.text((tx, y0 + 14), f"u/{comment['author']}",
+                      font=_thread_font(20, bold=True),
+                      fill=_THREAD_ACCENT)
+            up_x = tx + draw.textlength(
+                f"u/{comment['author']}  ", font=_thread_font(20, bold=True))
+            draw.text((up_x, y0 + 14),
+                      f"·  {comment['upvotes']} upvotes",
+                      font=_thread_font(19), fill=_THREAD_MUTED)
+        # Body words: spoken ones bright, the rest muted (active card
+        # only; earlier cards are all muted).
+        if i == active:
+            frac = (t - seg["start"]) / seg["duration"]
+            spoken = int(len(seg["text"].split())
+                         * min(1.0, max(0.0, frac)))
+        else:
+            spoken = 0
+        word_no = 0
+        for li, line in enumerate(lines):
+            ly = y0 + 14 + head_h + 8 + li * line_h
+            for word, wx in line:
+                fill_w = (_THREAD_TEXT if word_no < spoken
+                          else _THREAD_MUTED)
+                draw.text((tx + wx, ly), word, font=font, fill=fill_w)
+                word_no += 1
+    # Scrolled-up cards may overlap the header bar; repaint it last so
+    # the subreddit line is never covered.
+    draw.rectangle([0, 0, width, header_h], fill=_THREAD_HEADER)
+    draw.text((margin, 10), f"r/{plan['subreddit']}",
+              font=_thread_font(22, bold=True), fill=_THREAD_TEXT)
+    draw.text((margin, 38),
+              f"u/{plan['author']}  ·  {plan['upvotes']} upvotes",
+              font=_thread_font(19), fill=_THREAD_MUTED)
+    return np.array(img)
+
+
+def render_thread_video(thread, out_mp4, fps=24, overwrite=False,
+                        width=540, height=960, wpm=150.0,
+                        min_segment_seconds=1.5, title_pad_seconds=0.8,
+                        comment_pad_seconds=0.4):
+    """Render a thread video to an MP4, locally and deterministically.
+
+    ``thread`` is a thread dict (see :func:`thread_video_plan`) or a
+    path to a JSON file holding one. Every frame is produced by
+    :func:`draw_thread_frame` — the same function a preview caller
+    uses — so the exported video is exactly what the preview shows.
+    Frames stream to a local ffmpeg (libx264, yuv420p); the canvas is
+    padded to even dimensions with the backdrop colour when needed.
+    Before encoding, the frame at the middle of the video is drawn twice
+    and compared byte for byte, proving the render path is
+    deterministic. Returns a JSON-serialisable report (frame count,
+    duration, segments, subreddit, output path and SHA-256). Refuses to
+    overwrite *out_mp4* unless ``overwrite=True``; an invalid thread or
+    plan is rejected with the plan errors instead of rendering.
+    """
+    import hashlib
+    import json
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if isinstance(thread, (str, os.PathLike)):
+        with open(thread, "r", encoding="utf-8") as fh:
+            thread = json.load(fh)
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True to replace it")
+    plan = thread_video_plan(thread, width, height, wpm,
+                             min_segment_seconds, title_pad_seconds,
+                             comment_pad_seconds)
+    duration = plan["duration"]
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+    total_frames = max(1, round(duration * fps))
+    mid_t = duration / 2.0
+    deterministic = draw_thread_frame(thread, mid_t, plan).tobytes() == \
+        draw_thread_frame(thread, mid_t, plan).tobytes()
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame_no in range(total_frames):
+            arr = draw_thread_frame(thread, frame_no / fps, plan)
+            if pad_w or pad_h:
+                arr = np.pad(arr, ((0, pad_h), (0, pad_w), (0, 0)),
+                             mode="constant", constant_values=0)
+                arr[:, width:, :] = _THREAD_BG_BOTTOM
+                arr[height:, :, :] = _THREAD_BG_BOTTOM
+            proc.stdin.write(arr.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "width": out_w, "height": out_h, "fps": fps,
+            "duration": duration, "frames": total_frames,
+            "subreddit": plan["subreddit"],
+            "segments": len(plan["segments"]),
             "deterministic": bool(deterministic),
             "local_only": True, "paid_routes": False,
             "network_routes": False}

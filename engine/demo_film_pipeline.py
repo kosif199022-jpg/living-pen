@@ -6,7 +6,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       whiteboard_drawon.mp4 + whiteboard_drawon_report.json,
       scene_json.mp4 + scene_json_report.json,
       paper_collage.mp4 + paper_collage_report.json,
-      diary_master.png, diary_reveal.mp4 + diary_reveal_report.json.
+      diary_master.png, diary_reveal.mp4 + diary_reveal_report.json,
+      thread_video.mp4 + thread_video_report.json.
 """
 import json
 import os
@@ -17,8 +18,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from film_pipeline import (animatic_plan, make_shot, make_storyboard,
                            render_diary_page_reveal,
                            render_paper_collage_scene, render_scene_json,
-                           render_whiteboard_drawon, run_pipeline,
-                           total_duration, validate_storyboard)
+                           render_thread_video, render_whiteboard_drawon,
+                           run_pipeline, total_duration,
+                           validate_storyboard)
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "film_demo_out")
@@ -197,6 +199,28 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(diary_reveal, fh, indent=2)
 
+    # Thread video: a local thread dict becomes a 9:16 card video.
+    thread = {"title": "The cat who learned to knock on the door",
+              "subreddit": "cats", "author": "window_watcher",
+              "upvotes": 1234,
+              "comments": [
+                  {"author": "sunbeam_fan",
+                   "text": "The cat naps in the sun and dreams of birds",
+                   "upvotes": 87},
+                  {"author": "night_owl",
+                   "text": "Mine does the same every afternoon",
+                   "upvotes": 12}]}
+    thread_video = render_thread_video(
+        thread, os.path.join(OUT_DIR, "thread_video.mp4"),
+        fps=24, overwrite=True, wpm=300.0)
+    print("thread video:", thread_video["frames"], "frames,",
+          thread_video["segments"], "segments, deterministic:",
+          thread_video["deterministic"])
+    print("wrote", thread_video["out_mp4"], thread_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "thread_video_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(thread_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -205,7 +229,8 @@ def main():
                    "whiteboard_drawon": drawon,
                    "scene_json": scene_json,
                    "paper_collage": paper_collage,
-                   "diary_reveal": diary_reveal}, fh, indent=2)
+                   "diary_reveal": diary_reveal,
+                   "thread_video": thread_video}, fh, indent=2)
     print("wrote", out)
     return 0
 

@@ -3468,6 +3468,137 @@ def test_render_diary_page_reveal_mp4():
             raise AssertionError("overwrite without flag accepted")
 
 
+def _thread():
+    return {"title": "A tiny cat sits by the window daily",
+            "subreddit": "cats", "author": "window_watcher",
+            "upvotes": 1234,
+            "comments": [
+                {"author": "sunbeam_fan",
+                 "text": "The cat naps in the sun and dreams of birds",
+                 "upvotes": 87},
+                {"author": "night_owl",
+                 "text": "Mine does the same every afternoon",
+                 "upvotes": 12}]}
+
+
+def test_thread_video_plan():
+    from film_pipeline import thread_video_plan
+
+    plan = thread_video_plan(_thread(), wpm=120.0)
+    # Title: 8 words -> 8/120*60 + 0.8 = 4.8 s (over the 1.5 s floor).
+    # Comment 1: 10 words -> 10/120*60 + 0.4 = 5.4 s.
+    # Comment 2: 6 words -> 6/120*60 + 0.4 = 3.4 s.
+    assert plan["segments"][0]["kind"] == "title"
+    assert plan["segments"][0]["start"] == 0.0
+    assert plan["segments"][0]["duration"] == 4.8
+    assert plan["segments"][1]["start"] == 4.8
+    assert plan["segments"][1]["duration"] == 5.4
+    assert plan["segments"][2]["start"] == 10.2
+    assert plan["segments"][2]["duration"] == 3.4
+    assert plan["duration"] == 13.6
+    assert plan["subreddit"] == "cats"
+    assert plan["local_only"] is True
+    # Short text still gets the floor, never zero.
+    short = thread_video_plan({"title": "Hi", "subreddit": "x",
+                               "author": "y", "comments": []}, wpm=1000.0)
+    assert short["segments"][0]["duration"] == 1.5
+    assert short["duration"] == 1.5
+    for bad in ({"title": "", "subreddit": "x", "author": "y"},
+                {"title": "T", "subreddit": "", "author": "y"},
+                {"title": "T", "subreddit": "x", "author": "y",
+                 "comments": [{"author": "a", "text": ""}]},
+                {"title": "T", "subreddit": "x", "author": "y",
+                 "comments": [{"author": "", "text": "hi"}]},
+                {"title": "word " * 61, "subreddit": "x",
+                 "author": "y"}):
+        try:
+            thread_video_plan(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"bad thread accepted: {bad}")
+    try:
+        thread_video_plan(_thread(), wpm=0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("wpm 0 accepted")
+
+
+def test_draw_thread_frame():
+    import numpy as np
+
+    from film_pipeline import draw_thread_frame, thread_video_plan
+
+    thread = _thread()
+    plan = thread_video_plan(thread, wpm=120.0)
+    # Title card is active at t=0.5 (slide finished at 0.35 s); a point
+    # in its top padding, above the meta line, is the card fill.
+    frame = draw_thread_frame(thread, 0.5, plan)
+    assert tuple(int(v) for v in frame[99, 400]) == (34, 34, 44)
+    # Header bar is the header colour.
+    assert tuple(int(v) for v in frame[10, 400]) == (22, 22, 30)
+    # Early in the segment the card is still sliding in from below,
+    # so the same pixel is backdrop, not card.
+    assert tuple(int(v) for v in draw_thread_frame(thread, 0.05, plan)[
+        99, 400]) != (34, 34, 44)
+    # Comment 1 is active at t=6.0 (title ends 4.8, comment runs
+    # 4.8-10.2); its card sits in the slot, and the header is repainted
+    # over the scrolled-up title card.
+    assert tuple(int(v) for v in draw_thread_frame(thread, 6.0, plan)[
+        99, 400]) == (34, 34, 44)
+    assert tuple(int(v) for v in draw_thread_frame(thread, 6.0, plan)[
+        10, 400]) == (22, 22, 30)
+    # Determinism: same (thread, t, plan) draws identical bytes.
+    assert draw_thread_frame(thread, 2.5, plan).tobytes() == \
+        draw_thread_frame(thread, 2.5, plan).tobytes()
+    # The frame moves with time (slide + drifting light).
+    assert not np.array_equal(draw_thread_frame(thread, 0.1, plan),
+                              draw_thread_frame(thread, 0.5, plan))
+    try:
+        draw_thread_frame(thread, 99.0, plan)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("t outside duration accepted")
+
+
+def test_render_thread_video():
+    import hashlib
+    import os
+    import tempfile
+
+    from PIL import Image  # noqa: F401  (kept for parity with the suite)
+
+    from film_pipeline import render_thread_video
+
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "thread.mp4")
+        report = render_thread_video(
+            _thread(), out, fps=24, width=270, height=480, wpm=600.0,
+            min_segment_seconds=1.0)
+        # Title 8 words: max(1.0, 0.8+0.8)=1.6; c1 10 words:
+        # max(1.0, 1.0+0.4)=1.4; c2 6 words: max(1.0, 0.6+0.4)=1.0.
+        assert report["ok"] and report["segments"] == 3
+        assert report["duration"] == 4.0
+        assert report["frames"] == 96
+        assert report["deterministic"] is True
+        assert report["subreddit"] == "cats"
+        assert report["local_only"] is True
+        assert len(report["sha256"]) == 64 and os.path.exists(out)
+        assert os.path.getsize(out) > 1000
+        digest = hashlib.sha256(open(out, "rb").read()).hexdigest()
+        assert digest == report["sha256"]
+        try:
+            render_thread_video(_thread(), out, fps=24, width=270,
+                                height=480, wpm=600.0,
+                                min_segment_seconds=1.0)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("overwrite without flag accepted")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
