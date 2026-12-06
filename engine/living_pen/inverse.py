@@ -166,3 +166,12 @@ def replay(strokes, size, background=(255, 255, 255), upto=None):
     for s in strokes[:upto]:
         _draw(c, s)
     return c
+
+
+def paint_curved(target, radii=(16, 8, 4, 2), threshold=24.0, min_len=2, max_len=12,
+                 curvature=0.7, greedy=True, seed=0, background=(255, 255, 255),
+                 max_strokes=20000):
+    """Pro-compatible entry point for the shared curved-stroke painter."""
+    return paint(target, radii=radii, threshold=threshold, greedy=greedy, seed=seed,
+                 background=background, max_strokes=max_strokes, curved=True,
+                 min_length=min_len, max_length=max_len, curvature_filter=curvature)

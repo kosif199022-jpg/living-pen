@@ -211,3 +211,5 @@ def register(sub):
     register_kosif_fusion(actions)
     from .native_wave2 import register as register_native_wave2
     register_native_wave2(actions)
+    from .pro.cli import register as register_pro
+    register_pro(actions)

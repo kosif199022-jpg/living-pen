@@ -27,16 +27,21 @@ def verify():
               dict(jsonrpc="2.0",method="notifications/initialized"),
               rpc(2,"tools/list"),
               rpc(3,"tools/call",dict(name="living_pen_render_frame",
-                                     arguments=dict(scene=scene,format="png",frame=0)))]
+                                     arguments=dict(scene=scene,format="png",frame=0))),
+              rpc(4,"tools/call",dict(name="living_pen_pro_draw",arguments=dict(document=dict(
+                  width=48,height=48,layers=[dict(ops=[dict(op="stroke",brush="ink_pen",points=[[4,16],[23,38],[44,12]])])]))))]
     encoded="".join(json.dumps(r)+"\n" for r in requests)
     run=subprocess.run([str(PY),str(LAUNCH),"--mcp"],input=encoded,encoding="utf-8",
                        capture_output=True,check=True,timeout=90)
     replies={r["id"]:r["result"] for r in map(json.loads,run.stdout.splitlines())}
-    if len(replies[2]["tools"]) != 3 or "tools" not in replies[1]["capabilities"]:
+    needed={"living_pen_status","living_pen_sample","living_pen_render_frame","living_pen_pro_brushes",
+            "living_pen_pro_sample","living_pen_pro_draw","living_pen_pro_recognize","living_pen_pro_advise"}
+    if not needed <= {t["name"] for t in replies[2]["tools"]} or "tools" not in replies[1]["capabilities"]:
         raise RuntimeError("MCP handshake failed")
-    result=replies[3]["content"][0]
-    if result["type"]!="image" or not base64.b64decode(result["data"],validate=True).startswith(b"\x89PNG\r\n\x1a\n"):
-        raise RuntimeError("the installed engine did not produce a PNG")
+    for i in (3,4):
+        result=replies[i]["content"][0]
+        if result["type"]!="image" or not base64.b64decode(result["data"],validate=True).startswith(b"\x89PNG\r\n\x1a\n"):
+            raise RuntimeError("the installed engine did not produce a PNG")
     status=json.loads(subprocess.check_output([str(PY),str(LAUNCH),"--doctor"],encoding="utf-8",timeout=30))
     if (status["numpy"],status["pillow"]) != ("2.5.5","13.0.0"):
         raise RuntimeError("The installed dependency versions do not match the lock")
@@ -68,7 +73,7 @@ def main():
     info=dict(ok=True,studio=quote(command[:-1]),mcp={"mcpServers":{"living-pen":{"command":command[0],"args":command[1:]}}},
               codex=quote(["codex","mcp","add","living-pen","--",*command]),
               claude_code=quote(["claude","mcp","add","--transport","stdio","living-pen","--",*command]),
-              runtime=runtime,smoke_test="MCP initialize + list + from-engine PNG passed")
+              runtime=runtime,smoke_test="MCP initialize + list + scene PNG + Pro drawing PNG passed")
     print(json.dumps(info,ensure_ascii=True,indent=2))
 
 
