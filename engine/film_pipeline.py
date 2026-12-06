@@ -17594,3 +17594,244 @@ def render_with_budget(plan, shot_name, render_fn, *args, **kwargs):
             "estimated_seconds": estimated,
             "over_estimate": actual > estimated,
             "result": result}
+
+
+# Delivery presets (pymotion model, PyMotion Source
+# Available License 1.0; bishpls/animation-pipeline study,
+# no licence declared -- model only, no code copied):
+# named platform delivery specs -- dimensions, frame
+# rate, video/audio bitrate, maximum duration and the
+# Pen's conservative safe zones for platform UI -- that
+# a finished reel is rendered against, so one film can
+# be delivered to Instagram Reels, TikTok, YouTube
+# Shorts or YouTube landscape without re-grading or
+# re-timing it. This complements film_export.export_preset
+# (aspect presets 9:16/16:9) and verify_delivery (checks
+# the finished file): the preset is the target the render
+# aims at, verify_delivery is the measurement afterwards.
+# Bitrates follow the pymotion presets (instagram_reel /
+# tiktok 1080x1920 at 8 Mbps) and YouTube's published
+# 1080p30 recommendation (8 Mbps); max durations are the
+# platforms' published caps (Reels 15 min, TikTok 10 min,
+# Shorts 3 min, YouTube 12 h). Safe zones are the Pen's
+# own conservative margins for top captions and bottom
+# captions/buttons, not a platform spec -- content that
+# must never sit under platform UI stays inside them.
+_DELIVERY_PRESETS = {
+    "instagram_reel": {
+        "width": 1080, "height": 1920, "fps": 30,
+        "video_bitrate_kbps": 8000, "audio_bitrate_kbps": 128,
+        "max_duration_s": 900.0, "container": "mp4",
+        "vcodec": "libx264", "safe_top_px": 270,
+        "safe_bottom_px": 340, "safe_side_px": 48},
+    "tiktok": {
+        "width": 1080, "height": 1920, "fps": 30,
+        "video_bitrate_kbps": 8000, "audio_bitrate_kbps": 128,
+        "max_duration_s": 600.0, "container": "mp4",
+        "vcodec": "libx264", "safe_top_px": 270,
+        "safe_bottom_px": 380, "safe_side_px": 48},
+    "youtube_shorts": {
+        "width": 1080, "height": 1920, "fps": 30,
+        "video_bitrate_kbps": 8000, "audio_bitrate_kbps": 128,
+        "max_duration_s": 180.0, "container": "mp4",
+        "vcodec": "libx264", "safe_top_px": 200,
+        "safe_bottom_px": 300, "safe_side_px": 48},
+    "youtube": {
+        "width": 1920, "height": 1080, "fps": 30,
+        "video_bitrate_kbps": 8000, "audio_bitrate_kbps": 192,
+        "max_duration_s": 43200.0, "container": "mp4",
+        "vcodec": "libx264", "safe_top_px": 0,
+        "safe_bottom_px": 90, "safe_side_px": 0},
+}
+
+
+def list_delivery_presets():
+    """A copy of the named delivery-preset table.
+
+    Returns ``{name: {width, height, fps,
+    video_bitrate_kbps, audio_bitrate_kbps,
+    max_duration_s, container, vcodec, safe_top_px,
+    safe_bottom_px, safe_side_px}}`` for the four
+    presets (``instagram_reel``, ``tiktok``,
+    ``youtube_shorts``, ``youtube``). The returned
+    dicts are copies: mutating them never changes the
+    module table.
+    """
+    return {name: dict(spec)
+            for name, spec in _DELIVERY_PRESETS.items()}
+
+
+def delivery_preset_plan(preset, duration):
+    """Plan a render against one named delivery preset.
+
+    ``preset`` is one of ``instagram_reel``, ``tiktok``,
+    ``youtube_shorts`` or ``youtube``; ``duration`` is
+    the film length in seconds (1.0 up to the preset's
+    ``max_duration_s``). The plan refuses an unknown
+    preset (naming the known ones), a non-numeric or
+    out-of-range duration (naming the preset's cap), and
+    returns ``{\"ok\": True, \"fingerprint\": ...}`` with
+    the resolved dimensions, fps, bitrates and safe
+    zones, or ``{\"ok\": False, \"errors\": [...]}``.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors}
+    if not isinstance(preset, str) \
+            or preset not in _DELIVERY_PRESETS:
+        errors.append(
+            "unknown delivery preset "
+            f"{preset!r}; known presets: "
+            + ", ".join(sorted(_DELIVERY_PRESETS)))
+        return plan
+    spec = _DELIVERY_PRESETS[preset]
+    if not _scene_json_number(duration) \
+            or not 1.0 <= float(duration) <= spec["max_duration_s"]:
+        errors.append(
+            f"duration must be 1.0..{spec['max_duration_s']} s "
+            f"for preset {preset!r}")
+        return plan
+    duration = float(duration)
+    normalized = {"preset": preset, "duration": duration,
+                  "width": spec["width"], "height": spec["height"],
+                  "fps": spec["fps"],
+                  "video_bitrate_kbps": spec["video_bitrate_kbps"],
+                  "audio_bitrate_kbps": spec["audio_bitrate_kbps"],
+                  "max_duration_s": spec["max_duration_s"],
+                  "container": spec["container"],
+                  "vcodec": spec["vcodec"],
+                  "safe_top_px": spec["safe_top_px"],
+                  "safe_bottom_px": spec["safe_bottom_px"],
+                  "safe_side_px": spec["safe_side_px"]}
+    fingerprint = hashlib.sha256(json.dumps(
+        normalized, sort_keys=True).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "fingerprint": fingerprint})
+    plan.update(normalized)
+    return plan
+
+
+def render_delivery(plan, draw_frame, out_dir,
+                    filename="delivery.mp4", overwrite=False):
+    """Render one deterministic drawFrame to a delivery preset.
+
+    ``draw_frame(t)`` is a pure function of seconds
+    returning a uint8 NumPy array of shape
+    ``(height, width, 3)`` at the preset's dimensions --
+    the same function a preview caller uses, so preview
+    and export are frame for frame the same. The render
+    is refused unless the plan is ``ok`` and a fresh
+    recomputation from the preset + duration reproduces
+    its fingerprint, unless ``draw_frame`` is callable,
+    and unless every drawn frame has the preset shape.
+    Before encoding, the mid-time frame is drawn twice
+    and compared byte for byte, proving the render path
+    is deterministic. Frames stream to a local ffmpeg
+    (libx264, yuv420p, the preset's video bitrate,
+    faststart, no audio -- the audio bitrate in the plan
+    is recorded for the later mux step). Returns a
+    JSON-serialisable report. Refuses to overwrite an
+    existing MP4 unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan \
+            or "preset" not in plan or "duration" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["delivery preset plan must be a dict"]
+        raise ValueError("delivery preset plan not ok: "
+                         + "; ".join(errors))
+    expect = delivery_preset_plan(plan["preset"],
+                                  plan["duration"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "delivery preset plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if not callable(draw_frame):
+        raise ValueError("draw_frame must be callable")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration"]
+    total_frames = int(round(duration * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(f"{out_mp4} exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_frame(t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_frame must return a uint8 array of shape "
+                f"(height, width, 3), got shape {arr.shape} "
+                f"dtype {arr.dtype}")
+        return arr
+
+    mid = duration / 2
+    deterministic = _draw(mid).tobytes() == _draw(mid).tobytes()
+    bitrate = plan["video_bitrate_kbps"]
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
+           "-r", str(fps), "-i", "-", "-an",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p",
+           "-b:v", f"{bitrate}k",
+           "-maxrate", f"{bitrate * 2}k",
+           "-bufsize", f"{bitrate * 2}k",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            proc.stdin.write(_draw(frame / fps).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(
+                f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "preset": plan["preset"],
+            "video_bitrate_kbps": bitrate,
+            "audio_bitrate_kbps": plan["audio_bitrate_kbps"],
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}

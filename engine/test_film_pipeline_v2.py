@@ -6141,6 +6141,146 @@ def test_render_budget_report_and_timed_render():
         pass
 
 
+def test_delivery_preset_plan_ok_and_rejects_bad():
+    from film_pipeline import delivery_preset_plan
+    reel = delivery_preset_plan("instagram_reel", 30.0)
+    assert reel["ok"], reel["errors"]
+    assert reel["width"] == 1080 and reel["height"] == 1920
+    assert reel["fps"] == 30
+    assert reel["video_bitrate_kbps"] == 8000
+    assert reel["audio_bitrate_kbps"] == 128
+    assert reel["max_duration_s"] == 900.0
+    assert reel["safe_top_px"] == 270
+    assert reel["safe_bottom_px"] == 340
+    assert len(reel["fingerprint"]) == 64
+    tiktok = delivery_preset_plan("tiktok", 60.0)
+    assert tiktok["ok"] and tiktok["max_duration_s"] == 600.0
+    shorts = delivery_preset_plan("youtube_shorts", 60.0)
+    assert shorts["ok"] and shorts["max_duration_s"] == 180.0
+    landscape = delivery_preset_plan("youtube", 600.0)
+    assert landscape["ok"]
+    assert landscape["width"] == 1920
+    assert landscape["height"] == 1080
+    assert landscape["audio_bitrate_kbps"] == 192
+    # An unknown preset is refused with the known names.
+    bad = delivery_preset_plan("vimeo", 30.0)
+    assert not bad["ok"]
+    assert "instagram_reel" in " ".join(bad["errors"])
+    # Durations outside 1.0..max are refused with the cap named.
+    for bad_duration in (0.0, -5.0, "30", None):
+        bad = delivery_preset_plan("instagram_reel", bad_duration)
+        assert not bad["ok"]
+    bad = delivery_preset_plan("instagram_reel", 901.0)
+    assert not bad["ok"] and "900.0" in " ".join(bad["errors"])
+    bad = delivery_preset_plan("youtube_shorts", 181.0)
+    assert not bad["ok"] and "180.0" in " ".join(bad["errors"])
+
+
+def _delivery_draw(plan):
+    import numpy as np
+
+    def _draw(t):
+        frame = np.zeros((plan["height"], plan["width"], 3),
+                         dtype=np.uint8)
+        frame[:, :, :] = (16, 18, 24)
+        # A gold bar sweeps left to right with the clock:
+        # cheap to draw, and it proves the frames move.
+        x = int((t / plan["duration"]) * plan["width"])
+        frame[400:460, max(0, x - 120):x] = (201, 162, 39)
+        return frame
+
+    return _draw
+
+
+def test_delivery_preset_render():
+    import os
+    import tempfile
+
+    from film_export import ffprobe_info
+    from film_pipeline import (delivery_preset_plan,
+                               render_delivery)
+    plan = delivery_preset_plan("instagram_reel", 1.0)
+    assert plan["ok"]
+    with tempfile.TemporaryDirectory() as tmp:
+        rep = render_delivery(plan, _delivery_draw(plan), tmp)
+        assert rep["ok"]
+        assert rep["frames"] == 30 and rep["fps"] == 30
+        assert rep["width"] == 1080 and rep["height"] == 1920
+        assert rep["preset"] == "instagram_reel"
+        assert rep["video_bitrate_kbps"] == 8000
+        assert rep["deterministic"] is True
+        assert len(rep["sha256"]) == 64
+        assert rep["bytes"] > 0
+        assert os.path.exists(rep["out_mp4"])
+        info = ffprobe_info(rep["out_mp4"])
+        assert abs(info["duration_s"] - 1.0) < 0.1
+        assert info["width"] == 1080 and info["height"] == 1920
+        assert info["fps"] == 30.0
+        assert info["video_codec"] == "h264"
+        # A second render refuses to overwrite unless asked.
+        try:
+            render_delivery(plan, _delivery_draw(plan), tmp)
+            raise AssertionError("overwrite accepted")
+        except ValueError:
+            pass
+        rep2 = render_delivery(plan, _delivery_draw(plan), tmp,
+                               overwrite=True)
+        assert rep2["sha256"] == rep["sha256"]
+        # A tampered fingerprint is refused.
+        bad = delivery_preset_plan("instagram_reel", 1.0)
+        bad["fingerprint"] = "0" * 64
+        try:
+            render_delivery(bad, _delivery_draw(plan), tmp,
+                            filename="other.mp4")
+            raise AssertionError("mismatched plan rendered")
+        except ValueError:
+            pass
+        # A non-callable draw, a bad file name and a
+        # wrong-shaped frame are all refused.
+        for bad_draw in (None, 42):
+            try:
+                render_delivery(plan, bad_draw, tmp,
+                                filename="bad.mp4")
+                raise AssertionError("bad draw accepted")
+            except ValueError:
+                pass
+        for bad_name in ("../escape.mp4", "clip.mov", "a/b.mp4"):
+            try:
+                render_delivery(plan, _delivery_draw(plan), tmp,
+                                filename=bad_name)
+                raise AssertionError("bad filename accepted")
+            except ValueError:
+                pass
+        import numpy as np
+
+        def _wrong_shape(t):
+            return np.zeros((100, 100, 3), dtype=np.uint8)
+
+        try:
+            render_delivery(plan, _wrong_shape, tmp,
+                            filename="shape.mp4")
+            raise AssertionError("wrong-shaped frame accepted")
+        except ValueError:
+            pass
+
+
+def test_list_delivery_presets():
+    from film_pipeline import list_delivery_presets
+    presets = list_delivery_presets()
+    assert sorted(presets) == ["instagram_reel", "tiktok",
+                               "youtube", "youtube_shorts"]
+    for name in ("instagram_reel", "tiktok", "youtube_shorts"):
+        spec = presets[name]
+        assert (spec["width"], spec["height"]) == (1080, 1920)
+        assert spec["fps"] == 30
+        assert spec["video_bitrate_kbps"] == 8000
+    assert (presets["youtube"]["width"],
+            presets["youtube"]["height"]) == (1920, 1080)
+    # Mutating the returned copy never changes the table.
+    presets["tiktok"]["width"] = 1
+    assert list_delivery_presets()["tiktok"]["width"] == 1080
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

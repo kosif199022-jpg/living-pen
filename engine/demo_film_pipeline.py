@@ -29,7 +29,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       scene_graph/scene_graph.mp4 + scene_graph_report.json,
       lower_third/lower_third.mp4 + lower_third_report.json,
       render_budget/glow/lower_third.mp4
-      + render_budget_report.json.
+      + render_budget_report.json,
+      delivery/instagram_reel.mp4 + delivery_report.json.
 """
 import json
 import os
@@ -39,7 +40,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_pipeline import (animatic_plan, causal_arc_plan,
                            concept_contract_plan,
-                           continuity_compare_plan, doubt_proof_plan,
+                           continuity_compare_plan,
+                           delivery_preset_plan, doubt_proof_plan,
                            draw_flip_frame, draw_lower_third_frame,
                            draw_scene_graph_frame,
                            dual_master_audio_plan,
@@ -49,8 +51,8 @@ from film_pipeline import (animatic_plan, causal_arc_plan,
                            math_explainer_plan, qa_sheet_gate_plan,
                            qc_rendered_video, render_animatic,
                            render_budget_plan, render_budget_report,
-                           render_diary_page_reveal, render_flip_reel,
-                           render_graph_countup,
+                           render_diary_page_reveal, render_delivery,
+                           render_flip_reel, render_graph_countup,
                            render_launch_film, render_launch_pack_piece,
                            render_lower_third, render_math_explainer, render_motion_ir,
                            render_paper_collage_scene, render_qc_plan,
@@ -889,6 +891,40 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(render_budget, fh, indent=2)
 
+    # Delivery presets (pymotion model, wired in): the same
+    # lower-third content rendered once against the
+    # instagram_reel preset -- 1080x1920, 30 fps, 8 Mbps --
+    # then verified on the finished file, so the Pen hands
+    # over a platform-ready MP4 instead of a generic export.
+    # The lower third sits inside the preset's safe zones
+    # (top 270 px / bottom 340 px stay clear of Reels UI).
+    delivery_preset = delivery_preset_plan("instagram_reel", 2.0)
+    assert delivery_preset["ok"], delivery_preset["errors"]
+    delivery_lt = lower_third_plan(
+        name="@elkosif", title="Living Pen · made in code",
+        duration=2.0, fps=30, width=1080, height=1920)
+    assert delivery_lt["ok"], delivery_lt["errors"]
+    delivery_video = render_delivery(
+        delivery_preset,
+        lambda t: draw_lower_third_frame(delivery_lt, t),
+        os.path.join(OUT_DIR, "delivery"),
+        filename="instagram_reel.mp4", overwrite=True)
+    delivery_check = verify_delivery(
+        delivery_video["out_mp4"],
+        {"duration_s": 2.0, "width": 1080, "height": 1920,
+         "fps": 30, "expect_audio": False})
+    assert delivery_check["ok"], delivery_check
+    delivery_video["delivery"] = delivery_check
+    print("delivery:", delivery_video["preset"],
+          delivery_video["frames"], "frames,",
+          delivery_video["width"], "x", delivery_video["height"],
+          "delivery ok:", delivery_check["ok"])
+    print("wrote", delivery_video["out_mp4"],
+          delivery_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "delivery_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(delivery_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -915,7 +951,8 @@ def main():
                    "flip_compare": flip_video,
                    "scene_graph": scene_graph_video,
                    "lower_third": lower_third_video,
-                   "render_budget": render_budget}, fh, indent=2)
+                   "render_budget": render_budget,
+                   "delivery": delivery_video}, fh, indent=2)
     print("wrote", out)
     return 0
 
