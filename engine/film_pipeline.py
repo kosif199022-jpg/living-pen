@@ -158,6 +158,8 @@ __all__ = [
     "framing_lock_plan",
     "storyboard_sheet_plan",
     "storyboard_zoom_plan",
+    "zero_asset_film_plan",
+    "reference_film_target_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -4827,3 +4829,126 @@ def storyboard_zoom_plan(duration_seconds, window_start_seconds,
             "frame_count": len(frames), "transcript": str(transcript),
             "audio_cue": audio_cue, "local_only": True,
             "paid_routes": False}
+
+
+def zero_asset_film_plan(topic, shots, mode="drawn", bpm=120, fps=24,
+                         width=1080, height=1920,
+                         planning_docs=("brief", "shots", "scene",
+                                        "music"),
+                         media_assets=(), outputs=("html", "mp4")):
+    """Plan a short film drawn and scored entirely by code.
+
+    Model only, original code: a topic becomes a ~30 s vertical film in
+    one of three modes (drawn, photo_doodle, retro); four planning
+    documents gate the scene work; every shot is timed in beats on the
+    bpm grid so cuts land on frames; drawn/retro carry zero media
+    assets (every pixel and sound computed), photo_doodle declares its
+    local photos; delivery is one self-contained HTML player plus MP4.
+    Plan only; draws and synthesises nothing.
+    """
+    if not str(topic).strip() or not shots:
+        raise ValueError("need topic and shots")
+    if mode not in ("drawn", "photo_doodle", "retro"):
+        raise ValueError("mode drawn/photo_doodle/retro")
+    want_fps = 60 if mode == "retro" else 24
+    if int(fps) != want_fps:
+        raise ValueError(f"{mode} films run at {want_fps} fps")
+    bpm_f = float(bpm)
+    if not 40 <= bpm_f <= 240 or int(width) <= 0 or int(height) <= 0:
+        raise ValueError("bpm 40..240 and positive size")
+    if height <= width:
+        raise ValueError("vertical film: height must exceed width")
+    docs = [str(d).strip() for d in (planning_docs or ())]
+    if len(docs) < 4 or len(set(docs)) != len(docs) or not all(docs):
+        raise ValueError("four distinct planning documents gate scenes")
+    assets = [str(a) for a in (media_assets or ())]
+    if mode in ("drawn", "retro") and assets:
+        raise ValueError("drawn/retro films carry zero media assets")
+    if mode == "photo_doodle":
+        if not assets or any(a.startswith(("http://", "https://"))
+                             for a in assets):
+            raise ValueError("photo_doodle declares local photos only")
+    outs = [str(o).lower() for o in (outputs or ())]
+    if "html" not in outs or "mp4" not in outs:
+        raise ValueError("deliver self-contained HTML player plus MP4")
+    rows, beat_at, frame_at = [], 0.0, 0
+    for i, sh in enumerate(shots):
+        try:
+            name = str(sh["name"]).strip()
+            beats = float(sh["beats"])
+            kind = str(sh["shot_type"]).strip()
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise ValueError(f"shot {i} malformed")
+        if not name or not kind or beats <= 0:
+            raise ValueError(f"shot {i} needs name, shot_type, beats>0")
+        if abs(beats * 2 - round(beats * 2)) > 1e-9:
+            raise ValueError("shot lengths sit on half-beat grid")
+        seconds = beats * 60.0 / bpm_f
+        frames = round(seconds * int(fps))
+        if frames < 1 or abs(frames / int(fps) - seconds) > 1e-6:
+            raise ValueError("shot must land exactly on frames")
+        rows.append({"shot": i + 1, "name": name, "shot_type": kind,
+                     "beats": beats, "start_beat": beat_at,
+                     "start_frame": frame_at, "frames": frames,
+                     "seconds": round(seconds, 6)})
+        beat_at += beats
+        frame_at += frames
+    total_s = frame_at / int(fps)
+    if not 10 <= total_s <= 90:
+        raise ValueError("short film: total 10..90 seconds")
+    return {"ok": True, "topic": str(topic), "mode": mode,
+            "bpm": bpm_f, "fps": int(fps), "width": int(width),
+            "height": int(height), "shots": rows,
+            "shot_count": len(rows), "total_beats": beat_at,
+            "total_frames": frame_at,
+            "total_seconds": round(total_s, 6),
+            "planning_docs": docs, "media_asset_count": len(assets),
+            "zero_media_assets": not assets, "outputs": outs,
+            "local_only": True, "paid_routes": False}
+
+
+def reference_film_target_plan(planned, reference,
+                               shot_tolerance=0.25,
+                               duration_tolerance=0.2,
+                               bpm_tolerance=0.1):
+    """Check a planned film's shape against a reference film target.
+
+    Model only, original code: the worked reference sets the shape
+    only (shot count, duration, bpm within tolerance; fps and frame
+    size exact) — its content is never copied. Returns every diff and
+    names the mismatches instead of silently passing. Plan only.
+    """
+    keys = ("shots", "duration_seconds", "bpm", "fps",
+            "width", "height")
+    vals = {}
+    for label, src in (("planned", planned), ("reference", reference)):
+        try:
+            vals[label] = {k: float(src[k]) for k in keys}
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise ValueError(f"{label} needs {keys}")
+        if any(v <= 0 for v in vals[label].values()):
+            raise ValueError(f"{label} values must be positive")
+    for tol in (shot_tolerance, duration_tolerance, bpm_tolerance):
+        if not 0 <= float(tol) < 1:
+            raise ValueError("tolerances are fractions in [0, 1)")
+    p, r = vals["planned"], vals["reference"]
+    checks = []
+    for key, tol in (("shots", shot_tolerance),
+                     ("duration_seconds", duration_tolerance),
+                     ("bpm", bpm_tolerance)):
+        diff = abs(p[key] - r[key]) / r[key]
+        checks.append({"field": key, "planned": p[key],
+                       "reference": r[key],
+                       "diff_fraction": round(diff, 6),
+                       "tolerance": float(tol),
+                       "within": diff <= float(tol) + 1e-12})
+    for key in ("fps", "width", "height"):
+        checks.append({"field": key, "planned": p[key],
+                       "reference": r[key],
+                       "diff_fraction": 0.0 if p[key] == r[key] else 1.0,
+                       "tolerance": 0.0, "within": p[key] == r[key]})
+    mismatches = [c["field"] for c in checks if not c["within"]]
+    return {"ok": True, "checks": checks, "mismatches": mismatches,
+            "within_target": not mismatches,
+            "shape_only_never_copy_content": True,
+            "local_only": True, "paid_routes": False}

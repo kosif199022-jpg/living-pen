@@ -2089,6 +2089,50 @@ def test_storyboard_sheet_and_zoom_reject_bad():
         except ValueError: pass
 
 
+def test_zero_asset_film_plan():
+    from film_pipeline import zero_asset_film_plan
+    shots=[{"name":f"s{i}","beats":4,"shot_type":"wide"}
+           for i in range(16)]
+    r=zero_asset_film_plan("butterfly",shots)
+    assert r["total_seconds"]==32.0 and r["total_frames"]==768
+    assert r["shots"][1]["start_frame"]==48
+    assert r["zero_media_assets"] and r["shot_count"]==16
+
+def test_reference_film_target_plan():
+    from film_pipeline import reference_film_target_plan
+    ref={"shots":17,"duration_seconds":32,"bpm":120,"fps":24,
+         "width":1080,"height":1920}
+    r=reference_film_target_plan({**ref,"shots":16},ref)
+    assert r["within_target"] and r["mismatches"]==[]
+    r2=reference_film_target_plan({**ref,"fps":30},ref)
+    assert not r2["within_target"] and r2["mismatches"]==["fps"]
+
+def test_zero_asset_and_reference_reject_bad():
+    from film_pipeline import (zero_asset_film_plan,
+                               reference_film_target_plan)
+    shot={"name":"a","beats":8,"shot_type":"wide"}
+    ref={"shots":17,"duration_seconds":32,"bpm":120,"fps":24,
+         "width":1080,"height":1920}
+    for fn in (lambda: zero_asset_film_plan("x",[shot]*4,
+                   media_assets=["a.png"]),
+               lambda: zero_asset_film_plan("x",[shot]*4,
+                   mode="retro"),
+               lambda: zero_asset_film_plan("x",[shot]*4,
+                   planning_docs=("a","b")),
+               lambda: zero_asset_film_plan("x",[shot]*4,
+                   mode="photo_doodle"),
+               lambda: zero_asset_film_plan("x",
+                   [{**shot,"beats":0.3}]*40),
+               lambda: zero_asset_film_plan("x",[shot]*4,
+                   outputs=("mp4",)),
+               lambda: reference_film_target_plan({"shots":1},ref),
+               lambda: reference_film_target_plan(ref,ref,
+                   bpm_tolerance=1.5)):
+        try:
+            fn(); raise AssertionError("bad procedural film plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
