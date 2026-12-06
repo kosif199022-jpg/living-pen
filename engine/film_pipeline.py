@@ -184,6 +184,8 @@ __all__ = [
     "legacy_project_import_plan",
     "whiteboard_drawon_plan",
     "project_recovery_plan",
+    "subtitle_cue_qc_plan",
+    "local_transcribe_model_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -6029,4 +6031,89 @@ def project_recovery_plan(snapshots, saved_revision, current_revision,
             "unsaved_changes":current>saved,
             "close_requires_prompt":current>saved,
             "template_insert":insert,
+            "local_only":True,"paid_routes":False}
+
+
+def subtitle_cue_qc_plan(cues, max_cps=20.0, min_seconds=0.8,
+                         max_seconds=7.0, exports=("srt","vtt","txt","json")):
+    """Plan a local subtitle studio QC pass over timed cues.
+
+    Modelled on a self-hosted subtitle studio: each cue shows its
+    duration and characters-per-second, cues that are too fast, too
+    short, too long or overlapping are warned about (named, not
+    silently fixed), word timings are kept for the JSON export, and
+    exports are the plain local formats srt/vtt/txt/json.
+    """
+    if float(max_cps)<=0 or float(min_seconds)<=0 or float(max_seconds)<float(min_seconds):
+        raise ValueError("positive cps and sane duration window required")
+    exp=[str(x).lower() for x in (exports or ())]
+    if not exp or len(set(exp))!=len(exp) or any(x not in ("srt","vtt","txt","json") for x in exp):
+        raise ValueError("exports from srt/vtt/txt/json required")
+    rows=[]; seen=set(); prev_end=None
+    for c in cues or ():
+        cid=str(c.get("id","")).strip(); text=str(c.get("text","")).strip()
+        start=float(c.get("start",-1)); end=float(c.get("end",-1))
+        if not cid or cid in seen or not text or start<0 or end<=start:
+            raise ValueError("unique cue id, text and end>start>=0 required")
+        seen.add(cid); dur=end-start; cps=len(text)/dur
+        warnings=[]
+        if cps>float(max_cps): warnings.append("too_fast")
+        if dur<float(min_seconds): warnings.append("too_short")
+        if dur>float(max_seconds): warnings.append("too_long")
+        if prev_end is not None and start<prev_end: warnings.append("overlap")
+        words=[]
+        for w in c.get("words") or ():
+            wt=str(w.get("word","")).strip()
+            ws=float(w.get("start",-1)); we=float(w.get("end",-1))
+            if not wt or ws<start or we>end or we<=ws:
+                raise ValueError("word timings must fit inside their cue")
+            words.append({"word":wt,"start":ws,"end":we})
+        rows.append({"id":cid,"text":text,"start":start,"end":end,
+                     "duration":dur,"cps":round(cps,2),"warnings":warnings,
+                     "words":words})
+        prev_end=max(prev_end or end,end)
+    if not rows: raise ValueError("cues required")
+    if [r["start"] for r in rows]!=sorted(r["start"] for r in rows):
+        raise ValueError("cues must be in start order")
+    warned=[r["id"] for r in rows if r["warnings"]]
+    return {"ok":True,"cues":rows,"cue_count":len(rows),
+            "warning_count":sum(len(r["warnings"]) for r in rows),
+            "warned_cues":warned,"exports":exp,
+            "word_timings_in_json":"json" in exp,
+            "local_only":True,"paid_routes":False}
+
+
+def local_transcribe_model_plan(models, ram_gb, downloaded=()):
+    """Plan hardware-aware choice of a local transcription model.
+
+    Modelled on a self-hosted transcriber that checks the machine and
+    marks each model recommended / runs well / may be slow / not
+    recommended, downloads a model only on first use and then works
+    offline, with no telemetry and no transcript text in logs.
+    """
+    ram=float(ram_gb)
+    if ram<=0: raise ValueError("ram_gb >0 required")
+    have={str(x) for x in (downloaded or ())}
+    rows=[]; seen=set()
+    for m in models or ():
+        name=str(m.get("name","")).strip()
+        need=float(m.get("ram_gb",0)); quality=float(m.get("quality",0))
+        if not name or name in seen or need<=0 or quality<=0:
+            raise ValueError("unique model name, ram_gb/quality >0 required")
+        seen.add(name); ratio=need/ram
+        if ratio<=0.5: mark="recommended"
+        elif ratio<=0.8: mark="runs_well"
+        elif ratio<=1.0: mark="may_be_slow"
+        else: mark="not_recommended"
+        rows.append({"name":name,"ram_gb":need,"quality":quality,
+                     "mark":mark,"downloaded":name in have,
+                     "download_on_first_use":name not in have})
+    if not rows: raise ValueError("models required")
+    usable=[r for r in rows if r["mark"]!="not_recommended"]
+    if not usable: raise ValueError("no model fits this machine")
+    best=max(usable,key=lambda r:(r["quality"],-r["ram_gb"]))
+    return {"ok":True,"models":rows,"model_count":len(rows),
+            "chosen":best["name"],"chosen_mark":best["mark"],
+            "offline_after_download":True,"telemetry":False,
+            "transcript_in_logs":False,
             "local_only":True,"paid_routes":False}

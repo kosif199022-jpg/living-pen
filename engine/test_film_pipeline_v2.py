@@ -2632,6 +2632,42 @@ def test_whiteboard_recovery_reject_bad():
         except ValueError: pass
 
 
+def test_subtitle_cue_qc_plan():
+    from film_pipeline import subtitle_cue_qc_plan
+    r=subtitle_cue_qc_plan([
+        {"id":"a","text":"hello world","start":0,"end":2,
+         "words":[{"word":"hello","start":0,"end":1}]},
+        {"id":"b","text":"x"*50,"start":1.5,"end":2.0}])
+    assert r["cue_count"]==2 and r["cues"][0]["warnings"]==[]
+    assert set(r["cues"][1]["warnings"])>={"too_fast","too_short","overlap"}
+    assert r["warned_cues"]==["b"] and r["word_timings_in_json"]
+
+def test_local_transcribe_model_plan():
+    from film_pipeline import local_transcribe_model_plan
+    r=local_transcribe_model_plan([
+        {"name":"tiny","ram_gb":1,"quality":1},
+        {"name":"large","ram_gb":6,"quality":5},
+        {"name":"huge","ram_gb":20,"quality":9}],8,downloaded=["tiny"])
+    assert r["chosen"]=="large" and r["chosen_mark"]=="runs_well"
+    assert r["models"][2]["mark"]=="not_recommended"
+    assert r["offline_after_download"] and not r["telemetry"]
+    assert not r["transcript_in_logs"]
+
+def test_subtitle_transcribe_reject_bad():
+    from film_pipeline import subtitle_cue_qc_plan, local_transcribe_model_plan
+    for fn in (lambda: subtitle_cue_qc_plan([]),
+               lambda: subtitle_cue_qc_plan([{"id":"a","text":"x","start":2,"end":1}]),
+               lambda: subtitle_cue_qc_plan([{"id":"a","text":"x","start":0,"end":1,
+                   "words":[{"word":"x","start":0,"end":2}]}]),
+               lambda: subtitle_cue_qc_plan([{"id":"a","text":"x","start":0,"end":1}],exports=["pdf"]),
+               lambda: local_transcribe_model_plan([],8),
+               lambda: local_transcribe_model_plan([{"name":"m","ram_gb":99,"quality":1}],8),
+               lambda: local_transcribe_model_plan([{"name":"m","ram_gb":1,"quality":1}],0)):
+        try:
+            fn(); raise AssertionError("bad subtitle/transcribe plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
