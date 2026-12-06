@@ -1,3 +1,4 @@
+
 ===== RANK 51: ideation-100-ideas (3272 bytes) =====
 ---FRONTMATTER---
 name: ideation-100-ideas
@@ -328,7 +329,6 @@ python scripts/kmotion.py export out/NAME.mp4 --out deliver --title "العنو�
   `makeLitePos
 [TRUNCATED — full file 44082 bytes, read separately]
 
-
 ===== RANK 58: kosif-one (10401 bytes) =====
 ---FRONTMATTER---
 name: kosif-one
@@ -606,3 +606,4 @@ metadata:
 - كل رقم يُحسب بالكود، وكل ادعاء له دليل، وكل «تم» له مخرج قابل للفحص.
 - الأفعال الخارجية (نشر، إرسال، دفع، حذف) تتوقف عند المستخدم.
 - العربية مدخلاً تعني العربية مخرجاً ما لم يُطلب غير ذلك.
+
