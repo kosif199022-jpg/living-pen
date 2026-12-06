@@ -2830,6 +2830,52 @@ def test_style_inbox_reject_bad():
         except ValueError: pass
 
 
+
+def test_best_take_selection_plan():
+    from film_pipeline import best_take_selection_plan
+    r=best_take_selection_plan([
+        {"id":"s1","takes":[
+            {"id":"a","start":0,"end":4,"completeness":0.8,"fillers":0,"pauses":0},
+            {"id":"b","start":5,"end":8,"completeness":1.0,"fillers":2,"pauses":1},
+            {"id":"c","start":9,"end":12,"completeness":1.0,"fillers":0,"pauses":1}]},
+        {"id":"s2","takes":[
+            {"id":"d","start":20,"end":22.5,"completeness":1.0,"fillers":0,"pauses":0}]}])
+    assert [k["take"] for k in r["kept"]]==["c","d"]
+    assert r["kept"][1]["output_start"]==3.0 and r["total_seconds"]==5.5
+    assert [d["take"] for d in r["discarded"]]==["b","a"]
+    assert not r["network_routes"]
+
+def test_face_safe_caption_plan():
+    from film_pipeline import face_safe_caption_plan
+    r=face_safe_caption_plan([
+        {"id":"top","face":{"x":340,"y":200,"w":400,"h":500}},
+        {"id":"low","face":{"x":340,"y":1200,"w":400,"h":500}},
+        {"id":"huge","face":{"x":140,"y":100,"w":800,"h":1720}}])
+    by={p["segment"]:p for p in r["placed"]}
+    assert by["top"]["side"]=="below_face" and by["top"]["y"]==724.0
+    assert by["low"]["side"]=="above_face" and by["low"]["y"]==1036.0
+    assert r["blocked"]==["huge"] and not r["ok"]
+    assert all(not p["covers_face"] for p in r["placed"])
+
+def test_take_caption_reject_bad():
+    from film_pipeline import best_take_selection_plan, face_safe_caption_plan
+    for fn in (lambda: best_take_selection_plan([]),
+               lambda: best_take_selection_plan([{"id":"s","takes":[]}]),
+               lambda: best_take_selection_plan([{"id":"s","takes":[
+                   {"id":"a","start":2,"end":1,"completeness":1,"fillers":0,"pauses":0}]}]),
+               lambda: best_take_selection_plan([{"id":"s","takes":[
+                   {"id":"a","start":0,"end":1,"completeness":2,"fillers":0,"pauses":0}]}]),
+               lambda: face_safe_caption_plan([]),
+               lambda: face_safe_caption_plan([
+                   {"id":"a","face":{"x":900,"y":0,"w":400,"h":400}}]),
+               lambda: face_safe_caption_plan([
+                   {"id":"a","face":{"x":0,"y":0,"w":100,"h":100}},
+                   {"id":"a","face":{"x":0,"y":0,"w":100,"h":100}}])):
+        try:
+            fn(); raise AssertionError("bad take/caption plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

@@ -6521,3 +6521,90 @@ def inbox_drop_plan(files, existing_outputs=()):
             "supporting":supporting,"skipped":skipped,
             "overwrite":False,"local_only":True,
             "paid_routes":False,"network_routes":False}
+
+
+def best_take_selection_plan(sentences):
+    """Pick the best take of each scripted sentence, in script order.
+
+    Modelled on a talking-head editor: raw footage holds many retakes
+    of the same lines; each sentence keeps exactly one take, scored by
+    completeness first then fluency (fewer fillers/pauses), every
+    discarded take is named with its reason, and the kept takes tile
+    the finished reel with no gaps. Local only; no paid route.
+    """
+    rows=list(sentences or ())
+    if not rows: raise ValueError("sentences required")
+    seen=set(); kept=[]; discarded=[]; cursor=0.0
+    for row in rows:
+        if not isinstance(row,dict): raise ValueError("sentence must be a mapping")
+        sid=str(row.get("id","")).strip()
+        takes=list(row.get("takes") or ())
+        if not sid or sid in seen: raise ValueError("sentence ids must be unique")
+        if not takes: raise ValueError("each sentence needs a take")
+        seen.add(sid); scored=[]
+        for t in takes:
+            if not isinstance(t,dict): raise ValueError("take must be a mapping")
+            tid=str(t.get("id","")).strip()
+            start=float(t.get("start",-1)); end=float(t.get("end",-1))
+            complete=float(t.get("completeness",-1))
+            fillers=int(t.get("fillers",-1)); pauses=int(t.get("pauses",-1))
+            if not tid or end<=start or start<0:
+                raise ValueError("take needs id and a positive span")
+            if not 0<=complete<=1 or fillers<0 or pauses<0:
+                raise ValueError("take scores out of range")
+            scored.append((complete,-fillers,-pauses,tid,start,end))
+        scored.sort(reverse=True); best=scored[0]
+        dur=round(best[5]-best[4],3)
+        kept.append({"sentence":sid,"take":best[3],"source_start":best[4],
+                     "source_end":best[5],"output_start":round(cursor,3),
+                     "output_end":round(cursor+dur,3)})
+        cursor+=dur
+        for other in scored[1:]:
+            discarded.append({"sentence":sid,"take":other[3],
+                              "reason":"lower_score"})
+    return {"ok":True,"kept":kept,"discarded":discarded,
+            "sentence_count":len(kept),
+            "total_seconds":round(cursor,3),
+            "local_only":True,"paid_routes":False,"network_routes":False}
+
+
+def face_safe_caption_plan(segments, canvas_width=1080, canvas_height=1920,
+                           caption_height=140, safe_margin=64):
+    """Place word-timed captions so they never cover the face.
+
+    Modelled on face-tracked caption placement: each segment carries
+    the tracked face box; the caption band goes below the face when
+    it fits inside the platform safe area, otherwise above it, and a
+    segment where neither fits is named blocked instead of silently
+    covering the face.
+    """
+    rows=list(segments or ())
+    if not rows: raise ValueError("segments required")
+    if canvas_width<=0 or canvas_height<=0 or caption_height<=0:
+        raise ValueError("canvas and caption sizes must be positive")
+    if safe_margin<0 or 2*safe_margin>=canvas_height:
+        raise ValueError("safe margin out of range")
+    seen=set(); placed=[]; blocked=[]
+    for row in rows:
+        if not isinstance(row,dict): raise ValueError("segment must be a mapping")
+        sid=str(row.get("id","")).strip()
+        face=row.get("face") or {}
+        fx=float(face.get("x",-1)); fy=float(face.get("y",-1))
+        fw=float(face.get("w",0)); fh=float(face.get("h",0))
+        if not sid or sid in seen: raise ValueError("segment ids must be unique")
+        seen.add(sid)
+        if fx<0 or fy<0 or fw<=0 or fh<=0 or fx+fw>canvas_width or fy+fh>canvas_height:
+            raise ValueError("face box must sit inside the canvas")
+        below=fy+fh+24; above=fy-24-caption_height
+        if below+caption_height<=canvas_height-safe_margin:
+            y,side=below,"below_face"
+        elif above>=safe_margin:
+            y,side=above,"above_face"
+        else:
+            blocked.append(sid); continue
+        placed.append({"segment":sid,"side":side,"x":safe_margin,
+                       "y":round(y,1),"width":canvas_width-2*safe_margin,
+                       "height":caption_height,"covers_face":False})
+    return {"ok":not blocked,"placed":placed,"blocked":blocked,
+            "safe_margin":safe_margin,"local_only":True,
+            "paid_routes":False,"network_routes":False}
