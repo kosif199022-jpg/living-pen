@@ -11,7 +11,8 @@ A small, honest version of Curtis et al. 1997 ("Computer-Generated Watercolor"):
 * the deposited thickness of each pigment is turned into colour with Kubelka-Munk optics
   (mix K and S by amount, then the reflectance of a layer of that thickness over the paper).
 
-Not done (still prose): the shallow-water velocity solver, back-runs / blooms from re-wetting,
+The shallow-water velocity solver, the capillary layer and back-runs / blooms from re-wetting are in
+``wetflow.py`` (``FlowState`` extends this class). Not done here (still prose):
 16+ spectral bands (this is 3 bands, RGB), measured pigment data. The K/S values below follow
 the table in Curtis et al. 1997 (RGB, as published); treat them as a starting palette.
 

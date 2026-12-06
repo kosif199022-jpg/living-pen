@@ -13,6 +13,8 @@
 - Disney 12 principles in code as closed-form motion calibrations, not as animation.
 - Anatomy and figure in code as parametric rules and rigs, schematic and not fitted or validated.
 - Language workers as narrow fixed-geometry executors with oracle validation.
+- Paper and wet media (updated 2026-12-06): procedural paper (`paper.py`); diffusion wash with edge darkening, granulation and 3-band Kubelka-Munk (`media.py`); shallow-water velocity solver, capillary layer, re-wetting back-runs / blooms and per-pigment staining (`wetflow.py`, `pen watercolor`). Water and pigment are moved by conservative upwind fluxes; tested in `test_living_pen_wetflow.py`.
+- Inverse painting with straight strokes (`inverse.py`), 2D ARAP mesh animation with flicker and optional optical flow (`animate.py`), stroke order (`plan.py`), tested in `test_living_pen_media.py`.
 - No network, credential or exfiltration code in the 91 Python files scanned. No requests, urllib or socket imports in Living Pen code.
 
 ## Partial
@@ -24,9 +26,9 @@
 ## Prose-only
 
 - Calligraphy in Arabic scripts with Ibn Muqla dot proportions. No calligraphy.py exists. Only a six-stroke sample_salam.json exists.
-- Ink and paper physics: wicking, drying, Kubelka-Munk with 16 plus bands, Cosserat bristles. No media.py or paper.py exists.
-- Inverse painting and differentiable rasterisation. No inverse.py exists.
-- Full mesh animation with ARAP, optical flow and flicker metric. No animate.py exists.
+- Ink and paper physics still missing: Kubelka-Munk with 16 plus bands, measured pigment data, a divergence-free pressure projection, glazing layers, Cosserat bristles.
+- Differentiable rasterisation and curved-stroke inverse painting.
+- Igarashi rigid-as-possible solver and automatic skinning from a skeleton.
 - Audio sync with whisperx onsets. No audio_sync.py exists.
 - Teacher, student and examiner multi-agent system. Checklists and deterministic roles only.
 - Continuous and autonomous learning and model training. Explicitly not in code.

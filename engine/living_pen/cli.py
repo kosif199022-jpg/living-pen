@@ -76,19 +76,24 @@ def handle(args):
             if source.stat().st_size > 2_000_000:
                 raise ValueError("spec exceeds 2 MB")
             spec = json.loads(source.read_text(encoding="utf-8-sig"))
+        extra = {}
         if action == "media":
             from .global_media import render_media
             image = render_media(spec)
+        elif action == "watercolor":
+            from .wetflow import render_program
+            image, extra = render_program(spec)
+            extra = {"physics": extra}
         elif action != "story":
             image = render_spec(spec)
         data = png_bytes(image)
         with out.open("xb") as f:
             f.write(data)
         print(json.dumps({"ok":True,"output":str(out),"width":image.shape[1],
-                          "height":image.shape[0],"sha256":hashlib.sha256(data).hexdigest()},
+                          "height":image.shape[0],"sha256":hashlib.sha256(data).hexdigest(),**extra},
                          ensure_ascii=False))
         return 0
-    except (ValueError, OSError, ImportError, TypeError) as exc:
+    except (ValueError, KeyError, OSError, ImportError, TypeError) as exc:
         print(json.dumps({"ok":False,"error":str(exc)},ensure_ascii=False))
         return 1
 
@@ -115,6 +120,11 @@ def register(sub):
     media.add_argument("--out", required=True)
     media.add_argument("--approve-write", action="store_true")
     media.set_defaults(ext_func=handle)
+    water = actions.add_parser("watercolor", help="shallow-water watercolour wash program (JSON) to PNG, with blooms")
+    water.add_argument("spec")
+    water.add_argument("--out", required=True)
+    water.add_argument("--approve-write", action="store_true")
+    water.set_defaults(ext_func=handle)
     stroke = actions.add_parser("stroke", help="render stroke JSON to PNG")
     stroke.add_argument("spec")
     stroke.add_argument("--out", required=True)
