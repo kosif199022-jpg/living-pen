@@ -212,6 +212,10 @@ __all__ = [
     "checkpoint_resume_plan",
     "draw_paper_collage_frame",
     "render_paper_collage_scene",
+    "diary_page_reveal_plan",
+    "page_flip_plan",
+    "draw_diary_reveal_frame",
+    "render_diary_page_reveal",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -7908,6 +7912,261 @@ def render_paper_collage_scene(scene, out_mp4, fps=24, overwrite=False):
             "width": out_w, "height": out_h, "fps": fps,
             "duration": duration, "frames": total_frames,
             "layers": plan["layer_count"],
+            "deterministic": bool(deterministic),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+_DIARY_PAPER = (245, 235, 215)
+
+
+def diary_page_reveal_plan(width=540, height=960, text_band_height=140,
+                           text_seconds=1.0, grayscale_seconds=1.0,
+                           colour_seconds=1.0, style_id=None):
+    """Validate a diary-page layered reveal (story-to-handdrawn-video model).
+
+    A finished diary-comic master page is revealed in three phases, in
+    this fixed order: the handwritten text band first (left-to-right
+    wipe), then the illustration as locally derived grayscale (the gray
+    layer comes from the same master, so text, gray and colour can never
+    drift apart), then the full-colour illustration. ``text_band_height``
+    is the top band of the page that holds the text; the rest is art.
+    ``style_id`` optionally pins the style recipe the page was drawn
+    with (e.g. ``"HS-128"``); a style change means a new master, never
+    a re-tint of the old one.
+
+    Rules: canvas positive; text band positive and shorter than the
+    page; every phase longer than zero; phases in the fixed order.
+    Plan only; draws nothing. Returns the cleaned plan with the total
+    duration (the sum of the three phases).
+    """
+    try:
+        width = int(width)
+        height = int(height)
+        text_band_height = int(text_band_height)
+    except (TypeError, ValueError):
+        raise ValueError(
+            "width, height and text_band_height must be integers") from None
+    if width <= 0 or height <= 0:
+        raise ValueError("width and height must be positive")
+    if text_band_height <= 0 or text_band_height >= height:
+        raise ValueError("text_band_height must be inside the page height")
+    phases = {}
+    for name, value in (("text_seconds", text_seconds),
+                        ("grayscale_seconds", grayscale_seconds),
+                        ("colour_seconds", colour_seconds)):
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"{name} must be a number") from None
+        if value <= 0:
+            raise ValueError(f"{name} must be > 0")
+        phases[name] = value
+    if style_id is not None:
+        style_id = str(style_id).strip()
+        if not style_id:
+            raise ValueError("style_id must be a non-empty string")
+    duration = (phases["text_seconds"] + phases["grayscale_seconds"]
+                + phases["colour_seconds"])
+    return {"ok": True, "width": width, "height": height,
+            "text_band_height": text_band_height,
+            "phases": ("text", "grayscale", "colour"),
+            "text_seconds": phases["text_seconds"],
+            "grayscale_seconds": phases["grayscale_seconds"],
+            "colour_seconds": phases["colour_seconds"],
+            "duration": duration, "style_id": style_id,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def page_flip_plan(pages, duration_per_page=3.0, curl_seconds=0.6):
+    """Validate a page-flip run over ordered master pages
+    (story-to-handdrawn-video model).
+
+    Whole pages are kept intact — no re-drawing, no re-cutting — and
+    each turn curls from the bottom-right corner. The next page stays
+    hidden until the curl passes halfway, so a page never shows before
+    its turn. ``pages`` is the ordered list of unique page names
+    (master-page ids or paths). Rules: at least two pages; names unique
+    and non-empty; ``duration_per_page`` > 0;
+    ``0 < curl_seconds < duration_per_page``. Plan only; renders
+    nothing.
+    """
+    if not isinstance(pages, (list, tuple)) or len(pages) < 2:
+        raise ValueError("page_flip needs at least two pages")
+    seen = set()
+    cleaned = []
+    for page in pages:
+        name = str(page or "").strip()
+        if not name:
+            raise ValueError("each page needs a non-empty name")
+        if name in seen:
+            raise ValueError(f"duplicate page: {name}")
+        seen.add(name)
+        cleaned.append(name)
+    try:
+        duration_per_page = float(duration_per_page)
+        curl_seconds = float(curl_seconds)
+    except (TypeError, ValueError):
+        raise ValueError(
+            "duration_per_page and curl_seconds must be numbers") from None
+    if duration_per_page <= 0:
+        raise ValueError("duration_per_page must be > 0")
+    if not 0 < curl_seconds < duration_per_page:
+        raise ValueError("curl_seconds must be inside one page duration")
+    return {"ok": True, "pages": cleaned, "page_count": len(cleaned),
+            "duration_per_page": duration_per_page,
+            "curl_seconds": curl_seconds,
+            "curl_from": "bottom-right",
+            "next_page_visible_after": 0.5,
+            "duration": duration_per_page * len(cleaned),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def draw_diary_reveal_frame(master, t, plan):
+    """Draw one frame of a diary-page layered reveal at time ``t``.
+
+    Pure and deterministic: the same ``(master, t, plan)`` always draws
+    the same pixels, so this function is both the preview and the export
+    path. Phase 1 reveals the text band left to right; the art region
+    stays blank cream paper. Phase 2 fades the art in as the grayscale
+    of the master, derived locally from that same master. Phase 3
+    crossfades grayscale into full colour. ``master`` is an RGB NumPy
+    array whose shape must match the plan canvas. Returns an RGB
+    NumPy array.
+    """
+    import numpy as np
+
+    if not isinstance(master, np.ndarray) or master.ndim != 3 \
+            or master.shape[2] != 3:
+        raise ValueError("master must be an RGB NumPy array")
+    height, width = int(master.shape[0]), int(master.shape[1])
+    plan = diary_page_reveal_plan(width, height, plan["text_band_height"],
+                                  plan["text_seconds"],
+                                  plan["grayscale_seconds"],
+                                  plan["colour_seconds"],
+                                  plan.get("style_id"))
+    duration = plan["duration"]
+    if not 0.0 <= t <= duration:
+        raise ValueError("t must be inside the reveal duration")
+    text_band = plan["text_band_height"]
+    text_end = plan["text_seconds"]
+    gray_end = text_end + plan["grayscale_seconds"]
+    frame = np.zeros((height, width, 3), dtype=np.float32)
+    frame[:, :] = _DIARY_PAPER
+    # Text band: left-to-right wipe, finished once phase 1 ends.
+    wipe = min(1.0, max(0.0, t / text_end)) if text_end > 0 else 1.0
+    wipe_x = int(round(width * wipe))
+    if wipe_x > 0:
+        frame[:text_band, :wipe_x] = master[:text_band, :wipe_x]
+    if t > text_end:
+        art = master[text_band:].astype(np.float32)
+        gray = (0.299 * art[:, :, 0] + 0.587 * art[:, :, 1]
+                + 0.114 * art[:, :, 2])
+        gray = np.repeat(gray[:, :, None], 3, axis=2)
+        if t <= gray_end:
+            p = (t - text_end) / plan["grayscale_seconds"]
+            frame[text_band:] = (np.asarray(_DIARY_PAPER, dtype=np.float32)
+                                 * (1.0 - p) + gray * p)
+        else:
+            q = (t - gray_end) / plan["colour_seconds"]
+            frame[text_band:] = gray * (1.0 - q) + art * q
+    return np.clip(np.rint(frame), 0, 255).astype(np.uint8)
+
+
+def render_diary_page_reveal(master_path, out_mp4, fps=24, overwrite=False,
+                             text_band_height=140, text_seconds=1.0,
+                             grayscale_seconds=1.0, colour_seconds=1.0,
+                             style_id=None):
+    """Render a diary-page layered reveal to an MP4, locally and
+    deterministically.
+
+    The master page is a finished image (text + illustration); the
+    grayscale layer is derived from it locally, so the three reveal
+    layers share one composition exactly. Every frame is produced by
+    :func:`draw_diary_reveal_frame` — the same function a preview caller
+    uses — so the exported video is exactly what the preview shows.
+    Frames stream to a local ffmpeg (libx264, yuv420p); the canvas is
+    padded to even dimensions with the paper colour when needed. Before
+    encoding, the frame at the middle of the reveal is drawn twice and
+    compared byte for byte, proving the render path is deterministic.
+    Returns a JSON-serialisable report (frame count, phases, style id,
+    output path and SHA-256). Refuses to overwrite *out_mp4* unless
+    ``overwrite=True``; an invalid master or plan is rejected with the
+    plan errors instead of rendering.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    from PIL import Image
+
+    import numpy as np
+
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True to replace it")
+    if not os.path.exists(master_path):
+        raise ValueError(f"master page not found: {master_path}")
+    master = np.array(Image.open(master_path).convert("RGB"))
+    height, width = int(master.shape[0]), int(master.shape[1])
+    plan = diary_page_reveal_plan(width, height, text_band_height,
+                                  text_seconds, grayscale_seconds,
+                                  colour_seconds, style_id)
+    duration = plan["duration"]
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+    total_frames = max(1, round(duration * fps))
+    mid_t = duration / 2.0
+    deterministic = draw_diary_reveal_frame(master, mid_t, plan).tobytes() == \
+        draw_diary_reveal_frame(master, mid_t, plan).tobytes()
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            arr = draw_diary_reveal_frame(master, frame / fps, plan)
+            if pad_w or pad_h:
+                arr = np.pad(arr, ((0, pad_h), (0, pad_w), (0, 0)),
+                             mode="constant",
+                             constant_values=0)
+                arr[:, width:, :] = _DIARY_PAPER
+                arr[height:, :, :] = _DIARY_PAPER
+            proc.stdin.write(arr.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4), "sha256": digest.hexdigest(),
+            "width": out_w, "height": out_h, "fps": fps,
+            "duration": duration, "frames": total_frames,
+            "master": str(master_path),
+            "phases": plan["phases"],
+            "text_seconds": plan["text_seconds"],
+            "grayscale_seconds": plan["grayscale_seconds"],
+            "colour_seconds": plan["colour_seconds"],
+            "style_id": plan["style_id"],
             "deterministic": bool(deterministic),
             "local_only": True, "paid_routes": False,
             "network_routes": False}

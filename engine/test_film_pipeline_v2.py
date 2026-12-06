@@ -3357,6 +3357,117 @@ def test_render_paper_collage_scene_mp4():
             raise AssertionError("overwrite without flag accepted")
 
 
+def _diary_master(width=120, height=180, text_band=40):
+    import numpy as np
+
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (width, height), (245, 235, 215))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([0, 0, width, text_band], fill=(245, 235, 215))
+    draw.rectangle([10, 10, 50, 30], fill=(30, 30, 90))
+    draw.rectangle([0, text_band, width, height], fill=(40, 110, 50))
+    draw.ellipse([70, text_band + 20, 110, text_band + 60],
+                 fill=(200, 120, 20))
+    return np.array(img)
+
+
+def test_diary_page_reveal_plan():
+    from film_pipeline import diary_page_reveal_plan
+
+    plan = diary_page_reveal_plan(540, 960, 140, 1.0, 1.0, 1.0,
+                                  style_id="HS-128")
+    assert plan["ok"] and plan["duration"] == 3.0
+    assert plan["phases"] == ("text", "grayscale", "colour")
+    assert plan["style_id"] == "HS-128"
+    bad = [
+        lambda: diary_page_reveal_plan(0, 960, 140, 1.0, 1.0, 1.0),
+        lambda: diary_page_reveal_plan(540, 960, 960, 1.0, 1.0, 1.0),
+        lambda: diary_page_reveal_plan(540, 960, 140, 0.0, 1.0, 1.0),
+        lambda: diary_page_reveal_plan(540, 960, 140, 1.0, -1.0, 1.0),
+        lambda: diary_page_reveal_plan(540, 960, 140, 1.0, 1.0, 1.0,
+                                       style_id="  "),
+    ]
+    for fn in bad:
+        try:
+            fn()
+        except ValueError:
+            continue
+        raise AssertionError("bad diary reveal plan accepted")
+
+
+def test_page_flip_plan():
+    from film_pipeline import page_flip_plan
+
+    plan = page_flip_plan(["p01.png", "p02.png", "p03.png"], 3.0, 0.6)
+    assert plan["ok"] and plan["page_count"] == 3
+    assert plan["duration"] == 9.0 and plan["curl_from"] == "bottom-right"
+    bad = [
+        lambda: page_flip_plan(["only-one.png"], 3.0, 0.6),
+        lambda: page_flip_plan(["a.png", "a.png"], 3.0, 0.6),
+        lambda: page_flip_plan(["a.png", "b.png"], 3.0, 3.0),
+        lambda: page_flip_plan(["a.png", "b.png"], 3.0, 0.0),
+        lambda: page_flip_plan(["a.png", ""], 3.0, 0.6),
+    ]
+    for fn in bad:
+        try:
+            fn()
+        except ValueError:
+            continue
+        raise AssertionError("bad page flip plan accepted")
+
+
+def test_render_diary_page_reveal_mp4():
+    import hashlib
+    import os
+    import tempfile
+
+    from film_pipeline import (diary_page_reveal_plan,
+                               draw_diary_reveal_frame,
+                               render_diary_page_reveal)
+    from PIL import Image
+
+    master = _diary_master()
+    plan = diary_page_reveal_plan(120, 180, 40, 1.0, 1.0, 1.0)
+    # Text phase: art region still blank cream paper.
+    early = draw_diary_reveal_frame(master, 0.2, plan)
+    assert tuple(int(v) for v in early[100, 60]) == (245, 235, 215)
+    # Text band: wiped left part shows the master, right part paper.
+    assert tuple(int(v) for v in early[20, 15]) == (30, 30, 90)
+    assert tuple(int(v) for v in early[20, 110]) == (245, 235, 215)
+    # End of the grayscale phase: art is exactly the local gray of
+    # the master green (40, 110, 50) -> luminance 82.
+    gray_frame = draw_diary_reveal_frame(master, 2.0, plan)
+    assert tuple(int(v) for v in gray_frame[100, 60]) == (82, 82, 82)
+    # End of the reveal: full master colour back.
+    final = draw_diary_reveal_frame(master, 3.0, plan)
+    assert tuple(int(v) for v in final[100, 60]) == (40, 110, 50)
+    assert draw_diary_reveal_frame(master, 1.5, plan).tobytes() == \
+        draw_diary_reveal_frame(master, 1.5, plan).tobytes()
+    with tempfile.TemporaryDirectory() as tmp:
+        master_png = os.path.join(tmp, "master.png")
+        Image.fromarray(master).save(master_png)
+        out = os.path.join(tmp, "reveal.mp4")
+        report = render_diary_page_reveal(
+            master_png, out, fps=24, text_band_height=40,
+            text_seconds=1.0, grayscale_seconds=1.0,
+            colour_seconds=1.0, style_id="HS-128")
+        assert report["ok"] and report["frames"] == 72
+        assert report["deterministic"] is True
+        assert report["style_id"] == "HS-128"
+        assert len(report["sha256"]) == 64 and os.path.exists(out)
+        assert os.path.getsize(out) > 1000
+        digest = hashlib.sha256(open(out, "rb").read()).hexdigest()
+        assert digest == report["sha256"]
+        try:
+            render_diary_page_reveal(master_png, out, fps=24,
+                                     text_band_height=40)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("overwrite without flag accepted")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

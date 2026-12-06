@@ -5,7 +5,8 @@ Run:  python3 demo_film_pipeline.py
 Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       whiteboard_drawon.mp4 + whiteboard_drawon_report.json,
       scene_json.mp4 + scene_json_report.json,
-      paper_collage.mp4 + paper_collage_report.json.
+      paper_collage.mp4 + paper_collage_report.json,
+      diary_master.png, diary_reveal.mp4 + diary_reveal_report.json.
 """
 import json
 import os
@@ -14,6 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_pipeline import (animatic_plan, make_shot, make_storyboard,
+                           render_diary_page_reveal,
                            render_paper_collage_scene, render_scene_json,
                            render_whiteboard_drawon, run_pipeline,
                            total_duration, validate_storyboard)
@@ -153,6 +155,48 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(paper_collage, fh, indent=2)
 
+    # Diary-page layered reveal (story-to-handdrawn-video model): one
+    # finished master page (text + illustration) revealed text ->
+    # locally derived grayscale -> full colour by one pure
+    # drawFrame(t) path shared by preview and export.
+    from PIL import ImageFont
+    master_img = Image.new("RGB", (540, 960), (245, 235, 215))
+    md = ImageDraw.Draw(master_img)
+    md.rectangle([0, 140, 540, 640], fill=(178, 208, 232))
+    md.ellipse([360, 190, 480, 310], fill=(200, 120, 20))
+    md.rectangle([0, 640, 540, 960], fill=(40, 110, 50))
+    md.rectangle([60, 200, 300, 560], outline=(30, 30, 90), width=8)
+    md.line([60, 380, 300, 380], fill=(30, 30, 90), width=6)
+    md.line([180, 200, 180, 560], fill=(30, 30, 90), width=6)
+    # Cat silhouette sitting on the sill.
+    md.ellipse([330, 700, 470, 830], fill=(30, 30, 90))
+    md.polygon([(350, 720), (365, 660), (385, 715)], fill=(30, 30, 90))
+    md.polygon([(425, 715), (445, 660), (460, 720)], fill=(30, 30, 90))
+    md.arc([440, 760, 520, 860], start=270, end=90,
+           fill=(30, 30, 90), width=10)
+    try:
+        title_font = ImageFont.truetype(
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 44)
+    except (OSError, IOError):
+        title_font = ImageFont.load_default()
+    md.text((36, 30), "THE CAT SITS", font=title_font, fill=(30, 30, 90))
+    md.text((36, 82), "BY THE WINDOW", font=title_font,
+            fill=(30, 30, 90))
+    master_png = os.path.join(OUT_DIR, "diary_master.png")
+    master_img.save(master_png)
+    diary_reveal = render_diary_page_reveal(
+        master_png, os.path.join(OUT_DIR, "diary_reveal.mp4"),
+        fps=24, overwrite=True, text_band_height=140,
+        text_seconds=1.0, grayscale_seconds=1.0, colour_seconds=1.0,
+        style_id="HS-128")
+    print("diary reveal:", diary_reveal["frames"], "frames, style",
+          diary_reveal["style_id"], ", deterministic:",
+          diary_reveal["deterministic"])
+    print("wrote", diary_reveal["out_mp4"], diary_reveal["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "diary_reveal_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(diary_reveal, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -160,7 +204,8 @@ def main():
                    "plan": plan, "report": report,
                    "whiteboard_drawon": drawon,
                    "scene_json": scene_json,
-                   "paper_collage": paper_collage}, fh, indent=2)
+                   "paper_collage": paper_collage,
+                   "diary_reveal": diary_reveal}, fh, indent=2)
     print("wrote", out)
     return 0
 
