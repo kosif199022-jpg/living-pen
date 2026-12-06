@@ -10,7 +10,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       thread_video.mp4 + thread_video_report.json,
       motion_ir.mp4 + motion_ir_report.json,
       walkthrough.mp4 + walkthrough_report.json,
-      launch_film.mp4 + launch_film_report.json.
+      launch_film.mp4 + launch_film_report.json,
+      animatic.mp4 + animatic_report.json.
 """
 import json
 import os
@@ -20,13 +21,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_pipeline import (animatic_plan, launch_film_structure_plan,
                            make_shot, make_storyboard,
-                           render_diary_page_reveal, render_launch_film,
-                           render_motion_ir,
+                           render_animatic, render_diary_page_reveal,
+                           render_launch_film, render_motion_ir,
                            render_paper_collage_scene, render_scene_json,
                            render_thread_video, render_walkthrough,
-                           render_whiteboard_drawon,
-                           run_pipeline, total_duration,
-                           validate_storyboard)
+                           render_whiteboard_drawon, run_pipeline,
+                           total_duration, upgrade_manifest_plan,
+                           validate_storyboard, vo_word_budget_plan)
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "film_demo_out")
@@ -351,6 +352,48 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(launch_film_video, fh, indent=2)
 
+    # Greybox animatic: brief gate + upgrade manifest (video-studio
+    # model) — the word budget refuses an over-long script, the middle
+    # shot stays a greybox placeholder until it is upgraded.
+    animatic_script = ("The Living Pen draws every frame in code. "
+                       "No camera, no footage, just Python. "
+                       "Light and timing.")
+    budget = vo_word_budget_plan(animatic_script, 8.0, aspect="9:16")
+    assert budget["ok"], budget["errors"]
+    print("animatic budget:", budget["word_count"], "words of",
+          budget["word_budget"], "at", budget["wpm"], "wpm")
+    animatic_manifest = upgrade_manifest_plan([
+        {"id": "hook", "prompt": "A pen draws a sunrise in code",
+         "say": "The Living Pen draws every frame in code.",
+         "camera_intent": "Slow push-in on the drawing hand.",
+         "duration": 3.0, "upgrade": False,
+         "first_keyframe": "hook_first.png",
+         "last_keyframe": "hook_last.png"},
+        {"id": "craft", "prompt": "Code lines become hills and light",
+         "say": "No camera, no footage, just Python.",
+         "camera_intent": "Gentle pan left across the scene.",
+         "duration": 2.5, "upgrade": True},
+        {"id": "close", "prompt": "The finished film holds on screen",
+         "say": "Light and timing.",
+         "camera_intent": "Static lockup, hold the frame.",
+         "duration": 2.5, "upgrade": False,
+         "first_keyframe": "close_first.png",
+         "last_keyframe": "close_last.png"},
+    ], fps=24)
+    assert animatic_manifest["ok"], animatic_manifest["errors"]
+    animatic_video = render_animatic(
+        animatic_manifest, os.path.join(OUT_DIR, "animatic.mp4"),
+        fps=24, overwrite=True)
+    print("animatic:", animatic_video["frames"], "frames,",
+          animatic_video["duration"], "s, greybox:",
+          animatic_video["greybox_count"], ", deterministic:",
+          animatic_video["deterministic"])
+    print("wrote", animatic_video["out_mp4"],
+          animatic_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "animatic_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(animatic_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -363,7 +406,8 @@ def main():
                    "thread_video": thread_video,
                    "motion_ir": motion_ir_video,
                    "walkthrough": walkthrough_video,
-                   "launch_film": launch_film_video}, fh, indent=2)
+                   "launch_film": launch_film_video,
+                   "animatic": animatic_video}, fh, indent=2)
     print("wrote", out)
     return 0
 

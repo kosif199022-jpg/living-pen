@@ -4024,6 +4024,97 @@ def test_render_launch_film():
             pass
 
 
+def _animatic_shots():
+    return [
+        {"id": "hook", "prompt": "A pen draws a sunrise in code",
+         "say": "The Living Pen draws every frame in code.",
+         "camera_intent": "Slow push-in on the drawing hand.",
+         "duration": 1.5, "upgrade": False,
+         "first_keyframe": "hook_first.png",
+         "last_keyframe": "hook_last.png"},
+        {"id": "craft", "prompt": "Code lines become hills and light",
+         "say": "No camera, no footage, just Python.",
+         "camera_intent": "Gentle pan left across the scene.",
+         "duration": 1.5, "upgrade": True},
+        {"id": "close", "prompt": "The finished film holds on screen",
+         "say": "Light and timing.",
+         "camera_intent": "Static lockup, hold the frame.",
+         "duration": 1.5, "upgrade": False,
+         "first_keyframe": "close_first.png",
+         "last_keyframe": "close_last.png"},
+    ]
+
+
+def test_vo_word_budget_plan_refuses_over_budget():
+    from film_pipeline import vo_word_budget_plan
+    script = " ".join(f"word{i}" for i in range(40))
+    refused = vo_word_budget_plan(script, 10.0, aspect="9:16")
+    assert not refused["ok"]
+    assert refused["word_budget"] == 25
+    assert refused["words_to_cut"] == 15
+    assert refused["cut_words"] == [f"word{i}" for i in range(25, 40)]
+    ok = vo_word_budget_plan("The Living Pen draws every frame",
+                             10.0, aspect="9:16")
+    assert ok["ok"] and ok["word_count"] == 6
+    assert ok["headroom_words"] == 19
+    assert (ok["width"], ok["height"]) == (540, 960)
+    wide = vo_word_budget_plan("One two three", 10.0, aspect="16:9")
+    assert (wide["width"], wide["height"]) == (960, 540)
+    bad_aspect = vo_word_budget_plan("One two three", 10.0, aspect="4:3")
+    assert not bad_aspect["ok"]
+    assert any("aspect" in e for e in bad_aspect["errors"])
+
+
+def test_upgrade_manifest_plan_greybox_rules():
+    from film_pipeline import upgrade_manifest_plan
+    bad_keyframe = [dict(_animatic_shots()[1],
+                         first_keyframe="craft_first.png")]
+    refused = upgrade_manifest_plan(bad_keyframe)
+    assert not refused["ok"]
+    assert any("greybox" in e for e in refused["errors"])
+    bad_code = [dict(_animatic_shots()[0], first_keyframe="",
+                     last_keyframe="")]
+    refused2 = upgrade_manifest_plan(bad_code)
+    assert not refused2["ok"]
+    assert any("keyframe" in e for e in refused2["errors"])
+    plan = upgrade_manifest_plan(_animatic_shots(), fps=12)
+    assert plan["ok"] and plan["total_seconds"] == 4.5
+    assert plan["frames"] == 54 and plan["greybox_count"] == 1
+    assert [s["start"] for s in plan["shots"]] == [0.0, 1.5, 3.0]
+    assert plan["shots"][1]["first_keyframe"] == ""
+
+
+def test_render_animatic_deterministic_and_greybox():
+    import numpy as np
+    import tempfile
+
+    from film_pipeline import (draw_animatic_frame, render_animatic,
+                               upgrade_manifest_plan)
+    plan = upgrade_manifest_plan(_animatic_shots(), fps=12)
+    assert plan["ok"]
+    a = draw_animatic_frame(plan, 0.75)
+    b = draw_animatic_frame(plan, 0.75)
+    assert np.array_equal(a, b), "animatic frame must be deterministic"
+    assert a.shape == (960, 540, 3)
+    teal = a[395, 270].astype(int)
+    assert teal[2] - teal[0] > 30, f"code plate must be teal, got {teal}"
+    grey = draw_animatic_frame(plan, 2.25)[395, 270].astype(int)
+    assert max(grey) - min(grey) < 12, f"greybox plate must be grey, {grey}"
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "animatic.mp4")
+        rep = render_animatic(plan, out, fps=12, overwrite=False)
+        assert rep["ok"] and rep["frames"] == 54
+        assert rep["deterministic"] and len(rep["sha256"]) == 64
+        assert rep["shots"] == ["hook", "craft", "close"]
+        assert rep["greybox_count"] == 1
+        assert os.path.getsize(out) > 1000
+        try:
+            render_animatic(plan, out, fps=12, overwrite=False)
+            raise AssertionError("overwrite without flag rendered")
+        except ValueError:
+            pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

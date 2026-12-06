@@ -229,6 +229,10 @@ __all__ = [
     "launch_film_structure_plan",
     "draw_lens_shot_frame",
     "render_launch_film",
+    "vo_word_budget_plan",
+    "upgrade_manifest_plan",
+    "draw_animatic_frame",
+    "render_animatic",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -10210,6 +10214,393 @@ def render_launch_film(structure_plan, out_mp4, fps=24, overwrite=False):
             "duration": float(duration), "frames": total_frames,
             "slots": [s["slot"] for s in structure_plan["slots"]],
             "shots": [s["shot"] for s in structure_plan["slots"]],
+            "deterministic": bool(deterministic),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+_ANIMATIC_ASPECTS = {
+    "9:16": (540, 960),
+    "16:9": (960, 540),
+    "1:1": (720, 720),
+}
+
+
+def vo_word_budget_plan(script, target_seconds, aspect="9:16", wpm=150,
+                        reading_wpm=180):
+    """Gate a brief on its voiceover word budget.
+
+    Model only (alirezarezvani/claude-skills video-studio study, MIT --
+    nothing copied; original code): the director derives the aspect and
+    the VO word budget from the target length before any scene is built
+    (150 wpm spoken, 180 wpm reading). A script over budget is refused
+    with the exact words to cut -- the last ``words_to_cut`` words of
+    the script, named -- instead of speeding the voice up. Returns a
+    plan; renders nothing.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "aspect": aspect,
+            "target_seconds": target_seconds, "wpm": wpm,
+            "local_only": True, "paid_routes": False}
+    if not isinstance(script, str) or not script.strip():
+        errors.append("script must be a non-empty string")
+        return plan
+    if not _scene_json_number(target_seconds) \
+            or not 2 <= float(target_seconds) <= 600:
+        errors.append("target_seconds must be 2..600")
+        return plan
+    dims = _ANIMATIC_ASPECTS.get(aspect) if isinstance(aspect, str) \
+        else None
+    if dims is None:
+        errors.append("aspect must be 9:16, 16:9 or 1:1")
+        return plan
+    if not _scene_json_number(wpm) or not 60 <= float(wpm) <= 300:
+        errors.append("wpm must be 60..300")
+        return plan
+    if not _scene_json_number(reading_wpm) \
+            or not 60 <= float(reading_wpm) <= 400:
+        errors.append("reading_wpm must be 60..400")
+        return plan
+    words = script.split()
+    budget = int(float(target_seconds) * float(wpm) / 60.0)
+    spoken = len(words) / float(wpm) * 60.0
+    reading = len(words) / float(reading_wpm) * 60.0
+    plan.update({"word_count": len(words), "word_budget": budget,
+                 "spoken_seconds": round(spoken, 3),
+                 "reading_seconds": round(reading, 3),
+                 "width": dims[0], "height": dims[1]})
+    if len(words) > budget:
+        excess = len(words) - budget
+        plan["words_to_cut"] = excess
+        plan["cut_words"] = words[-excess:]
+        errors.append(
+            f"script is {len(words)} words, budget is {budget} at "
+            f"{wpm} wpm for {target_seconds} s -- cut {excess} words")
+        return plan
+    plan["ok"] = True
+    plan["headroom_words"] = budget - len(words)
+    return plan
+
+
+def upgrade_manifest_plan(shots, aspect="9:16", fps=24):
+    """Plan the provider-neutral upgrade manifest for an animatic.
+
+    Model only (alirezarezvani/claude-skills video-studio study, MIT --
+    nothing copied; original code): every shot carries a prompt, a
+    spoken line, a camera-intent sentence and a duration; shots marked
+    ``upgrade`` stay greybox placeholders and must never carry a
+    keyframe -- a greybox placeholder is never sent as a keyframe --
+    while a code shot needs its first and last keyframes named. Shots
+    tile one contiguous timeline from zero. Returns a plan; renders
+    nothing.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "aspect": aspect, "fps": fps,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+    dims = _ANIMATIC_ASPECTS.get(aspect) if isinstance(aspect, str) \
+        else None
+    if dims is None:
+        errors.append("aspect must be 9:16, 16:9 or 1:1")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    if not shots or not isinstance(shots, list):
+        errors.append("at least one shot is required")
+        return plan
+    seen, rows, cursor, greybox = set(), [], 0.0, 0
+    for shot in shots:
+        sid = str(shot.get("id", "")).strip() \
+            if isinstance(shot, dict) else ""
+        if not sid or sid in seen:
+            errors.append("shot ids must be unique and non-empty")
+            return plan
+        seen.add(sid)
+        prompt = str(shot.get("prompt", "")).strip()
+        say = str(shot.get("say", "")).strip()
+        intent = str(shot.get("camera_intent", "")).strip()
+        duration = shot.get("duration")
+        if not prompt:
+            errors.append(f"shot {sid} prompt is required")
+            return plan
+        if not say:
+            errors.append(f"shot {sid} say line is required")
+            return plan
+        if not intent:
+            errors.append(f"shot {sid} camera_intent is required")
+            return plan
+        if not _scene_json_number(duration) \
+                or not 0 < float(duration) <= 30:
+            errors.append(f"shot {sid} duration must be 0..30 s")
+            return plan
+        upgrade = bool(shot.get("upgrade", False))
+        first = str(shot.get("first_keyframe", "") or "").strip()
+        last = str(shot.get("last_keyframe", "") or "").strip()
+        if upgrade:
+            if first or last:
+                errors.append(
+                    f"shot {sid} is a greybox placeholder: a keyframe "
+                    "must never be sent for it")
+                return plan
+            greybox += 1
+        else:
+            if not first or not last:
+                errors.append(
+                    f"shot {sid} needs first_keyframe and last_keyframe")
+                return plan
+        duration = float(duration)
+        rows.append({"id": sid, "prompt": prompt, "say": say,
+                     "camera_intent": intent, "duration": duration,
+                     "start": round(cursor, 3),
+                     "end": round(cursor + duration, 3),
+                     "frames": int(round(duration * fps)),
+                     "upgrade": upgrade,
+                     "first_keyframe": first if not upgrade else "",
+                     "last_keyframe": last if not upgrade else ""})
+        cursor += duration
+    plan["ok"] = True
+    plan["shots"] = rows
+    plan["shot_count"] = len(rows)
+    plan["total_seconds"] = round(cursor, 3)
+    plan["frames"] = sum(r["frames"] for r in rows)
+    plan["greybox_count"] = greybox
+    plan["width"], plan["height"] = dims
+    return plan
+
+
+def _animatic_wrap(draw, words, font, max_width):
+    """Wrap words into lines that fit ``max_width`` (pixels)."""
+    lines, line = [], ""
+    for word in words:
+        trial = f"{line} {word}".strip()
+        if draw.textlength(trial, font=font) <= max_width or not line:
+            line = trial
+        else:
+            lines.append(line)
+            line = word
+    if line:
+        lines.append(line)
+    return lines
+
+
+def _animatic_shot_at(manifest, t):
+    """Return (shot, local_t) for absolute time ``t``."""
+    duration = manifest["total_seconds"]
+    t = min(max(float(t), 0.0), duration)
+    for shot in manifest["shots"]:
+        if shot["start"] <= t < shot["end"]:
+            return shot, t - shot["start"]
+    last = manifest["shots"][-1]
+    return last, last["duration"]
+
+
+def draw_animatic_frame(manifest, t):
+    """Draw one frame of a greybox animatic at time ``t`` (seconds).
+
+    Pure and deterministic: the same manifest and ``t`` always produce
+    the same RGB array. The current shot is a labelled plate -- grey
+    for an upgrade (greybox) shot, teal for a code shot -- with its
+    camera intent underneath, the spoken line word by word at the
+    bottom (past words lit, the current word amber, future words dim)
+    and a progress bar. Raises ``ValueError`` when the manifest plan
+    is not ``ok``.
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    if not isinstance(manifest, dict) or not manifest.get("ok"):
+        errors = manifest.get("errors") if isinstance(manifest, dict) \
+            else ["manifest must be a dict"]
+        raise ValueError("animatic manifest not ok: " + "; ".join(errors))
+    if not _scene_json_number(t) or t < 0:
+        raise ValueError("t must be a non-negative number")
+    width, height = manifest["width"], manifest["height"]
+    shot, local_t = _animatic_shot_at(manifest, t)
+    index = manifest["shots"].index(shot)
+    fonts = {}
+
+    def font_for(size):
+        size = max(1, int(round(size)))
+        if size not in fonts:
+            try:
+                fonts[size] = ImageFont.truetype(_SCENE_JSON_FONT, size)
+            except (OSError, ValueError):
+                fonts[size] = ImageFont.load_default()
+        return fonts[size]
+
+    img = Image.new("RGB", (width, height), (35, 42, 51))
+    draw = ImageDraw.Draw(img)
+    chip = f"SHOT {index + 1}/{manifest['shot_count']} — {shot['id']}"
+    chip_font = font_for(24)
+    tw = draw.textlength(chip, font=chip_font)
+    draw.rounded_rectangle([36, 36, 36 + tw + 28, 36 + 44], radius=11,
+                           fill=(245, 235, 215))
+    draw.text((36 + 14, 36 + 8), chip, fill=(31, 31, 31), font=chip_font)
+    plate = [48, 150, width - 48, 640]
+    if shot["upgrade"]:
+        draw.rounded_rectangle(plate, radius=20, fill=(150, 150, 150),
+                               outline=(200, 200, 200), width=3)
+        tag_font = font_for(40)
+        tag = "GREYBOX"
+        tw = draw.textlength(tag, font=tag_font)
+        draw.text(((width - tw) / 2, 300), tag, fill=(31, 31, 31),
+                  font=tag_font)
+        sub_font = font_for(24)
+        sub_lines = _animatic_wrap(
+            draw, "upgrade pending — placeholder only".split(),
+            sub_font, plate[2] - plate[0] - 64)
+        y = 360
+        for line in sub_lines:
+            tw = draw.textlength(line, font=sub_font)
+            draw.text(((width - tw) / 2, y), line, fill=(60, 60, 60),
+                      font=sub_font)
+            y += 34
+    else:
+        draw.rounded_rectangle(plate, radius=20, fill=(31, 78, 95),
+                               outline=(120, 180, 195), width=3)
+        prompt_font = font_for(30)
+        lines = _animatic_wrap(draw, shot["prompt"].split(),
+                               prompt_font, plate[2] - plate[0] - 64)
+        y = 300
+        for line in lines:
+            tw = draw.textlength(line, font=prompt_font)
+            draw.text(((width - tw) / 2, y), line, fill=(245, 235, 215),
+                      font=prompt_font)
+            y += 44
+    intent_font = font_for(22)
+    lines = _animatic_wrap(draw, shot["camera_intent"].split(),
+                           intent_font, width - 96)
+    y = 668
+    for line in lines:
+        tw = draw.textlength(line, font=intent_font)
+        draw.text(((width - tw) / 2, y), line, fill=(180, 188, 198),
+                  font=intent_font)
+        y += 32
+    words = shot["say"].split()
+    per_word = shot["duration"] / len(words)
+    caption_font = font_for(28)
+    cap_lines, line = [], []
+    for i, word in enumerate(words):
+        if line and draw.textlength(
+                " ".join(w for w, _ in line + [(word, i)]),
+                font=caption_font) > width - 96:
+            cap_lines.append(line)
+            line = []
+        line.append((word, i))
+    if line:
+        cap_lines.append(line)
+    y = 740
+    for line_words in cap_lines:
+        total_w = draw.textlength(
+            " ".join(w for w, _ in line_words), font=caption_font)
+        x = (width - total_w) / 2
+        for word, wi in line_words:
+            w_start = wi * per_word
+            w_end = w_start + per_word
+            if local_t >= w_end:
+                fill = (245, 235, 215)
+            elif local_t >= w_start:
+                fill = (232, 163, 61)
+            else:
+                fill = (120, 128, 138)
+            draw.text((x, y), word, fill=fill, font=caption_font)
+            x += draw.textlength(word + " ", font=caption_font)
+        y += 42
+    bar_y = height - 60
+    draw.rectangle([48, bar_y, width - 48, bar_y + 12], fill=(80, 88, 98))
+    frac = min(max(float(t) / manifest["total_seconds"], 0.0), 1.0)
+    draw.rectangle([48, bar_y, 48 + (width - 96) * frac, bar_y + 12],
+                   fill=(232, 163, 61))
+    return np.asarray(img)
+
+
+def render_animatic(manifest, out_mp4, fps=24, overwrite=False):
+    """Render a greybox animatic to an MP4, locally and deterministically.
+
+    Every frame is produced by :func:`draw_animatic_frame` -- the same
+    function a preview caller uses -- so the exported video is exactly
+    what the preview shows. Frames stream to a local ffmpeg (libx264,
+    yuv420p). Before encoding, the frame at the middle of the film is
+    drawn twice and compared byte for byte, proving the render path is
+    deterministic. A manifest plan that is not ``ok`` is rejected
+    instead of rendering. Returns a JSON-serialisable report (frame
+    count, output path and SHA-256). Refuses to overwrite *out_mp4*
+    unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(manifest, dict) or not manifest.get("ok"):
+        errors = manifest.get("errors") if isinstance(manifest, dict) \
+            else ["manifest must be a dict"]
+        raise ValueError("animatic manifest not ok: " + "; ".join(errors))
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if fps != manifest["fps"]:
+        raise ValueError("fps must match the manifest fps")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True to replace it")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width, height = manifest["width"], manifest["height"]
+    duration = manifest["total_seconds"]
+    total_frames = manifest["frames"]
+    mid_t = duration / 2.0
+    deterministic = draw_animatic_frame(
+        manifest, mid_t).tobytes() == draw_animatic_frame(
+            manifest, mid_t).tobytes()
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+    background = (35, 42, 51)
+
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for shot in manifest["shots"]:
+            for frame in range(shot["frames"]):
+                arr = draw_animatic_frame(
+                    manifest, shot["start"] + frame / fps)
+                if pad_w or pad_h:
+                    arr = np.pad(arr, ((0, pad_h), (0, pad_w), (0, 0)),
+                                 mode="constant", constant_values=0)
+                    arr[:, width:, :] = background
+                    arr[height:, :, :] = background
+                proc.stdin.write(arr.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "width": out_w, "height": out_h, "fps": fps,
+            "duration": float(duration), "frames": total_frames,
+            "shots": [s["id"] for s in manifest["shots"]],
+            "greybox_count": manifest["greybox_count"],
             "deterministic": bool(deterministic),
             "local_only": True, "paid_routes": False,
             "network_routes": False}
