@@ -17,7 +17,9 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       graph_countup.mp4 + graph_contact_sheet.jpg
       + graph_countup_report.json,
       math_explainer.mp4 + math_last_frame.png
-      + math_explainer_report.json.
+      + math_explainer_report.json,
+      taste_reel.mp4 + taste_last_frame.png
+      + taste_reel_report.json.
 """
 import json
 import os
@@ -34,11 +36,12 @@ from film_pipeline import (animatic_plan, concept_contract_plan,
                            render_motion_ir,
                            render_paper_collage_scene, render_scene_json,
                            render_scrub_piece, render_style_piece,
-                           render_thread_video,
+                           render_taste_reel, render_thread_video,
                            render_walkthrough, render_whiteboard_drawon,
                            run_pipeline, safe_area_contact_sheet_plan,
                            scrub_timeline_plan, story_grammar_plan,
-                           style_kit_plan, total_duration,
+                           style_kit_plan, taste_dials_plan,
+                           total_duration,
                            upgrade_manifest_plan, validate_storyboard,
                            vo_word_budget_plan)
 
@@ -516,6 +519,27 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(math_video, fh, indent=2)
 
+    taste = taste_dials_plan(
+        "high-end", 8, 6, 4, "A reel with taste",
+        "Three dials, five modes, zero defaults",
+        ["Asymmetric title", "Staggered cards", "Spring motion"],
+        "Try the dials", 4.0, fps=24)
+    assert taste["ok"], taste["errors"]
+    taste_video = render_taste_reel(
+        taste, os.path.join(OUT_DIR, "taste_reel.mp4"),
+        os.path.join(OUT_DIR, "taste_last_frame.png"),
+        fps=24, overwrite=True)
+    print("taste reel:", taste_video["mode"], taste_video["easing"],
+          taste_video["frames"], "frames,",
+          taste_video["duration"], "s, deterministic:",
+          taste_video["deterministic"])
+    print("wrote", taste_video["out_mp4"], taste_video["sha256"][:16])
+    print("wrote", taste_video["out_png"],
+          taste_video["png_sha256"][:16])
+    with open(os.path.join(OUT_DIR, "taste_reel_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(taste_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -533,7 +557,8 @@ def main():
                    "style_piece": style_video,
                    "scrub_piece": scrub_video,
                    "graph_countup": graph_video,
-                   "math_explainer": math_video}, fh, indent=2)
+                   "math_explainer": math_video,
+                   "taste_reel": taste_video}, fh, indent=2)
     print("wrote", out)
     return 0
 

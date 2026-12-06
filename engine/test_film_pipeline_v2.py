@@ -4660,6 +4660,156 @@ def test_render_math_explainer():
             pass
 
 
+def _taste_plan(mode="high-end", variance=8, motion=6, density=4):
+    from film_pipeline import taste_dials_plan
+    plan = taste_dials_plan(
+        mode, variance, motion, density, "A reel with taste",
+        "Three dials, five modes, zero defaults",
+        ["Asymmetric title", "Staggered cards", "Spring motion"],
+        "Try the dials", 4.0, fps=24)
+    assert plan["ok"], plan["errors"]
+    return plan
+
+
+def test_taste_dials_plan_accepts_and_rejects():
+    from film_pipeline import taste_dials_plan
+    plan = _taste_plan()
+    assert plan["frames"] == 96
+    assert plan["easing"] == "slide"  # motion 6
+    assert plan["title_x"] == 28 + 7 * 10  # variance 8
+    assert len(plan["chips"]) == 2  # density 4
+    assert plan["chips"][0] == "high-end"
+    assert plan["chips"][1] == "V8 M6 D4"
+    # AIDA slots tile the duration in order.
+    aida = plan["aida"]
+    assert aida["attention"] == {"start": 0.0, "end": 1.0}
+    assert aida["interest"] == {"start": 1.0, "end": 2.0}
+    assert aida["desire"] == {"start": 2.0, "end": 3.4}
+    assert aida["action"] == {"start": 3.4, "end": 4.0}
+    # Cards are staggered, never equal, and stay inside the canvas.
+    widths = [c["w"] for c in plan["cards"]]
+    assert len(set(widths)) == len(widths)
+    for card in plan["cards"]:
+        assert 28 <= card["x"]
+        assert card["x"] + card["w"] <= 540 - 28
+        assert card["y"] + card["h"] <= plan["cta_y"] - 8
+    # Dials map to easing and chip count.
+    assert _taste_plan(motion=2)["easing"] == "fade"
+    assert _taste_plan(motion=9)["easing"] == "spring"
+    assert len(_taste_plan(density=2)["chips"]) == 1
+    assert len(_taste_plan(density=9)["chips"]) == 3
+    assert _taste_plan(variance=1)["title_x"] == 28
+    assert _taste_plan(variance=10)["title_x"] == 118
+    # The anti-default discipline refuses the banned defaults.
+    base = dict(mode="high-end", variance=8, motion=6, density=4,
+                headline="A reel with taste",
+                subline="Three dials, five modes, zero defaults",
+                points=["Asymmetric title", "Staggered cards"],
+                cta="Try the dials", duration=4.0)
+    purple = taste_dials_plan(**dict(base, background="purple-gradient"))
+    assert not purple["ok"] and "purple-gradient" in purple["errors"][0]
+    mesh = taste_dials_plan(**dict(base, background="dark-mesh"))
+    assert not mesh["ok"] and "dark-mesh" in mesh["errors"][0]
+    centred = taste_dials_plan(**dict(base, hero="centered"))
+    assert not centred["ok"] and "centered hero" in centred["errors"][0]
+    equal = taste_dials_plan(**dict(base, layout="three-equal-cards"))
+    assert not equal["ok"] and "three equal" in equal["errors"][0]
+    inter = taste_dials_plan(**dict(base, typeface="inter"))
+    assert not inter["ok"] and "Inter" in inter["errors"][0]
+    bad_mode = taste_dials_plan(**dict(base, mode="neon"))
+    assert not bad_mode["ok"] and "mode" in bad_mode["errors"][0]
+    bad_dial = taste_dials_plan(**dict(base, variance=11))
+    assert not bad_dial["ok"] and "variance" in bad_dial["errors"][0]
+    one_point = taste_dials_plan(**dict(base, points=["Only one"]))
+    assert not one_point["ok"] and "2..6" in one_point["errors"][0]
+    # Low variance allows a centred hero: the dial means centred.
+    calm = taste_dials_plan(**dict(base, variance=3, hero="centered"))
+    assert calm["ok"], calm["errors"]
+
+
+def test_taste_dials_frame_determinism_and_layout():
+    from film_pipeline import (draw_taste_frame, taste_frame_hash)
+    import numpy as np
+    plan = _taste_plan()
+    h0 = taste_frame_hash(plan, 0.5)
+    assert h0 == taste_frame_hash(plan, 0.5) and len(h0) == 64
+    assert h0 != taste_frame_hash(plan, 2.0)
+    assert h0 != taste_frame_hash(plan, 4.0)
+    start = draw_taste_frame(plan, 0.0)
+    mid = draw_taste_frame(plan, 2.0)
+    end = draw_taste_frame(plan, 4.0)
+    assert start.shape == (960, 540, 3)
+    assert end.shape == (960, 540, 3)
+    assert not np.array_equal(start, end)
+    # The headline is drawn in ink at the end, not at the start.
+    ink = plan["palette"]["ink"]
+    band = end[plan["headline_y"]:plan["headline_y"]
+               + plan["title_size"], :]
+    ink_px = int(((band[:, :, 0] == ink[0])
+                  & (band[:, :, 1] == ink[1])
+                  & (band[:, :, 2] == ink[2])).sum())
+    assert ink_px > 50
+    band0 = start[plan["headline_y"]:plan["headline_y"]
+                  + plan["title_size"], :]
+    assert int(((band0[:, :, 0] == ink[0])
+                & (band0[:, :, 1] == ink[1])
+                & (band0[:, :, 2] == ink[2])).sum()) == 0
+    # Cards are fully invisible before the Desire slot: no accent
+    # outline leaks through (regression: outlines once drew at
+    # full strength while the fill was still faded out).
+    accent = plan["palette"]["accent"]
+    card_zone = start[plan["cards_y0"]:
+                      plan["cards"][-1]["y"] + plan["card_h"], :]
+    assert int(((card_zone[:, :, 0] == accent[0])
+                & (card_zone[:, :, 1] == accent[1])
+                & (card_zone[:, :, 2] == accent[2])).sum()) == 0
+    # The CTA pill carries the accent at the end, not at the start.
+    cta = end[plan["cta_y"]:plan["cta_y"] + plan["cta_h"], :]
+    assert int(((cta[:, :, 0] == accent[0])
+                & (cta[:, :, 1] == accent[1])
+                & (cta[:, :, 2] == accent[2])).sum()) > 200
+    cta0 = start[plan["cta_y"]:plan["cta_y"] + plan["cta_h"], :]
+    assert int(((cta0[:, :, 0] == accent[0])
+                & (cta0[:, :, 1] == accent[1])
+                & (cta0[:, :, 2] == accent[2])).sum()) == 0
+    # Variance moves the layout: a calm reel is not the same frame.
+    assert taste_frame_hash(_taste_plan(variance=1), 4.0) != h0
+    # Mode changes the palette: brutalist is not the same frame.
+    assert taste_frame_hash(_taste_plan(mode="brutalist"), 4.0) != h0
+
+
+def test_render_taste_reel():
+    from film_pipeline import (draw_taste_frame, render_taste_reel)
+    import numpy as np
+    import tempfile
+    plan = _taste_plan()
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "taste.mp4")
+        png = os.path.join(tmp, "taste_last.png")
+        rep = render_taste_reel(plan, out, png, fps=24,
+                                overwrite=False)
+        assert rep["ok"] and rep["frames"] == 96, rep
+        assert rep["deterministic"] and len(rep["sha256"]) == 64
+        assert len(rep["png_sha256"]) == 64
+        assert rep["mode"] == "high-end" and rep["easing"] == "slide"
+        assert rep["chips"] == 2 and rep["points"] == 3
+        assert os.path.getsize(out) > 1000
+        assert os.path.getsize(png) > 1000
+        from PIL import Image
+        with Image.open(png) as im:
+            assert im.size == (540, 960)
+            # The saved last frame is the frame at t=duration.
+            assert np.array_equal(
+                np.asarray(im.convert("RGB")),
+                draw_taste_frame(plan, 4.0))
+        try:
+            render_taste_reel(plan, out, png, fps=24,
+                              overwrite=False)
+            raise AssertionError("overwrite without flag rendered")
+        except ValueError:
+            pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

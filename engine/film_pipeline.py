@@ -262,6 +262,13 @@ __all__ = [
     "draw_math_frame",
     "math_frame_hash",
     "render_math_explainer",
+    # Taste dials (Leonxlnx/taste-skill-classics study, MIT -- model only).
+    "TASTE_MODES",
+    "TASTE_PALETTES",
+    "taste_dials_plan",
+    "draw_taste_frame",
+    "taste_frame_hash",
+    "render_taste_reel",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -12698,6 +12705,583 @@ def render_math_explainer(plan, out_mp4, out_png, fps=24,
             "frames": total_frames,
             "function": plan["function"],
             "steps": len(plan["steps"]),
+            "deterministic": bool(deterministic),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# Taste dials (Leonxlnx/taste-skill-classics study, MIT -- model only).
+TASTE_MODES = ("high-end", "minimalist", "brutalist", "gpt-taste",
+               "stitch")
+TASTE_PALETTES = {
+    "high-end": {"bg": (250, 246, 238), "ink": (28, 25, 23),
+                 "faint": (122, 113, 103), "accent": (178, 93, 58),
+                 "card": (255, 255, 255), "card_ink": (28, 25, 23)},
+    "minimalist": {"bg": (252, 252, 250), "ink": (17, 17, 17),
+                   "faint": (140, 140, 138), "accent": (90, 90, 88),
+                   "card": (244, 244, 242), "card_ink": (17, 17, 17)},
+    "brutalist": {"bg": (255, 255, 255), "ink": (0, 0, 0),
+                  "faint": (100, 100, 100), "accent": (220, 38, 38),
+                  "card": (0, 0, 0), "card_ink": (255, 255, 255)},
+    "gpt-taste": {"bg": (12, 12, 14), "ink": (245, 245, 240),
+                  "faint": (150, 150, 148), "accent": (255, 200, 40),
+                  "card": (30, 30, 34), "card_ink": (245, 245, 240)},
+    "stitch": {"bg": (248, 248, 246), "ink": (20, 20, 20),
+               "faint": (110, 110, 110), "accent": (0, 120, 120),
+               "card": (255, 255, 255), "card_ink": (20, 20, 20)},
+}
+_TASTE_TITLE_SIZE = {"high-end": 36, "minimalist": 34, "brutalist": 40,
+                     "gpt-taste": 44, "stitch": 30}
+_TASTE_BANNED_BACKGROUNDS = ("purple-gradient", "dark-mesh")
+_TASTE_BANNED_TYPEFACES = ("inter",)
+_TASTE_TYPEFACES = ("dejavu", "liberation", "mono", "inter")
+_TASTE_HEROES = ("asymmetric", "centered")
+_TASTE_LAYOUTS = ("staggered", "three-equal-cards")
+_TASTE_MAX_HEADLINE = 30
+_TASTE_MAX_SUBLINE = 42
+_TASTE_MAX_POINT = 40
+_TASTE_MAX_CTA = 24
+
+
+def _taste_ease(easing, p):
+    """Entrance easing for a taste-dial reel.
+
+    ``fade`` is linear, ``slide`` is Manim's smooth ease, ``spring``
+    is an ease-out-back overshoot (it passes 1.0 mid-flight and
+    settles back to exactly 1.0 at the end of the window).
+    """
+    p = min(1.0, max(0.0, float(p)))
+    if easing == "spring":
+        c1 = 1.70158
+        c3 = c1 + 1.0
+        return 1.0 + c3 * (p - 1.0) ** 3 + c1 * (p - 1.0) ** 2
+    if easing == "slide":
+        return p * p * (3.0 - 2.0 * p)
+    return p
+
+
+def _taste_mix(a, b, f):
+    """Blend colour ``a`` toward colour ``b`` by factor ``f`` (0..1)."""
+    f = min(1.0, max(0.0, float(f)))
+    return tuple(int(round(a[i] + (b[i] - a[i]) * f)) for i in range(3))
+
+
+def _taste_font(size, bold=False, mono=False, typeface="dejavu"):
+    """A taste-dial font: DejaVu by default, mono for the hard modes.
+
+    ``liberation`` falls back to DejaVu when the Liberation files
+    are absent; a missing file never raises here.
+    """
+    from PIL import ImageFont
+
+    size = max(1, int(round(size)))
+    base = "/usr/share/fonts/truetype/dejavu/"
+    if mono:
+        name = "DejaVuSansMono-Bold.ttf" if bold \
+            else "DejaVuSansMono.ttf"
+        path = base + name
+    elif typeface == "liberation":
+        path = "/usr/share/fonts/truetype/liberation/" \
+            + ("LiberationSans-Bold.ttf" if bold
+               else "LiberationSans-Regular.ttf")
+    else:
+        path = base + ("DejaVuSans-Bold.ttf" if bold
+                       else "DejaVuSans.ttf")
+    try:
+        return ImageFont.truetype(path, size)
+    except (OSError, ValueError):
+        try:
+            return ImageFont.truetype(_SCENE_JSON_FONT, size)
+        except (OSError, ValueError):
+            return ImageFont.load_default()
+
+
+def taste_dials_plan(mode, variance, motion, density, headline,
+                     subline, points, cta, duration, fps=24,
+                     hero="asymmetric", background="flat",
+                     typeface="dejavu", layout="staggered",
+                     width=540, height=960):
+    """Plan a dial-driven taste reel (``taste-skill-classics`` model).
+
+    Model only (Leonxlnx/taste-skill-classics study, MIT -- nothing
+    copied, no Node install): the classic taste skill's three
+    1..10 dials -- DESIGN_VARIANCE (centred and clean to
+    asymmetric), MOTION_INTENSITY (hover only to scroll-driven)
+    and VISUAL_DENSITY (spacious to dense) -- drive a 9:16 reel
+    in one of the five classic modes (high-end, minimalist,
+    brutalist, gpt-taste, stitch). The dials are not decoration:
+    variance sets the headline offset and the card stagger,
+    motion picks the entrance easing (fade / slide / spring),
+    density sets the chip count and the card spacing, and the
+    reel is laid out as an AIDA structure (headline = Attention,
+    subline = Interest, points = Desire, CTA = Action) tiling the
+    duration in order. The anti-default discipline is enforced,
+    not advised: a purple-gradient or dark-mesh hero, a centred
+    hero at variance >= 5, three equal feature cards, and the
+    Inter typeface are all refused with the reason named.
+    Returns a plan; renders nothing.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if mode not in TASTE_MODES:
+        errors.append(
+            "mode must be one of " + ", ".join(TASTE_MODES))
+        return plan
+    for name, value in (("variance", variance), ("motion", motion),
+                        ("density", density)):
+        if not isinstance(value, int) or isinstance(value, bool) \
+                or not 1 <= value <= 10:
+            errors.append(f"{name} must be an integer 1..10")
+            return plan
+    if background in _TASTE_BANNED_BACKGROUNDS:
+        errors.append(
+            f"{background} hero is a banned AI default: "
+            "use the mode's flat palette")
+        return plan
+    if background != "flat":
+        errors.append("background must be flat")
+        return plan
+    if hero not in _TASTE_HEROES:
+        errors.append("hero must be asymmetric or centered")
+        return plan
+    if hero == "centered" and variance >= 5:
+        errors.append(
+            "centered hero contradicts variance >= 5: "
+            "high variance is asymmetric")
+        return plan
+    if layout not in _TASTE_LAYOUTS:
+        errors.append("layout must be staggered or three-equal-cards")
+        return plan
+    if layout == "three-equal-cards":
+        errors.append(
+            "three equal feature cards is a banned AI default: "
+            "cards are staggered by variance")
+        return plan
+    if typeface not in _TASTE_TYPEFACES:
+        errors.append(
+            "typeface must be one of "
+            + ", ".join(_TASTE_TYPEFACES))
+        return plan
+    if typeface in _TASTE_BANNED_TYPEFACES:
+        errors.append(
+            "Inter is the banned default typeface: "
+            "use dejavu, liberation or mono")
+        return plan
+    if not isinstance(headline, str) or not headline.strip() \
+            or len(headline.strip()) > _TASTE_MAX_HEADLINE:
+        errors.append(
+            "headline must be a non-empty string of at most "
+            f"{_TASTE_MAX_HEADLINE} characters")
+        return plan
+    if not isinstance(subline, str) \
+            or len(subline.strip()) > _TASTE_MAX_SUBLINE:
+        errors.append(
+            "subline must be a string of at most "
+            f"{_TASTE_MAX_SUBLINE} characters")
+        return plan
+    if not isinstance(points, list) or not 2 <= len(points) <= 6:
+        errors.append("points must be a list of 2..6 strings")
+        return plan
+    for point in points:
+        if not isinstance(point, str) or not point.strip() \
+                or len(point.strip()) > _TASTE_MAX_POINT:
+            errors.append(
+                "each point must be a non-empty string of at most "
+                f"{_TASTE_MAX_POINT} characters")
+            return plan
+    if not isinstance(cta, str) or not cta.strip() \
+            or len(cta.strip()) > _TASTE_MAX_CTA:
+        errors.append(
+            "cta must be a non-empty string of at most "
+            f"{_TASTE_MAX_CTA} characters")
+        return plan
+    if not _scene_json_number(duration) or not 2 <= float(duration) <= 30:
+        errors.append("duration must be 2..30 s")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or width <= 0 or not isinstance(height, int) \
+            or isinstance(height, bool) or height <= 0:
+        errors.append("width and height must be positive integers")
+        return plan
+    duration = float(duration)
+    palette = TASTE_PALETTES[mode]
+    easing = "fade" if motion <= 3 else "slide" if motion <= 7 \
+        else "spring"
+    chip_count = 1 if density <= 3 else 2 if density <= 6 else 3
+    chips = [mode, f"V{variance} M{motion} D{density}",
+             f"{duration:g}s"][:chip_count]
+    title_size = _TASTE_TITLE_SIZE[mode]
+    title_x = 28 + (variance - 1) * 10
+    card_gap = 26 - density
+    card_h = 64 if len(points) <= 3 else 52 if len(points) <= 4 \
+        else 44
+    safe_top = round(height * GRAPH_SAFE_TOP_FRAC)
+    safe_bottom = height - round(height * GRAPH_SAFE_BOTTOM_FRAC)
+    headline_y = safe_top + 24
+    subline_y = headline_y + title_size + 18
+    chips_y = subline_y + 34
+    cards_y0 = chips_y + 52
+    cta_h = 56
+    cta_y = safe_bottom - 84
+    # AIDA slots tile the duration in order.
+    aida = {
+        "attention": {"start": 0.0, "end": round(0.25 * duration, 6)},
+        "interest": {"start": round(0.25 * duration, 6),
+                     "end": round(0.5 * duration, 6)},
+        "desire": {"start": round(0.5 * duration, 6),
+                   "end": round(0.85 * duration, 6)},
+        "action": {"start": round(0.85 * duration, 6),
+                   "end": duration},
+    }
+    cards = []
+    desire_span = aida["desire"]["end"] - aida["desire"]["start"]
+    for i, point in enumerate(points):
+        x = 28 + ((i * 17) % 40)
+        w = (width - 28 - x) - ((i * 23 + variance * 5) % 60)
+        cards.append({
+            "text": point.strip(),
+            "x": x, "w": w, "h": card_h,
+            "y": cards_y0 + i * (card_h + card_gap),
+            "enter": round(aida["desire"]["start"]
+                           + i * desire_span / len(points) * 0.8, 6),
+        })
+    if cards[-1]["y"] + card_h > cta_y - 8:
+        errors.append(
+            "cards do not fit between the chips and the CTA "
+            "at this size")
+        return plan
+    plan["ok"] = True
+    plan["mode"] = mode
+    plan["variance"] = variance
+    plan["motion"] = motion
+    plan["density"] = density
+    plan["easing"] = easing
+    plan["palette"] = palette
+    plan["chips"] = chips
+    plan["title_size"] = title_size
+    plan["title_x"] = title_x
+    plan["card_gap"] = card_gap
+    plan["card_h"] = card_h
+    plan["headline"] = headline.strip()
+    plan["subline"] = subline.strip()
+    plan["points"] = [p.strip() for p in points]
+    plan["cards"] = cards
+    plan["cta"] = cta.strip()
+    plan["aida"] = aida
+    plan["hero"] = hero
+    plan["background"] = background
+    plan["typeface"] = typeface
+    plan["layout"] = layout
+    plan["duration"] = duration
+    plan["fps"] = fps
+    plan["frames"] = int(round(duration * fps))
+    plan["width"] = width
+    plan["height"] = height
+    plan["safe_top"] = safe_top
+    plan["safe_bottom"] = safe_bottom
+    plan["headline_y"] = headline_y
+    plan["subline_y"] = subline_y
+    plan["chips_y"] = chips_y
+    plan["cards_y0"] = cards_y0
+    plan["cta_y"] = cta_y
+    plan["cta_h"] = cta_h
+    return plan
+
+
+def _taste_card_size(draw, card):
+    """Largest bold size (20..14) whose text fits inside the card."""
+    size = 20
+    while size > 14:
+        font = _taste_font(size, bold=True)
+        if draw.textlength(card["text"], font=font) \
+                <= card["w"] - 32:
+            break
+        size -= 2
+    return size
+
+
+def draw_taste_frame(plan, t):
+    """Draw one frame of a dial-driven taste reel at time ``t``.
+
+    Pure and deterministic: the same plan and time always produce
+    the same RGB array. The flat mode palette fills the canvas;
+    the headline enters on the Attention slot at the variance
+    offset, the subline and dial chips on Interest, the staggered
+    point cards on Desire (one per beat, each sliding in with the
+    motion easing), and the CTA pill on Action. Brutalist and
+    stitch use the mono face and square corners; stitch also
+    draws its spec border. Everything sits inside the Instagram
+    safe area. Raises ``ValueError`` when the plan is not ``ok``
+    or ``t`` is outside 0..duration.
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "cards" not in plan:
+        errors = plan.get("errors") if isinstance(plan, dict) \
+            else ["plan must be a dict"]
+        raise ValueError("taste dials plan not ok: "
+                         + "; ".join(errors))
+    if not _scene_json_number(t) \
+            or not 0.0 <= float(t) <= plan["duration"]:
+        raise ValueError("t must be inside 0..duration")
+    t = float(t)
+    width, height = plan["width"], plan["height"]
+    pal = plan["palette"]
+    bg, ink, faint = pal["bg"], pal["ink"], pal["faint"]
+    accent, card_bg, card_ink = (pal["accent"], pal["card"],
+                                 pal["card_ink"])
+    mono = plan["mode"] in ("brutalist", "stitch")
+    square = mono
+    easing = plan["easing"]
+    aida = plan["aida"]
+
+    def progress(start, end):
+        if end <= start:
+            return 1.0
+        return _taste_ease(easing, (t - start) / (end - start))
+
+    def faded(colour, q):
+        return _taste_mix(colour, bg, 1.0 - min(1.0, max(0.0, q)))
+
+    img = Image.new("RGB", (width, height), bg)
+    draw = ImageDraw.Draw(img)
+    if plan["mode"] == "stitch":
+        draw.rectangle([14, plan["safe_top"] - 16,
+                        width - 14, plan["safe_bottom"] + 16],
+                       outline=accent, width=2)
+        draw.text((28, plan["safe_top"] - 12), "SPEC",
+                  font=_taste_font(13, bold=True, mono=True), fill=accent)
+    # Mode tag above the headline.
+    draw.text((28, plan["safe_top"] + 2),
+              plan["mode"].upper(),
+              font=_taste_font(13, bold=True, mono=mono,
+                               typeface=plan["typeface"]),
+              fill=faint)
+    # Headline: Attention slot, variance offset, easing entrance.
+    att = aida["attention"]
+    q = progress(att["start"], att["end"])
+    size = plan["title_size"]
+    while size > 22:
+        font = _taste_font(size, bold=True, mono=mono,
+                           typeface=plan["typeface"])
+        if draw.textlength(plan["headline"], font=font) \
+                <= width - plan["title_x"] - 28:
+            break
+        size -= 2
+    rise = (1.0 - q) * 40 if easing != "fade" else 0.0
+    draw.text((plan["title_x"], plan["headline_y"] + rise),
+              plan["headline"],
+              font=_taste_font(size, bold=True, mono=mono,
+                               typeface=plan["typeface"]),
+              fill=faded(ink, q))
+    # Subline + chips: Interest slot.
+    inter = aida["interest"]
+    q_sub = progress(inter["start"], inter["end"])
+    rise_sub = (1.0 - q_sub) * 28 if easing != "fade" else 0.0
+    if plan["subline"]:
+        draw.text((28, plan["subline_y"] + rise_sub), plan["subline"],
+                  font=_taste_font(20, mono=mono,
+                                   typeface=plan["typeface"]),
+                  fill=faded(ink, q_sub))
+    for i, chip in enumerate(plan["chips"]):
+        chip_font = _taste_font(14, bold=True, mono=mono,
+                                typeface=plan["typeface"])
+        tw = draw.textlength(chip, font=chip_font)
+        chip_w = int(tw) + 20
+        chip_x = 28 + sum(
+            int(draw.textlength(c, font=chip_font)) + 32
+            for c in plan["chips"][:i])
+        q_chip = progress(inter["start"] + 0.15 * i,
+                          inter["start"] + 0.15 * i + 0.4)
+        draw.rounded_rectangle(
+            [chip_x, plan["chips_y"], chip_x + chip_w,
+             plan["chips_y"] + 28],
+            radius=0 if square else 14,
+            outline=faded(accent, q_chip), width=2)
+        draw.text((chip_x + 10, plan["chips_y"] + 6), chip,
+                  font=chip_font, fill=faded(ink, q_chip))
+    # Point cards: Desire slot, one per beat, staggered widths.
+    for card in plan["cards"]:
+        q_card = progress(card["enter"], card["enter"] + 0.5)
+        rise_card = (1.0 - q_card) * 36 if easing != "fade" else 0.0
+        x, y = card["x"], card["y"] + rise_card
+        card_outline = _taste_mix(accent, bg,
+                                  1.0 - min(1.0, q_card))
+        fill_now = _taste_mix(card_bg, bg, 1.0 - min(1.0, q_card))
+        text_now = _taste_mix(card_ink, fill_now,
+                              1.0 - min(1.0, q_card))
+        if square:
+            draw.rectangle([x, y, x + card["w"], y + card["h"]],
+                           fill=fill_now,
+                           outline=card_outline, width=3 if
+                           plan["mode"] == "brutalist" else 2)
+        else:
+            draw.rounded_rectangle(
+                [x, y, x + card["w"], y + card["h"]], radius=10,
+                fill=fill_now,
+                outline=card_outline, width=2)
+        draw.text((x + 16, y + card["h"] / 2 - 11), card["text"],
+                  font=_taste_font(_taste_card_size(draw, card),
+                                   bold=True, mono=mono,
+                                   typeface=plan["typeface"]),
+                  fill=text_now)
+    # CTA pill: Action slot.
+    act = aida["action"]
+    q_cta = progress(act["start"], act["start"] + 0.5)
+    rise_cta = (1.0 - q_cta) * 30 if easing != "fade" else 0.0
+    cta_font = _taste_font(20, bold=True, mono=mono,
+                           typeface=plan["typeface"])
+    cta_w = int(draw.textlength(plan["cta"], font=cta_font)) + 48
+    cta_x = (width - cta_w) // 2
+    cta_text = (12, 12, 14) if plan["mode"] == "gpt-taste" \
+        else (255, 255, 255)
+    if square:
+        draw.rectangle([cta_x, plan["cta_y"] + rise_cta,
+                        cta_x + cta_w,
+                        plan["cta_y"] + rise_cta + plan["cta_h"]],
+                       fill=_taste_mix(accent, bg,
+                                       1.0 - min(1.0, q_cta)))
+    else:
+        draw.rounded_rectangle(
+            [cta_x, plan["cta_y"] + rise_cta, cta_x + cta_w,
+             plan["cta_y"] + rise_cta + plan["cta_h"]],
+            radius=28,
+            fill=_taste_mix(accent, bg, 1.0 - min(1.0, q_cta)))
+    draw.text((cta_x + 24, plan["cta_y"] + rise_cta + 16),
+              plan["cta"],
+              font=cta_font, fill=faded(cta_text, q_cta))
+    return np.asarray(img)
+
+
+def taste_frame_hash(plan, t):
+    """SHA-256 of one taste-dial frame (the spec-change check).
+
+    A spec change that leaves the reel pixel-identical leaves this
+    hash unchanged; any visible change moves it. Same inputs always
+    give the same hash because :func:`draw_taste_frame` is
+    deterministic.
+    """
+    import hashlib
+
+    return hashlib.sha256(
+        draw_taste_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_taste_reel(plan, out_mp4, out_png, fps=24,
+                      overwrite=False):
+    """Render a dial-driven taste reel to MP4 + last-frame PNG.
+
+    Every frame is produced by :func:`draw_taste_frame` -- the same
+    function a preview caller uses -- so the exported video is
+    exactly what the preview shows. Frames stream to a local
+    ffmpeg (libx264, yuv420p). Before encoding, the frame at the
+    middle time is drawn twice and compared byte for byte, proving
+    the render path is deterministic. The last frame is also saved
+    as a PNG beside the MP4 -- the Manim verify loop's ``-s`` lever:
+    inspect the still before trusting the encode. A plan that is
+    not ``ok`` is rejected instead of rendering. Returns a
+    JSON-serialisable report (frame count, output paths and SHA-256
+    of both files). Refuses to overwrite either output unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+    from PIL import Image
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "cards" not in plan:
+        errors = plan.get("errors") if isinstance(plan, dict) \
+            else ["plan must be a dict"]
+        raise ValueError("taste dials plan not ok: "
+                         + "; ".join(errors))
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if fps != plan["fps"]:
+        raise ValueError("fps must match the plan")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True to replace it")
+    if os.path.exists(out_png) and not overwrite:
+        raise ValueError(
+            "out_png exists; pass overwrite=True to replace it")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width, height = plan["width"], plan["height"]
+    total_frames = plan["frames"]
+    duration = plan["duration"]
+    mid = duration / 2
+    deterministic = draw_taste_frame(
+        plan, mid).tobytes() == draw_taste_frame(plan, mid).tobytes()
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    png_parent = os.path.dirname(os.path.abspath(out_png))
+    os.makedirs(png_parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            t = frame / fps
+            arr = draw_taste_frame(plan, t)
+            if pad_w or pad_h:
+                arr = np.pad(arr, ((0, pad_h), (0, pad_w), (0, 0)),
+                             mode="constant", constant_values=0)
+                arr[:, width:, :] = plan["palette"]["bg"]
+                arr[height:, :, :] = plan["palette"]["bg"]
+            proc.stdin.write(arr.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    last = Image.fromarray(draw_taste_frame(plan, duration))
+    last.save(out_png, "PNG")
+
+    def _sha256(path):
+        digest = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "out_png": str(out_png),
+            "sha256": _sha256(out_mp4),
+            "png_sha256": _sha256(out_png),
+            "width": out_w, "height": out_h, "fps": fps,
+            "duration": float(duration),
+            "frames": total_frames,
+            "mode": plan["mode"],
+            "variance": plan["variance"],
+            "motion": plan["motion"],
+            "density": plan["density"],
+            "easing": plan["easing"],
+            "chips": len(plan["chips"]),
+            "points": len(plan["points"]),
             "deterministic": bool(deterministic),
             "local_only": True, "paid_routes": False,
             "network_routes": False}
