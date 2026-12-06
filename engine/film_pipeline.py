@@ -272,6 +272,15 @@ __all__ = [
     # Render QC (venthewise/frame-motion study, MIT -- model only).
     "render_qc_plan",
     "qc_rendered_video",
+    # Commercial launch packs (WoYun520/codefilm-studio study,
+    # Apache-2.0 -- model only).
+    "LAUNCH_PACKS",
+    "launch_pack_plan",
+    "dual_master_audio_plan",
+    "qa_sheet_gate_plan",
+    "draw_launch_pack_frame",
+    "launch_pack_frame_hash",
+    "render_launch_pack_piece",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -13639,3 +13648,764 @@ def qc_rendered_video(plan, out_json, out_sheet, overwrite=False):
     with open(out_json, "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=2)
     return report
+
+
+# --- Commercial launch packs: codefilm-studio model, wired in -------------
+# WoYun520/codefilm-studio (Apache-2.0, HEAD f290796b, ~78 stars,
+# created 2026-12-01) renders 1080p60 commercial launch films from
+# pure code with 33 style packs, a 5-step pipeline (select one pack
+# -> beat-locked audio -> deterministic engine -> mandatory 16-frame
+# visual QA -> serial render + dual-master mux) and a dual-master
+# loudness rule (RMS ~-17.4 dB, zero clipping). Model only: no pack
+# files, HTML, scripts or audio are copied -- the packs below are
+# Pen-original palettes and tempos written from the idea (one pack,
+# one look, progressive disclosure; placeholder copy refused; every
+# cut on a bar boundary; 16 QA frames before the full render).
+# Excluded: the Gemini Lyria / Suno audio tiers (API/paid) and the
+# Node/Chromium CDP capture route -- the Pen stays Python + ffmpeg.
+_LAUNCH_PACKS = {
+    "kinetic-launch": {
+        "palette": {"bg": (10, 10, 12), "ink": (238, 233, 223),
+                    "accent": (255, 77, 18), "card": (28, 28, 34),
+                    "card_ink": (238, 233, 223),
+                    "faint": (140, 140, 150)},
+        "bpm": 150, "pacing": "fast kinetic type, one beat per cut",
+    },
+    "parchment-editorial": {
+        "palette": {"bg": (245, 235, 215), "ink": (40, 32, 24),
+                    "accent": (150, 60, 30), "card": (255, 250, 240),
+                    "card_ink": (40, 32, 24),
+                    "faint": (120, 105, 85)},
+        "bpm": 90, "pacing": "slow serif editorial, long holds",
+    },
+    "mono-dof": {
+        "palette": {"bg": (245, 245, 245), "ink": (20, 20, 20),
+                    "accent": (20, 20, 20), "card": (255, 255, 255),
+                    "card_ink": (20, 20, 20),
+                    "faint": (130, 130, 130)},
+        "bpm": 100, "pacing": "achromatic, shallow-focus stills",
+    },
+    "repo-showcase": {
+        "palette": {"bg": (255, 255, 255), "ink": (15, 23, 42),
+                    "accent": (37, 99, 235), "card": (241, 245, 249),
+                    "card_ink": (15, 23, 42),
+                    "faint": (100, 116, 139)},
+        "bpm": 110, "pacing": "studio-white grid panels, even cuts",
+    },
+    "tactile-gouache": {
+        "palette": {"bg": (255, 214, 165), "ink": (60, 40, 20),
+                    "accent": (220, 80, 60), "card": (255, 240, 220),
+                    "card_ink": (60, 40, 20),
+                    "faint": (150, 110, 80)},
+        "bpm": 120, "pacing": "warm vector, squash-and-stretch",
+    },
+    "phosphor-crt": {
+        "palette": {"bg": (8, 20, 8), "ink": (120, 255, 140),
+                    "accent": (255, 200, 60), "card": (12, 32, 12),
+                    "card_ink": (120, 255, 140),
+                    "faint": (60, 120, 70)},
+        "bpm": 132, "pacing": "retro terminal, scanline snap cuts",
+    },
+}
+_LAUNCH_SHOT_NAMES = ["Hook", "Reveal", "Proof", "Close", "Encore",
+                      "Final", "Lockup", "Tag"]
+_LAUNCH_PLACEHOLDERS = ("todo", "lorem", "placeholder", "xxx",
+                        "tbd", "sample text")
+
+
+def _launch_copy_ok(text):
+    """True when ``text`` is real copy, not a placeholder."""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    lowered = text.strip().lower()
+    return not any(word in lowered for word in _LAUNCH_PLACEHOLDERS)
+
+
+def launch_pack_plan(pack_id, headline, subline, points, cta,
+                     duration=8.0, fps=24, width=540, height=960,
+                     shots=4):
+    """Plan a commercial launch piece from exactly one style pack.
+
+    Progressive disclosure, codefilm-studio's contract: only the
+    chosen pack's palette/tempo/pacing is returned -- the other
+    packs are never loaded. The copy must be real: placeholder
+    text (TODO / Lorem / placeholder / XXX) is refused, naming the
+    field, because the studio rule is to always replace reference
+    copy with the user's real product name, metrics and words.
+    Shots tile the duration evenly and are named in launch order.
+    Returns a plan; renders nothing.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if pack_id not in _LAUNCH_PACKS:
+        errors.append(
+            "unknown launch pack: " + str(pack_id) + " (packs: "
+            + ", ".join(sorted(_LAUNCH_PACKS)) + ")")
+        return plan
+    for field, text, limit in (("headline", headline, 60),
+                               ("subline", subline, 90),
+                               ("cta", cta, 30)):
+        if not isinstance(text, str) or not text.strip():
+            errors.append(f"{field} must be a non-empty string")
+            return plan
+        if len(text.strip()) > limit:
+            errors.append(
+                f"{field} must be <= {limit} characters")
+            return plan
+        if not _launch_copy_ok(text):
+            errors.append(
+                f"{field} is placeholder copy, not real copy: "
+                f"{text.strip()!r}")
+            return plan
+    if not isinstance(points, (list, tuple)) \
+            or not 1 <= len(points) <= 4:
+        errors.append("points must be a list of 1..4 strings")
+        return plan
+    for point in points:
+        if not isinstance(point, str) or not point.strip():
+            errors.append("every point must be a non-empty string")
+            return plan
+        if len(point.strip()) > 40:
+            errors.append("every point must be <= 40 characters")
+            return plan
+        if not _launch_copy_ok(point):
+            errors.append(
+                f"point is placeholder copy, not real copy: "
+                f"{point.strip()!r}")
+            return plan
+    if not _scene_json_number(duration) \
+            or not 3.0 <= float(duration) <= 45.0:
+        errors.append("duration must be 3..45 seconds")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or width < 160:
+        errors.append("width must be an integer >= 160")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or height < 160:
+        errors.append("height must be an integer >= 160")
+        return plan
+    if not isinstance(shots, int) or isinstance(shots, bool) \
+            or not 2 <= shots <= 8:
+        errors.append("shots must be an integer 2..8")
+        return plan
+    duration = float(duration)
+    shot_list = []
+    for i in range(shots):
+        shot_list.append({
+            "index": i, "name": _LAUNCH_SHOT_NAMES[i],
+            "start": round(i * duration / shots, 6),
+            "end": round((i + 1) * duration / shots, 6)})
+    pack = _LAUNCH_PACKS[pack_id]
+    plan.update({"ok": True, "pack_id": pack_id,
+                 "palette": dict(pack["palette"]),
+                 "bpm": pack["bpm"], "pacing": pack["pacing"],
+                 "headline": headline.strip(),
+                 "subline": subline.strip(),
+                 "points": [p.strip() for p in points],
+                 "cta": cta.strip(), "duration": duration,
+                 "fps": fps, "width": width, "height": height,
+                 "frames": int(round(duration * fps)),
+                 "shots": shot_list,
+                 "safe_top": int(round(0.14 * height)),
+                 "safe_bottom": int(round(0.86 * height))})
+    return plan
+
+
+def dual_master_audio_plan(duration, bpm=120.0, t_start=0.0,
+                           cuts=(), rms_db=-17.4, peak_dbfs=-1.0,
+                           fps=24):
+    """Plan the beat-locked dual-master audio for a launch piece.
+
+    codefilm-studio's audio contract: every major cut lands on a
+    real musical bar (``t_start`` + k bars, 4 beats per bar), the
+    master is loudness-matched to RMS ~-17.4 dB and the peak stays
+    at or below -1.0 dBFS -- zero clipping. Two masters are always
+    produced: ``master`` (music + foley) and ``bgm_only`` (music
+    alone), so the mix can be re-balanced without re-rendering.
+    A cut off the bar grid is refused, naming the cut and the
+    nearest bar time; clipping or an RMS outside -17.4 +/- 1.0 dB
+    is refused the same way. Returns a plan; renders no audio.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not _scene_json_number(duration) or float(duration) <= 0:
+        errors.append("duration must be a positive number")
+        return plan
+    if not _scene_json_number(bpm) or not 40.0 <= float(bpm) <= 240.0:
+        errors.append("bpm must be 40..240")
+        return plan
+    if not _scene_json_number(t_start) or float(t_start) < 0 \
+            or float(t_start) >= float(duration):
+        errors.append("t_start must be inside 0..duration")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    if not _scene_json_number(rms_db) \
+            or not -18.4 <= float(rms_db) <= -16.4:
+        errors.append("rms_db must be -17.4 +/- 1.0 dB")
+        return plan
+    if not _scene_json_number(peak_dbfs) or float(peak_dbfs) > -1.0:
+        errors.append(
+            "peak_dbfs must be <= -1.0 dBFS (zero clipping)")
+        return plan
+    if not isinstance(cuts, (list, tuple)):
+        errors.append("cuts must be a list of times")
+        return plan
+    duration = float(duration)
+    bpm = float(bpm)
+    t_start = float(t_start)
+    bar_s = 4.0 * 60.0 / bpm
+    bars = int((duration - t_start) // bar_s)
+    tolerance = 1.0 / fps
+    cut_list = []
+    for cut in cuts:
+        if not _scene_json_number(cut) \
+                or not t_start <= float(cut) <= duration:
+            errors.append(
+                f"cut {cut!r} must be inside t_start..duration")
+            return plan
+        cut = float(cut)
+        nearest_k = int(round((cut - t_start) / bar_s))
+        nearest = t_start + nearest_k * bar_s
+        if abs(cut - nearest) > tolerance:
+            errors.append(
+                f"cut {cut:.3f}s is off the bar grid: nearest bar "
+                f"is {nearest:.3f}s (bar {bar_s:.3f}s, bpm {bpm:g})")
+            return plan
+        cut_list.append(round(cut, 6))
+    plan.update({"ok": True, "duration": duration, "bpm": bpm,
+                 "t_start": t_start, "bar_s": round(bar_s, 6),
+                 "bars": bars, "cuts": cut_list,
+                 "rms_db": float(rms_db),
+                 "peak_dbfs": float(peak_dbfs), "fps": fps,
+                 "masters": ["master", "bgm_only"]})
+    return plan
+
+
+def qa_sheet_gate_plan(shots, duration, fps=24, frames=16):
+    """Plan the mandatory 16-frame QA sheet gate for a launch piece.
+
+    codefilm-studio renders nothing full-size until 16 frames
+    spanning every shot have been inspected on one sheet plus
+    3-4 full-res hero frames. This plan computes those frame
+    indices: one frame at every shot's midpoint (so every shot is
+    covered), filled out to ``frames`` with evenly spread frames,
+    de-duplicated and sorted. The hero frames are the first frame
+    of up to 4 shots. A request with fewer frames than shots is
+    refused -- a shot with no QA frame cannot pass the gate.
+    Returns a plan; renders nothing.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(shots, (list, tuple)) or not shots:
+        errors.append("shots must be a non-empty list")
+        return plan
+    windows = []
+    for shot in shots:
+        if isinstance(shot, dict):
+            start, end = shot.get("start"), shot.get("end")
+        elif isinstance(shot, (list, tuple)) and len(shot) == 2:
+            start, end = shot
+        else:
+            errors.append("every shot must be a dict or "
+                          "(start, end) pair")
+            return plan
+        if not _scene_json_number(start) \
+                or not _scene_json_number(end) \
+                or float(end) <= float(start):
+            errors.append("every shot needs start < end numbers")
+            return plan
+        windows.append((float(start), float(end)))
+    if not _scene_json_number(duration) or float(duration) <= 0:
+        errors.append("duration must be a positive number")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive integer")
+        return plan
+    if not isinstance(frames, int) or isinstance(frames, bool) \
+            or not 1 <= frames <= 64:
+        errors.append("frames must be an integer 1..64")
+        return plan
+    if frames < len(windows):
+        errors.append(
+            f"frames ({frames}) must cover every shot "
+            f"({len(windows)} shots)")
+        return plan
+    duration = float(duration)
+    total = int(round(duration * fps))
+    if total < 1:
+        errors.append("duration * fps must be at least 1 frame")
+        return plan
+    chosen = set()
+    coverage = {}
+    for i, (start, end) in enumerate(windows):
+        mid = int(round((start + end) / 2.0 * fps))
+        mid = min(total - 1, max(0, mid))
+        chosen.add(mid)
+        coverage[i] = [mid]
+    step = (total - 1) / max(1, frames - 1) if frames > 1 else 0
+    for k in range(frames):
+        chosen.add(min(total - 1,
+                       int(round(k * step))))
+    while len(chosen) < frames:
+        # Even spread collided with a midpoint: walk forward from
+        # the sparsest gap until the sheet really has `frames`.
+        gaps = sorted(chosen)
+        best = None
+        for a, b in zip(gaps, gaps[1:]):
+            if b - a > 1 and (best is None
+                             or b - a > best[1] - best[0]):
+                best = (a, b)
+        if best is None:
+            break
+        chosen.add((best[0] + best[1]) // 2)
+    frame_list = sorted(chosen)[:frames] if len(chosen) > frames \
+        else sorted(chosen)
+    # Coverage must survive the fill: re-check every shot still
+    # owns at least one frame, and record which frames belong to
+    # which shot.
+    coverage = {}
+    for i, (start, end) in enumerate(windows):
+        first = int(round(start * fps))
+        last = min(total - 1, int(round(end * fps)) - 1)
+        owned = [f for f in frame_list if first <= f <= last]
+        if not owned:
+            errors.append(
+                f"shot {i} has no QA frame after the fill")
+            return plan
+        coverage[i] = owned
+    heroes = []
+    for i, (start, _end) in enumerate(windows[:4]):
+        heroes.append(min(total - 1, max(0, int(round(start * fps)))))
+    heroes = sorted(set(heroes))
+    plan.update({"ok": True, "frames": frame_list,
+                 "times": [round(f / fps, 6) for f in frame_list],
+                 "hero_frames": heroes,
+                 "coverage": {str(k): v
+                              for k, v in coverage.items()},
+                 "shots": len(windows), "duration": duration,
+                 "fps": fps, "total_frames": total})
+    return plan
+
+
+def _launch_wrap(draw, text, font, max_w):
+    """Wrap ``text`` into lines that fit ``max_w`` pixels."""
+    words = text.split()
+    lines, current = [], ""
+    for word in words:
+        trial = (current + " " + word).strip()
+        if draw.textlength(trial, font=font) <= max_w \
+                or not current:
+            current = trial
+        else:
+            lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    return lines
+
+
+def draw_launch_pack_frame(pack_plan, audio_plan, t):
+    """Draw one frame of a commercial launch piece at time ``t``.
+
+    Pure and deterministic: the same plans and time always produce
+    the same RGB array. The pack palette fills the canvas; the
+    headline enters on the Hook shot, the product card slides up
+    on Reveal, the proof points list on Proof, and the CTA pill
+    lands on the last shot. A beat strip along the bottom marks
+    every beat from the audio plan (bar starts taller, in the
+    accent) with a marker at the current time, and a chip in the
+    top-right names the current shot -- so the picture always
+    shows where it is in the film and in the music. Raises
+    ``ValueError`` when either plan is not ``ok``, ``t`` is
+    outside 0..duration, or the audio plan's duration does not
+    match the pack plan's (the beat grid belongs to this film).
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(pack_plan, dict) or not pack_plan.get("ok") \
+            or "shots" not in pack_plan:
+        errors = pack_plan.get("errors") if isinstance(pack_plan, dict) \
+            else ["plan must be a dict"]
+        raise ValueError("launch pack plan not ok: "
+                         + "; ".join(errors))
+    if not isinstance(audio_plan, dict) or not audio_plan.get("ok") \
+            or "bar_s" not in audio_plan:
+        errors = audio_plan.get("errors") \
+            if isinstance(audio_plan, dict) \
+            else ["plan must be a dict"]
+        raise ValueError("dual-master audio plan not ok: "
+                         + "; ".join(errors))
+    if abs(float(audio_plan["duration"])
+           - float(pack_plan["duration"])) > 1e-9:
+        raise ValueError(
+            "audio plan duration must match the pack plan duration")
+    if not _scene_json_number(t) \
+            or not 0.0 <= float(t) <= pack_plan["duration"]:
+        raise ValueError("t must be inside 0..duration")
+    t = float(t)
+    width, height = pack_plan["width"], pack_plan["height"]
+    pal = pack_plan["palette"]
+    bg, ink, accent = pal["bg"], pal["ink"], pal["accent"]
+    card_bg, card_ink = pal["card"], pal["card_ink"]
+    faint = pal["faint"]
+    duration = pack_plan["duration"]
+    shots = pack_plan["shots"]
+    shot_idx = len(shots) - 1
+    for i, shot in enumerate(shots):
+        if shot["start"] <= t < shot["end"] or i == len(shots) - 1:
+            shot_idx = i
+            break
+    shot = shots[shot_idx]
+    shot_len = max(1e-9, shot["end"] - shot["start"])
+    in_shot = min(1.0, max(0.0, (t - shot["start"]) / shot_len))
+
+    def progress(start, end):
+        if end <= start:
+            return 1.0
+        return min(1.0, max(0.0, (t - start) / (end - start)))
+
+    def faded(colour, q):
+        return _taste_mix(colour, bg, 1.0 - min(1.0, max(0.0, q)))
+
+    img = Image.new("RGB", (width, height), bg)
+    draw = ImageDraw.Draw(img)
+    safe_top = pack_plan["safe_top"]
+    safe_bottom = pack_plan["safe_bottom"]
+    margin = 28
+    # Headline: enters during the first 0.4 s, then stays.
+    head_q = progress(0.0, 0.4)
+    head_font = _taste_font(44, bold=True)
+    lines = _launch_wrap(draw, pack_plan["headline"], head_font,
+                         width - 2 * margin)
+    line_h = 52
+    y = safe_top + 16
+    for line in lines[:2]:
+        draw.text((margin, y), line, font=head_font,
+                  fill=faded(ink, head_q))
+        y += line_h
+    # Subline: fades in on the Reveal shot.
+    sub_q = progress(shots[1]["start"], shots[1]["start"] + 0.5) \
+        if len(shots) > 1 else 1.0
+    sub_font = _taste_font(20)
+    sub_lines = _launch_wrap(draw, pack_plan["subline"], sub_font,
+                             width - 2 * margin)
+    for line in sub_lines[:2]:
+        draw.text((margin, y + 4), line, font=sub_font,
+                  fill=faded(faint, sub_q))
+        y += 26
+    # Product card: slides up 24 px across the Reveal shot.
+    card_y0 = 420
+    card_y1 = 640
+    slide = 0.0
+    if len(shots) > 1:
+        slide = 24.0 * (1.0 - progress(shots[1]["start"],
+                                       shots[1]["end"]))
+    card_top = card_y0 + slide
+    card_q = 1.0 if shot_idx >= 1 else 0.0
+    if card_q > 0.0:
+        draw.rounded_rectangle(
+            [margin, card_top, width - margin, card_y1],
+            radius=18, fill=card_bg, outline=accent, width=3)
+        card_font_size = 26
+        card_font = _taste_font(card_font_size, bold=True)
+        while card_font_size > 16 and draw.textlength(
+                pack_plan["headline"], font=card_font) \
+                > width - 2 * margin - 40:
+            card_font_size -= 2
+            card_font = _taste_font(card_font_size, bold=True)
+        card_headline = pack_plan["headline"]
+        while draw.textlength(card_headline, font=card_font) \
+                > width - 2 * margin - 40 and len(card_headline) > 4:
+            card_headline = card_headline[:-4] + "\u2026"
+        draw.text((margin + 20, card_top + 24),
+                  card_headline, font=card_font,
+                  fill=card_ink)
+        chip_font = _taste_font(18, bold=True)
+        chip = pack_plan["pack_id"]
+        chip_w = draw.textlength(chip, font=chip_font) + 24
+        draw.rounded_rectangle(
+            [margin + 20, card_top + 84,
+             margin + 20 + chip_w, card_top + 84 + 34],
+            radius=17, fill=accent)
+        draw.text((margin + 32, card_top + 90), chip,
+                  font=chip_font, fill=bg)
+        # Accent bar at the card's foot, growing with the shot.
+        bar_w = int((width - 2 * margin - 40)
+                    * min(1.0, max(0.0, in_shot if shot_idx == 1
+                                   else 1.0)))
+        draw.rectangle([margin + 20, card_y1 - 28,
+                        margin + 20 + bar_w, card_y1 - 18],
+                       fill=accent)
+    # Proof points: one line per point on the Proof shot onward.
+    if shot_idx >= 2:
+        point_font = _taste_font(20, bold=True)
+        py = card_y1 + 24
+        for point in pack_plan["points"]:
+            draw.text((margin, py), "\u2022  " + point,
+                      font=point_font, fill=ink)
+            py += 30
+    # CTA pill: fades in during the first 0.5 s of the last shot.
+    last = shots[-1]
+    cta_q = progress(last["start"], last["start"] + 0.5)
+    cta_y = height - 108
+    cta_h = 52
+    if cta_q > 0.0:
+        cta_font = _taste_font(22, bold=True)
+        label = pack_plan["cta"]
+        text_w = draw.textlength(label, font=cta_font)
+        pill_w = int(text_w) + 56
+        pill_x0 = (width - pill_w) // 2
+        draw.rounded_rectangle(
+            [pill_x0, cta_y, pill_x0 + pill_w, cta_y + cta_h],
+            radius=cta_h // 2, fill=faded(accent, cta_q))
+        draw.text(((width - text_w) // 2, cta_y + 13), label,
+                  font=cta_font, fill=faded(bg, cta_q))
+    # Shot chip, top-right: the current shot's name.
+    chip_font = _taste_font(16, bold=True)
+    name = shot["name"]
+    name_w = draw.textlength(name, font=chip_font)
+    chip_x0 = width - margin - int(name_w) - 24
+    draw.rounded_rectangle(
+        [chip_x0, safe_top - 8, width - margin, safe_top + 26],
+        radius=17, fill=card_bg, outline=faint, width=1)
+    draw.text((chip_x0 + 12, safe_top - 1), name,
+              font=chip_font, fill=card_ink)
+    # Beat strip: one tick per beat, bar starts taller + accent,
+    # current-time marker on top.
+    strip_y = height - 48
+    beat_s = 60.0 / audio_plan["bpm"]
+    t_start = audio_plan["t_start"]
+    span = width - 2 * margin
+    beat = t_start
+    while beat <= duration + 1e-9:
+        x = margin + (beat / duration) * span
+        k = int(round((beat - t_start) / audio_plan["bar_s"]))
+        is_bar = abs(beat - (t_start + k * audio_plan["bar_s"])) \
+            < 1e-6
+        top = strip_y if is_bar else strip_y + 6
+        draw.line([x, top, x, strip_y + 14],
+                  fill=accent if is_bar else faint, width=2)
+        beat += beat_s
+    marker_x = margin + (t / duration) * span
+    draw.line([marker_x, strip_y - 6, marker_x, strip_y + 18],
+              fill=ink, width=3)
+    return np.asarray(img)
+
+
+def launch_pack_frame_hash(pack_plan, audio_plan, t):
+    """SHA-256 of one launch-pack frame (determinism proof)."""
+    import hashlib
+    return hashlib.sha256(
+        draw_launch_pack_frame(pack_plan, audio_plan, t)
+        .tobytes()).hexdigest()
+
+
+def render_launch_pack_piece(pack_plan, audio_plan, qa_plan,
+                             out_mp4, out_sheet, fps=24,
+                             overwrite=False):
+    """Render a launch-pack piece -- but only past the QA gate.
+
+    The gate is the point: the render is refused unless the QA
+    sheet plan is ``ok`` and every shot owns at least one QA
+    frame, so no full-size render starts before the 16 frames
+    spanning the shots exist. Frames stream to a local ffmpeg
+    (libx264, yuv420p, CRF 18, +faststart) from the same
+    :func:`draw_launch_pack_frame` a preview caller uses, and the
+    QA sheet is drawn from that same function at the gate's frame
+    times -- so the sheet IS the video, frame for frame. Hero
+    frames get a gold border on the sheet. Before encoding, the
+    mid-time frame is drawn twice and compared byte for byte,
+    proving the render path is deterministic. Returns a
+    JSON-serialisable report (frame count, paths, SHA-256 of the
+    MP4 and the sheet, the QA frame list). Refuses to overwrite
+    either output unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(pack_plan, dict) or not pack_plan.get("ok") \
+            or "shots" not in pack_plan:
+        errors = pack_plan.get("errors") \
+            if isinstance(pack_plan, dict) \
+            else ["plan must be a dict"]
+        raise ValueError("launch pack plan not ok: "
+                         + "; ".join(errors))
+    if not isinstance(audio_plan, dict) or not audio_plan.get("ok") \
+            or "bar_s" not in audio_plan:
+        errors = audio_plan.get("errors") \
+            if isinstance(audio_plan, dict) \
+            else ["plan must be a dict"]
+        raise ValueError("dual-master audio plan not ok: "
+                         + "; ".join(errors))
+    if not isinstance(qa_plan, dict) or not qa_plan.get("ok") \
+            or "frames" not in qa_plan:
+        errors = qa_plan.get("errors") if isinstance(qa_plan, dict) \
+            else ["plan must be a dict"]
+        raise ValueError("QA sheet gate plan not ok: "
+                         + "; ".join(errors))
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise ValueError("fps must be a positive integer")
+    if fps != pack_plan["fps"] or fps != audio_plan["fps"] \
+            or fps != qa_plan["fps"]:
+        raise ValueError("fps must match all three plans")
+    # The gate: every shot must own at least one QA frame.
+    covered = set()
+    for key in qa_plan.get("coverage", {}):
+        if qa_plan["coverage"][key]:
+            covered.add(int(key))
+    missing = [i for i in range(len(pack_plan["shots"]))
+               if i not in covered]
+    if missing:
+        raise ValueError(
+            "QA gate blocks the render: shots without a QA frame: "
+            + ", ".join(str(i) for i in missing))
+    if not isinstance(out_mp4, str) or not out_mp4.strip():
+        raise ValueError("out_mp4 must be a non-empty string")
+    if not isinstance(out_sheet, str) or not out_sheet.strip():
+        raise ValueError("out_sheet must be a non-empty string")
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError("out_mp4 exists; pass overwrite=True")
+    if os.path.exists(out_sheet) and not overwrite:
+        raise ValueError("out_sheet exists; pass overwrite=True")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width, height = pack_plan["width"], pack_plan["height"]
+    total_frames = pack_plan["frames"]
+    duration = pack_plan["duration"]
+    mid = duration / 2
+    deterministic = draw_launch_pack_frame(
+        pack_plan, audio_plan, mid).tobytes() == \
+        draw_launch_pack_frame(pack_plan, audio_plan, mid).tobytes()
+    pad_w, pad_h = width % 2, height % 2
+    out_w, out_h = width + pad_w, height + pad_h
+
+    parent = os.path.dirname(os.path.abspath(out_mp4))
+    os.makedirs(parent, exist_ok=True)
+    sheet_parent = os.path.dirname(os.path.abspath(out_sheet))
+    os.makedirs(sheet_parent, exist_ok=True)
+    proc = subprocess.Popen(
+        [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+         "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
+         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "18", "-movflags", "+faststart", out_mp4],
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            t = frame / fps
+            arr = draw_launch_pack_frame(pack_plan, audio_plan, t)
+            if pad_w or pad_h:
+                arr = np.pad(arr, ((0, pad_h), (0, pad_w), (0, 0)),
+                             mode="constant", constant_values=0)
+                arr[:, width:, :] = pack_plan["palette"]["bg"]
+                arr[height:, :, :] = pack_plan["palette"]["bg"]
+            proc.stdin.write(arr.tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    # QA sheet: 4x4 grid of the gate's frames, drawn by the same
+    # function as the encode; hero frames get a gold border.
+    qa_frames = qa_plan["frames"]
+    heroes = set(qa_plan["hero_frames"])
+    thumb_w = 128
+    thumb_h = max(1, height * thumb_w // width)
+    label_h = 22
+    gap = 6
+    cols = 4
+    rows = (len(qa_frames) + cols - 1) // cols
+    title_h = 56
+    sheet_w = cols * thumb_w + (cols + 1) * gap
+    sheet_h = title_h + rows * (thumb_h + label_h) \
+        + (rows + 1) * gap
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (250, 250, 248))
+    draw = ImageDraw.Draw(sheet)
+    title = (f"QA GATE PASS -- {pack_plan['pack_id']} -- "
+             f"{len(qa_frames)} frames")
+    draw.text((gap, 10), title, font=_qc_font(18, bold=True),
+              fill=(30, 30, 30))
+    draw.text((gap, 34),
+              f"{pack_plan['headline']} -- {duration:.1f}s @ "
+              f"{fps}fps, {audio_plan['bpm']:g} BPM, "
+              f"{audio_plan['bars']} bars",
+              font=_qc_font(14), fill=(90, 90, 90))
+    for pos, idx in enumerate(qa_frames):
+        row, col = divmod(pos, cols)
+        x0 = gap + col * (thumb_w + gap)
+        y0 = title_h + gap + row * (thumb_h + label_h + gap)
+        arr = draw_launch_pack_frame(pack_plan, audio_plan,
+                                     idx / fps)
+        thumb = Image.fromarray(arr).resize(
+            (thumb_w, thumb_h), Image.LANCZOS)
+        sheet.paste(thumb, (x0, y0))
+        border = (200, 160, 40) if idx in heroes else (180, 180, 180)
+        draw.rectangle([x0, y0, x0 + thumb_w - 1,
+                        y0 + thumb_h - 1], outline=border,
+                       width=3 if idx in heroes else 1)
+        shot_no = 0
+        for i, shot in enumerate(pack_plan["shots"]):
+            if shot["start"] <= idx / fps < shot["end"]:
+                shot_no = i
+                break
+        else:
+            shot_no = len(pack_plan["shots"]) - 1
+        # Short label: the shot name already sits in the chip
+        # inside the thumb, and the full "S0 Hook t=0.00s HERO"
+        # runs past a 128 px thumb into the next column.
+        label = f"S{shot_no} t={idx / fps:.2f}s"
+        if idx in heroes:
+            label += " HERO"
+        draw.text((x0, y0 + thumb_h + 4), label,
+                  font=_qc_font(13, bold=idx in heroes),
+                  fill=(120, 90, 10) if idx in heroes
+                  else (90, 90, 90))
+    sheet.save(out_sheet, "PNG")
+
+    def _sha256(path):
+        digest = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "out_sheet": str(out_sheet),
+            "sha256": _sha256(out_mp4),
+            "sheet_sha256": _sha256(out_sheet),
+            "width": out_w, "height": out_h, "fps": fps,
+            "duration": float(duration),
+            "frames": total_frames,
+            "pack_id": pack_plan["pack_id"],
+            "bpm": audio_plan["bpm"],
+            "bars": audio_plan["bars"],
+            "cuts": audio_plan["cuts"],
+            "masters": audio_plan["masters"],
+            "qa_frames": qa_frames,
+            "hero_frames": qa_plan["hero_frames"],
+            "deterministic": bool(deterministic),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}

@@ -4929,6 +4929,187 @@ def test_qc_rendered_video_flags_synthetic_pop():
         assert rep["frozen_spans"][0][0] == 0
 
 
+def _launch_pack():
+    from film_pipeline import launch_pack_plan
+    plan = launch_pack_plan(
+        "kinetic-launch", "Living Pen",
+        "A film made of code, frame by frame",
+        ["Deterministic frames", "Beat-locked cuts"],
+        "Try the Pen", 4.0, fps=24, shots=4)
+    assert plan["ok"], plan["errors"]
+    return plan
+
+
+def _launch_audio():
+    from film_pipeline import dual_master_audio_plan
+    plan = dual_master_audio_plan(4.0, bpm=120, t_start=0.0,
+                                  cuts=[2.0], rms_db=-17.4,
+                                  peak_dbfs=-1.0, fps=24)
+    assert plan["ok"], plan["errors"]
+    return plan
+
+
+def _launch_gate(pack=None):
+    from film_pipeline import qa_sheet_gate_plan
+    pack = pack or _launch_pack()
+    plan = qa_sheet_gate_plan(pack["shots"], 4.0, fps=24, frames=16)
+    assert plan["ok"], plan["errors"]
+    return plan
+
+
+def test_launch_pack_plans_accept_and_reject():
+    from film_pipeline import (dual_master_audio_plan,
+                               launch_pack_plan, qa_sheet_gate_plan)
+    import tempfile
+    pack = _launch_pack()
+    assert pack["pack_id"] == "kinetic-launch"
+    assert pack["bpm"] == 150 and pack["frames"] == 96
+    assert [s["name"] for s in pack["shots"]] == [
+        "Hook", "Reveal", "Proof", "Close"]
+    assert pack["shots"][1]["start"] == 1.0
+    assert pack["shots"][-1]["end"] == 4.0
+    bad = launch_pack_plan("apple-style", "Living Pen", "Sub",
+                           ["One"], "Go", 4.0)
+    assert not bad["ok"] and "unknown launch pack" in bad["errors"][0]
+    bad = launch_pack_plan("kinetic-launch", "TODO: headline",
+                           "Sub", ["One"], "Go", 4.0)
+    assert not bad["ok"] and "placeholder" in bad["errors"][0]
+    bad = launch_pack_plan("kinetic-launch", "Living Pen",
+                           "Lorem ipsum dolor", ["One"], "Go", 4.0)
+    assert not bad["ok"] and "placeholder" in bad["errors"][0]
+    bad = launch_pack_plan("kinetic-launch", "Living Pen", "Sub",
+                           ["One"], "Go", 2.0)
+    assert not bad["ok"] and "duration" in bad["errors"][0]
+    bad = launch_pack_plan("kinetic-launch", "Living Pen", "Sub",
+                           ["One"], "Go", 4.0, shots=1)
+    assert not bad["ok"] and "shots" in bad["errors"][0]
+    # Dual-master audio: cuts on the bar grid pass (120 BPM ->
+    # 2.0 s bars; 2.0 s is bar 1).
+    audio = _launch_audio()
+    assert audio["bar_s"] == 2.0 and audio["bars"] == 2
+    assert audio["cuts"] == [2.0]
+    assert audio["masters"] == ["master", "bgm_only"]
+    bad = dual_master_audio_plan(4.0, bpm=120, cuts=[1.0])
+    assert not bad["ok"] and "off the bar grid" in bad["errors"][0]
+    assert "2.000s" in bad["errors"][0]
+    bad = dual_master_audio_plan(4.0, bpm=120, peak_dbfs=0.0)
+    assert not bad["ok"] and "clipping" in bad["errors"][0]
+    bad = dual_master_audio_plan(4.0, bpm=120, rms_db=-15.0)
+    assert not bad["ok"] and "rms_db" in bad["errors"][0]
+    bad = dual_master_audio_plan(4.0, bpm=120, cuts=[5.0])
+    assert not bad["ok"] and "inside t_start..duration" \
+        in bad["errors"][0]
+    # QA sheet gate: 16 frames, every shot covered, heroes are
+    # shot starts.
+    gate = _launch_gate(pack)
+    assert len(gate["frames"]) == 16
+    assert gate["frames"] == sorted(set(gate["frames"]))
+    assert gate["total_frames"] == 96
+    assert gate["hero_frames"] == [0, 24, 48, 72]
+    for i in range(4):
+        assert gate["coverage"][str(i)], gate["coverage"]
+    bad = qa_sheet_gate_plan(pack["shots"], 4.0, fps=24, frames=2)
+    assert not bad["ok"] and "must cover every shot" \
+        in bad["errors"][0]
+
+
+def test_launch_pack_frame_determinism_and_layout():
+    from film_pipeline import (draw_launch_pack_frame,
+                               launch_pack_frame_hash)
+    import numpy as np
+    pack = _launch_pack()
+    audio = _launch_audio()
+    first = draw_launch_pack_frame(pack, audio, 2.0)
+    second = draw_launch_pack_frame(pack, audio, 2.0)
+    assert first.shape == (960, 540, 3)
+    assert np.array_equal(first, second)
+    assert launch_pack_frame_hash(pack, audio, 2.0) == \
+        launch_pack_frame_hash(pack, audio, 2.0)
+    assert len(launch_pack_frame_hash(pack, audio, 2.0)) == 64
+    # Different shots look different.
+    early = draw_launch_pack_frame(pack, audio, 0.2)
+    late = draw_launch_pack_frame(pack, audio, 3.9)
+    assert not np.array_equal(early, late)
+    # CTA pill is fully in at the end: a pixel on its top edge,
+    # above the label text, is the accent colour. Pill top edge
+    # y = height - 108 = 852; the label starts at y = 865.
+    accent = pack["palette"]["accent"]
+    assert tuple(late[854, 270]) == accent
+    # A bar-start beat tick at t=0 is accent: strip y = height-48.
+    assert tuple(early[918, 28]) == accent
+    # The product card is absent on the Hook shot and present on
+    # Reveal: the card's centre differs from the background only
+    # once the card has entered.
+    bg = pack["palette"]["bg"]
+    assert tuple(early[530, 270]) == bg
+    assert tuple(late[530, 270]) != bg
+    # Mismatched audio duration is refused, not silently drawn.
+    from film_pipeline import dual_master_audio_plan
+    wrong = dual_master_audio_plan(6.0, bpm=120, fps=24)
+    assert wrong["ok"], wrong["errors"]
+    try:
+        draw_launch_pack_frame(pack, wrong, 1.0)
+        raise AssertionError("duration mismatch drew")
+    except ValueError:
+        pass
+    try:
+        draw_launch_pack_frame(pack, audio, 5.0)
+        raise AssertionError("t outside duration drew")
+    except ValueError:
+        pass
+
+
+def test_render_launch_pack_piece():
+    from film_pipeline import (qa_sheet_gate_plan,
+                               render_launch_pack_piece)
+    import tempfile
+    pack = _launch_pack()
+    audio = _launch_audio()
+    gate = _launch_gate(pack)
+    with tempfile.TemporaryDirectory() as tmp:
+        mp4 = os.path.join(tmp, "launch_pack.mp4")
+        sheet = os.path.join(tmp, "launch_pack_qa_sheet.png")
+        rep = render_launch_pack_piece(pack, audio, gate, mp4,
+                                       sheet, fps=24)
+        assert rep["ok"] and rep["frames"] == 96, rep
+        assert rep["fps"] == 24 and rep["duration"] == 4.0
+        assert rep["pack_id"] == "kinetic-launch"
+        assert rep["bpm"] == 120 and rep["bars"] == 2
+        assert rep["cuts"] == [2.0]
+        assert rep["masters"] == ["master", "bgm_only"]
+        assert rep["deterministic"] is True
+        assert len(rep["qa_frames"]) == 16
+        assert rep["hero_frames"] == [0, 24, 48, 72]
+        assert len(rep["sha256"]) == 64
+        assert len(rep["sheet_sha256"]) == 64
+        assert os.path.getsize(mp4) > 1000
+        from PIL import Image
+        with Image.open(sheet) as im:
+            # 4 columns x 128 px thumbs + gaps: wider than 500.
+            assert im.size[0] == 4 * 128 + 5 * 6
+            assert im.size[1] > 500
+        # The gate blocks a render when a shot has no QA frame:
+        # a not-ok gate plan is refused outright.
+        bad_gate = qa_sheet_gate_plan(pack["shots"], 4.0, fps=24,
+                                      frames=2)
+        assert not bad_gate["ok"]
+        try:
+            render_launch_pack_piece(
+                pack, audio, bad_gate,
+                os.path.join(tmp, "blocked.mp4"),
+                os.path.join(tmp, "blocked.png"), fps=24)
+            raise AssertionError("gate did not block")
+        except ValueError:
+            pass
+        # Overwrite is refused without the flag.
+        try:
+            render_launch_pack_piece(pack, audio, gate, mp4, sheet,
+                                     fps=24)
+            raise AssertionError("overwrite without flag rendered")
+        except ValueError:
+            pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

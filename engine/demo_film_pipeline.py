@@ -20,7 +20,9 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       + math_explainer_report.json,
       taste_reel.mp4 + taste_last_frame.png
       + taste_reel_report.json,
-      taste_qc_report.json + taste_qc_sheet.png.
+      taste_qc_report.json + taste_qc_sheet.png,
+      launch_pack.mp4 + launch_pack_qa_sheet.png
+      + launch_pack_report.json.
 """
 import json
 import os
@@ -29,22 +31,22 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_pipeline import (animatic_plan, concept_contract_plan,
-                           graph_countup_plan, launch_film_structure_plan,
+                           dual_master_audio_plan, graph_countup_plan,
+                           launch_film_structure_plan, launch_pack_plan,
                            make_shot, make_storyboard,
-                           math_explainer_plan, qc_rendered_video,
-                           render_animatic,
+                           math_explainer_plan, qa_sheet_gate_plan,
+                           qc_rendered_video, render_animatic,
                            render_diary_page_reveal, render_graph_countup,
-                           render_launch_film, render_math_explainer,
-                           render_motion_ir,
+                           render_launch_film, render_launch_pack_piece,
+                           render_math_explainer, render_motion_ir,
                            render_paper_collage_scene, render_qc_plan,
-                           render_scene_json,
-                           render_scrub_piece, render_style_piece,
-                           render_taste_reel, render_thread_video,
-                           render_walkthrough, render_whiteboard_drawon,
-                           run_pipeline, safe_area_contact_sheet_plan,
-                           scrub_timeline_plan, story_grammar_plan,
-                           style_kit_plan, taste_dials_plan,
-                           total_duration,
+                           render_scene_json, render_scrub_piece,
+                           render_style_piece, render_taste_reel,
+                           render_thread_video, render_walkthrough,
+                           render_whiteboard_drawon, run_pipeline,
+                           safe_area_contact_sheet_plan, scrub_timeline_plan,
+                           story_grammar_plan, style_kit_plan,
+                           taste_dials_plan, total_duration,
                            upgrade_manifest_plan, validate_storyboard,
                            vo_word_budget_plan)
 
@@ -560,6 +562,39 @@ def main():
     print("wrote", taste_qc["out_sheet"],
           taste_qc["sheet_sha256"][:16])
 
+    # Commercial launch pack (codefilm-studio model, wired in):
+    # one style pack, beat-locked dual-master audio, and the
+    # mandatory 16-frame QA sheet gate before the full render.
+    pack = launch_pack_plan(
+        "kinetic-launch", "Living Pen",
+        "A film made of code, frame by frame",
+        ["Deterministic frames", "Beat-locked cuts"],
+        "Try the Pen", 4.0, fps=24, shots=4)
+    assert pack["ok"], pack["errors"]
+    audio = dual_master_audio_plan(4.0, bpm=120, t_start=0.0,
+                                   cuts=[2.0], rms_db=-17.4,
+                                   peak_dbfs=-1.0, fps=24)
+    assert audio["ok"], audio["errors"]
+    gate = qa_sheet_gate_plan(pack["shots"], 4.0, fps=24, frames=16)
+    assert gate["ok"], gate["errors"]
+    launch_pack_video = render_launch_pack_piece(
+        pack, audio, gate,
+        os.path.join(OUT_DIR, "launch_pack.mp4"),
+        os.path.join(OUT_DIR, "launch_pack_qa_sheet.png"),
+        fps=24, overwrite=True)
+    print("launch pack:", launch_pack_video["pack_id"],
+          launch_pack_video["frames"], "frames,",
+          len(launch_pack_video["qa_frames"]), "QA frames,",
+          "deterministic:",
+          launch_pack_video["deterministic"])
+    print("wrote", launch_pack_video["out_mp4"],
+          launch_pack_video["sha256"][:16])
+    print("wrote", launch_pack_video["out_sheet"],
+          launch_pack_video["sheet_sha256"][:16])
+    with open(os.path.join(OUT_DIR, "launch_pack_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(launch_pack_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -579,7 +614,8 @@ def main():
                    "graph_countup": graph_video,
                    "math_explainer": math_video,
                    "taste_reel": taste_video,
-                   "taste_qc": taste_qc}, fh, indent=2)
+                   "taste_qc": taste_qc,
+                   "launch_pack": launch_pack_video}, fh, indent=2)
     print("wrote", out)
     return 0
 
