@@ -206,6 +206,8 @@ __all__ = [
     "validate_scene_json",
     "draw_scene_frame",
     "render_scene_json",
+    "procedural_foley_plan",
+    "eraser_correction_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -7367,5 +7369,117 @@ def render_scene_json(project, out_mp4, fps=24, overwrite=False):
             "duration": float(duration), "frames": total_frames,
             "scenes": len(project["scenes"]), "elements": element_count,
             "deterministic": bool(deterministic),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def procedural_foley_plan(actions, loudness_lufs=-14.0, true_peak_dbfs=-1.5,
+                          music_duck_db=-12.0):
+    """Plan procedural foley for sketch/erase/page actions, mastered locally.
+
+    Model only, original code, after handanim's voiceanim: every sketch,
+    eraser, page-turn and paper-crumple action synthesises its own chalk,
+    wipe or paper sound from the action itself (no stock SFX, no recorded
+    foley, no voice model), background music ducks under the voice, and
+    the master is levelled to -14 LUFS stereo with a -1.5 dBFS true-peak
+    limiter. Plan only; synthesises and mixes nothing.
+    """
+    sounds = {"sketch": "chalk", "erase": "eraser_wipe",
+              "page_turn": "paper_turn", "paper_crumple": "paper_crumple"}
+    lufs = float(loudness_lufs)
+    if not -24 <= lufs <= -9:
+        raise ValueError("loudness_lufs must be -24..-9")
+    peak = float(true_peak_dbfs)
+    if not -3 <= peak <= 0:
+        raise ValueError("true_peak_dbfs must be -3..0")
+    duck = float(music_duck_db)
+    if not -30 <= duck <= -3:
+        raise ValueError("music_duck_db must be -30..-3")
+    rows = list(actions or ())
+    if not rows:
+        raise ValueError("at least one action is required")
+    events, cursor = [], 0.0
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise ValueError(f"action {i} must be a mapping")
+        kind = str(row.get("kind") or "").strip()
+        if kind not in sounds:
+            raise ValueError(f"action {i} unknown kind {kind!r}")
+        start = float(row.get("start_seconds") or 0)
+        dur = float(row.get("duration_seconds") or 0)
+        if start < 0 or dur <= 0 or dur > 30:
+            raise ValueError(f"action {i} needs start >= 0, duration 0..30s")
+        if start < cursor - 1e-9:
+            raise ValueError(f"action {i} overlaps the previous action")
+        events.append({"index": i, "kind": kind, "sound": sounds[kind],
+                       "start_seconds": round(start, 3),
+                       "end_seconds": round(start + dur, 3),
+                       "music_duck_db": duck})
+        cursor = start + dur
+    return {"ok": True, "events": events, "event_count": len(events),
+            "duration_seconds": round(cursor, 3),
+            "loudness_lufs": lufs, "true_peak_dbfs": peak,
+            "music_duck_db": duck, "master": "-14 LUFS stereo",
+            "synthesised": True, "stock_sfx": False,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def eraser_correction_plan(draft, fixed, erase_seconds=0.8,
+                           redraw_seconds=0.6, glow_hint=True):
+    """Plan an erase-and-replace correction of one on-screen object.
+
+    Model only, original code, after handanim's Eraser: a draft object is
+    wiped away (with a glow-dot hint marking the eraser) and a corrected
+    object is drawn in its place, in the same region, so the correction
+    reads as one continuous thought instead of a jump cut. The replacement
+    must cover the draft's region, and must actually say something
+    different, or there is nothing to correct. Plan only; erases and
+    draws nothing.
+    """
+    def _box(obj, name):
+        if not isinstance(obj, dict):
+            raise ValueError(f"{name} must be a mapping")
+        text = str(obj.get("text") or "").strip()
+        if not text:
+            raise ValueError(f"{name} needs text")
+        try:
+            x, y = float(obj["x"]), float(obj["y"])
+            w, h = float(obj["width"]), float(obj["height"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"{name} needs x, y, width, height") from None
+        if w <= 0 or h <= 0:
+            raise ValueError(f"{name} needs a positive box")
+        return {"text": text, "x": x, "y": y, "width": w, "height": h}
+
+    d = _box(draft, "draft")
+    f = _box(fixed, "fixed")
+    if f["text"] == d["text"]:
+        raise ValueError("fixed text must differ from the draft")
+    erase = float(erase_seconds)
+    redraw = float(redraw_seconds)
+    if not 0.2 <= erase <= 3:
+        raise ValueError("erase_seconds must be 0.2..3")
+    if not 0.2 <= redraw <= 5:
+        raise ValueError("redraw_seconds must be 0.2..5")
+    ix = max(0.0, min(d["x"] + d["width"], f["x"] + f["width"])
+             - max(d["x"], f["x"]))
+    iy = max(0.0, min(d["y"] + d["height"], f["y"] + f["height"])
+             - max(d["y"], f["y"]))
+    overlap = (ix * iy) / (d["width"] * d["height"])
+    if overlap < 0.8:
+        raise ValueError("fixed object must cover >=80% of the draft region")
+    return {"ok": True,
+            "steps": [{"action": "erase", "object": d["text"],
+                       "start_seconds": 0.0,
+                       "end_seconds": round(erase, 3),
+                       "glow_hint": bool(glow_hint)},
+                      {"action": "redraw", "object": f["text"],
+                       "start_seconds": round(erase, 3),
+                       "end_seconds": round(erase + redraw, 3)}],
+            "region": {"x": d["x"], "y": d["y"],
+                       "width": d["width"], "height": d["height"]},
+            "overlap": round(overlap, 4),
+            "duration_seconds": round(erase + redraw, 3),
             "local_only": True, "paid_routes": False,
             "network_routes": False}

@@ -3142,6 +3142,82 @@ def test_render_scene_json_mp4():
         assert green >= 2000, green
 
 
+def test_procedural_foley_plan_events():
+    from film_pipeline import procedural_foley_plan
+    r = procedural_foley_plan([
+        {"kind": "sketch", "start_seconds": 0.0, "duration_seconds": 1.1},
+        {"kind": "erase", "start_seconds": 1.1, "duration_seconds": 0.8},
+        {"kind": "page_turn", "start_seconds": 1.9, "duration_seconds": 0.6},
+    ])
+    assert r["ok"] and r["event_count"] == 3
+    assert [e["sound"] for e in r["events"]] == [
+        "chalk", "eraser_wipe", "paper_turn"]
+    assert r["events"][0]["end_seconds"] == 1.1
+    assert r["events"][2]["end_seconds"] == 2.5
+    assert r["duration_seconds"] == 2.5
+    assert r["loudness_lufs"] == -14.0 and r["true_peak_dbfs"] == -1.5
+    assert r["music_duck_db"] == -12.0 and r["synthesised"] is True
+    assert r["stock_sfx"] is False and r["local_only"] is True
+
+
+def test_procedural_foley_plan_rejects_bad():
+    from film_pipeline import procedural_foley_plan
+    bad = [
+        lambda: procedural_foley_plan([]),
+        lambda: procedural_foley_plan([
+            {"kind": "sing", "start_seconds": 0, "duration_seconds": 1}]),
+        lambda: procedural_foley_plan([
+            {"kind": "sketch", "start_seconds": 0, "duration_seconds": 1},
+            {"kind": "erase", "start_seconds": 0.5, "duration_seconds": 1}]),
+        lambda: procedural_foley_plan([
+            {"kind": "sketch", "start_seconds": 0, "duration_seconds": 0}]),
+        lambda: procedural_foley_plan([
+            {"kind": "sketch", "start_seconds": 0, "duration_seconds": 1}],
+            loudness_lufs=-8.0),
+        lambda: procedural_foley_plan([
+            {"kind": "sketch", "start_seconds": 0, "duration_seconds": 1}],
+            true_peak_dbfs=1.0),
+    ]
+    for fn in bad:
+        try:
+            fn()
+        except ValueError:
+            continue
+        raise AssertionError("bad foley plan accepted")
+
+
+def test_eraser_correction_plan_replaces_in_place():
+    from film_pipeline import eraser_correction_plan
+    draft = {"text": "Draft: linear only?", "x": 80, "y": 215,
+             "width": 400, "height": 40}
+    fixed = {"text": "Non-linear activation!", "x": 80, "y": 215,
+             "width": 420, "height": 40}
+    r = eraser_correction_plan(draft, fixed)
+    assert r["ok"] and r["overlap"] == 1.0
+    assert [s["action"] for s in r["steps"]] == ["erase", "redraw"]
+    assert r["steps"][0]["end_seconds"] == 0.8
+    assert r["steps"][1]["start_seconds"] == 0.8
+    assert r["steps"][1]["end_seconds"] == 1.4
+    assert r["steps"][0]["glow_hint"] is True
+    assert r["duration_seconds"] == 1.4
+    bad = [
+        lambda: eraser_correction_plan(draft, draft),
+        lambda: eraser_correction_plan(
+            draft, {"text": "Elsewhere", "x": 900, "y": 900,
+                    "width": 400, "height": 40}),
+        lambda: eraser_correction_plan(draft, fixed, erase_seconds=0.1),
+        lambda: eraser_correction_plan(
+            {"text": "", "x": 80, "y": 215, "width": 400, "height": 40},
+            fixed),
+    ]
+    for fn in bad:
+        try:
+            fn()
+        except ValueError:
+            continue
+        raise AssertionError("bad correction plan accepted")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
