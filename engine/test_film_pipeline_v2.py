@@ -2598,6 +2598,40 @@ def test_ik_legacy_reject_bad():
         except ValueError: pass
 
 
+def test_whiteboard_drawon_plan():
+    from film_pipeline import whiteboard_drawon_plan
+    r=whiteboard_drawon_plan([
+        {"id":"a","duration":4,"elements":[{"id":"sun","entrance":"draw","at":0,"seconds":2}],
+         "voiceover":{"trim_in":1,"trim_out":4}},
+        {"id":"b","duration":2,"transition":"crossfade","transition_seconds":0.5,
+         "elements":[{"id":"txt","entrance":"pop","at":0.5,"seconds":0.5}]}])
+    assert r["total_seconds"]==6 and r["width"]==1080 and r["scene_count"]==2
+    assert r["scenes"][1]["start"]==4 and r["scenes"][0]["elements"][0]["stroke_by_stroke"]
+
+def test_project_recovery_plan():
+    from film_pipeline import project_recovery_plan
+    r=project_recovery_plan(
+        [{"id":"s1","revision":3,"at":10},{"id":"s2","revision":5,"at":20,"valid":False},
+         {"id":"s3","revision":4,"at":15}],2,4,
+        template_insert={"template":"title","new_scene_id":"scene-9"},
+        existing_scene_ids=["scene-1"])
+    assert r["recovery"]["id"]=="s3" and r["unsaved_changes"] and r["close_requires_prompt"]
+    assert r["template_insert"]["overwrites"] is False
+
+def test_whiteboard_recovery_reject_bad():
+    from film_pipeline import whiteboard_drawon_plan, project_recovery_plan
+    for fn in (lambda: whiteboard_drawon_plan([]),
+               lambda: whiteboard_drawon_plan([{"id":"a","duration":2,"elements":[{"id":"e","entrance":"spin","seconds":1}]}]),
+               lambda: whiteboard_drawon_plan([{"id":"a","duration":2,"elements":[{"id":"e","at":1.5,"seconds":1}]}]),
+               lambda: whiteboard_drawon_plan([{"id":"a","duration":2,"transition":"cut","transition_seconds":1,"elements":[{"id":"e","seconds":1}]}]),
+               lambda: project_recovery_plan([],3,2),
+               lambda: project_recovery_plan([{"id":"s","revision":1,"at":0},{"id":"s","revision":2,"at":1}],0,0),
+               lambda: project_recovery_plan([],0,0,template_insert={"template":"t","new_scene_id":"x"},existing_scene_ids=["x"])):
+        try:
+            fn(); raise AssertionError("bad whiteboard/recovery plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

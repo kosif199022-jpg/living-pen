@@ -182,6 +182,8 @@ __all__ = [
     "dry_run_edit_plan",
     "ik_pose_frame_plan",
     "legacy_project_import_plan",
+    "whiteboard_drawon_plan",
+    "project_recovery_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -5936,4 +5938,95 @@ def legacy_project_import_plan(files, supported=(".piv",".stk",".stknds",".nodes
             "total_figures":sum(r["figures"] for r in rows),
             "total_frames":sum(r["frames"] for r in rows),
             "formats":sorted({r["format"] for r in rows}),
+            "local_only":True,"paid_routes":False}
+
+
+def whiteboard_drawon_plan(scenes, aspect="9:16", fps=30):
+    """Plan whiteboard scenes drawn stroke by stroke on one timeline.
+
+    Modelled on a local whiteboard animator: scenes tile the timeline
+    in proportion to their durations, each element enters by draw-on,
+    fade or pop inside its scene, transitions are hard cut, crossfade
+    or wipe, and a scene voiceover trim must fit inside the scene.
+    """
+    sizes={"16:9":(1920,1080),"9:16":(1080,1920),"1:1":(1080,1080)}
+    if aspect not in sizes: raise ValueError("aspect 16:9/9:16/1:1 required")
+    if int(fps)<=0: raise ValueError("fps >0 required")
+    rows=[]; seen=set(); start=0.0
+    for s in scenes or ():
+        sid=str(s.get("id","")).strip(); dur=float(s.get("duration",0))
+        if not sid or sid in seen or dur<=0:
+            raise ValueError("unique scene id and duration>0 required")
+        seen.add(sid)
+        trans=str(s.get("transition","cut")); tdur=float(s.get("transition_seconds",0))
+        if trans not in ("cut","crossfade","wipe"):
+            raise ValueError("transition cut/crossfade/wipe required")
+        if tdur<0 or tdur>=dur or (trans=="cut" and tdur):
+            raise ValueError("transition must fit scene; cut has no duration")
+        els=[]; eseen=set()
+        for e in s.get("elements") or ():
+            eid=str(e.get("id","")).strip()
+            style=str(e.get("entrance","draw"))
+            at=float(e.get("at",0)); edur=float(e.get("seconds",0))
+            if not eid or eid in eseen or style not in ("draw","fade","pop"):
+                raise ValueError("unique element, entrance draw/fade/pop")
+            if at<0 or edur<=0 or at+edur>dur:
+                raise ValueError("element entrance must fit inside scene")
+            eseen.add(eid)
+            els.append({"id":eid,"entrance":style,"at":at,"seconds":edur,
+                        "stroke_by_stroke":style=="draw"})
+        if not els: raise ValueError("scene elements required")
+        voice=s.get("voiceover") or None; vrow=None
+        if voice:
+            vin=float(voice.get("trim_in",0)); vout=float(voice.get("trim_out",0))
+            if vin<0 or vout<=vin or vout-vin>dur:
+                raise ValueError("voiceover trim must fit inside scene")
+            vrow={"trim_in":vin,"trim_out":vout,"seconds":vout-vin}
+        rows.append({"id":sid,"start":start,"end":start+dur,"duration":dur,
+                     "frames":round(dur*int(fps)),"transition":trans,
+                     "transition_seconds":tdur,"elements":els,
+                     "voiceover":vrow})
+        start+=dur
+    if not rows: raise ValueError("scenes required")
+    w,h=sizes[aspect]
+    return {"ok":True,"aspect":aspect,"width":w,"height":h,"fps":int(fps),
+            "scenes":rows,"scene_count":len(rows),
+            "total_seconds":start,"total_frames":round(start*int(fps)),
+            "local_only":True,"paid_routes":False}
+
+
+def project_recovery_plan(snapshots, saved_revision, current_revision,
+                          template_insert=None, existing_scene_ids=()):
+    """Plan autosave crash recovery without losing unsaved work.
+
+    Modelled on a local editor's periodic autosave: recovery picks
+    the newest valid snapshot, unsaved changes block a silent close,
+    and a scene template is inserted as a brand-new scene id so it
+    can never overwrite an existing scene.
+    """
+    saved=int(saved_revision); current=int(current_revision)
+    if saved<0 or current<saved:
+        raise ValueError("current_revision >= saved_revision >=0 required")
+    rows=[]; seen=set()
+    for s in snapshots or ():
+        sid=str(s.get("id","")).strip(); rev=int(s.get("revision",-1))
+        at=float(s.get("at",-1)); valid=bool(s.get("valid",True))
+        if not sid or sid in seen or rev<0 or at<0:
+            raise ValueError("unique snapshot id, revision/at >=0 required")
+        seen.add(sid); rows.append({"id":sid,"revision":rev,"at":at,
+                                    "valid":valid})
+    valid_rows=[r for r in rows if r["valid"]]
+    recovery=max(valid_rows,key=lambda r:(r["revision"],r["at"])) if valid_rows else None
+    insert=None
+    if template_insert:
+        new_id=str(template_insert.get("new_scene_id","")).strip()
+        tpl=str(template_insert.get("template","")).strip()
+        if not new_id or not tpl or new_id in set(existing_scene_ids or ()):
+            raise ValueError("template insert needs a fresh scene id")
+        insert={"template":tpl,"new_scene_id":new_id,"overwrites":False}
+    return {"ok":True,"snapshots":rows,"snapshot_count":len(rows),
+            "recovery":recovery,
+            "unsaved_changes":current>saved,
+            "close_requires_prompt":current>saved,
+            "template_insert":insert,
             "local_only":True,"paid_routes":False}
