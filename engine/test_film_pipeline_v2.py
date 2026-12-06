@@ -2876,6 +2876,43 @@ def test_take_caption_reject_bad():
         except ValueError: pass
 
 
+def test_boundary_snap_plan():
+    from film_pipeline import boundary_snap_plan
+    r=boundary_snap_plan([1.05,3.5,9.0],
+        [{"start":0.0,"end":1.0},{"start":1.2,"end":2.0},
+         {"start":3.0,"end":3.8}])
+    assert [s["snapped"] for s in r["snapped"]]==[1.0,3.8]
+    assert r["unsnapped"]==[9.0] and not r["ok"]
+    assert all(not s["mid_word"] for s in r["snapped"])
+
+def test_cursor_track_reframe_plan():
+    from film_pipeline import cursor_track_reframe_plan
+    r=cursor_track_reframe_plan(
+        [{"t":0,"x":100,"y":540},{"t":1,"x":1800,"y":540},{"t":2,"x":1820,"y":540}])
+    assert r["frame_count"]==3
+    assert r["frames"][0]["x"]==0.0
+    assert r["frames"][0]["width"]==607.5 and r["frames"][0]["height"]==1080.0
+    assert r["frames"][1]["x"]<r["frames"][2]["x"]<=1920-607.5
+    assert r["ok"] and not r["network_routes"]
+
+def test_snap_cursor_reject_bad():
+    from film_pipeline import boundary_snap_plan, cursor_track_reframe_plan
+    for fn in (lambda: boundary_snap_plan([],[{"start":0,"end":1}]),
+               lambda: boundary_snap_plan([1],[]),
+               lambda: boundary_snap_plan([1],[{"start":2,"end":1}]),
+               lambda: boundary_snap_plan([-1],[{"start":0,"end":1}]),
+               lambda: cursor_track_reframe_plan([]),
+               lambda: cursor_track_reframe_plan([{"t":0,"x":9999,"y":0}]),
+               lambda: cursor_track_reframe_plan(
+                   [{"t":1,"x":0,"y":0},{"t":1,"x":1,"y":1}]),
+               lambda: cursor_track_reframe_plan(
+                   [{"t":0,"x":0,"y":0}],smoothing=0)):
+        try:
+            fn(); raise AssertionError("bad snap/cursor plan")
+        except ValueError: pass
+
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

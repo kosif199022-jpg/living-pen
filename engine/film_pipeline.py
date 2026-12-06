@@ -6608,3 +6608,78 @@ def face_safe_caption_plan(segments, canvas_width=1080, canvas_height=1920,
     return {"ok":not blocked,"placed":placed,"blocked":blocked,
             "safe_margin":safe_margin,"local_only":True,
             "paid_routes":False,"network_routes":False}
+
+
+def boundary_snap_plan(cuts, words, max_shift=0.6):
+    """Snap clip boundaries to word edges so no cut lands mid-word.
+
+    Modelled on audio-aware boundary snapping: each requested cut is
+    moved to the nearest word start/end within max_shift seconds; a
+    cut with no word edge in range is named unsnapped instead of
+    silently slicing a spoken word in half.
+    """
+    rows=list(cuts or ()); ws=list(words or ())
+    if not rows or not ws: raise ValueError("cuts and words required")
+    if max_shift<=0: raise ValueError("max_shift must be positive")
+    edges=[]
+    for w in ws:
+        if not isinstance(w,dict): raise ValueError("word must be a mapping")
+        s=float(w.get("start",-1)); e=float(w.get("end",-1))
+        if s<0 or e<=s: raise ValueError("word needs a positive span")
+        edges += [s,e]
+    edges=sorted(set(edges)); snapped=[]; unsnapped=[]
+    for c in rows:
+        t=float(c)
+        if t<0: raise ValueError("cut times must be non-negative")
+        near=min(edges,key=lambda x:(abs(x-t),x))
+        if abs(near-t)<=max_shift:
+            snapped.append({"requested":round(t,3),"snapped":round(near,3),
+                            "shift":round(near-t,3),"mid_word":False})
+        else:
+            unsnapped.append(round(t,3))
+    return {"ok":not unsnapped,"snapped":snapped,"unsnapped":unsnapped,
+            "max_shift":max_shift,"local_only":True,
+            "paid_routes":False,"network_routes":False}
+
+
+def cursor_track_reframe_plan(points, source_width=1920, source_height=1080,
+                              target_aspect=9/16, smoothing=0.35):
+    """Reframe a screen recording to vertical by following the cursor.
+
+    Modelled on cursor-tracked reframing: a crop window of the target
+    aspect is centred on an exponentially smoothed cursor path and
+    clamped inside the source frame, so the pointer stays visible
+    without jittery jumps.
+    """
+    rows=list(points or ())
+    if not rows: raise ValueError("cursor points required")
+    if source_width<=0 or source_height<=0: raise ValueError("source size must be positive")
+    if target_aspect<=0: raise ValueError("target aspect must be positive")
+    if not 0<smoothing<=1: raise ValueError("smoothing must be in (0,1]")
+    crop_h=float(source_height); crop_w=crop_h*target_aspect
+    if crop_w>source_width:
+        crop_w=float(source_width); crop_h=crop_w/target_aspect
+    frames=[]; cx=cy=None; last_t=None
+    for p in rows:
+        if not isinstance(p,dict): raise ValueError("point must be a mapping")
+        t=float(p.get("t",-1)); x=float(p.get("x",-1)); y=float(p.get("y",-1))
+        if t<0 or not 0<=x<=source_width or not 0<=y<=source_height:
+            raise ValueError("cursor point outside source frame")
+        if last_t is not None and t<=last_t:
+            raise ValueError("cursor times must increase")
+        last_t=t
+        cx=x if cx is None else cx+smoothing*(x-cx)
+        cy=y if cy is None else cy+smoothing*(y-cy)
+        left=min(max(cx-crop_w/2,0.0),source_width-crop_w)
+        top=min(max(cy-crop_h/2,0.0),source_height-crop_h)
+        # keep the actual cursor visible even after a fast jump
+        left=min(max(left,x-crop_w+1),x) if crop_w<source_width else left
+        left=min(max(left,0.0),source_width-crop_w)
+        top=min(max(top,y-crop_h+1),y) if crop_h<source_height else top
+        top=min(max(top,0.0),source_height-crop_h)
+        frames.append({"t":round(t,3),"x":round(left,1),"y":round(top,1),
+                       "width":round(crop_w,1),"height":round(crop_h,1),
+                       "cursor_visible":left<=x<=left+crop_w and top<=y<=top+crop_h})
+    return {"ok":all(f["cursor_visible"] for f in frames),"frames":frames,
+            "frame_count":len(frames),"local_only":True,
+            "paid_routes":False,"network_routes":False}
