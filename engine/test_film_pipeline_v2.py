@@ -2046,6 +2046,49 @@ def test_sprite_bake_and_framing_reject_bad():
         except ValueError: pass
 
 
+
+def test_storyboard_sheet_plan():
+    from film_pipeline import storyboard_sheet_plan
+    r=storyboard_sheet_plan(12,[
+        {"start_seconds":0,"end_seconds":5,"transcript":"hello",
+         "audio_cue":"speech"},
+        {"start_seconds":5,"end_seconds":9,"transcript":"",
+         "audio_cue":"music"},
+        {"start_seconds":9,"end_seconds":12,"transcript":"bye",
+         "audio_cue":"speech"}],columns=2)
+    assert r["cell_count"]==3 and r["rows"]==2
+    assert [c["cell"] for c in r["cells"]]==[1,2,3]
+    assert r["cells"][1]["mid_seconds"]==7.0
+    assert r["one_image"] and r["numbered"]
+
+def test_storyboard_zoom_plan():
+    from film_pipeline import storyboard_zoom_plan
+    r=storyboard_zoom_plan(12,5,9,[5.5,6.5,8.0],
+                           transcript="singing",audio_cue="speech")
+    assert r["frame_count"]==3 and r["window_seconds"]==4.0
+    assert r["frames"][0]["offset_seconds"]==0.5
+
+def test_storyboard_sheet_and_zoom_reject_bad():
+    from film_pipeline import (storyboard_sheet_plan,
+                               storyboard_zoom_plan)
+    scene={"start_seconds":0,"end_seconds":5,"transcript":"",
+           "audio_cue":"speech"}
+    for fn in (lambda: storyboard_sheet_plan(12,[]),
+               lambda: storyboard_sheet_plan(12,[scene]),
+               lambda: storyboard_sheet_plan(4,[{**scene,
+                   "transcript":"x"}]),
+               lambda: storyboard_sheet_plan(12,[{**scene,
+                   "transcript":"x","audio_cue":"loud"}]),
+               lambda: storyboard_zoom_plan(12,9,5,[6]),
+               lambda: storyboard_zoom_plan(12,5,9,[4.0]),
+               lambda: storyboard_zoom_plan(12,5,9,[6,6]),
+               lambda: storyboard_zoom_plan(12,5,9,[6],
+                   transcript="",audio_cue="speech")):
+        try:
+            fn(); raise AssertionError("bad storyboard plan")
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

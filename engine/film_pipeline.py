@@ -152,6 +152,12 @@ __all__ = [
     "vertical_relayout_plan",
     "style_catalog_lookup_plan",
     "render_at_export_plan",
+    "shape_morph_transition_plan",
+    "payoff_silence_plan",
+    "directional_sprite_bake_plan",
+    "framing_lock_plan",
+    "storyboard_sheet_plan",
+    "storyboard_zoom_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -4736,3 +4742,88 @@ def framing_lock_plan(bboxes, cell_px=128, pivot=(0.5, 1.0),
             "one_scale_for_all_frames": True,
             "lighting_lock": lighting_lock, "preview_first": True,
             "local_only": True, "paid_routes": False}
+
+
+def storyboard_sheet_plan(duration_seconds, scenes, columns=4,
+                          cell_width_px=320, max_cells=24):
+    """Plan one scene-aware storyboard sheet image.
+
+    Model only, original code: numbered cells in reading order, each
+    cell is one detected scene carrying its start/end timestamps, the
+    transcript text spoken inside it and an audio cue, so a reviewer
+    who cannot play the video still reads picture, words and sound
+    together from a single image. Plan only; extracts nothing.
+    """
+    duration = float(duration_seconds)
+    cols, cell_w, cap = int(columns), int(cell_width_px), int(max_cells)
+    if duration <= 0 or not scenes:
+        raise ValueError("need duration>0 and scenes")
+    if not 2 <= cols <= 6 or cell_w < 160 or cap < 1:
+        raise ValueError("columns 2..6, cell>=160px, max_cells>=1")
+    if len(scenes) > cap:
+        raise ValueError(f"{len(scenes)} scenes over max_cells {cap}")
+    cues = ("speech", "music", "silence", "sfx", "mixed")
+    cells, prev_end = [], 0.0
+    for i, sc in enumerate(scenes):
+        try:
+            start = float(sc["start_seconds"])
+            end = float(sc["end_seconds"])
+            text = str(sc.get("transcript", ""))
+            cue = str(sc["audio_cue"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise ValueError(f"scene {i} malformed")
+        if end <= start or start < prev_end - 1e-6 or end > duration + 1e-6:
+            raise ValueError("scenes ordered, inside duration")
+        if cue not in cues:
+            raise ValueError(f"audio_cue must be one of {cues}")
+        if cue == "speech" and not text.strip():
+            raise ValueError("speech cell needs its transcript text")
+        cells.append({"cell": i + 1, "row": i // cols, "col": i % cols,
+                      "start_seconds": start, "end_seconds": end,
+                      "mid_seconds": round((start + end) / 2, 6),
+                      "transcript": text, "audio_cue": cue,
+                      "label": f"#{i + 1} {start:.1f}-{end:.1f}s"})
+        prev_end = end
+    rows = (len(cells) + cols - 1) // cols
+    return {"ok": True, "cells": cells, "cell_count": len(cells),
+            "columns": cols, "rows": rows, "cell_width_px": cell_w,
+            "sheet_width_px": cols * cell_w,
+            "duration_seconds": duration, "one_image": True,
+            "numbered": True, "local_only": True, "paid_routes": False}
+
+
+def storyboard_zoom_plan(duration_seconds, window_start_seconds,
+                         window_end_seconds, frame_times_seconds,
+                         transcript="", audio_cue="speech",
+                         max_frames=12):
+    """Plan a zoom pass into one storyboard window.
+
+    Model only, original code: after the whole-video sheet, a second
+    denser sheet samples frames inside one chosen time window only,
+    timestamps strictly increasing and inside the window, carrying
+    the window transcript and audio cue. Plan only; extracts nothing.
+    """
+    duration = float(duration_seconds)
+    w0, w1 = float(window_start_seconds), float(window_end_seconds)
+    if duration <= 0 or not 0 <= w0 < w1 <= duration:
+        raise ValueError("window must lie inside duration")
+    times = [float(t) for t in (frame_times_seconds or [])]
+    if not times or len(times) > int(max_frames):
+        raise ValueError("need 1..max_frames frame times")
+    if any(t < w0 or t > w1 for t in times):
+        raise ValueError("frame times must lie inside the window")
+    if any(b <= a for a, b in zip(times, times[1:])):
+        raise ValueError("frame times strictly increasing")
+    if audio_cue not in ("speech", "music", "silence", "sfx", "mixed"):
+        raise ValueError("unknown audio_cue")
+    if audio_cue == "speech" and not str(transcript).strip():
+        raise ValueError("speech zoom needs its transcript text")
+    frames = [{"frame": i + 1, "at_seconds": t,
+               "offset_seconds": round(t - w0, 6)}
+              for i, t in enumerate(times)]
+    return {"ok": True, "window_start_seconds": w0,
+            "window_end_seconds": w1,
+            "window_seconds": round(w1 - w0, 6), "frames": frames,
+            "frame_count": len(frames), "transcript": str(transcript),
+            "audio_cue": audio_cue, "local_only": True,
+            "paid_routes": False}
