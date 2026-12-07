@@ -1230,21 +1230,33 @@ def main():
     # studied 2026-12-07): the sheet is written before any
     # frame is drawn -- hook on beat 2 (1.0 s, inside 3 s),
     # burst on beat 6 (3.0 s, middle third), one beat of rest
-    # at 2.5 s before it, every cut on a beat.
+    # at 2.5 s before it, every cut on a beat. The shots
+    # declare what carries across each cut (motion-video-skill
+    # carry probe, MIT, studied 2026-12-07): the progress bar
+    # rides every cut, so no cut is a bare jump.
     rhythm_grid = beat_grid_plan(120, 6.0, fps=24)
     assert rhythm_grid["ok"], rhythm_grid["errors"]
     rhythm_plan = rhythm_sheet_plan(
         rhythm_grid,
-        shots=[{"name": "Hook", "start": 0.0, "end": 1.5},
-               {"name": "Body", "start": 1.5, "end": 3.0},
-               {"name": "Burst", "start": 3.0, "end": 6.0}],
-        hook_s=1.0, burst_s=3.0)
+        shots=[{"name": "Hook", "start": 0.0, "end": 1.5,
+                "carry": ["progress-bar", "gold-hud"]},
+               {"name": "Body", "start": 1.5, "end": 3.0,
+                "carry": ["progress-bar", "blueprint-grid"]},
+               {"name": "Burst", "start": 3.0, "end": 6.0,
+                "carry": ["progress-bar", "gold-hud"]}],
+        hook_s=1.0, burst_s=3.0, carry_required=True)
     assert rhythm_plan["ok"], rhythm_plan["errors"]
     rhythm_video = render_rhythm_reel(
         rhythm_plan, os.path.join(OUT_DIR, "rhythm_sheet"),
-        overwrite=True, probe=True)
+        overwrite=True, probe=True, carry=True)
     assert rhythm_video["probe"]["ok"], rhythm_video["probe"]
     assert rhythm_video["probe"]["probe_count"] == 12
+    assert rhythm_video["carry"]["ok"], rhythm_video["carry"]
+    assert len(rhythm_video["carry"]["cuts"]) == 2
+    assert rhythm_video["carry"]["cuts"][0]["shared"] \
+        == ["progress-bar"]
+    print("carry probe:", rhythm_video["carry"]["cuts"][0],
+          rhythm_video["carry"]["cuts"][1])
     print("beat probe sheet:", rhythm_video["probe"]["out_png"],
           rhythm_video["probe"]["sha256"][:16])
     rhythm_delivery = verify_delivery(

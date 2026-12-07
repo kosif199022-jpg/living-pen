@@ -373,6 +373,7 @@ __all__ = [
     "draw_rhythm_frame",
     "rhythm_frame_hash",
     "render_rhythm_reel",
+    "carry_probe_plan",
     "beat_probe_plan",
     "draw_beat_probe_sheet",
     "beat_probe_sheet_hash",
@@ -21585,8 +21586,87 @@ def beat_grid_plan(bpm, duration_s, fps=24, beats_per_bar=4):
     return plan
 
 
+def carry_probe_plan(shots):
+    """Check that something on screen carries across every cut.
+
+    The unclejobs-ai/motion-video-skill model (MIT, studied
+    2026-12-07): a cut is only clean if at least one named
+    element carries over it -- the first line shrinking into
+    the next scene's label, a progress bar, a HUD -- instead
+    of a bare jump. Each shot may declare ``carry``: the list
+    of element names that persist across the cut out of it.
+    A cut whose two shots share no carry element is a bare
+    jump and is refused with both shot names and the cut time
+    named. A single shot has no cuts and always passes. A
+    shot with no ``carry`` carries nothing. Returns
+    ``{"ok": True, "errors": [], "cuts": [...]}`` or
+    ``{"ok": False, "errors": [...], "jumps": [...]}``.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False,
+            "jumps": [], "cuts": []}
+    if not isinstance(shots, list) or not shots:
+        errors.append("shots must be a non-empty list")
+        return plan
+    clean = []
+    for si, shot in enumerate(shots):
+        if not isinstance(shot, dict):
+            errors.append("shot " + str(si) + " must be a dict")
+            return plan
+        name = str(shot.get("name", "")).strip()
+        if not name:
+            errors.append("shot " + str(si) + " must have a name")
+            return plan
+        carry = shot.get("carry", [])
+        if carry is None:
+            carry = []
+        if not isinstance(carry, list) or any(
+                not isinstance(c, str) or not c.strip()
+                or len(c.strip()) > 40 for c in carry):
+            errors.append("shot " + repr(name) + " carry must be "
+                          "a list of non-empty strings of at most "
+                          "40 characters")
+            return plan
+        stripped = [c.strip() for c in carry]
+        if len(set(stripped)) != len(stripped):
+            errors.append("shot " + repr(name) + " carry has a "
+                          "duplicate element")
+            return plan
+        start = shot.get("start")
+        end = shot.get("end")
+        if not _scene_json_number(start) \
+                or not _scene_json_number(end):
+            errors.append("shot " + repr(name) + " start/end must "
+                          "be numbers")
+            return plan
+        clean.append({"name": name, "start": float(start),
+                      "end": float(end), "carry": stripped})
+    cuts = []
+    jumps = []
+    for si in range(1, len(clean)):
+        prev = clean[si - 1]
+        cur = clean[si]
+        shared = [c for c in prev["carry"] if c in cur["carry"]]
+        cut = {"cut_s": prev["end"], "from": prev["name"],
+               "to": cur["name"], "shared": shared}
+        cuts.append(cut)
+        if not shared:
+            jumps.append(cut)
+            errors.append("bare jump at " + str(prev["end"])
+                          + " s: " + repr(prev["name"]) + " -> "
+                          + repr(cur["name"]) + " carries nothing "
+                          "across the cut")
+    plan["cuts"] = cuts
+    plan["jumps"] = jumps
+    if errors:
+        return plan
+    plan["ok"] = True
+    return plan
+
+
 def rhythm_sheet_plan(grid_plan, shots, hook_s, burst_s, fps=None,
-                      width=540, height=960):
+                      width=540, height=960, carry_required=False):
     """Turn a beat grid into a huashu-motion rhythm sheet.
 
     The sheet is written before any frame is drawn: the hook must
@@ -21595,8 +21675,13 @@ def rhythm_sheet_plan(grid_plan, shots, hook_s, burst_s, fps=None,
     before the burst is a rest beat (the loudest hit is preceded
     by one beat of pause), and the shots must tile the whole film
     with every cut on a beat. Each shot name must fit its own bar
-    at the real font size. Returns ``{"ok": True,
-    "fingerprint": ...}`` or ``{"ok": False, "errors": [...]}``.
+    at the real font size. A shot may declare ``carry``: element
+    names that persist across the cut out of it; with
+    ``carry_required=True`` every cut must share at least one
+    carry element or the sheet is refused as a bare jump
+    (unclejobs-ai/motion-video-skill carry probe, MIT).
+    Returns ``{"ok": True, "fingerprint": ...}`` or
+    ``{"ok": False, "errors": [...]}``.
     """
     import hashlib
     import json
@@ -21717,8 +21802,23 @@ def rhythm_sheet_plan(grid_plan, shots, hook_s, burst_s, fps=None,
                           + " s (nearest beat "
                           + str(nearest) + " s)")
             return plan
+        carry = shot.get("carry", [])
+        if carry is None:
+            carry = []
+        if not isinstance(carry, list) or any(
+                not isinstance(c, str) or not c.strip()
+                or len(c.strip()) > 40 for c in carry):
+            errors.append("shot " + str(si) + " carry must be a "
+                          "list of non-empty strings of at most "
+                          "40 characters")
+            return plan
+        carry = [c.strip() for c in carry]
+        if len(set(carry)) != len(carry):
+            errors.append("shot " + str(si) + " carry has a "
+                          "duplicate element")
+            return plan
         clean_shots.append({"name": name, "start": start,
-                            "end": end})
+                            "end": end, "carry": carry})
     if abs(clean_shots[0]["start"]) > 1e-9:
         errors.append("first shot must start at 0.0 s")
         return plan
@@ -21732,6 +21832,11 @@ def rhythm_sheet_plan(grid_plan, shots, hook_s, burst_s, fps=None,
                           + str(clean_shots[si]["start"])
                           + " s but the previous shot ends at "
                           + str(clean_shots[si - 1]["end"]) + " s")
+            return plan
+    if carry_required:
+        probe = carry_probe_plan(clean_shots)
+        if not probe["ok"]:
+            errors.extend(probe["errors"])
             return plan
     # Typography preflight with the real font, shared with the
     # frame draw: a shot name wider than its own bar is refused
@@ -21770,6 +21875,7 @@ def rhythm_sheet_plan(grid_plan, shots, hook_s, burst_s, fps=None,
                  "total_frames": grid_plan["total_frames"],
                  "shots": clean_shots,
                  "shot_count": len(clean_shots),
+                 "carry_required": bool(carry_required),
                  "hook_s": hook_s,
                  "hook_beat": _beat_index(hook_s),
                  "burst_s": burst_s, "burst_beat": burst_beat,
@@ -21954,7 +22060,7 @@ def rhythm_frame_hash(plan, t):
 
 def render_rhythm_reel(plan, out_dir,
                        filename="rhythm_sheet.mp4",
-                       overwrite=False, probe=False):
+                       overwrite=False, probe=False, carry=False):
     """Render a rhythm-sheet reel to MP4.
 
     The render is refused unless the plan is ``ok`` and a fresh
@@ -21964,6 +22070,9 @@ def render_rhythm_reel(plan, out_dir,
     With ``probe=True`` the kadr beat-frame probe runs first:
     one frame per beat is drawn into a contact sheet and the
     encode is refused if any beat draws solid or frozen.
+    With ``carry=True`` the motion-video-skill carry probe
+    runs first: the encode is refused if any cut carries
+    nothing across it (a bare jump).
     Frames stream to a local ffmpeg (libx264, yuv420p, 4 Mbps,
     faststart, no audio). Returns a JSON-serialisable report.
     Refuses to overwrite an existing MP4 unless
@@ -22058,6 +22167,17 @@ def render_rhythm_reel(plan, out_dir,
         probe_report = render_beat_probe_sheet(
             probe_plan, plan, out_dir,
             filename="beat_probe_sheet.png", overwrite=overwrite)
+    # unclejobs-ai/motion-video-skill model (MIT, studied
+    # 2026-12-07): something on screen must carry across
+    # every cut instead of a bare jump. With carry=True the
+    # carry probe runs first and the encode is refused if
+    # any cut carries nothing across it.
+    carry_report = None
+    if carry:
+        carry_report = carry_probe_plan(plan["shots"])
+        if not carry_report["ok"]:
+            raise ValueError("carry probe not ok: "
+                             + "; ".join(carry_report["errors"]))
     # One encoder thread: libx264's threaded lookahead /
     # rate-control decisions vary with thread scheduling on a
     # shared-CPU machine, so a multi-threaded encode of the
@@ -22113,6 +22233,7 @@ def render_rhythm_reel(plan, out_dir,
             "rest_beat_s": plan["rest_beat_s"],
             "deterministic": bool(deterministic),
             "probe": probe_report,
+            "carry": carry_report,
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,
             "network_routes": False}

@@ -7651,6 +7651,143 @@ def test_render_rhythm_reel_with_probe_writes_sheet_and_keeps_bytes():
             raise AssertionError("tampered probe plan was not refused")
 
 
+def test_carry_probe_plan_names_bare_jump_and_shared_carry():
+    from film_pipeline import carry_probe_plan
+
+    carried = [{"name": "Hook", "start": 0.0, "end": 1.5,
+                "carry": ["progress-bar", "gold-hud"]},
+               {"name": "Body", "start": 1.5, "end": 3.0,
+                "carry": ["progress-bar", "blueprint-grid"]},
+               {"name": "Burst", "start": 3.0, "end": 6.0,
+                "carry": ["progress-bar", "gold-hud"]}]
+    probe = carry_probe_plan(carried)
+    assert probe["ok"], probe["errors"]
+    assert len(probe["cuts"]) == 2
+    assert probe["cuts"][0]["cut_s"] == 1.5
+    assert probe["cuts"][0]["shared"] == ["progress-bar"]
+    assert probe["cuts"][1]["shared"] == ["progress-bar"]
+    assert probe["jumps"] == []
+    # A cut with nothing in common is a bare jump, named.
+    bare = [{"name": "Hook", "start": 0.0, "end": 1.5,
+             "carry": ["progress-bar"]},
+            {"name": "Body", "start": 1.5, "end": 3.0,
+             "carry": ["blueprint-grid"]},
+            {"name": "Burst", "start": 3.0, "end": 6.0,
+             "carry": ["progress-bar"]}]
+    refused = carry_probe_plan(bare)
+    assert refused["ok"] is False
+    assert len(refused["jumps"]) == 2
+    assert refused["jumps"][0]["from"] == "Hook"
+    assert refused["jumps"][0]["to"] == "Body"
+    assert refused["jumps"][1]["from"] == "Body"
+    assert refused["jumps"][1]["to"] == "Burst"
+    assert any("bare jump" in e for e in refused["errors"])
+    assert any("1.5" in e for e in refused["errors"])
+    # A shot with no carry carries nothing.
+    silent = [{"name": "Hook", "start": 0.0, "end": 1.5,
+               "carry": ["progress-bar"]},
+              {"name": "Body", "start": 1.5, "end": 3.0},
+              {"name": "Burst", "start": 3.0, "end": 6.0,
+               "carry": ["progress-bar"]}]
+    assert carry_probe_plan(silent)["ok"] is False
+    # One shot has no cuts and always passes.
+    assert carry_probe_plan(
+        [{"name": "Only", "start": 0.0, "end": 6.0}])["ok"] is True
+    # Malformed carry is refused.
+    assert carry_probe_plan(
+        [{"name": "Hook", "start": 0.0, "end": 1.5,
+          "carry": ["progress-bar", "progress-bar"]},
+         {"name": "Body", "start": 1.5, "end": 6.0,
+          "carry": ["progress-bar"]}])["ok"] is False
+
+
+def test_rhythm_sheet_plan_carry_required_refuses_bare_jump():
+    from film_pipeline import beat_grid_plan, rhythm_sheet_plan
+
+    grid = beat_grid_plan(120, 6.0, fps=24)
+    assert grid["ok"], grid["errors"]
+    carried = [{"name": "Hook", "start": 0.0, "end": 1.5,
+                "carry": ["progress-bar", "gold-hud"]},
+               {"name": "Body", "start": 1.5, "end": 3.0,
+                "carry": ["progress-bar", "blueprint-grid"]},
+               {"name": "Burst", "start": 3.0, "end": 6.0,
+                "carry": ["progress-bar", "gold-hud"]}]
+    plan = rhythm_sheet_plan(grid, carried, hook_s=1.0,
+                             burst_s=3.0, carry_required=True)
+    assert plan["ok"], plan["errors"]
+    assert plan["carry_required"] is True
+    assert plan["shots"][0]["carry"] == ["progress-bar",
+                                         "gold-hud"]
+    # The same shots without carry are fine when not required.
+    plain = rhythm_sheet_plan(
+        grid,
+        shots=[{"name": "Hook", "start": 0.0, "end": 1.5},
+               {"name": "Body", "start": 1.5, "end": 3.0},
+               {"name": "Burst", "start": 3.0, "end": 6.0}],
+        hook_s=1.0, burst_s=3.0)
+    assert plain["ok"], plain["errors"]
+    assert plain["shots"][0]["carry"] == []
+    # Required carry refuses the bare jump, naming the cut.
+    bare = [{"name": "Hook", "start": 0.0, "end": 1.5,
+             "carry": ["progress-bar"]},
+            {"name": "Body", "start": 1.5, "end": 3.0,
+             "carry": ["blueprint-grid"]},
+            {"name": "Burst", "start": 3.0, "end": 6.0,
+             "carry": ["progress-bar"]}]
+    refused = rhythm_sheet_plan(grid, bare, hook_s=1.0,
+                                burst_s=3.0, carry_required=True)
+    assert refused["ok"] is False
+    assert any("bare jump" in e for e in refused["errors"])
+    assert any("Hook" in e for e in refused["errors"])
+
+
+def test_render_rhythm_reel_with_carry_refuses_bare_jump_and_keeps_bytes():
+    import os
+    import tempfile
+
+    from film_pipeline import (beat_grid_plan, render_rhythm_reel,
+                               rhythm_sheet_plan)
+    grid = beat_grid_plan(120, 6.0, fps=24)
+    carried = rhythm_sheet_plan(
+        grid,
+        shots=[{"name": "Hook", "start": 0.0, "end": 1.5,
+                "carry": ["progress-bar", "gold-hud"]},
+               {"name": "Body", "start": 1.5, "end": 3.0,
+                "carry": ["progress-bar", "blueprint-grid"]},
+               {"name": "Burst", "start": 3.0, "end": 6.0,
+                "carry": ["progress-bar", "gold-hud"]}],
+        hook_s=1.0, burst_s=3.0, carry_required=True)
+    assert carried["ok"], carried["errors"]
+    bare = rhythm_sheet_plan(
+        grid,
+        shots=[{"name": "Hook", "start": 0.0, "end": 1.5},
+               {"name": "Body", "start": 1.5, "end": 3.0},
+               {"name": "Burst", "start": 3.0, "end": 6.0}],
+        hook_s=1.0, burst_s=3.0)
+    assert bare["ok"], bare["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        plain = render_rhythm_reel(
+            carried, os.path.join(tmp, "plain"), overwrite=True)
+        gated = render_rhythm_reel(
+            carried, os.path.join(tmp, "gated"), overwrite=True,
+            carry=True)
+        # The carry gate does not touch the encode: same bytes.
+        assert gated["sha256"] == plain["sha256"]
+        assert gated["carry"]["ok"] is True
+        assert len(gated["carry"]["cuts"]) == 2
+        assert gated["carry"]["cuts"][0]["shared"] \
+            == ["progress-bar"]
+        # A plan with bare jumps is refused at render time.
+        try:
+            render_rhythm_reel(
+                bare, os.path.join(tmp, "refused"),
+                overwrite=True, carry=True)
+        except ValueError as exc:
+            assert "bare jump" in str(exc)
+        else:
+            raise AssertionError("bare jump was not refused")
+
+
 def test_reel_manifest_plan_validates_and_fingerprints():
     from film_pipeline import (reel_manifest_fingerprint,
                                reel_manifest_plan)
