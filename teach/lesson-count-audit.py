@@ -28,6 +28,18 @@ teach/, handling every rule/exercise format used across the waves:
       J: it can only fire for files no earlier format matched (verified
       2026-12-07: the pattern matches exactly 10 files in teach/, 7 of
       them already counted via earlier formats, 3 newly counted).
+  Format L (montage wave, 2026-12-07): rules as bold lines
+      `**قاعدة N — <title>**` (no definite article) INSIDE the
+      `## (أ) القواعد` section. A refinement of format A, not a new
+      branch: format A counts `### N.` headings, which in this file are
+      subsection headings (Exposure, Lenses, … — 5 of them), not rules;
+      the real rules are the 24 bold lines. L fires only inside the A
+      branch, only when the bold numbers form the complete sequence
+      1..M with M > the A count — so a genuine A file with a stray bold
+      cross-reference keeps its A count. Blast radius verified
+      2026-12-07: exactly 2 files in teach/ carry bold `**قاعدة N`
+      lines — american-cinematographer-manual.md (A, 5 -> 24) and
+      directing-actors-weston.md (B, already 40 = 40, unaffected).
   Section titles may carry Latin (a)/(b)/(c)/(d) or Arabic (أ)/(ب) markers,
   'الجزء الأول:' prefixes, or '1)'/'٢.' numbering — all stripped before
   matching the leading title word.
@@ -75,6 +87,7 @@ FMT_H_RULE = re.compile(r"^\*\*R\d+\s*[—\-:]", re.M)
 FMT_I_RULE = re.compile(r"^\|\s*R\d+\s*\|", re.M)
 FMT_J_RULE = re.compile(r"^-\s*\*\*R\d+\s*[(\u2014\-:]", re.M)
 FMT_K_RULE = re.compile(r"^#{2,4}\s*قاعدة\s+\d+", re.M)
+FMT_L_RULE = re.compile(r"^\*\*قاعدة\s+\d+", re.M)
 
 
 def count_in_rules_section(text, pat):
@@ -214,7 +227,22 @@ def count_file(path):
     else:
         ra, _ = count_rules_in_section(text, RULES_SEC)
         if ra:
-            fmt, rules, exercises = "A", ra, ex_total()
+            # Format L (see docstring): bold **قاعدة N** lines inside
+            # the rules section outnumber the ### N. headings only when
+            # those headings are subsection titles, not rules. Require
+            # the bold numbers to be exactly 1..M so a stray bold
+            # cross-reference can never hijack a genuine A file.
+            rl = count_in_rules_section(text, FMT_L_RULE)
+            if rl > ra:
+                rs_l = find_section(text, "rules") or ""
+                nums_l = [int(n) for n in re.findall(
+                    r"^\*\*قاعدة\s+(\d+)", rs_l, re.M)]
+                if sorted(nums_l) == list(range(1, rl + 1)):
+                    fmt, rules, exercises = "L", rl, ex_total()
+                else:
+                    fmt, rules, exercises = "A", ra, ex_total()
+            else:
+                fmt, rules, exercises = "A", ra, ex_total()
         else:
             rf = len(FMT_F_RULE.findall(text))
             if rf:
@@ -280,6 +308,10 @@ def count_file(path):
         rs = find_section(text, "rules") or ""
         nums = re.findall(r"^\*\*R(\d+)\s*[—\-:]", rs, re.M)
         dup = [k for k, v in Counter(nums).items() if v > 1]
+    elif fmt == "L":
+        rs = find_section(text, "rules") or ""
+        nums = re.findall(r"^\*\*قاعدة\s+(\d+)", rs, re.M)
+        dup = [k for k, v in Counter(nums).items() if v > 1]
     return {"path": path, "format": fmt, "rules": rules,
             "exercises": exercises, "dup_rule_numbers": dup}
 
@@ -318,8 +350,33 @@ def main():
                 "rules": sum(r["rules"] for r in rows),
                 "exercises": sum(r["exercises"] for r in rows)}
 
-    claim = {"lessons": 610, "rules": 24335, "exercises": 6189}
-    claim_with_att = {"lessons": 622, "rules": 24771, "exercises": 6309}
+    # Claim: read from PROGRESS.md's latest totals line instead of a
+    # hardcoded constant (the constant went stale for days while the
+    # file moved on). Fall back to the last known constants if the
+    # file is missing or unparseable, so the audit still runs.
+    def read_claim():
+        fallback = ({"lessons": 615, "rules": 24022, "exercises": 6153},
+                    {"lessons": 629, "rules": 24530, "exercises": 6293})
+        try:
+            text = open(os.path.join(TEACH, "PROGRESS.md"),
+                        encoding="utf-8", errors="ignore").read()
+        except OSError:
+            return fallback
+        main_m = re.findall(
+            r"الإجماليات الجديدة:\s*([\d,]+)\s*/\s*([\d,]+)\s*/\s*([\d,]+)",
+            text)
+        att_m = re.findall(
+            r"ومع المرفقات:\s*([\d,]+)\s*/\s*([\d,]+)\s*/\s*([\d,]+)",
+            text)
+        if not main_m or not att_m:
+            return fallback
+        def tup(m):
+            return {"lessons": int(m[0].replace(",", "")),
+                    "rules": int(m[1].replace(",", "")),
+                    "exercises": int(m[2].replace(",", ""))}
+        return tup(main_m[-1]), tup(att_m[-1])
+
+    claim, claim_with_att = read_claim()
     main_t = totals(lessons)
     att_t = totals(attachments)
     seg_t = totals(segments)
