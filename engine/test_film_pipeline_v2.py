@@ -6430,6 +6430,50 @@ def test_render_turntable_deterministic():
         pass
 
 
+def test_turntable_frame_hash_deterministic():
+    """The turntable frame hash is the determinism proof.
+
+    Audit 2026-12-07: ``turntable_frame_hash`` was defined but
+    nothing called it -- every other ``*_frame_hash`` helper
+    is exercised by its own test and ``render_turntable``
+    compared raw bytes inline instead. The render now proves
+    determinism through the helper, and this test pins the
+    helper itself: the same frame hashes the same, a
+    different frame hashes differently.
+    """
+    from film_pipeline import rig_calibration_plan, \
+        turntable_frame_hash
+
+    plan = rig_calibration_plan(action="wave", duration=2.0)
+    assert plan["ok"], plan["errors"]
+    assert turntable_frame_hash(plan, 1.0) \
+        == turntable_frame_hash(plan, 1.0)
+    assert turntable_frame_hash(plan, 0.2) \
+        != turntable_frame_hash(plan, 1.8)
+
+
+def test_all_public_functions_are_exported():
+    """Every public function in film_pipeline is in __all__.
+
+    Audit 2026-12-07: 24 public functions were missing from
+    ``__all__`` -- the render-budget, delivery-preset and
+    rig/turntable slices plus ten early film plans -- so the
+    declared public API understated what the module actually
+    offers. Private helpers (``_``-prefixed) stay out.
+    Functions imported from other modules are not this
+    module's own and are excluded by ``__module__``.
+    """
+    import inspect
+
+    import film_pipeline
+
+    public = {name for name, obj in vars(film_pipeline).items()
+              if inspect.isfunction(obj) and not name.startswith("_")
+              and obj.__module__ == "film_pipeline"}
+    missing = sorted(public - set(film_pipeline.__all__))
+    assert not missing, missing
+
+
 def test_all_libx264_encodes_are_single_threaded():
     """Every libx264 encode in film_pipeline is single-threaded.
 

@@ -313,6 +313,38 @@ __all__ = [
     "draw_lower_third_frame",
     "lower_third_frame_hash",
     "render_lower_third",
+    # Render budget (awesomeguy2323/keep-warm study, no licence
+    # declared -- model only).
+    "render_budget_plan",
+    "render_budget_report",
+    "render_with_budget",
+    # Delivery presets (Ohswedd/pymotion study, PyMotion Source
+    # Available License 1.0 -- model only).
+    "list_delivery_presets",
+    "delivery_preset_plan",
+    "render_delivery",
+    # Synthetic rig turntable (arabian-guy08/
+    # 3d-model-to-animation-pipeline study, MIT -- model only).
+    "rig_calibration_plan",
+    "rig_forward_kinematics",
+    "rig_action_angles",
+    "verify_rig_deformation",
+    "draw_turntable_frame",
+    "turntable_frame_hash",
+    "render_turntable",
+    # Early film plans (shot/plan helpers from the first film
+    # slices; public and tested but never listed here -- added
+    # in the 2026-12-07 audit).
+    "typed_port_plan",
+    "bound_clip_regen_plan",
+    "line_shot_plan",
+    "safe_area_grip_plan",
+    "voice_first_scene_plan",
+    "paper_scrap_caption_plan",
+    "toon_shot_plan",
+    "double_render_check_plan",
+    "spec_shot_plan",
+    "pixel_crisp_plan",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -18457,8 +18489,8 @@ def render_turntable(plan, out_dir, filename="turntable.mp4",
     encoded. The render is refused unless the plan is
     ``ok`` and a fresh recomputation from its inputs
     reproduces its fingerprint. Before encoding, the
-    mid-time frame is drawn twice and compared byte for
-    byte, proving the render path is deterministic. Frames
+    mid-time frame hash is computed twice and compared,
+    proving the render path is deterministic. Frames
     stream to a local ffmpeg (libx264, yuv420p, 4 Mbps,
     faststart, no audio). Returns a JSON-serialisable
     report carrying the verification report. Refuses to
@@ -18550,7 +18582,12 @@ def render_turntable(plan, out_dir, filename="turntable.mp4",
             + "; ".join(verification["violations"][:3]))
 
     mid = duration / 2
-    deterministic = _draw(mid).tobytes() == _draw(mid).tobytes()
+    # The hash helper is the determinism proof, as in every
+    # other renderer in this module: the same frame drawn
+    # twice must hash the same, so a drifting draw is caught
+    # here instead of in the encoded bytes.
+    deterministic = (turntable_frame_hash(plan, mid)
+                     == turntable_frame_hash(plan, mid))
     # One encoder thread: libx264's threaded lookahead /
     # rate-control decisions vary with thread scheduling on a
     # shared-CPU machine, so a multi-threaded encode of the
