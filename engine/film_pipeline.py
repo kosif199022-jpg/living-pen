@@ -413,6 +413,17 @@ __all__ = [
     "draw_story_short_frame",
     "story_short_frame_hash",
     "render_story_short_reel",
+    # Word-synced green-screen captions
+    # (fahniazz/claude-shorts-skills captions study,
+    # MIT -- model only).
+    "GREEN_SCREEN_CAPTIONS_GREEN",
+    "GREEN_SCREEN_CAPTIONS_KEY_YELLOW",
+    "GREEN_SCREEN_CAPTIONS_POP_FRAMES",
+    "GREEN_SCREEN_CAPTIONS_GLUE",
+    "green_screen_captions_plan",
+    "draw_green_screen_captions_frame",
+    "green_screen_captions_frame_hash",
+    "render_green_screen_captions_reel",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -25323,6 +25334,656 @@ def render_story_short_reel(plan, out_dir,
             "beat_count": plan["beat_count"],
             "shot_count": plan["shot_count"],
             "pace_words_per_s": plan["pace_words_per_s"],
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# Word-synced green-screen captions (fahniazz/claude-shorts-skills
+# captions study, MIT -- model only, no code copied).
+GREEN_SCREEN_CAPTIONS_GREEN = (0, 255, 0)
+GREEN_SCREEN_CAPTIONS_KEY_YELLOW = (255, 210, 31)
+GREEN_SCREEN_CAPTIONS_POP_FRAMES = 5
+GREEN_SCREEN_CAPTIONS_GLUE = frozenset([
+    "a", "an", "the", "of", "with", "to", "in", "on", "for", "at",
+    "by", "from", "and", "or", "but", "is", "are", "was", "were",
+    "be", "been", "it", "its", "this", "that", "these", "those",
+    "as", "so", "if", "then", "than", "yang", "di", "dengan",
+    "dan", "ke", "dari", "untuk", "pada", "adalah", "atau",
+    "jika", "saat", "ketika"])
+GREEN_SCREEN_CAPTIONS_MIN_SIZE_FRAC = 0.015
+
+
+def _green_screen_captions_bare(word):
+    """A word with its punctuation stripped, lowercased."""
+    return str(word).strip().strip(".,;:!?\"'()[]").lower()
+
+
+def _green_screen_captions_breaks(prev_word, next_word, gap):
+    """True when a caption must end between two words.
+
+    A sentence or comma ends it, and so does a pause in the
+    voice of at least ``gap`` seconds -- the skill never lets
+    a caption cross either.
+    """
+    prev = str(prev_word["w"]).strip()
+    if prev and prev[-1] in ".,;:!?":
+        return True
+    return float(next_word["s"]) - float(prev_word["e"]) \
+        >= float(gap)
+
+
+def _green_screen_captions_units(clean_words, keep_phrases):
+    """Group keep-phrase words into atomic units.
+
+    A kept phrase (a name such as Mona Lisa) is one unit, so
+    the chunker can never split it across two captions. Every
+    kept phrase must occur in the words, and no kept phrase
+    may be longer than four words -- a four-word caption is
+    allowed only for a kept phrase.
+    """
+    phrases = []
+    for phrase in keep_phrases:
+        if not isinstance(phrase, str) or not phrase.strip():
+            raise ValueError("keep phrase must be a non-empty "
+                             "string")
+        parts = [p for p in phrase.split() if p]
+        if len(parts) > 4:
+            raise ValueError("keep phrase " + repr(phrase)
+                             + " has " + str(len(parts))
+                             + " words; at most 4")
+        phrases.append([_green_screen_captions_bare(p)
+                        for p in parts])
+    units = []
+    i = 0
+    while i < len(clean_words):
+        matched = None
+        for parts in phrases:
+            if i + len(parts) <= len(clean_words) and all(
+                    _green_screen_captions_bare(
+                        clean_words[i + k]["w"]) == parts[k]
+                    for k in range(len(parts))):
+                matched = parts
+                break
+        if matched is not None:
+            units.append(clean_words[i:i + len(matched)])
+            i += len(matched)
+        else:
+            units.append([clean_words[i]])
+            i += 1
+    for phrase, parts in zip(keep_phrases, phrases):
+        if not any(len(unit) == len(parts) and all(
+                _green_screen_captions_bare(unit[k]["w"])
+                == parts[k] for k in range(len(parts)))
+                for unit in units):
+            raise ValueError("keep phrase " + repr(phrase)
+                             + " does not occur in the words")
+    return units
+
+
+def _green_screen_captions_chunks(units, max_words, gap):
+    """Greedy caption chunks over units, at most ``max_words``.
+
+    A chunk stops at a sentence/comma break or a voice pause,
+    and it never ends on a glue word while the sentence
+    continues -- when the next word is a glue word that would
+    fill the chunk and the word after it carries on, the chunk
+    ends before the glue word instead.
+    """
+    chunks = []
+    i = 0
+    while i < len(units):
+        chunk = [units[i]]
+        words = len(units[i])
+        j = i + 1
+        while j < len(units):
+            unit = units[j]
+            if words + len(unit) > max_words:
+                break
+            prev_word = chunk[-1][-1]
+            next_word = unit[0]
+            if _green_screen_captions_breaks(prev_word,
+                                             next_word, gap):
+                break
+            if words + len(unit) == max_words \
+                    and len(unit) == 1 \
+                    and _green_screen_captions_bare(
+                        next_word["w"]) \
+                    in GREEN_SCREEN_CAPTIONS_GLUE \
+                    and j + 1 < len(units) \
+                    and not _green_screen_captions_breaks(
+                        next_word, units[j + 1][0], gap):
+                break
+            chunk.append(unit)
+            words += len(unit)
+            j += 1
+        chunks.append(chunk)
+        i = j
+    return chunks
+
+
+def _green_screen_captions_fix_lone(chunks, max_words, gap):
+    """Merge a lone-word caption into a neighbour when allowed.
+
+    A lone word merges forward (or backward) only across a
+    plain word boundary -- never across a pause or a sentence/
+    comma break -- and only when the neighbour has room. The
+    indices that cannot merge are returned; the skill avoids
+    lone single words, it does not promise none exist.
+    """
+    lone = []
+    i = 0
+    while i < len(chunks):
+        words = sum(len(unit) for unit in chunks[i])
+        if words == 1:
+            merged = False
+            if i + 1 < len(chunks) and sum(
+                    len(unit) for unit in chunks[i + 1]) \
+                    < max_words:
+                last = chunks[i][-1][-1]
+                first = chunks[i + 1][0][0]
+                if not _green_screen_captions_breaks(last, first,
+                                                     gap):
+                    chunks[i + 1] = chunks[i] + chunks[i + 1]
+                    del chunks[i]
+                    merged = True
+            if not merged and i > 0 and sum(
+                    len(unit) for unit in chunks[i - 1]) \
+                    < max_words:
+                last = chunks[i - 1][-1][-1]
+                first = chunks[i][0][0]
+                if not _green_screen_captions_breaks(last, first,
+                                                     gap):
+                    chunks[i - 1] = chunks[i - 1] + chunks[i]
+                    del chunks[i]
+                    i -= 1
+                    merged = True
+            if not merged:
+                lone.append(i)
+        i += 1
+    return lone
+
+
+def _green_screen_captions_pop_scale(frame_i):
+    """5-frame pop scale: 0.85 -> 1.06 -> 1.0."""
+    if frame_i <= 0:
+        return 0.85
+    if frame_i >= GREEN_SCREEN_CAPTIONS_POP_FRAMES - 1:
+        return 1.0
+    if frame_i <= 2:
+        return 0.85 + (1.06 - 0.85) * frame_i / 2.0
+    return 1.06 - (1.06 - 1.0) \
+        * (frame_i - 2) / 2.0
+
+
+def green_screen_captions_plan(words, fps=24, width=540,
+                               height=960, y=0.715, size=0.032,
+                               max_width=0.68, max_words=3,
+                               gap=0.30, hold=0.25, key_words=(),
+                               keep_phrases=(),
+                               strip_punct=False, uppercase=True):
+    """Plan a separate green-screen caption clip for a short.
+
+    The fahniazz/claude-shorts-skills captions model (MIT --
+    studied 2026-12-07, model only, no code copied): captions
+    are NEVER burned into the film. This plan is a separate
+    clip on pure green (#00FF00), same size, fps and frame
+    count as the film, for keying in an editor. White uppercase
+    text, 3.2 % of the frame height, black outline, hard black
+    drop shadow down-right; the capitals' middle sits at 71.5 %
+    of the frame height. Two to three words per caption, never
+    crossing a sentence/comma or a pause in the voice, never
+    ending on a glue word while the sentence continues, never
+    splitting a kept phrase; a caption appears on the frame its
+    first word is spoken (a 5-frame pop 0.85 -> 1.06 -> 1) and
+    holds until the next one, leaving 0.25 s after its last
+    word when a pause follows. Every caption's ink is measured
+    with the real font: a caption wider than ``max_width`` of
+    the frame is shrunk to fit (a single long word included),
+    and a caption whose ink at the pop peak would cross the
+    Shorts safe zone -- top 8 %, bottom 25 %, right 16 % -- is
+    refused, never delivered with a warning. Key words are
+    drawn in yellow (#FFD21F). Returns ``{"ok": True,
+    "fingerprint": ...}`` or ``{"ok": False, "errors": [...]}``.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not _scene_json_number(y) or not 0.60 <= float(y) <= 0.74:
+        errors.append("y must be a number 0.60..0.74 "
+                      "(capitals middle as a fraction of height)")
+        return plan
+    if not _scene_json_number(size) \
+            or not 0.02 <= float(size) <= 0.05:
+        errors.append("size must be a number 0.02..0.05 "
+                      "(font size as a fraction of height)")
+        return plan
+    if not _scene_json_number(max_width) \
+            or not 0.40 <= float(max_width) <= 0.85:
+        errors.append("max_width must be a number 0.40..0.85 "
+                      "(caption width as a fraction of width)")
+        return plan
+    if not isinstance(max_words, int) \
+            or isinstance(max_words, bool) \
+            or not 2 <= max_words <= 3:
+        errors.append("max_words must be an integer 2..3")
+        return plan
+    if not _scene_json_number(gap) \
+            or not 0.10 <= float(gap) <= 1.0:
+        errors.append("gap must be a number 0.10..1.00")
+        return plan
+    if not _scene_json_number(hold) \
+            or not 0.0 <= float(hold) <= 1.0:
+        errors.append("hold must be a number 0.00..1.00")
+        return plan
+    if not isinstance(strip_punct, bool) \
+            or not isinstance(uppercase, bool):
+        errors.append("strip_punct and uppercase must be bools")
+        return plan
+    try:
+        if isinstance(key_words, str):
+            raise ValueError("key_words must be a list of words, "
+                             "not a string")
+        key_set = set()
+        for kw in key_words:
+            if not isinstance(kw, str) or not kw.strip():
+                raise ValueError("key words must be non-empty "
+                                 "strings")
+            key_set.add(_green_screen_captions_bare(kw))
+        if isinstance(keep_phrases, str):
+            raise ValueError("keep_phrases must be a list of "
+                             "phrases, not a string")
+        keep_list = list(keep_phrases)
+    except (TypeError, ValueError) as exc:
+        errors.append(str(exc))
+        return plan
+    try:
+        clean_words = _stage_story_clean_words(words)
+    except (ValueError, TypeError, KeyError) as exc:
+        errors.append(str(exc))
+        return plan
+    try:
+        units = _green_screen_captions_units(clean_words,
+                                             keep_list)
+    except (ValueError, TypeError) as exc:
+        errors.append(str(exc))
+        return plan
+    chunks = _green_screen_captions_chunks(units, max_words,
+                                           float(gap))
+    lone = _green_screen_captions_fix_lone(chunks, max_words,
+                                           float(gap))
+    y_f, size_f = float(y), float(size)
+    max_w_f, gap_f, hold_f = float(max_width), float(gap), \
+        float(hold)
+    min_px = max(1, round(
+        GREEN_SCREEN_CAPTIONS_MIN_SIZE_FRAC * height))
+    captions = []
+    for ci, chunk in enumerate(chunks):
+        flat = [w for unit in chunk for w in unit]
+        display = []
+        for w in flat:
+            txt = str(w["w"]).strip()
+            if strip_punct:
+                txt = txt.rstrip(".,;:")
+            display.append({
+                "text": txt.upper() if uppercase else txt,
+                "key": _green_screen_captions_bare(txt)
+                in key_set})
+        text = " ".join(d["text"] for d in display)
+        if ci + 1 < len(chunks):
+            next_first = chunks[ci + 1][0][0]
+            if float(next_first["s"]) - float(flat[-1]["e"]) \
+                    >= gap_f:
+                end = round(float(flat[-1]["e"]) + hold_f, 3)
+            else:
+                end = float(next_first["s"])
+        else:
+            end = round(float(flat[-1]["e"]) + hold_f, 3)
+        start = float(flat[0]["s"])
+        if not start < end:
+            errors.append("caption " + str(ci) + " "
+                          + repr(text) + " has no duration")
+            return plan
+        # Measure with the real font; shrink to fit max_width.
+        size_px = max(1, round(size_f * height))
+        font = _reading_font_for(text, size_px, bold=True)
+        eff = size_px
+        while font.getlength(text) > max_w_f * width \
+                and eff > min_px:
+            eff -= 1
+            font = _reading_font_for(text, eff, bold=True)
+        if font.getlength(text) > max_w_f * width:
+            errors.append("caption " + str(ci) + " " + repr(text)
+                          + " is wider than max_width "
+                          + str(max_width)
+                          + " even at the smallest size")
+            return plan
+        # Safe zone at the pop peak (scale 1.06): top 8 %,
+        # bottom 25 %, right 16 % of the frame.
+        peak = _reading_font_for(
+            text, max(1, round(eff * 1.06)), bold=True)
+        w_peak = peak.getlength(text)
+        left = round(width / 2.0 - w_peak / 2.0, 1)
+        right = round(width / 2.0 + w_peak / 2.0, 1)
+        hb = peak.getbbox("H")
+        y_top = y_f * height - (hb[1] + hb[3]) / 2.0
+        tb = peak.getbbox(text)
+        top = round(y_top + tb[1], 1)
+        bottom = round(y_top + tb[3], 1)
+        if top < 0.08 * height or bottom > 0.75 * height \
+                or left < 0 or right > 0.84 * width:
+            errors.append("caption " + str(ci) + " " + repr(text)
+                          + " crosses the Shorts safe zone at "
+                          "the pop peak (top " + str(top)
+                          + ", bottom " + str(bottom)
+                          + ", left " + str(left) + ", right "
+                          + str(right) + " on a "
+                          + str(width) + "x" + str(height)
+                          + " frame)")
+            return plan
+        captions.append({
+            "text": text, "words": display,
+            "key_words": [d["text"] for d in display if d["key"]],
+            "start": round(start, 3), "end": round(end, 3),
+            "size_px": eff,
+            "width_px": round(font.getlength(text), 1),
+            "left_px": left, "right_px": right,
+            "top_px": top, "bottom_px": bottom})
+    duration = captions[-1]["end"]
+    fingerprint = hashlib.sha256(json.dumps(
+        {"words": clean_words,
+         "params": {"fps": fps, "width": width, "height": height,
+                    "y": y_f, "size": size_f,
+                    "max_width": max_w_f, "max_words": max_words,
+                    "gap": gap_f, "hold": hold_f,
+                    "key_words": sorted(key_set),
+                    "keep_phrases": keep_list,
+                    "strip_punct": strip_punct,
+                    "uppercase": uppercase},
+         "captions": captions},
+        sort_keys=True, ensure_ascii=False).encode(
+            "utf-8")).hexdigest()
+    return {"ok": True, "words": clean_words, "fps": fps,
+            "width": width, "height": height, "y": y_f,
+            "size": size_f, "max_width": max_w_f,
+            "max_words": max_words, "gap": gap_f, "hold": hold_f,
+            "key_words": sorted(key_set),
+            "keep_phrases": keep_list,
+            "strip_punct": strip_punct, "uppercase": uppercase,
+            "captions": captions,
+            "caption_count": len(captions),
+            "duration": duration,
+            "lone_word_captions": lone,
+            "green": "#00FF00",
+            "safe_zone": {"top": 0.08, "right": 0.84,
+                          "bottom": 0.75},
+            "fingerprint": fingerprint,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def draw_green_screen_captions_frame(plan, t):
+    """Draw one green-screen caption frame at time ``t``.
+
+    Pure green (#00FF00) everywhere except the active
+    caption: white uppercase text with a black outline and a
+    hard black drop shadow down-right, key words in yellow
+    (#FFD21F), the capitals' middle on the plan's ``y`` line,
+    popping 0.85 -> 1.06 -> 1 over its first five frames. A
+    time with no active caption is a pure green frame.
+    Returns a uint8 NumPy array (height, width, 3).
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["green screen captions plan must be a dict"]
+        raise ValueError("green screen captions plan not ok: "
+                         + "; ".join(errors))
+    if not _scene_json_number(t):
+        raise ValueError("t must be a number")
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration"]
+    t = max(0.0, min(float(t), duration - 1e-6))
+    frame = np.zeros((height, width, 3), dtype=np.uint8)
+    frame[:, :] = GREEN_SCREEN_CAPTIONS_GREEN
+    caption = None
+    for candidate in plan["captions"]:
+        if candidate["start"] - 0.001 <= t < candidate["end"]:
+            caption = candidate
+            break
+    if caption is None:
+        return frame
+    frame_i = int((t - caption["start"]) * fps)
+    scale = _green_screen_captions_pop_scale(frame_i)
+    size_px = max(1, round(caption["size_px"] * scale))
+    words = caption["words"]
+    font = _reading_font_for(caption["text"], size_px, bold=True)
+    widths = [font.getlength(wd["text"]) for wd in words]
+    space = font.getlength(" ")
+    total = sum(widths) + space * (len(words) - 1)
+    x = width / 2.0 - total / 2.0
+    hb = font.getbbox("H")
+    y_top = float(plan["y"]) * height - (hb[1] + hb[3]) / 2.0
+    off = max(2, round(size_px * 0.10))
+    stroke = max(1, round(size_px * 0.08))
+    img = Image.fromarray(frame)
+    draw = ImageDraw.Draw(img)
+    # Hard shadow first: solid black, down-right, no blur --
+    # a blurred shadow keys into a green-grey fringe.
+    sx = x
+    for wd, wdx in zip(words, widths):
+        draw.text((sx + off, y_top + off), wd["text"],
+                  font=font, fill=(0, 0, 0), anchor="la")
+        sx += wdx + space
+    sx = x
+    for wd, wdx in zip(words, widths):
+        fill = GREEN_SCREEN_CAPTIONS_KEY_YELLOW if wd["key"] \
+            else (255, 255, 255)
+        draw.text((sx, y_top), wd["text"], font=font, fill=fill,
+                  anchor="la", stroke_width=stroke,
+                  stroke_fill=(0, 0, 0))
+        sx += wdx + space
+    return np.asarray(img, dtype=np.uint8)
+
+
+def green_screen_captions_frame_hash(plan, t):
+    """SHA-256 of one green-screen caption frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_green_screen_captions_frame(plan, t).tobytes()
+        ).hexdigest()
+
+
+def render_green_screen_captions_reel(plan, out_dir,
+                                      filename="captions_green.mp4",
+                                      overwrite=False,
+                                      t0=None, t1=None):
+    """Render the green-screen caption clip to MP4 + JSON.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint
+    and captions. ``t0``/``t1`` render one window (the skill's
+    own workflow tests a short span before the full render)
+    and default to the whole clip. Before encoding, the
+    mid-window frame hash is computed twice and compared,
+    proving the render path is deterministic. Frames stream
+    to a local ffmpeg (libx264, yuv444p, crf 8 -- the skill's
+    keying note: clean edges, no chroma subsampling -- one
+    thread, faststart, no audio). A ``captions.json`` is
+    written next to the MP4 with every caption's text and
+    in/out seconds, for rebuilding the captions as text
+    layers. Returns a JSON-serialisable report. Refuses to
+    overwrite an existing MP4 unless ``overwrite=True``.
+    """
+    import hashlib
+    import json
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["green screen captions plan must be a dict"]
+        raise ValueError("green screen captions plan not ok: "
+                         + "; ".join(errors))
+    expect = green_screen_captions_plan(
+        plan["words"], fps=plan["fps"], width=plan["width"],
+        height=plan["height"], y=plan["y"], size=plan["size"],
+        max_width=plan["max_width"],
+        max_words=plan["max_words"], gap=plan["gap"],
+        hold=plan["hold"], key_words=plan["key_words"],
+        keep_phrases=plan["keep_phrases"],
+        strip_punct=plan["strip_punct"],
+        uppercase=plan["uppercase"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "green screen captions plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["captions"] != plan["captions"]:
+        raise ValueError(
+            "green screen captions plan captions mismatch: "
+            "the embedded captions do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration"]
+    t0 = 0.0 if t0 is None else t0
+    t1 = duration if t1 is None else t1
+    if not _scene_json_number(t0) or not _scene_json_number(t1) \
+            or not 0.0 <= float(t0) < float(t1) <= duration:
+        raise ValueError("render window must satisfy "
+                         "0 <= t0 < t1 <= duration ("
+                         + str(round(duration, 3)) + " s)")
+    t0, t1 = float(t0), float(t1)
+    window = t1 - t0
+    total_frames = int(round(window * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(str(out_mp4) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_green_screen_captions_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_green_screen_captions_frame must return "
+                "a uint8 array of shape (" + str(height) + ", "
+                + str(width) + ", 3), got shape " + str(arr.shape)
+                + " dtype " + str(arr.dtype))
+        return arr
+
+    mid = (t0 + t1) / 2
+    deterministic = (green_screen_captions_frame_hash(plan, mid)
+                     == green_screen_captions_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", str(width) + "x" + str(height),
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv444p", "-crf", "8",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame_i in range(total_frames):
+            t = t0 + frame_i / fps
+            proc.stdin.write(_draw(t).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read()
+        if proc.wait() != 0:
+            raise RuntimeError(
+                "ffmpeg failed: " + stderr.decode(
+                    "utf-8", "replace").strip()[-500:])
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    captions_json = os.path.join(out_dir, "captions.json")
+    with open(captions_json, "w", encoding="utf-8") as fh:
+        json.dump({"ok": True,
+                   "captions": [{"text": c["text"],
+                                 "start": c["start"],
+                                 "end": c["end"],
+                                 "words": [w["text"] for w in
+                                           c["words"]],
+                                 "key_words": c["key_words"]}
+                                for c in plan["captions"]],
+                   "fps": fps, "width": width, "height": height,
+                   "green": "#00FF00",
+                   "fingerprint": plan["fingerprint"],
+                   "local_only": True, "paid_routes": False,
+                   "network_routes": False},
+                  fh, indent=2, sort_keys=True,
+                  ensure_ascii=False)
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    json_digest = hashlib.sha256()
+    with open(captions_json, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            json_digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(window),
+            "full_duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "t0": t0, "t1": t1,
+            "captions_json": str(captions_json),
+            "captions_json_sha256": json_digest.hexdigest(),
+            "caption_count": plan["caption_count"],
+            "lone_word_captions": plan["lone_word_captions"],
             "deterministic": bool(deterministic),
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,

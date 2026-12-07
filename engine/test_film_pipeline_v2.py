@@ -8786,6 +8786,206 @@ def test_story_short_render_window_end_to_end():
             raise AssertionError("over-long window rendered")
 
 
+def _green_screen_captions_words():
+    """14 words over 4.5 s: sentence, comma, pause, glue traps.
+
+    The traps: "on" would fill a 3-word chunk as a glue word
+    (chunk 3 stops at two words instead), the 0.4 s pause after
+    "bridge." breaks the caption and adds the 0.25 s hold, and
+    "laughed." is left a lone word because the caption before
+    it is already full.
+    """
+    rows = [
+        ("The", 0.0, 0.3), ("pen", 0.35, 0.6), ("drew", 0.65, 0.95),
+        ("a", 1.0, 1.15), ("bridge.", 1.2, 1.6),
+        ("Birds", 2.0, 2.3), ("sang", 2.35, 2.6), ("on", 2.65, 2.8),
+        ("the", 2.85, 3.0), ("rails,", 3.05, 3.4),
+        ("and", 3.45, 3.6), ("the", 3.65, 3.8), ("river", 3.85, 4.1),
+        ("laughed.", 4.15, 4.5)]
+    return [{"w": w, "s": s, "e": e} for w, s, e in rows]
+
+
+def test_green_screen_captions_plan_chunks_and_safe_zone():
+    """Green-screen captions chunk, time and measure correctly.
+
+    Six captions over 4.75 s: no caption crosses a sentence,
+    a comma or the 0.4 s pause, none ends on a glue word, the
+    pause adds the 0.25 s hold, the lone "LAUGHED." is recorded,
+    key words are named, every caption's ink sits inside the
+    Shorts safe zone, and the fingerprint recomputes.
+    """
+    import copy
+
+    from film_pipeline import green_screen_captions_plan
+
+    words = _green_screen_captions_words()
+    plan = green_screen_captions_plan(words,
+                                      key_words=["bridge", "river"])
+    assert plan["ok"], plan["errors"]
+    assert [c["text"] for c in plan["captions"]] == [
+        "THE PEN DREW", "A BRIDGE.", "BIRDS SANG",
+        "ON THE RAILS,", "AND THE RIVER", "LAUGHED."]
+    assert plan["caption_count"] == 6
+    assert plan["duration"] == 4.75
+    assert plan["lone_word_captions"] == [5]
+    assert plan["captions"][0]["start"] == 0.0
+    assert plan["captions"][0]["end"] == 1.0
+    assert plan["captions"][1]["end"] == 1.85
+    assert plan["captions"][1]["key_words"] == ["BRIDGE."]
+    assert plan["captions"][4]["key_words"] == ["RIVER"]
+    assert plan["green"] == "#00FF00"
+    for caption in plan["captions"]:
+        assert caption["top_px"] >= 0.08 * 960
+        assert caption["bottom_px"] <= 0.75 * 960
+        assert caption["left_px"] >= 0
+        assert caption["right_px"] <= 0.84 * 540
+        assert len(caption["words"]) <= 3
+    again = green_screen_captions_plan(copy.deepcopy(words),
+                                       key_words=["bridge", "river"])
+    assert again["fingerprint"] == plan["fingerprint"]
+    assert again["captions"] == plan["captions"]
+    # A kept phrase is never split, even across the word cap.
+    words2 = [{"w": w, "s": round(i * 0.3, 3),
+               "e": round(i * 0.3 + 0.25, 3)}
+              for i, w in enumerate(
+                  ["We", "saw", "Mona", "Lisa", "smile."])]
+    kept = green_screen_captions_plan(words2,
+                                      keep_phrases=["Mona Lisa"])
+    assert kept["ok"], kept["errors"]
+    assert [c["text"] for c in kept["captions"]] == [
+        "WE SAW", "MONA LISA SMILE."]
+
+
+def test_green_screen_captions_plan_refuses_broken_rules():
+    """Each broken caption rule is refused with its name."""
+    import copy
+
+    from film_pipeline import green_screen_captions_plan
+
+    def _refused(mutator, needle, words=None):
+        if words is None:
+            words = _green_screen_captions_words()
+        plan = green_screen_captions_plan(copy.deepcopy(words),
+                                          **mutator)
+        assert not plan["ok"], plan
+        assert needle in "; ".join(plan["errors"]), plan["errors"]
+
+    _refused({"y": 0.9}, "y must be")
+    _refused({"max_words": 4}, "max_words")
+    _refused({"gap": 0.05}, "gap must be")
+    _refused({"keep_phrases": ["Mona Lisa Van Gogh Smile"]},
+             "at most 4")
+    _refused({"keep_phrases": ["Zebra"]}, "does not occur")
+    _refused({}, "non-empty list",
+             words=[])
+    _refused({}, "wider than max_width",
+             words=[{"w": "x" * 60, "s": 0.0, "e": 1.0}])
+
+
+def test_green_screen_captions_frame_deterministic_and_green():
+    """Caption frames are deterministic, green, and keyed.
+
+    The caption frame is ~99 % pure green with white ink, the
+    key word draws in yellow, the gap between captions is a
+    pure green frame, and the 5-frame pop makes the entry
+    frame differ from the settled one.
+    """
+    import numpy as np
+
+    from film_pipeline import (
+        draw_green_screen_captions_frame,
+        green_screen_captions_frame_hash,
+        green_screen_captions_plan)
+
+    plan = green_screen_captions_plan(
+        _green_screen_captions_words(), key_words=["bridge"])
+    assert plan["ok"], plan["errors"]
+    assert green_screen_captions_frame_hash(plan, 0.5) \
+        == green_screen_captions_frame_hash(plan, 0.5)
+    frame = draw_green_screen_captions_frame(plan, 0.5)
+    assert frame.shape == (960, 540, 3)
+    assert frame.dtype == np.uint8
+    green = np.all(frame == (0, 255, 0), axis=2)
+    assert green.mean() > 0.95
+    white = np.all(frame == (255, 255, 255), axis=2)
+    assert white.any()
+    gap = draw_green_screen_captions_frame(plan, 1.95)
+    assert np.all(gap == (0, 255, 0))
+    keyed = draw_green_screen_captions_frame(plan, 1.3)
+    yellow = np.all(keyed == (255, 210, 31), axis=2)
+    assert yellow.any()
+    early = draw_green_screen_captions_frame(plan, 0.01)
+    assert not np.array_equal(early, frame)
+
+
+def test_green_screen_captions_render_window_end_to_end():
+    """A green-screen caption window renders to a verified MP4.
+
+    The full 4.75 s clip (114 frames) verifies as a delivery,
+    a re-render lands on identical bytes, the captions.json
+    next to it lists every caption's text and in/out seconds,
+    a plan edited after planning is refused, and a window past
+    the narration end is refused.
+    """
+    import copy
+    import json
+    import os
+    import tempfile
+
+    from film_pipeline import (green_screen_captions_plan,
+                               render_green_screen_captions_reel,
+                               verify_delivery)
+
+    plan = green_screen_captions_plan(
+        _green_screen_captions_words(), key_words=["bridge"])
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "green_screen_captions")
+        rep = render_green_screen_captions_reel(
+            plan, out_dir, t0=0.0, t1=4.75, overwrite=True)
+        assert rep["ok"]
+        assert rep["frames"] == 114
+        assert rep["duration"] == 4.75
+        assert rep["full_duration"] == 4.75
+        assert rep["caption_count"] == 6
+        assert rep["deterministic"] is True
+        assert len(rep["sha256"]) == 64
+        assert os.path.getsize(rep["out_mp4"]) > 1000
+        check = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 4.75, "width": 540, "height": 960,
+             "fps": 24, "expect_audio": False})
+        assert check["ok"], check
+        with open(rep["captions_json"], encoding="utf-8") as fh:
+            caps = json.load(fh)
+        assert [c["text"] for c in caps["captions"]] == [
+            "THE PEN DREW", "A BRIDGE.", "BIRDS SANG",
+            "ON THE RAILS,", "AND THE RIVER", "LAUGHED."]
+        assert caps["captions"][0]["start"] == 0.0
+        assert caps["captions"][0]["end"] == 1.0
+        assert caps["captions"][1]["end"] == 1.85
+        again = render_green_screen_captions_reel(
+            plan, out_dir, t0=0.0, t1=4.75, overwrite=True)
+        assert again["sha256"] == rep["sha256"]
+        tampered = copy.deepcopy(plan)
+        tampered["captions"][0]["text"] = "Edited after planning."
+        try:
+            render_green_screen_captions_reel(
+                tampered, out_dir, t0=0.0, t1=4.75,
+                overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered captions rendered")
+        try:
+            render_green_screen_captions_reel(
+                plan, out_dir, t0=0.0, t1=5.0, overwrite=True)
+        except ValueError as exc:
+            assert "t0 < t1 <=" in str(exc) or "window" in str(exc)
+        else:
+            raise AssertionError("over-long window rendered")
+
+
 def _probe_sine_wav(path, seconds, rate=44100, channels=1,
                     freq=440.0):
     """Write a deterministic sine tone WAV (stdlib only)."""

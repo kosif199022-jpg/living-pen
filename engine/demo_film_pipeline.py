@@ -52,7 +52,9 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            continuity_compare_plan,
                            delivery_approval_plan,
                            delivery_preset_plan, doubt_proof_plan,
-                           draw_flip_frame, draw_lower_third_frame,
+                           draw_flip_frame,
+                           draw_green_screen_captions_frame,
+                           draw_lower_third_frame,
                            draw_reading_frame,
                            draw_scene_graph_frame,
                            draw_split_talking_head_frame,
@@ -60,6 +62,8 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            draw_wireframe_reveal_frame,
                            dual_master_audio_plan,
                            flip_transition_plan, graph_countup_plan,
+                           green_screen_captions_frame_hash,
+                           green_screen_captions_plan,
                            launch_film_structure_plan, launch_pack_plan,
                            load_reel_manifest,
                            lower_third_plan, make_shot, make_storyboard,
@@ -69,6 +73,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            render_budget_plan, render_budget_report,
                            render_diary_page_reveal, render_delivery,
                            render_flip_reel, render_graph_countup,
+                           render_green_screen_captions_reel,
                            render_launch_film, render_launch_pack_piece,
                            render_lower_third, render_math_explainer, render_motion_ir,
                            render_paper_collage_scene, render_qc_plan,
@@ -1597,6 +1602,40 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(short_video, fh, indent=2, ensure_ascii=False)
 
+    # Green-screen captions: the same narration as a separate
+    # clip for keying -- white uppercase on pure green, the key
+    # word in yellow, Shorts-safe, with a captions.json.
+    _cap_rows = [
+        ("The", 0.0, 0.3), ("pen", 0.35, 0.6), ("drew", 0.65, 0.95),
+        ("a", 1.0, 1.15), ("bridge.", 1.2, 1.6),
+        ("Birds", 2.0, 2.3), ("sang", 2.35, 2.6), ("on", 2.65, 2.8),
+        ("the", 2.85, 3.0), ("rails,", 3.05, 3.4),
+        ("and", 3.45, 3.6), ("the", 3.65, 3.8), ("river", 3.85, 4.1),
+        ("laughed.", 4.15, 4.5)]
+    _cap_words = [{"w": w, "s": s, "e": e}
+                  for w, s, e in _cap_rows]
+    _cap_plan = green_screen_captions_plan(
+        _cap_words, key_words=["bridge", "river"])
+    assert _cap_plan["ok"], _cap_plan["errors"]
+    _cap_video = render_green_screen_captions_reel(
+        _cap_plan, os.path.join(OUT_DIR, "green_screen_captions"),
+        t0=0.0, t1=4.75, overwrite=True)
+    _cap_delivery = verify_delivery(
+        _cap_video["out_mp4"],
+        {"duration_s": 4.75, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert _cap_delivery["ok"], _cap_delivery
+    _cap_video["delivery"] = _cap_delivery
+    print("green_screen_captions:", _cap_video["frames"],
+          "frames,", _cap_video["caption_count"],
+          "captions, delivery ok:", _cap_delivery["ok"])
+    print("wrote", _cap_video["out_mp4"],
+          _cap_video["sha256"][:16])
+    with open(os.path.join(
+            OUT_DIR, "green_screen_captions_report.json"),
+            "w", encoding="utf-8") as fh:
+        json.dump(_cap_video, fh, indent=2, ensure_ascii=False)
+
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
     wire_elements = [
@@ -1756,6 +1795,7 @@ def main():
                    "stage_story": story_video,
                    "split_talking_head": split_video,
                    "story_short": short_video,
+                   "green_screen_captions": _cap_video,
                    "wireframe_reveal": wire_video,
                    "reel_manifest": manifest_video,
                    "delivery": delivery_video}, fh, indent=2)
