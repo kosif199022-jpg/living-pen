@@ -891,7 +891,52 @@
   Fresh sweep NEW queue: browser-use/video-use (HIGH, MIT, 32,019
   stars, HEAD 43cfc566 — NEXT study). Discovery log 766 → 847 lines
   (verified append-only, head intact).
-- **Uploaded this run:** (SHAs filled in after upload — see below.)
+- **Uploaded this run:** teach/repos `9cb2180` (full
+  9cb218087674641addbdb57148bf9d0335986ed2, parent 175fbaa),
+  teach/external `7ea743d` (full
+  7ea743db448a985dbad820a594b250554721c963, parent 9cb2180) and
+  skill-refs `e82d0bc` (full
+  e82d0bc48524331c4abeb2225a33f98a59c32be2, parent 7ea743d, HEAD);
+  ls-remote verified HEAD e82d0bc, **868 commits** (up from 865);
+  commit pages confirm parents chain 175fbaa → 9cb2180 → 7ea743d →
+  e82d0bc; site spot-checks confirm the .venv-aubio run line, the
+  teach/.venv-demos run line, and the new 2026-12-08 section on main.
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-08 (AMV beat-detector run, this engine rotation)
+
+- **Repo:** HEAD `e82d0bc` (verified by read-only ls-remote 2026-12-08
+  00:13 +03; **868 commits**) — pre-check held, no new commits before
+  this run's upload.
+- **AMV 4-curve beat detector (anime-amv-maker model, MIT):**
+  `beat_sync.py` `onset_curves` (FFT 1024/hop 128; oAll/oLow/oKick/oMid),
+  `estimate_tempo_amv` (60–200 BPM, 0.25 steps), `pulse_train_fit`
+  (±3%, whole-BPM snap, −6 ms), `detect_sections` (intro/build/drop/outro),
+  `detect_downbeats`, `detect_hits` (kick/snare/impact) →
+  living-pen-beats/1 JSON via `detect_beats`/`detect_beats_wav`.
+  Tests `test_beat_sync_v2.py` **28/28** (was 20/20); demo: 120 BPM 15/15
+  + 160 BPM 20/20 beats matched, beats.json proofs sha256 `3a65c155…` /
+  `e146d698…`. Caught + fixed mid-run (2, my own code/test data): missing
+  `_detrend` helper (all 8 new tests failed NameError on the first run);
+  kick gate moved from leaky STFT oLow to oKick (60× separation).
+  Sync: `beat_sync.py` + test byte-identical build == skill == program.
+- **Discovery sweep (subagent, (g)):** browser-use/video-use STUDIED
+  (MIT, 32,019 stars, HEAD 43cfc566 — full SKILL.md + helpers/ read);
+  soumatheusgomes/editonny STUDIED (MIT, 859 stars, HEAD 49714f2).
+  Fresh sweep NEW queue: talsiach/take-one (HIGH, MIT, 535 stars,
+  HEAD 9ddc7e5 — NEXT study), mahmadmanzoor/reel-studio (HIGH, MIT,
+  1 star, HEAD a01f962). Discovery log 847 → 896 lines (verified
+  append-only, head intact).
+- **Uploaded this run:** engine `4e81d90` (full
+  4e81d908dd66dc5cdc406810993f7ce22722a162, parent e82d0bc),
+  SKILL.md `e902b0a` (full
+  e902b0a8bcf3c8958d172c90ff67b57f42ba32fd, parent 4e81d90) and docs
+  `3c3804e` (full 3c3804edf75ecfd1e6dc96435a30b7ee0a621514, parent
+  e902b0a, HEAD); ls-remote verified HEAD 3c3804e, **871 commits**
+  (up from 868); commit pages confirm parents chain e82d0bc →
+  4e81d90 → e902b0a → 3c3804e. Skill-refs commit (this file +
+  `skill/references/api-inventory.md`) follows in phase B — SHA
+  recorded in the run log after upload.
 - **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
 
 ## Verified state 2026-12-03 (superseded by the 2026-12-04 state above)
