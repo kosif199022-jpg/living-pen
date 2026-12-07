@@ -30,6 +30,10 @@ from film_check import (
     flash_audit,
     detect_pops,
     loop_seam,
+    LOOP_KINDS,
+    LOOP_SEAM_FACTOR,
+    loop_plan,
+    loopcheck,
     freeze_probe,
     freeze_probe_pair,
     list_readability_traps,
@@ -616,6 +620,114 @@ def test_cue_audit_one_frame_tolerance_and_bad():
             bad(); raise AssertionError("should raise")
         except ValueError:
             pass
+
+
+def _hold_loop_frames(positions, size=8):
+    """Tiny RGB frames: a bright dot at x=positions[i], row 2."""
+    frames = []
+    for x in positions:
+        f = np.zeros((size, size, 3), dtype=np.uint8)
+        f[2, int(x), :] = 255
+        frames.append(f)
+    return frames
+
+
+def _cycle_loop_frames(n=8):
+    """Uniform grey frames pulsing as sin(2*pi*i/n): one whole cycle."""
+    import math
+    frames = []
+    for i in range(n):
+        v = int(round(128 + 100 * math.sin(2.0 * math.pi * i / n)))
+        frames.append(np.full((4, 4, 3), v, dtype=np.uint8))
+    return frames
+
+
+def test_loop_plan_hold_and_cycle():
+    assert LOOP_KINDS == ("hold", "cycle")
+    assert LOOP_SEAM_FACTOR == 1.0
+    p = loop_plan("hold", 2.0, fps=30)
+    assert p == {"kind": "hold", "duration_s": 2.0, "fps": 30.0,
+                 "frames": 60, "periods_frames": [],
+                 "hold_frames": 1, "seam_factor": 1.0}
+    c = loop_plan("cycle", 2.0, fps=30, periods_frames=(15, 30))
+    assert c["frames"] == 60 and c["periods_frames"] == [15, 30]
+    assert c["hold_frames"] == 0
+
+
+def test_loop_plan_bad_inputs_raise():
+    for bad in (lambda: loop_plan("spin", 2.0),
+                lambda: loop_plan("cycle", 2.0, fps=30,
+                                  periods_frames=(7,)),
+                lambda: loop_plan("cycle", 2.0, fps=30,
+                                  periods_frames=(0,)),
+                lambda: loop_plan("hold", 2.0, fps=30,
+                                  periods_frames=(15,)),
+                lambda: loop_plan("hold", 0.0),
+                lambda: loop_plan("hold", 2.0, fps=0),
+                lambda: loop_plan("hold", 0.01, fps=30),
+                lambda: loop_plan("hold", 2.0, fps=30, hold_frames=0),
+                lambda: loop_plan("hold", 2.0, fps=30, hold_frames=61),
+                lambda: loop_plan("hold", 2.0, seam_factor=0.5)):
+        try:
+            bad(); raise AssertionError("should raise")
+        except ValueError:
+            pass
+
+
+def test_loopcheck_hold_pass():
+    plan = loop_plan("hold", 0.5, fps=24, hold_frames=2)
+    frames = _hold_loop_frames([0, 1, 2, 3, 4, 5, 4, 3, 2, 1, 0, 0])
+    r = loopcheck(frames, plan)
+    assert r["pass"] is True and r["kind"] == "hold"
+    assert r["position_diff"] == 0.0 and r["velocity_diff"] == 0.0
+    assert r["hold_tail_ok"] is True and r["failures"] == []
+
+
+def test_loopcheck_hold_fails_when_last_differs():
+    plan = loop_plan("hold", 0.5, fps=24, hold_frames=2)
+    frames = _hold_loop_frames([0, 1, 2, 3, 4, 5, 4, 3, 2, 1, 0, 1])
+    r = loopcheck(frames, plan)
+    assert r["pass"] is False and r["position_diff"] > 0.0
+    assert any("seam" in f for f in r["failures"])
+
+
+def test_loopcheck_hold_fails_when_tail_still_moves():
+    plan = loop_plan("hold", 0.5, fps=24, hold_frames=2)
+    frames = _hold_loop_frames([0, 1, 2, 3, 4, 5, 4, 3, 2, 1, 1, 0])
+    r = loopcheck(frames, plan)
+    assert r["pass"] is False and r["velocity_diff"] > 0.0
+    assert r["hold_tail_ok"] is False
+
+
+def test_loopcheck_cycle_pass_smooth_seam():
+    plan = loop_plan("cycle", 8 / 30, fps=30, periods_frames=(8,))
+    r = loopcheck(_cycle_loop_frames(8), plan)
+    assert r["pass"] is True and r["kind"] == "cycle"
+    assert r["seam_diff"] <= r["max_step"]  # seam as smooth as any instant
+    assert r["failures"] == []
+
+
+def test_loopcheck_cycle_fails_on_seam_jump():
+    plan = loop_plan("cycle", 8 / 30, fps=30, periods_frames=(8,))
+    frames = _cycle_loop_frames(8)
+    frames[7] = np.zeros((4, 4, 3), dtype=np.uint8)  # black: seam jump
+    r = loopcheck(frames, plan)
+    assert r["pass"] is False
+    assert any("seam" in f for f in r["failures"])
+
+
+def test_loopcheck_wrong_frame_count_raises():
+    plan = loop_plan("hold", 0.5, fps=24)
+    try:
+        loopcheck(_hold_loop_frames([0] * 11), plan)
+        raise AssertionError("should raise")
+    except ValueError:
+        pass
+    try:
+        loopcheck(_hold_loop_frames([0]), plan)
+        raise AssertionError("should raise")
+    except ValueError:
+        pass
 
 
 if __name__ == "__main__":

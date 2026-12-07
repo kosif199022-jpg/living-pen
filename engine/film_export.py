@@ -45,6 +45,9 @@ __all__ = [
     "loudnorm_measure_filter",
     "loudnorm_apply_filter",
     "delivery_loudnorm_command",
+    # Loop verification (motion-launch-videos loopcheck model):
+    # a looping reel is checked before it is encoded.
+    "verify_loop",
 ]
 
 VERTICAL_9_16 = {"width": 1080, "height": 1920, "fps": 24,
@@ -249,13 +252,36 @@ def _ffmpeg_video_cmd(output_path, preset, audio_path=None):
     return cmd
 
 
-def frames_to_mp4(frames, output_path, preset=None, audio_path=None):
+def verify_loop(frames, plan):
+    """Check a loop's frames against its plan before export.
+
+    Thin wrapper over :func:`film_check.loopcheck` (imported lazily
+    so the export module stays importable on its own). Returns the
+    loopcheck report dict unchanged.
+    """
+    from film_check import loopcheck
+
+    return loopcheck(list(frames), plan)
+
+
+def frames_to_mp4(frames, output_path, preset=None, audio_path=None,
+                  loop=None):
     """Encode an iterable of RGB uint8 frames to MP4 via ffmpeg.
 
     Frames are streamed to ffmpeg's stdin as raw RGB; no image files
-    are written. Each frame must match the preset size. Returns the
-    output path. Raises ``RuntimeError`` if ffmpeg fails.
+    are written. Each frame must match the preset size. When ``loop``
+    is a :func:`film_check.loop_plan` dict, the frames are checked
+    with :func:`verify_loop` first and the encode is refused
+    (``ValueError``) when the loop does not close — a looping reel
+    that jumps at the seam is never exported. Returns the output
+    path. Raises ``RuntimeError`` if ffmpeg fails.
     """
+    if loop is not None:
+        frames = list(frames)
+        report = verify_loop(frames, loop)
+        if not report["pass"]:
+            raise ValueError("loop check failed: "
+                             + "; ".join(report["failures"]))
     preset = dict(preset or VERTICAL_9_16)
     w, h = preset["width"], preset["height"]
     cmd = _ffmpeg_video_cmd(output_path, preset, audio_path)

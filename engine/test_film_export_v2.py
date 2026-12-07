@@ -17,8 +17,9 @@ from film_export import (  # noqa: E402
     ONE_PIECE_MANY_FORMATS, QUIET_MIX_LUFS, YOUTUBE_H264, YOUTUBE_H265,
     delivery_loudnorm_command, export_preset, ffprobe_info,
     frames_to_mp4, loudnorm_apply_filter, loudnorm_measure_filter,
-    reframe_plan, youtube_export_command,
+    reframe_plan, verify_loop, youtube_export_command,
 )
+from film_check import loop_plan, loopcheck  # noqa: E402
 
 _MEASURED = {"measured_I": -18.5, "measured_TP": -3.2,
              "measured_LRA": 8.0, "measured_thresh": -30.0,
@@ -265,6 +266,43 @@ def test_ffprobe_info_reports_audio_layout_and_colour():
             pass
         else:
             raise AssertionError("missing file probed without error")
+
+
+def _loop_frames(positions, w=64, h=96):
+    """Tiny RGB frames: a bright bar at x=positions[i]."""
+    frames = []
+    for x in positions:
+        f = np.zeros((h, w, 3), dtype=np.uint8)
+        f[20:60, int(x):int(x) + 8, :] = 255
+        frames.append(f)
+    return frames
+
+
+def test_verify_loop_hold_pass_and_fail():
+    plan = loop_plan("hold", 0.5, fps=24, hold_frames=2)
+    good = _loop_frames([0, 8, 16, 24, 32, 40, 32, 24, 16, 8, 0, 0])
+    assert verify_loop(good, plan)["pass"] is True
+    bad = _loop_frames([0, 8, 16, 24, 32, 40, 32, 24, 16, 8, 0, 8])
+    r = verify_loop(bad, plan)
+    assert r["pass"] is False and r["failures"]
+    assert loopcheck(good, plan)["pass"] is True  # same verdict, no import
+
+
+def test_frames_to_mp4_loop_gate_encodes_good_refuses_bad():
+    plan = loop_plan("hold", 0.5, fps=24, hold_frames=2)
+    good = _loop_frames([0, 8, 16, 24, 32, 40, 32, 24, 16, 8, 0, 0])
+    bad = _loop_frames([0, 8, 16, 24, 32, 40, 32, 24, 16, 8, 0, 8])
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "loop.mp4")
+        frames_to_mp4(good, out, _stable_preset(), loop=plan)
+        assert os.path.exists(out) and os.path.getsize(out) > 0
+        refused = os.path.join(d, "refused.mp4")
+        try:
+            frames_to_mp4(bad, refused, _stable_preset(), loop=plan)
+            raise AssertionError("bad loop encoded without refusal")
+        except ValueError as e:
+            assert "loop check failed" in str(e)
+        assert not os.path.exists(refused)
 
 
 if __name__ == "__main__":

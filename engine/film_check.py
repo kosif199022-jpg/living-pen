@@ -77,6 +77,10 @@ __all__ = [
     "seek_gates",
     "detect_pops",
     "loop_seam",
+    "LOOP_KINDS",
+    "LOOP_SEAM_FACTOR",
+    "loop_plan",
+    "loopcheck",
     "SEEK_GATE_TOLERANCE",
     "reaction_window",
     "check_reaction",
@@ -805,6 +809,144 @@ def loop_seam(first_frame, last_frame, prev_frame=None, next_frame=None,
         vel=abs(step_in-step_out)
     ok=pos<=float(tolerance) and (vel is None or vel<=float(tolerance))
     return {"pass":bool(ok),"position_diff":pos,"velocity_diff":vel}
+
+
+# --- two loop kinds + loopcheck (motion-launch-videos model, from scratch) -
+# A looping reel closes in one of two ways. A *hold* loop ends on a still
+# copy of frame 0 (the lockup): loopcheck requires every pixel of the
+# seam to match and the tail to be still. A *cycle* loop never stops
+# (spinning ring, breathing mascot, scrolling landscape): every periodic
+# motion runs a whole number of cycles, so each period must divide the
+# loop length in frames evenly, and loopcheck requires the seam to be
+# as smooth as any other instant (seam diff within LOOP_SEAM_FACTOR
+# times the largest step between consecutive frames).
+LOOP_KINDS = ("hold", "cycle")
+LOOP_SEAM_FACTOR = 1.0  # a cycle seam may be at most 1x the roughest step
+
+
+def loop_plan(kind, duration_s, fps=30, periods_frames=(),
+              hold_frames=1, seam_factor=LOOP_SEAM_FACTOR):
+    """Plan a looping film: which kind of loop it is and how it closes.
+
+    ``kind`` is ``"hold"`` or ``"cycle"``. ``duration_s`` and ``fps``
+    fix the loop length in frames (at least 2). For a cycle loop,
+    ``periods_frames`` lists each periodic motion's period in frames
+    and every period must divide the loop length evenly (a whole
+    number of cycles per loop). For a hold loop, ``hold_frames`` is
+    how many frames at the end are the still lockup (each equal to
+    frame 0). ``seam_factor`` (>= 1.0) relaxes the cycle seam rule:
+    the seam may be at most that many times the roughest ordinary
+    step. Returns a JSON-able plan dict; bad inputs raise
+    ValueError.
+    """
+    if kind not in LOOP_KINDS:
+        raise ValueError(f"loop kind must be one of {LOOP_KINDS}")
+    duration_s = float(duration_s)
+    fps = float(fps)
+    if duration_s <= 0 or fps <= 0:
+        raise ValueError("duration_s and fps must be positive")
+    frames = int(round(duration_s * fps))
+    if frames < 2:
+        raise ValueError("loop must be at least 2 frames")
+    seam_factor = float(seam_factor)
+    if seam_factor < 1.0:
+        raise ValueError("seam_factor must be >= 1.0")
+    periods = [int(p) for p in periods_frames]
+    if kind == "cycle":
+        for p in periods:
+            if p < 1:
+                raise ValueError("periods_frames must be positive")
+            if frames % p:
+                raise ValueError(
+                    f"period {p} does not divide loop length {frames}: "
+                    "a cycle motion must run a whole number of cycles")
+    else:
+        if periods:
+            raise ValueError("periods_frames is for cycle loops only")
+    hold_frames = int(hold_frames)
+    if kind == "hold":
+        if hold_frames < 1 or hold_frames > frames:
+            raise ValueError("hold_frames must be within 1..frames")
+    return {"kind": kind, "duration_s": duration_s, "fps": fps,
+            "frames": frames, "periods_frames": periods,
+            "hold_frames": hold_frames if kind == "hold" else 0,
+            "seam_factor": seam_factor}
+
+
+def loopcheck(frames, plan):
+    """Check a rendered loop against its plan (the ``loopcheck`` gate).
+
+    ``frames`` is the loop's frames in order (frame 0 first, the last
+    frame is the one before the wrap back to frame 0); its length must
+    equal ``plan["frames"]``. For a hold loop the last frame must match
+    frame 0 pixel-exactly, the step into the last frame must be zero
+    (the film ends still), and the last ``hold_frames`` frames must
+    all equal frame 0. For a cycle loop the seam diff (last -> first)
+    and the velocity jump (|step in - step out|) must each stay within
+    ``seam_factor`` times the largest step between consecutive frames
+    (or be zero when the film is otherwise still) — the seam must be
+    as smooth as any other instant. Returns
+    ``{"pass", "kind", "frames", "seam_diff", "median_step",
+    "max_step", "position_diff", "velocity_diff", "hold_tail_ok",
+    "failures"}``; a frame-count mismatch raises ValueError.
+    """
+    frames = list(frames)
+    n = len(frames)
+    if n < 2:
+        raise ValueError("loopcheck needs at least 2 frames")
+    if n != int(plan["frames"]):
+        raise ValueError(
+            f"loopcheck got {n} frames, plan says {plan['frames']}")
+    kind = plan["kind"]
+    if kind == "cycle":
+        for p in plan["periods_frames"]:
+            if n % int(p):
+                raise ValueError(
+                    f"period {p} does not divide loop length {n}")
+    steps = [freeze_probe(frames[i], frames[i + 1])["mean_diff"]
+             for i in range(n - 1)]
+    seam = freeze_probe(frames[-1], frames[0])["mean_diff"]
+    median_step = float(np.median(steps))
+    max_step = float(max(steps))
+    failures = []
+    position_diff = None
+    velocity_diff = None
+    hold_tail_ok = None
+    if kind == "hold":
+        position_diff = seam
+        velocity_diff = steps[-1]
+        tail = frames[-int(plan["hold_frames"]):]
+        hold_tail_ok = all(
+            freeze_probe(t, frames[0])["mean_diff"] == 0.0 for t in tail)
+        if position_diff != 0.0:
+            failures.append(
+                f"hold seam not pixel-exact: last vs first diff "
+                f"{position_diff}")
+        if velocity_diff != 0.0:
+            failures.append(
+                f"hold loop still moving into the last frame: "
+                f"step {velocity_diff}")
+        if not hold_tail_ok:
+            failures.append(
+                f"hold tail of {plan['hold_frames']} frames is not "
+                "a still copy of frame 0")
+    else:
+        limit = max_step * float(plan["seam_factor"])
+        velocity_diff = abs(steps[-1] - steps[0])
+        if seam > limit:
+            failures.append(
+                f"cycle seam {seam} rougher than {limit} "
+                f"(roughest step {max_step} x {plan['seam_factor']})")
+        if velocity_diff > limit:
+            failures.append(
+                f"cycle velocity jumps at the seam: {velocity_diff} "
+                f"over limit {limit}")
+    return {"pass": not failures, "kind": kind, "frames": n,
+            "seam_diff": seam, "median_step": round(median_step, 6),
+            "max_step": round(max_step, 6),
+            "position_diff": position_diff,
+            "velocity_diff": velocity_diff,
+            "hold_tail_ok": hold_tail_ok, "failures": failures}
 
 
 # --- word-timed reaction window ------------------------------------------
