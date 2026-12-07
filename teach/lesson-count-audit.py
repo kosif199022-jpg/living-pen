@@ -22,6 +22,12 @@ teach/, handling every rule/exercise format used across the waves:
       application |` inside the rules section (e.g. Gheno anatomy guide).
   Format J (deep-learning SEG3): rules as list items
       `- **R<n> (§...)** ...` (numbered R1-R78, one per bullet).
+  Format K (scribd drawing wave): rules as `### قاعدة N — <title>` /
+      `#### قاعدة N — <title>` headings (H3/H4, no definite article —
+      format F is H2 only, format B needs «القاعدة»). Placed LAST like
+      J: it can only fire for files no earlier format matched (verified
+      2026-12-07: the pattern matches exactly 10 files in teach/, 7 of
+      them already counted via earlier formats, 3 newly counted).
   Section titles may carry Latin (a)/(b)/(c)/(d) or Arabic (أ)/(ب) markers,
   'الجزء الأول:' prefixes, or '1)'/'٢.' numbering — all stripped before
   matching the leading title word.
@@ -68,6 +74,7 @@ FMT_F_RULE = re.compile(r"^##\s*قاعدة\s+\d+", re.M)
 FMT_H_RULE = re.compile(r"^\*\*R\d+\s*[—\-:]", re.M)
 FMT_I_RULE = re.compile(r"^\|\s*R\d+\s*\|", re.M)
 FMT_J_RULE = re.compile(r"^-\s*\*\*R\d+\s*[(\u2014\-:]", re.M)
+FMT_K_RULE = re.compile(r"^#{2,4}\s*قاعدة\s+\d+", re.M)
 
 
 def count_in_rules_section(text, pat):
@@ -237,9 +244,9 @@ def count_file(path):
                                     if rd:
                                         fmt, rules, exercises = "D", rd, ex_total()
                                     else:
-                                        # Format J LAST: it can only fire
-                                        # for files no earlier format
-                                        # matched, so existing counts
+                                        # Format J second-to-last: it can
+                                        # only fire for files no earlier
+                                        # format matched, so existing counts
                                         # cannot move (verified 2026-12-07:
                                         # the pattern matches exactly one
                                         # file in teach/, SEG3, 78 lines).
@@ -247,9 +254,22 @@ def count_file(path):
                                         if rj:
                                             fmt, rules, exercises = (
                                                 "J", rj, ex_total())
+                                        else:
+                                            # Format K LAST (after J): same
+                                            # guarantee (verified 2026-12-07:
+                                            # the pattern matches exactly 10
+                                            # files in teach/, 7 already
+                                            # counted, 3 newly counted).
+                                            rk = len(FMT_K_RULE.findall(text))
+                                            if rk:
+                                                fmt, rules, exercises = (
+                                                    "K", rk, ex_total())
     # Duplicate rule numbers inside the counted format (real double-count risk).
     dup = []
-    if fmt == "B":
+    if fmt == "K":
+        nums = re.findall(r"^#{2,4}\s*قاعدة\s+(\d+)", text, re.M)
+        dup = [k for k, v in Counter(nums).items() if v > 1]
+    elif fmt == "B":
         nums = re.findall(r"^#{1,4}\s*القاعدة\s+(\d+)", text, re.M)
         dup = [k for k, v in Counter(nums).items() if v > 1]
     elif fmt == "A":
