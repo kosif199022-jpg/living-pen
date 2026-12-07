@@ -822,7 +822,7 @@ def main():
     assert lower_third["ok"], lower_third["errors"]
     lower_third_video = render_lower_third(
         lower_third, os.path.join(OUT_DIR, "lower_third"),
-        fps=24, overwrite=True)
+        fps=24, overwrite=True, prove=True)
     lower_third_delivery = verify_delivery(
         lower_third_video["out_mp4"],
         {"duration_s": 4.0, "width": 540, "height": 960,

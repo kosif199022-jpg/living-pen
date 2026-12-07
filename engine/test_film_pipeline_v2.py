@@ -6642,6 +6642,86 @@ def test_render_reading_reel_deterministic():
             pass
 
 
+def test_determinism_proof_plan_valid_and_refusals():
+    from film_pipeline import determinism_proof_plan
+    plan = determinism_proof_plan("draw_lower_third_frame", 4.0, 24)
+    assert plan["ok"], plan["errors"]
+    assert plan["probe_frames"] == [0, 24, 48, 71, 95]
+    assert plan["probe_count"] == 5
+    assert plan["orders"] == ["forward", "backward", "shuffled"]
+    again = determinism_proof_plan("draw_lower_third_frame", 4.0, 24)
+    assert again["fingerprint"] == plan["fingerprint"]
+    for bad in [determinism_proof_plan("", 4.0, 24),
+                determinism_proof_plan("draw_x", 0.0, 24),
+                determinism_proof_plan("draw_x", 4.0, 0),
+                determinism_proof_plan("draw_x", 4.0, 24, probes=4),
+                determinism_proof_plan("draw_x", 4.0, 24, probes=2),
+                determinism_proof_plan("draw_x", 4.0, 24, probes=10),
+                determinism_proof_plan("draw_x", 4.0, 24, seed=True),
+                determinism_proof_plan("draw_x", 0.04, 24, probes=5)]:
+        assert bad["ok"] is False and bad["errors"]
+
+
+def test_prove_frame_determinism_passes_and_names_order_failure():
+    import numpy as np
+
+    from film_pipeline import (determinism_proof_plan,
+                               draw_lower_third_frame,
+                               lower_third_plan,
+                               prove_frame_determinism)
+    plan = lower_third_plan(name="@elkosif", title="Living Pen",
+                            duration=4.0, fps=24)
+    assert plan["ok"], plan["errors"]
+    proof_plan = determinism_proof_plan(
+        "draw_lower_third_frame", 4.0, 24)
+    report = prove_frame_determinism(
+        proof_plan, lambda t: draw_lower_third_frame(plan, t))
+    assert report["ok"] is True, report["failures"]
+    assert len(report["probes"]) == 5
+    assert report["gates"]["g1"]["pass"] is True
+    assert report["gates"]["g2"]["pass"] is True
+    assert report["gates"]["g3"]["pass"] is None
+    assert report["gates"]["g4"]["pass"] is True
+    # An order-dependent draw: pixels depend on the previous
+    # time drawn, so forward, backward and shuffled disagree.
+    state = {"last": None}
+
+    def _order_draw(t):
+        arr = np.zeros((8, 8, 3), dtype=np.uint8)
+        if state["last"] is not None and t < state["last"]:
+            arr[:] = 255
+        state["last"] = t
+        return arr
+
+    bad = prove_frame_determinism(proof_plan, _order_draw)
+    assert bad["ok"] is False
+    assert bad["failures"]
+    assert any("t=" in f for f in bad["failures"])
+
+
+def test_render_lower_third_with_proof():
+    import tempfile
+
+    from film_pipeline import lower_third_plan, render_lower_third
+    plan = lower_third_plan(
+        name="@elkosif", title="Living Pen · made in code",
+        duration=2.0, fps=24)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        plain = render_lower_third(
+            plan, os.path.join(tmp, "a"), fps=24, overwrite=True)
+        proven = render_lower_third(
+            plan, os.path.join(tmp, "b"), fps=24, overwrite=True,
+            prove=True)
+        assert plain["ok"] and proven["ok"]
+        assert proven["proof"] is not None
+        assert proven["proof"]["ok"] is True
+        assert len(proven["proof"]["probes"]) == 5
+        assert proven["proof"]["gates"]["g4"]["pass"] is True
+        # The proof gates the encode; it must not change it.
+        assert proven["sha256"] == plain["sha256"]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

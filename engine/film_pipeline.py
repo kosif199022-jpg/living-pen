@@ -313,6 +313,10 @@ __all__ = [
     "draw_lower_third_frame",
     "lower_third_frame_hash",
     "render_lower_third",
+    # Pre-render determinism proof (smwbev/framewright
+    # study, MIT -- model only).
+    "determinism_proof_plan",
+    "prove_frame_determinism",
     # Render budget (awesomeguy2323/keep-warm study, no licence
     # declared -- model only).
     "render_budget_plan",
@@ -17165,7 +17169,8 @@ def lower_third_frame_hash(plan, t):
         draw_lower_third_frame(plan, t).tobytes()).hexdigest()
 
 
-def render_lower_third(plan, out_dir, fps=24, overwrite=False):
+def render_lower_third(plan, out_dir, fps=24, overwrite=False,
+                       prove=False):
     """Render the lower-third overlay as one MP4.
 
     Model only (pymotion study, PyMotion Source Available
@@ -17177,9 +17182,13 @@ def render_lower_third(plan, out_dir, fps=24, overwrite=False):
     inputs reproduces its fingerprint -- a tampered plan is
     refused. Before encoding, the mid-time frame is drawn
     twice and compared byte for byte, proving the render
-    path is deterministic. Returns a JSON-serialisable
-    report. Refuses to overwrite an existing MP4 unless
-    ``overwrite=True``.
+    path is deterministic. With ``prove=True`` the full
+    pre-render determinism proof runs first (five probe
+    frames in forward, backward and seeded-shuffled order
+    plus a fresh cold draw, framewright check.mjs model)
+    and the encode is refused unless the proof passes.
+    Returns a JSON-serialisable report. Refuses to
+    overwrite an existing MP4 unless ``overwrite=True``.
     """
     import hashlib
     import os
@@ -17244,6 +17253,25 @@ def render_lower_third(plan, out_dir, fps=24, overwrite=False):
 
     mid = duration / 2
     deterministic = _draw(mid).tobytes() == _draw(mid).tobytes()
+    proof = None
+    if prove:
+        # Full pre-render determinism proof (framewright
+        # check.mjs model): probe frames at five spread
+        # times in forward, backward and seeded-shuffled
+        # order, plus a fresh cold draw -- the encode is
+        # refused unless every probe is byte-identical in
+        # every order.
+        proof_plan = determinism_proof_plan(
+            "draw_lower_third_frame", duration, fps)
+        assert proof_plan["ok"], proof_plan["errors"]
+        proof = prove_frame_determinism(
+            proof_plan, _draw,
+            cold_draw_frame=lambda t: np.asarray(
+                draw_lower_third_frame(plan, t)))
+        if not proof["ok"]:
+            raise ValueError(
+                "determinism proof failed before encoding: "
+                + "; ".join(proof["failures"]))
     cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
            "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
            "-r", str(fps), "-i", "-", "-an", "-threads", "1",
@@ -17276,6 +17304,208 @@ def render_lower_third(plan, out_dir, fps=24, overwrite=False):
             "duration": float(duration), "fps": fps,
             "width": width, "height": height,
             "deterministic": bool(deterministic),
+            "proof": proof,
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def determinism_proof_plan(draw_name, duration, fps, probes=5,
+                           seed=0):
+    """Plan a pre-render determinism proof for one draw function.
+
+    Model only (smwbev/framewright study, MIT -- no code
+    copied): framewright's ``check.mjs`` proves a page is a
+    pure function of time BEFORE any full render, probing
+    the first, quarter, middle, three-quarter and last
+    frames in forward, backward and shuffled order, each
+    compared fresh. This plan is the Pen's version: the
+    probe frames spread evenly from the first to the last
+    frame (``probes`` must be odd, 3..9, so the middle is a
+    real frame), the orders are always forward, backward
+    and a seeded shuffle (``seed`` makes the shuffle
+    reproducible), and the fingerprint covers every input.
+    The plan refuses an empty draw name, a duration
+    outside 0.5..120 s, a non-integer fps outside 1..60,
+    an even or out-of-range probe count, a non-integer
+    seed, or a film too short to hold the probes -- each
+    refusal names the broken input. Plan only; the proof
+    itself runs in :func:`prove_frame_determinism`.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors}
+    if not isinstance(draw_name, str) or not draw_name.strip():
+        errors.append("draw_name must be a non-empty string")
+        return plan
+    draw_name = draw_name.strip()
+    if not _scene_json_number(duration) \
+            or not 0.5 <= float(duration) <= 120.0:
+        errors.append("duration must be 0.5..120.0 s")
+        return plan
+    duration = float(duration)
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 1 <= fps <= 60:
+        errors.append("fps must be an integer 1..60")
+        return plan
+    if not isinstance(probes, int) or isinstance(probes, bool) \
+            or probes < 3 or probes > 9 or probes % 2 == 0:
+        errors.append("probes must be an odd integer 3..9")
+        return plan
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        errors.append("seed must be an integer")
+        return plan
+    total_frames = int(round(duration * fps))
+    if total_frames < probes:
+        errors.append(
+            f"duration {duration} s at {fps} fps is only "
+            f"{total_frames} frames, too short for {probes} "
+            "probes")
+        return plan
+    probe_frames = [round(i * (total_frames - 1) / (probes - 1))
+                    for i in range(probes)]
+    if len(set(probe_frames)) != probes:
+        errors.append(
+            f"probe frames {probe_frames} collide; shorten "
+            "the probe count or lengthen the film")
+        return plan
+    normalized = {"draw_name": draw_name, "duration": duration,
+                  "fps": fps, "probes": probes, "seed": seed,
+                  "probe_frames": probe_frames,
+                  "total_frames": total_frames}
+    fingerprint = hashlib.sha256(json.dumps(
+        normalized, sort_keys=True).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "fingerprint": fingerprint,
+                 "draw_name": draw_name, "duration": duration,
+                 "fps": fps, "probes": probes, "seed": seed,
+                 "probe_frames": probe_frames,
+                 "probe_count": probes,
+                 "total_frames": total_frames,
+                 "orders": ["forward", "backward", "shuffled"],
+                 "local_only": True, "paid_routes": False})
+    return plan
+
+
+def prove_frame_determinism(plan, draw_frame,
+                            cold_draw_frame=None):
+    """Run the pre-render determinism proof from a plan.
+
+    Model only (smwbev/framewright study, MIT): the probe
+    frames of ``plan`` are drawn at their times in forward
+    order (recording a SHA-256 per probe), then the
+    G1/G2/G3 seek gates from :mod:`film_check` run over the
+    same probe times (same frame twice, order independent,
+    cold equals warm -- the cold gate is skipped when no
+    cold draw is supplied), then a G4 shuffled-order gate
+    draws the probes in the plan's seeded shuffle and
+    compares each probe byte for byte against its forward
+    hash. ``draw_frame`` is a callable ``t -> uint8 array``;
+    ``cold_draw_frame`` is a second callable built the same
+    way but never called before (a fresh page / fresh
+    process in framewright's terms). Returns a
+    JSON-serialisable report: ``ok`` is True only when
+    every gate that ran passes and every shuffled probe
+    matches its forward hash; every failure names the
+    probe time and the gate that caught it. Passing proves
+    repeatability, not correctness -- still look at the
+    stills before calling the render good.
+    """
+    import hashlib
+    import random
+
+    import numpy as np
+
+    from film_check import seek_gates
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["determinism proof plan must be a dict"]
+        raise ValueError("determinism proof plan not ok: "
+                         + "; ".join(errors))
+    expect = determinism_proof_plan(
+        plan["draw_name"], plan["duration"], plan["fps"],
+        probes=plan["probes"], seed=plan["seed"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "determinism proof plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if not callable(draw_frame):
+        raise ValueError("draw_frame must be callable")
+    if cold_draw_frame is not None \
+            and not callable(cold_draw_frame):
+        raise ValueError("cold_draw_frame must be callable or None")
+
+    probe_frames = list(plan["probe_frames"])
+    fps = plan["fps"]
+    times = [frame / fps for frame in probe_frames]
+    failures = []
+    probes = []
+    expected_shape = None
+    forward_hashes = {}
+    for frame, t in zip(probe_frames, times):
+        arr = np.asarray(draw_frame(float(t)))
+        if arr.dtype != np.uint8 or arr.ndim != 3:
+            failures.append(
+                f"probe t={t:.4f}s (frame {frame}) returned "
+                f"dtype {arr.dtype} shape {arr.shape}, not a "
+                "uint8 RGB array")
+            continue
+        if expected_shape is None:
+            expected_shape = arr.shape
+        elif arr.shape != expected_shape:
+            failures.append(
+                f"probe t={t:.4f}s (frame {frame}) returned "
+                f"shape {arr.shape}, expected {expected_shape}")
+            continue
+        digest = hashlib.sha256(arr.tobytes()).hexdigest()
+        forward_hashes[float(t)] = digest
+        probes.append({"frame": int(frame), "t": float(t),
+                       "sha256": digest})
+    gates = seek_gates(draw_frame, times, cold_draw_frame)
+    for key in ("g1", "g2", "g3"):
+        gate = gates[key]
+        if gate["pass"] is False:
+            failures.append(
+                f"{gate['gate']} failed at "
+                f"t={gate['worst_time']:.4f}s "
+                f"(mean pixel diff {gate['worst_diff']:.6f})")
+    # G4 -- shuffled order: the plan's seeded shuffle must
+    # reproduce every forward hash byte for byte.
+    order = list(times)
+    random.Random(plan["seed"]).shuffle(order)
+    g4_mismatches = []
+    for t in order:
+        if float(t) not in forward_hashes:
+            # Already reported above as a bad probe; the
+            # shuffled comparison cannot run for it.
+            continue
+        arr = np.asarray(draw_frame(float(t)))
+        digest = hashlib.sha256(arr.tobytes()).hexdigest()
+        if forward_hashes[float(t)] != digest:
+            g4_mismatches.append(float(t))
+    g4 = {"gate": "G4", "pass": not g4_mismatches,
+          "worst_time": g4_mismatches[0] if g4_mismatches else None,
+          "mismatches": g4_mismatches,
+          "order": [float(t) for t in order]}
+    if g4_mismatches:
+        failures.append(
+            "G4 failed: probe(s) "
+            + ", ".join(f"t={t:.4f}s" for t in g4_mismatches)
+            + " differ in shuffled order")
+    gates = {"g1": gates["g1"], "g2": gates["g2"],
+             "g3": gates["g3"], "g4": g4}
+    ok = (not failures and gates["g1"]["pass"]
+          and gates["g2"]["pass"]
+          and gates["g3"]["pass"] is not False and g4["pass"])
+    return {"ok": bool(ok), "draw_name": plan["draw_name"],
+            "probes": probes, "gates": gates,
+            "orders_tested": list(plan["orders"]),
+            "failures": failures,
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,
             "network_routes": False}
