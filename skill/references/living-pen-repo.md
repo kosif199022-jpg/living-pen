@@ -96,26 +96,29 @@
   living-pen); the repo was built by browser upload. Do not run more API probes
   unless the owner reports a verified App change.
 
-## Verified state 2026-12-07 (audit/refactor run, this skill rotation)
+## Verified state 2026-12-07 (evidence-wall run, this skill rotation)
 
-- **Repo:** HEAD `13550a1` (795 commits, verified by read-only ls-remote
-  2026-12-07 ~16:30 +03; was `2682427` at the 2026-12-05 check).
-- **Film pipeline:** `film_pipeline.py` 34,231 lines (was 34,338 — audit
-  dedup removed 107 lines: the reel-output validation block, pasted into 26
-  render functions, is now two shared helpers `_validate_out_dir` +
-  `_validate_reel_output`; a module-level `import os` was added — the file
-  previously imported `os` only inside functions, so the helpers'
-  `os.path.basename` raised NameError until the import landed; the 33
-  failing render end-to-end tests caught it, and the suite re-ran green).
-  Tests 797/797 across the 18 film test files (incl.
-  test_film_pipeline_v2.py 418/418); demo re-run exit 0 with all 246 prior
-  MP4/PNG/JSON proofs byte-identical.
-- **Skill audit:** SKILL.md counts (797/797, 418/418, 86/86 unittest, 67/67
+- **Repo:** HEAD `5d309c1` (798 commits, verified by read-only ls-remote
+  2026-12-07 ~18:06 +03; was `13550a1` at the 16:30 check).
+- **Film pipeline:** `film_pipeline.py` 35,834 lines (was 34,231 — the
+  evidence-wall slice added 1,603 lines: `evidence_wall_plan` +
+  `draw_evidence_wall_frame` + `evidence_wall_frame_hash` +
+  `render_evidence_wall_reel`, from the Moh4696/cinematic-skill model, MIT,
+  1,493 stars; one continuous camera over a cork evidence wall, chronology
+  lint, marks landing on the spoken word, 4 looks). Tests 801/801 across
+  the 18 film test files (incl. test_film_pipeline_v2.py 422/422); demo
+  re-run exit 0 with proof `film_demo_out/evidence_wall/evidence_wall.mp4`
+  (540x960, 24 fps, 7.45 s, 179 frames, sha256 `c56e3d9d…`, fingerprint
+  `6ff01082…`); all 246 prior MP4/PNG/JSON proofs byte-identical except the
+  two timing-only JSON files. Visual QA fixed 3 real bugs (shot-label
+  `\u00b7`, hill clip, shadow-order). The audit dedup from the earlier
+  2026-12-07 run is still in place (shared `_validate_out_dir` +
+  `_validate_reel_output`); its AST scan found 0 duplicate top-level
+  function bodies across all 260 engine files.
+- **Skill audit:** SKILL.md counts (801/801, 422/422, 86/86 unittest, 67/67
   Director, 19/19 Director v2) all re-verified true in the skill copy;
-  api-inventory build copy == skill copy (116 lines incl. this run's audit
-  entry). AST scan: 0 duplicate top-level function bodies across all 260
-  engine files; all 500 top-level defs in `film_pipeline.py` in `__all__`
-  where public; no unused private defs.
+  api-inventory build copy == skill copy (118 lines incl. this run's
+  evidence-wall entry).
 - **Teaching corpus:** unchanged — PROGRESS.md untouched since 2026-12-05
   14:20; teaching still stalled, zero active workers (the coordinator owns
   it).
@@ -124,10 +127,11 @@
   is still blocked on the owner's go-ahead. The program tree's `engine/`
   files ARE current (synced by the dev runs), so the tree stays mixed until
   v1.3 lands.
-- **Discovery:** NEW Moh4696/cinematic-skill (MIT, 739 stars, code-drawn
-  evidence-wall documentaries — HIGH priority next study) +
-  Vincentwei1021/anything2explainer (3,066 stars, Remotion explainers);
-  see the discovery log.
+- **Discovery:** NEW Splat Walkthrough (Apache 2.0, Dec 4, Gaussian-splat
+  walkthrough skill — queue); star updates: oil-motion 3,105,
+  lieflat-code-video 191, lumreels >500, codefilm-studio ~60, make-the-film
+  >500; cinematic-skill is now EXECUTABLE (this run's slice) — removed from
+  queue-next; see the discovery log.
 
 ## Verified state 2026-12-03 (superseded by the 2026-12-04 state above)
 
