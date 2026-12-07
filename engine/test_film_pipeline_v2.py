@@ -7417,6 +7417,55 @@ def test_beat_probe_sheet_refuses_solid_and_frozen_frames():
     assert sheet.mode == "RGB"
 
 
+def test_beat_probe_sheet_hash_is_deterministic():
+    # Audit 2026-12-07: this helper was defined but never called.
+    # It is now the determinism proof inside render_beat_probe_sheet.
+    from film_pipeline import (beat_grid_plan, beat_probe_plan,
+                               beat_probe_sheet_hash,
+                               rhythm_sheet_plan)
+    grid = beat_grid_plan(120, 6.0, fps=24)
+    plan = rhythm_sheet_plan(
+        grid,
+        shots=[{"name": "Hook", "start": 0.0, "end": 1.5},
+               {"name": "Body", "start": 1.5, "end": 3.0},
+               {"name": "Burst", "start": 3.0, "end": 6.0}],
+        hook_s=1.0, burst_s=3.0)
+    probe = beat_probe_plan(plan)
+    assert probe["ok"], probe["errors"]
+    first = beat_probe_sheet_hash(probe, plan)
+    assert beat_probe_sheet_hash(probe, plan) == first
+    # One probe drawn a beat later changes the sheet.
+    moved = dict(probe)
+    moved["probes"] = [dict(p) for p in probe["probes"]]
+    moved["probes"][1] = dict(moved["probes"][1], t=0.75)
+    assert beat_probe_sheet_hash(moved, plan) != first
+
+
+def test_render_beat_probe_sheet_reports_sheet_hash():
+    import os
+    import tempfile
+
+    from film_pipeline import (beat_grid_plan, beat_probe_plan,
+                               beat_probe_sheet_hash,
+                               render_beat_probe_sheet,
+                               rhythm_sheet_plan)
+    grid = beat_grid_plan(120, 6.0, fps=24)
+    plan = rhythm_sheet_plan(
+        grid,
+        shots=[{"name": "Hook", "start": 0.0, "end": 1.5},
+               {"name": "Body", "start": 1.5, "end": 3.0},
+               {"name": "Burst", "start": 3.0, "end": 6.0}],
+        hook_s=1.0, burst_s=3.0)
+    probe = beat_probe_plan(plan)
+    assert probe["ok"], probe["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        report = render_beat_probe_sheet(probe, plan, tmp)
+        assert report["ok"] is True
+        assert report["sheet_sha256"] \
+            == beat_probe_sheet_hash(probe, plan)
+        assert os.path.exists(report["out_png"])
+
+
 def test_render_rhythm_reel_with_probe_writes_sheet_and_keeps_bytes():
     import os
     import tempfile

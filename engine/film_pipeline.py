@@ -22060,7 +22060,11 @@ def render_beat_probe_sheet(probe_plan, sheet_plan, out_dir,
     list. Each probe frame is drawn (and checked solid/frozen
     by :func:`draw_beat_probe_sheet`) and its hash recorded in
     the report, so the sheet can be re-verified later without
-    re-rendering the film. Returns a JSON-serialisable report.
+    re-rendering the film. The sheet itself is proved
+    deterministic first: :func:`beat_probe_sheet_hash` must
+    reproduce the drawn sheet from a fresh cold re-draw, and the
+    report carries that hash as ``sheet_sha256``. Returns a
+    JSON-serialisable report.
     Refuses to overwrite an existing PNG unless
     ``overwrite=True``.
     """
@@ -22093,6 +22097,15 @@ def render_beat_probe_sheet(probe_plan, sheet_plan, out_dir,
         raise ValueError(str(out_png) + " exists; pass overwrite=True")
     os.makedirs(out_dir, exist_ok=True)
     sheet = draw_beat_probe_sheet(probe_plan, sheet_plan, draw=draw)
+    # Determinism proof (audit 2026-12-07): the sheet-hash helper
+    # must reproduce the drawn sheet from a fresh cold re-draw.
+    # Wiring the helper here is what keeps it from going dead.
+    sheet_hash = beat_probe_sheet_hash(probe_plan, sheet_plan,
+                                       draw=draw)
+    if sheet_hash != hashlib.sha256(sheet.tobytes()).hexdigest():
+        raise ValueError(
+            "beat probe sheet is not deterministic: "
+            "a fresh re-draw hashes differently from the drawn sheet")
     sheet.save(out_png)
     if draw is None:
         draw = draw_rhythm_frame
@@ -22111,6 +22124,7 @@ def render_beat_probe_sheet(probe_plan, sheet_plan, out_dir,
             digest.update(chunk)
     return {"ok": True, "out_png": str(out_png),
             "sha256": digest.hexdigest(),
+            "sheet_sha256": sheet_hash,
             "bytes": os.path.getsize(out_png),
             "probes": probes, "probe_count": len(probes),
             "sheet_width": probe_plan["sheet_width"],

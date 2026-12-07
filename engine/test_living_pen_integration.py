@@ -21,6 +21,7 @@ import cove
 import delivery
 import deterministic
 import risk_gate
+import think_framework
 from risk_gate import CheckpointRequired, RiskLevel
 
 
@@ -87,6 +88,16 @@ class RiskGateTests(unittest.TestCase):
     def test_checkpoint_required_for_critical(self):
         with self.assertRaises(CheckpointRequired):
             risk_gate.gate_step("pay with card", approved=False)
+
+    def test_checkpoint_required_is_single_source(self):
+        # Audit 2026-12-07: think_framework used to define its own
+        # identical CheckpointRequired; it now re-exports risk_gate's,
+        # so a checkpoint raised by think_framework is caught by a
+        # handler written against risk_gate.
+        self.assertIs(think_framework.CheckpointRequired,
+                      CheckpointRequired)
+        with self.assertRaises(CheckpointRequired):
+            think_framework.check_checkpoint("pay the invoice")
 
 
 class CoVeTests(unittest.TestCase):

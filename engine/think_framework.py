@@ -41,6 +41,12 @@ import json
 import math
 import re
 
+# CheckpointRequired lives in risk_gate (single source; audit
+# 2026-12-07 merged the identical class that used to be defined
+# here, so a checkpoint raised by this module is caught by a
+# handler written against risk_gate.CheckpointRequired).
+from risk_gate import CheckpointRequired
+
 __version__ = "pen.think-framework.v1"
 
 # ---------------------------------------------------------------- validation
@@ -98,10 +104,6 @@ _HIGH_PATTERNS = (
     "publish", "post publicly", "send message", "whatsapp",
     "نشر", "إرسال", "واتساب",
 )
-
-
-class CheckpointRequired(Exception):
-    """Raised when a HIGH/CRITICAL step lacks explicit approval."""
 
 
 class ThinkError(ValueError):
