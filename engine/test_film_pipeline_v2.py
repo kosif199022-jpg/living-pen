@@ -6430,6 +6430,52 @@ def test_render_turntable_deterministic():
         pass
 
 
+def test_all_libx264_encodes_are_single_threaded():
+    """Every libx264 encode in film_pipeline is single-threaded.
+
+    libx264's threaded lookahead / rate control varies with
+    thread scheduling on a shared-CPU machine, so a
+    multi-threaded encode of identical frames can land on
+    different bytes run to run -- caught 2026-12-07, when
+    the turntable double-render hash failed about 1 time
+    in 3 while every frame hash stayed identical. This
+    scan pins the flag at every encode site so a future
+    render cannot reintroduce the flake.
+    """
+    import os
+    import re
+
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "film_pipeline.py")
+    src = open(path, encoding="utf-8").read()
+    sites = [m.start() for m in
+             re.finditer(r'"-c:v", "libx264"', src)]
+    assert sites, "no libx264 encode site found to pin"
+    for pos in sites:
+        window = src[max(0, pos - 600):pos]
+        assert '"-threads", "1"' in window, (
+            "libx264 encode without -threads 1 near offset %d"
+            % pos)
+
+
+def test_render_lower_third_bytes_are_stable():
+    import tempfile
+
+    from film_pipeline import lower_third_plan, render_lower_third
+    plan = lower_third_plan(
+        name="@elkosif", title="Living Pen · made in code",
+        duration=2.0, fps=24)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        first = render_lower_third(
+            plan, os.path.join(tmp, "a"), fps=24, overwrite=True)
+        second = render_lower_third(
+            plan, os.path.join(tmp, "b"), fps=24, overwrite=True)
+        assert first["ok"] and second["ok"]
+        assert second["frames"] == 48
+        assert second["sha256"] == first["sha256"]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

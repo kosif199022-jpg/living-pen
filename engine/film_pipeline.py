@@ -7143,7 +7143,7 @@ def render_whiteboard_drawon(image_path, out_mp4, duration=8.0, fps=24,
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -7440,7 +7440,7 @@ def render_scene_json(project, out_mp4, fps=24, overwrite=False):
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -7976,7 +7976,7 @@ def render_paper_collage_scene(scene, out_mp4, fps=24, overwrite=False):
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -8227,7 +8227,7 @@ def render_diary_page_reveal(master_path, out_mp4, fps=24, overwrite=False,
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -8648,7 +8648,7 @@ def render_thread_video(thread, out_mp4, fps=24, overwrite=False,
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -9282,7 +9282,7 @@ def render_motion_ir(motion_ir, out_mp4, fps=60, overwrite=False,
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -9787,7 +9787,7 @@ def render_walkthrough(walkthrough, out_mp4, fps=24, overwrite=False,
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -10258,7 +10258,7 @@ def render_launch_film(structure_plan, out_mp4, fps=24, overwrite=False):
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -10645,7 +10645,7 @@ def render_animatic(manifest, out_mp4, fps=24, overwrite=False):
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -11223,7 +11223,7 @@ def render_style_piece(kit, grammar, out_mp4, fps=24, overwrite=False):
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -11685,7 +11685,7 @@ def render_scrub_piece(contract, timeline, out_mp4, fps=24,
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -12223,7 +12223,7 @@ def render_graph_countup(plan, sheet_plan, out_mp4, out_sheet, fps=24,
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -12703,7 +12703,7 @@ def render_math_explainer(plan, out_mp4, out_png, fps=24,
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -13277,7 +13277,7 @@ def render_taste_reel(plan, out_mp4, out_png, fps=24,
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -14335,7 +14335,7 @@ def render_launch_pack_piece(pack_plan, audio_plan, qa_plan,
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
          "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps),
-         "-i", "-", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-i", "-", "-an", "-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-crf", "18", "-movflags", "+faststart", out_mp4],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -15065,7 +15065,7 @@ def render_style_batch(batch_plan, preflight, out_dir, fps=24,
         proc = subprocess.Popen(
             [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
              "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}",
-             "-r", str(fps), "-i", "-", "-an", "-c:v", "libx264",
+             "-r", str(fps), "-i", "-", "-an", "-threads", "1", "-c:v", "libx264",
              "-pix_fmt", "yuv420p", "-crf", "18", "-movflags",
              "+faststart", out_mp4],
             stdin=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -15369,7 +15369,7 @@ def render_workprint(arc_plan, doubt_plan, draw_frame, out_dir,
                 "-shortest"]
     else:
         cmd += ["-an"]
-    cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+    cmd += ["-threads", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
             "-movflags", "+faststart", out_mp4]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
                             stderr=subprocess.PIPE)
@@ -16039,7 +16039,7 @@ def render_flip_reel(compare_plan, out_dir, fps=24, overwrite=False):
     deterministic = _draw(mid).tobytes() == _draw(mid).tobytes()
     cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
            "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
-           "-r", str(fps), "-i", "-", "-an",
+           "-r", str(fps), "-i", "-", "-an", "-threads", "1",
            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
            "-movflags", "+faststart", out_mp4]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
@@ -16790,7 +16790,7 @@ def render_scene_graph(plan, out_dir, fps=24, overwrite=False):
     deterministic = _draw(mid).tobytes() == _draw(mid).tobytes()
     cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
            "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
-           "-r", str(fps), "-i", "-", "-an",
+           "-r", str(fps), "-i", "-", "-an", "-threads", "1",
            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
            "-movflags", "+faststart", out_mp4]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
@@ -17210,7 +17210,7 @@ def render_lower_third(plan, out_dir, fps=24, overwrite=False):
     deterministic = _draw(mid).tobytes() == _draw(mid).tobytes()
     cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
            "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
-           "-r", str(fps), "-i", "-", "-an",
+           "-r", str(fps), "-i", "-", "-an", "-threads", "1",
            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
            "-movflags", "+faststart", out_mp4]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
@@ -17794,7 +17794,7 @@ def render_delivery(plan, draw_frame, out_dir,
     bitrate = plan["video_bitrate_kbps"]
     cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
            "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
-           "-r", str(fps), "-i", "-", "-an",
+           "-r", str(fps), "-i", "-", "-an", "-threads", "1",
            "-c:v", "libx264", "-pix_fmt", "yuv420p",
            "-b:v", f"{bitrate}k",
            "-maxrate", f"{bitrate * 2}k",
@@ -18551,9 +18551,16 @@ def render_turntable(plan, out_dir, filename="turntable.mp4",
 
     mid = duration / 2
     deterministic = _draw(mid).tobytes() == _draw(mid).tobytes()
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
     cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
            "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
            "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
            "-c:v", "libx264", "-pix_fmt", "yuv420p",
            "-b:v", "4000k", "-maxrate", "8000k",
            "-bufsize", "8000k",
