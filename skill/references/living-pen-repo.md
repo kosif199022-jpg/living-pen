@@ -326,10 +326,17 @@
 ## Verified state 2026-12-07 (audit/refactor run, 6th — this engine rotation)
 
 - **Repo:** HEAD `3f5e234` (verified by read-only ls-remote 2026-12-07
-  ~22:50 +03; **858 commits**). This run uploads 3 commits: engine
-  (`film_pipeline.py` + `test_film_pipeline_v2.py`), SKILL.md, and
-  skill-refs (`references/api-inventory.md` + this file). Commit SHAs
-  recorded in the local copy after the upload.
+  ~22:50 +03; **858 commits**). Before this run's upload, HEAD was
+  `3f5e234` (858 commits). This run uploaded 4 commits: engine
+  `c3fee21` (full c3fee213dcc175409199219fd7da02793ceec73f —
+  film_pipeline.py + test_film_pipeline_v2.py, parent 3f5e234),
+  SKILL.md `fa9633a` (full fa9633afa0a59d208f53ef544f532d17aca806e2 —
+  1 file, parent c3fee21), skill-refs `26ac06b` (full
+  26ac06b934990f2ae1879d3fc0203b1168b5d592 — this file +
+  api-inventory.md, parent fa9633a) and docs `4c549a8` (full
+  4c549a8655ad23d88e09e6f72d9cbb9f4212a239 — docs/api-inventory.md,
+  parent 26ac06b, HEAD); ls-remote verified HEAD 4c549a8, **862
+  commits**.
 - **Audit/refactor — smoothstep dedup (ONE real duplicate found):**
   AST body-hash scan of all `film_*.py` (docstrings ignored) found
   exactly one identical-body group — four byte-identical smoothstep
@@ -772,6 +779,51 @@
   video-shotcraft 25.1K, lemo-opuscar 26.3K (Custom licence), fframes
   3.1K, raea FSL-1.1-ALv2, papercraft ~3.6K. Next study:
   gokayfem/glsl-studies port slice; see the discovery log.
+
+## Verified state 2026-12-07 (skill-audit run, this skill rotation)
+
+- **Repo:** HEAD `4c549a8` (verified by read-only ls-remote 2026-12-07
+  ~23:40 +03; **862 commits**) — unchanged since the last run's upload;
+  HEAD held, no new commits this run.
+- **Skill audit:** film suite **832/832** across the 18 test files re-run
+  live in the skill copy (679 from the plain runners + 30 + 12 + 76 + 35
+  from the four `N/N passed` runners — audio_v2 30, check 12, check_v2
+  76, typography 35; the four show `N/N passed` so a naive counter
+  misses them); director 67/67 + 19/19; unittest trio 86/86; all 7
+  `demo_film_*.py` + `demo_pen_director.py` exit 0 from the skill copy.
+  SKILL.md claims (832/832 x3, 427/427, 86/86, 67/67, 19/19) all true.
+- **Stale doc fixed (1):** `skill.yaml` still said "610-lesson teaching
+  corpus" — corrected to 615 lessons (PROGRESS.md main totals, audit
+  re-run this run: main **615 / 24,022 / 6,153**, combined
+  629 / 24,530 / 6,293, gap **0 / 0 / 0**; report
+  `hidden_files/lesson-count-audit-2026-12-07-2340.json`).
+- **Sync verified, no gaps:** all 10 film modules byte-identical
+  build == skill == program; `api-inventory.md` byte-identical build ==
+  skill. Program-tree `skill/references/` + `SKILL.md` still the frozen
+  v1.2 snapshot (v1.3 blocked) — intentionally untouched. The 610 /
+  24,335 / 6,189 corpus figures in SKILL.md line 15 and in the
+  2026-12-04 verified-state section above sit in dated historical
+  sections — correct as history, left alone.
+- **Open (lessons-rotation item, not resolved here):** MEMORY.md's
+  642 / 24,954 / 6,427 on-disk figure (628 main + 14 attachments) vs
+  the audit tool's 629 combined (615 main + 14) — a counting-scope
+  difference (the audit tool skips 105 no-rule files, mostly
+  `.BLOCKED.md`); PROGRESS.md and the audit tool agree at gap 0, so
+  the audit figure stays authoritative.
+- **Discovery sweep (subagent, (g)):** agentfxhq/agentfx STUDIED
+  (Apache-2.0 verified, 4 stars, HEAD 5acbb7a9 — native Rust renderer,
+  Reel Script, caption safe-area lint; PORT CANDIDATE HIGH);
+  2boysfromtown/2bft-video-editor STUDIED (MIT verified, 0 stars, HEAD
+  cc71fdd — Python/OpenCV/FFmpeg, face-tracked 9:16 reframe, reframe
+  smoothing chain; PORT CANDIDATE HIGHEST). Fresh sweep NEW queue:
+  2boysfromtown/anime-amv-maker (HIGH, MIT — NEXT study),
+  claude-cuts, karaoke-video-maker, code-drawn-anime,
+  thinking-radio-skill (LOW), gurungabit/programmatic-reel (NO LICENSE
+  FILE — verify at study), wyattblue/auto-editor (Unlicense, 6,352
+  stars), voyager-so/vork (LOW, source-available — study only,
+  DO-NOT-EMBED), markerless-mocap (LOW, MIT). Discovery log
+  718 → 766 lines (verified).
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
 
 ## Verified state 2026-12-03 (superseded by the 2026-12-04 state above)
 
