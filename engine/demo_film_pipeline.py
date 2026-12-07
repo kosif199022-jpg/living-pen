@@ -52,6 +52,9 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            continuity_compare_plan,
                            delivery_approval_plan,
                            delivery_preset_plan, doubt_proof_plan,
+                           cel_story_frame_hash,
+                           cel_story_plan,
+                           draw_cel_story_frame,
                            draw_flip_frame,
                            draw_green_screen_captions_frame,
                            draw_lower_third_frame,
@@ -83,6 +86,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            render_reading_reel,
                            render_reads_sheet_reel,
                            render_read_timing_reel,
+                           render_cel_story_reel,
                            render_pov_shot_reel,
                            render_review_sheet,
                            render_rhythm_reel,
@@ -1856,6 +1860,80 @@ def main():
             OUT_DIR, "pov_shot_report.json"),
             "w", encoding="utf-8") as fh:
         json.dump(_pov_video, fh, indent=2, ensure_ascii=False)
+
+
+    # Cel-story: a 3D-cartoon-look story in code -- three tone
+    # bands with an ink outline, a jointed dog team and musher,
+    # seeded snow that follows the camera, a callout popping
+    # on the spoken number, and a map that draws its own route.
+    _cel_lines = [
+        {"id": "mail-run",
+         "text": "Mara mushed her team through the storm",
+         "t0": 0.0, "t1": 3.5, "look": "storm", "set": "alaska",
+         "ground": "snow",
+         "cast": {"kind": "dog_team", "action": "pull",
+                  "x": 0.5, "y": 0.82, "s": 0.20},
+         "camera": {"move": "track",
+                    "from": [0.42, 0.50, 1.0],
+                    "to": [0.58, 0.50, 1.15]},
+         "caption": {"x": 0.5, "y": 0.64}, "snow": 400},
+        {"id": "nine-villages",
+         "text": "9 villages waited for the mail",
+         "t0": 3.5, "t1": 7.0, "look": "night", "set": "map",
+         "ground": "snow",
+         "cast": {"kind": "person", "action": "idle",
+                  "x": 0.5, "y": 0.86, "s": 0.14},
+         "camera": {"move": "pan",
+                    "from": [0.44, 0.50, 1.0],
+                    "to": [0.56, 0.50, 1.0]},
+         "caption": {"x": 0.5, "y": 0.06},
+         "callout": {"text": "9", "at_word": "9",
+                     "x": 0.5, "y": 0.30},
+         "map": {"route": [[0.2, 0.3], [0.4, 0.55],
+                           [0.6, 0.4], [0.8, 0.6]]}},
+    ]
+    _cel_splits = [{"line_id": "mail-run", "word": "team",
+                    "occurrence": 1, "new_id": "storm-close",
+                    "look": "storm", "set": "alaska",
+                    "ground": "snow",
+                    "cast": {"kind": "person", "action": "mush",
+                             "x": 0.5, "y": 0.80, "s": 0.18},
+                    "camera": {"move": "dolly",
+                               "from": [0.5, 0.5, 1.0],
+                               "to": [0.5, 0.45, 1.5]},
+                    "caption": {"x": 0.5, "y": 0.64},
+                    "snow": 400}]
+    _cel_plan = cel_story_plan(_cel_lines, _cel_splits, 7.0)
+    assert _cel_plan["ok"], _cel_plan["errors"]
+    _cel_video = render_cel_story_reel(
+        _cel_plan, os.path.join(OUT_DIR, "cel_story"),
+        t0=0.0, t1=7.0, overwrite=True)
+    _cel_delivery = verify_delivery(
+        _cel_video["out_mp4"],
+        {"duration_s": 7.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert _cel_delivery["ok"], _cel_delivery
+    _cel_video["delivery"] = _cel_delivery
+    print("cel_story:", _cel_video["frames"],
+          "frames,", _cel_video["shot_count"],
+          "shots,", _cel_video["split_count"],
+          "split,", _cel_video["callout_count"],
+          "callout,", _cel_video["map_count"],
+          "map, delivery ok:", _cel_delivery["ok"])
+    print("wrote", _cel_video["out_mp4"],
+          _cel_video["sha256"][:16])
+    from PIL import Image as _CelImage
+
+    _cel_still = draw_cel_story_frame(_cel_plan, 1.0)
+    _CelImage.fromarray(_cel_still).save(os.path.join(
+        OUT_DIR, "cel_story", "cel_story_t10.png"))
+    _cel_still = draw_cel_story_frame(_cel_plan, 5.0)
+    _CelImage.fromarray(_cel_still).save(os.path.join(
+        OUT_DIR, "cel_story", "cel_story_t50.png"))
+    with open(os.path.join(
+            OUT_DIR, "cel_story_report.json"),
+            "w", encoding="utf-8") as fh:
+        json.dump(_cel_video, fh, indent=2, ensure_ascii=False)
 
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.

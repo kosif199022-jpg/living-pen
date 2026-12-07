@@ -451,6 +451,15 @@ __all__ = [
     "draw_pov_shot_frame",
     "pov_shot_frame_hash",
     "render_pov_shot_reel",
+    # 3D cartoon story shorts (haiderfarooq3/cel-story
+    # study, MIT -- model only): toon shading in three tone
+    # bands with an ink outline, a jointed cast from simple
+    # shapes, a world with sky palettes and seeded weather,
+    # one shot per spoken line with a cut on a word.
+    "cel_story_plan",
+    "draw_cel_story_frame",
+    "cel_story_frame_hash",
+    "render_cel_story_reel",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -28820,6 +28829,1350 @@ def render_pov_shot_reel(plan, out_dir,
             "pov_shot_json_sha256": json_digest.hexdigest(),
             "line_count": plan["line_count"],
             "reaction_count": plan["reaction_count"],
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# 3D cartoon story shorts (haiderfarooq3/cel-story study, MIT --
+# model only, studied 2026-12-06, licence verified on the repo
+# page 2026-12-07, HEAD da2074c): toon shading in three tone
+# bands with an ink outline, a jointed cast built from simple
+# shapes, a world with sky palettes and seeded weather, one
+# shot per spoken line with a cut on a word, the voice as the
+# clock, and a check that captions and callouts stay inside
+# the Shorts safe zone. The Pen renders the same look in 2D
+# with PIL; no three.js, no browser, no paid route.
+_CEL_LOOKS = ("day", "golden", "dusk", "night", "storm")
+_CEL_SETS = ("alaska", "town", "sea", "room", "map")
+_CEL_GROUNDS = {
+    "snow": (235, 238, 244),
+    "grass": (118, 148, 92),
+    "ice": (178, 205, 220),
+    "sand": (214, 188, 140),
+    "sea": (38, 84, 120),
+}
+_CEL_LOOK_SHADE = {"day": 1.0, "golden": 0.92, "dusk": 0.62,
+                   "night": 0.34, "storm": 0.72}
+_CEL_CAST_KINDS = ("person", "dog_team")
+_CEL_PERSON_ACTIONS = ("walk", "run", "mush", "cheer", "shiver",
+                       "idle")
+_CEL_DOG_ACTIONS = ("trot", "run", "pull")
+_CEL_CAMERA_MOVES = ("track", "dolly", "pan", "crane")
+_CEL_MIN_SHOT_S = 0.5
+_CEL_INK = (24, 18, 24)
+_CEL_CAPTION = (255, 255, 255)
+_CEL_CAPTION_WORD = (255, 210, 31)
+_CEL_CALLOUT_FILL = (255, 210, 31)
+_CEL_SAFE = (120, 120, 120)
+_CEL_PAPER = (246, 240, 224)
+_CEL_COAT = (58, 92, 140)
+_CEL_SKIN = (232, 196, 158)
+_CEL_HAIR = (70, 48, 32)
+_CEL_DOG_COAT = (122, 82, 52)
+
+
+def _cel_shade(rgb, factor):
+    """One colour darkened or lightened by ``factor``."""
+    return tuple(max(0, min(255, int(round(c * factor))))
+                 for c in rgb)
+
+
+def _cel_tone_bands(base):
+    """The three tone bands of one cel surface, lit from above-left."""
+    return (_cel_shade(base, 0.55), tuple(base),
+            _cel_shade(base, 1.28))
+
+
+def _cel_validate_scene(scene, tag, errors, width, height):
+    """Validate one shot's scene spec; return a normalised dict or None.
+
+    ``scene`` is a line dict or a split dict: it carries ``look``,
+    ``set``, ``ground``, ``cast``, ``camera``, ``caption`` and the
+    optional ``callout``, ``snow`` and ``map``. The caption and the
+    callout must sit inside the Shorts safe zone: clear of the
+    bottom fifth and of the right 16% where the buttons sit.
+    """
+    if not isinstance(scene, dict):
+        errors.append(tag + " scene must be a dict")
+        return None
+    look = scene.get("look")
+    if look not in _CEL_LOOKS:
+        errors.append(tag + " look must be one of "
+                      + ", ".join(_CEL_LOOKS))
+        return None
+    set_name = scene.get("set")
+    if set_name not in _CEL_SETS:
+        errors.append(tag + " set must be one of "
+                      + ", ".join(_CEL_SETS))
+        return None
+    ground = scene.get("ground")
+    if ground not in _CEL_GROUNDS:
+        errors.append(tag + " ground must be one of "
+                      + ", ".join(sorted(_CEL_GROUNDS)))
+        return None
+    cast = scene.get("cast")
+    if not isinstance(cast, dict):
+        errors.append(tag + " needs a cast dict")
+        return None
+    kind = cast.get("kind")
+    if kind not in _CEL_CAST_KINDS:
+        errors.append(tag + " cast kind must be one of "
+                      + ", ".join(_CEL_CAST_KINDS))
+        return None
+    action = cast.get("action")
+    allowed = _CEL_PERSON_ACTIONS if kind == "person" \
+        else _CEL_DOG_ACTIONS
+    if action not in allowed:
+        errors.append(tag + " " + kind + " action must be one of "
+                      + ", ".join(allowed))
+        return None
+    cx, cy, cs = cast.get("x"), cast.get("y"), cast.get("s")
+    if not all(_scene_json_number(v) for v in (cx, cy, cs)):
+        errors.append(tag + " cast needs numeric x/y/s")
+        return None
+    cx, cy, cs = float(cx), float(cy), float(cs)
+    if not 0.0 < cx < 1.0 or not 0.0 < cy < 1.0 \
+            or not 0.05 <= cs <= 0.5:
+        errors.append(tag + " cast must sit inside the frame "
+                      "with s in [0.05, 0.5]")
+        return None
+    camera = scene.get("camera")
+    if not isinstance(camera, dict):
+        errors.append(tag + " needs a camera dict")
+        return None
+    move = camera.get("move")
+    if move not in _CEL_CAMERA_MOVES:
+        errors.append(tag + " camera move must be one of "
+                      + ", ".join(_CEL_CAMERA_MOVES))
+        return None
+    cam_from, cam_to = camera.get("from"), camera.get("to")
+    if not isinstance(cam_from, (list, tuple)) \
+            or not isinstance(cam_to, (list, tuple)) \
+            or len(cam_from) != 3 or len(cam_to) != 3 \
+            or not all(_scene_json_number(v)
+                       for v in list(cam_from) + list(cam_to)):
+        errors.append(tag + " camera needs from/to as "
+                      "[x, y, zoom] triples")
+        return None
+    cam_from = [float(v) for v in cam_from]
+    cam_to = [float(v) for v in cam_to]
+    for point in (cam_from, cam_to):
+        if not 0.0 <= point[0] <= 1.0 \
+                or not 0.0 <= point[1] <= 1.0 \
+                or not 0.8 <= point[2] <= 2.5:
+            errors.append(tag + " camera point must satisfy "
+                          "0 <= x, y <= 1 and 0.8 <= zoom <= 2.5")
+            return None
+    if all(abs(a - b) <= 1e-9 for a, b in zip(cam_from, cam_to)):
+        errors.append(tag + " camera must move -- from and to "
+                      "are the same shot")
+        return None
+    caption = scene.get("caption")
+    if not isinstance(caption, dict):
+        errors.append(tag + " needs a caption dict")
+        return None
+    capx, capy = caption.get("x"), caption.get("y")
+    if not all(_scene_json_number(v) for v in (capx, capy)):
+        errors.append(tag + " caption needs numeric x/y")
+        return None
+    capx, capy = float(capx), float(capy)
+    if not 0.05 <= capx <= 0.84 or not 0.05 <= capy <= 0.80:
+        errors.append(tag + " caption is outside the Shorts "
+                      "safe zone -- clear of the bottom fifth "
+                      "and the right 16%")
+        return None
+    callout_in = scene.get("callout")
+    callout = None
+    if callout_in is not None:
+        if not isinstance(callout_in, dict):
+            errors.append(tag + " callout must be a dict")
+            return None
+        ctext = callout_in.get("text")
+        at_word = callout_in.get("at_word")
+        cox, coy = callout_in.get("x"), callout_in.get("y")
+        if not isinstance(ctext, str) or not ctext.strip() \
+                or not isinstance(at_word, str) \
+                or not at_word.strip() \
+                or not all(_scene_json_number(v)
+                           for v in (cox, coy)):
+            errors.append(tag + " callout needs text, at_word "
+                          "and numeric x/y")
+            return None
+        cox, coy = float(cox), float(coy)
+        if not 0.05 <= cox <= 0.84 or not 0.05 <= coy <= 0.80:
+            errors.append(tag + " callout is outside the "
+                          "Shorts safe zone -- clear of the "
+                          "bottom fifth and the right 16%")
+            return None
+        callout = {"text": ctext.strip(),
+                   "at_word": at_word.strip(),
+                   "x": cox, "y": coy,
+                   "x_px": round(cox * width, 2),
+                   "y_px": round(coy * height, 2)}
+    snow = scene.get("snow", 0)
+    if not isinstance(snow, int) or isinstance(snow, bool) \
+            or not 0 <= snow <= 5000:
+        errors.append(tag + " snow must be an integer 0..5000")
+        return None
+    route_in = scene.get("map")
+    route = None
+    if route_in is not None:
+        if not isinstance(route_in, dict):
+            errors.append(tag + " map must be a dict")
+            return None
+        points = route_in.get("route")
+        if not isinstance(points, (list, tuple)) \
+                or len(points) < 2:
+            errors.append(tag + " map route needs at least "
+                          "two points")
+            return None
+        route = []
+        for pi, point in enumerate(points):
+            if not isinstance(point, (list, tuple)) \
+                    or len(point) != 2 \
+                    or not all(_scene_json_number(v)
+                               for v in point):
+                errors.append(tag + " map route point "
+                              + str(pi) + " must be [x, y]")
+                return None
+            px, py = float(point[0]), float(point[1])
+            if not 0.0 <= px <= 1.0 or not 0.0 <= py <= 1.0:
+                errors.append(tag + " map route point "
+                              + str(pi) + " is outside the "
+                              "frame")
+                return None
+            route.append([px, py])
+    return {"look": look, "set": set_name, "ground": ground,
+            "cast": {"kind": kind, "action": action,
+                     "x": cx, "y": cy, "s": cs,
+                     "x_px": round(cx * width, 2),
+                     "y_px": round(cy * height, 2),
+                     "s_px": round(cs * width, 2)},
+            "camera": {"move": move, "from": cam_from,
+                       "to": cam_to},
+            "caption": {"x": capx, "y": capy,
+                        "x_px": round(capx * width, 2),
+                        "y_px": round(capy * height, 2)},
+            "callout": callout, "snow": snow,
+            "map": ({"route": route,
+                     "route_px": [[round(px * width, 2),
+                                   round(py * height, 2)]
+                                  for px, py in route]}
+                    if route is not None else None)}
+
+
+def cel_story_plan(lines, splits=(), duration_s=None, fps=24,
+                   width=540, height=960, seed=7,
+                   min_pace_wps=1.5, max_pace_wps=5.0,
+                   max_lines=40):
+    """Plan 3D-cartoon-look story shots for spoken lines.
+
+    The haiderfarooq3/cel-story model (MIT -- studied
+    2026-12-06, model only, no code copied): one shot per
+    spoken line, a line cut again on a word (``splits``), the
+    voice as the clock (words run evenly at the line's pace),
+    every surface in three tone bands (shadow/mid/lit) under
+    an ink outline, a jointed cast of simple shapes, a world
+    with a sky palette and seeded weather, a camera that
+    always moves, a callout that pops when a spoken number
+    or name is said, a map board whose route draws itself
+    while the narrator talks, and captions plus callouts
+    inside the Shorts safe zone (clear of the bottom fifth
+    and the right 16%). The shot timing and the toon rules
+    are cross-checked with the existing ``toon_shot_plan``.
+
+    A line is ``{\"id\", \"text\", \"t0\", \"t1\", \"look\", \"set\",
+    \"ground\", \"cast\": {\"kind\": \"person\"|\"dog_team\",
+    \"action\", \"x\", \"y\", \"s\"}, \"camera\": {\"move\": \"track\"|
+    \"dolly\"|\"pan\"|\"crane\", \"from\": [x, y, zoom], \"to\": [x, y,
+    zoom]}, \"caption\": {\"x\", \"y\"}, \"callout\" (optional):
+    {\"text\", \"at_word\", \"x\", \"y\"}, \"snow\" (optional 0..5000),
+    \"map\" (optional): {\"route\": [[x, y], ...]}}``; a split is
+    ``{\"line_id\", \"word\", \"occurrence\", \"new_id\", ...}``
+    plus the new shot's own scene spec (``look``, ``set``,
+    ``ground``, ``cast``, ``camera``, ``caption``, optional
+    ``callout``/``snow``/``map``). Coordinates are fractions
+    of the frame; ``s`` is the cast height as a fraction of
+    the width. Returns ``{\"ok\": True, \"fingerprint\":
+    ...}`` or ``{\"ok\": False, \"errors\": [...]}``.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    if not _scene_json_number(duration_s) \
+            or float(duration_s) <= 0:
+        errors.append("duration_s must be a positive number")
+        return plan
+    duration_s = float(duration_s)
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        errors.append("seed must be an integer")
+        return plan
+    if not _scene_json_number(min_pace_wps) \
+            or not 0.5 <= float(min_pace_wps) <= 10.0:
+        errors.append("min_pace_wps must be a number "
+                      "0.50..10.00")
+        return plan
+    if not _scene_json_number(max_pace_wps) \
+            or not float(min_pace_wps) <= float(max_pace_wps) \
+            <= 10.0:
+        errors.append("max_pace_wps must be a number "
+                      ">= min_pace_wps and <= 10.00")
+        return plan
+    min_pace_wps = float(min_pace_wps)
+    max_pace_wps = float(max_pace_wps)
+    if not isinstance(max_lines, int) \
+            or isinstance(max_lines, bool) \
+            or not 1 <= max_lines <= 100:
+        errors.append("max_lines must be an integer 1..100")
+        return plan
+    if not isinstance(lines, (list, tuple)) or not lines:
+        errors.append("lines must be a non-empty list")
+        return plan
+    if len(lines) > max_lines:
+        errors.append(str(len(lines)) + " lines over max_lines "
+                      + str(max_lines))
+        return plan
+    if not isinstance(splits, (list, tuple)):
+        errors.append("splits must be a list")
+        return plan
+    try:
+        lines_in = json.loads(json.dumps(lines))
+        splits_in = json.loads(json.dumps(splits))
+    except (TypeError, ValueError):
+        errors.append("lines and splits must be JSON-serialisable")
+        return plan
+    split_by_line = {}
+    seen_shot_ids = set()
+    for si, split in enumerate(splits):
+        stag = "split " + str(si)
+        if not isinstance(split, dict):
+            errors.append(stag + " must be a dict")
+            return plan
+        lid = split.get("line_id")
+        if not isinstance(lid, str) or not lid.strip():
+            errors.append(stag + " needs a non-empty line_id")
+            return plan
+        if lid in split_by_line:
+            errors.append(stag + " line " + repr(lid)
+                          + " already has a split -- one split "
+                          "per line")
+            return plan
+        new_id = split.get("new_id")
+        if not isinstance(new_id, str) or not new_id.strip():
+            errors.append(stag + " needs a non-empty new_id")
+            return plan
+        if new_id in seen_shot_ids:
+            errors.append(stag + " new_id " + repr(new_id)
+                          + " is used twice")
+            return plan
+        seen_shot_ids.add(new_id)
+        split_by_line[lid] = split
+    computed = []
+    seen_ids = set()
+    cursor = 0.0
+    split_count = 0
+    callout_count = 0
+    map_count = 0
+    for li, line in enumerate(lines):
+        ltag = "line " + str(li)
+        if not isinstance(line, dict):
+            errors.append(ltag + " must be a dict")
+            return plan
+        lid = line.get("id")
+        if not isinstance(lid, str) or not lid.strip():
+            errors.append(ltag + " needs a non-empty id")
+            return plan
+        if lid in seen_ids or lid in seen_shot_ids:
+            errors.append("duplicate line id " + repr(lid))
+            return plan
+        seen_ids.add(lid)
+        text = line.get("text")
+        if not isinstance(text, str) or not text.strip():
+            errors.append(ltag + " " + repr(lid)
+                          + " needs non-empty spoken text")
+            return plan
+        t0 = line.get("t0")
+        t1 = line.get("t1")
+        if not _scene_json_number(t0) \
+                or not _scene_json_number(t1):
+            errors.append(ltag + " " + repr(lid)
+                          + " needs numeric t0/t1")
+            return plan
+        t0, t1 = float(t0), float(t1)
+        if not 0.0 <= t0 < t1 <= duration_s:
+            errors.append(ltag + " " + repr(lid)
+                          + " must satisfy 0 <= t0 < t1 "
+                          + "<= shot duration "
+                          + str(round(duration_s, 3)))
+            return plan
+        if abs(t0 - cursor) > 1e-9:
+            errors.append(ltag + " " + repr(lid)
+                          + " starts at " + str(t0)
+                          + " s but the previous line ends at "
+                          + str(round(cursor, 3))
+                          + " s -- lines must tile the shot "
+                          + "with hard cuts, no gaps")
+            return plan
+        cursor = t1
+        words = text.split()
+        pace = len(words) / (t1 - t0)
+        if pace < min_pace_wps - 1e-9 \
+                or pace > max_pace_wps + 1e-9:
+            errors.append(ltag + " " + repr(lid)
+                          + " speaks at "
+                          + str(round(pace, 2))
+                          + " words/s, outside "
+                          + str(min_pace_wps) + ".."
+                          + str(max_pace_wps)
+                          + " -- a line is neither mumbled "
+                          + "nor rushed")
+            return plan
+        # Word timing: words run evenly at the line's pace.
+        word_times = []
+        for wi, word in enumerate(words):
+            word_times.append(
+                {"word": word,
+                 "t0": round(t0 + wi / pace, 6),
+                 "t1": round(t0 + (wi + 1) / pace, 6)})
+        scene = _cel_validate_scene(line, ltag + " "
+                                    + repr(lid), errors,
+                                    width, height)
+        if scene is None:
+            return plan
+        pieces = [(lid, 0, len(words), scene, False)]
+        split = split_by_line.get(lid)
+        if split is not None:
+            word = split.get("word")
+            occurrence = split.get("occurrence", 1)
+            if not isinstance(word, str) or not word.strip():
+                errors.append(ltag + " " + repr(lid)
+                              + " split needs a non-empty word")
+                return plan
+            if not isinstance(occurrence, int) \
+                    or isinstance(occurrence, bool) \
+                    or occurrence < 1:
+                errors.append(ltag + " " + repr(lid)
+                              + " split occurrence must be a "
+                              "positive integer")
+                return plan
+            key = _pov_word_key(word)
+            hits = [wi for wi, w in enumerate(words)
+                    if _pov_word_key(w) == key]
+            if len(hits) < occurrence:
+                errors.append(ltag + " " + repr(lid)
+                              + " split word " + repr(word)
+                              + " occurs "
+                              + str(len(hits))
+                              + " time(s), not "
+                              + str(occurrence))
+                return plan
+            cut = hits[occurrence - 1]
+            cut_t = word_times[cut]["t0"]
+            if cut_t - t0 < _CEL_MIN_SHOT_S - 1e-9 \
+                    or t1 - cut_t < _CEL_MIN_SHOT_S - 1e-9:
+                errors.append(ltag + " " + repr(lid)
+                              + " split on " + repr(word)
+                              + " leaves a piece shorter than "
+                              + str(_CEL_MIN_SHOT_S)
+                              + " s -- a shot needs room to "
+                              "breathe")
+                return plan
+            new_scene = _cel_validate_scene(
+                split, ltag + " " + repr(lid) + " split "
+                + repr(split.get("new_id")), errors, width,
+                height)
+            if new_scene is None:
+                return plan
+            pieces = [(lid, 0, cut, scene, False),
+                      (split["new_id"], cut, len(words),
+                       new_scene, True)]
+            split_count += 1
+        for shot_id, w0, w1, shot_scene, is_split in pieces:
+            shot_words = word_times[w0:w1]
+            shot_text = " ".join(w["word"] for w in shot_words)
+            shot_t0 = shot_words[0]["t0"]
+            shot_t1 = shot_words[-1]["t1"]
+            callout = shot_scene["callout"]
+            if callout is not None:
+                key = _pov_word_key(callout["at_word"])
+                hits = [w for w in shot_words
+                        if _pov_word_key(w["word"]) == key]
+                if not hits:
+                    errors.append("shot " + repr(shot_id)
+                                  + " callout word "
+                                  + repr(callout["at_word"])
+                                  + " is not spoken in this "
+                                  "shot")
+                    return plan
+                callout = dict(callout)
+                callout["word_t"] = hits[0]["t0"]
+                callout_count += 1
+            digits = [w["word"] for w in shot_words
+                      if any(c.isdigit() for c in w["word"])]
+            if digits and (callout is None
+                           or _pov_word_key(
+                               callout["at_word"])
+                           != _pov_word_key(digits[0])):
+                errors.append("shot " + repr(shot_id)
+                              + " speaks the number "
+                              + repr(digits[0])
+                              + " but no callout pops on it")
+                return plan
+            if shot_scene["map"] is not None:
+                map_count += 1
+            computed.append(
+                {"id": shot_id, "line_id": lid,
+                 "text": shot_text, "t0": shot_t0,
+                 "t1": shot_t1, "look": shot_scene["look"],
+                 "set": shot_scene["set"],
+                 "ground": shot_scene["ground"],
+                 "cast": shot_scene["cast"],
+                 "camera": shot_scene["camera"],
+                 "caption": shot_scene["caption"],
+                 "callout": callout,
+                 "snow": shot_scene["snow"],
+                 "map": shot_scene["map"],
+                 "words": shot_words,
+                 "split_from": is_split})
+    if abs(cursor - duration_s) > 1e-9:
+        errors.append("lines end at " + str(round(cursor, 3))
+                      + " s but the shot is "
+                      + str(round(duration_s, 3))
+                      + " s -- the last line must end at the "
+                      "duration")
+        return plan
+    # Cross-check the toon rules with the existing plan: every
+    # shot needs a world, a subject that acts, a moving camera,
+    # a callout for a spoken number, three tone bands and an
+    # ink outline, in both layouts.
+    toon_shots = []
+    for shot in computed:
+        toon_shots.append(
+            {"id": shot["id"],
+             "seconds": round(shot["t1"] - shot["t0"], 3),
+             "world": shot["look"],
+             "subject_action": shot["cast"]["action"],
+             "camera_move": shot["camera"]["move"],
+             "layouts": ["vertical", "wide"],
+             "spoken_number_or_name": bool(shot["callout"]),
+             "callout": (shot["callout"]["text"]
+                         if shot["callout"] else ""),
+             "tone_bands": ["shadow", "mid", "lit"],
+             "ink_outline": True})
+    try:
+        toon_shot_plan(toon_shots)
+    except ValueError as exc:
+        errors.append("toon_shot_plan refuses the shots: "
+                      + str(exc))
+        return plan
+    total_frames = int(round(duration_s * fps))
+    fingerprint = hashlib.sha256(json.dumps(
+        {"lines_in": lines_in, "splits_in": splits_in,
+         "params": {"fps": fps, "width": width,
+                    "height": height, "seed": seed,
+                    "min_pace_wps": min_pace_wps,
+                    "max_pace_wps": max_pace_wps,
+                    "max_lines": max_lines},
+         "shots": computed,
+         "duration_s": round(duration_s, 6),
+         "total_frames": total_frames},
+        sort_keys=True, ensure_ascii=False).encode(
+            "utf-8")).hexdigest()
+    return {"ok": True, "lines_in": lines_in,
+            "splits_in": splits_in, "shots": computed,
+            "fps": fps, "width": width, "height": height,
+            "seed": seed, "min_pace_wps": min_pace_wps,
+            "max_pace_wps": max_pace_wps,
+            "max_lines": max_lines,
+            "duration_s": round(duration_s, 6),
+            "total_frames": total_frames,
+            "shot_count": len(computed),
+            "split_count": split_count,
+            "callout_count": callout_count,
+            "map_count": map_count,
+            "fingerprint": fingerprint,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def _cel_draw_tone_ellipse(draw, bbox, base):
+    """An ellipse in three tone bands with an ink outline."""
+    shadow, mid, lit = _cel_tone_bands(base)
+    draw.ellipse(bbox, fill=mid)
+    x0, y0, x1, y1 = bbox
+    w, h = x1 - x0, y1 - y0
+    draw.pieslice([x0, y0, x0 + w * 0.62, y0 + h * 0.62],
+                  180, 300, fill=lit)
+    draw.pieslice([x0 + w * 0.38, y0 + h * 0.38, x1, y1],
+                  0, 120, fill=shadow)
+    draw.ellipse(bbox, outline=_CEL_INK, width=2)
+
+
+def _cel_draw_tone_rect(draw, bbox, base, radius=0):
+    """A rectangle in three tone bands with an ink outline."""
+    shadow, mid, lit = _cel_tone_bands(base)
+    if radius:
+        draw.rounded_rectangle(bbox, radius=radius, fill=mid)
+    else:
+        draw.rectangle(bbox, fill=mid)
+    x0, y0, x1, y1 = bbox
+    h = y1 - y0
+    if radius:
+        draw.rounded_rectangle(
+            [x0, y0, x1, y0 + h * 0.35], radius=radius,
+            fill=lit)
+        draw.rounded_rectangle(
+            [x0, y1 - h * 0.30, x1, y1], radius=radius,
+            fill=shadow)
+        draw.rounded_rectangle(bbox, radius=radius,
+                               outline=_CEL_INK, width=2)
+    else:
+        draw.rectangle([x0, y0, x1, y0 + h * 0.35], fill=lit)
+        draw.rectangle([x0, y1 - h * 0.30, x1, y1],
+                       fill=shadow)
+        draw.rectangle(bbox, outline=_CEL_INK, width=2)
+
+
+def _cel_draw_person(draw, cx, cy, s, action, phase):
+    """A jointed person from simple shapes, feet at (cx, cy).
+
+    ``s`` is the height in px; ``phase`` is the gait angle in
+    radians. Walk and run swing the legs, mush leans forward
+    with both arms back, cheer throws both arms up, shiver
+    trembles, idle breathes.
+    """
+    import math
+
+    lean = 0.0
+    leg_swing = 0.0
+    arm_swing = 0.0
+    if action == "walk":
+        leg_swing = 0.12 * s
+        arm_swing = 0.10 * s
+    elif action == "run":
+        lean = 0.22
+        leg_swing = 0.18 * s
+        arm_swing = 0.14 * s
+    elif action == "mush":
+        lean = 0.34
+        leg_swing = 0.10 * s
+    elif action == "cheer":
+        leg_swing = 0.0
+    elif action == "shiver":
+        leg_swing = 0.0
+    hip_y = cy - 0.42 * s
+    shoulder_y = cy - 0.78 * s
+    head_r = 0.11 * s
+    head_cy = cy - 0.88 * s + (math.sin(phase * 6.0) * 1.5
+                               if action == "shiver" else 0.0)
+    hip_x = cx + lean * 0.10 * s
+    shoulder_x = cx + lean * 0.16 * s
+    head_cx = cx + lean * 0.20 * s
+    # Legs: two thick lines from the hip, swinging with the gait.
+    for side in (-1, 1):
+        swing = math.sin(phase + (0.0 if side < 0 else math.pi))
+        foot_x = hip_x + side * 0.07 * s + swing * leg_swing
+        foot_y = cy
+        if action in ("cheer", "shiver", "idle"):
+            foot_x = hip_x + side * 0.07 * s
+        draw.line([(hip_x, hip_y), (foot_x, foot_y)],
+                  fill=_CEL_COAT, width=max(3, int(s * 0.055)))
+    # Torso: three tone bands under an ink outline.
+    torso_w = 0.30 * s
+    _cel_draw_tone_rect(
+        draw, [shoulder_x - torso_w / 2, shoulder_y,
+               shoulder_x + torso_w / 2, hip_y],
+        _CEL_COAT, radius=max(2, int(s * 0.04)))
+    # Arms: from the shoulder, by action.
+    for side in (-1, 1):
+        if action == "cheer":
+            hand_x = shoulder_x + side * 0.20 * s
+            hand_y = shoulder_y - 0.34 * s
+        elif action == "mush":
+            hand_x = shoulder_x - 0.16 * s + side * 0.05 * s
+            hand_y = shoulder_y + 0.22 * s
+        elif action == "shiver":
+            hand_x = shoulder_x + side * 0.05 * s
+            hand_y = shoulder_y + 0.20 * s
+        else:
+            swing = math.sin(phase + (math.pi if side < 0
+                                       else 0.0))
+            hand_x = shoulder_x + side * 0.16 * s \
+                + swing * arm_swing
+            hand_y = shoulder_y + 0.26 * s
+        draw.line([(shoulder_x, shoulder_y), (hand_x, hand_y)],
+                  fill=_CEL_COAT, width=max(3, int(s * 0.05)))
+        draw.ellipse([hand_x - s * 0.035, hand_y - s * 0.035,
+                      hand_x + s * 0.035, hand_y + s * 0.035],
+                     fill=_CEL_SKIN, outline=_CEL_INK, width=1)
+    # Head: three tone bands, hair cap, ink outline.
+    _cel_draw_tone_ellipse(
+        draw, [head_cx - head_r, head_cy - head_r,
+               head_cx + head_r, head_cy + head_r],
+        _CEL_SKIN)
+    draw.pieslice([head_cx - head_r, head_cy - head_r,
+                   head_cx + head_r, head_cy + head_r],
+                  180, 360, fill=_CEL_HAIR)
+    draw.arc([head_cx - head_r, head_cy - head_r,
+              head_cx + head_r, head_cy + head_r],
+             180, 360, fill=_CEL_INK, width=2)
+
+
+def _cel_draw_dog(draw, cx, cy, s, phase, coat=None):
+    """One jointed four-legged dog, feet at (cx, cy)."""
+    import math
+
+    coat = coat or _CEL_DOG_COAT
+    body_w = 0.85 * s
+    body_h = 0.30 * s
+    body_cy = cy - 0.30 * s
+    _cel_draw_tone_ellipse(
+        draw, [cx - body_w / 2, body_cy - body_h / 2,
+               cx + body_w / 2, body_cy + body_h / 2],
+        coat)
+    head_r = 0.15 * s
+    head_cx = cx + body_w * 0.52
+    head_cy = body_cy - 0.10 * s
+    _cel_draw_tone_ellipse(
+        draw, [head_cx - head_r, head_cy - head_r,
+               head_cx + head_r, head_cy + head_r],
+        coat)
+    draw.polygon([(head_cx + head_r * 0.4, head_cy - head_r),
+                  (head_cx + head_r * 1.1, head_cy - head_r * 0.6),
+                  (head_cx + head_r * 0.9, head_cy + head_r * 0.2)],
+                 fill=coat, outline=_CEL_INK)
+    draw.rectangle([head_cx + head_r * 0.7, head_cy - head_r * 0.15,
+                    head_cx + head_r * 1.5, head_cy + head_r * 0.25],
+                   fill=_cel_shade(coat, 0.8),
+                   outline=_CEL_INK, width=1)
+    # Four legs, gait offsets a quarter cycle apart.
+    for li in range(4):
+        leg_phase = phase + li * math.pi / 2
+        foot_x = cx - body_w * 0.32 + li * body_w * 0.21 \
+            + math.sin(leg_phase) * 0.09 * s
+        draw.line([(cx - body_w * 0.32 + li * body_w * 0.21,
+                    body_cy + body_h * 0.3),
+                   (foot_x, cy)],
+                  fill=coat, width=max(2, int(s * 0.045)))
+    # Tail, wagging with the gait.
+    tail_x = cx - body_w * 0.52
+    wag = math.sin(phase * 2.0) * 0.08 * s
+    draw.line([(tail_x, body_cy - body_h * 0.2),
+               (tail_x - 0.18 * s, body_cy - body_h * 0.7 + wag)],
+              fill=coat, width=max(2, int(s * 0.04)))
+
+
+def _cel_draw_dog_team(draw, cx, cy, s, action, phase):
+    """A sled team: three dogs, harness lines, a sled, a musher."""
+    import math
+
+    for di in range(3):
+        scale = 1.0 - di * 0.15
+        dog_x = cx + (0.55 - di * 0.42) * s
+        dog_y = cy - di * 0.02 * s
+        _cel_draw_dog(draw, dog_x, dog_y, s * scale,
+                      phase - di * 0.7)
+    # Harness lines converge from the dogs to the sled.
+    sled_x = cx - 0.55 * s
+    sled_y = cy - 0.06 * s
+    for di in range(3):
+        dog_x = cx + (0.55 - di * 0.42) * s
+        draw.line([(dog_x, cy - 0.30 * s * (1.0 - di * 0.15)
+                    - di * 0.02 * s),
+                   (sled_x + 0.10 * s, sled_y)],
+                  fill=_CEL_INK, width=1)
+    # Sled: bed, runners, and the musher riding it.
+    _cel_draw_tone_rect(
+        draw, [sled_x - 0.28 * s, sled_y - 0.16 * s,
+               sled_x + 0.28 * s, sled_y + 0.02 * s],
+        (150, 96, 56), radius=max(2, int(s * 0.03)))
+    draw.line([(sled_x - 0.30 * s, cy + 0.01 * s),
+               (sled_x + 0.30 * s, cy + 0.01 * s)],
+              fill=_CEL_INK, width=3)
+    _cel_draw_person(draw, sled_x - 0.05 * s, cy, s * 0.85,
+                     "mush", phase)
+
+
+def _cel_draw_map_board(draw, width, height, route_px, progress):
+    """A paper board whose route draws itself with the narration."""
+    import math
+
+    x0, y0 = int(width * 0.08), int(height * 0.10)
+    x1, y1 = int(width * 0.92), int(height * 0.74)
+    draw.rectangle([x0, y0, x1, y1], fill=_CEL_PAPER,
+                   outline=_CEL_INK, width=3)
+    draw.rectangle([x0 + 8, y0 + 8, x1 - 8, y1 - 8],
+                   outline=_CEL_INK, width=1)
+    if not route_px or len(route_px) < 2:
+        return
+    total = 0.0
+    spans = []
+    for a, b in zip(route_px, route_px[1:]):
+        span = math.hypot(b[0] - a[0], b[1] - a[1])
+        spans.append(span)
+        total += span
+    if total <= 0:
+        return
+    budget = total * max(0.0, min(1.0, progress))
+    head = route_px[0]
+    for (a, b), span in zip(zip(route_px, route_px[1:]), spans):
+        if budget <= 0:
+            break
+        take = min(span, budget)
+        frac = take / span if span else 0.0
+        end = (a[0] + (b[0] - a[0]) * frac,
+               a[1] + (b[1] - a[1]) * frac)
+        draw.line([tuple(a), end], fill=(58, 92, 140), width=4)
+        head = end
+        budget -= take
+    sx, sy = route_px[0]
+    draw.ellipse([sx - 6, sy - 6, sx + 6, sy + 6],
+                 fill=(58, 92, 140), outline=_CEL_INK, width=2)
+    ex, ey = route_px[-1]
+    draw.ellipse([ex - 7, ey - 7, ex + 7, ey + 7],
+                 outline=_CEL_INK, width=2)
+    hx, hy = head
+    draw.ellipse([hx - 8, hy - 8, hx + 8, hy + 8],
+                 fill=_CEL_CAPTION_WORD, outline=_CEL_INK,
+                 width=2)
+
+
+def draw_cel_story_frame(plan, t):
+    """Draw one 3D-cartoon-look story frame at time ``t``.
+
+    The world (sky, ground, set, cast) is drawn first, the
+    camera move is applied as a crop-and-resize, and only
+    then -- the ``late`` step -- the seeded snow is placed
+    from the camera offset, so the weather follows the
+    camera instead of lagging a frame behind it. Captions
+    appear word by word with the spoken word gold, and a
+    callout pops on its spoken number or name. Pure function
+    of (plan, t). Returns a uint8 NumPy array (height, width, 3).
+    """
+    import math
+    import random
+
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["cel story plan must be a dict"]
+        raise ValueError("cel story plan not ok: "
+                         + "; ".join(errors))
+    if not _scene_json_number(t):
+        raise ValueError("t must be a number")
+    width = plan["width"]
+    height = plan["height"]
+    duration = plan["duration_s"]
+    t = max(0.0, min(float(t), duration - 1e-6))
+    shot = plan["shots"][-1]
+    for entry in plan["shots"]:
+        if entry["t0"] - 1e-9 <= t < entry["t1"] - 1e-9:
+            shot = entry
+            break
+    shot_index = plan["shots"].index(shot)
+    progress = (t - shot["t0"]) / max(
+        1e-9, shot["t1"] - shot["t0"])
+    ease = progress * progress * (3.0 - 2.0 * progress)
+    look = _POV_LOOKS[shot["look"]]
+    shade = _CEL_LOOK_SHADE[shot["look"]]
+    horizon = int(height * 0.62)
+    top = np.array(look["sky_top"], dtype=np.float32)
+    bottom = np.array(look["sky_bottom"], dtype=np.float32)
+    sky_rows = np.linspace(0.0, 1.0, max(1, horizon),
+                           dtype=np.float32)[:, None]
+    sky = (top[None, :] * (1.0 - sky_rows)
+           + bottom[None, :] * sky_rows)
+    world = np.zeros((height, width, 3), dtype=np.uint8)
+    world[:horizon, :] = np.clip(
+        np.repeat(sky[:, None, :], width, axis=1), 0, 255
+        ).astype(np.uint8)
+    ground_rgb = _cel_shade(_CEL_GROUNDS[shot["ground"]], shade)
+    world[horizon:, :] = ground_rgb
+    img = Image.fromarray(world).convert("RGBA")
+    draw = ImageDraw.Draw(img)
+    # Sun or moon, and stars at night.
+    gx = int(look["glow_xy"][0] * width)
+    gy = int(look["glow_xy"][1] * height)
+    glow_r = int(width * 0.10)
+    if shot["look"] in ("day", "golden", "dusk"):
+        draw.ellipse([gx - glow_r, gy - glow_r,
+                      gx + glow_r, gy + glow_r],
+                     fill=look["glow"] + (255,))
+    else:
+        draw.ellipse([gx - glow_r, gy - glow_r,
+                      gx + glow_r, gy + glow_r],
+                     fill=(228, 232, 244, 255))
+        rng = random.Random(plan["seed"] * 31 + 5)
+        for _ in range(40):
+            sx = rng.randrange(0, width)
+            sy = rng.randrange(0, horizon)
+            draw.ellipse([sx, sy, sx + 2, sy + 2],
+                         fill=(255, 255, 255, 220))
+    # Aurora bands on a night sky.
+    if shot["look"] == "night":
+        for band in range(3):
+            pts = []
+            base_y = height * (0.10 + band * 0.05)
+            for x in range(0, width + 1, 12):
+                pts.append((x, base_y
+                            + 22 * math.sin(x / 90.0
+                                            + band * 1.7)))
+            draw.line(pts, fill=(80, 220, 160, 70), width=10)
+    # Storm clouds drift slowly across the sky.
+    if shot["look"] == "storm":
+        rng = random.Random(plan["seed"] * 17 + 3)
+        for ci in range(4):
+            base_x = rng.randrange(0, width)
+            cloud_x = (base_x - 12 * t) % (width + 240) - 120
+            cloud_y = int(height * (0.05 + ci * 0.045))
+            cloud_w = int(width * (0.28 + 0.06 * (ci % 2)))
+            draw.ellipse([cloud_x, cloud_y,
+                          cloud_x + cloud_w,
+                          cloud_y + int(height * 0.05)],
+                         fill=(58, 70, 84, 255))
+    img = img.convert("RGB")
+    draw = ImageDraw.Draw(img)
+    # Painterly speckles on the ground, seeded per shot.
+    rng = random.Random(plan["seed"] * 7919
+                        + shot_index * 131 + 17)
+    for _ in range(140):
+        sx = rng.randrange(0, width)
+        sy = rng.randrange(horizon, height)
+        tone = _cel_shade(ground_rgb,
+                          0.85 if rng.random() < 0.5 else 1.15)
+        draw.ellipse([sx, sy, sx + 2, sy + 2], fill=tone)
+    set_name = shot["set"]
+    if set_name == "alaska":
+        peaks = [(0.15, 0.30), (0.50, 0.42), (0.85, 0.26)]
+        for px, ph in peaks:
+            peak_x = int(px * width)
+            peak_y = int(horizon - ph * height)
+            base_y = horizon
+            base_w = int(width * 0.30)
+            draw.polygon([(peak_x - base_w, base_y),
+                          (peak_x, peak_y),
+                          (peak_x + base_w, base_y)],
+                         fill=_cel_shade((110, 128, 150), shade),
+                         outline=_CEL_INK)
+            cap_h = int(ph * height * 0.30)
+            draw.polygon([(peak_x - base_w * 0.32,
+                           peak_y + cap_h),
+                          (peak_x, peak_y),
+                          (peak_x + base_w * 0.32,
+                           peak_y + cap_h)],
+                         fill=(245, 247, 250))
+        for tx in (0.08, 0.30, 0.68, 0.93):
+            tree_x = int(tx * width)
+            tree_y = horizon
+            tree_h = int(height * 0.10)
+            draw.rectangle([tree_x - 2, tree_y - tree_h * 0.25,
+                            tree_x + 2, tree_y],
+                           fill=(70, 48, 32))
+            for tier in range(3):
+                tier_w = int(width * 0.045 * (1 - tier * 0.25))
+                tier_y0 = tree_y - tree_h * (0.25 + tier * 0.28)
+                tier_y1 = tree_y - tree_h * (tier * 0.28)
+                draw.polygon([(tree_x - tier_w, tier_y1),
+                              (tree_x, tier_y0),
+                              (tree_x + tier_w, tier_y1)],
+                             fill=_cel_shade((52, 96, 62), shade),
+                             outline=_CEL_INK)
+    elif set_name == "town":
+        for hi, hx in enumerate((0.10, 0.38, 0.66)):
+            house_w = int(width * 0.24)
+            house_h = int(height * (0.13 + 0.03 * (hi % 2)))
+            house_x = int(hx * width)
+            house_y = horizon - house_h
+            _cel_draw_tone_rect(
+                draw, [house_x, house_y, house_x + house_w,
+                       horizon],
+                (168, 120, 86))
+            draw.polygon([(house_x - 8, house_y),
+                          (house_x + house_w // 2,
+                           house_y - int(house_h * 0.55)),
+                          (house_x + house_w + 8, house_y)],
+                         fill=(96, 52, 48), outline=_CEL_INK)
+            for wx in (0.25, 0.60):
+                win_x = house_x + int(house_w * wx)
+                win_y = house_y + int(house_h * 0.35)
+                draw.rectangle([win_x, win_y, win_x + 16,
+                                win_y + 18],
+                               fill=(255, 214, 120),
+                               outline=_CEL_INK, width=1)
+        lamp_x = int(width * 0.88)
+        draw.line([(lamp_x, horizon),
+                   (lamp_x, horizon - int(height * 0.16))],
+                  fill=_CEL_INK, width=3)
+        glow_r = int(width * 0.05)
+        lamp_y = horizon - int(height * 0.16)
+        for step in range(3, 0, -1):
+            rr = glow_r * step // 3
+            draw.ellipse([lamp_x - rr, lamp_y - rr,
+                          lamp_x + rr, lamp_y + rr],
+                         fill=(255, 200, 110))
+    elif set_name == "sea":
+        for wi in range(4):
+            wave_y = horizon + int(height * (0.06 + wi * 0.07))
+            wave_x = int(width * (0.15 + 0.2 * wi))
+            draw.arc([wave_x, wave_y, wave_x + int(width * 0.16),
+                      wave_y + int(height * 0.03)],
+                     180, 360,
+                     fill=_cel_shade((190, 220, 235), shade),
+                     width=3)
+        sail_x = int(width * 0.68)
+        sail_y = horizon + int(height * 0.05)
+        draw.polygon([(sail_x, sail_y - int(height * 0.09)),
+                      (sail_x, sail_y),
+                      (sail_x + int(width * 0.07), sail_y)],
+                     fill=(246, 240, 224), outline=_CEL_INK)
+        draw.polygon([(sail_x - int(width * 0.03), sail_y),
+                      (sail_x + int(width * 0.10), sail_y),
+                      (sail_x + int(width * 0.06),
+                       sail_y + int(height * 0.02)),
+                      (sail_x - int(width * 0.01),
+                       sail_y + int(height * 0.02))],
+                     fill=(96, 52, 48), outline=_CEL_INK)
+    elif set_name == "room":
+        draw.rectangle([0, 0, width, horizon],
+                       fill=_cel_shade((186, 158, 128), shade))
+        win_x0, win_y0 = int(width * 0.30), int(height * 0.10)
+        win_x1, win_y1 = int(width * 0.70), int(height * 0.42)
+        draw.rectangle([win_x0, win_y0, win_x1, win_y1],
+                       fill=(20, 28, 52), outline=_CEL_INK,
+                       width=3)
+        draw.ellipse([win_x0 + 30, win_y0 + 20,
+                      win_x0 + 70, win_y0 + 60],
+                     fill=(228, 232, 244))
+        draw.line([(win_x0, (win_y0 + win_y1) // 2),
+                   (win_x1, (win_y0 + win_y1) // 2)],
+                  fill=_CEL_INK, width=2)
+        draw.line([((win_x0 + win_x1) // 2, win_y0),
+                   ((win_x0 + win_x1) // 2, win_y1)],
+                  fill=_CEL_INK, width=2)
+        draw.ellipse([int(width * 0.25), int(height * 0.78),
+                      int(width * 0.75), int(height * 0.90)],
+                     fill=_cel_shade((150, 60, 60), shade),
+                     outline=_CEL_INK, width=2)
+    if shot["map"] is not None:
+        _cel_draw_map_board(draw, width, height,
+                            shot["map"]["route_px"], progress)
+    # The cast, jointed from simple shapes.
+    cast = shot["cast"]
+    gait_hz = {"walk": 1.6, "run": 2.6, "mush": 2.0,
+               "cheer": 1.0, "shiver": 1.0, "idle": 0.8,
+               "trot": 1.8, "pull": 2.0}.get(
+                   cast["action"], 1.6)
+    phase = (t - shot["t0"]) * 2.0 * math.pi * gait_hz
+    if cast["kind"] == "person":
+        _cel_draw_person(draw, cast["x_px"], cast["y_px"],
+                         cast["s_px"], cast["action"], phase)
+    else:
+        _cel_draw_dog_team(draw, cast["x_px"], cast["y_px"],
+                           cast["s_px"], cast["action"], phase)
+    # The camera move: crop a window around the eased centre
+    # and resize it back to the frame.
+    cam = shot["camera"]
+    cam_x = cam["from"][0] + (cam["to"][0] - cam["from"][0]) * ease
+    cam_y = cam["from"][1] + (cam["to"][1] - cam["from"][1]) * ease
+    zoom = cam["from"][2] + (cam["to"][2] - cam["from"][2]) * ease
+    win_w = width / zoom
+    win_h = height / zoom
+    cx_px = cam_x * width
+    cy_px = cam_y * height
+    left = max(0.0, min(width - win_w, cx_px - win_w / 2))
+    upper = max(0.0, min(height - win_h, cy_px - win_h / 2))
+    img = img.crop((int(left), int(upper),
+                    int(left + win_w), int(upper + win_h)))
+    img = img.resize((width, height), Image.BILINEAR)
+    draw = ImageDraw.Draw(img)
+    # Late step: the seeded snow follows the camera, placed
+    # after the camera is set, so it never lags a frame.
+    snow = shot["snow"]
+    if snow:
+        for fi in range(snow):
+            frng = random.Random(plan["seed"] * 104729
+                                 + shot_index * 4099 + fi)
+            base_x = frng.randrange(0, width)
+            base_y = frng.randrange(0, height)
+            speed = frng.uniform(30.0, 70.0)
+            wind = frng.uniform(-15.0, 15.0)
+            flake_r = 1 if frng.random() < 0.7 else 2
+            fx = (base_x + wind * t + (cam_x - 0.5) * width) \
+                % width
+            fy = (base_y + speed * t) % height
+            draw.ellipse([fx - flake_r, fy - flake_r,
+                          fx + flake_r, fy + flake_r],
+                         fill=(255, 255, 255))
+    # Captions appear word by word; the spoken word is gold.
+    words = shot["words"]
+    if words:
+        size = max(12, round(height * 0.030))
+        font = _cached_font_bold(size, bold=True)
+        total = sum(draw.textlength(w["word"] + " ", font=font)
+                    for w in words)
+        while total > width * 0.79 and size > 10:
+            size -= 1
+            font = _cached_font_bold(size, bold=True)
+            total = sum(draw.textlength(w["word"] + " ",
+                                        font=font)
+                        for w in words)
+        cx = shot["caption"]["x_px"]
+        cy = shot["caption"]["y_px"]
+        x = cx - total / 2
+        for entry in words:
+            if t < entry["t0"] - 1e-9:
+                break
+            colour = _CEL_CAPTION_WORD \
+                if entry["t0"] - 1e-9 <= t < entry["t1"] - 1e-9 \
+                else _CEL_CAPTION
+            draw.text((x, cy), entry["word"], font=font,
+                      fill=colour, stroke_width=2,
+                      stroke_fill=_CEL_INK)
+            x += draw.textlength(entry["word"] + " ", font=font)
+    # A callout pops on its spoken number or name.
+    callout = shot["callout"]
+    if callout is not None and t >= callout["word_t"] - 1e-9:
+        age_frames = (t - callout["word_t"]) * plan["fps"]
+        if age_frames < 2.5:
+            scale = 0.85 + 0.21 * (age_frames / 2.5)
+        elif age_frames < 5.0:
+            scale = 1.06 - 0.06 * ((age_frames - 2.5) / 2.5)
+        else:
+            scale = 1.0
+        size = max(12, round(height * 0.055 * scale))
+        font = _cached_font_bold(size, bold=True)
+        text = callout["text"]
+        text_w = draw.textlength(text, font=font)
+        box_w = text_w + 28
+        box_h = size * 1.6
+        cox = callout["x_px"]
+        coy = callout["y_px"]
+        draw.rounded_rectangle(
+            [cox - box_w / 2, coy - box_h / 2,
+             cox + box_w / 2, coy + box_h / 2],
+            radius=int(box_h * 0.25), fill=_CEL_CALLOUT_FILL,
+            outline=_CEL_INK, width=3)
+        draw.text((cox - text_w / 2, coy - size * 0.62),
+                  text, font=font, fill=_CEL_INK)
+    # The Shorts safe-zone guide, dashed, and the shot label.
+    m = int(round(width * 0.05))
+    zx1 = int(width * 0.84)
+    zy1 = int(height * 0.80)
+    dash, gap = 8, 6
+    for x0 in range(m, zx1, dash + gap):
+        draw.line([(x0, m),
+                   (min(x0 + dash, zx1), m)],
+                  fill=_CEL_SAFE, width=1)
+        draw.line([(x0, zy1),
+                   (min(x0 + dash, zx1), zy1)],
+                  fill=_CEL_SAFE, width=1)
+    for y0 in range(m, zy1, dash + gap):
+        draw.line([(m, y0), (m, min(y0 + dash, zy1))],
+                  fill=_CEL_SAFE, width=1)
+        draw.line([(zx1, y0), (zx1, min(y0 + dash, zy1))],
+                  fill=_CEL_SAFE, width=1)
+    label_font = _cached_font(max(11, round(height * 0.014)))
+    draw.text((m + 4, m + 4),
+              shot["id"] + " · " + shot["look"] + " · "
+              + str(round(t, 2)) + "s", font=label_font,
+              fill=_CEL_INK, stroke_width=2,
+              stroke_fill=(255, 255, 255))
+    return np.asarray(img)
+
+
+def cel_story_frame_hash(plan, t):
+    """SHA-256 of one cel-story frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_cel_story_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_cel_story_reel(plan, out_dir,
+                          filename="cel_story.mp4",
+                          overwrite=False, t0=None, t1=None):
+    """Render the cel-story shots to MP4 + JSON.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint
+    and shots. ``t0``/``t1`` render one window (the skill's own
+    workflow tests a short span before the full render) and
+    default to the whole story. Before encoding, the mid-window
+    frame hash is computed twice and compared, proving the
+    render path is deterministic. Frames stream to a local
+    ffmpeg (libx264, yuv444p, crf 8, one thread, faststart, no
+    audio). A ``cel_story.json`` is written next to the MP4
+    with every shot, its words, callouts and map routes, for
+    review without playing the video. Returns a
+    JSON-serialisable report. Refuses to overwrite an
+    existing MP4 unless ``overwrite=True``.
+    """
+    import hashlib
+    import json
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["cel story plan must be a dict"]
+        raise ValueError("cel story plan not ok: "
+                         + "; ".join(errors))
+    expect = cel_story_plan(
+        plan["lines_in"], plan["splits_in"], plan["duration_s"],
+        fps=plan["fps"], width=plan["width"],
+        height=plan["height"], seed=plan["seed"],
+        min_pace_wps=plan["min_pace_wps"],
+        max_pace_wps=plan["max_pace_wps"],
+        max_lines=plan["max_lines"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "cel story plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["shots"] != plan["shots"]:
+        raise ValueError(
+            "cel story plan shots mismatch: "
+            "the embedded shots do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration_s"]
+    t0 = 0.0 if t0 is None else t0
+    t1 = duration if t1 is None else t1
+    if not _scene_json_number(t0) or not _scene_json_number(t1) \
+            or not 0.0 <= float(t0) < float(t1) <= duration:
+        raise ValueError("render window must satisfy "
+                         "0 <= t0 < t1 <= duration ("
+                         + str(round(duration, 3)) + " s)")
+    t0, t1 = float(t0), float(t1)
+    window = t1 - t0
+    total_frames = int(round(window * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(str(out_mp4) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_cel_story_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_cel_story_frame must return "
+                "a uint8 array of shape (" + str(height) + ", "
+                + str(width) + ", 3), got shape " + str(arr.shape)
+                + " dtype " + str(arr.dtype))
+        return arr
+
+    mid = t0 + window / 2.0
+    deterministic = (cel_story_frame_hash(plan, mid)
+                     == cel_story_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", str(width) + "x" + str(height),
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv444p", "-crf", "8",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame_i in range(total_frames):
+            t = t0 + frame_i / fps
+            proc.stdin.write(_draw(t).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read()
+        if proc.wait() != 0:
+            raise RuntimeError(
+                "ffmpeg failed: " + stderr.decode(
+                    "utf-8", "replace").strip()[-500:])
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    story_json = os.path.join(out_dir, "cel_story.json")
+    with open(story_json, "w", encoding="utf-8") as fh:
+        json.dump({"ok": True,
+                   "shots": plan["shots"],
+                   "duration_s": plan["duration_s"],
+                   "total_frames": plan["total_frames"],
+                   "shot_count": plan["shot_count"],
+                   "split_count": plan["split_count"],
+                   "callout_count": plan["callout_count"],
+                   "map_count": plan["map_count"],
+                   "fps": fps, "width": width, "height": height,
+                   "fingerprint": plan["fingerprint"],
+                   "local_only": True, "paid_routes": False,
+                   "network_routes": False},
+                  fh, indent=2, sort_keys=True,
+                  ensure_ascii=False)
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    json_digest = hashlib.sha256()
+    with open(story_json, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            json_digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(window),
+            "full_duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "t0": t0, "t1": t1,
+            "cel_story_json": str(story_json),
+            "cel_story_json_sha256": json_digest.hexdigest(),
+            "shot_count": plan["shot_count"],
+            "split_count": plan["split_count"],
+            "callout_count": plan["callout_count"],
+            "map_count": plan["map_count"],
             "deterministic": bool(deterministic),
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,

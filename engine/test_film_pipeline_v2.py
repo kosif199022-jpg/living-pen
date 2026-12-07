@@ -10240,6 +10240,255 @@ def test_pov_shot_render_end_to_end():
             raise AssertionError("overwrite without flag rendered")
 
 
+def _cel_story_lines():
+    return [
+        {"id": "mail-run",
+         "text": "Mara mushed her team through the storm",
+         "t0": 0.0, "t1": 3.5, "look": "storm", "set": "alaska",
+         "ground": "snow",
+         "cast": {"kind": "dog_team", "action": "pull",
+                  "x": 0.5, "y": 0.82, "s": 0.20},
+         "camera": {"move": "track",
+                    "from": [0.42, 0.50, 1.0],
+                    "to": [0.58, 0.50, 1.15]},
+         "caption": {"x": 0.5, "y": 0.64}, "snow": 400},
+        {"id": "nine-villages",
+         "text": "9 villages waited for the mail",
+         "t0": 3.5, "t1": 7.0, "look": "night", "set": "map",
+         "ground": "snow",
+         "cast": {"kind": "person", "action": "idle",
+                  "x": 0.5, "y": 0.86, "s": 0.14},
+         "camera": {"move": "pan",
+                    "from": [0.44, 0.50, 1.0],
+                    "to": [0.56, 0.50, 1.0]},
+         "caption": {"x": 0.5, "y": 0.06},
+         "callout": {"text": "9", "at_word": "9",
+                     "x": 0.5, "y": 0.30},
+         "map": {"route": [[0.2, 0.3], [0.4, 0.55],
+                           [0.6, 0.4], [0.8, 0.6]]}},
+    ]
+
+
+def _cel_story_splits():
+    return [{"line_id": "mail-run", "word": "team",
+             "occurrence": 1, "new_id": "storm-close",
+             "look": "storm", "set": "alaska", "ground": "snow",
+             "cast": {"kind": "person", "action": "mush",
+                      "x": 0.5, "y": 0.80, "s": 0.18},
+             "camera": {"move": "dolly",
+                        "from": [0.5, 0.5, 1.0],
+                        "to": [0.5, 0.45, 1.5]},
+             "caption": {"x": 0.5, "y": 0.64}, "snow": 400}]
+
+
+def test_cel_story_plan_ok_and_fingerprint():
+    """A cel-story plan cuts one line on a word and times a callout.
+
+    Two lines over 7 s: the first speaks at 2.0 words/s and is
+    cut on "team" (word 4, at 1.5 s) into a dog-team shot and a
+    musher close-up; the second speaks at 1.71 words/s, says
+    the number "9" at 3.5 s and pops a "9" callout on it while
+    a map route draws itself. The same lines plan the same
+    fingerprint twice; a different fps plans a different one.
+    """
+    from film_pipeline import cel_story_plan
+
+    plan = cel_story_plan(_cel_story_lines(),
+                          _cel_story_splits(), 7.0)
+    assert plan["ok"], plan["errors"]
+    assert plan["shot_count"] == 3
+    assert plan["split_count"] == 1
+    assert plan["callout_count"] == 1
+    assert plan["map_count"] == 1
+    first, second, third = plan["shots"]
+    assert first["id"] == "mail-run"
+    assert first["t0"] == 0.0 and first["t1"] == 1.5
+    assert first["text"] == "Mara mushed her"
+    assert first["words"][2] == {"word": "her", "t0": 1.0,
+                                 "t1": 1.5}
+    assert first["split_from"] is False
+    assert second["id"] == "storm-close"
+    assert second["t0"] == 1.5 and second["t1"] == 3.5
+    assert second["text"] == "team through the storm"
+    assert second["words"][0] == {"word": "team", "t0": 1.5,
+                                  "t1": 2.0}
+    assert second["split_from"] is True
+    assert third["id"] == "nine-villages"
+    assert third["words"][0] == {"word": "9", "t0": 3.5,
+                                 "t1": 4.083333}
+    assert third["callout"]["word_t"] == 3.5
+    assert third["map"]["route"] == [[0.2, 0.3], [0.4, 0.55],
+                                     [0.6, 0.4], [0.8, 0.6]]
+    again = cel_story_plan(_cel_story_lines(),
+                           _cel_story_splits(), 7.0)
+    assert again["fingerprint"] == plan["fingerprint"]
+    other = cel_story_plan(_cel_story_lines(),
+                           _cel_story_splits(), 7.0, fps=30)
+    assert other["ok"], other["errors"]
+    assert other["fingerprint"] != plan["fingerprint"]
+
+
+def test_cel_story_plan_refusals():
+    """A cel-story plan refuses bad cameras, zones and splits.
+
+    A camera that does not move; a spoken number with no
+    callout popping on it; a caption in the bottom fifth; a
+    callout under the right-side buttons; an unknown look; an
+    unknown cast action; a split word the line never speaks;
+    a split that leaves a piece shorter than 0.5 s; a gap
+    between lines; and a map route point outside the frame.
+    """
+    import copy
+
+    from film_pipeline import cel_story_plan
+
+    static = copy.deepcopy(_cel_story_splits())
+    static[0]["camera"]["to"] = [0.5, 0.5, 1.0]
+    bad = cel_story_plan(_cel_story_lines(), static, 7.0)
+    assert bad["ok"] is False
+    assert "camera must move" in "; ".join(bad["errors"])
+    no_callout = copy.deepcopy(_cel_story_lines())
+    del no_callout[1]["callout"]
+    bad = cel_story_plan(no_callout, _cel_story_splits(), 7.0)
+    assert bad["ok"] is False
+    assert "no callout pops on it" in "; ".join(bad["errors"])
+    low_caption = copy.deepcopy(_cel_story_lines())
+    low_caption[0]["caption"]["y"] = 0.85
+    bad = cel_story_plan(low_caption, _cel_story_splits(), 7.0)
+    assert bad["ok"] is False
+    assert "outside the Shorts safe zone" in "; ".join(
+        bad["errors"])
+    right_callout = copy.deepcopy(_cel_story_lines())
+    right_callout[1]["callout"]["x"] = 0.90
+    bad = cel_story_plan(right_callout, _cel_story_splits(),
+                         7.0)
+    assert bad["ok"] is False
+    assert "outside the Shorts safe zone" in "; ".join(
+        bad["errors"])
+    look = copy.deepcopy(_cel_story_lines())
+    look[0]["look"] = "neon"
+    bad = cel_story_plan(look, _cel_story_splits(), 7.0)
+    assert bad["ok"] is False
+    assert "look must be one of" in "; ".join(bad["errors"])
+    action = copy.deepcopy(_cel_story_lines())
+    action[1]["cast"]["action"] = "fly"
+    bad = cel_story_plan(action, _cel_story_splits(), 7.0)
+    assert bad["ok"] is False
+    assert "action must be one of" in "; ".join(bad["errors"])
+    unknown_word = copy.deepcopy(_cel_story_splits())
+    unknown_word[0]["word"] = "banana"
+    bad = cel_story_plan(_cel_story_lines(), unknown_word, 7.0)
+    assert bad["ok"] is False
+    assert "0 time(s)" in "; ".join(bad["errors"])
+    short_piece = copy.deepcopy(_cel_story_splits())
+    short_piece[0]["word"] = "Mara"
+    bad = cel_story_plan(_cel_story_lines(), short_piece, 7.0)
+    assert bad["ok"] is False
+    assert "shorter than 0.5 s" in "; ".join(bad["errors"])
+    gap = copy.deepcopy(_cel_story_lines())
+    gap[1]["t0"] = 3.6
+    bad = cel_story_plan(gap, _cel_story_splits(), 7.0)
+    assert bad["ok"] is False
+    assert "no gaps" in "; ".join(bad["errors"])
+    off_map = copy.deepcopy(_cel_story_lines())
+    off_map[1]["map"]["route"] = [[0.2, 0.3], [1.2, 0.5]]
+    bad = cel_story_plan(off_map, _cel_story_splits(), 7.0)
+    assert bad["ok"] is False
+    assert "outside the frame" in "; ".join(bad["errors"])
+
+
+def test_cel_story_frame_deterministic_and_moving():
+    """A cel-story frame is deterministic and the world moves.
+
+    The same instant draws the same pixels twice; the frame
+    at 0.5 s (dog team, two words spoken) differs from the
+    frame at 2.5 s (musher close-up, dolly zoom) and from the
+    frame at 5.0 s (map board, callout popped, route drawn);
+    one frame later the snow has fallen a little further, so
+    the hash changes. The frame is a 540x960 uint8 image.
+    """
+    from film_pipeline import (cel_story_frame_hash,
+                               cel_story_plan,
+                               draw_cel_story_frame)
+
+    plan = cel_story_plan(_cel_story_lines(),
+                          _cel_story_splits(), 7.0)
+    assert plan["ok"], plan["errors"]
+    frame = draw_cel_story_frame(plan, 0.5)
+    assert frame.shape == (960, 540, 3)
+    assert str(frame.dtype) == "uint8"
+    assert cel_story_frame_hash(plan, 0.5) \
+        == cel_story_frame_hash(plan, 0.5)
+    assert cel_story_frame_hash(plan, 0.5) \
+        != cel_story_frame_hash(plan, 2.5)
+    assert cel_story_frame_hash(plan, 2.5) \
+        != cel_story_frame_hash(plan, 5.0)
+    assert cel_story_frame_hash(plan, 5.0) \
+        != cel_story_frame_hash(plan, 5.0 + 1 / 24)
+
+
+def test_cel_story_render_end_to_end():
+    """A cel-story reel renders, refuses tampering and overwrites.
+
+    The 7 s fixture renders 168 frames with a deterministic
+    mid-frame hash; the manifest carries the fingerprint, the
+    3 shots, the split, the callout and the map; a plan with
+    a changed word is refused as a mismatch; rendering again
+    without overwrite is refused.
+    """
+    import copy
+    import hashlib
+    import json
+    import os
+    import tempfile
+
+    from film_pipeline import (cel_story_plan,
+                               render_cel_story_reel)
+
+    plan = cel_story_plan(_cel_story_lines(),
+                          _cel_story_splits(), 7.0)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "cel")
+        rep = render_cel_story_reel(plan, out_dir,
+                                    overwrite=True)
+        assert rep["ok"]
+        assert rep["frames"] == 168
+        assert rep["duration"] == 7.0
+        assert rep["deterministic"] is True
+        assert rep["shot_count"] == 3
+        assert rep["split_count"] == 1
+        assert rep["callout_count"] == 1
+        assert rep["map_count"] == 1
+        assert os.path.exists(rep["out_mp4"])
+        with open(rep["cel_story_json"], encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        assert manifest["fingerprint"] == plan["fingerprint"]
+        assert manifest["shots"] == plan["shots"]
+        file_digest = hashlib.sha256()
+        with open(rep["cel_story_json"], "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                file_digest.update(chunk)
+        assert rep["cel_story_json_sha256"] \
+            == file_digest.hexdigest()
+        tampered = copy.deepcopy(plan)
+        tampered["shots"][0]["text"] = "Mara mushed her dogs"
+        try:
+            render_cel_story_reel(tampered, out_dir,
+                                  overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered cel story rendered")
+        try:
+            render_cel_story_reel(plan, out_dir,
+                                  overwrite=False)
+        except ValueError as exc:
+            assert "exists" in str(exc)
+        else:
+            raise AssertionError("overwrite without flag rendered")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
