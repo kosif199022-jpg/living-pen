@@ -12,7 +12,9 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_composite import (HAS_CV2, alpha_over, composite_layers,
-                            green_screen_key, wipe_transition)
+                            green_screen_key, wipe_transition,
+                            terrain_height_plan, terrain_heightmap,
+                            terrain_shaded_relief)
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "film_demo_out")
@@ -47,6 +49,25 @@ def main():
     out = os.path.join(OUT_DIR, "composite_demo.png")
     sheet.save(out)
     print("wrote", out)
+
+    # Procedural terrain (glsl-studies model): one shaded relief per
+    # kind, same seed, low sun so the landform reads.
+    kinds = ["dune", "terrace", "crater", "badlands"]
+    panels = []
+    for kind in kinds:
+        plan = terrain_height_plan(w, h, kind=kind, seed=11)
+        relief = terrain_shaded_relief(terrain_heightmap(plan),
+                                       sun_elevation=25.0,
+                                       sun_azimuth=315.0)
+        print(f"terrain {kind}: mean={plan['mean']:.3f} "
+              f"fingerprint={plan['fingerprint'][:12]}...")
+        panels.append(Image.fromarray(relief))
+    terrain_sheet = Image.new("RGB", (w * 4 + 30, h), (255, 255, 255))
+    for i, panel in enumerate(panels):
+        terrain_sheet.paste(panel, (i * (w + 10), 0))
+    terrain_out = os.path.join(OUT_DIR, "composite_terrain.png")
+    terrain_sheet.save(terrain_out)
+    print("wrote", terrain_out)
     return 0
 
 
