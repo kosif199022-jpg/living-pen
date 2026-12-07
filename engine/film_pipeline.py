@@ -374,6 +374,14 @@ __all__ = [
     "rhythm_frame_hash",
     "render_rhythm_reel",
     "carry_probe_plan",
+    # Talking-head template packs (adunext/adu-motion-video
+    # study, MIT -- model only).
+    "TEMPLATE_PACK_STYLES",
+    "template_pack_plan",
+    "template_pack_badge",
+    "draw_template_pack_frame",
+    "template_pack_frame_hash",
+    "render_template_pack_reel",
     "beat_probe_plan",
     "draw_beat_probe_sheet",
     "beat_probe_sheet_hash",
@@ -22234,6 +22242,463 @@ def render_rhythm_reel(plan, out_dir,
             "deterministic": bool(deterministic),
             "probe": probe_report,
             "carry": carry_report,
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# Talking-head template packs (adunext/adu-motion-video study,
+# MIT -- model only): one portable pack carries a style, a shot
+# group bound to content, safe margins, a corner badge and a
+# font fallback chain, so the next episode reuses the look
+# instead of re-deciding it.
+TEMPLATE_PACK_STYLES = {
+    "modern-talk": {
+        "label": "Modern graphic talking head",
+        "bg": (243, 239, 229), "card": (255, 255, 255),
+        "ink": (18, 20, 26), "accent": (29, 74, 165),
+        "accent2": (255, 176, 92)},
+    "paper-explainer": {
+        "label": "Paper perspective explainer",
+        "bg": (238, 228, 205), "card": (255, 251, 240),
+        "ink": (43, 32, 20), "accent": (150, 90, 40),
+        "accent2": (90, 120, 80)},
+    "dark-3d": {
+        "label": "Dark 3D stage",
+        "bg": (10, 12, 20), "card": (24, 30, 52),
+        "ink": (235, 235, 225), "accent": (255, 176, 92),
+        "accent2": (90, 140, 220)},
+    "tech-console": {
+        "label": "Dark tech console",
+        "bg": (8, 16, 12), "card": (16, 28, 22),
+        "ink": (220, 240, 225), "accent": (80, 220, 140),
+        "accent2": (120, 200, 255)},
+    "character-narrative": {
+        "label": "Bright character narrative",
+        "bg": (255, 244, 214), "card": (255, 255, 255),
+        "ink": (30, 25, 20), "accent": (255, 90, 31),
+        "accent2": (255, 200, 60)},
+    "vibrant": {
+        "label": "Vibrant colour",
+        "bg": (250, 250, 246), "card": (255, 255, 255),
+        "ink": (18, 20, 26), "accent": (220, 40, 60),
+        "accent2": (40, 120, 255)},
+}
+TEMPLATE_PACK_MAX_TOTAL_S = 90.0
+TEMPLATE_PACK_MAX_SHOT_S = 30.0
+
+
+def template_pack_plan(pack_id, style, shots, badge_text="LIVING PEN",
+                       fonts=None, safe_margin_px=64, width=540,
+                       height=960, fps=24):
+    """Plan one talking-head template pack.
+
+    The adu model: a pack is a single portable unit -- a style
+    (one of the six template families), a shot group bound to
+    its content, safe margins, a corner badge and a font
+    fallback chain. Shots tile the pack from 0 with no gaps;
+    each shot is at most 30 s and the whole pack at most 90 s
+    (the 15-90 s motion-graphics range). The badge text is the
+    pack mark shown in the corner badge on alternate seconds.
+    ``fonts`` is the fallback chain: the first font that holds
+    the line is used, so a missing font falls back instead of
+    blocking the pack. Returns ``{\"ok\": True, \"fingerprint\":
+    ...}`` or ``{\"ok\": False, \"errors\": [...]}``.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(pack_id, str) or not pack_id.strip() \
+            or len(pack_id.strip()) > 40:
+        errors.append("pack_id must be a non-empty string of at "
+                      "most 40 characters")
+        return plan
+    pack_id = pack_id.strip()
+    if style not in TEMPLATE_PACK_STYLES:
+        errors.append("style must be one of "
+                      + ", ".join(sorted(TEMPLATE_PACK_STYLES)))
+        return plan
+    if not isinstance(shots, list) or not shots:
+        errors.append("shots must be a non-empty list")
+        return plan
+    if not isinstance(badge_text, str) or not badge_text.strip() \
+            or len(badge_text.strip()) > 24:
+        errors.append("badge_text must be a non-empty string of "
+                      "at most 24 characters")
+        return plan
+    badge_text = badge_text.strip()
+    if fonts is None:
+        fonts = ["Amiri", "DejaVu Sans"]
+    if not isinstance(fonts, list) or not fonts or any(
+            not isinstance(f, str) or not f.strip()
+            or len(f.strip()) > 60 for f in fonts):
+        errors.append("fonts must be a non-empty list of "
+                      "non-empty strings of at most 60 characters")
+        return plan
+    fonts = [f.strip() for f in fonts]
+    if not isinstance(safe_margin_px, int) \
+            or isinstance(safe_margin_px, bool) \
+            or not 24 <= safe_margin_px <= 120:
+        errors.append("safe_margin_px must be an int from 24 to "
+                      "120")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 240 <= width <= 1920:
+        errors.append("width must be an int from 240 to 1920")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 240 <= height <= 1920:
+        errors.append("height must be an int from 240 to 1920")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an int from 12 to 60")
+        return plan
+    clean_shots = []
+    start = 0.0
+    for si, shot in enumerate(shots):
+        if not isinstance(shot, dict):
+            errors.append("shot " + str(si) + " must be a dict")
+            return plan
+        name = shot.get("name")
+        if not isinstance(name, str) or not name.strip() \
+                or len(name.strip()) > 40:
+            errors.append("shot " + str(si) + " must have a name "
+                          "of at most 40 characters")
+            return plan
+        text = shot.get("text")
+        if not isinstance(text, str) or not text.strip() \
+                or len(text.strip()) > 200:
+            errors.append("shot " + repr(name.strip()) + " must "
+                          "have text of at most 200 characters")
+            return plan
+        duration = shot.get("duration")
+        if not _scene_json_number(duration) \
+                or not 0.0 < float(duration) \
+                <= TEMPLATE_PACK_MAX_SHOT_S:
+            errors.append("shot " + repr(name.strip())
+                          + " duration must be over 0 and at most "
+                          + str(TEMPLATE_PACK_MAX_SHOT_S) + " s")
+            return plan
+        end = start + float(duration)
+        clean_shots.append({"name": name.strip(),
+                            "text": text.strip(),
+                            "duration": float(duration),
+                            "start": round(start, 3),
+                            "end": round(end, 3)})
+        start = end
+    total = round(start, 3)
+    if total > TEMPLATE_PACK_MAX_TOTAL_S:
+        errors.append("pack total " + str(total) + " s exceeds "
+                      + str(TEMPLATE_PACK_MAX_TOTAL_S) + " s")
+        return plan
+    fingerprint = hashlib.sha256(json.dumps(
+        {"pack_id": pack_id, "style": style,
+         "shots": clean_shots, "badge_text": badge_text,
+         "fonts": fonts, "safe_margin_px": safe_margin_px,
+         "width": width, "height": height, "fps": fps},
+        sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "errors": [],
+                 "fingerprint": fingerprint,
+                 "pack_id": pack_id, "style": style,
+                 "style_label": TEMPLATE_PACK_STYLES[style]["label"],
+                 "shots": clean_shots,
+                 "shot_count": len(clean_shots),
+                 "duration": total, "duration_s": total,
+                 "total_frames": int(round(total * fps)),
+                 "badge_text": badge_text, "fonts": fonts,
+                 "safe_margin_px": safe_margin_px,
+                 "width": width, "height": height, "fps": fps})
+    return plan
+
+
+def template_pack_badge(plan, t):
+    """The pack's uniform corner badge at time ``t``.
+
+    The adu model puts one badge in the same corner of every
+    template: the finished time and the pack mark alternate,
+    one per whole second. Even seconds show the total length
+    as mm:ss, odd seconds show ``badge_text``.
+    """
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        raise ValueError("template pack plan must be an ok plan")
+    if not _scene_json_number(t) or not 0.0 <= float(t) \
+            <= plan["duration"]:
+        raise ValueError("t must be within the pack duration")
+    total = int(round(plan["duration"]))
+    mmss = str(total // 60).zfill(2) + ":" \
+        + str(total % 60).zfill(2)
+    if int(float(t)) % 2 == 0:
+        return {"kind": "time", "text": mmss}
+    return {"kind": "logo", "text": plan["badge_text"]}
+
+
+def draw_template_pack_frame(plan, t):
+    """One template-pack frame: style backdrop, content card, badge.
+
+    A pure function of ``(plan, t)``. The active shot's card
+    sits inside the safe margins, its name in the style accent
+    and its text wrapped at the real font; the corner badge
+    rides top-right inside the margin; a progress bar rides
+    the bottom inside the margin. Nothing is drawn outside
+    the safe margins except the backdrop itself.
+    """
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        raise ValueError("template pack plan must be an ok plan")
+    if not _scene_json_number(t) or not 0.0 <= float(t) \
+            <= plan["duration"]:
+        raise ValueError("t must be within the pack duration")
+    t = float(t)
+    width, height = plan["width"], plan["height"]
+    duration = plan["duration"]
+    margin = plan["safe_margin_px"]
+    style = TEMPLATE_PACK_STYLES[plan["style"]]
+    bg = tuple(style["bg"])
+    card_fill = tuple(style["card"])
+    ink = tuple(style["ink"])
+    accent = tuple(style["accent"])
+    accent2 = tuple(style["accent2"])
+    frame = Image.new("RGB", (width, height), bg)
+    draw = ImageDraw.Draw(frame)
+    pad = max(16, round(width * 0.037))
+    title_px = max(20, round(width * 0.045))
+    name_px = max(18, round(width * 0.04))
+    text_px = max(18, round(width * 0.042))
+    chip_px = max(14, round(width * 0.03))
+    # Style title, top-left inside the margin.
+    title = style["label"].upper()
+    title_font = _reading_font_for(title, title_px, bold=True)
+    draw.text((margin, margin), title, font=title_font, fill=ink)
+    # Corner badge, top-right inside the margin.
+    badge = template_pack_badge(plan, t)
+    badge_font = _reading_font_for(badge["text"], chip_px,
+                                   bold=True)
+    badge_rtl = _reading_is_arabic(badge["text"])
+    badge_w = int(draw.textlength(
+        badge["text"], font=badge_font,
+        direction="rtl" if badge_rtl else "ltr",
+        language="ar" if badge_rtl else None)) + 2 * pad
+    badge_h = max(28, round(height * 0.037))
+    bx0 = width - margin - badge_w
+    by0 = margin
+    draw.rounded_rectangle([bx0, by0, bx0 + badge_w,
+                            by0 + badge_h],
+                           radius=8, fill=accent)
+    draw.text((bx0 + pad, by0 + (badge_h - chip_px) // 2 - 1),
+              badge["text"], font=badge_font, fill=card_fill,
+              direction="rtl" if badge_rtl else "ltr",
+              language="ar" if badge_rtl else None)
+    # Active shot: the one containing t, or the last at the end.
+    shot = plan["shots"][-1]
+    shot_idx = len(plan["shots"]) - 1
+    for i, cand in enumerate(plan["shots"]):
+        if cand["start"] <= t < cand["end"]:
+            shot = cand
+            shot_idx = i
+            break
+    card_y0 = round(height * 0.18)
+    card_y1 = round(height * 0.72)
+    draw.rounded_rectangle([margin, card_y0,
+                            width - margin, card_y1],
+                           radius=12, fill=card_fill,
+                           outline=accent, width=2)
+    name_font = _reading_font_for(shot["name"], name_px, bold=True)
+    name_rtl = _reading_is_arabic(shot["name"])
+    draw.text((margin + pad, card_y0 + pad), shot["name"],
+              font=name_font, fill=accent,
+              direction="rtl" if name_rtl else "ltr",
+              language="ar" if name_rtl else None)
+    # Shot text, wrapped at the real font inside the card.
+    text_font = _reading_font_for(shot["text"], text_px)
+    text_rtl = _reading_is_arabic(shot["text"])
+    max_w = width - 2 * margin - 2 * pad
+    lines = []
+    line = ""
+    for word in shot["text"].split():
+        trial = word if not line else line + " " + word
+        if draw.textlength(
+                trial, font=text_font,
+                direction="rtl" if text_rtl else "ltr",
+                language="ar" if text_rtl else None) <= max_w:
+            line = trial
+        else:
+            if line:
+                lines.append(line)
+            line = word
+    if line:
+        lines.append(line)
+    ty = card_y0 + pad + name_px + pad
+    for line_text in lines:
+        draw.text((margin + pad, ty), line_text, font=text_font,
+                  fill=ink,
+                  direction="rtl" if text_rtl else "ltr",
+                  language="ar" if text_rtl else None)
+        ty += text_px + 6
+    # Shot counter, bottom of the card.
+    counter = str(shot_idx + 1) + " / " + str(len(plan["shots"]))
+    counter_font = _reading_font_for(counter, chip_px, bold=True)
+    draw.text((margin + pad, card_y1 - pad - chip_px), counter,
+              font=counter_font, fill=accent2)
+    # Progress bar, bottom inside the margin.
+    track = tuple((b + i) // 2 for b, i in zip(bg, ink))
+    bar_y0 = height - margin - 10
+    draw.rectangle([margin, bar_y0, width - margin, bar_y0 + 6],
+                   fill=track)
+    fill_w = (width - 2 * margin) * (t / duration if duration
+                                     else 0.0)
+    if fill_w > 0:
+        draw.rectangle([margin, bar_y0,
+                        margin + fill_w, bar_y0 + 6],
+                       fill=accent)
+    return frame
+
+
+def template_pack_frame_hash(plan, t):
+    """SHA-256 of one template-pack frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_template_pack_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_template_pack_reel(plan, out_dir,
+                              filename="template_pack.mp4",
+                              overwrite=False):
+    """Render a template-pack reel to MP4.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint.
+    Before encoding, the mid-time frame hash is computed twice
+    and compared, proving the render path is deterministic.
+    Frames stream to a local ffmpeg (libx264, yuv420p, 4 Mbps,
+    faststart, no audio). Returns a JSON-serialisable report.
+    Refuses to overwrite an existing MP4 unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["template pack plan must be a dict"]
+        raise ValueError("template pack plan not ok: "
+                         + "; ".join(errors))
+    expect = template_pack_plan(
+        plan["pack_id"], plan["style"], shots=plan["shots"],
+        badge_text=plan["badge_text"], fonts=plan["fonts"],
+        safe_margin_px=plan["safe_margin_px"],
+        width=plan["width"], height=plan["height"],
+        fps=plan["fps"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "template pack plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["shots"] != plan["shots"]:
+        raise ValueError(
+            "template pack plan shots mismatch: "
+            "the embedded shot list does not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration"]
+    total_frames = int(round(duration * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(str(out_mp4) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_template_pack_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_template_pack_frame must return a uint8 "
+                "array of shape (" + str(height) + ", " + str(width)
+                + ", 3), got shape " + str(arr.shape)
+                + " dtype " + str(arr.dtype))
+        return arr
+
+    mid = duration / 2
+    # The hash helper is the determinism proof, as in every other
+    # renderer in this module: the same frame drawn twice must hash
+    # the same, so a drifting draw is caught here instead of in the
+    # encoded bytes.
+    deterministic = (template_pack_frame_hash(plan, mid)
+                     == template_pack_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", str(width) + "x" + str(height),
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p",
+           "-b:v", "4000k", "-maxrate", "8000k",
+           "-bufsize", "8000k",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame_i in range(total_frames):
+            t = frame_i / fps
+            proc.stdin.write(_draw(t).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read()
+        if proc.wait() != 0:
+            raise RuntimeError(
+                "ffmpeg failed: " + stderr.decode(
+                    "utf-8", "replace").strip()[-500:])
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "style": plan["style"],
+            "style_label": plan["style_label"],
+            "shot_count": plan["shot_count"],
+            "badge_text": plan["badge_text"],
+            "deterministic": bool(deterministic),
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,
             "network_routes": False}

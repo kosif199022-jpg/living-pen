@@ -74,6 +74,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            render_scrub_piece,
                            render_style_batch, render_style_piece,
                            render_taste_reel,
+                           render_template_pack_reel,
                            render_thread_video, render_turntable,
                            render_walkthrough,
                            render_whiteboard_drawon,
@@ -93,7 +94,8 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            safe_area_contact_sheet_plan, scrub_timeline_plan,
                            story_grammar_plan, style_batch_plan,
                            style_kit_plan,
-                           taste_dials_plan, text_preflight_plan,
+                           taste_dials_plan, template_pack_plan,
+                           text_preflight_plan,
                            total_duration,
                            upgrade_manifest_plan, validate_storyboard,
                            verify_delivery, vo_word_budget_plan,
@@ -1275,6 +1277,38 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(rhythm_video, fh, indent=2, ensure_ascii=False)
 
+    # Talking-head template pack (adunext/adu-motion-video
+    # study, MIT, 2026-12-07): one pack carries the style,
+    # the shot group, safe margins, the corner badge and the
+    # font fallback chain, so the next episode reuses the look
+    # instead of re-deciding it.
+    pack_plan = template_pack_plan(
+        "pen-launch-pack", "vibrant",
+        [{"name": "Hook", "text": "The pen draws itself.",
+          "duration": 2.0},
+         {"name": "Body", "text": "Every frame is code.",
+          "duration": 2.0},
+         {"name": "Close", "text": "Watch it move.",
+          "duration": 2.0}])
+    assert pack_plan["ok"], pack_plan["errors"]
+    pack_video = render_template_pack_reel(
+        pack_plan, os.path.join(OUT_DIR, "template_pack"),
+        overwrite=True)
+    pack_delivery = verify_delivery(
+        pack_video["out_mp4"],
+        {"duration_s": 6.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert pack_delivery["ok"], pack_delivery
+    pack_video["delivery"] = pack_delivery
+    print("template_pack:", pack_video["frames"], "frames,",
+          pack_video["style"], "style, delivery ok:",
+          pack_delivery["ok"])
+    print("wrote", pack_video["out_mp4"],
+          pack_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "template_pack_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(pack_video, fh, indent=2, ensure_ascii=False)
+
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
     wire_elements = [
@@ -1430,6 +1464,7 @@ def main():
                    "reading_reel": reading_video,
                    "word_timeline": timeline_video,
                    "rhythm_sheet": rhythm_video,
+                   "template_pack": pack_video,
                    "wireframe_reveal": wire_video,
                    "reel_manifest": manifest_video,
                    "delivery": delivery_video}, fh, indent=2)

@@ -7999,6 +7999,160 @@ def test_render_delivery_marks_manifest_render_stage():
             == report["manifest"]["fingerprint"]
 
 
+def test_template_pack_plan_validates_and_badges():
+    """A template pack validates style, shots, badge and fonts.
+
+    The adu model: one pack carries a style, a shot group, safe
+    margins, a corner badge and a font fallback chain. Shots tile
+    from 0 with no gaps, each at most 30 s, the pack at most 90 s;
+    the badge alternates the total length (even seconds) and the
+    pack mark (odd seconds); the fingerprint is stable.
+    """
+    from film_pipeline import (TEMPLATE_PACK_STYLES,
+                               template_pack_badge,
+                               template_pack_plan)
+
+    shots = [{"name": "Hook", "text": "The pen draws itself.",
+              "duration": 2.0},
+             {"name": "Body", "text": "Every frame is code.",
+              "duration": 2.0},
+             {"name": "Close", "text": "Watch it move.",
+              "duration": 2.0}]
+    plan = template_pack_plan("demo-pack", "vibrant", shots)
+    assert plan["ok"], plan["errors"]
+    assert plan["duration"] == 6.0
+    assert plan["shot_count"] == 3
+    assert plan["shots"][0]["start"] == 0.0
+    assert plan["shots"][1]["start"] == 2.0
+    assert plan["shots"][1]["end"] == 4.0
+    assert plan["shots"][2]["end"] == 6.0
+    assert plan["total_frames"] == 144
+    assert plan["safe_margin_px"] == 64
+    assert plan["fonts"] == ["Amiri", "DejaVu Sans"]
+    assert plan["style_label"] == "Vibrant colour"
+    again = template_pack_plan("demo-pack", "vibrant", shots)
+    assert again["fingerprint"] == plan["fingerprint"]
+    assert len(TEMPLATE_PACK_STYLES) == 6
+    assert "modern-talk" in TEMPLATE_PACK_STYLES
+    assert "paper-explainer" in TEMPLATE_PACK_STYLES
+    # Badge: even seconds show the total length, odd seconds
+    # show the pack mark.
+    assert template_pack_badge(plan, 0.2) == {"kind": "time",
+                                              "text": "00:06"}
+    assert template_pack_badge(plan, 1.2) == {"kind": "logo",
+                                              "text": "LIVING PEN"}
+    assert template_pack_badge(plan, 5.9)["kind"] == "logo"
+    # Refusals name the problem.
+    assert template_pack_plan("x", "nope", shots)["ok"] is False
+    assert template_pack_plan("x", "vibrant", [])["ok"] is False
+    assert template_pack_plan(
+        "x", "vibrant",
+        [{"name": "A", "text": "t", "duration": 0}])["ok"] is False
+    assert template_pack_plan(
+        "x", "vibrant",
+        [{"name": "A", "text": "t", "duration": 31}])["ok"] is False
+    assert template_pack_plan(
+        "x", "vibrant",
+        [{"name": "A", "text": "t", "duration": 46},
+         {"name": "B", "text": "t", "duration": 46}])["ok"] is False
+    assert template_pack_plan("x", "vibrant", shots,
+                              safe_margin_px=10)["ok"] is False
+    assert template_pack_plan("x", "vibrant", shots,
+                              badge_text="")["ok"] is False
+    assert template_pack_plan("x", "vibrant", shots,
+                              fonts=[])["ok"] is False
+
+
+def test_template_pack_frame_respects_safe_margins():
+    """A pack frame keeps its card inside the safe margins.
+
+    Left and right of the card the frame is bare backdrop; the
+    card's top edge strip, above any text, is card colour. The
+    frame hash is stable at one instant and changes with the
+    active shot.
+    """
+    from film_pipeline import (draw_template_pack_frame,
+                               template_pack_frame_hash,
+                               template_pack_plan)
+
+    plan = template_pack_plan(
+        "margin-pack", "modern-talk",
+        [{"name": "Hook", "text": "The pen draws itself.",
+          "duration": 2.0},
+         {"name": "Body", "text": "Every frame is code.",
+          "duration": 2.0}],
+        safe_margin_px=64)
+    assert plan["ok"], plan["errors"]
+    frame = draw_template_pack_frame(plan, 0.5)
+    assert frame.size == (540, 960) and frame.mode == "RGB"
+    style_bg = (243, 239, 229)
+    # Outside the card, left and right of it, is bare backdrop.
+    assert frame.getpixel((32, 480)) == style_bg
+    assert frame.getpixel((508, 480)) == style_bg
+    # The card's top edge strip, above any text, is card colour.
+    card_y0 = round(960 * 0.18)
+    assert frame.getpixel((270, card_y0 + 6)) == (255, 255, 255)
+    # Same instant, same pixels; a different shot, different
+    # pixels.
+    assert template_pack_frame_hash(plan, 0.5) \
+        == template_pack_frame_hash(plan, 0.5)
+    assert template_pack_frame_hash(plan, 0.5) \
+        != template_pack_frame_hash(plan, 2.5)
+
+
+def test_template_pack_render_is_deterministic_and_tamperproof():
+    """A pack render is byte-stable and refuses a tampered plan.
+
+    The render report carries a 64-hex sha256 and the
+    determinism proof; verify_delivery confirms the exact
+    duration, size and clean decode. Re-rendering the same
+    pack lands on the same bytes; editing one shot's text
+    after planning is caught and refused.
+    """
+    import copy
+    import os
+    import tempfile
+
+    from film_pipeline import (render_template_pack_reel,
+                               template_pack_plan, verify_delivery)
+
+    plan = template_pack_plan(
+        "render-pack", "vibrant",
+        [{"name": "Hook", "text": "The pen draws itself.",
+          "duration": 2.0},
+         {"name": "Body", "text": "Every frame is code.",
+          "duration": 2.0},
+         {"name": "Close", "text": "Watch it move.",
+          "duration": 2.0}])
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "template_pack")
+        rep = render_template_pack_reel(plan, out_dir)
+        assert rep["ok"] and rep["frames"] == 144, rep
+        assert rep["duration"] == 6.0 and rep["fps"] == 24
+        assert rep["style"] == "vibrant"
+        assert rep["deterministic"] is True
+        assert len(rep["sha256"]) == 64
+        assert os.path.getsize(rep["out_mp4"]) > 1000
+        check = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 6.0, "width": 540, "height": 960,
+             "fps": 24, "expect_audio": False})
+        assert check["ok"], check
+        again = render_template_pack_reel(plan, out_dir,
+                                          overwrite=True)
+        assert again["sha256"] == rep["sha256"]
+        tampered = copy.deepcopy(plan)
+        tampered["shots"][0]["text"] = "Edited after planning."
+        try:
+            render_template_pack_reel(tampered, out_dir,
+                                      overwrite=True)
+        except ValueError as exc:
+            assert "fingerprint mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered pack rendered")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
