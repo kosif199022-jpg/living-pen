@@ -102,6 +102,18 @@ def test_caption_safe_box_scaled():
     assert (x, y, w, h) == (45.0, 130.0, 450.0, 700.0)
 
 
+def test_caption_safe_box_is_single_source():
+    """Audit 2026-12-07: film_check must re-export film_typography's
+    safe box, not define its own copy -- the two copies had already
+    drifted in docstring, and a second copy is how they drift in
+    values next. This test fails if the duplicate comes back."""
+    import film_check
+    import film_typography
+    assert film_check.caption_safe_box is film_typography.caption_safe_box
+    assert film_check.SAFE_BOX_W == film_typography.SAFE_BOX_W == 900.0
+    assert film_check.SAFE_BOX_H == film_typography.SAFE_BOX_H == 1400.0
+
+
 def test_subtitle_zone():
     assert subtitle_zone(1920) == (1536.0, 1824.0)
 

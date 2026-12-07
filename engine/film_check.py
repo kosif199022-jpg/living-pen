@@ -48,6 +48,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+# Single source of truth for the caption safe box (audit 2026-12-07):
+# the geometry lives in film_typography; film_check re-exports it so
+# the QA check and the renderer can never drift apart again.
+from film_typography import SAFE_BOX_W, SAFE_BOX_H, caption_safe_box
+
 __all__ = [
     "Finding",
     "Layer",
@@ -132,8 +137,6 @@ FROZEN_FRAMES_FAIL = 12      # frozen span >= 12 frames = fail
 FREEZE_PROBE_THRESHOLD = 0.003  # mean pixel diff (0..1) at/below = frozen
 FREEZE_PROBE_GAP_S = 0.8     # freeze-probe compares frames 0.8 s apart
 SEEK_GATE_TOLERANCE = 0.0    # seek-gate mean pixel diff: 0 = pixel-exact
-SAFE_BOX_W = 900.0           # 9:16 universal safe centre (1080x1920 ref)
-SAFE_BOX_H = 1400.0
 SAFE_CLEAR_TOP = 120.0       # px clear at the top (1080x1920 ref)
 SAFE_CLEAR_BOTTOM = 320.0    # px clear at the bottom
 SAFE_CLEAR_RIGHT = 120.0     # px clear at the right
@@ -481,19 +484,6 @@ def detect_frozen_spans(signatures, tolerance=0.0,
                 spans.append((run_start, i - 1, length))
             run_start = i
     return spans
-
-
-def caption_safe_box(width, height):
-    """The 9:16 universal safe box (900x1400 at 1080x1920), scaled.
-
-    Returns ``(x, y, w, h)`` in frame pixels, centred. At 1080x1920
-    this is x=90, y=260, w=900, h=1400.
-    """
-    sx = float(width) / 1080.0
-    sy = float(height) / 1920.0
-    w = SAFE_BOX_W * sx
-    h = SAFE_BOX_H * sy
-    return ((float(width) - w) / 2.0, (float(height) - h) / 2.0, w, h)
 
 
 def subtitle_zone(height):

@@ -307,7 +307,12 @@ def subtitle_min_px(frame_height):
 def caption_safe_box(width, height):
     """The 9:16 universal safe box (900x1400 at 1080x1920), scaled.
 
-    Returns ``(x, y, w, h)`` in frame pixels, centred.
+    Returns ``(x, y, w, h)`` in frame pixels, centred. At 1080x1920
+    this is x=90, y=260, w=900, h=1400.
+
+    Single source of truth for the safe box: :mod:`film_check`
+    re-exports this function (and ``SAFE_BOX_W``/``SAFE_BOX_H``)
+    instead of defining its own copy (audit 2026-12-07).
     """
     sx = float(width) / 1080.0
     sy = float(height) / 1920.0
