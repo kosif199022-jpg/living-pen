@@ -16062,11 +16062,6 @@ _WORKPRINT_DURATION_TOL_S = 0.1
 _WORKPRINT_SILENT_DB = -60.0
 
 
-def _workprint_number(value):
-    """True for a real (non-bool) int/float."""
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
 def _workprint_words(text):
     """Word count of a stripped string (0 for a non-string)."""
     if not isinstance(text, str):
@@ -16123,7 +16118,7 @@ def causal_arc_plan(subject, happens, consequence, hook, duration,
         errors.append(
             "hook must name what the viewer sees in frame one")
         return plan
-    if not _workprint_number(duration) \
+    if not _scene_json_number(duration) \
             or not 3 <= float(duration) <= 60:
         errors.append("duration must be 3..60 s")
         return plan
@@ -16183,7 +16178,7 @@ def doubt_proof_plan(arc_plan, doubt, test_t, pass_criterion):
             "doubt must name the riskiest visual, contact point "
             "or transition")
         return plan
-    if not _workprint_number(test_t) \
+    if not _scene_json_number(test_t) \
             or not 0 <= float(test_t) <= arc_plan["duration"]:
         errors.append(
             f"test_t must be within the arc (0.."
@@ -16467,7 +16462,7 @@ def probe_media_matches(probe, spec, duration_tolerance_s=0.1):
         return {"ok": False,
                 "mismatches": ["spec must be a dict"],
                 "checked": checked}
-    if not _workprint_number(duration_tolerance_s) \
+    if not _scene_json_number(duration_tolerance_s) \
             or not 0.0 <= float(duration_tolerance_s) <= 60.0:
         return {"ok": False,
                 "mismatches": ["duration_tolerance_s must be 0..60 s"],
@@ -16552,15 +16547,15 @@ def verify_delivery(path, expected=None, max_peak_dbfs=-1.0,
 
     expected = dict(expected or {})
     if target_lufs is not None and (
-            not _workprint_number(target_lufs)
+            not _scene_json_number(target_lufs)
             or not -70.0 <= float(target_lufs) <= 0.0):
         raise ValueError(
             "target_lufs must be None or a number in -70..0")
-    if not _workprint_number(lufs_tolerance_lu) \
+    if not _scene_json_number(lufs_tolerance_lu) \
             or not 0.0 <= float(lufs_tolerance_lu) <= 10.0:
         raise ValueError(
             "lufs_tolerance_lu must be a number in 0..10")
-    if not _workprint_number(max_true_peak_dbtp) \
+    if not _scene_json_number(max_true_peak_dbtp) \
             or not -70.0 <= float(max_true_peak_dbtp) <= 0.0:
         raise ValueError(
             "max_true_peak_dbtp must be a number in -70..0")
@@ -16775,7 +16770,7 @@ def flip_opacity(progress, role):
     "incoming"; anything else, or a progress outside 0..1, is
     refused. Returns a float 0..1.
     """
-    if not _workprint_number(progress) \
+    if not _scene_json_number(progress) \
             or not 0.0 <= float(progress) <= 1.0:
         raise ValueError("progress must be a number in 0..1")
     if role == "outgoing":
@@ -16880,7 +16875,7 @@ def flip_transition_plan(from_rect, to_rect, label, device="mobile",
         return plan
     if duration is None:
         duration_mobile = 0.6
-    elif _workprint_number(duration) \
+    elif _scene_json_number(duration) \
             and _FLIP_DURATION_MIN_S <= float(duration) \
             <= _FLIP_DURATION_MAX_S:
         duration_mobile = float(duration)
@@ -16949,7 +16944,7 @@ def continuity_compare_plan(flip_plan, duration=4.0, fps=24):
             or "fingerprint" not in flip_plan:
         errors.append("flip plan must be an ok flip_transition_plan")
         return plan
-    if not _workprint_number(duration) \
+    if not _scene_json_number(duration) \
             or not 2 <= float(duration) <= 8:
         errors.append("duration must be 2..8 s")
         return plan
