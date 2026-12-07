@@ -60,9 +60,11 @@ from film_pipeline import (animatic_plan, causal_arc_plan,
                            render_scrub_piece,
                            render_style_batch, render_style_piece,
                            render_taste_reel,
-                           render_thread_video, render_walkthrough,
+                           render_thread_video, render_turntable,
+                           render_walkthrough,
                            render_whiteboard_drawon, render_with_budget,
                            render_workprint,
+                           rig_calibration_plan,
                            run_pipeline, scene_graph_plan,
                            safe_area_contact_sheet_plan, scrub_timeline_plan,
                            story_grammar_plan, style_batch_plan,
@@ -925,6 +927,35 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(delivery_video, fh, indent=2)
 
+    # Turntable loop (arabian-guy08/3d-model-to-animation-pipeline
+    # model, MIT -- studied 2026-12-07): the Pen's synthetic rig
+    # calibrated, animated (wave), certified numerically, then
+    # rendered on its turntable.
+    rig_plan = rig_calibration_plan(action="wave", duration=4.0)
+    assert rig_plan["ok"], rig_plan["errors"]
+    turntable_video = render_turntable(
+        rig_plan, os.path.join(OUT_DIR, "turntable"),
+        overwrite=True)
+    assert turntable_video["verification"]["ok"], \
+        turntable_video["verification"]
+    turntable_delivery = verify_delivery(
+        turntable_video["out_mp4"],
+        {"duration_s": 4.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert turntable_delivery["ok"], turntable_delivery
+    turntable_video["delivery"] = turntable_delivery
+    print("turntable:", turntable_video["frames"], "frames,",
+          "verification ok:",
+          turntable_video["verification"]["ok"],
+          "worst stretch:",
+          f"{turntable_video['verification']['worst_stretch_pct']:.2e}%",
+          "delivery ok:", turntable_delivery["ok"])
+    print("wrote", turntable_video["out_mp4"],
+          turntable_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "turntable_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(turntable_video, fh, indent=2)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -952,6 +983,7 @@ def main():
                    "scene_graph": scene_graph_video,
                    "lower_third": lower_third_video,
                    "render_budget": render_budget,
+                   "turntable": turntable_video,
                    "delivery": delivery_video}, fh, indent=2)
     print("wrote", out)
     return 0

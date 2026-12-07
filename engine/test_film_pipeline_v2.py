@@ -6281,6 +6281,155 @@ def test_list_delivery_presets():
     assert list_delivery_presets()["tiktok"]["width"] == 1080
 
 
+def test_rig_calibration_plan_rejects_bad():
+    from film_pipeline import rig_calibration_plan
+
+    assert rig_calibration_plan()["ok"]
+    bad = [
+        rig_calibration_plan(bones={"nose": {"length_m": 0.1}}),
+        rig_calibration_plan(bones={"head": {"length_m": 0.0}}),
+        rig_calibration_plan(bones={"head": {"length_m": 1.5}}),
+        rig_calibration_plan(bones={"spine": {"limit_deg": 0}}),
+        rig_calibration_plan(bones={"spine": {"limit_deg": 200}}),
+        rig_calibration_plan(bones={"head": {"length_m": 0.9}}),
+        rig_calibration_plan(action="dance"),
+        rig_calibration_plan(fps=0),
+        rig_calibration_plan(fps=61),
+        rig_calibration_plan(duration=1.0),
+        rig_calibration_plan(duration=20.0),
+        rig_calibration_plan(turntable_dps=-1.0),
+        rig_calibration_plan(turntable_dps=200.0),
+        rig_calibration_plan(width=100),
+        rig_calibration_plan(height=200),
+    ]
+    for plan in bad:
+        assert not plan["ok"], plan
+        assert plan["errors"]
+    # A head over 40% of the height loses the rig's proportions.
+    assert "head proportion" in \
+        rig_calibration_plan(
+            bones={"head": {"length_m": 0.9}})["errors"][0]
+
+
+def _rig_good_samples(plan, frames=48):
+    from film_pipeline import rig_action_angles, \
+        rig_forward_kinematics
+
+    samples = []
+    for frame in range(frames + 1):
+        t = frame / plan["fps"]
+        angles = rig_action_angles(plan, t)
+        joints = rig_forward_kinematics(plan, angles)
+        samples.append({
+            "time": t, "angles": angles,
+            "joints": {name: list(joint["end"])
+                       for name, joint in joints.items()
+                       if name != "hips"}})
+    return samples
+
+
+def test_verify_rig_deformation_catches_violations():
+    from film_pipeline import rig_calibration_plan, \
+        verify_rig_deformation
+
+    walk = rig_calibration_plan(action="walk", duration=2.0)
+    assert walk["ok"], walk["errors"]
+    good = _rig_good_samples(walk)
+    report = verify_rig_deformation(walk, good)
+    assert report["ok"], report["violations"]
+    assert report["samples"] == 49
+    assert report["timing_ok"] and report["loop_ok"]
+    assert report["worst_stretch_pct"] < 0.001
+    assert report["min_foot_y_m"] == 0.0
+
+    # A stretched bone is named with the stretch percent.
+    stretched = _rig_good_samples(walk)
+    stretched[10]["joints"]["forearm_R"][1] += 0.05
+    bad = verify_rig_deformation(walk, stretched)
+    assert not bad["ok"]
+    assert any("forearm_R" in v and "stretch" in v
+               for v in bad["violations"]), bad["violations"]
+    assert bad["worst_stretch_pct"] > 0.5
+
+    # A foot below the floor is refused.
+    sunk = _rig_good_samples(walk)
+    sunk[20]["joints"]["shin_L"][1] = -0.05
+    bad = verify_rig_deformation(walk, sunk)
+    assert not bad["ok"]
+    assert any("below the floor" in v
+               for v in bad["violations"]), bad["violations"]
+
+    # An angle past its bone's limit is refused by name.
+    over = _rig_good_samples(walk)
+    over[5]["angles"]["thigh_L"] = 90.0
+    bad = verify_rig_deformation(walk, over)
+    assert not bad["ok"]
+    assert any("thigh_L" in v and "60 deg limit" in v
+               for v in bad["violations"]), bad["violations"]
+
+    # A sample time off the frame grid is refused.
+    offgrid = _rig_good_samples(walk)
+    offgrid[7]["time"] = 7 / 24 + 0.013
+    bad = verify_rig_deformation(walk, offgrid)
+    assert not bad["ok"]
+    assert not bad["timing_ok"]
+    assert any("off the frame grid" in v
+               for v in bad["violations"]), bad["violations"]
+
+    # A loop that does not close is refused.
+    unclosed = _rig_good_samples(walk)
+    unclosed[-1]["angles"]["thigh_L"] = 5.0
+    bad = verify_rig_deformation(walk, unclosed)
+    assert not bad["ok"]
+    assert not bad["loop_ok"]
+    assert any("loop does not close" in v
+               for v in bad["violations"]), bad["violations"]
+
+    # Too few samples is refused, not certified.
+    bad = verify_rig_deformation(walk, good[:1])
+    assert not bad["ok"]
+    assert "at least 2 samples" in bad["violations"][0]
+
+
+def test_render_turntable_deterministic():
+    import tempfile
+
+    from film_pipeline import render_turntable, \
+        rig_calibration_plan, verify_delivery
+
+    plan = rig_calibration_plan(action="wave", duration=2.0)
+    assert plan["ok"], plan["errors"]
+    tmp = tempfile.mkdtemp(prefix="turntable_")
+    first = render_turntable(plan, tmp, overwrite=True)
+    assert first["ok"]
+    assert first["frames"] == 48
+    assert first["verification"]["ok"]
+    assert first["verification"]["samples"] == 49
+    assert first["deterministic"]
+    check = verify_delivery(
+        first["out_mp4"],
+        {"duration_s": 2.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert check["ok"], check
+    tmp2 = tempfile.mkdtemp(prefix="turntable_again_")
+    second = render_turntable(plan, tmp2, overwrite=True)
+    assert second["sha256"] == first["sha256"]
+    # A tampered fingerprint is refused before encoding.
+    tampered = dict(plan)
+    tampered["turntable_dps"] = 90.0
+    try:
+        render_turntable(tampered, tmp2, overwrite=True)
+        raise AssertionError("tampered plan accepted")
+    except ValueError:
+        pass
+    # A plan that is not ok is refused.
+    try:
+        render_turntable({"ok": False, "errors": ["x"]}, tmp2)
+        raise AssertionError("not-ok plan accepted")
+    except ValueError:
+        pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

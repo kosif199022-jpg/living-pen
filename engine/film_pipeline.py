@@ -17835,3 +17835,761 @@ def render_delivery(plan, draw_frame, out_dir,
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,
             "network_routes": False}
+
+
+# --- Synthetic rig turntable + deformation/timing verification ---
+# Model: arabianguy08/3d-model-to-animation-pipeline (MIT, studied
+# 2026-12-07, HEAD 6d688f19) -- Inspect -> calibrate -> animate ->
+# export -> verify -> review -> package; a synthetic-rig demo, GLB
+# export, and numerical certification of the persisted file
+# (deformation/timing), with visual review still required. The Pen
+# takes the verification model only: no code copied, no Blender
+# dependency here (Blender is not installed on this VM) -- the rig
+# is Pen-original, built from primitives, animated and verified in
+# pure Python + Pillow + NumPy + local ffmpeg. The same plan shape
+# can later be handed to blender_bridge.py when Blender exists.
+# The rig is a sagittal-plane (2.5D) humanoid: one swing angle per
+# bone about the lateral axis, plus a turntable rotation about Y.
+
+_RIG_BONES = {
+    # name: (parent, rest_length_m, joint_limit_deg, rest direction)
+    "hips": (None, 0.0, 0, (0.0, 1.0, 0.0)),
+    "spine": ("hips", 0.30, 30, (0.0, 1.0, 0.0)),
+    "head": ("spine", 0.22, 40, (0.0, 1.0, 0.0)),
+    "upper_arm_L": ("spine", 0.26, 120, (0.0, -1.0, 0.0)),
+    "forearm_L": ("upper_arm_L", 0.24, 140, (0.0, -1.0, 0.0)),
+    "upper_arm_R": ("spine", 0.26, 120, (0.0, -1.0, 0.0)),
+    "forearm_R": ("upper_arm_R", 0.24, 140, (0.0, -1.0, 0.0)),
+    "thigh_L": ("hips", 0.40, 60, (0.0, -1.0, 0.0)),
+    "shin_L": ("thigh_L", 0.38, 120, (0.0, -1.0, 0.0)),
+    "thigh_R": ("hips", 0.40, 60, (0.0, -1.0, 0.0)),
+    "shin_R": ("thigh_R", 0.38, 120, (0.0, -1.0, 0.0)),
+}
+_RIG_BONE_ORDER = ("hips", "spine", "head", "upper_arm_L",
+                   "forearm_L", "upper_arm_R", "forearm_R",
+                   "thigh_L", "shin_L", "thigh_R", "shin_R")
+_RIG_ACTIONS = ("wave", "idle", "walk")
+_RIG_SHOULDER_Z = 0.09
+_RIG_HIP_Z = 0.07
+
+
+def rig_calibration_plan(bones=None, action="wave", fps=24,
+                         duration=4.0, turntable_dps=45.0,
+                         width=540, height=960):
+    """Calibrate the Pen's synthetic rig.
+
+    ``bones`` optionally overrides per-bone ``length_m``
+    (0.05..1.00 m) and ``limit_deg`` (0..180 deg) for the
+    eleven named bones; an unknown bone name, a bad length
+    or a bad limit is refused with the bone named. The
+    proportions (head/torso/legs fractions of total height)
+    are derived from the bone lengths and reported -- a
+    calibration whose head is over 40% of the height, whose
+    torso is outside 10..50%, or whose legs are outside
+    30..80% is refused, so a rig never silently loses its
+    original proportions. ``action`` is ``wave`` (right arm
+    raises and waves; not a loop), ``idle`` (breathing; a
+    loop) or ``walk`` (legs alternate in place; a loop).
+    ``fps`` is 12..60, ``duration`` 2.0..12.0 s,
+    ``turntable_dps`` 0..180 deg/s. Returns ``{"ok": True,
+    "fingerprint": ...}`` with the resolved spec, or
+    ``{"ok": False, "errors": [...]}``.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors}
+    spec = {}
+    for name, (parent, length, limit, _rest) in _RIG_BONES.items():
+        # Store floats only: int 30 and float 30.0 compare equal
+        # in Python but serialise differently, which would break
+        # the plan fingerprint on a recomputation.
+        spec[name] = {"parent": parent, "length_m": float(length),
+                      "limit_deg": float(limit)}
+    if bones is not None:
+        if not isinstance(bones, dict):
+            errors.append("bones must be a dict")
+            return plan
+        for name, over in bones.items():
+            if name not in _RIG_BONES:
+                errors.append(
+                    "unknown bone "
+                    f"{name!r}; known bones: "
+                    + ", ".join(sorted(_RIG_BONES)))
+                return plan
+            if not isinstance(over, dict):
+                errors.append(
+                    f"bone {name!r} override must be a dict")
+                return plan
+            if "length_m" in over:
+                # The hips root carries length 0 by design; every
+                # other bone is 0.05..1.00 m.
+                if _RIG_BONES[name][1] == 0.0:
+                    if not _scene_json_number(over["length_m"]) \
+                            or float(over["length_m"]) != 0.0:
+                        errors.append(
+                            f"bone {name!r} is the root and its "
+                            "length_m must be 0.0")
+                        return plan
+                elif not _scene_json_number(over["length_m"]) \
+                        or not 0.05 <= float(over["length_m"]) <= 1.0:
+                    errors.append(
+                        f"bone {name!r} length_m must be "
+                        "0.05..1.00 m")
+                    return plan
+                spec[name]["length_m"] = float(over["length_m"])
+            if "limit_deg" in over:
+                # The hips root carries limit 0 by design (no
+                # joint); every other bone is 0..180 deg.
+                if _RIG_BONES[name][2] == 0:
+                    if not _scene_json_number(over["limit_deg"]) \
+                            or float(over["limit_deg"]) != 0.0:
+                        errors.append(
+                            f"bone {name!r} is the root and its "
+                            "limit_deg must be 0")
+                        return plan
+                elif not _scene_json_number(over["limit_deg"]) \
+                        or not 0 < float(over["limit_deg"]) <= 180:
+                    errors.append(
+                        f"bone {name!r} limit_deg must be "
+                        "0..180 deg")
+                    return plan
+                spec[name]["limit_deg"] = float(over["limit_deg"])
+    total_height = (spec["spine"]["length_m"]
+                    + spec["head"]["length_m"]
+                    + spec["thigh_L"]["length_m"]
+                    + spec["shin_L"]["length_m"])
+    proportions = {
+        "head": spec["head"]["length_m"] / total_height,
+        "torso": spec["spine"]["length_m"] / total_height,
+        "legs": (spec["thigh_L"]["length_m"]
+                 + spec["shin_L"]["length_m"]) / total_height}
+    if not 0.05 <= proportions["head"] <= 0.40:
+        errors.append(
+            "head proportion "
+            f"{proportions['head']:.2f} is outside 0.05..0.40; "
+            "the rig would lose its proportions")
+        return plan
+    if not 0.10 <= proportions["torso"] <= 0.50:
+        errors.append(
+            "torso proportion "
+            f"{proportions['torso']:.2f} is outside 0.10..0.50")
+        return plan
+    if not 0.30 <= proportions["legs"] <= 0.80:
+        errors.append(
+            "legs proportion "
+            f"{proportions['legs']:.2f} is outside 0.30..0.80")
+        return plan
+    if action not in _RIG_ACTIONS:
+        errors.append(
+            "action must be one of "
+            + ", ".join(_RIG_ACTIONS))
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not _scene_json_number(duration) \
+            or not 2.0 <= float(duration) <= 12.0:
+        errors.append("duration must be 2.0..12.0 s")
+        return plan
+    duration = float(duration)
+    if not _scene_json_number(turntable_dps) \
+            or not 0.0 <= float(turntable_dps) <= 180.0:
+        errors.append("turntable_dps must be 0..180 deg/s")
+        return plan
+    turntable_dps = float(turntable_dps)
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    normalized = {"bones": spec, "proportions": proportions,
+                  "action": action, "fps": fps,
+                  "duration": duration,
+                  "turntable_dps": turntable_dps,
+                  "width": width, "height": height,
+                  "loop": action in ("idle", "walk"),
+                  "total_height_m": total_height}
+    fingerprint = hashlib.sha256(json.dumps(
+        normalized, sort_keys=True).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "fingerprint": fingerprint})
+    plan.update(normalized)
+    return plan
+
+
+def _rig_rotate_z(vec, angle_deg):
+    import math
+
+    a = math.radians(angle_deg)
+    c, s = math.cos(a), math.sin(a)
+    x, y, z = vec
+    return (x * c - y * s, x * s + y * c, z)
+
+
+def rig_forward_kinematics(plan, angles):
+    """Forward kinematics for a calibrated rig.
+
+    ``angles`` maps bone names to swing degrees (missing
+    bones are 0); an unknown bone name raises ValueError.
+    Returns ``{bone: {"start": (x, y, z), "end": (x, y, z),
+    "angle": deg}}`` in metres, rig space (x forward, y up,
+    z lateral), hips at the height of the straight legs so
+    the feet rest on y=0. Bone lengths are preserved by
+    construction; :func:`verify_rig_deformation` checks
+    that property against supplied joint data.
+    """
+    bones = plan["bones"]
+    for name in angles:
+        if name not in _RIG_BONES:
+            raise ValueError(f"unknown bone {name!r}")
+    hip_h = (bones["thigh_L"]["length_m"]
+             + bones["shin_L"]["length_m"])
+    joints = {}
+    acc = {"hips": 0.0}
+    ends = {"hips": (0.0, hip_h, 0.0)}
+    for name in _RIG_BONE_ORDER:
+        if name == "hips":
+            continue
+        parent, _length, _limit, rest = _RIG_BONES[name]
+        length = bones[name]["length_m"]
+        angle = float(angles.get(name, 0.0))
+        acc[name] = acc[parent] + angle
+        if parent == "hips" and name.startswith("thigh"):
+            side = 1.0 if name.endswith("_L") else -1.0
+            start = (ends["hips"][0], ends["hips"][1],
+                     ends["hips"][2] + side * _RIG_HIP_Z)
+        elif name.startswith("upper_arm"):
+            side = 1.0 if name.endswith("_L") else -1.0
+            start = (ends["spine"][0], ends["spine"][1],
+                     ends["spine"][2] + side * _RIG_SHOULDER_Z)
+        else:
+            start = ends[parent]
+        direction = _rig_rotate_z(rest, acc[name])
+        end = (start[0] + direction[0] * length,
+               start[1] + direction[1] * length,
+               start[2] + direction[2] * length)
+        ends[name] = end
+        joints[name] = {"start": start, "end": end,
+                        "angle": angle}
+    joints["hips"] = {"start": ends["hips"], "end": ends["hips"],
+                      "angle": 0.0}
+    return joints
+
+
+def rig_action_angles(plan, t):
+    """The rig's pose at time ``t`` for its action.
+
+    Pure function of (plan, t). ``wave`` raises the right
+    arm forward over 0.4 s from t=0.3 s, then waves the
+    forearm at 3 Hz; ``idle`` breathes (spine + head, an
+    integer number of cycles over the duration, so the
+    loop closes); ``walk`` alternates the legs in place
+    with counter-swinging arms, also an integer number of
+    cycles, so the loop closes. All angles stay inside
+    their bone limits by construction.
+    """
+    import math
+
+    action = plan["action"]
+    duration = plan["duration"]
+    angles = {name: 0.0 for name in _RIG_BONES}
+    if action == "wave":
+        raise_k = min(1.0, max(0.0, (t - 0.3) / 0.4))
+        ease = raise_k * raise_k * (3 - 2 * raise_k)
+        angles["upper_arm_R"] = 75.0 * ease
+        wave_t = max(0.0, t - 0.7)
+        angles["forearm_R"] = (
+            55.0 + 25.0 * math.sin(2 * math.pi * 3.0 * wave_t)
+        ) * ease
+        angles["upper_arm_L"] = -8.0 * ease
+        angles["spine"] = 2.0 * math.sin(2 * math.pi * 0.5 * t)
+    elif action == "idle":
+        cycles = max(1, round(duration * 0.25))
+        ph = 2 * math.pi * cycles * t / duration
+        angles["spine"] = 2.0 * math.sin(ph)
+        angles["head"] = 3.0 * math.sin(ph + 0.6)
+        angles["upper_arm_L"] = 2.0 * math.sin(ph)
+        angles["upper_arm_R"] = 2.0 * math.sin(ph)
+    elif action == "walk":
+        cycles = max(1, round(duration * 0.9))
+        ph = 2 * math.pi * cycles * t / duration
+        angles["thigh_L"] = 35.0 * math.sin(ph)
+        angles["thigh_R"] = -35.0 * math.sin(ph)
+        angles["shin_L"] = -45.0 * max(0.0, -math.sin(ph))
+        angles["shin_R"] = -45.0 * max(0.0, math.sin(ph))
+        angles["upper_arm_L"] = -20.0 * math.sin(ph)
+        angles["upper_arm_R"] = 20.0 * math.sin(ph)
+    return angles
+
+
+def verify_rig_deformation(plan, samples):
+    """Numerically certify a rig animation before export.
+
+    ``samples`` is a list of ``{"time": seconds, "angles":
+    {bone: deg}}`` dicts, optionally with ``"joints":
+    {bone: [x, y, z]}`` end positions (the persisted data,
+    as the studied pipeline certifies the persisted GLB,
+    not the animation name). Checks: every sample time
+    sits on the frame grid (time * fps is an integer),
+    every angle is inside its bone's limit, every supplied
+    joint keeps its bone's rest length within 0.5% (a
+    stretched bone is named with the stretch percent),
+    both feet stay on or above the floor (y >= -0.01 m),
+    and -- for loop actions -- the last sample closes the
+    loop within 1.0 deg per bone. Returns a report dict
+    with ``ok``, ``violations`` (each naming the bone,
+    sample and value), ``worst_stretch_pct``,
+    ``min_foot_y_m``, ``timing_ok`` and ``loop_ok``.
+    Raises ValueError for a plan that is not ok.
+    """
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["rig calibration plan must be a dict"]
+        raise ValueError("rig calibration plan not ok: "
+                         + "; ".join(errors))
+    bones = plan["bones"]
+    fps = plan["fps"]
+    violations = []
+    worst_stretch = 0.0
+    min_foot_y = None
+    timing_ok = True
+    loop_ok = True
+    if not isinstance(samples, list) or len(samples) < 2:
+        got = len(samples) if isinstance(samples, list) else 0
+        violations.append(
+            "at least 2 samples are required, got "
+            f"{got}")
+        return {"ok": False, "violations": violations,
+                "worst_stretch_pct": 0.0, "min_foot_y_m": None,
+                "samples": got, "timing_ok": False,
+                "loop_ok": False,
+                "fingerprint": plan["fingerprint"]}
+    for i, sample in enumerate(samples):
+        if not isinstance(sample, dict) \
+                or "time" not in sample \
+                or "angles" not in sample:
+            violations.append(
+                f"sample {i} must be a dict with time + angles")
+            continue
+        t = sample["time"]
+        if not _scene_json_number(t):
+            violations.append(f"sample {i} time is not a number")
+            continue
+        t = float(t)
+        if abs(t * fps - round(t * fps)) > 1e-6:
+            timing_ok = False
+            violations.append(
+                f"sample {i} time {t} s is off the frame grid "
+                f"(fps {fps}; nearest frame "
+                f"{round(t * fps) / fps:.6f} s)")
+        angles = sample["angles"]
+        if not isinstance(angles, dict):
+            violations.append(f"sample {i} angles must be a dict")
+            continue
+        for name, angle in angles.items():
+            if name not in _RIG_BONES:
+                violations.append(
+                    f"sample {i} has unknown bone {name!r}")
+                continue
+            if not _scene_json_number(angle):
+                violations.append(
+                    f"sample {i} bone {name!r} angle is not "
+                    "a number")
+                continue
+            limit = bones[name]["limit_deg"]
+            if abs(float(angle)) > limit:
+                violations.append(
+                    f"sample {i} bone {name!r} angle "
+                    f"{float(angle):.1f} deg exceeds its "
+                    f"{limit:.0f} deg limit")
+        try:
+            joints = rig_forward_kinematics(plan, angles)
+        except ValueError as exc:
+            violations.append(f"sample {i}: {exc}")
+            continue
+        supplied = sample.get("joints") or {}
+        if not isinstance(supplied, dict):
+            violations.append(f"sample {i} joints must be a dict")
+            continue
+        for name, end in supplied.items():
+            if name not in _RIG_BONES or name == "hips":
+                violations.append(
+                    f"sample {i} joints has unknown bone "
+                    f"{name!r}")
+                continue
+            try:
+                ex, ey, ez = (float(v) for v in end)
+            except (TypeError, ValueError):
+                violations.append(
+                    f"sample {i} joints[{name!r}] is not an "
+                    "x/y/z triple")
+                continue
+            start = joints[name]["start"]
+            measured = ((ex - start[0]) ** 2
+                        + (ey - start[1]) ** 2
+                        + (ez - start[2]) ** 2) ** 0.5
+            rest = bones[name]["length_m"]
+            stretch = (measured - rest) / rest * 100.0
+            worst_stretch = max(worst_stretch, abs(stretch))
+            if abs(stretch) > 0.5:
+                violations.append(
+                    f"sample {i} bone {name!r} stretched "
+                    f"{stretch:+.2f}% (rest {rest:.2f} m, "
+                    f"measured {measured:.3f} m)")
+        for foot in ("shin_L", "shin_R"):
+            # Certify the supplied (persisted) foot position when
+            # the sample carries joints; otherwise the FK result.
+            if foot in supplied and isinstance(
+                    supplied[foot], (list, tuple)) \
+                    and len(supplied[foot]) == 3:
+                try:
+                    foot_y = float(supplied[foot][1])
+                except (TypeError, ValueError):
+                    foot_y = joints[foot]["end"][1]
+            else:
+                foot_y = joints[foot]["end"][1]
+            min_foot_y = foot_y if min_foot_y is None \
+                else min(min_foot_y, foot_y)
+            if foot_y < -0.01:
+                violations.append(
+                    f"sample {i} foot {foot} is below the floor "
+                    f"(y={foot_y:.3f} m)")
+    if plan["loop"] and len(samples) >= 2:
+        first = samples[0].get("angles") or {}
+        last = samples[-1].get("angles") or {}
+        if isinstance(first, dict) and isinstance(last, dict):
+            for name in _RIG_BONES:
+                diff = abs(float(last.get(name, 0.0))
+                           - float(first.get(name, 0.0)))
+                if diff > 1.0:
+                    loop_ok = False
+                    violations.append(
+                        "loop does not close: bone "
+                        f"{name!r} differs by {diff:.1f} deg "
+                        "between the first and last samples")
+    return {"ok": not violations, "violations": violations,
+            "worst_stretch_pct": worst_stretch,
+            "min_foot_y_m": min_foot_y,
+            "samples": len(samples), "timing_ok": timing_ok,
+            "loop_ok": loop_ok,
+            "fingerprint": plan["fingerprint"]}
+
+
+def draw_turntable_frame(plan, t, w=None, h=None):
+    """Draw one turntable frame of the calibrated rig.
+
+    Pure function of (plan, t): a software-3D render of
+    the synthetic rig on a turntable disc -- forward
+    kinematics for the action pose, rotation about Y at
+    the plan's turntable speed, pinhole projection, and a
+    painter's sort so nearer limbs draw over farther ones.
+    The waving forearm is drawn in gold so the acting limb
+    reads at a glance. Returns a uint8 NumPy array of
+    shape ``(height, width, 3)``.
+    """
+    import math
+
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    width = plan["width"] if w is None else w
+    height = plan["height"] if h is None else h
+    img = Image.new("RGB", (width, height), (32, 36, 44))
+    draw = ImageDraw.Draw(img)
+    angles = rig_action_angles(plan, t)
+    joints = rig_forward_kinematics(plan, angles)
+    phi = math.radians(plan["turntable_dps"] * t)
+
+    def _rot(p):
+        x, y, z = p
+        c, s = math.cos(phi), math.sin(phi)
+        return (x * c + z * s, y, -x * s + z * c)
+
+    cam_y = 1.05
+    cam_z = 3.6
+    focal = height * 1.05
+    cx, cy = width / 2.0, height * 0.52
+
+    def _proj(p):
+        x, y, z = _rot(p)
+        depth = cam_z - z
+        return (cx + focal * x / depth,
+                cy - focal * (y - cam_y) / depth, depth)
+
+    # Turntable disc: a projected circle at y=0, gold rim.
+    rim = []
+    for k in range(48):
+        a = 2 * math.pi * k / 48
+        rim.append(_proj((0.55 * math.cos(a), 0.0,
+                          0.55 * math.sin(a))))
+    draw.polygon([(px, py) for px, py, _d in rim],
+                 fill=(56, 62, 74))
+    draw.line([(px, py) for px, py, _d in rim] + [rim[0][:2]],
+              fill=(201, 162, 39), width=3)
+    # Soft shadow under the rig.
+    shx, shy, shd = _proj((0.0, 0.0, 0.0))
+    sh_rx = focal * 0.30 / shd
+    draw.ellipse([shx - sh_rx, shy - sh_rx * 0.22,
+                  shx + sh_rx, shy + sh_rx * 0.22],
+                 fill=(20, 22, 28))
+
+    cream = (238, 228, 200)
+    gold = (201, 162, 39)
+    dark = (30, 30, 34)
+    items = []  # (mean depth, kind, payload)
+    for name in ("spine", "head", "upper_arm_L", "forearm_L",
+                 "upper_arm_R", "forearm_R", "thigh_L", "shin_L",
+                 "thigh_R", "shin_R"):
+        s = _proj(joints[name]["start"])
+        e = _proj(joints[name]["end"])
+        items.append(((s[2] + e[2]) / 2.0, "limb",
+                      (name, s, e)))
+    shoulder_l = _proj(joints["upper_arm_L"]["start"])
+    shoulder_r = _proj(joints["upper_arm_R"]["start"])
+    items.append(((shoulder_l[2] + shoulder_r[2]) / 2.0, "bar",
+                  (shoulder_l, shoulder_r)))
+    hip_l = _proj(joints["thigh_L"]["start"])
+    hip_r = _proj(joints["thigh_R"]["start"])
+    items.append(((hip_l[2] + hip_r[2]) / 2.0, "bar",
+                  (hip_l, hip_r)))
+    head_c = _proj(joints["head"]["end"])
+    items.append((head_c[2], "head", head_c))
+    items.sort(key=lambda it: -it[0])
+    for _depth, kind, payload in items:
+        if kind == "limb":
+            name, s, e = payload
+            lw = max(4, int(round(focal * 0.045 / s[2])))
+            colour = gold if name == "forearm_R" else cream
+            draw.line([(s[0], s[1]), (e[0], e[1])],
+                      fill=colour, width=lw)
+            draw.ellipse([e[0] - lw / 2, e[1] - lw / 2,
+                          e[0] + lw / 2, e[1] + lw / 2],
+                         fill=gold)
+        elif kind == "bar":
+            a, b = payload
+            bw = max(4, int(round(focal * 0.04 / a[2])))
+            draw.line([(a[0], a[1]), (b[0], b[1])],
+                      fill=cream, width=bw)
+        else:
+            px, py, depth = payload
+            r = focal * 0.11 / depth
+            draw.ellipse([px - r, py - r, px + r, py + r],
+                         fill=cream, outline=gold, width=3)
+            # Eyes only on the front hemisphere: past 90 deg of
+            # turntable the face points away and the back of the
+            # head shows instead.
+            if math.cos(phi) > 0.0:
+                # Foreshortened with the turntable: the eyes
+                # close together as the face turns to profile.
+                eye_dx = r * 0.38 * math.cos(phi)
+                eye_dy = r * 0.10
+                for sx in (-1, 1):
+                    draw.ellipse(
+                        [px + sx * eye_dx - 3, py - eye_dy - 3,
+                         px + sx * eye_dx + 3, py - eye_dy + 3],
+                        fill=dark)
+    # Feet: small dark ellipses at the shin ends.
+    for foot in ("shin_L", "shin_R"):
+        fx, fy, fd = _proj(joints[foot]["end"])
+        fr = focal * 0.05 / fd
+        draw.ellipse([fx - fr, fy - fr * 0.45,
+                      fx + fr, fy + fr * 0.45],
+                     fill=(90, 80, 60))
+
+    # HUD: action chip, turntable chip, progress + time.
+    font = _thread_font(20, bold=True)
+    small = _thread_font(18)
+    chip = (f"RIG · {plan['action']} · "
+            f"{len(_RIG_BONES)} bones")
+    chip_w = int(draw.textlength(chip, font=font)) + 24
+    draw.rounded_rectangle([16, 16, 16 + chip_w, 52],
+                           radius=8, fill=(20, 22, 28))
+    draw.text((28, 22), chip, font=font, fill=gold)
+    spin = f"turntable {plan['turntable_dps']:.0f}°/s"
+    spin_w = int(draw.textlength(spin, font=small)) + 24
+    draw.rounded_rectangle(
+        [width - 16 - spin_w, 16, width - 16, 52],
+        radius=8, fill=(20, 22, 28))
+    draw.text((width - 16 - spin_w + 12, 24), spin,
+              font=small, fill=cream)
+    wave_deg = angles["forearm_R"]
+    draw.text((28, height - 84),
+              f"wave {wave_deg:.0f}°" if plan["action"] == "wave"
+              else f"t={t:.2f}s", font=small, fill=cream)
+    bar_y = height - 48
+    draw.rectangle([48, bar_y, width - 48, bar_y + 8],
+                   fill=(56, 62, 74))
+    prog = max(0.0, min(1.0, t / plan["duration"]))
+    draw.rectangle([48, bar_y, 48 + (width - 96) * prog,
+                    bar_y + 8], fill=gold)
+    stamp = f"{t:.2f}s / {plan['duration']:.2f}s"
+    draw.text((width - 48 - int(draw.textlength(stamp,
+                                                font=small)),
+               bar_y - 26), stamp, font=small, fill=cream)
+    return np.asarray(img)
+
+
+def turntable_frame_hash(plan, t, w=None, h=None):
+    """SHA-256 of one turntable frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_turntable_frame(plan, t, w, h).tobytes()
+    ).hexdigest()
+
+
+def render_turntable(plan, out_dir, filename="turntable.mp4",
+                     overwrite=False):
+    """Render the calibrated rig on its turntable.
+
+    Every frame's angles + joints are sampled first and
+    certified by :func:`verify_rig_deformation` -- a rig
+    that stretches, sinks a foot below the floor, breaks
+    a joint limit, misses the frame grid or fails to close
+    its loop is refused by name before any frame is
+    encoded. The render is refused unless the plan is
+    ``ok`` and a fresh recomputation from its inputs
+    reproduces its fingerprint. Before encoding, the
+    mid-time frame is drawn twice and compared byte for
+    byte, proving the render path is deterministic. Frames
+    stream to a local ffmpeg (libx264, yuv420p, 4 Mbps,
+    faststart, no audio). Returns a JSON-serialisable
+    report carrying the verification report. Refuses to
+    overwrite an existing MP4 unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["rig calibration plan must be a dict"]
+        raise ValueError("rig calibration plan not ok: "
+                         + "; ".join(errors))
+    expect = rig_calibration_plan(
+        bones={name: {"length_m": spec["length_m"],
+                      "limit_deg": spec["limit_deg"]}
+               for name, spec in plan["bones"].items()},
+        action=plan["action"], fps=plan["fps"],
+        duration=plan["duration"],
+        turntable_dps=plan["turntable_dps"],
+        width=plan["width"], height=plan["height"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "rig calibration plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration"]
+    total_frames = int(round(duration * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(f"{out_mp4} exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_turntable_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_turntable_frame must return a uint8 "
+                f"array of shape (height, width, 3), got "
+                f"shape {arr.shape} dtype {arr.dtype}")
+        return arr
+
+    # Certify the whole clip numerically before encoding. The
+    # closing sample at t=duration is the loop endpoint (the
+    # first frame of the next loop); without it a looping action
+    # would be judged on a last frame one step short of closing.
+    samples = []
+    for frame in range(total_frames):
+        t = frame / fps
+        angles = rig_action_angles(plan, t)
+        joints = rig_forward_kinematics(plan, angles)
+        samples.append({
+            "time": t, "angles": angles,
+            "joints": {name: list(joint["end"])
+                       for name, joint in joints.items()
+                       if name != "hips"}})
+    closing_angles = rig_action_angles(plan, duration)
+    closing_joints = rig_forward_kinematics(plan, closing_angles)
+    samples.append({
+        "time": duration, "angles": closing_angles,
+        "joints": {name: list(joint["end"])
+                   for name, joint in closing_joints.items()
+                   if name != "hips"}})
+    verification = verify_rig_deformation(plan, samples)
+    if not verification["ok"]:
+        raise ValueError(
+            "rig verification failed: "
+            + "; ".join(verification["violations"][:3]))
+
+    mid = duration / 2
+    deterministic = _draw(mid).tobytes() == _draw(mid).tobytes()
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
+           "-r", str(fps), "-i", "-", "-an",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p",
+           "-b:v", "4000k", "-maxrate", "8000k",
+           "-bufsize", "8000k",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            proc.stdin.write(_draw(frame / fps).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(
+                f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "action": plan["action"],
+            "turntable_dps": plan["turntable_dps"],
+            "verification": verification,
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
