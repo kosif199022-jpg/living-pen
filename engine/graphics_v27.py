@@ -907,6 +907,14 @@ def _neon_level(c, t):
     return 1.0
 
 
+def _neon_broken_level(c, t):
+    """Opacity of the broken letter at t (its own flicker slot grid)."""
+    slot = math.floor(t * c['flicker_hz'] * 1.5)
+    if _h01(c['seed'], 4, slot) < 0.55:
+        return 0.05 + 0.25 * _h01(c['seed'], 5, slot)
+    return 0.9
+
+
 def _render_neon_glow(c, t, w, h, pid):
     fs = c['font_size'] or 0.18 * h
     x = w / 2 if c['x'] is None else c['x']
@@ -943,8 +951,7 @@ def _render_neon_glow(c, t, w, h, pid):
     filt = f' filter="url(#{pid}-glow)"' if c['glow'] and c['glow_strength'] > 0 else ''
     broken_level = None
     if c['broken_letter'] >= 0:
-        slot = math.floor(t * c['flicker_hz'] * 1.5)
-        broken_level = (0.05 + 0.25 * _h01(c['seed'], 5, slot)) if _h01(c['seed'], 4, slot) < 0.55 else 0.9
+        broken_level = _neon_broken_level(c, t)
         spans = []
         for i, ch in enumerate(c['text']):
             if i == c['broken_letter']:
@@ -1652,7 +1659,12 @@ def _cfg_route_map(*, stops=None, samples_per_leg=64, duration=4.0, delay=0.0, e
     }
 
 
-def _render_route_map(c, t, w, h, pid):
+def _route_geometry(c, w, h):
+    """Shared route geometry: screen polyline, geodesic cumulative
+    distances, per-stop screen indices and the projection constants.
+    Used by the fragment renderer and the SMIL export so both agree on
+    every number (the export's motion path is this polyline).
+    """
     stops = c['stops']
     pts_ll = []
     stop_idx = [0]
@@ -1691,7 +1703,21 @@ def _render_route_map(c, t, w, h, pid):
     for i in range(len(pts_ll) - 1):
         va, vb = _ll_vec(*pts_ll[i]), _ll_vec(*pts_ll[i + 1])
         cum.append(cum[-1] + math.acos(_clamp(sum(x * y for x, y in zip(va, vb)), -1, 1)) * _EARTH_R)
-    total = cum[-1]
+    # cumulative screen length (what a renderer measures the path as)
+    screen_cum = [0.0]
+    for i in range(len(xy) - 1):
+        screen_cum.append(screen_cum[-1] + _dist(xy[i], xy[i + 1]))
+    return {'xy': xy, 'cum': cum, 'total': cum[-1], 'stop_idx': stop_idx,
+            'leg_km': leg_km, 'screen_cum': screen_cum,
+            'screen_total': screen_cum[-1], 'mlo': mlo, 'mla': mla,
+            'sc': sc, 'stops': stops}
+
+
+def _route_head(geom, c, t):
+    """Marker head position at t: (head, progress, eased, travelled_km, j, f).
+    The head rides the geodesic fraction, interpolated on the screen polyline.
+    """
+    cum, total, xy = geom['cum'], geom['total'], geom['xy']
     p = _progress(t, c['delay'], c['duration'])
     e = _ease(c['easing'], p)
     s = e * total
@@ -1701,12 +1727,27 @@ def _render_route_map(c, t, w, h, pid):
     seg = cum[j + 1] - cum[j]
     f = 0.0 if seg < 1e-12 else _clamp((s - cum[j]) / seg)
     head = (_lerp(xy[j][0], xy[j + 1][0], f), _lerp(xy[j][1], xy[j + 1][1], f))
-    ff = c['font_family']
-    fs = min(w, h) * 0.03
-    parts = [f'<g id="{pid}-map">']
-    if c['background'] != 'none':
-        parts.append(f'<rect x="0" y="0" width="{_fmt(w)}" height="{_fmt(h)}" fill="{c["background"]}"/>')
-    # visible lon/lat window
+    return head, p, e, s, j, f
+
+
+def _route_screen_fraction(geom, c, t):
+    """Fraction of the screen polyline the head has reached at t (0..1).
+    animateMotion keyPoints are fractions of the path as the renderer
+    measures it, so the export maps the geodesic head onto screen length.
+    """
+    _head, _p, _e, _s, j, f = _route_head(geom, c, t)
+    sc_cum, sc_total = geom['screen_cum'], geom['screen_total']
+    if sc_total < 1e-12:
+        return 0.0
+    seg = sc_cum[j + 1] - sc_cum[j]
+    return _clamp((sc_cum[j] + f * seg) / sc_total)
+
+
+def _route_graticule(c, geom, w, h):
+    """Graticule path d for the visible lon/lat window (empty when none),
+    plus the step in degrees. Same window the fragment draws.
+    """
+    mlo, mla, sc = geom['mlo'], geom['mla'], geom['sc']
     v_lo0, v_lo1 = mlo - (w / 2) / sc, mlo + (w / 2) / sc
     v_la0, v_la1 = mla - (h / 2) / sc, mla + (h / 2) / sc
     step = c['graticule_step']
@@ -1719,17 +1760,31 @@ def _render_route_map(c, t, w, h, pid):
         lo = k * step
         if lo > v_lo1:
             break
-        x = P(0, lo)[0]
+        x = w / 2 + (lo - mlo) * sc
         grat.append(f'M{_fmt(x)} 0 L{_fmt(x)} {_fmt(h)}')
     k0 = math.ceil(max(-90.0, v_la0) / step)
     for k in range(k0, k0 + 400):
         la = k * step
         if la > min(90.0, v_la1):
             break
-        y = P(la, 0)[1]
+        y = h / 2 - (la - mla) * sc
         grat.append(f'M0 {_fmt(y)} L{_fmt(w)} {_fmt(y)}')
-    if grat:
-        parts.append(f'<path d="{" ".join(grat)}" fill="none" stroke="{c["graticule_color"]}" '
+    return ' '.join(grat), step
+
+
+def _render_route_map(c, t, w, h, pid):
+    geom = _route_geometry(c, w, h)
+    stops, xy = geom['stops'], geom['xy']
+    cum, total, stop_idx = geom['cum'], geom['total'], geom['stop_idx']
+    head, p, e, s, j, f = _route_head(geom, c, t)
+    ff = c['font_family']
+    fs = min(w, h) * 0.03
+    parts = [f'<g id="{pid}-map">']
+    if c['background'] != 'none':
+        parts.append(f'<rect x="0" y="0" width="{_fmt(w)}" height="{_fmt(h)}" fill="{c["background"]}"/>')
+    grat_d, step = _route_graticule(c, geom, w, h)
+    if grat_d:
+        parts.append(f'<path d="{grat_d}" fill="none" stroke="{c["graticule_color"]}" '
                      f'stroke-width="1" opacity="0.7"/>')
     lw = max(1.5, fs * 0.16)
     if c['show_preview']:
@@ -1764,7 +1819,7 @@ def _render_route_map(c, t, w, h, pid):
                           anchor='start' if rtl else 'start', opacity=0.6))
     parts.append('</g>')
     return ''.join(parts), {'schematic': True, 'projection': 'equirectangular',
-                            'total_km': total, 'legs_km': leg_km, 'progress': p,
+                            'total_km': total, 'legs_km': geom['leg_km'], 'progress': p,
                             'travelled_km': s, 'reached': reached, 'graticule_step_deg': step}
 
 
@@ -2660,13 +2715,23 @@ def svg_document(fragment, width, height, background=None):
 # into a page, a README or a slide as one animated file. Lengths are never
 # guessed — every dashoffset value comes from the module's own measured
 # path lengths, and every morph value comes from the module's own resampled
-# shapes, so the export reproduces the fragment's easing at 9 samples.
+# shapes, every neon opacity value is the fragment's own flicker level
+# at that slot, and every route marker position is the fragment's own
+# head position — so the export reproduces the fragment's easing at 9
+# samples (neon: one sample per flicker slot, up to 120).
 # Honest limits: marker jitter and fill fade are render-time effects and
-# are NOT exported (the export draws the clean centreline); the SMIL
-# timeline is linear between the 9 samples; SMIL is not stopped by
-# prefers-reduced-motion (serve the static frame for reduced-motion users).
+# are NOT exported (the draw_on export draws the clean centreline); the
+# SMIL timeline is linear between the 9 samples (neon holds one sampled
+# value per flicker slot instead); a neon loop would restart the flicker
+# mid-pattern and a route loop would rewind the journey, so only the
+# morph loops. Route cities fade in (opacity) where the fragment also
+# scales their radius; the pulse ring restarts at the journey start.
+# SMIL is not stopped by prefers-reduced-motion (serve the static frame
+# for reduced-motion users).
 
-_EXPORTABLE_OPS = ('draw_on', 'shape_morph')
+_EXPORTABLE_OPS = ('draw_on', 'shape_morph', 'neon_glow', 'route_map')
+_NEON_EXPORT_DURATION = 2.0  # neon_glow has no duration of its own
+_NEON_MAX_SLOTS = 120  # cap on sampled flicker slots in a neon export
 _EXPORT_SAMPLES = 8  # intervals -> 9 sampled values per <animate>
 
 
@@ -2810,54 +2875,470 @@ def _morph_smil(cfg, width, height, pid, duration, loop):
             'stroke_width': cfg['stroke_width'], 'opacity': cfg['opacity']}
 
 
+def _neon_smil(cfg, duration):
+
+    """Sampled flicker data for a neon_glow export.
+
+
+
+    The fragment's only time-varying state is the text opacity
+
+    (_neon_level) — the tube stays lit and the glow filter is static —
+
+    so the export animates opacity with the fragment's own level sampled
+
+    once per flicker slot (calcMode="discrete": the value holds for the
+
+    whole slot, exactly like the fragment's per-slot hash). The broken
+
+    letter, when set, gets its own per-tspan opacity animate on the same
+
+    slot grid. Returns (values, broken_values_or_None, key_times).
+
+    """
+
+    n = max(1, min(math.ceil(duration * cfg['flicker_hz']), _NEON_MAX_SLOTS))
+
+    key_times = _key_times(n + 1)
+
+    values = []
+
+    for k in range(n + 1):
+
+        tk = duration if k == n else duration * k / n
+
+        values.append(_fo(_neon_level(cfg, tk)))
+
+    broken = None
+
+    if cfg['broken_letter'] >= 0:
+
+        broken = []
+
+        for k in range(n + 1):
+
+            tk = duration if k == n else duration * k / n
+
+            broken.append(_fo(_neon_broken_level(cfg, tk)))
+
+    return values, broken, key_times
+
+
+
+
+
+def _neon_export_fragment(cfg, width, height, pid, duration):
+
+    """The neon fragment with its baked opacity replaced by SMIL animates.
+
+
+
+    The probe render is forced steady (power_on 0, flicker_rate 0) so the
+
+    lit text bakes opacity="1" and the only opacity attributes left are
+
+    the ones this export owns; the animate elements then carry the sampled
+
+    flicker. The tube is untouched — it stays fully visible when the light
+
+    flickers off, exactly like the fragment.
+
+    """
+
+    probe = dict(cfg)
+
+    probe['power_on'] = 0.0
+
+    probe['flicker_rate'] = 0.0
+
+    svg, _meta = _render_neon_glow(probe, 0.0, width, height, pid)
+
+    values, broken, key_times = _neon_smil(cfg, duration)
+
+    start = svg.rfind('<text ')
+
+    if start < 0:
+
+        raise ValueError('neon fragment has no text element')
+
+    end = svg.index('>', start)
+
+    tag = svg[start:end + 1]
+
+    o = tag.find(' opacity="')
+
+    if o < 0:
+
+        raise ValueError('neon fragment has no baked opacity to replace')
+
+    q = tag.index('"', o + len(' opacity="'))
+
+    tag = tag[:o] + tag[q + 1:]
+
+    anim = (f'<animate attributeName="opacity" values="{";".join(values)}" '
+
+            f'keyTimes="{key_times}" begin="0s" dur="{_smil_secs(duration)}" '
+
+            f'fill="freeze" calcMode="discrete"/>')
+
+    svg = svg[:start] + tag + anim + svg[end + 1:]
+
+    if broken is not None:
+
+        start = svg.find('<tspan fill-opacity="')
+
+        if start < 0:
+
+            raise ValueError('neon fragment has no broken-letter tspan')
+
+        end = svg.index('>', start)
+
+        tag = svg[start:end + 1]
+
+        for attr in (' fill-opacity="', ' stroke-opacity="'):
+
+            o = tag.find(attr)
+
+            if o >= 0:
+
+                q = tag.index('"', o + len(attr))
+
+                tag = tag[:o] + tag[q + 1:]
+
+        banim = (f'<animate attributeName="opacity" values="{";".join(broken)}" '
+
+                 f'keyTimes="{key_times}" begin="0s" dur="{_smil_secs(duration)}" '
+
+                 f'fill="freeze" calcMode="discrete"/>')
+
+        svg = svg[:start] + tag + banim + svg[end + 1:]
+
+    return svg
+
+
+
+
+
+def _route_smil(cfg, width, height, pid, duration):
+
+    """Motion data for a route_map export.
+
+
+
+    One <animateMotion> (mpath + keyPoints) rides the marker along the
+
+    route's own screen polyline at the fragment's head positions; the
+
+    drawn route is a dashoffset animate sampled from the fragment's eased
+
+    geodesic progress; each city after the first fades in over the
+
+    fragment's own reveal window; the pulse ring keeps the fragment's
+
+    1.2 Hz phase (its animates begin at 0s, like the fragment).
+
+    Returns the recomputed geometry and samples for the export/certifier.
+
+    """
+
+    geom = _route_geometry(cfg, width, height)
+
+    total, sc_total = geom['total'], geom['screen_total']
+
+    if total < 1e-9 or sc_total < 1e-9:
+
+        raise ValueError('route has zero length')
+
+    probe = dict(cfg)
+
+    probe['duration'] = duration
+
+    delay = cfg['delay']
+
+    times = [delay + duration * k / _EXPORT_SAMPLES for k in range(_EXPORT_SAMPLES + 1)]
+
+    offsets, points = [], []
+
+    for tk in times:
+
+        frac = _route_screen_fraction(geom, probe, tk)
+
+        offsets.append(_fmt((sc_total + 1.0) - frac * sc_total))
+
+        points.append(_smil_num(frac))
+
+    cities = []
+
+    for i in range(1, len(geom['stops'])):
+
+        pr = geom['cum'][geom['stop_idx'][i]] / total
+
+        begin = _eased_crossing_time(cfg, delay, duration, total, max(0.0, pr - 0.06) * total)
+
+        end = _eased_crossing_time(cfg, delay, duration, total, pr * total)
+
+        cities.append({'begin': begin, 'dur': max(end - begin, 0.05)})
+
+    grat_d, _step = _route_graticule(cfg, geom, width, height)
+
+    fs = min(width, height) * 0.03
+
+    return {'xy': geom['xy'],
+
+            'stop_xy': [geom['xy'][geom['stop_idx'][i]] for i in range(len(geom['stops']))],
+
+            'offsets': offsets, 'points': points,
+
+            'key_times': _key_times(_EXPORT_SAMPLES + 1),
+
+            'cities': cities, 'screen_total': sc_total, 'graticule_d': grat_d,
+
+            'pulse_r': [_fmt(fs * (0.4 + 0.9 * k / 4)) for k in range(5)],
+
+            'pulse_o': [_fo(0.7 * (1 - k / 4)) for k in range(5)],
+
+            'pulse_dur': 1.0 / 1.2}
+
+
+
+
+
 def animated_svg_export(op, params=None, *, duration=None, width=960, height=540,
+
                         loop=False, background=None):
-    """Export a draw_on / shape_morph feature as a self-contained animated SVG.
+
+    """Export a draw_on / shape_morph / neon_glow / route_map feature as a
+
+    self-contained animated SVG.
+
+
 
     The result is a standalone <svg> document whose motion is SMIL
+
     (<animate>), so it plays as an <img>, a CSS background or a README
+
     asset — places the seekable fragment cannot reach. ``duration`` (when
-    given) overrides the feature's own duration; ``loop`` is allowed for
-    shape_morph only (the morph returns to its first shape; a draw_on loop
-    would desynchronise the staggered subpaths, so it is refused).
-    Marker jitter and fill fade are NOT exported: the export draws the
-    clean centreline. The SMIL timeline is linear between 9 samples of
-    the fragment's own easing.
+
+    given) overrides the feature's own duration (neon_glow has none, so
+
+    its default is 2 s). ``loop`` is allowed for shape_morph only (the
+
+    morph returns to its first shape; a draw_on loop would desynchronise
+
+    the staggered subpaths, a neon loop would restart the flicker
+
+    mid-pattern, and a route loop would rewind the journey, so all three
+
+    are refused). Marker jitter and fill fade are NOT exported: the
+
+    draw_on export draws the clean centreline. The SMIL timeline is
+
+    linear between 9 samples of the fragment's own easing (neon samples
+
+    one value per flicker slot, held discrete; the route marker rides
+
+    the fragment's own head positions via animateMotion + mpath).
+
     """
+
     if not isinstance(op, str) or op not in _EXPORTABLE_OPS:
+
         raise ValueError(f'animated export supports {sorted(_EXPORTABLE_OPS)}, not {op!r}')
-    if loop and op == 'draw_on':
-        raise ValueError('draw_on export is a one-shot draw; looping would desynchronise the staggered subpaths')
+
+    if loop and op != 'shape_morph':
+
+        raise ValueError('only shape_morph export loops (it returns to its first shape)')
+
     cfg, pid = _cfg_for(op, params)
-    duration = cfg['duration'] if duration is None else _num(duration, 0.01, 3600, 'duration')
-    width = _num(width, 16, MAX_CANVAS, 'width')
-    height = _num(height, 16, MAX_CANVAS, 'height')
-    if op == 'draw_on':
-        items, _info = _draw_on_smil(cfg, width, height, duration)
-        parts = [f'<g id="{pid}-draw-smil" opacity="{_fo(cfg["opacity"])}" fill="none" '
-                 f'stroke-linecap="round" stroke-linejoin="round">']
-        for it in items:
-            parts.append(
-                f'<path d="{it["d"]}" stroke="{cfg["stroke"]}" stroke-width="{_fmt(cfg["stroke_width"])}" '
-                f'stroke-dasharray="{_fmt(it["length"] + 1)} {_fmt(it["length"] + 1)}" '
-                f'stroke-dashoffset="{it["values"][0]}">'
-                f'<animate attributeName="stroke-dashoffset" values="{";".join(it["values"])}" '
-                f'keyTimes="{it["key_times"]}" begin="{_smil_secs(it["begin"])}" '
-                f'dur="{_smil_secs(it["dur"])}" fill="freeze" calcMode="linear"/></path>')
-        parts.append('</g>')
-        fragment = ''.join(parts)
+
+    if duration is None:
+
+        duration = cfg.get('duration', _NEON_EXPORT_DURATION)
+
     else:
+
+        duration = _num(duration, 0.01, 3600, 'duration')
+
+    width = _num(width, 16, MAX_CANVAS, 'width')
+
+    height = _num(height, 16, MAX_CANVAS, 'height')
+
+    if op == 'draw_on':
+
+        items, _info = _draw_on_smil(cfg, width, height, duration)
+
+        parts = [f'<g id="{pid}-draw-smil" opacity="{_fo(cfg["opacity"])}" fill="none" '
+
+                 f'stroke-linecap="round" stroke-linejoin="round">']
+
+        for it in items:
+
+            parts.append(
+
+                f'<path d="{it["d"]}" stroke="{cfg["stroke"]}" stroke-width="{_fmt(cfg["stroke_width"])}" '
+
+                f'stroke-dasharray="{_fmt(it["length"] + 1)} {_fmt(it["length"] + 1)}" '
+
+                f'stroke-dashoffset="{it["values"][0]}">'
+
+                f'<animate attributeName="stroke-dashoffset" values="{";".join(it["values"])}" '
+
+                f'keyTimes="{it["key_times"]}" begin="{_smil_secs(it["begin"])}" '
+
+                f'dur="{_smil_secs(it["dur"])}" fill="freeze" calcMode="linear"/></path>')
+
+        parts.append('</g>')
+
+        fragment = ''.join(parts)
+
+    elif op == 'shape_morph':
+
         m = _morph_smil(cfg, width, height, pid, duration, loop)
-        sw = f' stroke-width="{_fmt(m["stroke_width"])}" stroke-linejoin="round"' if m['stroke'] != 'none' else ''
+
+        sw = f' stroke-width="{_fmt(m["stroke_width"])}" stroke-linejoin="round"' if m["stroke"] != 'none' else ''
+
         repeat = ' repeatCount="indefinite"' if loop else ''
+
         fragment = (
+
             f'<g id="{pid}-morph-smil" opacity="{_fo(m["opacity"])}">'
+
             f'<path d="{m["d0"]}" fill="{m["fill"]}" stroke="{m["stroke"]}"{sw}>'
+
             f'<animate attributeName="d" values="{";".join(m["values"])}" '
+
             f'keyTimes="{m["key_times"]}" begin="{_smil_secs(m["begin"])}" '
+
             f'dur="{_smil_secs(m["dur"])}" fill="freeze" calcMode="linear"{repeat}/>'
+
             f'</path></g>')
+
+    elif op == 'neon_glow':
+
+        fragment = _neon_export_fragment(cfg, width, height, pid, duration)
+
+    else:  # route_map
+
+        r = _route_smil(cfg, width, height, pid, duration)
+
+        fs = min(width, height) * 0.03
+
+        lw = max(1.5, fs * 0.16)
+
+        parts = [f'<g id="{pid}-route-smil">']
+
+        if cfg['background'] != 'none':
+
+            parts.append(f'<rect x="0" y="0" width="{_fmt(width)}" height="{_fmt(height)}" fill="{cfg["background"]}"/>')
+
+        if r['graticule_d']:
+
+            parts.append(f'<path d="{r["graticule_d"]}" fill="none" stroke="{cfg["graticule_color"]}" '
+
+                         f'stroke-width="1" opacity="0.7"/>')
+
+        if cfg['show_preview']:
+
+            parts.append(f'<path d="{_path_d(r["xy"])}" fill="none" stroke="{cfg["route_color"]}" stroke-width="{_fmt(lw * 0.6)}" '
+
+                         f'stroke-dasharray="{_fmt(lw * 2)} {_fmt(lw * 3)}" opacity="0.3"/>')
+
+        parts.append(
+
+            f'<path id="{pid}-route" d="{_path_d(r["xy"])}" fill="none" stroke="{cfg["route_color"]}" '
+
+            f'stroke-width="{_fmt(lw)}" stroke-linecap="round" stroke-linejoin="round" '
+
+            f'stroke-dasharray="{_fmt(r["screen_total"] + 1)} {_fmt(r["screen_total"] + 1)}" '
+
+            f'stroke-dashoffset="{r["offsets"][0]}">'
+
+            f'<animate attributeName="stroke-dashoffset" values="{";".join(r["offsets"])}" '
+
+            f'keyTimes="{r["key_times"]}" begin="{_smil_secs(cfg["delay"])}" '
+
+            f'dur="{_smil_secs(duration)}" fill="freeze" calcMode="linear"/></path>')
+
+        # first stop: always visible, no animate (the fragment shows it too)
+
+        x0, y0 = r['stop_xy'][0]
+
+        parts.append(f'<circle cx="{_fmt(x0)}" cy="{_fmt(y0)}" r="{_fmt(fs * 0.32)}" fill="{cfg["city_color"]}"/>')
+
+        if cfg['show_labels'] and cfg['stops'][0][0]:
+
+            parts.append(_txt(x0, y0 - fs * 1.1, cfg['stops'][0][0], fs, cfg["label_color"],
+
+                              ff=cfg['font_family'], weight=600))
+
+        for i, city in enumerate(r['cities'], start=1):
+
+            nm = cfg['stops'][i][0]
+
+            x, y = r['stop_xy'][i]
+
+            city_parts = [f'<g opacity="0"><animate attributeName="opacity" values="0;1" '
+
+                          f'keyTimes="0;1" begin="{_smil_secs(city["begin"])}" '
+
+                          f'dur="{_smil_secs(city["dur"])}" fill="freeze"/>',
+
+                          f'<circle cx="{_fmt(x)}" cy="{_fmt(y)}" r="{_fmt(fs * 0.32)}" fill="{cfg["city_color"]}"/>']
+
+            if cfg['show_labels'] and nm:
+
+                city_parts.append(_txt(x, y - fs * 1.1, nm, fs, cfg["label_color"],
+
+                                       ff=cfg['font_family'], weight=600))
+
+            city_parts.append('</g>')
+
+            parts.append(''.join(city_parts))
+
+        sx, sy = r['xy'][0]
+
+        parts.append(
+
+            f'<g><animateMotion dur="{_smil_secs(duration)}" begin="{_smil_secs(cfg["delay"])}" '
+
+            f'fill="freeze" keyPoints="{";".join(r["points"])}" keyTimes="{r["key_times"]}" '
+
+            f'calcMode="linear"><mpath href="#{pid}-route"/></animateMotion>'
+
+            f'<circle cx="{_fmt(sx)}" cy="{_fmt(sy)}" r="{_fmt(fs * 0.38)}" fill="{cfg["marker_color"]}"/>'
+
+            f'<circle cx="{_fmt(sx)}" cy="{_fmt(sy)}" r="{_fmt(fs * 0.4)}" fill="none" '
+
+            f'stroke="{cfg["marker_color"]}" stroke-width="1.5" opacity="0.7">'
+
+            f'<animate attributeName="r" values="{";".join(r["pulse_r"])}" '
+
+            f'keyTimes="0;0.25;0.5;0.75;1" begin="0s" dur="{_smil_secs(r["pulse_dur"])}" '
+
+            f'repeatCount="indefinite" calcMode="linear"/>'
+
+            f'<animate attributeName="opacity" values="{";".join(r["pulse_o"])}" '
+
+            f'keyTimes="0;0.25;0.5;0.75;1" begin="0s" dur="{_smil_secs(r["pulse_dur"])}" '
+
+            f'repeatCount="indefinite" calcMode="linear"/></circle></g>')
+
+        if cfg['show_note'] and cfg['note_text']:
+
+            rtl = _has_arabic(cfg['note_text'])
+
+            parts.append(_txt(width - fs if rtl else fs, height - fs, cfg['note_text'], fs * 0.7,
+
+                              cfg['label_color'], ff=cfg['font_family'], anchor='start', opacity=0.6))
+
+        parts.append('</g>')
+
+        fragment = ''.join(parts)
+
     return svg_document(fragment, width, height, background=background)
+
+
+
 
 
 def certify_animated_svg(svg_text, op=None, params=None, *, duration=None, width=960, height=540):
@@ -2865,8 +3346,9 @@ def certify_animated_svg(svg_text, op=None, params=None, *, duration=None, width
 
     Structural checks always run: well-formed XML, SVG namespace root
     with a viewBox, no <script>, no external hrefs, every SMIL element
-    with a positive dur and values/from-to, keyTimes matching the values
-    count and ascending 0..1, morph values sharing one command structure,
+    with a positive dur and values/from-to (animateMotion: an mpath plus
+    keyPoints/keyTimes), keyTimes matching the values count and ascending
+    0..1, morph values sharing one command structure,
     and a looping morph returning to its first shape. When op and params
     are given, every animated value is also compared against the value
     the module itself computes for that op. Returns a report dict;
@@ -2938,13 +3420,34 @@ def certify_animated_svg(svg_text, op=None, params=None, *, duration=None, width
                         'looping morph does not return to its first shape')
                 else:
                     loop_restart = True
+        elif kind == 'animateMotion':
+            mpath = next((ch for ch in el if _local_name(ch.tag) == 'mpath'), None)
+            if mpath is None:
+                failures.append(f'animate[{idx}].mpath: animateMotion has no mpath child')
+            else:
+                href = mpath.get('href')
+                _ok(f'animate[{idx}].mpath_href', href is not None and href.startswith('#'),
+                    'mpath href must be a same-document fragment')
+            kp = el.get('keyPoints')
+            kt = el.get('keyTimes')
+            if kp is not None and kt is not None:
+                kps = kp.split(';')
+                times = kt.split(';')
+                pts_ok = (len(times) == len(kps) and all(_is_number(x) for x in kps)
+                          and all(0.0 <= float(x) <= 1.0 for x in kps)
+                          and [float(x) for x in times] == sorted(float(x) for x in times)
+                          and abs(float(times[0])) < 1e-9 and abs(float(times[-1]) - 1) < 1e-9)
+                _ok(f'animate[{idx}].key_points', pts_ok,
+                    'keyPoints/keyTimes must match in count, keyPoints in 0..1, keyTimes ascending 0..1')
+            elif kp is None:
+                failures.append(f'animate[{idx}].key_points: animateMotion has no keyPoints')
         elif el.get('from') is None and el.get('to') is None:
             failures.append(f'animate[{idx}].values: neither values nor from/to given')
     if op is not None:
         if op not in _EXPORTABLE_OPS:
             raise ValueError(f'certify supports {sorted(_EXPORTABLE_OPS)}, not {op!r}')
         cfg, pid = _cfg_for(op, params)
-        dur = cfg['duration'] if duration is None else _num(duration, 0.01, 3600, 'duration')
+        dur = cfg.get('duration', _NEON_EXPORT_DURATION) if duration is None else _num(duration, 0.01, 3600, 'duration')
         if op == 'draw_on':
             items, _info = _draw_on_smil(cfg, width, height, dur)
             _ok('draw_on.animate_count', len(anims) == len(items),
@@ -2961,7 +3464,7 @@ def certify_animated_svg(svg_text, op=None, params=None, *, duration=None, width
                 _ok(f'draw_on[{idx}].path',
                     parent is not None and parent.get('d') == it['d'],
                     'animated path differs from the measured path')
-        else:
+        elif op == 'shape_morph':
             looping = bool(anims) and anims[0].get('repeatCount') == 'indefinite'
             m = _morph_smil(cfg, width, height, pid, dur, looping)
             _ok('shape_morph.animate_count', len(anims) == 1,
@@ -2977,6 +3480,93 @@ def certify_animated_svg(svg_text, op=None, params=None, *, duration=None, width
                 _ok('shape_morph.path',
                     parent is not None and parent.get('d') == m['d0'],
                     'animated path differs from the from-shape')
+        elif op == 'neon_glow':
+            values, broken, key_times = _neon_smil(cfg, dur)
+            _ok('neon_glow.animate_count', len(anims) == (2 if broken is not None else 1),
+                f'{len(anims)} animates, expected {2 if broken is not None else 1}')
+            for el in anims:
+                parent = parents.get(el)
+                if parent is not None and _local_name(parent.tag) == 'tspan':
+                    _ok('neon_glow.broken_values',
+                        el.get('values') == ';'.join(broken),
+                        'broken-letter opacity values differ from the sampled flicker')
+                    _ok('neon_glow.broken_calc', el.get('calcMode') == 'discrete',
+                        'broken-letter animate must hold each slot value (discrete)')
+                else:
+                    _ok('neon_glow.values',
+                        el.get('values') == ';'.join(values),
+                        'opacity values differ from the sampled flicker')
+                    _ok('neon_glow.calc', el.get('calcMode') == 'discrete',
+                        'neon animate must hold each slot value (discrete)')
+                _ok('neon_glow.key_times', el.get('keyTimes') == key_times,
+                    'keyTimes differ from the sampled slots')
+                _ok('neon_glow.dur', el.get('dur') == _smil_secs(dur),
+                    f"dur is {el.get('dur')}, expected {_smil_secs(dur)}")
+        else:  # route_map
+            r = _route_smil(cfg, width, height, pid, dur)
+            _ok('route_map.animate_count', len(anims) == 4 + len(r['cities']),
+                f'{len(anims)} animates, expected {4 + len(r["cities"])}')
+            draw = [el for el in anims if el.get('attributeName') == 'stroke-dashoffset']
+            _ok('route_map.draw_count', len(draw) == 1,
+                f'{len(draw)} dashoffset animates, expected 1')
+            if draw:
+                el = draw[0]
+                _ok('route_map.draw_values',
+                    el.get('values') == ';'.join(r['offsets']),
+                    'drawn-length values differ from the eased progress')
+                _ok('route_map.draw_begin', el.get('begin') == _smil_secs(cfg['delay']),
+                    f"begin is {el.get('begin')}, expected {_smil_secs(cfg['delay'])}")
+                _ok('route_map.draw_dur', el.get('dur') == _smil_secs(dur),
+                    f"dur is {el.get('dur')}, expected {_smil_secs(dur)}")
+            motion = [el for el in anims if _local_name(el.tag) == 'animateMotion']
+            _ok('route_map.motion_count', len(motion) == 1,
+                f'{len(motion)} animateMotion elements, expected 1')
+            if motion:
+                el = motion[0]
+                _ok('route_map.motion_key_points',
+                    el.get('keyPoints') == ';'.join(r['points']),
+                    'marker keyPoints differ from the fragment head positions')
+                _ok('route_map.motion_key_times', el.get('keyTimes') == r['key_times'],
+                    'marker keyTimes differ from the sample times')
+                _ok('route_map.motion_begin', el.get('begin') == _smil_secs(cfg['delay']),
+                    f"begin is {el.get('begin')}, expected {_smil_secs(cfg['delay'])}")
+                _ok('route_map.motion_dur', el.get('dur') == _smil_secs(dur),
+                    f"dur is {el.get('dur')}, expected {_smil_secs(dur)}")
+                mpath = next((ch for ch in el if _local_name(ch.tag) == 'mpath'), None)
+                _ok('route_map.mpath',
+                    mpath is not None and mpath.get('href') == f'#{pid}-route',
+                    'animateMotion does not follow the route path')
+            city_anims = [el for el in anims
+                          if el.get('attributeName') == 'opacity'
+                          and parents.get(el) is not None
+                          and _local_name(parents[el].tag) == 'g']
+            _ok('route_map.city_count', len(city_anims) == len(r['cities']),
+                f'{len(city_anims)} city animates, expected {len(r["cities"])}')
+            for idx, (el, city) in enumerate(zip(city_anims, r['cities'])):
+                _ok(f'route_map.city[{idx}].begin',
+                    el.get('begin') == _smil_secs(city['begin']),
+                    f"begin is {el.get('begin')}, expected {_smil_secs(city['begin'])}")
+                _ok(f'route_map.city[{idx}].dur',
+                    el.get('dur') == _smil_secs(city['dur']),
+                    f"dur is {el.get('dur')}, expected {_smil_secs(city['dur'])}")
+            pulse_r = [el for el in anims if el.get('attributeName') == 'r']
+            pulse_o = [el for el in anims
+                       if el.get('attributeName') == 'opacity'
+                       and parents.get(el) is not None
+                       and _local_name(parents[el].tag) == 'circle']
+            _ok('route_map.pulse_count', len(pulse_r) == 1 and len(pulse_o) == 1,
+                f'{len(pulse_r)} r animates and {len(pulse_o)} circle opacity animates')
+            if pulse_r:
+                _ok('route_map.pulse_r',
+                    pulse_r[0].get('values') == ';'.join(r['pulse_r']),
+                    'pulse radius values differ from the 1.2 Hz pulse')
+                _ok('route_map.pulse_r_dur',
+                    pulse_r[0].get('dur') == _smil_secs(r['pulse_dur']),
+                    'pulse radius dur is not the 1.2 Hz period')
+            if pulse_o:
+                _ok('route_map.pulse_o',
+                    pulse_o[0].get('values') == ';'.join(r['pulse_o']),
+                    'pulse opacity values differ from the 1.2 Hz pulse')
     return {'ok': not failures, 'op': op, 'checks': checks, 'failures': failures,
             'animates': len(anims), 'loop_seamless': loop_seamless,
             'loop_restart': loop_restart,

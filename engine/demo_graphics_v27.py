@@ -12,9 +12,9 @@ plus svg_document were dead code — nothing in the engine called them; the
 live paths are render_layer() (used by studio_v27) and run()/OPS. This demo
 wires them into a real production path: one standalone, previewable SVG per
 feature, each rendered twice to prove determinism, with a manifest carrying
-the sha256 of every file. It also emits the SMIL animated exports
-(draw_on one-shot, shape_morph looping) — self-contained animated files
-an <img> or a README can play — each certified before it is written.
+the sha256 of every file. It also emits the SMIL animated exports (draw_on one-shot, shape_morph
+looping, neon_glow flicker, route_map journey) — self-contained animated
+files an <img> or a README can play — each certified before it is written.
 """
 import hashlib
 import json
@@ -78,13 +78,19 @@ def main():
                         "bytes": len(doc.encode("utf-8")),
                         "sha256": digest, "deterministic": deterministic})
         print(f"{op}: {len(doc.encode('utf-8'))} bytes sha256 {digest[:12]}... deterministic")
-    # Animated SMIL exports (svg-animations study, 2026-12-07): the same two
+    # Animated SMIL exports (svg-animations study, 2026-12-07): the same
     # features as self-contained animated files, each certified before it
-    # is written. draw_on is a one-shot draw; shape_morph loops seamlessly.
+    # is written. draw_on is a one-shot draw; shape_morph loops seamlessly;
+    # neon_glow flickers on a dark ground; route_map rides the journey.
     animated = []
-    for op, loop in (("draw_on", False), ("shape_morph", True)):
-        doc = animated_svg_export(op, {}, width=WIDTH, height=HEIGHT, loop=loop)
-        second = animated_svg_export(op, {}, width=WIDTH, height=HEIGHT, loop=loop)
+    for op, loop, background in (("draw_on", False, None),
+                                 ("shape_morph", True, None),
+                                 ("neon_glow", False, "#101018"),
+                                 ("route_map", False, None)):
+        doc = animated_svg_export(op, {}, width=WIDTH, height=HEIGHT,
+                                  loop=loop, background=background)
+        second = animated_svg_export(op, {}, width=WIDTH, height=HEIGHT,
+                                     loop=loop, background=background)
         if doc != second:
             raise AssertionError(f"{op}: animated export is not deterministic")
         report = certify_animated_svg(doc, op, {}, width=WIDTH, height=HEIGHT)

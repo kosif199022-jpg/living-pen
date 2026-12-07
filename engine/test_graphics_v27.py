@@ -9,9 +9,10 @@ showcase demo (demo_graphics_v27.py) wires them into a real path; these
 tests pin the contract: every wrapper returns a real SVG fragment, renders
 deterministically, rejects bad input, and svg_document wraps fragments into
 a standalone document that parses as XML. The SMIL export tests pin the
-animated form: draw_on / shape_morph export to self-contained animated
-SVGs whose every value matches the module's own measured geometry, and
-certify_animated_svg refuses tampered values, scripts and external hrefs.
+animated form: draw_on / shape_morph / neon_glow / route_map export to
+self-contained animated SVGs whose every value matches the module's own
+measured geometry, and certify_animated_svg refuses tampered values,
+scripts and external hrefs.
 """
 import os
 import sys
@@ -177,14 +178,141 @@ def test_animated_export_shape_morph_one_shot_freezes():
 
 
 def test_animated_export_rejects_unsupported_op():
-    _expect_value_error(lambda: animated_svg_export("neon_glow", {}))
-    _expect_value_error(lambda: certify_animated_svg("<svg/>", "neon_glow", {}))
+    _expect_value_error(lambda: animated_svg_export("textures", {}))
+    _expect_value_error(lambda: certify_animated_svg("<svg/>", "textures", {}))
 
 
 def test_animated_export_is_deterministic():
-    for op, loop in (("draw_on", False), ("shape_morph", True)):
+    for op, loop in (("draw_on", False), ("shape_morph", True),
+                     ("neon_glow", False), ("route_map", False)):
         assert animated_svg_export(op, {}, width=960, height=540, loop=loop) == \
             animated_svg_export(op, {}, width=960, height=540, loop=loop)
+
+
+# --- SMIL animated export: neon_glow (svg-animations follow-up) -----------
+
+def test_animated_export_neon_glow_certifies():
+    doc = animated_svg_export("neon_glow", {}, width=960, height=540)
+    root = ET.fromstring(doc)
+    assert root.tag.endswith("svg")
+    report = certify_animated_svg(doc, "neon_glow", {}, width=960, height=540)
+    assert report["ok"], report["failures"]
+    assert report["animates"] == 1  # one opacity animate on the lit text
+    anim = next(el for el in root.iter() if el.tag.endswith("animate"))
+    # Default 2 s at 12 Hz: one sampled value per flicker slot + the end state.
+    assert len(anim.get("values").split(";")) == 25
+    assert len(anim.get("keyTimes").split(";")) == 25
+    assert anim.get("calcMode") == "discrete"  # the value holds for a whole slot
+    assert anim.get("begin") == "0s" and anim.get("dur") == "2s"
+    # The sign starts dark: at t=0 the power-on flicker has not lit yet.
+    assert anim.get("values").split(";")[0] == "0.08"
+    # The tube stays fully visible: no animate hangs on the tube text, and
+    # the tube element keeps no baked opacity of its own.
+    assert doc.count("<animate ") == 1
+
+
+def test_animated_export_neon_glow_broken_letter():
+    doc = animated_svg_export("neon_glow", {"text": "ROSE", "broken_letter": 1},
+                              width=960, height=540)
+    report = certify_animated_svg(doc, "neon_glow", {"text": "ROSE", "broken_letter": 1},
+                                  width=960, height=540)
+    assert report["ok"], report["failures"]
+    assert report["animates"] == 2  # main text + broken letter tspan
+    root = ET.fromstring(doc)
+    parents = {c: p for p in root.iter() for c in p}
+    anims = [el for el in root.iter() if el.tag.endswith("animate")]
+    kinds = sorted(parents[el].tag.rsplit("}", 1)[-1] for el in anims)
+    assert kinds == ["text", "tspan"]
+
+
+def test_animated_export_neon_glow_loop_refused():
+    _expect_value_error(lambda: animated_svg_export("neon_glow", {}, loop=True))
+
+
+def test_certify_rejects_tampered_neon_values():
+    doc = animated_svg_export("neon_glow", {}, width=960, height=540)
+    root = ET.fromstring(doc)
+    anim = next(el for el in root.iter() if el.tag.endswith("animate"))
+    vals = anim.get("values").split(";")
+    tampered = doc.replace(f'values="{anim.get("values")}"',
+                           f'values="{";".join(["1"] + vals[1:])}"', 1)
+    assert tampered != doc
+    report = certify_animated_svg(tampered, "neon_glow", {}, width=960, height=540)
+    assert not report["ok"]
+    assert any("neon_glow.values" in f for f in report["failures"])
+
+
+# --- SMIL animated export: route_map (svg-animations follow-up) ------------
+
+def test_animated_export_route_map_certifies():
+    doc = animated_svg_export("route_map", {}, width=960, height=540)
+    root = ET.fromstring(doc)
+    assert root.tag.endswith("svg")
+    report = certify_animated_svg(doc, "route_map", {}, width=960, height=540)
+    assert report["ok"], report["failures"]
+    # 1 drawn-route dashoffset + 1 marker animateMotion + 2 city fades
+    # (3 default stops, first always visible) + 2 pulse animates.
+    assert report["animates"] == 6
+
+
+def test_animated_export_route_map_motion_follows_fragment_head():
+    doc = animated_svg_export("route_map", {}, width=960, height=540)
+    root = ET.fromstring(doc)
+    motion = next(el for el in root.iter() if el.tag.endswith("animateMotion"))
+    points = motion.get("keyPoints").split(";")
+    assert points[0] == "0" and points[-1] == "1"  # start -> destination
+    assert len(points) == 9
+    assert motion.get("keyTimes").split(";") == [
+        "0", "0.125", "0.25", "0.375", "0.5",
+        "0.625", "0.75", "0.875", "1"]
+    assert motion.get("begin") == "0s" and motion.get("dur") == "4s"
+    mpath = next(ch for ch in motion if ch.tag.endswith("mpath"))
+    assert mpath.get("href").endswith("-route")
+    # The drawn route starts fully hidden: first dashoffset == dasharray.
+    parents = {c: p for p in root.iter() for c in p}
+    draw = next(el for el in root.iter()
+                if el.tag.endswith("animate")
+                and el.get("attributeName") == "stroke-dashoffset")
+    path = parents[draw]
+    assert draw.get("values").split(";")[0] == path.get("stroke-dasharray").split()[0]
+    assert draw.get("values").split(";")[-1] == "1"  # fully drawn at the end
+    # The pulse ring keeps the fragment's 1.2 Hz period.
+    pulse = next(el for el in root.iter()
+                 if el.tag.endswith("animate") and el.get("attributeName") == "r")
+    assert pulse.get("dur") == "0.83s" and pulse.get("repeatCount") == "indefinite"
+
+
+def test_animated_export_route_map_loop_refused():
+    _expect_value_error(lambda: animated_svg_export("route_map", {}, loop=True))
+
+
+def test_certify_rejects_tampered_route_keypoints():
+    doc = animated_svg_export("route_map", {}, width=960, height=540)
+    root = ET.fromstring(doc)
+    motion = next(el for el in root.iter() if el.tag.endswith("animateMotion"))
+    pts = motion.get("keyPoints").split(";")
+    tampered = doc.replace(f'keyPoints="{motion.get("keyPoints")}"',
+                           f'keyPoints="{";".join(["0.5"] + pts[1:])}"', 1)
+    assert tampered != doc
+    report = certify_animated_svg(tampered, "route_map", {}, width=960, height=540)
+    assert not report["ok"]
+    assert any("motion_key_points" in f for f in report["failures"])
+
+
+def test_certify_animate_motion_without_values_is_structural_ok():
+    doc = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+           '<path id="p" d="M0 50 L100 50" fill="none" stroke="#000"/>'
+           '<g><animateMotion dur="2s" begin="0s" fill="freeze" '
+           'keyPoints="0;1" keyTimes="0;1" calcMode="linear">'
+           '<mpath href="#p"/></animateMotion>'
+           '<circle cx="0" cy="50" r="3" fill="#f00"/></g></svg>')
+    report = certify_animated_svg(doc)
+    assert report["ok"], report["failures"]
+    # ... but an animateMotion with no mpath is refused.
+    no_mpath = doc.replace("<mpath href=\"#p\"/>", "")
+    report = certify_animated_svg(no_mpath)
+    assert not report["ok"]
+    assert any("mpath" in f for f in report["failures"])
 
 
 def test_certify_rejects_tampered_draw_values():
