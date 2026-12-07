@@ -12241,6 +12241,20 @@ def test_painting_reveal_render_end_to_end():
             raise AssertionError("overwrite without flag rendered")
 
 
+def test_smoothstep_single_canonical():
+    # Audit 2026-12-07: four byte-identical smoothstep copies merged into
+    # one _smoothstep; the old section names must not come back.
+    import film_pipeline
+    assert film_pipeline._smoothstep(0.0) == 0.0
+    assert film_pipeline._smoothstep(0.5) == 0.5
+    assert film_pipeline._smoothstep(1.0) == 1.0
+    assert film_pipeline._smoothstep(-2.0) == 0.0
+    assert film_pipeline._smoothstep(3.0) == 1.0
+    for gone in ("_walkthrough_smoothstep", "_doodle_smoothstep",
+                 "_ew_smoothstep", "_pr_smoothstep"):
+        assert not hasattr(film_pipeline, gone), gone
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

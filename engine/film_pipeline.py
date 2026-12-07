@@ -10473,10 +10473,16 @@ _WALKTHROUGH_KINDS = ("rect", "circle", "arch")
 _WALKTHROUGH_FOCUS = (220, 60, 40)
 
 
-def _walkthrough_smoothstep(f):
-    """Smoothstep easing: 0 at the ends of a leg, 1 in the middle."""
-    f = max(0.0, min(1.0, float(f)))
-    return f * f * (3.0 - 2.0 * f)
+def _smoothstep(x):
+    """Smoothstep easing: 0 at the ends, 1 in the middle.
+
+    Single canonical copy (audit 2026-12-07): the walkthrough, doodle,
+    evidence-wall and PR sections each carried a byte-identical copy
+    (_walkthrough_smoothstep, _doodle_smoothstep, _ew_smoothstep,
+    _pr_smoothstep); all call sites now use this one.
+    """
+    x = max(0.0, min(1.0, float(x)))
+    return x * x * (3.0 - 2.0 * x)
 
 
 def _walkthrough_jitter(frame, seed):
@@ -10727,7 +10733,7 @@ def _walkthrough_position(plan, t):
             leg = plan["legs"][i]
             if t <= leg["end"]:
                 f = (t - leg["start"]) / leg["duration"]
-                s = _walkthrough_smoothstep(f)
+                s = _smoothstep(f)
                 nxt = plan["stops"][i + 1]
                 x = stop["x"] + (nxt["x"] - stop["x"]) * s
                 y = stop["y"] + (nxt["y"] - stop["y"]) * s
@@ -31164,9 +31170,6 @@ _DOODLE_OWL_STROKES = [
 ]
 
 
-def _doodle_smoothstep(p):
-    p = max(0.0, min(1.0, float(p)))
-    return p * p * (3.0 - 2.0 * p)
 
 
 def _doodle_partial_pts(pts, progress):
@@ -31817,7 +31820,7 @@ def draw_doodle_frame(plan, t):
                 span = entry["t1"] - entry["t0"]
                 s0 = entry["t0"] + k * span / n
                 s1 = entry["t0"] + (k + 1) * span / n
-                prog = _doodle_smoothstep((t - s0) / (s1 - s0)) \
+                prog = _smoothstep((t - s0) / (s1 - s0)) \
                     if s1 > s0 else 1.0
                 if si == step_count - 1 and k == n - 1 \
                         and t >= entry["t1"] - 1.0 / fps:
@@ -31851,7 +31854,7 @@ def draw_doodle_frame(plan, t):
                 span = entry["t1"] - entry["t0"]
                 s0 = entry["t0"] + k * span / n
                 s1 = entry["t0"] + (k + 1) * span / n
-                prog = _doodle_smoothstep((t - s0) / (s1 - s0)) \
+                prog = _smoothstep((t - s0) / (s1 - s0)) \
                     if s1 > s0 else 1.0
                 if si == step_count - 1 and k == n - 1 \
                         and t >= entry["t1"] - 1.0 / fps:
@@ -32863,7 +32866,7 @@ def _handdraw_pen_tip(plan, t):
                 st = strokes[k]
                 s0 = shot["draw_t0"] + k * span / n
                 s1 = shot["draw_t0"] + (k + 1) * span / n
-                prog = _doodle_smoothstep((t - s0) / (s1 - s0)) \
+                prog = _smoothstep((t - s0) / (s1 - s0)) \
                     if s1 > s0 else 1.0
                 return _handdraw_stroke_point(
                     st, prog, plan["width"], plan["height"])
@@ -32985,7 +32988,7 @@ def draw_handdraw_frame(plan, t):
         for k, st in enumerate(strokes):
             s0 = shot["draw_t0"] + k * span / n
             s1 = shot["draw_t0"] + (k + 1) * span / n
-            prog = _doodle_smoothstep((t - s0) / (s1 - s0)) \
+            prog = _smoothstep((t - s0) / (s1 - s0)) \
                 if s1 > s0 else 1.0
             if t >= shot["draw_t1"] - 1e-9:
                 prog = 1.0
@@ -34306,9 +34309,6 @@ _EW_LOOKS = {
 }
 
 
-def _ew_smoothstep(u):
-    u = max(0.0, min(1.0, float(u)))
-    return u * u * (3.0 - 2.0 * u)
 
 
 def _ew_camera_centre(cx, cy):
@@ -34344,7 +34344,7 @@ def _ew_counter_value(rolls, item_id, t):
         if t < land_t - 0.6:
             return roll["value_from"]
         if t < land_t:
-            u = _ew_smoothstep((t - (land_t - 0.6)) / 0.6)
+            u = _smoothstep((t - (land_t - 0.6)) / 0.6)
             return roll["value_from"] + (roll["value_to"]
                                          - roll["value_from"]) * u
         value = roll["value_to"]
@@ -35411,7 +35411,7 @@ def draw_evidence_wall_frame(plan, t):
         span = shot["ease_t1"] - shot["ease_t0"]
         u = 0.0 if span <= 0 else \
             (t - shot["ease_t0"]) / span
-        eased = _ew_smoothstep(u)
+        eased = _smoothstep(u)
     cam_x = shot["prev_camera"][0] \
         + (shot["camera"][0] - shot["prev_camera"][0]) * eased
     cam_y = shot["prev_camera"][1] \
@@ -35823,10 +35823,6 @@ _PR_WASH_KINDS = ("rect", "ellipse", "polygon")
 _PR_LIVING_KINDS = ("sway", "shimmer", "drift")
 
 
-def _pr_smoothstep(f):
-    """Smoothstep easing: 0 at the ends, 1 in the middle."""
-    f = max(0.0, min(1.0, float(f)))
-    return f * f * (3.0 - 2.0 * f)
 
 
 def _pr_shape_bbox(shape):
@@ -36433,7 +36429,7 @@ def _pr_stroke_alpha(stroke, t):
     span = stroke["dissolve_t1"] - stroke["dissolve_t0"]
     u = 0.0 if span <= 0 else \
         (t - stroke["dissolve_t0"]) / span
-    return int(round(255 * (1.0 - _pr_smoothstep(u))))
+    return int(round(255 * (1.0 - _smoothstep(u))))
 
 
 def _pr_stroke_frac(stroke, t):
@@ -36445,7 +36441,7 @@ def _pr_stroke_frac(stroke, t):
     span = stroke["reveal_t1"] - stroke["reveal_t0"]
     u = 0.0 if span <= 0 else \
         (t - stroke["reveal_t0"]) / span
-    return _pr_smoothstep(u)
+    return _smoothstep(u)
 
 
 def _pr_wash_frac(wash, t):
@@ -36457,7 +36453,7 @@ def _pr_wash_frac(wash, t):
     span = wash["rise_t1"] - wash["rise_t0"]
     u = 0.0 if span <= 0 else \
         (t - wash["rise_t0"]) / span
-    return _pr_smoothstep(u)
+    return _smoothstep(u)
 
 
 def _pr_zoom(plan, t):
@@ -36471,7 +36467,7 @@ def _pr_zoom(plan, t):
     span = living_end - living_start
     u = 0.0 if span <= 0 else \
         (t - living_start) / span
-    return 1.0 + (plan["zoom_end"] - 1.0) * _pr_smoothstep(u)
+    return 1.0 + (plan["zoom_end"] - 1.0) * _smoothstep(u)
 
 
 def draw_painting_reveal_frame(plan, t):
