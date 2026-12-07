@@ -9559,6 +9559,244 @@ def test_render_review_sheet_end_to_end():
         else:
             raise AssertionError("overwrite without flag rendered")
 
+
+def test_watch_plan_intents():
+    """A watch plan adapts window, step and resolution to the question.
+
+    On a 5 s reads-sheet reel: "at 0:03" is a moment -- 1.5 s
+    either side at high resolution (31 samples at 0.1 s steps,
+    thumb 320); "first second" is an opening -- 0..1 s at the
+    source fps (11 samples, thumb 240); "summarize" reads the
+    whole video at a step sized to the frame budget (51 samples,
+    thumb 180); "what text is on screen" reads the whole video
+    at high resolution (thumb 320); anything else is balanced.
+    The same question plans the same fingerprint twice; a
+    different question plans a different one.
+    """
+    import os
+    import tempfile
+
+    from film_pipeline import (reads_sheet_plan,
+                               render_reads_sheet_reel,
+                               watch_plan)
+
+    plan = reads_sheet_plan(_reads_sheet_shots())
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        rep = render_reads_sheet_reel(
+            plan, os.path.join(tmp, "reel"),
+            t0=0.0, t1=5.0, overwrite=True)
+        video = rep["out_mp4"]
+        moment = watch_plan(video, "what is on screen at 0:03?")
+        assert moment["ok"], moment["errors"]
+        assert moment["intent"] == "moment"
+        assert (moment["t0_s"], moment["t1_s"]) == (1.5, 4.5)
+        assert moment["step_s"] == 0.1
+        assert moment["thumb_width"] == 320
+        assert moment["frame_times"][0] == 1.5
+        assert moment["frame_times"][-1] == 4.458333
+        assert moment["sample_count"] == 31
+        assert moment["end_sample"] is True
+        opening = watch_plan(
+            video, "what happens in the first second?")
+        assert opening["ok"], opening["errors"]
+        assert opening["intent"] == "opening"
+        assert (opening["t0_s"], opening["t1_s"]) == (0.0, 1.0)
+        assert opening["sample_count"] == 11
+        assert opening["frame_times"][-1] == 0.958333
+        assert opening["thumb_width"] == 240
+        summary = watch_plan(video, "summarize this video")
+        assert summary["ok"], summary["errors"]
+        assert summary["intent"] == "summary"
+        assert (summary["t0_s"], summary["t1_s"]) == (0.0, 5.0)
+        assert summary["step_s"] == 0.1
+        assert summary["sample_count"] == 51
+        assert summary["frame_times"][-1] == 4.958333
+        assert summary["thumb_width"] == 180
+        text = watch_plan(video, "what text is on screen?")
+        assert text["ok"], text["errors"]
+        assert text["intent"] == "text"
+        assert text["thumb_width"] == 320
+        assert text["sample_count"] == 51
+        balanced = watch_plan(video, "show me the middle")
+        assert balanced["ok"], balanced["errors"]
+        assert balanced["intent"] == "balanced"
+        assert balanced["thumb_width"] == 180
+        again = watch_plan(video, "summarize this video")
+        assert again["fingerprint"] == summary["fingerprint"]
+        other = watch_plan(video, "summarize the whole video")
+        assert other["fingerprint"] != summary["fingerprint"]
+
+
+def test_watch_plan_refusals():
+    """A watch plan refuses bad questions, times and budgets.
+
+    Missing video, empty question, a timestamp outside the
+    video, and a window too long for max_frames at the 5 s
+    review step (a 12 s video with max_frames 2 needs at least
+    3 frames) are all refused with a named reason; the 5 s
+    boundary itself (max_frames 1, step exactly 5 s) is refused
+    by the nested review plan, because the end sample would
+    push it to 2 frames over max_samples 1.
+    """
+    import os
+    import subprocess
+    import tempfile
+
+    from film_pipeline import (reads_sheet_plan,
+                               render_reads_sheet_reel,
+                               watch_plan)
+
+    missing = watch_plan(
+        os.path.join(tempfile.gettempdir(), "no-such-reel.mp4"),
+        "summarize this video")
+    assert missing["ok"] is False
+    assert "not found" in "; ".join(missing["errors"])
+    plan = reads_sheet_plan(_reads_sheet_shots())
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        rep = render_reads_sheet_reel(
+            plan, os.path.join(tmp, "reel"),
+            t0=0.0, t1=5.0, overwrite=True)
+        video = rep["out_mp4"]
+        empty = watch_plan(video, "   ")
+        assert empty["ok"] is False
+        assert "question" in "; ".join(empty["errors"])
+        outside = watch_plan(video, "what happens at 1:30?")
+        assert outside["ok"] is False
+        assert "outside" in "; ".join(outside["errors"])
+        boundary = watch_plan(video, "summarize this video",
+                              max_frames=1)
+        assert boundary["ok"] is False
+        assert "max_samples" in "; ".join(boundary["errors"])
+        long_path = os.path.join(tmp, "long.mp4")
+        made = subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-f", "lavfi",
+             "-i", "color=c=black:s=540x960:r=24:d=12",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", long_path],
+            capture_output=True, timeout=60)
+        assert made.returncode == 0, made.stderr.decode()
+        too_long = watch_plan(long_path, "summarize this video",
+                              max_frames=2)
+        assert too_long["ok"] is False
+        assert "at least 3 frames" in "; ".join(too_long["errors"])
+        bad_frames = watch_plan(video, "summarize this video",
+                                max_frames=0)
+        assert bad_frames["ok"] is False
+        assert "max_frames" in "; ".join(bad_frames["errors"])
+
+
+def test_review_sheet_plan_window():
+    """A review-sheet plan can review one window of a video.
+
+    A 2 s reel reviewed over 0.5..1.5 s at 0.5 s steps samples
+    [0.5, 1.0] plus the window's last frame (1.5 - 1/24 s);
+    with no window the whole video is reviewed from 0.0; a
+    window outside the video, or backwards, is refused.
+    """
+    import os
+    import tempfile
+
+    from film_pipeline import (reads_sheet_plan,
+                               render_reads_sheet_reel,
+                               review_sheet_plan)
+
+    plan = reads_sheet_plan(_reads_sheet_shots())
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        rep = render_reads_sheet_reel(
+            plan, os.path.join(tmp, "reel"),
+            t0=0.0, t1=2.0, overwrite=True)
+        video = rep["out_mp4"]
+        window = review_sheet_plan(
+            video, step_s=0.5, t0_s=0.5, t1_s=1.5)
+        assert window["ok"], window["errors"]
+        assert window["sample_times"] == [0.5, 1.0, 1.458333]
+        assert window["end_sample"] is True
+        assert (window["t0_s"], window["t1_s"]) == (0.5, 1.5)
+        whole = review_sheet_plan(video, step_s=0.5)
+        assert whole["ok"], whole["errors"]
+        assert whole["sample_times"][0] == 0.0
+        assert (whole["t0_s"], whole["t1_s"]) == (0.0, 2.0)
+        before = review_sheet_plan(video, t0_s=-0.1)
+        assert before["ok"] is False
+        assert "window" in "; ".join(before["errors"])
+        past = review_sheet_plan(video, t1_s=2.5)
+        assert past["ok"] is False
+        assert "window" in "; ".join(past["errors"])
+        backwards = review_sheet_plan(
+            video, t0_s=1.5, t1_s=1.0)
+        assert backwards["ok"] is False
+        assert "window" in "; ".join(backwards["errors"])
+
+
+def test_watch_plan_render_end_to_end():
+    """A watch sheet renders through the review-sheet path.
+
+    The moment watch ("at 0:03") renders its 31-sample window
+    to a sheet + strip + manifest whose sample times match the
+    watch plan, byte-identically on a re-render; a tampered
+    review plan is refused, as is overwriting without the flag.
+    """
+    import copy
+    import json
+    import os
+    import tempfile
+
+    from PIL import Image
+
+    from film_pipeline import (reads_sheet_plan,
+                               render_reads_sheet_reel,
+                               render_review_sheet,
+                               watch_plan)
+
+    plan = reads_sheet_plan(_reads_sheet_shots())
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        rep = render_reads_sheet_reel(
+            plan, os.path.join(tmp, "reel"),
+            t0=0.0, t1=5.0, overwrite=True)
+        watch = watch_plan(rep["out_mp4"],
+                           "what is on screen at 0:03?")
+        assert watch["ok"], watch["errors"]
+        out_dir = os.path.join(tmp, "watch")
+        report = render_review_sheet(
+            watch["review_plan"], out_dir, overwrite=True)
+        assert report["ok"]
+        assert report["deterministic"] is True
+        assert report["sample_count"] == 31
+        assert report["sample_times"] == watch["frame_times"]
+        assert report["sample_times"][0] == 1.5
+        sheet_img = Image.open(report["out_sheet"])
+        assert sheet_img.size == (report["sheet_w"],
+                                  report["sheet_h"])
+        assert sheet_img.getpixel((2, 2)) == (243, 239, 229)
+        with open(report["review_sheet_json"],
+                  encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        assert manifest["sample_times"] == watch["frame_times"]
+        assert manifest["fingerprint"] \
+            == watch["review_plan"]["fingerprint"]
+        again = render_review_sheet(
+            watch["review_plan"], out_dir, overwrite=True)
+        assert again["sheet_sha256"] == report["sheet_sha256"]
+        assert again["strip_sha256"] == report["strip_sha256"]
+        tampered = copy.deepcopy(watch["review_plan"])
+        tampered["fingerprint"] = "0" * 64
+        try:
+            render_review_sheet(tampered, out_dir, overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered watch sheet rendered")
+        try:
+            render_review_sheet(watch["review_plan"], out_dir,
+                                overwrite=False)
+        except ValueError as exc:
+            assert "exists" in str(exc)
+        else:
+            raise AssertionError("overwrite without flag rendered")
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

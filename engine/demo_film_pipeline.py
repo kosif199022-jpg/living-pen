@@ -118,6 +118,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            total_duration,
                            upgrade_manifest_plan, validate_storyboard,
                            verify_delivery, vo_word_budget_plan,
+                           watch_plan,
                            wireframe_reveal_plan,
                            word_timeline_reel_plan,
                            word_timeline_spine_plan)
@@ -1704,6 +1705,47 @@ def main():
             "w", encoding="utf-8") as fh:
         json.dump(_review_report, fh, indent=2, ensure_ascii=False)
 
+    # Watch sheet: the claude-video-vision model -- ask the reel
+    # a question and the watch plan picks the window, the step
+    # and the resolution, then the ordinary review sheet renders
+    # it. Three questions over the same reads-sheet MP4: a
+    # moment ("at 0:03"), an opening ("first second") and a
+    # summary of the whole reel.
+    _watch_questions = [
+        ("moment", "what is on screen at 0:03?"),
+        ("opening", "what happens in the first second?"),
+        ("summary", "summarize this video"),
+    ]
+    _watch_report = {"ok": True, "questions": {}}
+    for _intent, _question in _watch_questions:
+        _watch = watch_plan(_reads_video["out_mp4"], _question)
+        assert _watch["ok"], _watch["errors"]
+        assert _watch["intent"] == _intent
+        _watch_dir = os.path.join(OUT_DIR, "watch", _intent)
+        _watch_render = render_review_sheet(
+            _watch["review_plan"], _watch_dir, overwrite=True)
+        assert _watch_render["ok"]
+        assert _watch_render["deterministic"] is True
+        _watch_report["questions"][_intent] = {
+            "question": _question,
+            "t0_s": _watch["t0_s"], "t1_s": _watch["t1_s"],
+            "step_s": _watch["step_s"],
+            "sample_count": _watch["sample_count"],
+            "thumb_width": _watch["thumb_width"],
+            "sheet": _watch_render["out_sheet"],
+            "sheet_sha256": _watch_render["sheet_sha256"],
+            "strip": _watch_render["out_strip"],
+            "strip_sha256": _watch_render["strip_sha256"]}
+        print("watch_sheet", _intent + ":", _watch["sample_count"],
+              "samples,", _watch_render["sheet_w"], "x",
+              _watch_render["sheet_h"], "sheet")
+        print("wrote", _watch_render["out_sheet"],
+              _watch_render["sheet_sha256"][:16])
+    with open(os.path.join(
+            OUT_DIR, "watch_sheet_report.json"),
+            "w", encoding="utf-8") as fh:
+        json.dump(_watch_report, fh, indent=2, ensure_ascii=False)
+
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
     wire_elements = [
@@ -1866,6 +1908,7 @@ def main():
                    "green_screen_captions": _cap_video,
                    "reads_sheet": _reads_video,
                    "review_sheet": _review_report,
+                   "watch_sheet": _watch_report,
                    "wireframe_reveal": wire_video,
                    "reel_manifest": manifest_video,
                    "delivery": delivery_video}, fh, indent=2)

@@ -433,6 +433,9 @@ __all__ = [
     # silver-reel / codefilm-studio QA sheets -- model only).
     "review_sheet_plan",
     "render_review_sheet",
+    # Adaptive watch plan (jordanrendric/claude-video-vision
+    # study, MIT -- model only): question-driven extraction.
+    "watch_plan",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -26532,7 +26535,8 @@ REVIEW_SHEET_LABEL_H = 22
 
 
 def review_sheet_plan(video_path, step_s=0.5, columns=3,
-                      thumb_width=180, max_samples=48):
+                      thumb_width=180, max_samples=48,
+                      t0_s=None, t1_s=None):
     """Plan a fixed-step review sheet + frame strip for a rendered reel.
 
     Model only (oaustegard/claude-skills animating-with-code
@@ -26544,10 +26548,12 @@ def review_sheet_plan(video_path, step_s=0.5, columns=3,
     labelled with its second, so a dead stretch or a missed read
     shows up before the reel ships. The plan probes the video
     first (see :func:`probe_media`) and refuses an audio-only
-    file, then samples 0, step, 2*step, ... while under the
-    duration; when more than half a step of the reel would
-    otherwise go unreviewed, the last frame (duration - 1/fps)
-    is appended as an end sample, outlined in orange. Geometry:
+    file, then samples t0, t0 + step, t0 + 2*step, ... while
+    under t1; when more than half a step of the window would
+    otherwise go unreviewed, the last frame of the window
+    (t1 - 1/fps) is appended as an end sample, outlined in
+    orange. With no window given the whole video is reviewed
+    (t0 = 0, t1 = duration). Geometry:
     ``thumb_width`` wide cells (height from the video aspect),
     ``columns`` per row on the sheet, one row on the strip.
     Returns ``{"ok": True, "fingerprint": ...}`` or
@@ -26603,11 +26609,24 @@ def review_sheet_plan(video_path, step_s=0.5, columns=3,
         errors.append("probed video has no positive resolution")
         return plan
     duration = float(duration)
+    t0 = 0.0 if t0_s is None else t0_s
+    t1 = duration if t1_s is None else t1_s
+    if not _scene_json_number(t0) or not _scene_json_number(t1):
+        errors.append("t0_s and t1_s must be numbers")
+        return plan
+    t0 = float(t0)
+    t1 = float(t1)
+    if t0 < 0 or t1 > duration + 1e-9 or t1 <= t0:
+        errors.append("window must satisfy 0 <= t0_s < t1_s "
+                      "<= duration (" + str(duration) + " s)")
+        return plan
     times = []
-    t = 0.0
-    while t < duration - 1e-9:
+    t = t0
+    while t < t1 - 1e-9:
         times.append(round(t, 6))
         t += step_s
+    if not times:
+        times = [round(t0, 6)]
     if len(times) > max_samples:
         errors.append("step " + str(step_s) + " s samples "
                       + str(len(times)) + " frames, over "
@@ -26615,8 +26634,8 @@ def review_sheet_plan(video_path, step_s=0.5, columns=3,
         return plan
     end_sample = False
     if _scene_json_number(fps) and float(fps) > 0:
-        last_frame_t = duration - 1.0 / float(fps)
-        if duration - times[-1] > step_s / 2.0 \
+        last_frame_t = t1 - 1.0 / float(fps)
+        if t1 - times[-1] > step_s / 2.0 \
                 and last_frame_t > times[-1] + 1e-9:
             times.append(round(last_frame_t, 6))
             end_sample = True
@@ -26663,7 +26682,8 @@ def review_sheet_plan(video_path, step_s=0.5, columns=3,
          "probe_fingerprint": probe["fingerprint"],
          "params": {"step_s": step_s, "columns": columns,
                     "thumb_width": thumb_width,
-                    "max_samples": max_samples},
+                    "max_samples": max_samples,
+                    "t0_s": t0, "t1_s": t1},
          "sample_times": times,
          "end_sample": end_sample,
          "geometry": geometry},
@@ -26678,6 +26698,7 @@ def review_sheet_plan(video_path, step_s=0.5, columns=3,
             "thumb_width": thumb_width,
             "thumb_w": thumb_width,
             "max_samples": max_samples,
+            "t0_s": t0, "t1_s": t1,
             "duration": duration, "fps": fps,
             "width": width, "height": height,
             "thumb_h": thumb_h, "rows": rows,
@@ -26802,7 +26823,8 @@ def render_review_sheet(plan, out_dir,
     expect = review_sheet_plan(
         plan["video_path"], step_s=plan["step_s"],
         columns=plan["columns"], thumb_width=plan["thumb_width"],
-        max_samples=plan["max_samples"])
+        max_samples=plan["max_samples"],
+        t0_s=plan.get("t0_s"), t1_s=plan.get("t1_s"))
     if not expect["ok"] or expect["fingerprint"] \
             != plan["fingerprint"]:
         raise ValueError(
@@ -26909,5 +26931,203 @@ def render_review_sheet(plan, out_dir,
             "review_sheet_json_sha256": json_digest.hexdigest(),
             "deterministic": bool(deterministic),
             "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# ---------------------------------------------------------------------------
+# Watch plan (jordanrendric/claude-video-vision study, MIT --
+# model only, nothing copied). A video is watched by asking a
+# question, not by scrubbing: the skill's perception layer
+# adapts fps, time range and resolution to the question --
+# "the first second" reads at the source fps over 0..1 s,
+# "summarize this 1 h lecture" reads the whole duration at
+# a low fps, "what text is on screen at 1:30?" reads a narrow
+# window at high resolution. The Pen's version plans the same
+# choice and hands the window to :func:`review_sheet_plan`,
+# so the watch sheet is an ordinary review sheet over the
+# chosen window -- nothing new is rendered, and the review
+# sheet's tamper refusal still applies. Audio is not
+# transcribed here (no local Whisper is wired into
+# film_pipeline; the question is answered from frames only),
+# and the transcript-provenance labels (manual subtitles vs
+# auto captions) are a follow-up, not claimed.
+# ---------------------------------------------------------------------------
+
+_WATCH_MOMENT_HALF_WINDOW_S = 1.5
+_WATCH_MAX_FRAMES = 120
+_WATCH_THUMB_WIDTH = {"moment": 320, "opening": 240, "text": 320,
+                      "summary": 180, "balanced": 180}
+_WATCH_TEXT_WORDS = ("text", "read", "written", "on screen",
+                     "subtitle", "caption")
+_WATCH_SUMMARY_WORDS = ("summar", "whole", "entire", "overview",
+                        "what happens", "about", "describe")
+
+
+def _watch_opening_seconds(question):
+    """Seconds the question's opening covers, or None.
+
+    "first second", "opening", "first frame" and "start of"
+    mean the first second; "first N seconds" means N seconds.
+    """
+    import re
+
+    if re.search(r"\bfirst\s+second\b|\bopening\b"
+                 r"|\bfirst\s+frame\b|\bstart\s+of\b",
+                 question):
+        return 1.0
+    found = re.search(
+        r"\bfirst\s+(\d+(?:\.\d+)?)\s*(?:s|sec|seconds)\b",
+        question)
+    if found:
+        return float(found.group(1))
+    return None
+
+
+def _watch_timestamp_seconds(question):
+    """A timestamp named in the question, in seconds, or None.
+
+    Accepts m:ss anywhere ("1:30") and N s/sec/seconds only
+    after at/around/near ("at 45s"); a bare number, or "in 30
+    seconds" (an answer length, not a video time), is not a
+    timestamp.
+    """
+    import re
+
+    found = re.search(r"\b(\d+):(\d{1,2}(?:\.\d+)?)\b", question)
+    if found:
+        return (float(found.group(1)) * 60.0
+                + float(found.group(2)))
+    found = re.search(
+        r"\b(?:at|around|near)\s+(\d+(?:\.\d+)?)"
+        r"\s*(?:s|sec|seconds)\b", question)
+    if found:
+        return float(found.group(1))
+    return None
+
+
+def watch_plan(video_path, question, max_frames=100):
+    """Plan a question-driven watch sheet for a video.
+
+    Model only (claude-video-vision study, MIT): the question
+    picks the intent, and the intent picks the window, the
+    step and the resolution -- ``opening`` ("first second",
+    "first N seconds") reads 0..N at the source fps;
+    ``moment`` ("at 1:30", "at 45s") reads 1.5 s either side
+    of the timestamp at high resolution; ``text`` ("what text
+    is on screen", "read the subtitle") reads the whole video
+    at high resolution; ``summary`` ("summarize", "whole",
+    "overview") and the default ``balanced`` read the whole
+    video at a step sized to ``max_frames`` (1..120, default
+    100). The window is handed to :func:`review_sheet_plan`,
+    so the returned ``review_plan`` renders with
+    :func:`render_review_sheet` unchanged. Refuses a missing
+    or audio-only video (probe-first), an empty question, a
+    timestamp outside the video, and a window too long for
+    ``max_frames`` at the 5 s review step (the error names the
+    minimum frame count). Returns ``{"ok": True,
+    "fingerprint": ...}`` or ``{"ok": False, "errors": [...]}``.
+    """
+    import hashlib
+    import json
+    import math
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(question, str) or not question.strip():
+        errors.append("question must be a non-empty string")
+        return plan
+    question = question.strip()
+    if not isinstance(max_frames, int) \
+            or isinstance(max_frames, bool) \
+            or not 1 <= max_frames <= _WATCH_MAX_FRAMES:
+        errors.append("max_frames must be an integer 1.."
+                      + str(_WATCH_MAX_FRAMES))
+        return plan
+    try:
+        probe = probe_media(video_path)
+    except (ValueError, RuntimeError) as exc:
+        errors.append(str(exc))
+        return plan
+    if not probe.get("has_video"):
+        errors.append("watch plan needs a video stream: "
+                      + str(video_path))
+        return plan
+    duration = float(probe["duration_s"])
+    fps = probe.get("fps")
+    lowered = question.lower()
+    opening = _watch_opening_seconds(lowered)
+    stamp = _watch_timestamp_seconds(lowered)
+    if opening is not None:
+        intent = "opening"
+        t0 = 0.0
+        t1 = min(opening, duration)
+    elif stamp is not None:
+        if not 0.0 <= stamp <= duration:
+            errors.append(
+                "timestamp " + str(stamp) + " s is outside the "
+                "video (0.." + str(duration) + " s)")
+            return plan
+        intent = "moment"
+        t0 = max(0.0, stamp - _WATCH_MOMENT_HALF_WINDOW_S)
+        t1 = min(duration, stamp + _WATCH_MOMENT_HALF_WINDOW_S)
+    elif any(word in lowered for word in _WATCH_TEXT_WORDS):
+        intent = "text"
+        t0 = 0.0
+        t1 = duration
+    elif any(word in lowered for word in _WATCH_SUMMARY_WORDS):
+        intent = "summary"
+        t0 = 0.0
+        t1 = duration
+    else:
+        intent = "balanced"
+        t0 = 0.0
+        t1 = duration
+    if intent in ("moment", "opening"):
+        step = 0.1
+        if _scene_json_number(fps) and float(fps) > 0:
+            step = max(0.1, 1.0 / float(fps))
+    else:
+        step = (t1 - t0) / float(max_frames)
+        if step > 5.0:
+            need = int(math.ceil((t1 - t0) / 5.0))
+            errors.append(
+                "window " + str(round(t1 - t0, 1))
+                + " s needs at least " + str(need)
+                + " frames at the 5 s review step; raise "
+                "max_frames to " + str(need)
+                + " or narrow the question's window")
+            return plan
+        if step < 0.1:
+            step = 0.1
+    thumb_width = _WATCH_THUMB_WIDTH[intent]
+    review = review_sheet_plan(
+        video_path, step_s=step, columns=3,
+        thumb_width=thumb_width, max_samples=max_frames,
+        t0_s=t0, t1_s=t1)
+    if not review["ok"]:
+        errors.extend(review["errors"])
+        return plan
+    fingerprint = hashlib.sha256(json.dumps(
+        {"video_sha256": review["video_sha256"],
+         "probe_fingerprint": probe["fingerprint"],
+         "question": question, "intent": intent,
+         "t0_s": t0, "t1_s": t1, "step_s": step,
+         "thumb_width": thumb_width,
+         "max_frames": max_frames,
+         "review_fingerprint": review["fingerprint"]},
+        sort_keys=True, ensure_ascii=False).encode(
+            "utf-8")).hexdigest()
+    return {"ok": True, "video_path": str(video_path),
+            "probe": probe, "question": question,
+            "intent": intent, "t0_s": t0, "t1_s": t1,
+            "step_s": step, "thumb_width": thumb_width,
+            "max_frames": max_frames,
+            "frame_times": review["sample_times"],
+            "sample_count": review["sample_count"],
+            "end_sample": review["end_sample"],
+            "review_plan": review,
+            "fingerprint": fingerprint,
             "local_only": True, "paid_routes": False,
             "network_routes": False}
