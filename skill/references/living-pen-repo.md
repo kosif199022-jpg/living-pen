@@ -237,11 +237,67 @@
   debpalash/VoiceStudio (study only), awesome-claude-5-5-videos; see the
   discovery log.
 
+## Verified state 2026-12-07 (terrain run, this engine rotation)
+
+- **Repo:** HEAD `b769086` (verified by read-only ls-remote 2026-12-07
+  ~21:10 +03; 828 commits). Before this run's upload, HEAD was
+  `b769086` (828 commits). This run uploads the terrain slice in 4
+  commits (engine, docs, SKILL.md, skill-refs — SHAs recorded after
+  the upload; this file cannot name its own commit).
+- **Procedural noise + terrain (glsl-studies model, MIT):**
+  `film_composite.py` gained `procedural_noise` (sine-free integer
+  lattice hash, smoothstep value noise, 4-octave fbm with weights
+  .54/.27/.13/.06 and 0.5 rad rotation per octave; seeded,
+  deterministic) + `terrain_height_plan` / `terrain_heightmap` /
+  `terrain_shaded_relief` (dune with a wind-warped wave phase through
+  the asymmetric stoss/lee profile — crest at .76, steep lee face to
+  0 at .90; terrace, crater, badlands; central-difference hillshade,
+  hypsometric tint; fingerprinted plans). Model only — no shader code
+  copied; the study is gokayfem/glsl-studies (MIT verified, 1,352
+  stars, HEAD 1191447, 547 studies). Tests 821/821 across the 18 film
+  test files (was 812/812; +9, all in test_film_composite_v2.py
+  45/45), re-run in the build copy; composite tests + demo re-run in
+  the skill and program copies with byte-identical proofs
+  (`film_demo_out/composite_terrain.png` sha256 `77e436c8…` — dune
+  ridges with sharp pale crests, terrace steps, crater rims, badlands
+  ridges; `composite_demo.png` byte-identical `cf7c4498…`).
+  test_pen_director.py 67/67, test_pen_director_v2.py 19/19,
+  test_beat_sync_v2.py 20/20. Caught + fixed mid-run (my own
+  code/tests): uint64 hash overflow warning (now inside
+  `np.errstate(over="ignore")`), the lattice test needed octaves=1
+  (rotated higher octaves leave the lattice), the first dune render
+  read as fbm blobs (phase is now a wind-warped wave), and a test
+  that passed `width` twice. Dedupe: the existing noise in
+  `living_pen/science/randomness.py` is Perlin gradient noise with no
+  terrain — the film-facing value-noise/fbm + terrain API is new.
+- **Stale doc fixed (2):** this file's format-K and skill-audit
+  sections still said HEAD `8f99ab3` / 824 — corrected to `b769086` /
+  828 in this run.
+- **Discovery:** Nyxera0x/blueprint STUDIED (MIT verified, 442 stars,
+  HEAD 2d3463e, created 2026-11-24, frozen since — sketch/plan to
+  3D house in Blender as code; WORKFLOW MODEL + PORT CANDIDATE:
+  build-up film mode, plan-to-scene numbers-first input, spiral-down
+  + focal-ramp camera move, reveal-event beat, event-timeline +
+  per-material landing SFX, resumable render, Khronos PBR Neutral
+  tone mapping; rented-RTX-5090 segment and ElevenLabs music plan
+  excluded by the local-only / nothing-paid rules);
+  CutWire-Studios/Drift licence-verified GPL-3.0 (2,578 stars, HEAD
+  26f4649) — DO-NOT-EMBED, free local finishing editor only (Qt 6 +
+  FFmpeg, Arabic UI, 9:16 auto-reframe, karaoke packs, beat-snapping,
+  on-device captions; voice cloning study-only). No genuinely new
+  candidates from the fresh sweep (Forward-Future/scarlet was already
+  STUDIED twice 2026-12-06). Star updates: hyperframes 96,070
+  (+4,052 in 7 days), pixelfx 7,674, motion-prompt 2,212, mg-styles-15
+  3,576 (vs 4.4K in the log — sources disagree), claude-animated-shorts
+  ~2,200; lemo-opuscar licence refined to mixed MIT code + CC BY-NC
+  4.0 guides/prompts. Full record in the discovery log.
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
 ## Verified state 2026-12-07 (lesson-audit format-K run, this lessons rotation)
 
-- **Repo:** HEAD `8f99ab3` (verified by read-only ls-remote 2026-12-07
-  ~21:10 +03; 824 commits). The skill-audit section below still said
-  `66b1bc8` / 823 — corrected to `8f99ab3` / 824 in this run.
+- **Repo:** HEAD `b769086` (verified by read-only ls-remote 2026-12-07
+  ~21:10 +03; 828 commits). The skill-audit section below still said
+  `66b1bc8` / 823 — corrected to `b769086` / 828 in this run.
 - **Lesson audit — Format K closes a real undercount:** the audit tool
   (`teach/lesson-count-audit.py`) missed `### قاعدة N` / `#### قاعدة N`
   headings (H3/H4, no definite article — format F is H2 only, format B
@@ -274,9 +330,9 @@
 
 ## Verified state 2026-12-07 (skill-audit run, this skill rotation)
 
-- **Repo:** HEAD `8f99ab3` (verified by read-only ls-remote 2026-12-07
-  ~20:55 +03; 824 commits). This run uploads 1 file in the skill-refs
-  commit `8f99ab3`:
+- **Repo:** HEAD `b769086` (verified by read-only ls-remote 2026-12-07
+  ~21:10 +03; 828 commits). This run uploads 1 file in the skill-refs
+  commit `b769086`:
   skill/references/living-pen-repo.md.
 - **Skill audit — all SKILL.md claims re-verified live in the skill
   copy this run:** film suite **812/812** across the 18 test files
