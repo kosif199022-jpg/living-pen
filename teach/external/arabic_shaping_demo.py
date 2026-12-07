@@ -5,7 +5,9 @@ Two paths, same correct picture:
   2. Native path (Pillow built with libraqm / HarfBuzz): draw the logical
      string directly and let the shaper do the work.
 
-Run:  /tmp/arabic-venv/bin/python arabic_shaping_demo.py
+Run:  teach/.venv-demos/bin/python arabic_shaping_demo.py
+       (arabic-reshaper + python-bidi live in teach/.venv-demos;
+        the old /tmp/arabic-venv path is gone — /tmp is ephemeral)
 """
 import arabic_reshaper
 from bidi.algorithm import get_display
