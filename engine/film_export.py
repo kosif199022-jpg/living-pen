@@ -116,6 +116,7 @@ def youtube_export_command(input_path, output_path, codec="h264",
     if audio_path:
         cmd += ["-i", str(audio_path), "-map", "0:v:0", "-map", "1:a:0"]
     cmd += ["-c:v", preset["vcodec"], "-b:v", preset["bitrate"],
+            "-threads", "1",
             "-pix_fmt", preset["pix_fmt"],
             "-color_primaries", preset["color_primaries"],
             "-color_trc", preset["color_trc"],
@@ -227,7 +228,15 @@ def _ffmpeg_video_cmd(output_path, preset, audio_path=None):
     cmd += ["-map", "0:v:0"]
     if audio_path:
         cmd += ["-map", "1:a:0"]
-    cmd += ["-c:v", preset["vcodec"], "-pix_fmt", preset["pix_fmt"]]
+    # "-threads 1": libx264/libx265 threaded lookahead and rate
+    # control vary with thread scheduling on a shared-CPU machine,
+    # so a multi-threaded encode of identical frames can land on
+    # different bytes run to run (caught in film_pipeline.py
+    # 2026-12-07: the turntable double-render hash failed about
+    # 1 time in 3 while every frame hash stayed identical). One
+    # thread makes identical frames land on identical bytes.
+    cmd += ["-c:v", preset["vcodec"], "-threads", "1",
+            "-pix_fmt", preset["pix_fmt"]]
     if "bitrate" in preset:  # YouTube presets: fixed bitrate, no CRF
         cmd += ["-b:v", preset["bitrate"]]
     else:

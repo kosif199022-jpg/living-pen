@@ -3,16 +3,21 @@
 Run: python3 -m pytest test_film_export_v2.py
 or: python3 test_film_export_v2.py
 """
+import hashlib
 import os
 import sys
+import tempfile
+
+import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_export import (  # noqa: E402
     LOUDNORM_LRA, LOUDNORM_TP, MASTER_LUFS, NARRATION_LUFS,
     ONE_PIECE_MANY_FORMATS, QUIET_MIX_LUFS, YOUTUBE_H264, YOUTUBE_H265,
-    delivery_loudnorm_command, export_preset, loudnorm_apply_filter,
-    loudnorm_measure_filter, reframe_plan, youtube_export_command,
+    delivery_loudnorm_command, export_preset, frames_to_mp4,
+    loudnorm_apply_filter, loudnorm_measure_filter, reframe_plan,
+    youtube_export_command,
 )
 
 _MEASURED = {"measured_I": -18.5, "measured_TP": -3.2,
@@ -148,6 +153,73 @@ def test_delivery_loudnorm_command():
     assert "-ar" in cmd and "48000" in cmd
     assert "loudnorm" in " ".join(cmd)
     assert cmd[-1] == "out.m4a"
+
+
+def _stable_preset():
+    return {"width": 64, "height": 96, "fps": 24,
+            "vcodec": "libx264", "pix_fmt": "yuv420p", "crf": 20,
+            "acodec": "aac", "audio_bitrate": "192k"}
+
+
+def _stable_frames(n=6, w=64, h=96):
+    out = []
+    for i in range(n):
+        f = np.zeros((h, w, 3), dtype=np.uint8)
+        f[:, :, 1] = 100 + i * 10
+        f[10 + i * 5:30 + i * 5, 10:40] = (255, 220, 120)
+        out.append(f)
+    return out
+
+
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        h.update(fh.read())
+    return h.hexdigest()
+
+
+def test_all_video_encodes_are_single_threaded():
+    """Every video encode in film_export is single-threaded.
+
+    libx264/libx265 threaded lookahead / rate control varies with
+    thread scheduling on a shared-CPU machine, so a multi-threaded
+    encode of identical frames can land on different bytes run to
+    run -- caught in film_pipeline.py 2026-12-07, when the
+    turntable double-render hash failed about 1 time in 3 while
+    every frame hash stayed identical. This scan pins the flag at
+    every encode site in this module so a future export cannot
+    reintroduce the flake.
+    """
+    import re
+
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "film_export.py")
+    src = open(path, encoding="utf-8").read()
+    sites = [m.start() for m in re.finditer(r'"-c:v"', src)]
+    assert len(sites) >= 2, "expected at least 2 video encode sites"
+    for pos in sites:
+        window = src[pos:pos + 120]
+        assert '"-threads", "1"' in window, (
+            "video encode without -threads 1 near offset %d" % pos)
+
+
+def test_youtube_export_command_is_single_threaded():
+    for codec in ("h264", "h265"):
+        cmd = youtube_export_command("in.mp4", "out.mp4", codec=codec,
+                                     audio_path="mix.wav")
+        assert "-threads" in cmd, codec
+        assert cmd[cmd.index("-threads") + 1] == "1", codec
+
+
+def test_frames_to_mp4_bytes_are_stable():
+    """Two encodes of the same frames land on identical bytes."""
+    with tempfile.TemporaryDirectory() as d:
+        hashes = []
+        for name in ("a.mp4", "b.mp4", "c.mp4", "d.mp4"):
+            path = os.path.join(d, name)
+            frames_to_mp4(_stable_frames(), path, _stable_preset())
+            hashes.append(_sha256(path))
+        assert hashes[0] == hashes[1] == hashes[2] == hashes[3], hashes
 
 
 if __name__ == "__main__":
