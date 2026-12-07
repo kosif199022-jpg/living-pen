@@ -331,6 +331,7 @@ __all__ = [
     # Available License 1.0 -- model only).
     "list_delivery_presets",
     "delivery_preset_plan",
+    "delivery_approval_plan",
     "render_delivery",
     # Synthetic rig turntable (arabian-guy08/
     # 3d-model-to-animation-pipeline study, MIT -- model only).
@@ -18468,9 +18469,9 @@ def delivery_preset_plan(preset, duration):
     ``max_duration_s``). The plan refuses an unknown
     preset (naming the known ones), a non-numeric or
     out-of-range duration (naming the preset's cap), and
-    returns ``{\"ok\": True, \"fingerprint\": ...}`` with
+    returns ``{"ok": True, "fingerprint": ...}`` with
     the resolved dimensions, fps, bitrates and safe
-    zones, or ``{\"ok\": False, \"errors\": [...]}``.
+    zones, or ``{"ok": False, "errors": [...]}``.
     """
     import hashlib
     import json
@@ -18510,8 +18511,132 @@ def delivery_preset_plan(preset, duration):
     return plan
 
 
+def delivery_approval_plan(preset, duration, artifact_hash, stages,
+                           correlation_id=None):
+    """Plan the human approval gate before a film may be delivered.
+
+    Model only (owner repo ``new`` -- docs/superpowers/plans, HEAD
+    e0a0cc35, no licence declared, patterns only, no code copied):
+    the platform spec makes human approval mandatory before any
+    posting or other side-effecting step, and every material output
+    keeps provenance -- actor, time, correlation id, source refs --
+    with a human final decision after the review rounds (a council
+    consensus is never promoted directly to final authority). The
+    Pen takes that shape for delivery: ``stages`` are the named
+    approval stops for this delivery (for example ``beat_table``,
+    ``look``, ``draft`` -- the cinematic-skill three stops), each
+    with a ``decision`` (``approved``/``rejected``/``pending``), a
+    human ``approver`` (required when approved), and an
+    ``approved_hash`` that must equal ``artifact_hash`` -- an
+    approval recorded against an older artifact is stale and the
+    changed artifact must be approved again, never delivered on
+    the strength of an approval of different content. Optional
+    ``provenance`` per stage carries ``actor`` (which must match
+    the approver when both are given), ``at``, ``correlation_id``
+    and ``source_refs``. Returns ``{"ok": True, "verdict":
+    "deliver", "fingerprint": ...}`` when every stage is
+    approved and fresh, ``"wait"`` while any stage is pending or
+    stale, ``"stop"`` when any stage is rejected. Malformed input
+    (unknown preset, bad duration, empty stages, duplicate stage
+    names, a bad decision, an approval without a human approver,
+    or provenance that does not match) raises ``ValueError`` with
+    the problem named. ``render_delivery`` refuses to encode
+    unless handed an approval plan whose verdict is ``deliver``
+    and whose fingerprint recomputes -- so a delivery can never
+    leave without its approvals.
+    """
+    import hashlib
+    import json
+
+    def _text(value):
+        return str(value or "").strip()
+
+    preset_plan = delivery_preset_plan(preset, duration)
+    if not preset_plan["ok"]:
+        raise ValueError("; ".join(preset_plan["errors"]))
+    artifact = _text(artifact_hash)
+    if not artifact:
+        raise ValueError("artifact_hash is required")
+    if not isinstance(stages, (list, tuple)) or not stages:
+        raise ValueError("at least one approval stage is required")
+    correlation = (_text(correlation_id)
+                   if correlation_id is not None else None)
+    seen, rows = set(), []
+    for stage in stages:
+        if not isinstance(stage, dict):
+            raise ValueError("each approval stage must be a dict")
+        name = _text(stage.get("name"))
+        if not name or name in seen:
+            raise ValueError(
+                "approval stage names must be unique and non-empty")
+        decision = _text(stage.get("decision"))
+        if decision not in ("approved", "rejected", "pending"):
+            raise ValueError(
+                f"stage {name} decision must be approved, "
+                "rejected or pending")
+        approver = _text(stage.get("approver"))
+        if decision == "approved" and not approver:
+            raise ValueError(
+                f"stage {name} approval needs a human approver")
+        approved_hash = _text(stage.get("approved_hash"))
+        provenance = stage.get("provenance") or {}
+        if not isinstance(provenance, dict):
+            raise ValueError(
+                f"stage {name} provenance must be a dict")
+        actor = _text(provenance.get("actor"))
+        at = _text(provenance.get("at"))
+        source_refs = provenance.get("source_refs") or []
+        if not isinstance(source_refs, list) or any(
+                not isinstance(ref, str) or not ref.strip()
+                for ref in source_refs):
+            raise ValueError(
+                f"stage {name} provenance source_refs must be a "
+                "list of non-empty strings")
+        if decision == "approved" and actor and actor != approver:
+            raise ValueError(
+                f"stage {name} provenance actor must match the "
+                "approver")
+        seen.add(name)
+        rows.append({"name": name, "decision": decision,
+                     "approver": approver or None,
+                     "approved_hash": approved_hash or None,
+                     "fresh": decision == "approved" and
+                     approved_hash == artifact,
+                     "provenance": {"actor": actor or None,
+                                    "at": at or None,
+                                    "correlation_id":
+                                        _text(provenance.get(
+                                            "correlation_id")) or None,
+                                    "source_refs":
+                                        [ref.strip()
+                                         for ref in source_refs]}})
+    rejected = [r["name"] for r in rows if r["decision"] == "rejected"]
+    pending = [r["name"] for r in rows if r["decision"] == "pending"]
+    stale = [r["name"] for r in rows
+             if r["decision"] == "approved" and not r["fresh"]]
+    deliver_allowed = not (rejected or pending or stale)
+    verdict = ("deliver" if deliver_allowed else
+               "stop" if rejected else "wait")
+    normalized = {"preset": preset, "duration": float(duration),
+                  "artifact_hash": artifact,
+                  "correlation_id": correlation,
+                  "stages": rows}
+    fingerprint = hashlib.sha256(json.dumps(
+        normalized, sort_keys=True).encode("utf-8")).hexdigest()
+    return {"ok": deliver_allowed, "verdict": verdict,
+            "fingerprint": fingerprint,
+            "deliver_allowed": deliver_allowed,
+            "rejected": rejected, "pending": pending,
+            "stale": stale, "stages": rows,
+            "preset": preset, "duration": float(duration),
+            "artifact_hash": artifact,
+            "correlation_id": correlation,
+            "local_only": True}
+
+
 def render_delivery(plan, draw_frame, out_dir,
-                    filename="delivery.mp4", overwrite=False):
+                    filename="delivery.mp4", overwrite=False,
+                    approval=None):
     """Render one deterministic drawFrame to a delivery preset.
 
     ``draw_frame(t)`` is a pure function of seconds
@@ -18523,14 +18648,20 @@ def render_delivery(plan, draw_frame, out_dir,
     recomputation from the preset + duration reproduces
     its fingerprint, unless ``draw_frame`` is callable,
     and unless every drawn frame has the preset shape.
-    Before encoding, the mid-time frame is drawn twice
-    and compared byte for byte, proving the render path
-    is deterministic. Frames stream to a local ffmpeg
-    (libx264, yuv420p, the preset's video bitrate,
-    faststart, no audio -- the audio bitrate in the plan
-    is recorded for the later mux step). Returns a
-    JSON-serialisable report. Refuses to overwrite an
-    existing MP4 unless ``overwrite=True``.
+    When ``approval`` is given (a ``delivery_approval_plan``
+    result), the render is also refused unless that
+    approval's verdict is ``deliver`` and a fresh
+    recomputation from its preset + duration + artifact
+    hash + stages reproduces its fingerprint -- so a
+    delivery can never be encoded before its human
+    approvals are recorded. Before encoding, the mid-time
+    frame is drawn twice and compared byte for byte,
+    proving the render path is deterministic. Frames
+    stream to a local ffmpeg (libx264, yuv420p, the
+    preset's video bitrate, faststart, no audio -- the
+    audio bitrate in the plan is recorded for the later
+    mux step). Returns a JSON-serialisable report. Refuses
+    to overwrite an existing MP4 unless ``overwrite=True``.
     """
     import hashlib
     import os
@@ -18554,6 +18685,29 @@ def render_delivery(plan, draw_frame, out_dir,
         raise ValueError(
             "delivery preset plan fingerprint mismatch: "
             "the embedded inputs do not match the plan")
+    if approval is not None:
+        if not isinstance(approval, dict) or not approval.get("ok") \
+                or approval.get("verdict") != "deliver" \
+                or "fingerprint" not in approval:
+            blocked = []
+            if isinstance(approval, dict):
+                blocked = (approval.get("rejected") or []) + \
+                    (approval.get("pending") or []) + \
+                    (approval.get("stale") or [])
+            raise ValueError(
+                "delivery approval does not allow delivery"
+                + (f"; blocked stages: {', '.join(blocked)}"
+                   if blocked else ""))
+        expect_approval = delivery_approval_plan(
+            approval["preset"], approval["duration"],
+            approval["artifact_hash"], approval["stages"],
+            approval.get("correlation_id"))
+        if not expect_approval["ok"] \
+                or expect_approval["fingerprint"] \
+                != approval["fingerprint"]:
+            raise ValueError(
+                "delivery approval fingerprint mismatch: the "
+                "embedded stages do not match the approval")
     if not callable(draw_frame):
         raise ValueError("draw_frame must be callable")
     if not isinstance(out_dir, str) or not out_dir.strip():
@@ -18631,6 +18785,10 @@ def render_delivery(plan, draw_frame, out_dir,
             "audio_bitrate_kbps": plan["audio_bitrate_kbps"],
             "deterministic": bool(deterministic),
             "fingerprint": plan["fingerprint"],
+            "approval_verdict": approval["verdict"]
+            if approval is not None else None,
+            "approval_fingerprint": approval["fingerprint"]
+            if approval is not None else None,
             "local_only": True, "paid_routes": False,
             "network_routes": False}
 

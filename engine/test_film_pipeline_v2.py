@@ -6398,6 +6398,166 @@ def test_delivery_preset_render():
             pass
 
 
+def test_delivery_approval_plan_deliver_wait_stop():
+    from film_pipeline import (delivery_approval_plan,
+                               delivery_preset_plan)
+
+    plan = delivery_preset_plan("instagram_reel", 2.0)
+    artifact = plan["fingerprint"]
+    stages = [{"name": "beat_table", "decision": "approved",
+               "approver": "owner", "approved_hash": artifact,
+               "provenance": {"actor": "owner", "at": "2026-12-07",
+                              "correlation_id": "demo-001",
+                              "source_refs": ["rhythm_sheet"]}},
+              {"name": "look", "decision": "approved",
+               "approver": "owner", "approved_hash": artifact},
+              {"name": "draft", "decision": "approved",
+               "approver": "owner", "approved_hash": artifact}]
+    ok = delivery_approval_plan("instagram_reel", 2.0, artifact,
+                                stages, correlation_id="demo-001")
+    assert ok["ok"] and ok["verdict"] == "deliver"
+    assert ok["deliver_allowed"] is True
+    assert ok["rejected"] == [] and ok["pending"] == []
+    assert ok["stale"] == []
+    assert len(ok["fingerprint"]) == 64
+    # One pending stage waits, naming the stage.
+    waiting = delivery_approval_plan(
+        "instagram_reel", 2.0, artifact,
+        [dict(s, decision="pending") if s["name"] == "draft" else s
+         for s in stages])
+    assert waiting["verdict"] == "wait"
+    assert waiting["pending"] == ["draft"]
+    assert waiting["ok"] is False
+    # One rejected stage stops the line.
+    stopped = delivery_approval_plan(
+        "instagram_reel", 2.0, artifact,
+        [dict(s, decision="rejected") if s["name"] == "look" else s
+         for s in stages])
+    assert stopped["verdict"] == "stop"
+    assert stopped["rejected"] == ["look"]
+    # An approval against an older artifact is stale, never fresh.
+    stale = delivery_approval_plan(
+        "instagram_reel", 2.0, artifact,
+        [dict(s, approved_hash="0" * 64)
+         if s["name"] == "beat_table" else s for s in stages])
+    assert stale["verdict"] == "wait"
+    assert stale["stale"] == ["beat_table"]
+    # Bad stages are refused, not planned.
+    for bad_stages in ([], [{"name": "", "decision": "approved",
+                            "approver": "owner",
+                            "approved_hash": artifact}],
+                       [{"name": "a", "decision": "approved",
+                         "approver": "owner",
+                         "approved_hash": artifact},
+                        {"name": "a", "decision": "pending"}],
+                       [{"name": "a", "decision": "maybe"}],
+                       [{"name": "a", "decision": "approved",
+                         "approved_hash": artifact}],
+                       [{"name": "a", "decision": "approved",
+                         "approver": "owner",
+                         "approved_hash": artifact,
+                         "provenance": {"actor": "someone-else"}}],
+                       [{"name": "a", "decision": "approved",
+                         "approver": "owner",
+                         "approved_hash": artifact,
+                         "provenance": {"source_refs": [""]}}],
+                       ["not-a-dict"]):
+        try:
+            delivery_approval_plan("instagram_reel", 2.0, artifact,
+                                   bad_stages)
+            raise AssertionError("bad stages accepted")
+        except ValueError:
+            pass
+    # Unknown preset / bad duration / empty hash are refused.
+    for bad in (lambda: delivery_approval_plan(
+                    "vimeo", 2.0, artifact, stages),
+                lambda: delivery_approval_plan(
+                    "instagram_reel", 0.5, artifact, stages),
+                lambda: delivery_approval_plan(
+                    "instagram_reel", 2.0, "", stages)):
+        try:
+            bad()
+            raise AssertionError("bad approval inputs accepted")
+        except ValueError:
+            pass
+
+
+def test_delivery_approval_plan_fingerprint():
+    from film_pipeline import (delivery_approval_plan,
+                               delivery_preset_plan)
+
+    plan = delivery_preset_plan("instagram_reel", 2.0)
+    artifact = plan["fingerprint"]
+    stages = [{"name": "look", "decision": "approved",
+               "approver": "owner", "approved_hash": artifact}]
+    first = delivery_approval_plan("instagram_reel", 2.0, artifact,
+                                   stages)
+    second = delivery_approval_plan("instagram_reel", 2.0, artifact,
+                                    stages)
+    assert first["fingerprint"] == second["fingerprint"]
+    other_approver = delivery_approval_plan(
+        "instagram_reel", 2.0, artifact,
+        [{"name": "look", "decision": "approved",
+          "approver": "reviewer", "approved_hash": artifact}])
+    assert other_approver["fingerprint"] != first["fingerprint"]
+    other_artifact = delivery_approval_plan(
+        "instagram_reel", 2.0, "1" * 64, stages)
+    assert other_artifact["fingerprint"] != first["fingerprint"]
+
+
+def test_render_delivery_requires_approval():
+    import os
+    import tempfile
+
+    from film_pipeline import (delivery_approval_plan,
+                               delivery_preset_plan, render_delivery)
+    plan = delivery_preset_plan("instagram_reel", 1.0)
+    assert plan["ok"]
+    stages = [{"name": "beat_table", "decision": "approved",
+               "approver": "owner",
+               "approved_hash": plan["fingerprint"]},
+              {"name": "look", "decision": "approved",
+               "approver": "owner",
+               "approved_hash": plan["fingerprint"]},
+              {"name": "draft", "decision": "approved",
+               "approver": "owner",
+               "approved_hash": plan["fingerprint"]}]
+    approved = delivery_approval_plan(
+        "instagram_reel", 1.0, plan["fingerprint"], stages)
+    assert approved["verdict"] == "deliver"
+    with tempfile.TemporaryDirectory() as tmp:
+        # A pending approval refuses the render and writes nothing.
+        pending = delivery_approval_plan(
+            "instagram_reel", 1.0, plan["fingerprint"],
+            [dict(s, decision="pending")
+             if s["name"] == "draft" else s for s in stages])
+        try:
+            render_delivery(plan, _delivery_draw(plan), tmp,
+                            approval=pending)
+            raise AssertionError("pending approval rendered")
+        except ValueError as err:
+            assert "draft" in str(err)
+        assert not os.path.exists(
+            os.path.join(tmp, "delivery.mp4"))
+        # A tampered approval fingerprint is refused.
+        tampered = dict(approved)
+        tampered["fingerprint"] = "0" * 64
+        try:
+            render_delivery(plan, _delivery_draw(plan), tmp,
+                            approval=tampered)
+            raise AssertionError("tampered approval rendered")
+        except ValueError:
+            pass
+        # The approved plan renders and the report carries it.
+        rep = render_delivery(plan, _delivery_draw(plan), tmp,
+                              approval=approved)
+        assert rep["ok"] and rep["frames"] == 30
+        assert rep["approval_verdict"] == "deliver"
+        assert rep["approval_fingerprint"] == \
+            approved["fingerprint"]
+        assert os.path.exists(rep["out_mp4"])
+
+
 def test_list_delivery_presets():
     from film_pipeline import list_delivery_presets
     presets = list_delivery_presets()

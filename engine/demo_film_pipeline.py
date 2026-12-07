@@ -43,6 +43,7 @@ from film_pipeline import (animatic_plan, beat_grid_plan,
                            check_word_alignment,
                            concept_contract_plan,
                            continuity_compare_plan,
+                           delivery_approval_plan,
                            delivery_preset_plan, doubt_proof_plan,
                            draw_flip_frame, draw_lower_third_frame,
                            draw_reading_frame,
@@ -910,17 +911,59 @@ def main():
     # over a platform-ready MP4 instead of a generic export.
     # The lower third sits inside the preset's safe zones
     # (top 270 px / bottom 340 px stay clear of Reels UI).
+    # Delivery approval (owner repo ``new`` model, wired in):
+    # no delivery leaves without its human approvals -- the
+    # three stops (beat table, look, draft) are approved by
+    # the owner against this exact preset fingerprint, with
+    # provenance on the first stage; a pending approval is
+    # shown refusing the render before the approved one
+    # lets it through.
     delivery_preset = delivery_preset_plan("instagram_reel", 2.0)
     assert delivery_preset["ok"], delivery_preset["errors"]
+    delivery_stages = [
+        {"name": "beat_table", "decision": "approved",
+         "approver": "owner",
+         "approved_hash": delivery_preset["fingerprint"],
+         "provenance": {"actor": "owner", "at": "2026-12-07",
+                        "correlation_id": "demo-delivery-001",
+                        "source_refs": ["rhythm_sheet"]}},
+        {"name": "look", "decision": "approved",
+         "approver": "owner",
+         "approved_hash": delivery_preset["fingerprint"]},
+        {"name": "draft", "decision": "approved",
+         "approver": "owner",
+         "approved_hash": delivery_preset["fingerprint"]}]
+    delivery_approval = delivery_approval_plan(
+        "instagram_reel", 2.0, delivery_preset["fingerprint"],
+        delivery_stages, correlation_id="demo-delivery-001")
+    assert delivery_approval["ok"], delivery_approval
+    assert delivery_approval["verdict"] == "deliver"
+    pending_approval = delivery_approval_plan(
+        "instagram_reel", 2.0, delivery_preset["fingerprint"],
+        [dict(stage, decision="pending")
+         if stage["name"] == "draft" else stage
+         for stage in delivery_stages])
+    assert pending_approval["verdict"] == "wait"
     delivery_lt = lower_third_plan(
         name="@elkosif", title="Living Pen · made in code",
         duration=2.0, fps=30, width=1080, height=1920)
     assert delivery_lt["ok"], delivery_lt["errors"]
+    try:
+        render_delivery(
+            delivery_preset,
+            lambda t: draw_lower_third_frame(delivery_lt, t),
+            os.path.join(OUT_DIR, "delivery"),
+            filename="refused.mp4", approval=pending_approval)
+        raise AssertionError("pending approval rendered")
+    except ValueError:
+        pass
     delivery_video = render_delivery(
         delivery_preset,
         lambda t: draw_lower_third_frame(delivery_lt, t),
         os.path.join(OUT_DIR, "delivery"),
-        filename="instagram_reel.mp4", overwrite=True)
+        filename="instagram_reel.mp4", overwrite=True,
+        approval=delivery_approval)
+    delivery_video["approval"] = delivery_approval
     delivery_check = verify_delivery(
         delivery_video["out_mp4"],
         {"duration_s": 2.0, "width": 1080, "height": 1920,
@@ -930,6 +973,7 @@ def main():
     print("delivery:", delivery_video["preset"],
           delivery_video["frames"], "frames,",
           delivery_video["width"], "x", delivery_video["height"],
+          "approval:", delivery_video["approval_verdict"],
           "delivery ok:", delivery_check["ok"])
     print("wrote", delivery_video["out_mp4"],
           delivery_video["sha256"][:16])
