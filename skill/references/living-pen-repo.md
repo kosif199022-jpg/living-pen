@@ -934,10 +934,108 @@
   `3c3804e` (full 3c3804edf75ecfd1e6dc96435a30b7ee0a621514, parent
   e902b0a, HEAD); ls-remote verified HEAD 3c3804e, **871 commits**
   (up from 868); commit pages confirm parents chain e82d0bc →
-  4e81d90 → e902b0a → 3c3804e. Skill-refs commit (this file +
-  `skill/references/api-inventory.md`) follows in phase B — SHA
-  recorded in the run log after upload.
+  4e81d90 → e902b0a → 3c3804e; skill-refs `82030e7` (full
+  82030e750b040a5881456a93ee3ee346110aef5d, parent 3c3804e, HEAD);
+  ls-remote verified HEAD 82030e7, **872 commits** (up from 868);
+  commit pages confirm parents chain e82d0bc → 4e81d90 → e902b0a →
+  3c3804e → 82030e7.
 - **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-08 (cinema merge run, owner order — this run)
+
+- **Repo:** HEAD `82030e7` (verified by read-only ls-remote 2026-12-08
+  00:36 +03; **872 commits**) — the AMV beat-detector run landed 4
+  commits after `e82d0bc`; this run's cinema files are local-only so
+  far (upload pending — browser upload is done by the main agent, not
+  from this subagent run).
+- **Cinema skill merged (owner order 2026-12-08 00:24 «ادمجها في القلم
+  الحي»):** the owner's `cinema-skill.zip` (12 Markdown files, 2,310
+  lines, no code) installed verbatim under
+  `references/cinema/` (+ `README.md` mapping every recipe to the
+  closest Living Pen capability; the last four recipe files are
+  honestly labelled as the source's untested extended library).
+- **Ported to code (executable slice):** `film_check.py`
+  `cinema_shot_plan` (validated Step-3 shot brief — Shot / Design /
+  Animation / Lighting / Finish / Assets / Output; 9:16 1080×1920 or
+  16:9, 30 fps; widget 3 s / cinematic 4–6 s / slow reveal 8 s) +
+  `cinema_brief_text` + `cinema_house_check` (10 house rules:
+  `cinema_camera_move`, `cinema_parallax`, `cinema_text_in_frame`
+  at start/middle/end probes, `cinema_one_idea`,
+  `cinema_light`, `cinema_light_haze`, `cinema_grain` ≤0.05,
+  `cinema_bloom` thin-edge, `cinema_label_square`,
+  `cinema_duration`) + `cinema_check_report`; wired into
+  `check_storyboard` / `check_report` via `cinema_plans={shot_id:
+  plan}`. No Blender, no Higgsfield, no paid service added — code
+  only, NumPy/Pillow/ffmpeg. Audio handling untouched (the skill's
+  shots are silent; the pipeline keeps its audio).
+- **Proof:** `demo_film_check.py` — good case-file desk shot 0
+  findings vs a deliberately bad shot firing all 10 rules; rendered
+  start/middle/end test-frame sheet
+  `film_demo_out/cinema_test_frame_sheet.png` (sha256 `1e0bf1cd…`)
+  + `cinema_test_frame.mp4` (540×960, 30 fps, 1.5 s, 45 frames,
+  sha256 `e9c54b2b…`) + `cinema_house_check_report.json`
+  (sha256 `aaaf6989…`). Demo re-run in build, skill and program
+  copies: byte-identical proofs in all three trees.
+- **Tests:** film suite **844/844** across 18 files (was 832/832;
+  `test_film_check_v2.py` 88/88, was 76/76; `test_film_check.py`
+  12/12). `film_check.py` / `test_film_check_v2.py` /
+  `demo_film_check.py` byte-identical across build / skill /
+  program copies (md5 `3b23999d…`, `8e987c8e…`, `b4b81724…`).
+- **Docs synced:** `SKILL.md` (844/844 + cinema bullet),
+  `references/api-inventory.md` (cinema functions listed),
+  this file. Lesson totals untouched — cinema docs are not lessons;
+  PROGRESS.md not modified.
+- **Queued for later dev-10min runs:** per-recipe plan ports in
+  priority order — documentary callout card → map route trace →
+  product turntable → archive photo parallax → miniature room →
+  domino chain (recorded in the dev-10min state file).
+- **Still blocked:** v1.3 program rebuild awaits the owner's
+  go-ahead. The old uploaded `SKILL.md` (el-ragel-wel-sit, 2
+  methods) was NOT installed anywhere — the installed skill is
+  newer (3 methods + teach/).
+
+## Verified state 2026-12-08 (skill-audit run, this skill rotation)
+
+- **Repo:** HEAD `82030e7` (verified by read-only ls-remote 2026-12-08
+  00:37 +03; **872 commits**) — pre-check held; the cinema merge
+  (above) is still local-only, upload pending this run.
+- **Skill audit — cinema port verified live:** film suite **844/844**
+  across the 18 test files in the skill copy (832/832 re-run minutes
+  before the cinema files landed, then `test_film_check_v2.py`
+  re-run **88/88** after; 844 = 832 − 76 + 88), director 67/67 +
+  19/19, unittest trio 86/86, `test_beat_sync_v2.py` 28/28, all 8
+  `demo_film_*.py` + `demo_pen_director.py` exit 0, `beat_sync.py`
+  demo OK (120 BPM 15/15 + 160 BPM 20/20, 100%). Cinema demo
+  re-run: `cinema_test_frame.mp4` byte-identical sha256
+  `e9c54b2b…` + `cinema_house_check_report.json` byte-identical.
+- **Stale docs fixed (3, all in SKILL.md):** re-verified line
+  2026-12-07 / 832/832 / 7 demos → 2026-12-08 / 844/844 / 8 demos;
+  film-pipeline bullet counts date 2026-12-07 → 2026-12-08; "the 7
+  demo_film_*.py" → 8 (8 files on disk, all exit 0). Zero "832/832"
+  left in SKILL.md. Sync: `film_check.py` +
+  `test_film_check_v2.py` + `demo_film_check.py` byte-identical
+  build == skill == program; `beat_sync.py` + test byte-identical
+  across all three; `api-inventory.md` byte-identical build ==
+  skill. Program-tree skill/references + SKILL.md still the frozen
+  v1.2 snapshot (v1.3 blocked) — intentionally untouched.
+- **Discovery sweep (subagent, (g)):** talsiach/take-one STUDIED
+  (MIT, 535 stars, HEAD 9ddc7e5 — PORT CANDIDATE HIGH);
+  mahmadmanzoor/reel-studio STUDIED (MIT, 1 star, HEAD a01f962 —
+  PORT CANDIDATE HIGH); voyager-so/vork STUDIED (source-available
+  Preview License — STUDY-ONLY / DO-NOT-EMBED, GPU-bound);
+  2boysfromtown/markerless-mocap STUDIED (MIT, 0 stars, HEAD
+  2d54f12e — STUDY-ONLY LOW, UE5 + GPU); VisualxIntelligence/
+  motion-tools-and-skills docs/techniques.md read (MIT, 30 stars,
+  HEAD 682eb5e5 — PORT CANDIDATE HIGH, Arabic typography rules);
+  charlie947/motion-graphics-skills STUDIED (MIT, 935 stars, HEAD
+  229022eb — PORT CANDIDATE MEDIUM-HIGH). Fresh sweep NEW queue:
+  CyberSealNull/kinetic-lyric-pv (HIGH, MIT, 3 stars, HEAD ae4e637e
+  — NEXT study), andyhuo520/vibe-knowledge (MEDIUM, MIT, 1,083
+  stars, HEAD c3a13a85), enraidev/lyricsenrai (MEDIUM, MIT, 65
+  stars, HEAD 329a8fd7). Discovery log 896 → 952 lines (verified
+  append-only, head intact).
+- **Still blocked:** v1.3 program rebuild awaits the owner's
+  go-ahead.
 
 ## Verified state 2026-12-03 (superseded by the 2026-12-04 state above)
 
