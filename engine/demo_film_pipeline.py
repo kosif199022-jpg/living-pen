@@ -30,7 +30,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       lower_third/lower_third.mp4 + lower_third_report.json,
       render_budget/glow/lower_third.mp4
       + render_budget_report.json,
-      delivery/instagram_reel.mp4 + delivery_report.json.
+      delivery/instagram_reel.mp4 + delivery_report.json,
+      loudness/loudness_demo.mp4 + loudness_report.json.
 """
 import json
 import os
@@ -980,6 +981,61 @@ def main():
     with open(os.path.join(OUT_DIR, "delivery_report.json"),
               "w", encoding="utf-8") as fh:
         json.dump(delivery_video, fh, indent=2)
+
+    # Post-encode loudness (reel-studio / motion-pack model, MIT --
+    # studied 2026-12-07): the delivered master is certified at
+    # -14 LUFS with its true peak measured AFTER the AAC encode,
+    # not on the pre-encode mix. A tone mastered to -14 LUFS is
+    # muxed into the delivery MP4, then verify_delivery measures
+    # the encoded file itself.
+    import hashlib
+    import subprocess
+
+    loudness_dir = os.path.join(OUT_DIR, "loudness")
+    os.makedirs(loudness_dir, exist_ok=True)
+    master_wav = os.path.join(loudness_dir, "tone14.wav")
+    norm = subprocess.run(
+        ["ffmpeg", "-y", "-v", "error",
+         "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+         "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+         "-c:a", "pcm_s16le", master_wav],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert norm.returncode == 0, \
+        norm.stderr.decode("utf-8", "replace")[-500:]
+    loudness_mp4 = os.path.join(loudness_dir, "loudness_demo.mp4")
+    mux = subprocess.run(
+        ["ffmpeg", "-y", "-v", "error",
+         "-i", delivery_video["out_mp4"], "-i", master_wav,
+         "-map", "0:v:0", "-map", "1:a:0",
+         "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+         "-shortest", loudness_mp4],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert mux.returncode == 0, \
+        mux.stderr.decode("utf-8", "replace")[-500:]
+    loudness_check = verify_delivery(
+        loudness_mp4,
+        {"duration_s": 2.0, "width": 1080, "height": 1920,
+         "fps": 30, "expect_audio": True},
+        target_lufs=-14.0, lufs_tolerance_lu=1.0)
+    assert loudness_check["ok"], loudness_check
+    digest = hashlib.sha256()
+    with open(loudness_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    loudness_report = {
+        "out_mp4": loudness_mp4, "sha256": digest.hexdigest(),
+        "bytes": os.path.getsize(loudness_mp4),
+        "delivery": loudness_check}
+    print("loudness: integrated",
+          loudness_check["measurements"]["integrated_lufs"],
+          "LUFS, true peak",
+          loudness_check["measurements"]["true_peak_dbtp"],
+          "dBTP, delivery ok:", loudness_check["ok"])
+    print("wrote", loudness_mp4,
+          digest.hexdigest()[:16])
+    with open(os.path.join(OUT_DIR, "loudness_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(loudness_report, fh, indent=2)
 
     # Turntable loop (arabian-guy08/3d-model-to-animation-pipeline
     # model, MIT -- studied 2026-12-07): the Pen's synthetic rig

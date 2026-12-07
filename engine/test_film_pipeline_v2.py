@@ -5608,6 +5608,132 @@ def test_render_workprint_and_verify_delivery():
         assert heard["checks"]["peak_headroom"] is True
 
 
+def test_verify_delivery_ebur128_passes_at_minus_14():
+    import subprocess
+    import tempfile
+
+    from film_pipeline import render_workprint, verify_delivery
+    arc = _workprint_arc()
+    doubt = _workprint_doubt(arc)
+    with tempfile.TemporaryDirectory() as tmp:
+        # A tone mastered to -14 LUFS with loudnorm, then muxed
+        # to AAC by render_workprint: the check measures the
+        # ENCODED file, so the -14 must survive the encode.
+        wav = os.path.join(tmp, "tone.wav")
+        _workprint_tone_wav(wav)
+        master = os.path.join(tmp, "tone14.wav")
+        norm = subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", wav,
+             "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+             "-c:a", "pcm_s16le", master],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        assert norm.returncode == 0, \
+            norm.stderr.decode("utf-8", "replace")[-500:]
+        rep = render_workprint(
+            arc, doubt, _workprint_draw,
+            os.path.join(tmp, "wp"), fps=24, audio_path=master)
+        assert rep["audio_present"] is True
+        # With no target named the check measures only: the
+        # integrated value is reported and the gate passes.
+        measured = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 3.0, "width": 270, "height": 480,
+             "fps": 24, "expect_audio": True})
+        assert measured["ok"], measured
+        assert measured["checks"]["integrated_loudness"] is True
+        assert abs(measured["measurements"]["integrated_lufs"]
+                   - (-14.0)) <= 1.0
+        # With the -14 LUFS target named, the same file is
+        # certified against it.
+        check = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 3.0, "width": 270, "height": 480,
+             "fps": 24, "expect_audio": True},
+            target_lufs=-14.0, lufs_tolerance_lu=1.0)
+        assert check["ok"], check
+        assert check["checks"]["integrated_loudness"] is True
+        assert check["checks"]["true_peak"] is True
+        assert abs(check["measurements"]["integrated_lufs"]
+                   - (-14.0)) <= 1.0
+        assert check["measurements"]["true_peak_dbtp"] <= -1.0
+        assert check["measurements"]["loudness_range_lu"] \
+            is not None
+
+
+def test_verify_delivery_ebur128_fails_off_target_and_hot_peak():
+    import tempfile
+
+    from film_pipeline import render_workprint, verify_delivery
+    arc = _workprint_arc()
+    doubt = _workprint_doubt(arc)
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = os.path.join(tmp, "tone.wav")
+        _workprint_tone_wav(wav)
+        rep = render_workprint(
+            arc, doubt, _workprint_draw,
+            os.path.join(tmp, "wp"), fps=24, audio_path=wav)
+        # The plain 0.5 sine measures about -9.7 LUFS integrated
+        # with a true peak about -2.4 dBTP -- far from the -14
+        # LUFS target and hotter than a -10 dBTP ceiling.
+        off = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 3.0, "width": 270, "height": 480,
+             "fps": 24, "expect_audio": True},
+            target_lufs=-14.0, lufs_tolerance_lu=0.5)
+        assert not off["ok"]
+        assert off["checks"]["integrated_loudness"] is False
+        assert -11.0 < off["measurements"]["integrated_lufs"] \
+            < -8.0
+        hot = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 3.0, "width": 270, "height": 480,
+             "fps": 24, "expect_audio": True},
+            max_true_peak_dbtp=-10.0)
+        assert not hot["ok"]
+        assert hot["checks"]["true_peak"] is False
+        assert -4.0 < hot["measurements"]["true_peak_dbtp"] \
+            < -1.0
+
+
+def test_verify_delivery_ebur128_video_only_and_bad_params():
+    import tempfile
+
+    from film_pipeline import render_workprint, verify_delivery
+    arc = _workprint_arc()
+    doubt = _workprint_doubt(arc)
+    with tempfile.TemporaryDirectory() as tmp:
+        rep = render_workprint(
+            arc, doubt, _workprint_draw,
+            os.path.join(tmp, "wp"), fps=24)
+        check = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 3.0, "width": 270, "height": 480,
+             "fps": 24, "expect_audio": False})
+        assert check["ok"], check
+        assert check["checks"]["integrated_loudness"] is True
+        assert check["checks"]["true_peak"] is True
+        assert check["measurements"]["integrated_lufs"] is None
+        assert check["measurements"]["true_peak_dbtp"] is None
+        # An explicit None target is the measure-only default.
+        none_target = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 3.0, "width": 270, "height": 480,
+             "fps": 24, "expect_audio": False},
+            target_lufs=None)
+        assert none_target["ok"], none_target
+        for bad in ({"target_lufs": 5.0},
+                    {"target_lufs": -80.0},
+                    {"lufs_tolerance_lu": -1.0},
+                    {"max_true_peak_dbtp": -100.0}):
+            try:
+                verify_delivery(rep["out_mp4"], **bad)
+                raise AssertionError(
+                    "bad loudness params were accepted: "
+                    + repr(bad))
+            except ValueError:
+                pass
+
+
 def _flip_plan():
     from film_pipeline import flip_transition_plan
     return flip_transition_plan(

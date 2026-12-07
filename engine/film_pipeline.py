@@ -15985,7 +15985,8 @@ def render_workprint(arc_plan, doubt_plan, draw_frame, out_dir,
 
 
 def verify_delivery(path, expected=None, max_peak_dbfs=-1.0,
-                    min_mean_db=None):
+                    min_mean_db=None, target_lufs=None,
+                    lufs_tolerance_lu=1.0, max_true_peak_dbtp=-1.0):
     """Verify the delivered master by measurement (step 5).
 
     Model only (make-the-film study, Apache-2.0): the exported
@@ -16001,7 +16002,28 @@ def verify_delivery(path, expected=None, max_peak_dbfs=-1.0,
     a clean full decode, the exact duration within 0.1 s, the
     video/audio stream durations within 0.15 s of each other,
     and ``volumedetect`` loudness (mean/max) with a peak-headroom
-    ceiling (default -1.0 dBFS). ``audio_heard`` is True only
+    ceiling (default -1.0 dBFS). On top of that, when an audio
+    stream exists, the delivered file's loudness is measured the
+    broadcast way -- FFmpeg ``ebur128`` (EBU R128, BS.1770) on
+    the encoded file itself, after the AAC encode, not on the
+    pre-encode mix (reel-studio / motion-pack model, MIT --
+    model only) -- and the measurements are always reported
+    (``integrated_lufs``, ``loudness_range_lu``,
+    ``true_peak_dbtp``). The true peak is always gated against
+    ``max_true_peak_dbtp`` (default -1.0 dBTP, the same safety
+    ceiling as ``peak_headroom``). The integrated-loudness gate
+    only applies when the caller names a ``target_lufs`` (the
+    -14 LUFS master target the Pen's delivery presets aim for):
+    with no target the check passes vacuously and the caller
+    just reads the measurement -- a delivered file's audio is
+    often a reference track, not a -14 master, so the gate must
+    not fail it by default. When a target is named, the
+    integrated loudness must sit within ``lufs_tolerance_lu``
+    of it; a silent or unmeasurable track cannot be certified
+    at the target, so ``integrated_loudness`` is False for it.
+    A file with no audio stream passes both new checks
+    vacuously, like ``peak_headroom`` does.
+    ``audio_heard`` is True only
     when an audio stream exists and its mean volume is above
     -60 dB -- a silent track counts as unheard. Returns a
     JSON-serialisable report; ``ok`` is False (never a raise)
@@ -16013,19 +16035,36 @@ def verify_delivery(path, expected=None, max_peak_dbfs=-1.0,
     import subprocess
 
     expected = dict(expected or {})
+    if target_lufs is not None and (
+            not _workprint_number(target_lufs)
+            or not -70.0 <= float(target_lufs) <= 0.0):
+        raise ValueError(
+            "target_lufs must be None or a number in -70..0")
+    if not _workprint_number(lufs_tolerance_lu) \
+            or not 0.0 <= float(lufs_tolerance_lu) <= 10.0:
+        raise ValueError(
+            "lufs_tolerance_lu must be a number in 0..10")
+    if not _workprint_number(max_true_peak_dbtp) \
+            or not -70.0 <= float(max_true_peak_dbtp) <= 0.0:
+        raise ValueError(
+            "max_true_peak_dbtp must be a number in -70..0")
     measurements = {"duration_s": None, "width": None,
                     "height": None, "fps": None,
                     "video_codec": None, "has_audio": False,
                     "audio_codec": None,
                     "video_duration_s": None,
                     "audio_duration_s": None,
-                    "mean_volume_db": None, "max_volume_db": None}
+                    "mean_volume_db": None, "max_volume_db": None,
+                    "integrated_lufs": None,
+                    "loudness_range_lu": None,
+                    "true_peak_dbtp": None}
     checks = {"exists": os.path.exists(str(path)) if path else False,
               "clean_decode": False, "video_codec_h264": False,
               "resolution": False, "fps": False,
               "audio_present": False, "exact_duration": False,
               "av_sync": False, "peak_headroom": False,
-              "mean_loudness": False}
+              "mean_loudness": False,
+              "integrated_loudness": False, "true_peak": False}
     report = {"ok": False, "checks": checks,
               "measurements": measurements, "audio_heard": False,
               "local_only": True, "paid_routes": False,
@@ -16117,6 +16156,61 @@ def verify_delivery(path, expected=None, max_peak_dbfs=-1.0,
             # Silent track: no peak exists to exceed the ceiling;
             # the silence itself is reported via audio_heard=False.
             checks["peak_headroom"] = True
+        # EBU R128 on the encoded file itself: integrated loudness,
+        # loudness range and true peak, measured after the AAC
+        # encode -- a pre-encode mix measurement would not catch
+        # what the encoder did to the level.
+        ebu = subprocess.run(
+            ["ffmpeg", "-v", "info", "-i", str(path), "-vn",
+             "-af", "ebur128=peak=true", "-f", "null", "-"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        ebu_text = ebu.stderr.decode("utf-8", "replace")
+        # Only the Summary block holds the final values: the
+        # per-frame lines above it print running momentary /
+        # integrated figures (a file that starts quiet reports
+        # I: -70.0 LUFS there), and audio_v25._ebur128 does the
+        # same slice. Without it the first running value wins.
+        summary_at = ebu_text.rfind("Summary:")
+        summary = ebu_text[summary_at:] if summary_at >= 0 else ""
+
+        def _ebu(name, unit):
+            match = re.search(
+                name + r":\s*(-?inf|-?\d+(?:\.\d+)?)\s*" + unit,
+                summary)
+            if not match or match.group(1) == "-inf":
+                return None
+            return float(match.group(1))
+
+        measurements["integrated_lufs"] = _ebu("I", "LUFS")
+        measurements["loudness_range_lu"] = _ebu("LRA", "LU")
+        # This FFmpeg build prints the true peak as dBFS; older
+        # builds print dBTP -- accept either unit for the value.
+        measurements["true_peak_dbtp"] = _ebu(
+            "Peak", r"dB(?:FS|TP)")
+        if measurements["integrated_lufs"] is not None:
+            if target_lufs is None:
+                # No target named: measure-only, the gate does
+                # not apply (see the docstring).
+                checks["integrated_loudness"] = True
+            else:
+                checks["integrated_loudness"] = abs(
+                    measurements["integrated_lufs"]
+                    - float(target_lufs)) \
+                    <= float(lufs_tolerance_lu)
+        else:
+            # Silent or unmeasurable track: no integrated
+            # loudness exists to sit at the target, so it cannot
+            # be certified when a target is named; with no
+            # target the silence itself is reported via
+            # audio_heard=False.
+            checks["integrated_loudness"] = target_lufs is None
+        if measurements["true_peak_dbtp"] is not None:
+            checks["true_peak"] = measurements["true_peak_dbtp"] \
+                <= float(max_true_peak_dbtp)
+        else:
+            # No peak exists to exceed the ceiling (same
+            # convention as peak_headroom for a silent track).
+            checks["true_peak"] = True
         if min_mean_db is not None:
             checks["mean_loudness"] = \
                 measurements["mean_volume_db"] is not None and \
@@ -16129,6 +16223,8 @@ def verify_delivery(path, expected=None, max_peak_dbfs=-1.0,
     else:
         checks["peak_headroom"] = True
         checks["mean_loudness"] = True
+        checks["integrated_loudness"] = True
+        checks["true_peak"] = True
     report["ok"] = all(checks.values())
     return report
 
