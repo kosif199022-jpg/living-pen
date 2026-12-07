@@ -98,8 +98,10 @@
 
 ## Verified state 2026-12-07 (evidence-wall run, this skill rotation)
 
-- **Repo:** HEAD `5d309c1` (798 commits, verified by read-only ls-remote
-  2026-12-07 ~18:06 +03; was `13550a1` at the 16:30 check).
+- **Repo:** HEAD `fd4e28d` (802 commits, verified by read-only ls-remote
+  2026-12-07 ~18:15 +03; was `5d309c1`/798 at the 18:06 check). The
+  evidence-wall slice was uploaded in 4 commits during this run: engine
+  `f803020`, docs `97f0295`, SKILL.md `974c86c`, skill-refs `fd4e28d`.
 - **Film pipeline:** `film_pipeline.py` 35,834 lines (was 34,231 — the
   evidence-wall slice added 1,603 lines: `evidence_wall_plan` +
   `draw_evidence_wall_frame` + `evidence_wall_frame_hash` +
