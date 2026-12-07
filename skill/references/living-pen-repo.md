@@ -96,6 +96,39 @@
   living-pen); the repo was built by browser upload. Do not run more API probes
   unless the owner reports a verified App change.
 
+## Verified state 2026-12-07 (audit/refactor run, this skill rotation)
+
+- **Repo:** HEAD `13550a1` (795 commits, verified by read-only ls-remote
+  2026-12-07 ~16:30 +03; was `2682427` at the 2026-12-05 check).
+- **Film pipeline:** `film_pipeline.py` 34,231 lines (was 34,338 — audit
+  dedup removed 107 lines: the reel-output validation block, pasted into 26
+  render functions, is now two shared helpers `_validate_out_dir` +
+  `_validate_reel_output`; a module-level `import os` was added — the file
+  previously imported `os` only inside functions, so the helpers'
+  `os.path.basename` raised NameError until the import landed; the 33
+  failing render end-to-end tests caught it, and the suite re-ran green).
+  Tests 797/797 across the 18 film test files (incl.
+  test_film_pipeline_v2.py 418/418); demo re-run exit 0 with all 246 prior
+  MP4/PNG/JSON proofs byte-identical.
+- **Skill audit:** SKILL.md counts (797/797, 418/418, 86/86 unittest, 67/67
+  Director, 19/19 Director v2) all re-verified true in the skill copy;
+  api-inventory build copy == skill copy (116 lines incl. this run's audit
+  entry). AST scan: 0 duplicate top-level function bodies across all 260
+  engine files; all 500 top-level defs in `film_pipeline.py` in `__all__`
+  where public; no unused private defs.
+- **Teaching corpus:** unchanged — PROGRESS.md untouched since 2026-12-05
+  14:20; teaching still stalled, zero active workers (the coordinator owns
+  it).
+- **Program tree:** `living-pen-program/skill/` docs are the frozen v1.2
+  snapshot (74/74-era counts, HEAD `25e8323`) — NOT synced; the v1.3 rebuild
+  is still blocked on the owner's go-ahead. The program tree's `engine/`
+  files ARE current (synced by the dev runs), so the tree stays mixed until
+  v1.3 lands.
+- **Discovery:** NEW Moh4696/cinematic-skill (MIT, 739 stars, code-drawn
+  evidence-wall documentaries — HIGH priority next study) +
+  Vincentwei1021/anything2explainer (3,066 stars, Remotion explainers);
+  see the discovery log.
+
 ## Verified state 2026-12-03 (superseded by the 2026-12-04 state above)
 
 - **Verified 2026-12-03 ~00:47** (fresh `git clone` + full-tree diff against
