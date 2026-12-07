@@ -60,6 +60,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            draw_doodle_frame,
                            draw_evidence_wall_frame,
                            draw_handdraw_frame,
+                           draw_painting_reveal_frame,
                            handdraw_narration_plan,
                            draw_papercraft_frame,
                            papercraft_frame_hash,
@@ -68,11 +69,14 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            render_doodle_reel,
                            render_evidence_wall_reel,
                            render_handdraw_reel,
+                           render_painting_reveal_reel,
                            render_papercraft_reel,
                            cel_story_plan,
                            draw_cel_story_frame,
                            evidence_wall_frame_hash,
                            evidence_wall_plan,
+                           painting_reveal_frame_hash,
+                           painting_reveal_plan,
                            draw_flip_frame,
                            draw_green_screen_captions_frame,
                            draw_lower_third_frame,
@@ -2263,6 +2267,90 @@ def main():
             OUT_DIR, "evidence_wall_report.json"),
             "w", encoding="utf-8") as fh:
         json.dump(_evidence_video, fh, indent=2,
+                  ensure_ascii=False)
+    # Painting reveal: a pencil morning landscape -- the
+    # sun, hill, tree and bird draw themselves top-first,
+    # oil colour rises from the valley floor, the pencil
+    # dissolves, and the painting wakes and breathes while
+    # the camera pushes in.
+    _painting_sun = [(150, 150), (138, 178), (110, 190),
+                     (82, 178), (70, 150), (82, 122),
+                     (110, 110), (138, 122)]
+    _painting = {
+        "lines": [
+            {"text": "A pencil draws the morning hills"},
+            {"text": "Colour rises from the valley floor"},
+            {"text": "The painting wakes and breathes"}],
+        "strokes": [
+            {"points": [[40, 700], [180, 600], [320, 680],
+                        [500, 600]], "width": 3},
+            {"points": [[x, y] for x, y in _painting_sun],
+             "width": 3},
+            {"points": [[400, 650], [400, 520]], "width": 4},
+            {"points": [[300, 250], [320, 270], [340, 250]],
+             "width": 3}],
+        "washes": [
+            {"kind": "ellipse", "rect": [350, 430, 470, 540],
+             "fill": (70, 140, 80), "order": 3},
+            {"kind": "rect", "rect": [0, 0, 540, 500],
+             "fill": (173, 216, 230), "order": 0},
+            {"kind": "ellipse", "rect": [70, 110, 150, 190],
+             "fill": (250, 210, 90), "order": 2},
+            {"kind": "polygon",
+             "points": [[0, 700], [180, 600], [360, 680],
+                        [540, 600], [540, 960], [0, 960]],
+             "fill": (120, 180, 110), "order": 1}],
+        "living": [
+            {"kind": "sway",
+             "shape": {"kind": "ellipse",
+                       "rect": [350, 430, 470, 540],
+                       "fill": (70, 140, 80)},
+             "amplitude": 6.0, "period_s": 2.0},
+            {"kind": "shimmer",
+             "shape": {"kind": "ellipse",
+                       "rect": [70, 110, 150, 190],
+                       "fill": (250, 210, 90)},
+             "amplitude": 0.0, "period_s": 1.5}],
+    }
+    _painting_plan = painting_reveal_plan(
+        _painting, duration_s=7.45)
+    assert _painting_plan["ok"], _painting_plan["errors"]
+    _painting_video = render_painting_reveal_reel(
+        _painting_plan, os.path.join(OUT_DIR, "painting_reveal"),
+        t0=0.0, t1=7.45, overwrite=True)
+    _painting_delivery = verify_delivery(
+        _painting_video["out_mp4"],
+        {"duration_s": 7.45, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert _painting_delivery["ok"], _painting_delivery
+    _painting_video["delivery"] = _painting_delivery
+    print("painting_reveal:", _painting_video["frames"],
+          "frames,", _painting_video["stroke_count"],
+          "strokes,", _painting_video["wash_count"],
+          "washes, delivery ok:", _painting_delivery["ok"])
+    print("wrote", _painting_video["out_mp4"],
+          _painting_video["sha256"][:16])
+    from PIL import Image as _PaintingImage
+
+    _painting_still = draw_painting_reveal_frame(
+        _painting_plan, 1.5)
+    _PaintingImage.fromarray(_painting_still).save(os.path.join(
+        OUT_DIR, "painting_reveal",
+        "painting_reveal_t15.png"))
+    _painting_still = draw_painting_reveal_frame(
+        _painting_plan, 4.0)
+    _PaintingImage.fromarray(_painting_still).save(os.path.join(
+        OUT_DIR, "painting_reveal",
+        "painting_reveal_t40.png"))
+    _painting_still = draw_painting_reveal_frame(
+        _painting_plan, 6.5)
+    _PaintingImage.fromarray(_painting_still).save(os.path.join(
+        OUT_DIR, "painting_reveal",
+        "painting_reveal_t65.png"))
+    with open(os.path.join(
+            OUT_DIR, "painting_reveal_report.json"),
+            "w", encoding="utf-8") as fh:
+        json.dump(_painting_video, fh, indent=2,
                   ensure_ascii=False)
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.

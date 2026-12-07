@@ -11903,6 +11903,344 @@ def test_evidence_wall_render_end_to_end():
             raise AssertionError("overwrite without flag rendered")
 
 
+def _painting_reveal_painting():
+    """A morning landscape: sun, hill, tree, bird.
+
+    Strokes are listed hill-first and washes canopy-first
+    on purpose, so the plan's top-first / order sorting is
+    actually exercised. Three lines, 17 words, 7.45 s.
+    """
+    sun = [(150, 150), (138, 178), (110, 190), (82, 178),
+           (70, 150), (82, 122), (110, 110), (138, 122)]
+    return {
+        "lines": [
+            {"text": "A pencil draws the morning hills"},
+            {"text": "Colour rises from the valley floor"},
+            {"text": "The painting wakes and breathes"}],
+        "strokes": [
+            {"points": [[40, 700], [180, 600], [320, 680],
+                        [500, 600]], "width": 3},
+            {"points": [[x, y] for x, y in sun], "width": 3},
+            {"points": [[400, 650], [400, 520]], "width": 4},
+            {"points": [[300, 250], [320, 270], [340, 250]],
+             "width": 3}],
+        "washes": [
+            {"kind": "ellipse", "rect": [350, 430, 470, 540],
+             "fill": (70, 140, 80), "order": 3},
+            {"kind": "rect", "rect": [0, 0, 540, 500],
+             "fill": (173, 216, 230), "order": 0},
+            {"kind": "ellipse", "rect": [70, 110, 150, 190],
+             "fill": (250, 210, 90), "order": 2},
+            {"kind": "polygon",
+             "points": [[0, 700], [180, 600], [360, 680],
+                        [540, 600], [540, 960], [0, 960]],
+             "fill": (120, 180, 110), "order": 1}],
+        "living": [
+            {"kind": "sway",
+             "shape": {"kind": "ellipse",
+                       "rect": [350, 430, 470, 540],
+                       "fill": (70, 140, 80)},
+             "amplitude": 6.0, "period_s": 2.0},
+            {"kind": "shimmer",
+             "shape": {"kind": "ellipse",
+                       "rect": [70, 110, 150, 190],
+                       "fill": (250, 210, 90)},
+             "amplitude": 0.0, "period_s": 1.5}],
+    }
+
+
+def _pr_box(frame, cx, cy, r=2):
+    """Mean RGB + darkest channel-sum of a small box."""
+    box = frame[cy - r:cy + r + 1, cx - r:cx + r + 1]
+    flat = box.reshape(-1, 3)
+    return (tuple(int(v) for v in flat.mean(axis=0)),
+            int(flat.sum(axis=1).min()))
+
+
+def test_painting_reveal_plan_ok_and_fingerprint():
+    """A painting-reveal plan phases pencil, colour, dissolve,
+    living -- and fingerprints its inputs.
+
+    17 words over a 6.0 s story speak at 2.833333 w/s; the
+    phases are pencil [1.0, 3.1], colour [3.1, 5.2],
+    dissolve [5.2, 6.1], living [6.1, 7.0]. Strokes sort
+    top-first (sun, bird, trunk, hill) whatever order they
+    were listed in, each island drawing over 0.525 s and
+    dissolving over 0.225 s; washes sort by order (sky,
+    hill, sun, canopy) and rise over staggered 1.05 s
+    windows. Captions wrap into two lines. The same
+    painting plans the same fingerprint twice; a different
+    seed or look plans a different one.
+    """
+    from film_pipeline import painting_reveal_plan
+
+    plan = painting_reveal_plan(_painting_reveal_painting(),
+                                duration_s=7.45)
+    assert plan["ok"], plan["errors"]
+    assert plan["shot_count"] == 3
+    assert plan["line_count"] == 3
+    assert plan["stroke_count"] == 4
+    assert plan["wash_count"] == 4
+    assert plan["living_count"] == 2
+    assert plan["total_frames"] == 179
+    assert plan["pace_wps"] == 2.833333
+    assert plan["phases"] == {"pencil": [1.0, 3.1],
+                              "colour": [3.1, 5.2],
+                              "dissolve": [5.2, 6.1],
+                              "living": [6.1, 7.0]}
+    assert plan["shots"][0]["t0"] == 1.0
+    assert plan["shots"][0]["t1"] == 3.117647
+    assert plan["shots"][1]["t0"] == 3.117647
+    assert plan["shots"][1]["t1"] == 5.235294
+    assert plan["shots"][2]["t0"] == 5.235294
+    assert plan["shots"][2]["t1"] == 7.0
+    assert plan["shots"][0]["caption_lines"] == [[0, 4],
+                                                 [5, 5]]
+    assert plan["shots"][1]["caption_lines"] == [[0, 4],
+                                                 [5, 5]]
+    assert plan["shots"][2]["caption_lines"] == [[0, 3],
+                                                 [4, 4]]
+    assert plan["shots"][0]["word_times"][0] == {
+        "word": "A", "t0": 1.0, "t1": 1.352941}
+    assert plan["shots"][0]["word_times"][5] == {
+        "word": "hills", "t0": 2.764706, "t1": 3.117647}
+    assert [s["index"] for s in plan["strokes"]] == [1, 3, 2, 0]
+    assert plan["strokes"][0]["reveal_t0"] == 1.0
+    assert plan["strokes"][0]["reveal_t1"] == 1.525
+    assert plan["strokes"][0]["dissolve_t0"] == 5.2
+    assert plan["strokes"][0]["dissolve_t1"] == 5.425
+    assert plan["strokes"][3]["reveal_t0"] == 2.575
+    assert plan["strokes"][3]["reveal_t1"] == 3.1
+    assert plan["strokes"][3]["dissolve_t0"] == 5.875
+    assert plan["strokes"][3]["dissolve_t1"] == 6.1
+    assert [w["index"] for w in plan["washes"]] == [1, 3, 2, 0]
+    assert plan["washes"][0]["rise_t0"] == 3.1
+    assert plan["washes"][0]["rise_t1"] == 4.15
+    assert plan["washes"][3]["rise_t0"] == 3.8875
+    assert plan["washes"][3]["rise_t1"] == 4.9375
+    assert [lv["kind"] for lv in plan["living"]] == [
+        "sway", "shimmer"]
+    assert plan["living"][0]["phase"] != plan["living"][1]["phase"]
+    again = painting_reveal_plan(_painting_reveal_painting(),
+                                 duration_s=7.45)
+    assert again["fingerprint"] == plan["fingerprint"]
+    other = painting_reveal_plan(_painting_reveal_painting(),
+                                 duration_s=7.45, seed=8)
+    assert other["fingerprint"] != plan["fingerprint"]
+    night = painting_reveal_plan(_painting_reveal_painting(),
+                                 duration_s=7.45,
+                                 look="canvas")
+    assert night["ok"], night["errors"]
+    assert night["fingerprint"] != plan["fingerprint"]
+
+
+def test_painting_reveal_plan_refusals():
+    """A painting-reveal plan refuses bad geometry, bad
+    timing and bad phases instead of rendering them."""
+    import copy
+
+    from film_pipeline import painting_reveal_plan
+
+    def bad(mutate, **kw):
+        p = _painting_reveal_painting()
+        mutate(p)
+        return painting_reveal_plan(p, duration_s=7.45, **kw)
+
+    assert painting_reveal_plan("not a dict")["ok"] is False
+    assert painting_reveal_plan(
+        _painting_reveal_painting(), duration_s=7.45,
+        fps=0)["ok"] is False
+    assert painting_reveal_plan(
+        _painting_reveal_painting(), duration_s=7.45,
+        width=200)["ok"] is False
+    assert painting_reveal_plan(
+        _painting_reveal_painting(), duration_s=0)["ok"] is False
+    assert painting_reveal_plan(
+        _painting_reveal_painting(), duration_s=7.45,
+        look="oil")["ok"] is False
+    assert painting_reveal_plan(
+        _painting_reveal_painting(), duration_s=7.45,
+        pencil_frac=0.4, colour_frac=0.4,
+        dissolve_frac=0.4)["ok"] is False
+    assert painting_reveal_plan(
+        _painting_reveal_painting(), duration_s=7.45,
+        zoom_end=1.5)["ok"] is False
+    assert bad(lambda p: p.update(lines=[]))["ok"] is False
+    assert bad(lambda p: p["lines"].__setitem__(
+        0, {"text": "  "}))["ok"] is False
+    # 17 words over an 18.55 s story mumble; over a 1.55 s
+    # story they rush.
+    assert painting_reveal_plan(
+        _painting_reveal_painting(),
+        duration_s=20.0)["ok"] is False
+    assert painting_reveal_plan(
+        _painting_reveal_painting(),
+        duration_s=3.0)["ok"] is False
+    assert bad(lambda p: p["strokes"].__setitem__(
+        0, {"points": [[10, 10]], "width": 2}))["ok"] is False
+    assert bad(lambda p: p["strokes"][0]["points"].__setitem__(
+        0, [600, 700]))["ok"] is False
+    assert bad(lambda p: p["washes"].__setitem__(
+        0, {"kind": "triangle", "rect": [0, 0, 10, 10],
+            "fill": (1, 2, 3), "order": 0}))["ok"] is False
+    assert bad(lambda p: p["washes"][1].__setitem__(
+        "rect", [100, 100, 50, 200]))["ok"] is False
+    assert bad(lambda p: p["living"].__setitem__(
+        0, {"kind": "spin",
+            "shape": {"kind": "rect", "rect": [0, 0, 10, 10],
+                      "fill": (1, 2, 3)},
+            "amplitude": 1.0, "period_s": 1.0}))["ok"] is False
+    assert bad(lambda p: p["living"][0].__setitem__(
+        "amplitude", 50.0))["ok"] is False
+    # A 17-word line at 270 px wide needs more than two
+    # caption lines.
+    tiny = {"lines": [{"text": "A very long line of many "
+                               "small words that keeps going "
+                               "on and on and on"}],
+            "strokes": [{"points": [[10, 100], [50, 120]],
+                         "width": 2}],
+            "washes": [{"kind": "rect", "rect": [0, 0, 270, 400],
+                        "fill": (173, 216, 230), "order": 0}]}
+    assert painting_reveal_plan(
+        tiny, duration_s=7.45, width=270)["ok"] is False
+
+
+def test_painting_reveal_frame_deterministic_and_moving():
+    """A painting-reveal frame is deterministic, and the
+    painting really changes phase by phase.
+
+    The sky box is still paper at 3.5 s and sky blue at
+    4.5 s; the sun box holds dark pencil at 2.0 s, yellow
+    wash at 4.5 s and no pencil at all at 6.5 s; the hill
+    box is green at 4.5 s. The living phase moves (6.5 s
+    against 6.9 s) and the push-in zooms from 1.0x to
+    1.12x across it.
+    """
+    from film_pipeline import (_pr_zoom,
+                               draw_painting_reveal_frame,
+                               painting_reveal_frame_hash,
+                               painting_reveal_plan)
+
+    plan = painting_reveal_plan(_painting_reveal_painting(),
+                                duration_s=7.45)
+    assert plan["ok"], plan["errors"]
+    a = draw_painting_reveal_frame(plan, 4.0)
+    b = draw_painting_reveal_frame(plan, 4.0)
+    assert a.tobytes() == b.tobytes()
+    assert a.shape == (960, 540, 3)
+    assert str(a.dtype) == "uint8"
+    assert painting_reveal_frame_hash(plan, 4.0) \
+        == painting_reveal_frame_hash(plan, 4.0)
+    sky_early, _ = _pr_box(
+        draw_painting_reveal_frame(plan, 3.5), 270, 200)
+    assert sky_early[0] > 240, sky_early
+    sky = draw_painting_reveal_frame(plan, 4.5)
+    sky_late, _ = _pr_box(sky, 270, 200)
+    assert sky_late[0] < 190 and sky_late[1] > 200, sky_late
+    pencil = draw_painting_reveal_frame(plan, 2.0)
+    _, pencil_dark = _pr_box(pencil, 144, 164)
+    # A pure pencil pixel sums to 58 + 52 + 48 = 158.
+    assert pencil_dark < 200, pencil_dark
+    yellow, _ = _pr_box(
+        draw_painting_reveal_frame(plan, 4.5), 110, 150)
+    assert yellow[0] > 230 and 180 < yellow[1] < 230, yellow
+    dissolved = draw_painting_reveal_frame(plan, 6.5)
+    _, dissolved_dark = _pr_box(dissolved, 144, 164)
+    # No pencil left: the darkest pixel in the box is sky
+    # blue (173 + 216 + 230 = 619) or brighter.
+    assert dissolved_dark > 400, dissolved_dark
+    hill, _ = _pr_box(
+        draw_painting_reveal_frame(plan, 4.5), 270, 800)
+    assert hill[0] < 140 and hill[1] > 160, hill
+    assert draw_painting_reveal_frame(plan, 0.5).tobytes() \
+        != draw_painting_reveal_frame(plan, 2.0).tobytes()
+    assert draw_painting_reveal_frame(plan, 6.5).tobytes() \
+        != draw_painting_reveal_frame(plan, 6.9).tobytes()
+    assert _pr_zoom(plan, 1.0) == 1.0
+    assert _pr_zoom(plan, 7.0) == 1.12
+    assert 1.0 < _pr_zoom(plan, 6.5) < 1.12
+
+
+def test_painting_reveal_render_end_to_end():
+    """A painting-reveal reel renders, refuses tampering
+    and overwrites.
+
+    The 7.45 s fixture renders 179 frames with a
+    deterministic mid-frame hash; the manifest carries the
+    fingerprint, the 3 shots, the 4 strokes, the 4 washes
+    and the 2 living shapes; a plan with a changed word is
+    refused as a mismatch; rendering again without
+    overwrite is refused. A 2 s window renders 48 frames
+    first.
+    """
+    import copy
+    import hashlib
+    import json
+    import os
+    import tempfile
+
+    from film_pipeline import (painting_reveal_plan,
+                               render_painting_reveal_reel)
+
+    plan = painting_reveal_plan(_painting_reveal_painting(),
+                                duration_s=7.45)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "painting_reveal")
+        window = render_painting_reveal_reel(
+            plan, out_dir, filename="window.mp4",
+            t0=0.0, t1=2.0, overwrite=True)
+        assert window["frames"] == 48
+        assert window["duration"] == 2.0
+        rep = render_painting_reveal_reel(plan, out_dir,
+                                          overwrite=True)
+        assert rep["ok"]
+        assert rep["frames"] == 179
+        assert rep["duration"] == 7.45
+        assert rep["deterministic"] is True
+        assert rep["shot_count"] == 3
+        assert rep["stroke_count"] == 4
+        assert rep["wash_count"] == 4
+        assert rep["living_count"] == 2
+        assert rep["look"] == "paper"
+        assert rep["title"] == "A morning in the hills"
+        assert os.path.exists(rep["out_mp4"])
+        with open(rep["painting_reveal_json"],
+                  encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        assert manifest["fingerprint"] == plan["fingerprint"]
+        assert manifest["shots"] == json.loads(
+            json.dumps(plan["shots"]))
+        assert manifest["strokes"] == json.loads(
+            json.dumps(plan["strokes"]))
+        assert manifest["phases"] == {"pencil": [1.0, 3.1],
+                                      "colour": [3.1, 5.2],
+                                      "dissolve": [5.2, 6.1],
+                                      "living": [6.1, 7.0]}
+        file_digest = hashlib.sha256()
+        with open(rep["painting_reveal_json"], "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                file_digest.update(chunk)
+        assert rep["painting_reveal_json_sha256"] \
+            == file_digest.hexdigest()
+        tampered = copy.deepcopy(plan)
+        tampered["shots"][0]["text"] = "Two sisters built a kite"
+        try:
+            render_painting_reveal_reel(tampered, out_dir,
+                                        overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered painting rendered")
+        try:
+            render_painting_reveal_reel(plan, out_dir,
+                                        overwrite=False)
+        except ValueError as exc:
+            assert "exists" in str(exc)
+        else:
+            raise AssertionError("overwrite without flag rendered")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
