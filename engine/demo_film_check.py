@@ -1,0 +1,212 @@
+"""Demo: cinema house checks — the cinema-skill port in film_check.
+
+Run:  python3 demo_film_check.py
+Out:  film_demo_out/cinema_house_check_report.json,
+      film_demo_out/cinema_test_frame_sheet.png,
+      film_demo_out/cinema_test_frame.mp4
+
+A good case-file shot (0 findings) vs a deliberately bad one (every
+cinema rule fires), plus a rendered start/middle/end test frame —
+cinema Step 5: prove it with one frame before the full render. All
+code-only, deterministic, 540x960 demo scale.
+"""
+import hashlib
+import json
+import os
+import sys
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from film_check import (
+    cinema_brief_text,
+    cinema_check_report,
+    cinema_house_check,
+    cinema_shot_plan,
+    check_report,
+    Layer,
+)
+from film_export import VERTICAL_9_16, frames_to_mp4
+from film_pipeline import make_shot, make_storyboard
+
+OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "film_demo_out")
+W, H = 540, 960
+
+
+def good_plan():
+    """A case-file desk shot that passes every cinema house rule."""
+    return cinema_shot_plan(
+        "case-file-desk", 5.0,
+        design="A detective's desk from above: case file open, three "
+               "photos in a row, two callout labels pointing at the "
+               "evidence, warm lamp light from the left.",
+        moves=[
+            {"element": "camera", "action": "push-in", "start_s": 0.0,
+             "end_s": 5.0, "parallax_depths": [0.3, 1.0]},
+            {"element": "photo-1", "action": "reveal", "start_s": 0.5,
+             "end_s": 1.0},
+            {"element": "photo-2", "action": "reveal", "start_s": 1.5,
+             "end_s": 2.0},
+            {"element": "photo-3", "action": "reveal", "start_s": 2.5,
+             "end_s": 3.0},
+            {"element": "label-1", "action": "fade-in", "start_s": 3.0,
+             "end_s": 3.5},
+            {"element": "label-2", "action": "fade-in", "start_s": 3.5,
+             "end_s": 4.0},
+        ],
+        lighting={"key": "warm lamp left", "rim": "cool window right",
+                  "haze": 0.25},
+        finish={"grain": 0.02, "bloom": "edge", "vignette": 0.35,
+                "grade": "warm sepia"},
+        labels=[
+            {"layer_id": "callout-1", "text": "PHOTO A", "x": 60, "y": 700,
+             "w": 150, "h": 44, "x_end": 70, "y_end": 690,
+             "role": "callout", "face_camera": True},
+            {"layer_id": "callout-2", "text": "PHOTO B", "x": 330, "y": 700,
+             "w": 150, "h": 44, "x_end": 320, "y_end": 690,
+             "role": "callout", "face_camera": True},
+        ],
+        assets=["desk photo", "case file page"],
+        output="film_demo_out/cinema_test_frame.mp4",
+    )
+
+
+def bad_plan():
+    """A shot that breaks every cinema house rule at once."""
+    return cinema_shot_plan(
+        "broken-shot", 2.0,
+        design="A desk with everything thrown on at once, flat light.",
+        moves=[
+            {"element": "camera", "action": "orbit", "start_s": 0.0,
+             "end_s": 2.0, "angle_deg": 60},
+            {"element": "photo-1", "action": "reveal", "start_s": 0.0,
+             "end_s": 0.5},
+            {"element": "photo-2", "action": "reveal", "start_s": 0.0,
+             "end_s": 0.5},
+            {"element": "label-1", "action": "fade-in", "start_s": 0.0,
+             "end_s": 0.5},
+        ],
+        lighting={"fill": "flat ceiling light", "haze": 0.0},
+        finish={"grain": 0.3, "bloom": "flat", "vignette": 0.0,
+                "grade": "cold"},
+        labels=[
+            {"layer_id": "callout-drift", "text": "OFF FRAME", "x": 400,
+             "y": 800, "w": 150, "h": 44, "x_end": 1000, "y_end": 800,
+             "role": "callout", "face_camera": False},
+        ],
+        assets=[],
+        output="",
+    )
+
+
+def _draw_probe_frame(plan, t):
+    """One test frame at time t: desk, revealed photos, callouts."""
+    img = Image.new("RGB", (W, H), (74, 52, 32))
+    d = ImageDraw.Draw(img)
+    # Desk + case file page.
+    d.rectangle([40, 180, 500, 660], fill=(214, 196, 160),
+                outline=(120, 100, 70), width=3)
+    d.rectangle([60, 200, 480, 300], fill=(238, 228, 205))
+    for i, photo in enumerate(("photo-1", "photo-2", "photo-3")):
+        move = next(m for m in plan["moves"] if m["element"] == photo)
+        if t < move["start_s"]:
+            continue
+        x0 = 70 + i * 140
+        d.rectangle([x0, 340, x0 + 120, 460], fill=(40, 60, 90),
+                    outline=(245, 240, 220), width=3)
+        d.ellipse([x0 + 40, 380, x0 + 80, 420], fill=(220, 200, 140))
+    # Callout labels, linearly drifted to their end position.
+    duration = plan["duration_s"]
+    for label in plan["labels"]:
+        move = next((m for m in plan["moves"]
+                     if m["element"] == label["layer_id"]
+                     or m["element"] == "label-" + label["layer_id"][-1]),
+                    None)
+        if move is not None and t < move["start_s"]:
+            continue
+        f = 0.0 if duration <= 0 else min(1.0, max(0.0, t / duration))
+        x = label["x"] + (label.get("x_end", label["x"]) - label["x"]) * f
+        y = label["y"] + (label.get("y_end", label["y"]) - label["y"]) * f
+        d.line([x + 75, y, x + 75, y - 40], fill=(255, 255, 255), width=2)
+        d.rectangle([x, y, x + label["w"], y + label["h"]],
+                    fill=(20, 20, 20), outline=(255, 215, 0), width=2)
+        d.text((x + 8, y + 12), label["text"], fill=(255, 240, 200))
+    d.text((20, 900), f"t={t:.1f}s  {plan['name']}", fill=(255, 255, 255))
+    return np.asarray(img, dtype=np.uint8)
+
+
+def main():
+    os.makedirs(OUT_DIR, exist_ok=True)
+    plan = good_plan()
+    print(cinema_brief_text(plan))
+    print()
+
+    # 1) The good plan passes every cinema house rule.
+    findings = cinema_house_check(plan)
+    print("good plan findings:", len(findings))
+    assert findings == [], f"good plan should pass, got {findings}"
+    report = cinema_check_report(plan)
+    assert report["passed"] and report["errors"] == 0
+    report_path = os.path.join(OUT_DIR, "cinema_house_check_report.json")
+    with open(report_path, "w", encoding="utf-8") as fh:
+        json.dump(report, fh, indent=2, ensure_ascii=False)
+    print("report:", report_path)
+
+    # 2) The bad plan fires every cinema rule.
+    bad = bad_plan()
+    bad_findings = cinema_house_check(bad)
+    bad_rules = sorted({f.rule for f in bad_findings})
+    print("bad plan findings:", len(bad_findings), bad_rules)
+    expected = {"cinema_camera_move", "cinema_parallax",
+                "cinema_text_in_frame", "cinema_one_idea",
+                "cinema_light", "cinema_light_haze", "cinema_grain",
+                "cinema_bloom", "cinema_label_square", "cinema_duration"}
+    assert expected <= set(bad_rules), f"missing rules: {expected - set(bad_rules)}"
+    assert any(f.severity == "error" for f in bad_findings)
+
+    # 3) Wired into the main QA path: check_report with cinema_plans.
+    board = make_storyboard("cinema demo", [
+        make_shot("s1", "Case file desk from above", 5.0,
+                  camera={"kind": "push-in", "zoom": 0.12}),
+    ], fps=30, width=1080, height=1920)
+    layers = [Layer(layer_id="callout-1", shot_id="s1", kind="text",
+                    x=120, y=1400, w=300, h=88, font_size=48,
+                    text="PHOTO A", role="callout"),
+              Layer(layer_id="callout-2", shot_id="s1", kind="text",
+                    x=660, y=1400, w=300, h=88, font_size=48,
+                    text="PHOTO B", role="callout")]
+    wired = check_report(board, layers, cinema_plans={"s1": plan})
+    print("wired check_report passed:", wired["passed"],
+          "errors:", wired["errors"], "warnings:", wired["warnings"])
+    assert wired["passed"] and wired["errors"] == 0
+    wired_bad = check_report(board, layers, cinema_plans={"s1": bad})
+    assert not wired_bad["passed"] and wired_bad["errors"] > 0
+    assert any(f["rule"].startswith("cinema_")
+               for f in wired_bad["findings"])
+
+    # 4) Render the start/middle/end test frames (cinema Step 5).
+    probes = [0.0, plan["duration_s"] / 2.0, plan["duration_s"]]
+    frames = [_draw_probe_frame(plan, t) for t in probes]
+    sheet = Image.new("RGB", (W * 3, H), (0, 0, 0))
+    for i, frame in enumerate(frames):
+        sheet.paste(Image.fromarray(frame), (i * W, 0))
+    sheet_path = os.path.join(OUT_DIR, "cinema_test_frame_sheet.png")
+    sheet.save(sheet_path)
+    clip_frames = []
+    for frame in frames:
+        clip_frames.extend([frame] * 15)  # 0.5 s per probe at 30 fps
+    preset = dict(VERTICAL_9_16, width=W, height=H, fps=30)
+    clip_path = os.path.join(OUT_DIR, "cinema_test_frame.mp4")
+    frames_to_mp4(clip_frames, clip_path, preset=preset)
+    for path in (report_path, sheet_path, clip_path):
+        digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
+        print(f"{os.path.basename(path)} sha256 {digest[:16]} "
+              f"({os.path.getsize(path)} bytes)")
+    print("cinema demo ok")
+
+
+if __name__ == "__main__":
+    main()

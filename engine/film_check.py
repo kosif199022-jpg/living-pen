@@ -35,6 +35,27 @@ Rules (all pure Python, no rendering needed)
 ``three_question``    a shot fails the what / doing / understand test.
 ``readability_trap``  a known visual-readability trap (swing ropes,
                       period flags, recognisable props …).
+``cinema_camera_move``  a cinema shot with no camera move, an unknown
+                      move kind, or an orbit outside 10-40 degrees.
+``cinema_parallax``   camera moves but fewer than two depth layers —
+                      no parallax, the shot reads as a slideshow.
+``cinema_text_in_frame`` on-screen text leaves the frame at the
+                      start, middle or end probe (orbit drift).
+``cinema_one_idea``   two or more elements revealed at the same time.
+``cinema_light``      no key light, or no rim/fill to shape the shot.
+``cinema_light_haze`` no haze/mist for the subject to sit in.
+``cinema_grain``      finish grain above 0.05 (very little grain).
+``cinema_bloom``      flat/uniform glow instead of a thin bright edge.
+``cinema_label_square`` a callout label not square to the camera.
+``cinema_duration``   duration outside the shot kind's range
+                      (widget 3 s, cinematic 4-6 s, slow reveal 8 s).
+
+The cinema rules are a port of the cinema skill's house rules
+(2026-12-08): the skill itself is Blender + Higgsfield, neither of
+which runs on this VM, so only its portable core is ported —
+``cinema_shot_plan`` (the Step-3 shot brief) and
+``cinema_house_check``. No Blender or Higgsfield dependency is added;
+everything is code-only, 9:16 + 16:9, at the local demo scale.
 
 The input is a :class:`film_pipeline.Storyboard` plus optional
 :class:`Layer` overlays. ``check_storyboard`` returns findings sorted
@@ -108,6 +129,17 @@ __all__ = [
     "FILM_GATE_FAST_MOTION_YELLOW",
     "FILM_GATE_EMPTY_SECONDS_RED",
     "FILM_GATE_BLUE_PURPLE_RED",
+    # cinema port (2026-12-08).
+    "cinema_shot_plan",
+    "cinema_brief_text",
+    "cinema_house_check",
+    "cinema_check_report",
+    "CINEMA_CAMERA_KINDS",
+    "CINEMA_ORBIT_MIN_DEG",
+    "CINEMA_ORBIT_MAX_DEG",
+    "CINEMA_GRAIN_MAX",
+    "CINEMA_DURATION_RANGES",
+    "CINEMA_REVEAL_ACTIONS",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -127,6 +159,17 @@ RULES = {
     "subject_unit_too_small": ("warning", "subject unit under 20 px"),
     "three_question": ("warning", "shot fails the what/doing/understand test"),
     "readability_trap": ("warning", "known visual-readability trap"),
+    # Cinema house rules (port of the cinema skill, 2026-12-08).
+    "cinema_camera_move": ("error", "no camera move / bad move kind / orbit out of 10-40 deg"),
+    "cinema_parallax": ("warning", "fewer than two depth layers — no parallax"),
+    "cinema_text_in_frame": ("error", "on-screen text leaves the frame at a probe time"),
+    "cinema_one_idea": ("warning", "elements revealed all at once"),
+    "cinema_light": ("error", "no key light"),
+    "cinema_light_haze": ("warning", "no haze/mist for the subject to sit in"),
+    "cinema_grain": ("warning", "finish grain above 0.05"),
+    "cinema_bloom": ("warning", "flat/uniform glow instead of a thin edge"),
+    "cinema_label_square": ("warning", "callout label not square to camera"),
+    "cinema_duration": ("warning", "duration outside the shot kind's range"),
 }
 
 SAFE_MARGIN = 0.05          # 5% of frame width/height
@@ -1059,7 +1102,7 @@ def check_film_gate(fast_motion_fraction, empty_seconds,
 
 
 def check_storyboard(board, layers=(), shot_tests=None,
-                     frozen_signatures=None, fps=30):
+                     frozen_signatures=None, fps=30, cinema_plans=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -1067,8 +1110,10 @@ def check_storyboard(board, layers=(), shot_tests=None,
     ``(subject, action, understanding)`` triple (or dict with those
     keys) for the three-question test. ``frozen_signatures`` maps
     shot_id to a per-frame signature list for frozen-frame detection.
-    ``fps`` converts frozen frames to seconds. Returns a list of
-    :class:`Finding`.
+    ``fps`` converts frozen frames to seconds. ``cinema_plans`` maps
+    shot_id to a :func:`cinema_shot_plan` dict; when given, the
+    cinema house rules are checked for that shot alongside the other
+    rules. Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
     findings = []
@@ -1078,15 +1123,21 @@ def check_storyboard(board, layers=(), shot_tests=None,
                                     shot_tests=shot_tests,
                                     frozen_signatures=frozen_signatures,
                                     fps=fps))
+        if cinema_plans and shot.shot_id in cinema_plans:
+            shot_layers = [ly for ly in layers
+                           if _cinema_get(ly, "shot_id") == shot.shot_id]
+            findings.extend(cinema_house_check(
+                cinema_plans[shot.shot_id], shot_layers))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
 
 def check_report(board, layers=(), shot_tests=None,
-                 frozen_signatures=None, fps=30) -> dict:
+                 frozen_signatures=None, fps=30, cinema_plans=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
-                                frozen_signatures=frozen_signatures, fps=fps)
+                                frozen_signatures=frozen_signatures, fps=fps,
+                                cinema_plans=cinema_plans)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
@@ -1381,3 +1432,438 @@ def cue_mark_audit(marks, beats, cues, fps=30, allowed_silent=()):
               and not any(abs(a - s) <= tol for a in allowed)]
     return {"orphan_cues": orphans, "silent_cuts": silent,
             "ok": not orphans and not silent}
+
+
+# --- cinema (cinema-skill port, 2026-12-08) ------------------------------
+# The cinema skill is a creator's method: agree on a picture first,
+# build to that picture, prove it with one frame, then render. It is
+# Blender + Higgsfield (GPT Image 2.6 reference frames, Cycles 4K) —
+# neither runs on this VM — so only its portable core is ported here:
+# the Step-3 shot brief and the house rules as machine checks. All
+# own implementation from the published rules; no code copied (the
+# source skill contains no code at all). No Blender or Higgsfield
+# dependency is added. Adapted to the local pipeline: 9:16 (1080x1920)
+# or 16:9 (1920x1080), 30 fps, code-only render at the local demo
+# scale (540x960). The skill's shots are silent; the local pipeline
+# keeps its audio handling untouched.
+
+CINEMA_CAMERA_KINDS = ("push-in", "push_in", "drift", "orbit", "pan",
+                       "tilt", "zoom", "dolly", "tracking")
+CINEMA_ORBIT_MIN_DEG = 10.0   # orbit sweep: 10-40 degrees
+CINEMA_ORBIT_MAX_DEG = 40.0
+CINEMA_GRAIN_MAX = 0.05       # "very little grain"
+CINEMA_BLOOM_FLAT_MODES = ("flat", "uniform")
+# Shot-kind durations (seconds) from the cinema skill: widgets 3 s,
+# cinematic shots 4-6 s, slow reveals 8 s. The check warns outside
+# a half-second tolerance band around each.
+CINEMA_DURATION_RANGES = {
+    "widget": (2.5, 3.5),
+    "cinematic": (4.0, 6.0),
+    "slow_reveal": (7.0, 9.0),
+}
+CINEMA_KINDS = tuple(CINEMA_DURATION_RANGES)
+CINEMA_REVEAL_ACTIONS = ("reveal", "appear", "pop-in", "pop_in",
+                         "fade-in", "fade_in", "slide-in", "slide_in",
+                         "rise", "unfold", "draw-on", "draw_on")
+
+
+def _cinema_get(obj, key, default=None):
+    """Read ``key`` from a dict or an object (Layer or plain)."""
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
+
+
+def _cinema_num(value, what):
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{what} must be a number, got {value!r}")
+    if out != out:  # NaN
+        raise ValueError(f"{what} must not be NaN")
+    return out
+
+
+def cinema_shot_plan(name, duration_s, design="", moves=(), lighting=None,
+                     finish=None, labels=(), assets=(), output="",
+                     kind="cinematic", fps=30, width=1080, height=1920):
+    """Build a validated cinema shot brief (cinema skill, Step 3).
+
+    The brief is the contract for the whole build — Shot / Design /
+    Animation / Lighting / Finish / Assets / Output — written before
+    anything is rendered, so there is one cheap place to correct
+    course. ``moves`` is a list of dicts with ``element``,
+    ``action``, ``start_s`` and ``end_s``; at least one move must be
+    a camera move (the camera always moves, slowly). ``labels`` are
+    on-screen text/callout boxes with ``x``/``y``/``w``/``h`` and
+    optional ``x_end``/``y_end`` (where the box ends up after the
+    camera move) and ``face_camera``. ``lighting`` takes ``key``,
+    ``rim``, ``fill``, ``practicals`` and ``haze`` (0..1).
+    ``finish`` takes ``grain`` (0..1), ``bloom`` (``"edge"``,
+    ``"thin"``, ``"flat"``, ``"uniform"`` or ``"off"``),
+    ``vignette`` (0..1) and ``grade``.
+
+    Adapted to the local pipeline: 9:16 (1080x1920) or 16:9
+    (1920x1080), 30 fps, code-only render (no Blender, no
+    Higgsfield). Raises ``ValueError`` on a brief that cannot be
+    built (empty name/design, no moves, no camera move, unknown move
+    kind, times outside the shot, out-of-range numbers). Quality
+    issues (no key light, no haze, heavy grain, flat bloom) are
+    *not* rejected here — :func:`cinema_house_check` flags them.
+    """
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("shot name must be a non-empty string")
+    if kind not in CINEMA_DURATION_RANGES:
+        raise ValueError(f"unknown shot kind: {kind!r} "
+                         f"(expected one of {sorted(CINEMA_DURATION_RANGES)})")
+    duration = _cinema_num(duration_s, "duration_s")
+    if duration <= 0:
+        raise ValueError("duration_s must be positive")
+    fps_i = int(fps)
+    if fps_i <= 0 or float(fps) != float(fps_i):
+        raise ValueError("fps must be a positive integer")
+    w = _cinema_num(width, "width")
+    h = _cinema_num(height, "height")
+    if w <= 0 or h <= 0:
+        raise ValueError("width and height must be positive")
+    if not isinstance(design, str) or not design.strip():
+        raise ValueError("design must be a non-empty string: say what "
+                         "is in frame, where, and all on-screen text")
+    move_list = []
+    for i, move in enumerate(moves):
+        if not isinstance(move, dict):
+            raise ValueError(f"move {i} must be a dict")
+        element = move.get("element")
+        action = move.get("action")
+        if not isinstance(element, str) or not element.strip():
+            raise ValueError(f"move {i} needs a non-empty 'element'")
+        if not isinstance(action, str) or not action.strip():
+            raise ValueError(f"move {i} needs a non-empty 'action'")
+        start = _cinema_num(move.get("start_s", 0.0), f"move {i} start_s")
+        end = _cinema_num(move.get("end_s", duration),
+                          f"move {i} end_s")
+        if start < 0 or end <= start or end > duration:
+            raise ValueError(f"move {i} times must satisfy "
+                             f"0 <= start < end <= {duration} "
+                             f"(got {start}-{end})")
+        if element == "camera" and action not in CINEMA_CAMERA_KINDS:
+            raise ValueError(f"move {i}: unknown camera kind "
+                             f"{action!r} (expected one of "
+                             f"{sorted(CINEMA_CAMERA_KINDS)})")
+        if "angle_deg" in move:
+            angle = _cinema_num(move["angle_deg"], f"move {i} angle_deg")
+            if angle <= 0 or angle > 180:
+                raise ValueError(f"move {i}: angle_deg must be in "
+                                 f"(0, 180] (got {angle})")
+        move_list.append(dict(move, element=element, action=action,
+                              start_s=start, end_s=end))
+    if not move_list:
+        raise ValueError("a shot needs at least one move")
+    if not any(m["element"] == "camera" for m in move_list):
+        raise ValueError("a shot needs a camera move: the camera always "
+                         "moves, slowly (push-in, drift or orbit)")
+    light = dict(lighting) if lighting is not None else {}
+    if not isinstance(light, dict):
+        raise ValueError("lighting must be a dict")
+    if "haze" in light:
+        haze = _cinema_num(light["haze"], "lighting haze")
+        if haze < 0 or haze > 1:
+            raise ValueError("lighting haze must be in [0, 1]")
+        light["haze"] = haze
+    fin = dict(finish) if finish is not None else {}
+    if not isinstance(fin, dict):
+        raise ValueError("finish must be a dict")
+    grain = _cinema_num(fin.get("grain", 0.0), "finish grain")
+    if grain < 0 or grain > 1:
+        raise ValueError("finish grain must be in [0, 1]")
+    vignette = _cinema_num(fin.get("vignette", 0.35), "finish vignette")
+    if vignette < 0 or vignette > 1:
+        raise ValueError("finish vignette must be in [0, 1]")
+    fin = dict(fin, grain=grain, vignette=vignette,
+               bloom=str(fin.get("bloom", "edge")),
+               grade=str(fin.get("grade", "")))
+    label_list = []
+    for i, label in enumerate(labels):
+        if not isinstance(label, dict):
+            raise ValueError(f"label {i} must be a dict")
+        box = {}
+        for key in ("x", "y", "w", "h"):
+            if key not in label:
+                raise ValueError(f"label {i} needs {key!r}")
+            box[key] = _cinema_num(label[key], f"label {i} {key}")
+        if box["w"] <= 0 or box["h"] <= 0:
+            raise ValueError(f"label {i}: w and h must be positive")
+        for key in ("x_end", "y_end"):
+            if key in label:
+                box[key] = _cinema_num(label[key], f"label {i} {key}")
+        box["text"] = str(label.get("text", ""))
+        box["role"] = str(label.get("role", "label"))
+        box["face_camera"] = bool(label.get("face_camera", True))
+        box["layer_id"] = str(label.get("layer_id", f"label-{i}"))
+        label_list.append(box)
+    asset_list = [str(a) for a in assets]
+    return {
+        "name": str(name).strip(),
+        "kind": kind,
+        "duration_s": duration,
+        "fps": fps_i,
+        "frames": int(round(duration * fps_i)),
+        "width": w,
+        "height": h,
+        "design": str(design).strip(),
+        "moves": move_list,
+        "lighting": light,
+        "finish": fin,
+        "labels": label_list,
+        "assets": asset_list,
+        "output": str(output),
+        "source": "cinema-skill (port: code-only, no Blender/Higgsfield)",
+    }
+
+
+def cinema_brief_text(plan):
+    """Render a shot brief in the cinema skill's Step-3 layout.
+
+    One cheap place to correct course before anything is built:
+    Shot / Design / Animation / Lighting / Finish / Assets / Output.
+    """
+    p = dict(plan)
+    moves = p.get("moves", [])
+    light = p.get("lighting", {}) or {}
+    fin = p.get("finish", {}) or {}
+    lines = [
+        f"Shot: {p.get('name')}, {p.get('duration_s')} s "
+        f"({p.get('frames')} frames), "
+        f"{p.get('width', 0):.0f}x{p.get('height', 0):.0f}, "
+        f"{p.get('fps')} fps, code-only",
+        f"Design: {p.get('design', '')}",
+        "Animation:",
+    ]
+    for m in moves:
+        lines.append(f"- {m.get('element')}: {m.get('action')} "
+                     f"{m.get('start_s')}-{m.get('end_s')}s")
+    light_bits = []
+    for key in ("key", "rim", "fill", "practicals"):
+        if light.get(key):
+            light_bits.append(f"{key} {light[key]}")
+    if light.get("haze") is not None:
+        light_bits.append(f"haze {light['haze']}")
+    lines.append("Lighting: " + (", ".join(light_bits) or "—"))
+    lines.append(f"Finish: grade {fin.get('grade', '') or '—'}, "
+                 f"bloom {fin.get('bloom', 'edge')}, "
+                 f"grain {fin.get('grain', 0.0)}, "
+                 f"vignette {fin.get('vignette', 0.35)}")
+    lines.append("Assets: " + (", ".join(p.get("assets", [])) or "—"))
+    lines.append(f"Output: {p.get('output', '') or '—'}")
+    return "\n".join(lines)
+
+
+def _cinema_probe_box(box, duration, probe):
+    """Box position at probe time (linear drift start -> end)."""
+    x0 = float(box["x"])
+    y0 = float(box["y"])
+    x1 = float(box.get("x_end", x0))
+    y1 = float(box.get("y_end", y0))
+    f = 0.0 if duration <= 0 else min(1.0, max(0.0, probe / duration))
+    return (x0 + (x1 - x0) * f, y0 + (y1 - y0) * f,
+            float(box["w"]), float(box["h"]))
+
+
+def cinema_house_check(plan, layers=()):
+    """Check a cinema shot plan against the skill's house rules.
+
+    ``plan`` is a :func:`cinema_shot_plan` dict (a plain dict with the
+    same keys works). ``layers`` are extra :class:`Layer` objects or
+    dicts (already filtered to this shot by the caller). Returns a
+    list of :class:`Finding` sorted by (start_s, rule, node) — the
+    same shape as :func:`check_storyboard`, so the checks slot into
+    the existing QA path. A plan that passes every rule is ready for
+    its one test frame (cinema Step 5) before the full render.
+    """
+    p = dict(plan)
+    duration = float(p.get("duration_s", 0) or 0)
+    width = float(p.get("width", 0) or 0)
+    height = float(p.get("height", 0) or 0)
+    name = str(p.get("name", "shot"))
+    moves = list(p.get("moves", []) or [])
+    light = dict(p.get("lighting", {}) or {})
+    fin = dict(p.get("finish", {}) or {})
+    findings = []
+
+    def add(rule, severity, start, end, node, message, hint):
+        findings.append(Finding(rule, severity, float(start), float(end),
+                                str(node), message, hint))
+
+    # cinema_duration: the shot kind's range (widget 3 s, cinematic
+    # 4-6 s, slow reveal 8 s).
+    kind = str(p.get("kind", "cinematic"))
+    if kind in CINEMA_DURATION_RANGES:
+        lo, hi = CINEMA_DURATION_RANGES[kind]
+        if duration < lo or duration > hi:
+            add("cinema_duration", "warning", 0.0, duration, name,
+                f"{kind} shot lasts {duration:.1f}s, outside the "
+                f"{lo}-{hi}s range",
+                "Cut or lengthen the shot to its kind's range, or "
+                "relabel the kind.")
+
+    # cinema_camera_move: the camera always moves, slowly; orbits
+    # sweep 10-40 degrees.
+    camera_moves = [m for m in moves
+                    if isinstance(m, dict) and m.get("element") == "camera"]
+    if not camera_moves:
+        add("cinema_camera_move", "error", 0.0, duration, name,
+            "no camera move: a still camera reads as a slideshow",
+            "Add a slow push-in, drift or orbit of 10-40 degrees.")
+    for m in camera_moves:
+        action = str(m.get("action", ""))
+        if action not in CINEMA_CAMERA_KINDS:
+            add("cinema_camera_move", "error",
+                float(m.get("start_s", 0) or 0),
+                float(m.get("end_s", duration) or duration), name,
+                f"unknown camera kind {action!r}",
+                "Use one of: " + ", ".join(sorted(CINEMA_CAMERA_KINDS))
+                + ".")
+        if action == "orbit" and "angle_deg" in m:
+            angle = float(m["angle_deg"])
+            if angle < CINEMA_ORBIT_MIN_DEG or angle > CINEMA_ORBIT_MAX_DEG:
+                add("cinema_camera_move", "warning",
+                    float(m.get("start_s", 0) or 0),
+                    float(m.get("end_s", duration) or duration), name,
+                    f"orbit sweeps {angle:.0f} deg, outside the 10-40 "
+                    f"deg range",
+                    "Narrow the orbit to 10-40 degrees: enough for "
+                    "parallax, not so much the labels drift away.")
+
+    # cinema_parallax: at least two depth layers moving at different
+    # rates, or the camera move has nothing to separate. Depths come
+    # from the camera move's parallax_depths, else from the layers.
+    depths = []
+    for m in camera_moves:
+        depths.extend(float(d) for d in (m.get("parallax_depths") or ()))
+    if not depths:
+        for ly in layers:
+            d = _cinema_get(ly, "depth", None)
+            if d is not None:
+                depths.append(float(d))
+    if camera_moves and len(set(depths)) < 2:
+        add("cinema_parallax", "warning", 0.0, duration, name,
+            "fewer than two depth layers: nothing shifts against "
+            "anything, so the move has no parallax",
+            "Give foreground and background different depths "
+            "(e.g. 0.3 and 1.0) so they move at different rates.")
+
+    # cinema_text_in_frame: text stays steady, readable and fully
+    # inside the frame for the whole camera move — checked at the
+    # start, middle and end probes (the orbit-drift bug: a callout
+    # that starts in frame and drifts off the edge).
+    boxes = []
+    for i, label in enumerate(p.get("labels", []) or []):
+        boxes.append((str(label.get("layer_id", f"label-{i}")), dict(label)))
+    for ly in layers:
+        if str(_cinema_get(ly, "kind", "")) != "text":
+            continue
+        box = {
+            "x": float(_cinema_get(ly, "x", 0) or 0),
+            "y": float(_cinema_get(ly, "y", 0) or 0),
+            "w": float(_cinema_get(ly, "w", 0) or 0),
+            "h": float(_cinema_get(ly, "h", 0) or 0),
+        }
+        for key in ("x_end", "y_end"):
+            v = _cinema_get(ly, key, None)
+            if v is not None:
+                box[key] = float(v)
+        boxes.append((str(_cinema_get(ly, "layer_id", "layer")), box))
+    for node, box in boxes:
+        for probe in (0.0, duration / 2.0, duration):
+            bx, by, bw, bh = _cinema_probe_box(box, duration, probe)
+            if (bx < 0 or by < 0 or bx + bw > width or by + bh > height):
+                add("cinema_text_in_frame", "error", probe, probe, node,
+                    f"text box ({bx:.0f},{by:.0f} {bw:.0f}x{bh:.0f}) "
+                    f"leaves the {width:.0f}x{height:.0f} frame at "
+                    f"t={probe:.1f}s",
+                    "Keep the text inside the frame at the start, "
+                    "middle and end of the camera move.")
+                break
+
+    # cinema_one_idea: one idea per shot — elements are revealed one
+    # after another, never all at once.
+    reveals = [m for m in moves
+               if isinstance(m, dict)
+               and str(m.get("action", "")) in CINEMA_REVEAL_ACTIONS
+               and m.get("element") != "camera"]
+    if len(reveals) >= 2:
+        starts = [float(m.get("start_s", 0) or 0) for m in reveals]
+        if len(set(starts)) == 1:
+            add("cinema_one_idea", "warning", starts[0], starts[0], name,
+                f"{len(reveals)} elements revealed at the same time "
+                f"(t={starts[0]:.1f}s)",
+                "Reveal elements one after another, staggered in time.")
+        elif sum(1 for s in starts if s == 0.0) > 1:
+            add("cinema_one_idea", "warning", 0.0, 0.0, name,
+                "more than one element revealed at t=0",
+                "Hold all but one element back; reveal the rest one "
+                "after another.")
+
+    # cinema_light / cinema_light_haze: a key light, a rim or fill to
+    # shape the shot, and haze/mist for the subject to sit in.
+    if not light.get("key"):
+        add("cinema_light", "error", 0.0, duration, name,
+            "no key light: the shot has no clear light direction",
+            "Name the key light (and its direction) in the brief.")
+    elif not light.get("rim") and not light.get("fill"):
+        add("cinema_light", "warning", 0.0, duration, name,
+            "key light only: no rim or fill to shape the subject",
+            "Add a rim or a little fill so the subject does not go "
+            "flat.")
+    haze = light.get("haze")
+    if haze is None or float(haze) <= 0:
+        add("cinema_light_haze", "warning", 0.0, duration, name,
+            "no haze/mist: the subject floats on nothing",
+            "Add a little haze (0.1-0.3) so the subject sits in "
+            "something and light beams read.")
+
+    # cinema_grain: very little grain — heavy grain was the first
+    # mistake made and the first one fixed.
+    grain = float(fin.get("grain", 0.0) or 0.0)
+    if grain > CINEMA_GRAIN_MAX:
+        add("cinema_grain", "warning", 0.0, duration, name,
+            f"finish grain {grain:.2f} is above the {CINEMA_GRAIN_MAX} "
+            f"maximum",
+            "Keep grain very low and let the denoiser do its job.")
+
+    # cinema_bloom: soft bloom on bright elements as a thin bright
+    # edge — a flat, uniform glow looks cheap.
+    if str(fin.get("bloom", "edge")) in CINEMA_BLOOM_FLAT_MODES:
+        add("cinema_bloom", "warning", 0.0, duration, name,
+            f"bloom mode {fin.get('bloom')!r} is a flat uniform glow",
+            "Use a thin bright edge with layered haze falling off "
+            "instead.")
+
+    # cinema_label_square: callout labels stay square to the camera
+    # during orbits (a label that turns away cannot be read).
+    for node, box in boxes:
+        role = str(_cinema_get(box, "role", "") or "")
+        callout = role == "callout" or bool(_cinema_get(box, "callout", False))
+        face = _cinema_get(box, "face_camera", True)
+        if callout and face is False:
+            add("cinema_label_square", "warning", 0.0, duration, node,
+                "callout label is not square to the camera",
+                "Keep callout labels square to the camera for the "
+                "whole orbit so they stay readable.")
+
+    findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
+    return findings
+
+
+def cinema_check_report(plan, layers=()):
+    """Full cinema QA report: pass/fail, counts, findings as dicts."""
+    findings = cinema_house_check(plan, layers)
+    errors = sum(1 for f in findings if f.severity == "error")
+    warnings = sum(1 for f in findings if f.severity == "warning")
+    return {
+        "name": str(dict(plan).get("name", "shot")),
+        "passed": errors == 0,
+        "errors": errors,
+        "warnings": warnings,
+        "findings": [f.as_dict() for f in findings],
+    }

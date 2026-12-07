@@ -25,6 +25,10 @@ from film_check import (
     check_reaction,
     check_report,
     check_storyboard,
+    cinema_brief_text,
+    cinema_check_report,
+    cinema_house_check,
+    cinema_shot_plan,
     detect_frozen_spans,
     beat_frame_plan,
     flash_audit,
@@ -728,6 +732,169 @@ def test_loopcheck_wrong_frame_count_raises():
         raise AssertionError("should raise")
     except ValueError:
         pass
+
+
+def _cinema_good_plan(**over):
+    kwargs = dict(
+        name="case-file-desk",
+        duration_s=5.0,
+        design="A detective's desk from above: case file open, three "
+               "photos in a row, two callout labels.",
+        moves=[
+            {"element": "camera", "action": "push-in", "start_s": 0.0,
+             "end_s": 5.0, "parallax_depths": [0.3, 1.0]},
+            {"element": "photo-1", "action": "reveal", "start_s": 0.5,
+             "end_s": 1.0},
+            {"element": "photo-2", "action": "reveal", "start_s": 1.5,
+             "end_s": 2.0},
+            {"element": "label-1", "action": "fade-in", "start_s": 3.0,
+             "end_s": 3.5},
+        ],
+        lighting={"key": "warm lamp left", "rim": "cool window right",
+                  "haze": 0.25},
+        finish={"grain": 0.02, "bloom": "edge", "vignette": 0.35,
+                "grade": "warm sepia"},
+        labels=[
+            {"layer_id": "callout-1", "text": "PHOTO A", "x": 60, "y": 700,
+             "w": 150, "h": 44, "x_end": 70, "y_end": 690,
+             "role": "callout", "face_camera": True},
+        ],
+    )
+    kwargs.update(over)
+    return cinema_shot_plan(**kwargs)
+
+
+def test_cinema_plan_builds_and_brief_text():
+    plan = _cinema_good_plan()
+    assert plan["frames"] == 150
+    assert plan["kind"] == "cinematic"
+    text = cinema_brief_text(plan)
+    for section in ("Shot:", "Design:", "Animation:", "Lighting:",
+                    "Finish:", "Assets:", "Output:"):
+        assert section in text, section
+
+
+def test_cinema_plan_rejects_unbuildable_brief():
+    for kwargs in (
+        dict(name=""),
+        dict(design=""),
+        dict(moves=[]),
+        dict(moves=[{"element": "photo-1", "action": "reveal",
+                     "start_s": 0.0, "end_s": 1.0}]),
+        dict(kind="epic"),
+        dict(duration_s=0),
+        dict(moves=[{"element": "camera", "action": "teleport",
+                     "start_s": 0.0, "end_s": 5.0}]),
+        dict(moves=[{"element": "camera", "action": "push-in",
+                     "start_s": 4.0, "end_s": 6.0}]),
+        dict(finish={"grain": 1.5}),
+        dict(lighting={"haze": 2.0}),
+    ):
+        try:
+            _cinema_good_plan(**kwargs)
+        except ValueError:
+            continue
+        raise AssertionError(f"should reject {kwargs}")
+
+
+def test_cinema_good_plan_passes_all_rules():
+    assert cinema_house_check(_cinema_good_plan()) == []
+    report = cinema_check_report(_cinema_good_plan())
+    assert report["passed"] and report["errors"] == 0
+
+
+def _cinema_rules(plan, **over):
+    if over:
+        plan = dict(plan)
+        plan.update(over)
+    return {f.rule for f in cinema_house_check(plan)}
+
+
+def test_cinema_no_camera_move_is_error():
+    plan = _cinema_good_plan()
+    plan["moves"] = [m for m in plan["moves"]
+                     if m["element"] != "camera"]
+    assert "cinema_camera_move" in _cinema_rules(plan)
+
+
+def test_cinema_orbit_outside_10_40_warns():
+    plan = _cinema_good_plan()
+    plan["moves"] = [
+        {"element": "camera", "action": "orbit", "start_s": 0.0,
+         "end_s": 5.0, "angle_deg": 60, "parallax_depths": [0.3, 1.0]},
+    ] + [m for m in plan["moves"] if m["element"] != "camera"]
+    assert "cinema_camera_move" in _cinema_rules(plan)
+
+
+def test_cinema_no_parallax_warns():
+    plan = _cinema_good_plan()
+    plan["moves"] = [
+        dict(m, parallax_depths=[1.0]) if m["element"] == "camera" else m
+        for m in plan["moves"]
+    ]
+    assert "cinema_parallax" in _cinema_rules(plan)
+
+
+def test_cinema_text_drifting_off_frame_fires_at_end_probe():
+    plan = _cinema_good_plan(labels=[
+        {"layer_id": "callout-drift", "text": "OFF", "x": 400, "y": 800,
+         "w": 150, "h": 44, "x_end": 1000, "y_end": 800,
+         "role": "callout", "face_camera": True},
+    ])
+    rules = cinema_house_check(plan)
+    hit = [f for f in rules if f.rule == "cinema_text_in_frame"]
+    assert len(hit) == 1 and hit[0].start_s == 5.0
+
+
+def test_cinema_simultaneous_reveal_warns():
+    plan = _cinema_good_plan()
+    plan["moves"] = [
+        {"element": "camera", "action": "push-in", "start_s": 0.0,
+         "end_s": 5.0, "parallax_depths": [0.3, 1.0]},
+        {"element": "photo-1", "action": "reveal", "start_s": 0.0,
+         "end_s": 0.5},
+        {"element": "photo-2", "action": "reveal", "start_s": 0.0,
+         "end_s": 0.5},
+    ]
+    assert "cinema_one_idea" in _cinema_rules(plan)
+
+
+def test_cinema_light_and_haze():
+    plan = _cinema_good_plan()
+    plan["lighting"] = {"fill": "flat ceiling", "haze": 0.0}
+    rules = _cinema_rules(plan)
+    assert "cinema_light" in rules and "cinema_light_haze" in rules
+
+
+def test_cinema_grain_bloom_and_label():
+    plan = _cinema_good_plan(
+        finish={"grain": 0.3, "bloom": "flat", "vignette": 0.0,
+                "grade": "cold"},
+        labels=[{"layer_id": "callout-1", "text": "A", "x": 60, "y": 700,
+                 "w": 150, "h": 44, "role": "callout",
+                 "face_camera": False}],
+    )
+    rules = _cinema_rules(plan)
+    assert {"cinema_grain", "cinema_bloom",
+            "cinema_label_square"} <= rules
+
+
+def test_cinema_duration_outside_kind_range_warns():
+    plan = _cinema_good_plan()
+    plan["duration_s"] = 2.0
+    assert "cinema_duration" in _cinema_rules(plan)
+
+
+def test_cinema_wired_into_check_report():
+    board = _board([_clean_shot()], width=1080, height=1920)
+    plan = _cinema_good_plan()
+    good = check_report(board, cinema_plans={"s1": plan})
+    assert good["passed"] and good["errors"] == 0
+    bad = dict(plan, duration_s=2.0, lighting={"haze": 0.0})
+    wired = check_report(board, cinema_plans={"s1": bad})
+    assert not wired["passed"] and wired["errors"] > 0
+    assert any(f["rule"].startswith("cinema_")
+               for f in wired["findings"])
 
 
 if __name__ == "__main__":
