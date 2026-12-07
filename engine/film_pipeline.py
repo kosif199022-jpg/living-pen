@@ -37,6 +37,7 @@ services, no randomness (seeds are explicit where used).
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass, field
 
@@ -3807,13 +3808,7 @@ def render_word_timeline_reel(plan, out_dir,
         raise ValueError(
             "word timeline reel plan words mismatch: "
             "the embedded word list does not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -4630,13 +4625,7 @@ def render_wireframe_reveal(plan, out_dir,
         raise ValueError(
             "wireframe reveal plan elements mismatch: "
             "the embedded element list does not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -8340,6 +8329,24 @@ def _scene_json_colour(value):
 def _scene_json_number(value):
     """True for a JSON number (int/float, not bool)."""
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+def _validate_out_dir(out_dir):
+    """Raise unless out_dir is a non-empty string (shared render guard)."""
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+
+
+def _validate_reel_output(out_dir, filename, ext=".mp4"):
+    """Raise unless out_dir is a non-empty string and filename is a plain
+    file name ending in ext (shared render guard; one copy replaces the
+    same block that used to be pasted into every render function)."""
+    _validate_out_dir(out_dir)
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(ext):
+        raise ValueError(
+            "filename must be a plain %s file name" % ext)
+
 
 
 def validate_scene_json(project):
@@ -16010,8 +16017,7 @@ def render_style_batch(batch_plan, preflight, out_dir, fps=24,
         raise ValueError("fps must be a positive integer")
     if fps != batch_plan["fps"]:
         raise ValueError("fps must match the batch plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
+    _validate_out_dir(out_dir)
     outs = {}
     for style in batch_plan["styles"]:
         path = os.path.join(out_dir, f"style_batch_{style}.mp4")
@@ -16302,8 +16308,7 @@ def render_workprint(arc_plan, doubt_plan, draw_frame, out_dir,
         raise ValueError("fps must be a positive integer")
     if fps != arc_plan["fps"]:
         raise ValueError("fps must match the arc plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
+    _validate_out_dir(out_dir)
     if audio_path is not None:
         if not isinstance(audio_path, str) or not audio_path.strip():
             raise ValueError("audio_path must be a non-empty string")
@@ -17232,8 +17237,7 @@ def render_flip_reel(compare_plan, out_dir, fps=24, overwrite=False):
         raise ValueError("fps must be a positive integer")
     if fps != compare_plan["fps"]:
         raise ValueError("fps must match the compare plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
+    _validate_out_dir(out_dir)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -17983,8 +17987,7 @@ def render_scene_graph(plan, out_dir, fps=24, overwrite=False):
         raise ValueError("fps must be a positive integer")
     if fps != plan["fps"]:
         raise ValueError("fps must match the scene graph plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
+    _validate_out_dir(out_dir)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -18408,8 +18411,7 @@ def render_lower_third(plan, out_dir, fps=24, overwrite=False,
         raise ValueError("fps must be a positive integer")
     if fps != plan["fps"]:
         raise ValueError("fps must match the lower third plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
+    _validate_out_dir(out_dir)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -19392,13 +19394,7 @@ def render_delivery(plan, draw_frame, out_dir,
                 f"stage is {next_stage!r}")
     if not callable(draw_frame):
         raise ValueError("draw_frame must be callable")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -20504,13 +20500,7 @@ def render_turntable(plan, out_dir, filename="turntable.mp4",
         raise ValueError(
             "rig calibration plan fingerprint mismatch: "
             "the embedded inputs do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -21600,13 +21590,7 @@ def render_reading_reel(plan, out_dir, filename="reading_reel.mp4",
         raise ValueError(
             "reading reel plan fingerprint mismatch: "
             "the embedded inputs do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -22290,13 +22274,7 @@ def render_rhythm_reel(plan, out_dir,
         raise ValueError(
             "rhythm sheet plan shots mismatch: "
             "the embedded shot list does not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -22779,13 +22757,7 @@ def render_template_pack_reel(plan, out_dir,
         raise ValueError(
             "template pack plan shots mismatch: "
             "the embedded shot list does not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -23096,12 +23068,7 @@ def render_beat_probe_sheet(probe_plan, sheet_plan, out_dir,
         raise ValueError(
             "beat probe plan fingerprint mismatch: "
             "the embedded inputs do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".png"):
-        raise ValueError("filename must be a plain .png file name")
+    _validate_reel_output(out_dir, filename, ".png")
     out_png = os.path.join(out_dir, filename)
     if os.path.exists(out_png) and not overwrite:
         raise ValueError(str(out_png) + " exists; pass overwrite=True")
@@ -23821,13 +23788,7 @@ def render_stage_story_reel(plan, out_dir,
         raise ValueError(
             "stage story plan panels/cues mismatch: "
             "the embedded panels or cues do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -24458,13 +24419,7 @@ def render_split_talking_head_reel(plan, out_dir,
         raise ValueError(
             "split talking head plan sections/cues mismatch: "
             "the embedded sections or cues do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -25212,13 +25167,7 @@ def render_story_short_reel(plan, out_dir,
         raise ValueError(
             "story short plan beats/shots mismatch: "
             "the embedded beats or shots do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -25843,13 +25792,7 @@ def render_green_screen_captions_reel(plan, out_dir,
         raise ValueError(
             "green screen captions plan captions mismatch: "
             "the embedded captions do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -26455,13 +26398,7 @@ def render_reads_sheet_reel(plan, out_dir,
         raise ValueError(
             "reads sheet plan shots mismatch: "
             "the embedded shots do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -26884,8 +26821,7 @@ def render_review_sheet(plan, out_dir,
         raise ValueError(
             "review sheet plan samples mismatch: "
             "the embedded sample times do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
+    _validate_out_dir(out_dir)
     for name in (sheet_name, strip_name):
         if not isinstance(name, str) or not name.strip() \
                 or os.path.basename(name) != name \
@@ -27720,13 +27656,7 @@ def render_read_timing_reel(plan, out_dir,
         raise ValueError(
             "read timing plan reads mismatch: "
             "the embedded reads do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -28749,13 +28679,7 @@ def render_pov_shot_reel(plan, out_dir,
         raise ValueError(
             "pov shot plan lines mismatch: "
             "the embedded lines do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -30089,13 +30013,7 @@ def render_cel_story_reel(plan, out_dir,
         raise ValueError(
             "cel story plan shots mismatch: "
             "the embedded shots do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -30924,13 +30842,7 @@ def render_papercraft_reel(plan, out_dir,
         raise ValueError(
             "papercraft plan shots mismatch: "
             "the embedded shots do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -31989,13 +31901,7 @@ def render_doodle_reel(plan, out_dir,
         raise ValueError(
             "doodle plan shots mismatch: "
             "the embedded shots do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -33144,13 +33050,7 @@ def render_handdraw_reel(plan, out_dir,
         raise ValueError(
             "handdraw plan shots mismatch: "
             "the embedded shots do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
@@ -34210,13 +34110,7 @@ def render_anatomy_reel(plan, out_dir,
         raise ValueError(
             "anatomy plan shots mismatch: "
             "the embedded shots do not match the plan")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("out_dir must be a non-empty string")
-    if not isinstance(filename, str) or not filename.strip() \
-            or os.path.basename(filename) != filename \
-            or not filename.endswith(".mp4"):
-        raise ValueError(
-            "filename must be a plain .mp4 file name")
+    _validate_reel_output(out_dir, filename)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH")
