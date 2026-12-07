@@ -237,6 +237,68 @@
   debpalash/VoiceStudio (study only), awesome-claude-5-5-videos; see the
   discovery log.
 
+## Verified state 2026-12-07 (shadow-throw run, this engine rotation)
+
+- **Repo:** HEAD `854245f` (verified by read-only ls-remote this run
+  2026-12-07 ~20:36 +03 and by the upload verification; 822 commits).
+  Before this run's upload, HEAD was `f010f9c` (819 commits, verified
+  ~20:20 +03). The shadow-throw slice was uploaded in 3 commits during
+  this run: engine `40c687c`, docs `1200940`, SKILL.md `854245f`; the
+  skill-refs commit (this file + api-inventory.md) is PENDING at the
+  time this section was written — the file cannot name its own commit;
+  the local skill copy carries the real SHA once it lands.
+- **Film lighting:** `film_lighting.py` gained `shadow_throw_plan` +
+  `cast_shadow` (xikhar/pixelcore v0.2.0 shadow-throw-by-elevation
+  model, MIT, 1,375 stars Dec 7, HEAD d6ed15e; model only, no code
+  copied): length = height / tan(elevation), direction from the
+  azimuth, edge softening grows with the throw (1.0 + 0.06 * length,
+  clamped [0.5, 24]); the shadow is painted from a silhouette mask, so
+  the lit figure stays untouched. Tests 812/812 across the 18 film
+  test files (was 805/805; +7, all in test_film_lighting_v2.py 20/20),
+  re-run in the build AND skill copies; demo re-run exit 0 in build,
+  skill and program copies with byte-identical proofs
+  (`film_demo_out/lighting_shadow_throw.png` sha256 `c797da31…` — low
+  sun 8° throws 142 px vs 20 px at 45°; `lighting_grades.png`
+  byte-identical `c64b5d75…`). Visual QA: the low-sun panel shows a
+  long soft throw, the high-sun panel a short stub — no visual bugs.
+  Caught + fixed mid-run (1, my own test): `np.array_equal` against a
+  scalar is always False (shape mismatch) — the RGBA alpha assertion
+  now uses `np.all(... == 255)`; the code was correct.
+- **Closed items:** (1) the Clojure probe "known open bug" was stale —
+  `workforce_b5_interpreters.py` already loads
+  `(require 'clojure.string)` before `clojure.string/join`, with the
+  regression test `test_clojure_probe_loads_clojure_string`; the test
+  file passes (4 tests, 1 skipped for the missing pinned profile).
+  (2) (e) VERIFIED by bare-clone merge-base check this run:
+  `ffb20be` (codex/workforce-20261204) IS an ancestor of main — the
+  branch is merged, nothing left to merge.
+- **Skill audit:** SKILL.md counts (812/812, 426/426, 20/20) re-verified
+  true in the skill copy by actually running the suites there;
+  api-inventory build copy == skill copy (125 lines incl. this run's
+  shadow-throw entry).
+- **Teaching corpus:** unchanged — PROGRESS.md untouched; the 18:44
+  lesson count audit (642 lessons / 24,954 rules / 6,427 exercises)
+  still stands; teaching still stalled, zero active workers (the
+  coordinator owns it).
+- **Program tree:** `living-pen-program/skill/` docs are the frozen v1.2
+  snapshot — NOT synced; the v1.3 rebuild is still blocked on the
+  owner's go-ahead. The program tree's `engine/` files ARE current
+  (synced by the dev runs), so the tree stays mixed until v1.3 lands.
+- **Discovery:** klad-app/klad STUDIED (licence split verified on the
+  repo page: app PolyForm Internal Use 1.0.0, MIT docs/format/CLI/skill/
+  client crate; 363 stars, HEAD df6caeb, v1.0.2 — WORKFLOW MODEL +
+  MIT-DOCS REFERENCE, not an embed: strokes-as-addressable-data,
+  every-editor-action-has-a-CLI-equivalent, plain-text git-friendly
+  drawing format, `klad check` pixel-art QA model);
+  gokayfem/glsl-studies VERIFIED MIT (1,352 stars, HEAD 1191447, now
+  547 studies — PORT CANDIDATE for procedural material/texture math);
+  no new study target from the fresh sweep; record-only AI-video finds
+  patch-gg/anymove, ersinkoc/AI-Video-Factory,
+  Lanqiao-Luca/ai-video-marker; star updates: hyperframes ~96.7K,
+  video-shotcraft 25.1K, lemo-opuscar 26.3K (Custom licence), fframes
+  3.1K, raea FSL-1.1-ALv2, papercraft ~3.6K. Next study:
+  gokayfem/glsl-studies port slice; see the discovery log.
+
 ## Verified state 2026-12-03 (superseded by the 2026-12-04 state above)
 
 - **Verified 2026-12-03 ~00:47** (fresh `git clone` + full-tree diff against
