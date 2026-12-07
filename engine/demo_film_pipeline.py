@@ -54,6 +54,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            draw_flip_frame, draw_lower_third_frame,
                            draw_reading_frame,
                            draw_scene_graph_frame,
+                           draw_stage_story_frame,
                            draw_wireframe_reveal_frame,
                            dual_master_audio_plan,
                            flip_transition_plan, graph_countup_plan,
@@ -72,6 +73,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            render_rhythm_reel,
                            render_scene_graph, render_scene_json,
                            render_scrub_piece,
+                           render_stage_story_reel,
                            render_style_batch, render_style_piece,
                            render_taste_reel,
                            render_template_pack_reel,
@@ -92,6 +94,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            run_pipeline, scene_graph_plan,
                            save_reel_manifest,
                            safe_area_contact_sheet_plan, scrub_timeline_plan,
+                           stage_story_plan,
                            story_grammar_plan, style_batch_plan,
                            style_kit_plan,
                            taste_dials_plan, template_pack_plan,
@@ -1309,6 +1312,64 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(pack_video, fh, indent=2, ensure_ascii=False)
 
+    # Stage-Story vertical talking-head (zuckenbert/video-from-code
+    # study, MIT, 2026-12-07): the default 9:16 format is three
+    # bands -- a flat paper stage with word-anchored panels, a dark
+    # caption seam, and the speaker below with a face-following
+    # crop. Every panel enters 0.25 s after the spoken word that
+    # names it; a silence longer than 1.2 s refuses the plan.
+    story_words = []
+    _story_t = 0.0
+    for _w, _d in [
+            ("The", 0.30), ("pen", 0.25), ("draws", 0.35),
+            ("every", 0.25), ("frame", 0.35), ("in", 0.15),
+            ("code.", 0.35), ("No", 0.25), ("camera,", 0.35),
+            ("no", 0.15), ("studio,", 0.40), ("just", 0.25),
+            ("rules", 0.35), ("and", 0.15), ("light.", 0.40),
+            ("Each", 0.30), ("word", 0.30), ("lands", 0.35),
+            ("on", 0.15), ("its", 0.20), ("own", 0.25),
+            ("beat.", 0.35), ("Each", 0.30), ("card", 0.35),
+            ("enters", 0.35), ("when", 0.20), ("the", 0.15),
+            ("word", 0.35), ("says", 0.30), ("so.", 0.30)]:
+        story_words.append({"w": _w, "s": round(_story_t, 3),
+                            "e": round(_story_t + _d, 3)})
+        _story_t += _d
+    story_panels = [
+        {"anchor": "draws", "title": "Code-drawn frames",
+         "body": "Every frame is Pillow and math. No camera, no render farm.",
+         "kind": "card"},
+        {"anchor": "rules", "title": "Rules, not renders",
+         "body": "The beat sheet is the script. Words drive every move.",
+         "kind": "hero"},
+        {"anchor": "card", "title": "Cards enter on words",
+         "body": "A panel arrives 0.25 s after the word that names it.",
+         "kind": "card"},
+    ]
+    story_plan = stage_story_plan(
+        story_words, story_panels,
+        speaker_name="Living Pen",
+        speaker_role="Code animation engine",
+        keywords=["pen", "code", "rules"])
+    assert story_plan["ok"], story_plan["errors"]
+    story_video = render_stage_story_reel(
+        story_plan, os.path.join(OUT_DIR, "stage_story"),
+        overwrite=True)
+    story_delivery = verify_delivery(
+        story_video["out_mp4"],
+        {"duration_s": 8.5, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert story_delivery["ok"], story_delivery
+    story_video["delivery"] = story_delivery
+    print("stage_story:", story_video["frames"], "frames,",
+          story_video["panel_count"], "panels,",
+          story_video["cue_count"], "cues, delivery ok:",
+          story_delivery["ok"])
+    print("wrote", story_video["out_mp4"],
+          story_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "stage_story_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(story_video, fh, indent=2, ensure_ascii=False)
+
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
     wire_elements = [
@@ -1465,6 +1526,7 @@ def main():
                    "word_timeline": timeline_video,
                    "rhythm_sheet": rhythm_video,
                    "template_pack": pack_video,
+                   "stage_story": story_video,
                    "wireframe_reveal": wire_video,
                    "reel_manifest": manifest_video,
                    "delivery": delivery_video}, fh, indent=2)

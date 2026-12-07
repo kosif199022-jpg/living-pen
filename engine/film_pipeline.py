@@ -386,6 +386,14 @@ __all__ = [
     "draw_beat_probe_sheet",
     "beat_probe_sheet_hash",
     "render_beat_probe_sheet",
+    # Stage-Story vertical talking-head (zuckenbert/video-from-code
+    # study, MIT -- model only).
+    "STAGE_STORY_THEME",
+    "stage_story_beat",
+    "stage_story_plan",
+    "draw_stage_story_frame",
+    "stage_story_frame_hash",
+    "render_stage_story_reel",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -22973,5 +22981,773 @@ def render_beat_probe_sheet(probe_plan, sheet_plan, out_dir,
             "sheet_height": probe_plan["sheet_height"],
             "cols": probe_plan["cols"], "rows": probe_plan["rows"],
             "fingerprint": probe_plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+STAGE_STORY_THEME = {
+    "paper": (243, 239, 229),
+    "stage": (243, 239, 229),
+    "ink": (18, 20, 26),
+    "line": (29, 74, 165),
+    "accent": (239, 104, 30),
+    "grey": (129, 149, 176),
+    "danger": (200, 40, 40),
+    "ok": (40, 160, 90),
+    "card": (255, 255, 255),
+}
+STAGE_STORY_MAX_STATIC_S = 1.2
+STAGE_STORY_PANEL_LEAD_S = 0.25
+STAGE_STORY_MAX_CUE_WORDS = 5
+STAGE_STORY_MAX_CUE_S = 2.4
+
+
+def _stage_story_clean_words(words):
+    """Validate a word-timestamped transcript into clean rows.
+
+    Each row is ``{\"w\", \"s\", \"e\"}`` in spoken order with
+    ``0 <= s < e`` and no overlaps; gaps (silences) are allowed
+    here -- the static gate in the plan is what refuses a gap
+    the picture cannot survive.
+    """
+    if not isinstance(words, list) or not words:
+        raise ValueError("words must be a non-empty list")
+    clean = []
+    prev_end = None
+    for i, row in enumerate(words):
+        if not isinstance(row, dict):
+            raise ValueError("word " + str(i) + " must be a dict")
+        w = row.get("w")
+        if not isinstance(w, str) or not w.strip() \
+                or len(w.strip()) > 60:
+            raise ValueError("word " + str(i) + " needs text of at "
+                             "most 60 characters")
+        if not _scene_json_number(row.get("s")) \
+                or not _scene_json_number(row.get("e")):
+            raise ValueError("word " + str(i) + " ("
+                             + repr(w.strip())
+                             + ") needs numeric start/end")
+        s, e = float(row["s"]), float(row["e"])
+        if not 0.0 <= s < e:
+            raise ValueError("word " + str(i) + " ("
+                             + repr(w.strip())
+                             + ") needs 0 <= start < end")
+        if prev_end is not None and s < prev_end - 1e-9:
+            raise ValueError("word " + str(i) + " ("
+                             + repr(w.strip())
+                             + ") overlaps the previous word")
+        clean.append({"w": w.strip(), "s": round(s, 3),
+                      "e": round(e, 3)})
+        prev_end = e
+    return clean
+
+
+def _stage_story_find_word(words, anchor, after=None):
+    """Index of the word an anchor names, by the skill's at() rule.
+
+    Case-insensitive, matched at the word start, punctuation part
+    of the match: anchor "code" matches the word "code" and the
+    word "code." (both start with "code"), but anchor "code."
+    matches only a word starting with "code.". A word that
+    occurs more than once needs ``after`` -- an earlier anchor
+    word -- and the match is the first occurrence strictly
+    after it. A missing word is refused with its name, exactly
+    as the studied skill throws ``word not found: X``.
+    """
+    if not isinstance(anchor, str) or not anchor.strip():
+        raise ValueError("anchor must be a non-empty string")
+    anchor = anchor.strip()
+    needle = anchor.lower()
+    hits = [i for i, row in enumerate(words)
+            if row["w"].lower().startswith(needle)]
+    if not hits:
+        raise ValueError("word not found: " + repr(anchor))
+    if after is None:
+        if len(hits) > 1:
+            raise ValueError(
+                "word " + repr(anchor) + " occurs "
+                + str(len(hits))
+                + " times; pass after=<earlier word>")
+        return hits[0]
+    if not isinstance(after, str) or not after.strip():
+        raise ValueError("after must be a non-empty string")
+    after_i = _stage_story_find_word(words, after.strip())
+    later = [i for i in hits if i > after_i]
+    if not later:
+        raise ValueError("no " + repr(anchor) + " after "
+                         + repr(after.strip()))
+    return later[0]
+
+
+def _stage_story_build_cues(words):
+    """Caption cues from the transcript: at most 5 words or 2.4 s.
+
+    A cue closes after a word ending in sentence punctuation, or
+    when it reaches five words or 2.4 s -- the studied skill's
+    cue shape (up to 5 words or 2.4 s, break on punctuation).
+    Each cue keeps its words with their timings, so the draw
+    step knows which word is sounding.
+    """
+    cues = []
+    current = []
+    for row in words:
+        current.append(row)
+        ends_sentence = row["w"][-1] in ".!,?:;"
+        too_long = len(current) >= STAGE_STORY_MAX_CUE_WORDS
+        too_slow = row["e"] - current[0]["s"] \
+            > STAGE_STORY_MAX_CUE_S
+        if ends_sentence or too_long or too_slow:
+            cues.append({"words": [dict(r) for r in current],
+                         "start": round(current[0]["s"], 3),
+                         "end": round(row["e"], 3)})
+            current = []
+    if current:
+        cues.append({"words": [dict(r) for r in current],
+                     "start": round(current[0]["s"], 3),
+                     "end": round(current[-1]["e"], 3)})
+    return cues
+
+
+def _stage_story_static_check(words, panels, duration):
+    """Refuse any stretch where nothing on screen would change.
+
+    The studied skill's rejection gate asks, scene by scene:
+    is anything static for more than 1.2 s? Here a visual event
+    is a word starting, a panel entering or leaving, or the film
+    ending -- so the check fires on a silence longer than 1.2 s,
+    naming the stretch.
+    """
+    events = {0.0, float(duration)}
+    for row in words:
+        events.add(row["s"])
+    for panel in panels:
+        events.add(panel["enter"])
+        events.add(panel["exit"])
+    ordered = sorted(events)
+    for a, b in zip(ordered, ordered[1:]):
+        if b - a > STAGE_STORY_MAX_STATIC_S + 1e-9:
+            raise ValueError(
+                "nothing changes from " + str(round(a, 2)) + " s to "
+                + str(round(b, 2)) + " s (" + str(round(b - a, 2))
+                + " s): the picture would sit static for more than "
+                + str(STAGE_STORY_MAX_STATIC_S) + " s")
+
+
+def _stage_story_face_at(face, t):
+    """Face position ``(cx, cy)`` at time ``t`` from a face track.
+
+    ``face`` is a list of ``{\"t\", \"cx\", \"cy\"}`` samples with
+    fractions in 0..1; the position interpolates linearly between
+    bracketing samples and holds the nearest sample outside the
+    range. No track means the face stays centred at 42% of the
+    box height, the studied skill's default.
+    """
+    if not face:
+        return (0.5, 0.42)
+    if t <= face[0]["t"]:
+        return (face[0]["cx"], face[0]["cy"])
+    for a, b in zip(face, face[1:]):
+        if a["t"] <= t <= b["t"]:
+            span = b["t"] - a["t"]
+            f = 0.0 if span <= 0 else (t - a["t"]) / span
+            return (a["cx"] + (b["cx"] - a["cx"]) * f,
+                    a["cy"] + (b["cy"] - a["cy"]) * f)
+    return (face[-1]["cx"], face[-1]["cy"])
+
+
+def stage_story_beat(plan, word, after=None):
+    """The spoken time of one word in a stage-story plan.
+
+    The skill's ``beat(\"word\")``: every cue comes from a spoken
+    word, never a typed time. Returns ``{\"word\", \"index\",
+    \"start\", \"end\"}``; a missing or ambiguous word raises
+    ``ValueError`` with the word named.
+    """
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "words" not in plan:
+        raise ValueError(
+            "plan must be a stage_story_plan")
+    i = _stage_story_find_word(plan["words"], word, after=after)
+    row = plan["words"][i]
+    return {"word": row["w"], "index": i, "start": row["s"],
+            "end": row["e"]}
+
+
+def stage_story_plan(words, panels, speaker_name="Speaker",
+                     speaker_role="", keywords=None, face=None,
+                     width=540, height=960, fps=24):
+    """Plan a Stage-Story vertical talking-head reel.
+
+    The zuckenbert/video-from-code talking-head model (MIT --
+    studied 2026-12-07, model only, no code copied): the
+    default vertical 9:16 format is three bands -- a flat stage
+    on top, a dark caption seam in the middle, the speaker
+    below with a face-following crop. Every panel is anchored
+    to a spoken word (never a typed time): it enters 0.25 s
+    after its anchor word ends and leaves when the next panel
+    enters or the speech ends, and panels must resolve in
+    spoken order. Captions are cues of at most 5 words or
+    2.4 s, breaking on punctuation. The plan is refused when
+    an anchor word is missing or ambiguous, when a panel would
+    enter out of order, or when any stretch with no visual
+    change exceeds 1.2 s (the skill's static rejection gate).
+    Returns ``{\"ok\": True, \"fingerprint\": ...}`` or
+    ``{\"ok\": False, \"errors\": [...]}``.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not isinstance(speaker_name, str) \
+            or not speaker_name.strip() \
+            or len(speaker_name.strip()) > 60:
+        errors.append("speaker_name must be a non-empty string of "
+                      "at most 60 characters")
+        return plan
+    speaker_name = speaker_name.strip()
+    if not isinstance(speaker_role, str) \
+            or len(speaker_role.strip()) > 80:
+        errors.append("speaker_role must be a string of at most 80 "
+                      "characters")
+        return plan
+    speaker_role = speaker_role.strip()
+    if keywords is None:
+        keywords = []
+    if not isinstance(keywords, list) or any(
+            not isinstance(k, str) or not k.strip()
+            or len(k.strip()) > 30 for k in keywords):
+        errors.append("keywords must be a list of non-empty strings "
+                      "of at most 30 characters")
+        return plan
+    seen = set()
+    clean_keywords = []
+    for k in keywords:
+        low = k.strip().lower()
+        if low not in seen:
+            seen.add(low)
+            clean_keywords.append(low)
+    keywords = clean_keywords
+    clean_face = None
+    if face is not None:
+        if not isinstance(face, list) or not face:
+            errors.append("face must be a non-empty list of samples "
+                          "or None")
+            return plan
+        clean_face = []
+        prev_t = None
+        for i, sample in enumerate(face):
+            if not isinstance(sample, dict):
+                errors.append("face sample " + str(i)
+                              + " must be a dict")
+                return plan
+            if not _scene_json_number(sample.get("t")) \
+                    or not _scene_json_number(sample.get("cx")) \
+                    or not _scene_json_number(sample.get("cy")):
+                errors.append("face sample " + str(i)
+                              + " needs numeric t/cx/cy")
+                return plan
+            t, cx, cy = (float(sample["t"]),
+                         float(sample["cx"]),
+                         float(sample["cy"]))
+            if not 0.0 <= cx <= 1.0 or not 0.0 <= cy <= 1.0:
+                errors.append("face sample " + str(i)
+                              + " needs cx/cy in 0..1")
+                return plan
+            if prev_t is not None and t < prev_t - 1e-9:
+                errors.append("face samples must be in time order")
+                return plan
+            clean_face.append({"t": round(t, 3),
+                               "cx": round(cx, 3),
+                               "cy": round(cy, 3)})
+            prev_t = t
+    try:
+        clean_words = _stage_story_clean_words(words)
+    except (ValueError, TypeError, KeyError) as exc:
+        errors.append(str(exc))
+        return plan
+    duration = clean_words[-1]["e"]
+    if not 0.5 <= duration <= 120.0:
+        errors.append("speech duration must be 0.5..120.0 s")
+        return plan
+    if clean_face is not None and clean_face[-1]["t"] > duration:
+        errors.append("face track ends after the speech")
+        return plan
+    if not isinstance(panels, list) or not panels:
+        errors.append("panels must be a non-empty list")
+        return plan
+    panel_inputs = []
+    resolved = []
+    prev_enter = None
+    for i, panel in enumerate(panels):
+        if not isinstance(panel, dict):
+            errors.append("panel " + str(i) + " must be a dict")
+            return plan
+        title = panel.get("title")
+        if not isinstance(title, str) or not title.strip() \
+                or len(title.strip()) > 60:
+            errors.append("panel " + str(i) + " needs a title of at "
+                          "most 60 characters")
+            return plan
+        body = panel.get("body")
+        if not isinstance(body, str) or not body.strip() \
+                or len(body.strip()) > 200:
+            errors.append("panel " + str(i) + " needs a body of at "
+                          "most 200 characters")
+            return plan
+        kind = panel.get("kind", "card")
+        if kind not in ("card", "hero"):
+            errors.append("panel " + str(i)
+                          + " kind must be card or hero")
+            return plan
+        try:
+            anchor_i = _stage_story_find_word(
+                clean_words, panel.get("anchor"),
+                after=panel.get("after"))
+        except (ValueError, TypeError, KeyError) as exc:
+            errors.append("panel " + str(i) + " (" + repr(title.strip())
+                          + "): " + str(exc))
+            return plan
+        anchor_word = clean_words[anchor_i]
+        enter = round(anchor_word["e"]
+                      + STAGE_STORY_PANEL_LEAD_S, 3)
+        if prev_enter is not None and enter <= prev_enter:
+            errors.append("panel " + str(i) + " (" + repr(title.strip())
+                          + ") enters at " + str(enter)
+                          + " s, not after the previous panel at "
+                          + str(prev_enter)
+                          + " s: panels must resolve in spoken order")
+            return plan
+        panel_inputs.append({"anchor": panel.get("anchor").strip()
+                             if isinstance(panel.get("anchor"), str)
+                             else panel.get("anchor"),
+                             "after": panel.get("after"),
+                             "title": title.strip(),
+                             "body": body.strip(),
+                             "kind": kind})
+        resolved.append({"anchor": anchor_word["w"],
+                         "anchor_index": anchor_i,
+                         "title": title.strip(),
+                         "body": body.strip(),
+                         "kind": kind,
+                         "enter": enter, "exit": None})
+        prev_enter = enter
+    for j, panel in enumerate(resolved):
+        panel["exit"] = round(
+            resolved[j + 1]["enter"] if j + 1 < len(resolved)
+            else duration, 3)
+    cues = _stage_story_build_cues(clean_words)
+    try:
+        _stage_story_static_check(clean_words, resolved, duration)
+    except ValueError as exc:
+        errors.append(str(exc))
+        return plan
+    fingerprint = hashlib.sha256(json.dumps(
+        {"words": clean_words, "panels": panel_inputs,
+         "speaker_name": speaker_name,
+         "speaker_role": speaker_role,
+         "keywords": keywords, "face": clean_face,
+         "width": width, "height": height, "fps": fps},
+        sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "errors": [],
+                 "fingerprint": fingerprint,
+                 "words": clean_words, "panels": resolved,
+                 "panel_inputs": panel_inputs,
+                 "cues": cues, "cue_count": len(cues),
+                 "panel_count": len(resolved),
+                 "speaker_name": speaker_name,
+                 "speaker_role": speaker_role,
+                 "keywords": keywords, "face": clean_face,
+                 "duration": duration, "duration_s": duration,
+                 "total_frames": int(round(duration * fps)),
+                 "width": width, "height": height, "fps": fps,
+                 "theme": "stage-story",
+                 "max_static_s": STAGE_STORY_MAX_STATIC_S,
+                 "panel_lead_s": STAGE_STORY_PANEL_LEAD_S})
+    return plan
+
+
+def draw_stage_story_frame(plan, t):
+    """One Stage-Story frame: stage, caption seam, speaker band.
+
+    A pure function of ``(plan, t)`` at the plan's size. The top
+    band is the flat paper stage with the active panel's card --
+    white with a 4 px ink border and an 8 px hard black shadow,
+    a hero panel dark with its title in the accent -- rising 28 px
+    in its first 0.3 s. The middle seam is dark ink with the
+    current cue centred: spoken words white, the sounding word
+    accent and underlined, coming words dimmed to 38%, keywords
+    in the accent. The bottom band is the speaker feed: a dark
+    panel with a face-following crop frame, the face silhouette
+    at the tracked position (42% of the box by default), the
+    speaker's name and role in a lower-third chip, and the 1.32x
+    crop zoom tagged. No gradient anywhere -- the bands meet in
+    dry cuts, as the studied skill demands.
+    """
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        raise ValueError("stage story plan must be an ok plan")
+    if not _scene_json_number(t) or not 0.0 <= float(t) \
+            <= plan["duration"]:
+        raise ValueError("t must be within the story duration")
+    t = float(t)
+    width, height = plan["width"], plan["height"]
+    duration = plan["duration"]
+    theme = STAGE_STORY_THEME
+    paper = tuple(theme["paper"])
+    ink = tuple(theme["ink"])
+    line = tuple(theme["line"])
+    accent = tuple(theme["accent"])
+    grey = tuple(theme["grey"])
+    card_fill = tuple(theme["card"])
+    sc = width / 1080.0
+    safe = max(16, round(96 * sc))
+    stage_h = round(height * 830 / 1920)
+    seam_y0 = stage_h
+    seam_h = round(height * 210 / 1920)
+    cam_y0 = seam_y0 + seam_h
+    frame = Image.new("RGB", (width, height), paper)
+    draw = ImageDraw.Draw(frame)
+    # --- Stage band: the active panel's card. ---
+    active = None
+    for panel in plan["panels"]:
+        if panel["enter"] <= t < panel["exit"]:
+            active = panel
+            break
+    if active is None and t >= plan["duration"]:
+        active = plan["panels"][-1]
+    if active is not None:
+        sx0 = round(40 * sc)
+        sy0 = round(60 * sc)
+        sw = round(1000 * sc)
+        inset = round(40 * sc)
+        cx0, cy0 = sx0 + inset, sy0 + inset
+        cx1 = sx0 + sw - inset
+        p = min(1.0, (t - active["enter"]) / 0.3)
+        ease = 1.0 - (1.0 - p) ** 3
+        rise = round(28 * sc * (1.0 - ease))
+        cy0 += rise
+        shadow = round(8 * sc)
+        border = max(2, round(4 * sc))
+        pad = max(12, round(28 * sc))
+        hero = active["kind"] == "hero"
+        fill = ink if hero else card_fill
+        title_fill = accent if hero else ink
+        body_fill = card_fill if hero else ink
+        title_px = max(18, round(44 * sc))
+        body_px = max(16, round(34 * sc))
+        title_font = _reading_font_for(active["title"], title_px,
+                                       bold=True)
+        title_rtl = _reading_is_arabic(active["title"])
+        body_font = _reading_font_for(active["body"], body_px)
+        body_rtl = _reading_is_arabic(active["body"])
+        max_w = cx1 - cx0 - 2 * pad
+        lines = []
+        line_text = ""
+        for word in active["body"].split():
+            trial = word if not line_text else line_text + " " + word
+            if draw.textlength(
+                    trial, font=body_font,
+                    direction="rtl" if body_rtl else "ltr",
+                    language="ar" if body_rtl else None) <= max_w:
+                line_text = trial
+            else:
+                if line_text:
+                    lines.append(line_text)
+                line_text = word
+        if line_text:
+            lines.append(line_text)
+        # The card fits its content: a stage-tall card leaves a big
+        # empty board under two lines of text.
+        cy1 = cy0 + pad + title_px + pad + len(lines) * (body_px + 6) + pad
+        draw.rectangle([cx0 + shadow, cy0 + shadow,
+                        cx1 + shadow, cy1 + shadow],
+                       fill=(0, 0, 0))
+        draw.rounded_rectangle([cx0, cy0, cx1, cy1], radius=10,
+                               fill=fill, outline=ink, width=border)
+        draw.text((cx0 + pad, cy0 + pad), active["title"],
+                  font=title_font, fill=title_fill,
+                  direction="rtl" if title_rtl else "ltr",
+                  language="ar" if title_rtl else None)
+        ty = cy0 + pad + title_px + pad
+        for line_text in lines:
+            draw.text((cx0 + pad, ty), line_text, font=body_font,
+                      fill=body_fill,
+                      direction="rtl" if body_rtl else "ltr",
+                      language="ar" if body_rtl else None)
+            ty += body_px + 6
+    # --- Caption seam: the current cue, word by word. ---
+    draw.rectangle([0, seam_y0, width, cam_y0], fill=ink)
+    cue = None
+    for cand in plan["cues"]:
+        if cand["start"] <= t < cand["end"]:
+            cue = cand
+            break
+    if cue is None and t >= plan["duration"]:
+        cue = plan["cues"][-1]
+    if cue is not None:
+        cue_words = [row["w"] for row in cue["words"]]
+        font_px = max(20, round(62 * sc))
+        while font_px > 20:
+            font = _reading_font_for(" ".join(cue_words), font_px,
+                                     bold=True)
+            if draw.textlength(
+                    " ".join(cue_words), font=font) \
+                    <= width - 2 * safe:
+                break
+            font_px -= 2
+        else:
+            font = _reading_font_for(" ".join(cue_words), font_px,
+                                     bold=True)
+        slots, rtl, _total = _reading_line_layout(
+            draw, cue_words, font, width // 2)
+        cy = seam_y0 + (seam_h - font_px) // 2
+        for (word, x_left, _w), row in zip(slots, cue["words"]):
+            word_rtl = _reading_is_arabic(word)
+            bare = word.rstrip(".,!?:;").lower()
+            is_keyword = bare in plan["keywords"]
+            if row["s"] <= t < row["e"]:
+                fill = accent
+                underline = True
+            elif row["e"] <= t:
+                fill = accent if is_keyword else (255, 255, 255)
+                underline = False
+            else:
+                base = accent if is_keyword else (255, 255, 255)
+                fill = tuple(int(ink_c + (b - ink_c) * 0.38)
+                             for ink_c, b in zip(ink, base))
+                underline = False
+            draw.text((x_left, cy), word, font=font, fill=fill,
+                      direction="rtl" if word_rtl else "ltr",
+                      language="ar" if word_rtl else None)
+            if underline:
+                draw.line([(x_left, cy + font_px + 2),
+                           (x_left + _w, cy + font_px + 2)],
+                          fill=accent, width=2)
+    # --- Speaker band: the face-following feed. ---
+    draw.rectangle([0, cam_y0, width, height], fill=ink)
+    fx0, fy0 = safe, cam_y0 + round(24 * sc)
+    fx1, fy1 = width - safe, height - round(24 * sc)
+    feed_fill = (30, 34, 44)
+    draw.rounded_rectangle([fx0, fy0, fx1, fy1], radius=12,
+                           fill=feed_fill, outline=line, width=2)
+    fcx, fcy = _stage_story_face_at(plan["face"], t)
+    head_cx = fx0 + (fx1 - fx0) * fcx
+    head_cy = fy0 + (fy1 - fy0) * fcy
+    head_r = max(24, round(64 * sc))
+    draw.ellipse([head_cx - head_r, head_cy - head_r,
+                  head_cx + head_r, head_cy + head_r], fill=grey)
+    shoulder_w = head_r * 2
+    shoulder_y = head_cy + head_r + round(10 * sc)
+    draw.polygon([(head_cx - shoulder_w, shoulder_y),
+                  (head_cx + shoulder_w, shoulder_y),
+                  (head_cx + shoulder_w + round(24 * sc), fy1),
+                  (head_cx - shoulder_w - round(24 * sc), fy1)],
+                 fill=grey)
+    # Lower-third chip: name + role, bottom-left of the feed.
+    name_px = max(16, round(36 * sc))
+    role_px = max(14, round(28 * sc))
+    name_font = _reading_font_for(plan["speaker_name"], name_px,
+                                  bold=True)
+    role_font = _reading_font_for(plan["speaker_role"] or " ",
+                                  role_px)
+    chip_pad = max(10, round(20 * sc))
+    name_w = draw.textlength(plan["speaker_name"], font=name_font)
+    role_w = draw.textlength(plan["speaker_role"] or " ",
+                             font=role_font)
+    chip_w = int(max(name_w, role_w)) + 2 * chip_pad \
+        + round(10 * sc)
+    chip_h = name_px + role_px + 2 * chip_pad + round(8 * sc)
+    chip_x0 = fx0 + round(20 * sc)
+    chip_y0 = fy1 - round(20 * sc) - chip_h
+    draw.rounded_rectangle([chip_x0, chip_y0,
+                            chip_x0 + chip_w, chip_y0 + chip_h],
+                           radius=8, fill=ink)
+    draw.rectangle([chip_x0, chip_y0, chip_x0 + round(8 * sc),
+                    chip_y0 + chip_h], fill=accent)
+    draw.text((chip_x0 + chip_pad + round(10 * sc), chip_y0
+               + chip_pad), plan["speaker_name"], font=name_font,
+              fill=(255, 255, 255))
+    if plan["speaker_role"]:
+        draw.text((chip_x0 + chip_pad + round(10 * sc),
+                   chip_y0 + chip_pad + name_px + round(8 * sc)),
+                  plan["speaker_role"], font=role_font, fill=grey)
+    # Crop zoom tag, top-right of the feed.
+    tag = "CAM 1.32x"
+    tag_px = max(12, round(24 * sc))
+    tag_font = _reading_font_for(tag, tag_px, bold=True)
+    tag_w = draw.textlength(tag, font=tag_font)
+    draw.text((fx1 - round(16 * sc) - tag_w, fy0 + round(14 * sc)),
+              tag, font=tag_font, fill=grey)
+    # Progress line along the bottom edge.
+    if duration:
+        fill_w = (width - 2 * safe) * (t / duration)
+        bar_y = height - max(4, round(8 * sc))
+        draw.rectangle([safe, bar_y, width - safe,
+                        bar_y + max(3, round(6 * sc))],
+                       fill=tuple((i + p) // 2
+                                  for i, p in zip(ink, paper)))
+        if fill_w > 0:
+            draw.rectangle([safe, bar_y, safe + fill_w,
+                            bar_y + max(3, round(6 * sc))],
+                           fill=accent)
+    return frame
+
+
+def stage_story_frame_hash(plan, t):
+    """SHA-256 of one Stage-Story frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_stage_story_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_stage_story_reel(plan, out_dir,
+                            filename="stage_story.mp4",
+                            overwrite=False):
+    """Render a Stage-Story reel to MP4.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint,
+    panels and cues. Before encoding, the mid-time frame hash is
+    computed twice and compared, proving the render path is
+    deterministic. Frames stream to a local ffmpeg (libx264,
+    yuv420p, 4 Mbps, faststart, no audio). Returns a
+    JSON-serialisable report. Refuses to overwrite an existing
+    MP4 unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["stage story plan must be a dict"]
+        raise ValueError("stage story plan not ok: "
+                         + "; ".join(errors))
+    expect = stage_story_plan(
+        plan["words"], plan["panel_inputs"],
+        speaker_name=plan["speaker_name"],
+        speaker_role=plan["speaker_role"],
+        keywords=plan["keywords"], face=plan["face"],
+        width=plan["width"], height=plan["height"],
+        fps=plan["fps"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "stage story plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["panels"] != plan["panels"] \
+            or expect["cues"] != plan["cues"]:
+        raise ValueError(
+            "stage story plan panels/cues mismatch: "
+            "the embedded panels or cues do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration"]
+    total_frames = int(round(duration * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(str(out_mp4) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_stage_story_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_stage_story_frame must return a uint8 "
+                "array of shape (" + str(height) + ", " + str(width)
+                + ", 3), got shape " + str(arr.shape)
+                + " dtype " + str(arr.dtype))
+        return arr
+
+    mid = duration / 2
+    # The hash helper is the determinism proof, as in every other
+    # renderer in this module: the same frame drawn twice must hash
+    # the same, so a drifting draw is caught here instead of in the
+    # encoded bytes.
+    deterministic = (stage_story_frame_hash(plan, mid)
+                     == stage_story_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", str(width) + "x" + str(height),
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p",
+           "-b:v", "4000k", "-maxrate", "8000k",
+           "-bufsize", "8000k",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame_i in range(total_frames):
+            t = frame_i / fps
+            proc.stdin.write(_draw(t).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read()
+        if proc.wait() != 0:
+            raise RuntimeError(
+                "ffmpeg failed: " + stderr.decode(
+                    "utf-8", "replace").strip()[-500:])
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "panel_count": plan["panel_count"],
+            "cue_count": plan["cue_count"],
+            "speaker_name": plan["speaker_name"],
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,
             "network_routes": False}

@@ -8153,6 +8153,196 @@ def test_template_pack_render_is_deterministic_and_tamperproof():
             raise AssertionError("tampered pack rendered")
 
 
+
+def _stage_story_words():
+    """The 15-word demo transcript shared by the stage-story tests."""
+    rows = [("The", 0.0, 0.3), ("pen", 0.3, 0.55),
+            ("draws", 0.55, 0.9), ("every", 0.9, 1.15),
+            ("frame", 1.15, 1.5), ("in", 1.5, 1.65),
+            ("code.", 1.65, 2.0), ("No", 2.0, 2.25),
+            ("camera,", 2.25, 2.6), ("no", 2.6, 2.75),
+            ("studio,", 2.75, 3.15), ("just", 3.15, 3.4),
+            ("rules", 3.4, 3.75), ("and", 3.75, 3.9),
+            ("light.", 3.9, 4.3)]
+    return [{"w": w, "s": s, "e": e} for w, s, e in rows]
+
+
+def _stage_story_panels():
+    """Two panels anchored to spoken words, card then hero."""
+    return [{"anchor": "draws", "title": "Code-drawn frames",
+             "body": "Every frame is Pillow and math.",
+             "kind": "card"},
+            {"anchor": "rules", "title": "Rules, not renders",
+             "body": "The beat sheet is the script.",
+             "kind": "hero"}]
+
+
+def test_stage_story_plan_resolves_beats_from_words():
+    """A stage story resolves its panels from spoken words.
+
+    The video-from-code model: every cue comes from a spoken
+    word, never a typed time -- a panel enters 0.25 s after its
+    anchor word ends, panels resolve in spoken order, and the
+    at() rule is case-insensitive, matches at the word start,
+    treats punctuation as part of the match, and demands
+    ``after`` for a repeated word. A silence longer than 1.2 s
+    refuses the plan: nothing on screen would change.
+    """
+    from film_pipeline import (stage_story_beat,
+                               stage_story_plan)
+
+    plan = stage_story_plan(
+        _stage_story_words(), _stage_story_panels(),
+        speaker_name="Living Pen", speaker_role="Code animation",
+        keywords=["pen", "code"])
+    assert plan["ok"], plan["errors"]
+    assert plan["duration"] == 4.3
+    assert plan["panel_count"] == 2
+    assert plan["cue_count"] == 5
+    assert plan["total_frames"] == 103
+    assert plan["panels"][0]["enter"] == 1.15
+    assert plan["panels"][0]["exit"] == 4.0
+    assert plan["panels"][1]["enter"] == 4.0
+    assert plan["panels"][1]["exit"] == 4.3
+    assert plan["theme"] == "stage-story"
+    again = stage_story_plan(
+        _stage_story_words(), _stage_story_panels(),
+        speaker_name="Living Pen", speaker_role="Code animation",
+        keywords=["pen", "code"])
+    assert again["fingerprint"] == plan["fingerprint"]
+    beat = stage_story_beat(plan, "draws")
+    assert beat == {"word": "draws", "index": 2,
+                    "start": 0.55, "end": 0.9}
+    assert stage_story_beat(plan, "code.")["index"] == 6
+    assert stage_story_beat(plan, "code")["index"] == 6
+    # A repeated word needs ``after``; with it, the later one wins.
+    bad = stage_story_plan(
+        _stage_story_words(),
+        [{"anchor": "no", "title": "T", "body": "B"}])
+    assert bad["ok"] is False
+    assert "occurs 2 times" in " ".join(bad["errors"])
+    later = stage_story_plan(
+        _stage_story_words(),
+        [{"anchor": "no", "after": "camera,",
+          "title": "T", "body": "B"}])
+    assert later["ok"], later["errors"]
+    assert later["panels"][0]["anchor_index"] == 9
+    assert later["panels"][0]["enter"] == 3.0
+    # Refusals name the problem.
+    missing = stage_story_plan(
+        _stage_story_words(),
+        [{"anchor": "nope", "title": "T", "body": "B"}])
+    assert missing["ok"] is False
+    assert "word not found: 'nope'" in " ".join(missing["errors"])
+    gap_words = [{"w": "One", "s": 0.0, "e": 0.3},
+                 {"w": "two", "s": 2.5, "e": 2.8}]
+    gap = stage_story_plan(
+        gap_words, [{"anchor": "two", "title": "T", "body": "B"}])
+    assert gap["ok"] is False
+    assert "static for more than 1.2 s" in " ".join(gap["errors"])
+    assert stage_story_plan(
+        _stage_story_words(), _stage_story_panels(),
+        width=100)["ok"] is False
+    assert stage_story_plan(
+        _stage_story_words(), [])["ok"] is False
+
+
+def test_stage_story_frame_three_bands_and_captions():
+    """A stage-story frame is three bands with live captions.
+
+    Top: flat paper stage, bare before the first panel enters,
+    the card white once it does, the hero card dark. Middle:
+    the dark caption seam. Bottom: the speaker feed on ink.
+    The frame hash is stable at one instant and changes when a
+    panel enters; a face track moves the silhouette.
+    """
+    from film_pipeline import (STAGE_STORY_THEME,
+                               draw_stage_story_frame,
+                               stage_story_frame_hash,
+                               stage_story_plan)
+
+    plan = stage_story_plan(
+        _stage_story_words(), _stage_story_panels(),
+        speaker_name="Living Pen", speaker_role="Code animation",
+        keywords=["pen", "code"])
+    assert plan["ok"], plan["errors"]
+    paper = STAGE_STORY_THEME["paper"]
+    ink = STAGE_STORY_THEME["ink"]
+    early = draw_stage_story_frame(plan, 0.1)
+    assert early.size == (540, 960) and early.mode == "RGB"
+    assert early.getpixel((20, 20)) == paper
+    assert early.getpixel((20, 470)) == ink
+    assert early.getpixel((10, 900)) == ink
+    assert early.getpixel((270, 60)) == paper
+    card = draw_stage_story_frame(plan, 1.5)
+    assert card.getpixel((270, 52)) == (255, 255, 255)
+    hero = draw_stage_story_frame(plan, 4.29)
+    assert hero.getpixel((270, 52)) == ink
+    assert stage_story_frame_hash(plan, 1.5) \
+        == stage_story_frame_hash(plan, 1.5)
+    assert stage_story_frame_hash(plan, 0.5) \
+        != stage_story_frame_hash(plan, 1.5)
+    tracked = stage_story_plan(
+        _stage_story_words(), _stage_story_panels(),
+        speaker_name="Living Pen", speaker_role="Code animation",
+        face=[{"t": 0.0, "cx": 0.35, "cy": 0.42},
+              {"t": 4.3, "cx": 0.65, "cy": 0.42}])
+    assert tracked["ok"], tracked["errors"]
+    assert tracked["face"][0] == {"t": 0.0, "cx": 0.35,
+                                  "cy": 0.42}
+    assert stage_story_frame_hash(tracked, 0.1) \
+        != stage_story_frame_hash(plan, 0.1)
+
+
+def test_stage_story_render_is_deterministic_and_tamperproof():
+    """A stage-story render is byte-stable and refuses tampering.
+
+    The render report carries a 64-hex sha256 and the
+    determinism proof; verify_delivery confirms the exact
+    duration, size and clean decode. Re-rendering the same
+    story lands on the same bytes; editing one panel's body
+    after planning is caught and refused.
+    """
+    import copy
+    import os
+    import tempfile
+
+    from film_pipeline import (render_stage_story_reel,
+                               stage_story_plan, verify_delivery)
+
+    plan = stage_story_plan(
+        _stage_story_words(), _stage_story_panels(),
+        speaker_name="Living Pen", speaker_role="Code animation",
+        keywords=["pen", "code"])
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "stage_story")
+        rep = render_stage_story_reel(plan, out_dir,
+                                      overwrite=True)
+        assert rep["ok"]
+        assert rep["frames"] == 103
+        assert rep["panel_count"] == 2
+        assert rep["cue_count"] == 5
+        assert rep["deterministic"] is True
+        assert len(rep["sha256"]) == 64
+        assert os.path.getsize(rep["out_mp4"]) > 1000
+        check = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 4.3, "width": 540, "height": 960,
+             "fps": 24, "expect_audio": False})
+        assert check["ok"], check
+        again = render_stage_story_reel(plan, out_dir,
+                                        overwrite=True)
+        assert again["sha256"] == rep["sha256"]
+        tampered = copy.deepcopy(plan)
+        tampered["panels"][0]["body"] = "Edited after planning."
+        try:
+            render_stage_story_reel(tampered, out_dir,
+                                    overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered story rendered")
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
