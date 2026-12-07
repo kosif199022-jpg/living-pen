@@ -41,6 +41,8 @@ import os
 import time
 from dataclasses import dataclass, field
 
+from PIL import Image, ImageDraw
+
 __all__ = [
     "Shot",
     "Storyboard",
@@ -29623,6 +29625,111 @@ def _cel_draw_map_board(draw, width, height, route_px, progress):
                  width=2)
 
 
+def _draw_reel_captions_single(draw, shot, t, width, height):
+    """Draw one spoken line's captions word by word (cel / papercraft /
+    handdraw reel family).
+
+    The line shrinks until it fits 79% of the frame width; words already
+    spoken are ``_CEL_CAPTION``, the word sounding now is
+    ``_CEL_CAPTION_WORD``, both stroked in ``_CEL_INK``. Words whose time
+    has not come yet are not drawn. No-op when the shot has no words.
+    """
+    words = shot["words"]
+    if not words:
+        return
+    size = max(12, round(height * 0.030))
+    font = _cached_font_bold(size, bold=True)
+    total = sum(draw.textlength(w["word"] + " ", font=font)
+                for w in words)
+    while total > width * 0.79 and size > 10:
+        size -= 1
+        font = _cached_font_bold(size, bold=True)
+        total = sum(draw.textlength(w["word"] + " ", font=font)
+                    for w in words)
+    cx = shot["caption"]["x_px"]
+    cy = shot["caption"]["y_px"]
+    x = cx - total / 2
+    for entry in words:
+        if t < entry["t0"] - 1e-9:
+            break
+        colour = _CEL_CAPTION_WORD \
+            if entry["t0"] - 1e-9 <= t < entry["t1"] - 1e-9 \
+            else _CEL_CAPTION
+        draw.text((x, cy), entry["word"], font=font,
+                  fill=colour, stroke_width=2,
+                  stroke_fill=_CEL_INK)
+        x += draw.textlength(entry["word"] + " ", font=font)
+
+
+def _draw_reel_captions_chip(img, draw, shot, t, cover_s, width,
+                              height, gold, ink, dim, chip):
+    """Draw wrapped word-by-word captions on the top paper margin
+    (anatomy / evidence-wall / painting-reveal reel family).
+
+    The spoken word is ``gold``, words already spoken are ``ink``, words
+    still to come are ``dim``. When ``chip`` is an RGB tuple, each caption
+    line first gets a rounded paper chip (alpha 215) on an overlay that is
+    composited under the text. Nothing is drawn before ``cover_s``.
+
+    Returns ``(img, draw)``: the draw object is re-created after the chip
+    overlay is composited, so callers must use the returned pair.
+    """
+    if t < cover_s:
+        return img, draw
+    size = max(16, round(height * 0.027))
+    font = _cached_font_bold(size, bold=True)
+    entries = shot["word_times"]
+    spoken = -1
+    for wi, entry in enumerate(entries):
+        if entry["t0"] <= t < entry["t1"]:
+            spoken = wi
+        elif t >= entry["t1"]:
+            spoken = wi
+    line_h = int(size * 1.3)
+    space = draw.textlength(" ", font=font)
+    nlines = len(shot["caption_lines"])
+    if chip is not None:
+        cap_overlay = Image.new("RGBA", (width, height),
+                                (0, 0, 0, 0))
+        cap_draw = ImageDraw.Draw(cap_overlay)
+        for li, (first, last) in enumerate(shot["caption_lines"]):
+            total = 0.0
+            for wi in range(first, last + 1):
+                total += draw.textlength(entries[wi]["word"],
+                                         font=font)
+            total += space * max(0, last - first)
+            x = shot["caption"]["x_px"] - total / 2.0
+            cy_cap = shot["caption"]["y_px"] \
+                + (li - (nlines - 1) / 2.0) * line_h
+            cap_draw.rounded_rectangle(
+                [x - 10, cy_cap - 4, x + total + 10,
+                 cy_cap + size + 6],
+                radius=8, fill=chip + (215,))
+        img = Image.alpha_composite(img, cap_overlay)
+        draw = ImageDraw.Draw(img)
+    for li, (first, last) in enumerate(shot["caption_lines"]):
+        total = 0.0
+        for wi in range(first, last + 1):
+            total += draw.textlength(entries[wi]["word"],
+                                     font=font)
+        total += space * max(0, last - first)
+        x = shot["caption"]["x_px"] - total / 2.0
+        cy_cap = shot["caption"]["y_px"] \
+            + (li - (nlines - 1) / 2.0) * line_h
+        for wi in range(first, last + 1):
+            if wi == spoken:
+                colour = gold
+            elif wi < spoken:
+                colour = ink
+            else:
+                colour = dim
+            draw.text((x, cy_cap), entries[wi]["word"],
+                      font=font, fill=colour)
+            x += draw.textlength(entries[wi]["word"],
+                                 font=font) + space
+    return img, draw
+
+
 def draw_cel_story_frame(plan, t):
     """Draw one 3D-cartoon-look story frame at time ``t``.
 
@@ -29894,31 +30001,7 @@ def draw_cel_story_frame(plan, t):
                           fx + flake_r, fy + flake_r],
                          fill=(255, 255, 255))
     # Captions appear word by word; the spoken word is gold.
-    words = shot["words"]
-    if words:
-        size = max(12, round(height * 0.030))
-        font = _cached_font_bold(size, bold=True)
-        total = sum(draw.textlength(w["word"] + " ", font=font)
-                    for w in words)
-        while total > width * 0.79 and size > 10:
-            size -= 1
-            font = _cached_font_bold(size, bold=True)
-            total = sum(draw.textlength(w["word"] + " ",
-                                        font=font)
-                        for w in words)
-        cx = shot["caption"]["x_px"]
-        cy = shot["caption"]["y_px"]
-        x = cx - total / 2
-        for entry in words:
-            if t < entry["t0"] - 1e-9:
-                break
-            colour = _CEL_CAPTION_WORD \
-                if entry["t0"] - 1e-9 <= t < entry["t1"] - 1e-9 \
-                else _CEL_CAPTION
-            draw.text((x, cy), entry["word"], font=font,
-                      fill=colour, stroke_width=2,
-                      stroke_fill=_CEL_INK)
-            x += draw.textlength(entry["word"] + " ", font=font)
+    _draw_reel_captions_single(draw, shot, t, width, height)
     # A callout pops on its spoken number or name.
     callout = shot["callout"]
     if callout is not None and t >= callout["word_t"] - 1e-9:
@@ -30748,31 +30831,7 @@ def draw_papercraft_frame(plan, t):
     img = img.convert("RGB")
     draw = ImageDraw.Draw(img)
     # Captions appear word by word; the spoken word is gold.
-    words = shot["words"]
-    if words:
-        size = max(12, round(height * 0.030))
-        font = _cached_font_bold(size, bold=True)
-        total = sum(draw.textlength(w["word"] + " ", font=font)
-                    for w in words)
-        while total > width * 0.79 and size > 10:
-            size -= 1
-            font = _cached_font_bold(size, bold=True)
-            total = sum(draw.textlength(w["word"] + " ",
-                                        font=font)
-                        for w in words)
-        cx = shot["caption"]["x_px"]
-        cy = shot["caption"]["y_px"]
-        x = cx - total / 2
-        for entry in words:
-            if t < entry["t0"] - 1e-9:
-                break
-            colour = _CEL_CAPTION_WORD \
-                if entry["t0"] - 1e-9 <= t < entry["t1"] - 1e-9 \
-                else _CEL_CAPTION
-            draw.text((x, cy), entry["word"], font=font,
-                      fill=colour, stroke_width=2,
-                      stroke_fill=_CEL_INK)
-            x += draw.textlength(entry["word"] + " ", font=font)
+    _draw_reel_captions_single(draw, shot, t, width, height)
     # The Shorts safe-zone guide, dashed, and the shot label.
     m = int(round(width * 0.05))
     zx1 = int(width * 0.84)
@@ -32946,33 +33005,7 @@ def draw_handdraw_frame(plan, t):
     draw = ImageDraw.Draw(img)
     # Captions appear word by word; the spoken word is gold.
     if shot is not None:
-        words = shot["words"]
-        if words:
-            size = max(12, round(height * 0.030))
-            font = _cached_font_bold(size, bold=True)
-            total = sum(draw.textlength(w["word"] + " ",
-                                        font=font)
-                        for w in words)
-            while total > width * 0.79 and size > 10:
-                size -= 1
-                font = _cached_font_bold(size, bold=True)
-                total = sum(draw.textlength(w["word"] + " ",
-                                            font=font)
-                            for w in words)
-            cx = shot["caption"]["x_px"]
-            cy = shot["caption"]["y_px"]
-            x = cx - total / 2
-            for entry in words:
-                if t < entry["t0"] - 1e-9:
-                    break
-                colour = _CEL_CAPTION_WORD \
-                    if entry["t0"] - 1e-9 <= t \
-                    < entry["t1"] - 1e-9 else _CEL_CAPTION
-                draw.text((x, cy), entry["word"], font=font,
-                          fill=colour, stroke_width=2,
-                          stroke_fill=_CEL_INK)
-                x += draw.textlength(entry["word"] + " ",
-                                     font=font)
+        _draw_reel_captions_single(draw, shot, t, width, height)
     # The Shorts safe-zone guide, dashed, and the shot label.
     m = int(round(width * 0.05))
     zx1 = int(width * 0.84)
@@ -34003,39 +34036,9 @@ def draw_anatomy_frame(plan, t):
     draw.text(((width - pw) / 2, 786), parts_line,
               font=parts_font, fill=dim)
     # Captions appear word by word; the spoken word is gold.
-    if t >= cover_s:
-        size = max(16, round(height * 0.027))
-        font = _cached_font_bold(size, bold=True)
-        entries = shot["word_times"]
-        spoken = -1
-        for wi, entry in enumerate(entries):
-            if entry["t0"] <= t < entry["t1"]:
-                spoken = wi
-            elif t >= entry["t1"]:
-                spoken = wi
-        line_h = int(size * 1.3)
-        space = draw.textlength(" ", font=font)
-        nlines = len(shot["caption_lines"])
-        for li, (first, last) in enumerate(shot["caption_lines"]):
-            total = 0.0
-            for wi in range(first, last + 1):
-                total += draw.textlength(entries[wi]["word"],
-                                         font=font)
-            total += space * max(0, last - first)
-            x = shot["caption"]["x_px"] - total / 2.0
-            cy_cap = shot["caption"]["y_px"] \
-                + (li - (nlines - 1) / 2.0) * line_h
-            for wi in range(first, last + 1):
-                if wi == spoken:
-                    colour = gold
-                elif wi < spoken:
-                    colour = ink
-                else:
-                    colour = dim
-                draw.text((x, cy_cap), entries[wi]["word"],
-                          font=font, fill=colour)
-                x += draw.textlength(entries[wi]["word"],
-                                     font=font) + space
+    img, draw = _draw_reel_captions_chip(
+        img, draw, shot, t, cover_s, width, height,
+        gold, ink, dim, None)
     # The Shorts safe-zone guide, dashed, and the shot label.
     m = int(round(width * 0.05))
     zx0, zy0 = m, m
@@ -35576,57 +35579,9 @@ def draw_evidence_wall_frame(plan, t):
         "RGB").convert("RGBA")
     draw = ImageDraw.Draw(img)
     # Captions appear word by word; the spoken word is gold.
-    if t >= cover_s:
-        size = max(16, round(height * 0.027))
-        font = _cached_font_bold(size, bold=True)
-        entries = shot["word_times"]
-        spoken = -1
-        for wi, entry in enumerate(entries):
-            if entry["t0"] <= t < entry["t1"]:
-                spoken = wi
-            elif t >= entry["t1"]:
-                spoken = wi
-        line_h = int(size * 1.3)
-        space = draw.textlength(" ", font=font)
-        nlines = len(shot["caption_lines"])
-        cap_overlay = Image.new("RGBA", (width, height),
-                                (0, 0, 0, 0))
-        cap_draw = ImageDraw.Draw(cap_overlay)
-        for li, (first, last) in enumerate(shot["caption_lines"]):
-            total = 0.0
-            for wi in range(first, last + 1):
-                total += draw.textlength(entries[wi]["word"],
-                                         font=font)
-            total += space * max(0, last - first)
-            x = shot["caption"]["x_px"] - total / 2.0
-            cy_cap = shot["caption"]["y_px"] \
-                + (li - (nlines - 1) / 2.0) * line_h
-            cap_draw.rounded_rectangle(
-                [x - 10, cy_cap - 4, x + total + 10,
-                 cy_cap + size + 6],
-                radius=8, fill=theme["paper"] + (215,))
-        img = Image.alpha_composite(img, cap_overlay)
-        draw = ImageDraw.Draw(img)
-        for li, (first, last) in enumerate(shot["caption_lines"]):
-            total = 0.0
-            for wi in range(first, last + 1):
-                total += draw.textlength(entries[wi]["word"],
-                                         font=font)
-            total += space * max(0, last - first)
-            x = shot["caption"]["x_px"] - total / 2.0
-            cy_cap = shot["caption"]["y_px"] \
-                + (li - (nlines - 1) / 2.0) * line_h
-            for wi in range(first, last + 1):
-                if wi == spoken:
-                    colour = gold
-                elif wi < spoken:
-                    colour = ink
-                else:
-                    colour = dim
-                draw.text((x, cy_cap), entries[wi]["word"],
-                          font=font, fill=colour)
-                x += draw.textlength(entries[wi]["word"],
-                                     font=font) + space
+    img, draw = _draw_reel_captions_chip(
+        img, draw, shot, t, cover_s, width, height,
+        gold, ink, dim, theme["paper"])
     # The Shorts safe-zone guide, dashed, and the shot label.
     m = int(round(width * 0.05))
     zx0, zy0 = m, m
@@ -36671,57 +36626,9 @@ def draw_painting_reveal_frame(plan, t):
         img = scene
     draw = ImageDraw.Draw(img)
     # Captions appear word by word; the spoken word is gold.
-    if t >= cover_s:
-        size = max(16, round(height * 0.027))
-        font = _cached_font_bold(size, bold=True)
-        entries = shot["word_times"]
-        spoken = -1
-        for wi, entry in enumerate(entries):
-            if entry["t0"] <= t < entry["t1"]:
-                spoken = wi
-            elif t >= entry["t1"]:
-                spoken = wi
-        line_h = int(size * 1.3)
-        space = draw.textlength(" ", font=font)
-        nlines = len(shot["caption_lines"])
-        cap_overlay = Image.new("RGBA", (width, height),
-                                (0, 0, 0, 0))
-        cap_draw = ImageDraw.Draw(cap_overlay)
-        for li, (first, last) in enumerate(shot["caption_lines"]):
-            total = 0.0
-            for wi in range(first, last + 1):
-                total += draw.textlength(entries[wi]["word"],
-                                         font=font)
-            total += space * max(0, last - first)
-            x = shot["caption"]["x_px"] - total / 2.0
-            cy_cap = shot["caption"]["y_px"] \
-                + (li - (nlines - 1) / 2.0) * line_h
-            cap_draw.rounded_rectangle(
-                [x - 10, cy_cap - 4, x + total + 10,
-                 cy_cap + size + 6],
-                radius=8, fill=paper + (215,))
-        img = Image.alpha_composite(img, cap_overlay)
-        draw = ImageDraw.Draw(img)
-        for li, (first, last) in enumerate(shot["caption_lines"]):
-            total = 0.0
-            for wi in range(first, last + 1):
-                total += draw.textlength(entries[wi]["word"],
-                                         font=font)
-            total += space * max(0, last - first)
-            x = shot["caption"]["x_px"] - total / 2.0
-            cy_cap = shot["caption"]["y_px"] \
-                + (li - (nlines - 1) / 2.0) * line_h
-            for wi in range(first, last + 1):
-                if wi == spoken:
-                    colour = gold
-                elif wi < spoken:
-                    colour = ink
-                else:
-                    colour = dim
-                draw.text((x, cy_cap), entries[wi]["word"],
-                          font=font, fill=colour)
-                x += draw.textlength(entries[wi]["word"],
-                                     font=font) + space
+    img, draw = _draw_reel_captions_chip(
+        img, draw, shot, t, cover_s, width, height,
+        gold, ink, dim, paper)
     # The Shorts safe-zone guide, dashed, and the shot label.
     m = int(round(width * 0.05))
     zx0, zy0 = m, m
