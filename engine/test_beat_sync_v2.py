@@ -16,7 +16,11 @@ from beat_sync import (
     check_shot_timing,
     check_words_per_second,
     cut_beat_error,
+    detect_beats,
     flag_off_beat_cuts,
+    generate_click_track,
+    load_wav,
+    onset_curves,
     pause_settings,
     scene_edges,
     sentence_beats,
@@ -169,6 +173,143 @@ def test_align_to_bar_line():
 def test_bgm_section_alignment():
     res = bgm_section_alignment(120.0, [0.1, 2.1, 4.2])
     assert [r["bar_line"] for r in res] == [0.0, 2.0, 4.0]
+
+
+# ---------------------------------------------------------------- v3: كاشف AMV
+def _clicks_track(bpm=120.0, seconds=8.0, sr=22050):
+    """مسار نقرات منتظم + الحقيقة الأرضية (ملف مؤقت عبر generate/load)."""
+    import tempfile
+    tmp = tempfile.mkdtemp()
+    path = os.path.join(tmp, f"clicks_{int(bpm)}.wav")
+    truth = generate_click_track(path, bpm=bpm, seconds=seconds, sr=sr)
+    y, sr_out = load_wav(path)
+    return y, sr_out, truth
+
+
+def _kick_snare_track(sr=22050, bpm=120.0, seconds=8.0):
+    """بارات 4/4: kick (نبضة 100 Hz) على الضربتين 1 و3، snare
+    (ضجيج 1–5 kHz) على 2 و4. يعيد (y, sr, kick_truth, snare_truth)."""
+    n = int(seconds * sr)
+    y = np.zeros(n)
+    period = 60.0 / bpm
+    klen = int(0.09 * sr)
+    kt = np.arange(klen) / sr
+    kick = np.sin(2 * np.pi * 100.0 * kt) * np.exp(-kt / 0.03)
+    # هجوم 5 ms: kick حقيقي لا ينطلق من الصفر فورًا، فيقلّ تسرّب الطيف
+    # إلى النطاق المتوسط (وإلا اختلط بالـ snare في oMid).
+    kick = kick * np.minimum(1.0, kt / 0.005)
+    rng = np.random.default_rng(7)
+    slen = int(0.12 * sr)
+    snoise = rng.standard_normal(slen)
+    spec = np.fft.rfft(snoise)
+    freqs = np.fft.rfftfreq(slen, 1 / sr)
+    spec[(freqs < 1000) | (freqs > 5000)] = 0
+    snare = np.fft.irfft(spec, slen) * np.exp(-np.arange(slen) / sr / 0.04)
+    snare = snare / max(1e-9, np.abs(snare).max()) * 0.8
+    t, beat = 0.5, 0
+    truth_kick, truth_snare = [], []
+    while t < seconds - 0.1:
+        start = int(t * sr)
+        if beat % 4 in (0, 2):
+            y[start:start + klen] += kick
+            truth_kick.append(round(t, 4))
+        else:
+            y[start:start + slen] += snare
+            truth_snare.append(round(t, 4))
+        beat += 1
+        t += period
+    return y, sr, truth_kick, truth_snare
+
+
+def _matched(found, truth, tol=0.05):
+    return sum(any(abs(f - t) <= tol for f in found) for t in truth)
+
+
+def test_amv_curves_four_same_length():
+    y, sr, _ = _clicks_track()
+    curves = onset_curves(y, sr)
+    for name in ("oAll", "oLow", "oKick", "oMid"):
+        assert name in curves
+        assert len(curves[name]) == len(curves["oAll"])
+        assert np.all(np.isfinite(curves[name]))
+    assert curves["hop_length"] == 128
+    assert curves["oAll"].max() > 0
+
+
+def test_amv_tempo_120_clicks():
+    y, sr, truth = _clicks_track(bpm=120.0)
+    det = detect_beats(y, sr)
+    assert abs(det["tempo_bpm"] - 120.0) <= 0.5
+    assert _matched(det["beats"], truth) >= len(truth) - 1
+
+
+def test_amv_tempo_160_clicks():
+    y, sr, truth = _clicks_track(bpm=160.0)
+    det = detect_beats(y, sr)
+    assert abs(det["tempo_bpm"] - 160.0) <= 0.5
+    assert _matched(det["beats"], truth) >= len(truth) - 1
+
+
+def test_amv_beats_json_shape():
+    y, sr, _ = _clicks_track(bpm=120.0)
+    det = detect_beats(y, sr)
+    assert det["schema"] == "living-pen-beats/1"
+    assert det["detector"] == "amv-4curve/1"
+    assert det["period_s"] == 0.5
+    assert det["bars"], "bars must not be empty on a click track"
+    diffs = np.diff(det["bars"])
+    assert set(diffs.tolist()) == {4}, "bars every 4 beats"
+    for key in ("intro", "build", "drop_beat", "drop_s", "outro"):
+        assert key in det["sections"]
+    assert det["sections"]["drop_beat"] is not None
+    for key in ("kick", "snare", "impact"):
+        assert key in det["hits"]
+    assert det["duration_s"] == 8.0
+    import json
+    json.dumps(det)  # JSON-able
+
+
+def test_amv_kick_snare_classification():
+    y, sr, truth_kick, truth_snare = _kick_snare_track()
+    det = detect_beats(y, sr)
+    assert abs(det["tempo_bpm"] - 120.0) <= 0.5
+    kicks = [h["time"] for h in det["hits"]["kick"]]
+    snares = [h["time"] for h in det["hits"]["snare"]]
+    assert _matched(kicks, truth_kick) >= len(truth_kick) - 2
+    assert _matched(snares, truth_snare) >= len(truth_snare) - 2
+    # لا خلط: kick مكتشف قرب زمن snare حقيقي = خطأ تصنيف، والعكس.
+    assert _matched(kicks, truth_snare) <= 1
+    assert _matched(snares, truth_kick) <= 1
+    assert all(0.0 <= h["strength"] <= 1.0
+               for h in det["hits"]["kick"] + det["hits"]["snare"])
+
+
+def test_amv_sections_quiet_intro():
+    y, sr, _ = _clicks_track(bpm=120.0)
+    y[:int(4.0 * sr)] *= 0.15  # مقدمة هادئة 4 ث ثم كامل الصوت
+    det = detect_beats(y, sr)
+    drop = det["sections"]["drop_beat"]
+    assert drop is not None
+    assert 5 <= drop <= 9, f"drop should follow the quiet intro, got {drop}"
+    assert det["sections"]["build"] is not None
+    assert det["sections"]["build"]["end_beat"] == drop
+
+
+def test_amv_bpm_hint_limits_search():
+    y, sr, _ = _clicks_track(bpm=120.0)
+    det = detect_beats(y, sr, bpm_hint=120.0)
+    assert abs(det["tempo_bpm"] - 120.0) <= 0.5
+    # تلميح 60 يحدّ البحث إلى ±8% → يجد نصف الوقت (~60) لا 120.
+    det60 = detect_beats(y, sr, bpm_hint=60.0)
+    assert 55.0 <= det60["tempo_bpm"] <= 65.0
+
+
+def test_amv_silence_returns_empty():
+    det = detect_beats(np.zeros(4 * 22050), 22050)
+    assert det["beats"] == []
+    assert det["bars"] == []
+    assert det["hits"] == {"kick": [], "snare": [], "impact": []}
+    assert det["tempo_bpm"] == 120.0
 
 
 if __name__ == "__main__":

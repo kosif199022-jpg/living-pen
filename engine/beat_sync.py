@@ -18,6 +18,12 @@
 * ``track_beats`` — أزمنة الضربات (شبكة tempo مثبتة على أقرب onset).
 * ``analyze_wav`` — كل ما سبق في قاموس واحد (+ backend المستخدم).
 * ``segment_story`` — توزيع مشاهد القصة على الضربات.
+* (v3) كاشف AMV بأربع منحنيات: ``onset_curves`` (oAll/oLow/oKick/oMid)،
+  ``estimate_tempo_amv`` (‏60–200 BPM‏ بخطوات 0.25)، ``pulse_train_fit``
+  (ملاءمة قطار نبضات + تقريب BPM صحيح − ‏6 ms‏)، ``detect_sections``
+  (intro/build/drop/outro)، ``detect_downbeats`` (bars)، ``detect_hits``
+  (kick/snare/impact)، و``detect_beats`` (مخطط beats.json كامل).
+  النموذج من دراسة anime-amv-maker (MIT)؛ التنفيذ من الصفر هنا.
 """
 
 from __future__ import annotations
@@ -27,7 +33,7 @@ import os
 
 import numpy as np
 from scipy.io import wavfile
-from scipy.signal import find_peaks
+from scipy.signal import find_peaks, lfilter
 
 __all__ = [
     "load_wav",
@@ -54,6 +60,24 @@ __all__ = [
     "flag_off_beat_cuts",
     "align_to_bar_line",
     "bgm_section_alignment",
+    # v3: كاشف AMV بأربع منحنيات + مخطط beats.json.
+    "onset_curves",
+    "estimate_tempo_amv",
+    "pulse_train_fit",
+    "detect_sections",
+    "detect_downbeats",
+    "detect_hits",
+    "detect_beats",
+    "detect_beats_wav",
+    "AMV_FFT",
+    "AMV_HOP",
+    "AMV_MIN_BPM",
+    "AMV_MAX_BPM",
+    "AMV_BPM_STEP",
+    "AMV_ONSET_LAG_S",
+    "AMV_KICK_MIN_STRENGTH",
+    "AMV_SNARE_MIN_STRENGTH",
+    "AMV_BUILD_BEATS",
     "SILENCE_DB",
     "SILENCE_MIN_S",
     "WORD_EDGE_START_S",
@@ -531,6 +555,439 @@ def bgm_section_alignment(bpm, section_starts, bar_start=0.0,
             for t in section_starts]
 
 
+# ---------------------------------------------------------------- v3
+# كاشف AMV بأربع منحنيات + مخطط beats.json.
+# النموذج من دراسة anime-amv-maker (MIT، beats.mjs): FFT ‏1024‏/hop ‏128‏،
+# أربعة منحنيات onset، tempo ‏60–200 BPM‏ بخطوات 0.25، ملاءمة قطار نبضات،
+# أقسام intro/build/drop/outro، downbeats، وضربات kick/snare/impact.
+# التنفيذ هنا من الصفر بـ numpy/scipy — الأرقام من الدراسة، والكود كود القلم.
+
+AMV_FFT = 1024
+AMV_HOP = 128
+AMV_MIN_BPM = 60.0
+AMV_MAX_BPM = 200.0
+AMV_BPM_STEP = 0.25
+AMV_TEMPO_PRIOR_LO = 80.0      # أولوية الـ tempo: 80–180 BPM
+AMV_TEMPO_PRIOR_HI = 180.0
+AMV_TEMPO_PRIOR_CENTER = 125.0  # ... وقمّة قرب 125 (حارس نصف/ضعف الوقت)
+AMV_ONSET_LAG_S = 0.006        # قمّة الـ flux تتأخر 6 ms عن الـ onset الحقيقي
+AMV_FLUX_LAG_FRAMES = 4        # الـ flux يقارن الإطار بإطار قبله بأربعة
+AMV_DETREND_S = 0.25           # إزالة الاتجاه: متوسط متحرك 0.25 ث
+AMV_HIT_WINDOW_S = 0.045       # القمّة أقصى محلية في ±45 ms
+AMV_HIT_LOCAL_S = 0.4          # ... و≥ 2.5× متوسط الجوار 0.4 ث
+AMV_HIT_LOCAL_RATIO = 2.5
+AMV_KICK_MIN_STRENGTH = 0.45   # قوّة الـ kick الدنيا (بعد تطبيع p90)
+AMV_SNARE_MIN_STRENGTH = 0.25  # قوّة الـ snare الدنيا
+AMV_DROP_LEVEL = 0.70          # أول ضربة تبلغ 70% من أقصى مستوى تبدأ بحث الـ drop
+AMV_OUTRO_LEVEL = 0.60         # آخر ضربة فوق 60% من مستوى الـ drop
+AMV_BUILD_BEATS = 8            # الـ build = 8 ضربات (باران) قبل الـ drop
+AMV_DOWNBEAT_BONUS = 1.5       # مكافأة الطور الذي يحمل الـ drop
+AMV_PULSE_PERIOD_TOL = 0.03    # ملاءمة قطار النبضات: الدورة ±3%
+
+
+def _moving_average(x, win):
+    """متوسط متحرك (نافذة مستوية) — لإزالة الاتجاه والمتوسطات المحلية."""
+    x = np.asarray(x, dtype=np.float64)
+    if len(x) == 0 or win <= 1:
+        return x.copy()
+    kernel = np.ones(win) / win
+    return np.convolve(x, kernel, mode="same")
+
+
+def _lowpass_150hz(y, sr):
+    """مرشّح تمرير منخفض 150 Hz (قطب واحد، مرّتان — تقريب biquad الدراسة)."""
+    a = 1.0 - math.exp(-2.0 * math.pi * 150.0 / sr)
+    b = np.array([a])
+    aa = np.array([1.0, -(1.0 - a)])
+    out = lfilter(b, aa, np.asarray(y, dtype=np.float64))
+    return lfilter(b, aa, out)
+
+
+def _scale_p99(curve):
+    """قسّم المنحنى على مئينه الـ 99 (تطبيع القوّة بين المنحنيات)."""
+    curve = np.asarray(curve, dtype=np.float64)
+    if len(curve) == 0:
+        return curve.copy()
+    p99 = float(np.percentile(curve, 99))
+    return curve / p99 if p99 > 0 else curve.copy()
+
+
+def _detrend(curve, sr, hop_length):
+    """أزل الاتجاه: اطرح متوسطًا متحركًا 0.25 ث من المنحنى."""
+    win = max(1, int(round(AMV_DETREND_S * sr / hop_length)))
+    return np.asarray(curve, dtype=np.float64) - _moving_average(curve, win)
+
+
+def onset_curves(y, sr, frame_length=AMV_FFT, hop_length=AMV_HOP):
+    """منحنيات الـ onset الأربعة (نموذج AMV).
+
+    * ``oAll`` — flux الطيف الكامل (log-magnitude، مقابل 4 إطارات سابقة).
+    * ``oLow`` — flux تحت 150 Hz (kick/808).
+    * ``oKick`` — موجة مرشّحة 150 Hz: غلاف قمّة لكل hop، والارتفاع على 3 hops
+      (توقيت أدق من إطار FFT ‏46 ms‏).
+    * ``oMid`` — انفجار عريض 1–5 kHz ناقص ما فوق 6 kHz (يفصل الـ snare
+      عن النوتات المسمّاة والـ hats).
+    كل منحنى يُقسَّم على مئينه الـ 99 ثم تُزال عنه اتجاهه بمتوسط متحرك
+    0.25 ث. يعيد قاموسًا فيه المنحنيات + ``hop_length`` + ``times``.
+    """
+    y = np.asarray(y, dtype=np.float64)
+    if y.ndim > 1:
+        y = y.mean(axis=1)
+    mag = _stft_mag(y, frame_length, hop_length)
+    log_mag = np.log1p(mag * 100.0)
+    lag = AMV_FLUX_LAG_FRAMES
+    flux = np.zeros_like(log_mag)
+    flux[:, lag:] = np.maximum(log_mag[:, lag:] - log_mag[:, :-lag], 0.0)
+    freqs = np.fft.rfftfreq(frame_length, 1.0 / sr)
+    low_bins = freqs < 150.0
+    mid_bins = (freqs >= 1000.0) & (freqs <= 5000.0)
+    high_bins = freqs > 6000.0
+    o_all = flux.mean(axis=0)
+    o_low = flux[low_bins].mean(axis=0) if low_bins.any() else np.zeros_like(o_all)
+    mid = flux[mid_bins].mean(axis=0) if mid_bins.any() else np.zeros_like(o_all)
+    high = flux[high_bins].mean(axis=0) if high_bins.any() else np.zeros_like(o_all)
+    o_mid = np.maximum(mid - high, 0.0)
+    # oKick: غلاف قمّة الموجة المرشّحة، والارتفاع على 3 hops.
+    y_low = _lowpass_150hz(y, sr)
+    n_frames = mag.shape[1]
+    peaks = np.zeros(n_frames, dtype=np.float64)
+    for i in range(n_frames):
+        seg = np.abs(y_low[i * hop_length:(i + 1) * hop_length])
+        peaks[i] = float(seg.max()) if len(seg) else 0.0
+    o_kick = np.zeros(n_frames, dtype=np.float64)
+    o_kick[3:] = np.maximum(peaks[3:] - peaks[:-3], 0.0)
+    curves = {}
+    for name, curve in (("oAll", o_all), ("oLow", o_low),
+                        ("oKick", o_kick), ("oMid", o_mid)):
+        curves[name] = _detrend(_scale_p99(curve), sr, hop_length)
+    curves["hop_length"] = hop_length
+    curves["frame_length"] = frame_length
+    curves["times"] = (np.arange(n_frames) * hop_length
+                       + frame_length / 2) / sr
+    return curves
+
+
+def estimate_tempo_amv(curves, sr, hop_length=AMV_HOP, bpm_hint=None):
+    """قدّر الـ tempo بنموذج AMV: غلاف النبض ``oAll + 2×oLow``.
+
+    الارتباط الذاتي يُسجَّل عند تأخيرات 1 و2 و4 ضربات لكل BPM مرشّح
+    ‏60–200‏ بخطوات 0.25؛ أولوية 80–180 وقمّة قرب 125 (حارس نصف/ضعف
+    الوقت). ``bpm_hint`` يحدّ البحث إلى ±8% حول التلميح.
+    يعيد (bpm, period_seconds).
+    """
+    env = np.asarray(curves["oAll"], dtype=np.float64) \
+        + 2.0 * np.asarray(curves["oLow"], dtype=np.float64)
+    env = env - env.mean()
+    if len(env) < 8 or env.std() == 0:
+        return 120.0, 0.5
+    corr = np.correlate(env, env, mode="full")[len(env) - 1:]
+    if corr[0] != 0:
+        corr = corr / corr[0]
+    hop_s = hop_length / sr
+    lo, hi = AMV_MIN_BPM, AMV_MAX_BPM
+    if bpm_hint is not None:
+        lo = max(AMV_MIN_BPM, float(bpm_hint) * 0.92)
+        hi = min(AMV_MAX_BPM, float(bpm_hint) * 1.08)
+    lags = np.arange(len(corr), dtype=np.float64)
+
+    def ac_at(lag_frames):
+        return float(np.interp(lag_frames, lags, corr))
+
+    best_bpm, best_score = 120.0, -np.inf
+    bpm = lo
+    while bpm <= hi + 1e-9:
+        lag = (60.0 / bpm) / hop_s
+        score = ac_at(lag) + 0.5 * ac_at(2 * lag) + 0.25 * ac_at(4 * lag)
+        prior = 1.0 if AMV_TEMPO_PRIOR_LO <= bpm <= AMV_TEMPO_PRIOR_HI else 0.85
+        prior *= 1.0 + 0.15 * math.exp(
+            -((bpm - AMV_TEMPO_PRIOR_CENTER) / 30.0) ** 2)
+        score *= prior
+        if score > best_score:
+            best_score, best_bpm = score, float(bpm)
+        bpm += AMV_BPM_STEP
+    return round(best_bpm, 2), round(60.0 / best_bpm, 4)
+
+
+def pulse_train_fit(env, sr, hop_length, bpm, duration_s):
+    """ملاءمة قطار نبضات: الدورة ±3% والطور الذي يعظّم متوسط الغلاف
+    عند النبضات؛ ثم تقريب الـ BPM إلى عدد صحيح إن كان ضمن 0.05 BPM
+    (أو 3/duration ث)، وطرح 6 ms من كل ضربة (تأخر قمّة الـ flux).
+
+    يعيد (bpm, period_s, beat_times).
+    """
+    env = np.asarray(env, dtype=np.float64)
+    hop_s = hop_length / sr
+    period0 = 60.0 / float(bpm)
+    if duration_s <= 0 or len(env) == 0 or env.max() <= 0:
+        return round(float(bpm), 2), round(period0, 4), []
+    periods = np.linspace(period0 * (1 - AMV_PULSE_PERIOD_TOL),
+                          period0 * (1 + AMV_PULSE_PERIOD_TOL), 121)
+    best = None  # (mean_env, period, phase)
+    for p in periods:
+        n_pulses = max(1, int(duration_s / p))
+        phases = np.arange(0.0, p, hop_s)
+        times = phases[:, None] + np.arange(n_pulses)[None, :] * p
+        idx = np.clip(np.round(times / hop_s).astype(int), 0, len(env) - 1)
+        means = env[idx].mean(axis=1)
+        j = int(np.argmax(means))
+        if best is None or float(means[j]) > best[0]:
+            best = (float(means[j]), float(p), float(phases[j]))
+    _, period, phase = best
+    bpm_ref = 60.0 / period
+    snap_tol = max(0.05, 3.0 / duration_s)
+    if abs(bpm_ref - round(bpm_ref)) <= snap_tol:
+        bpm_ref = float(round(bpm_ref))
+        period = 60.0 / bpm_ref
+    beats = []
+    t = phase
+    while t < duration_s:
+        b = round(t - AMV_ONSET_LAG_S, 4)
+        if b >= 0.0:
+            beats.append(b)
+        t += period
+    return round(bpm_ref, 2), round(period, 4), beats
+
+
+def _beat_energies(y, sr, beats, duration_s):
+    """طاقة RMS لكل ضربة: كاملة + النطاق المنخفض (للبحث عن الـ drop)."""
+    y = np.asarray(y, dtype=np.float64)
+    if y.ndim > 1:
+        y = y.mean(axis=1)
+    y_low = _lowpass_150hz(y, sr)
+    bounds = list(beats) + [duration_s]
+    out = []
+    for i in range(len(beats)):
+        a, b = int(bounds[i] * sr), int(bounds[i + 1] * sr)
+        seg = y[a:b]
+        seg_low = y_low[a:b]
+        if len(seg) == 0:
+            out.append(0.0)
+            continue
+        full = float(np.sqrt(np.mean(seg ** 2)))
+        low = float(np.sqrt(np.mean(seg_low ** 2)))
+        out.append(full + low)
+    return out
+
+
+def detect_sections(beats, y, sr, duration_s=None):
+    """أقسام الأغنية (نموذج AMV): intro / build / drop / outro.
+
+    مستوى الصوت = RMS لكل ضربة (متوسط نوافذ 16 ضربة)؛ أول ضربة تبلغ
+    70% من أقصى مستوى تبدأ بحث الـ drop؛ داخل الضربات الـ 12 التالية،
+    الـ drop هي الضربة صاحبة أكبر قفزة في الطاقة (متوسط ضربتين بعدها
+    مقابل ضربة قبلها)؛ الـ build = 8 ضربات قبلها؛ الـ outro بعد آخر
+    ضربة فوق 60% من مستوى الـ drop (وإلا آخر 8 ضربات).
+    يعيد قاموسًا فيه الضربات والأزمنة، أو قيم None بلا ضربات.
+    """
+    if duration_s is None:
+        duration_s = len(np.asarray(y)) / sr if sr else 0.0
+    empty = {"intro": None, "build": None, "drop_beat": None,
+             "drop_s": None, "outro": None}
+    if not beats:
+        return empty
+    n = len(beats)
+    energy = _beat_energies(y, sr, beats, duration_s)
+    win = min(AMV_BUILD_BEATS * 2, n)
+    levels = [float(np.mean(energy[i:i + win])) for i in range(n)]
+    max_level = max(levels) if levels else 0.0
+    if max_level <= 0:
+        return empty
+    start = next((i for i, lv in enumerate(levels)
+                  if lv >= AMV_DROP_LEVEL * max_level), 0)
+    drop = start
+    best_jump = -np.inf
+    for i in range(start, min(start + 12, n - 2)):
+        if i < 1:
+            continue
+        jump = float(np.mean(energy[i + 1:i + 3])) - energy[i - 1]
+        if jump > best_jump:
+            best_jump, drop = jump, i
+    build_start = max(0, drop - AMV_BUILD_BEATS)
+    threshold = AMV_OUTRO_LEVEL * energy[drop]
+    above = [i for i in range(drop + 1, n) if energy[i] > threshold]
+    outro_start = (above[-1] + 1) if above else max(drop + 1, n - AMV_BUILD_BEATS)
+    outro_start = min(outro_start, n - 1) if n > 1 else outro_start
+
+    def span(a, b):
+        if a is None or b is None or a >= b:
+            return None
+        return {"start_beat": int(a), "end_beat": int(b),
+                "start_s": round(float(beats[a]), 4),
+                "end_s": round(float(beats[b]), 4)}
+
+    return {"intro": span(0, build_start),
+            "build": span(build_start, drop),
+            "drop_beat": int(drop),
+            "drop_s": round(float(beats[drop]), 4),
+            "outro": span(outro_start, n - 1)}
+
+
+def detect_downbeats(beats, curves, sr, hop_length, drop_beat):
+    """بارات 4/4: لكل طور من 4 أطوار عدّاد الضربات اجمع قوّة الـ onset
+    (منخفض + عريض) عند ضرباته؛ مكافأة 1.5× للطور الذي يحمل الـ drop.
+    يعيد قائمة مؤشرات ضربات بدايات البارات.
+    """
+    if not beats:
+        return []
+    env = np.asarray(curves["oLow"], dtype=np.float64) \
+        + np.asarray(curves["oAll"], dtype=np.float64)
+    hop_s = hop_length / sr
+    scores = [0.0, 0.0, 0.0, 0.0]
+    for i, b in enumerate(beats):
+        idx = int(round(float(b) / hop_s))
+        if 0 <= idx < len(env):
+            scores[i % 4] += float(env[idx])
+    if drop_beat is not None:
+        scores[int(drop_beat) % 4] *= AMV_DOWNBEAT_BONUS
+    phase = int(np.argmax(scores))
+    first = next((i for i in range(len(beats)) if i % 4 == phase), None)
+    if first is None:
+        return []
+    return [i for i in range(first, len(beats), 4)]
+
+
+def _curve_peaks(curve, sr, hop_length):
+    """قمم منحنى: أقصى محلية في ±45 ms و≥ 2.5× متوسط الجوار 0.4 ث."""
+    curve = np.asarray(curve, dtype=np.float64)
+    if len(curve) == 0 or curve.max() <= 0:
+        return []
+    win = max(1, int(round(AMV_HIT_LOCAL_S * sr / hop_length)))
+    local = _moving_average(curve, win)
+    dist = max(1, int(round(2 * AMV_HIT_WINDOW_S * sr / hop_length)))
+    peaks, _ = find_peaks(curve, distance=dist)
+    out = []
+    for p in peaks:
+        if curve[p] >= AMV_HIT_LOCAL_RATIO * max(float(local[p]), 1e-12):
+            out.append(int(p))
+    return out
+
+
+def _scale_strengths(values):
+    """قوّة القمم: قسّم على المئين الـ 90، واقطع عند 1."""
+    if not values:
+        return []
+    p90 = float(np.percentile(np.asarray(values, dtype=np.float64), 90))
+    if p90 <= 0:
+        return [0.0] * len(values)
+    return [min(1.0, float(v) / p90) for v in values]
+
+
+def _frame_time(p, sr, hop_length, frame_length):
+    """زمن قمّة إطار: مركز نافذة STFT ناقص 6 ms تأخر الـ flux."""
+    return round(float(p) * hop_length / sr
+                 + frame_length / (2 * sr) - AMV_ONSET_LAG_S, 4)
+
+
+def detect_hits(curves, sr, hop_length, beats, sections, bars):
+    """ضربات kick/snare/impact (نموذج AMV).
+
+    * kick: قمّة في oAll يدعمها ارتفاع النطاق المنخفض في [−2, +9] إطارات،
+      والارتفاع يُقرأ على oKick (الموجة المرشّحة 150 Hz — أدق توقيتًا
+      من إطار FFT، ويفصل الـ kick عن الـ snare فصلًا نظيفًا)، قوّة ≥ 0.45.
+    * snare: قمّة في oMid، قوّة ≥ 0.25.
+    * impact: downbeat الـ drop دائمًا + downbeat الـ outro إن جلس
+      عليها kick قوي.
+    يعيد ``{"kick": [{time, strength}], "snare": [...], "impact": [...]}``.
+    """
+    frame_length = curves.get("frame_length", AMV_FFT)
+    o_all = np.asarray(curves["oAll"], dtype=np.float64)
+    o_kick = np.asarray(curves["oKick"], dtype=np.float64)
+    o_mid = np.asarray(curves["oMid"], dtype=np.float64)
+    # Kick: قمم oAll + دعم منخفض يُقرأ على oKick (بوابة 25% من أقصى oKick).
+    kick_gate = 0.25 * float(o_kick.max()) if len(o_kick) else 0.0
+    kick_peaks = []
+    for p in _curve_peaks(o_all, sr, hop_length):
+        lo = o_kick[max(0, p - 2):p + 10]
+        if kick_gate > 0 and len(lo) and float(lo.max()) >= kick_gate:
+            kick_peaks.append(p)
+    kick_strengths = _scale_strengths([float(o_all[p]) for p in kick_peaks])
+    kicks = [{"time": _frame_time(p, sr, hop_length, frame_length),
+              "strength": round(s, 3)}
+             for p, s in zip(kick_peaks, kick_strengths)
+             if s >= AMV_KICK_MIN_STRENGTH]
+    # Snare: قمم oMid.
+    snare_peaks = _curve_peaks(o_mid, sr, hop_length)
+    snare_strengths = _scale_strengths([float(o_mid[p]) for p in snare_peaks])
+    snares = [{"time": _frame_time(p, sr, hop_length, frame_length),
+               "strength": round(s, 3)}
+              for p, s in zip(snare_peaks, snare_strengths)
+              if s >= AMV_SNARE_MIN_STRENGTH]
+    # Impact: downbeat الـ drop + downbeat الـ outro (مع kick قوي).
+    impacts = []
+    drop_beat = sections.get("drop_beat") if sections else None
+    if drop_beat is not None and beats:
+        impacts.append(round(float(beats[int(drop_beat)]), 4))
+    outro = sections.get("outro") if sections else None
+    if outro and bars and beats and kicks:
+        outro_beat = int(outro["start_beat"])
+        near_bars = [b for b in bars if abs(beats[b] - beats[outro_beat]) <= 1.0]
+        for b in near_bars:
+            if any(abs(k["time"] - beats[b]) <= 60.0 / 120.0
+                   for k in kicks):
+                impacts.append(round(float(beats[b]), 4))
+    return {"kick": kicks, "snare": snares, "impact": sorted(set(impacts))}
+
+
+def detect_beats(y, sr, bpm_hint=None):
+    """كاشف AMV الكامل → مخطط beats.json.
+
+    ``y`` إشارة أحادية (أو ستيريو تُحوَّل للمتوسط). يعيد قاموسًا JSON-able:
+    ``schema``/``detector``/``tempo_bpm``/``period_s``/``beats``/``bars``
+    (مؤشرات بدايات البارات)/``sections``/``hits``/``onsets``/``duration_s``.
+    على الصمت يعيد ضربات فارغة و tempo ‏120‏.
+    """
+    y = np.asarray(y, dtype=np.float64)
+    if y.ndim > 1:
+        y = y.mean(axis=1)
+    duration_s = len(y) / sr if sr else 0.0
+    curves = onset_curves(y, sr)
+    if curves["oAll"].max() <= 0 and curves["oLow"].max() <= 0:
+        return {"schema": "living-pen-beats/1", "detector": "amv-4curve/1",
+                "tempo_bpm": 120.0, "period_s": 0.5, "beats": [], "bars": [],
+                "sections": {"intro": None, "build": None, "drop_beat": None,
+                             "drop_s": None, "outro": None},
+                "hits": {"kick": [], "snare": [], "impact": []},
+                "onsets": [], "duration_s": round(float(duration_s), 3)}
+    bpm, _period = estimate_tempo_amv(curves, sr, bpm_hint=bpm_hint)
+    env = curves["oAll"] + 2.0 * curves["oLow"]
+    bpm, period, beats = pulse_train_fit(env, sr, AMV_HOP, bpm, duration_s)
+    sections = detect_sections(beats, y, sr, duration_s)
+    bars = detect_downbeats(beats, curves, sr, AMV_HOP,
+                            sections.get("drop_beat"))
+    # Snap الـ outro إلى خط بار إن كان على بعد ضربة أو أقل.
+    outro = sections.get("outro")
+    if outro and bars and beats:
+        period_s = 60.0 / bpm
+        outro_t = beats[int(outro["start_beat"])]
+        near = [b for b in bars if abs(beats[b] - outro_t) <= period_s]
+        if near:
+            b0 = min(near, key=lambda b: abs(beats[b] - outro_t))
+            outro = dict(outro)
+            outro["start_beat"] = int(b0)
+            outro["start_s"] = round(float(beats[b0]), 4)
+            sections = dict(sections)
+            sections["outro"] = outro
+    hits = detect_hits(curves, sr, AMV_HOP, beats, sections, bars)
+    onsets = [_frame_time(p, sr, AMV_HOP, AMV_FFT)
+              for p in _curve_peaks(curves["oAll"], sr, AMV_HOP)]
+    return {"schema": "living-pen-beats/1",
+            "detector": "amv-4curve/1",
+            "tempo_bpm": bpm,
+            "period_s": period,
+            "beats": beats,
+            "bars": bars,
+            "sections": sections,
+            "hits": hits,
+            "onsets": onsets,
+            "duration_s": round(float(duration_s), 3)}
+
+
+def detect_beats_wav(path, bpm_hint=None):
+    """اقرأ wav وحلّله بكاشف AMV → مخطط beats.json."""
+    y, sr = load_wav(path)
+    return detect_beats(y, sr, bpm_hint=bpm_hint)
+
+
 # ---------------------------------------------------------------- ديمو
 if __name__ == "__main__":
     import sys
@@ -558,4 +1015,22 @@ if __name__ == "__main__":
     scenes = segment_story(res["beats"],
                            ["افتتاحية", "الذروة", "الخاتمة"])
     print(json.dumps(scenes, ensure_ascii=False, indent=1))
+
+    # v3: كاشف AMV بأربع منحنيات — 120 و160 BPM، مع beats.json كدليل.
+    for bpm_target in (120.0, 160.0):
+        wav_amv = os.path.join(out_dir, f"clicks_{int(bpm_target)}bpm.wav")
+        truth_amv = generate_click_track(wav_amv, bpm=bpm_target, seconds=8.0)
+        det = detect_beats_wav(wav_amv)
+        beats_amv = det["beats"]
+        matched = sum(any(abs(b - t) <= 0.05 for b in beats_amv)
+                      for t in truth_amv)
+        out_json = os.path.join(out_dir, f"beats_{int(bpm_target)}bpm.json")
+        with open(out_json, "w", encoding="utf-8") as fh:
+            json.dump(det, fh, ensure_ascii=False, indent=1)
+        print(f"[amv-{int(bpm_target)}] tempo={det['tempo_bpm']} "
+              f"beats={len(beats_amv)} matched={matched}/{len(truth_amv)} "
+              f"accuracy={matched / len(truth_amv) * 100:.0f}% "
+              f"bars={det['bars'][:4]} drop_beat={det['sections']['drop_beat']} "
+              f"kicks={len(det['hits']['kick'])} "
+              f"snares={len(det['hits']['snare'])} -> {out_json}")
     print("OK beat_sync demo ->", out_dir)
