@@ -7,6 +7,10 @@ phase, Dirac matrices, Casimir force. Run: python3 sakurai_modern_quantum_mechan
 """
 import math
 import numpy as np
+try:
+    _trapezoid = np.trapezoid  # NumPy 2.x
+except AttributeError:  # NumPy 1.x: trapz
+    _trapezoid = np.trapz
 
 HBAR = 1.0  # natural units hbar = 1 throughout the checks
 checks = []
@@ -155,7 +159,7 @@ q = 2 * k * math.sin(theta / 2)
 r = np.linspace(0, 60, 200001)
 integrand = r * (V0 * np.exp(-mu * r) / np.where(r == 0, 1, r)) * np.sin(q * r)
 integrand[0] = 0.0
-num = -(2 * m / q) * np.trapezoid(integrand, r)
+num = -(2 * m / q) * _trapezoid(integrand, r)
 analytic = -2 * m * V0 / (mu * mu + q * q)
 check("Yukawa 1st Born amplitude: numeric integral = analytic",
       abs(num - analytic) < 1e-3, f"num={num:.6f} analytic={analytic:.6f}")
@@ -164,7 +168,7 @@ check("Yukawa 1st Born amplitude: numeric integral = analytic",
 ths = np.linspace(0, math.pi, 20001)
 qq = 2 * k * np.sin(ths / 2)
 fborn = -2 * m * V0 / (mu * mu + qq * qq)
-sig_num = 2 * math.pi * np.trapezoid(np.abs(fborn) ** 2 * np.sin(ths), ths)
+sig_num = 2 * math.pi * _trapezoid(np.abs(fborn) ** 2 * np.sin(ths), ths)
 sig_an = 16 * math.pi * m * m * V0 * V0 / (mu * mu * (mu * mu + 4 * k * k))
 check("Yukawa Born total cross section numeric = analytic",
       abs(sig_num - sig_an) / sig_an < 1e-3, f"num={sig_num:.5f} analytic={sig_an:.5f}")

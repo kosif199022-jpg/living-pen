@@ -13,6 +13,10 @@ the printed book was confirmed by re-computation.
 """
 import math
 import numpy as np
+try:
+    _trapezoid = np.trapezoid  # NumPy 2.x
+except AttributeError:  # NumPy 1.x: trapz
+    _trapezoid = np.trapz
 from scipy.integrate import quad
 
 TOL = 1e-9
@@ -145,8 +149,8 @@ print("Ch6 ex 21: closest point =", proj, ", distance = sqrt(1.3)")
 xs = np.linspace(-np.pi, np.pi, 200001)
 f = np.sin(xs)
 cols = [xs, xs**3, xs**5]
-G = np.array([[np.trapezoid(a * b, xs) for b in cols] for a in cols])
-rhs = np.array([np.trapezoid(f * a, xs) for a in cols])
+G = np.array([[_trapezoid(a * b, xs) for b in cols] for a in cols])
+rhs = np.array([_trapezoid(f * a, xs) for a in cols])
 coef = np.linalg.solve(G, rhs)
 book_coef = np.array([0.987862, -0.155271, 0.00564312])
 assert ok(coef, book_coef, tol=1e-6)

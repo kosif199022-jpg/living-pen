@@ -10,6 +10,10 @@ import cmath
 import math
 
 import numpy as np
+try:
+    _trapezoid = np.trapezoid  # NumPy 2.x
+except AttributeError:  # NumPy 1.x: trapz
+    _trapezoid = np.trapz
 
 CHECKS = []
 
@@ -104,32 +108,32 @@ check("radius-diverges", abs(poly_series(2.0, 60)) > 1e6,
 ts = np.linspace(0, 2 * math.pi, 200001)
 zs = np.exp(1j * ts)
 dz = 1j * zs
-val = np.trapezoid((1 / zs) * dz, ts) / (2j * math.pi)
+val = _trapezoid((1 / zs) * dz, ts) / (2j * math.pi)
 check("winding-unit-circle", close(val, 1, 1e-6), f"n={val:.8f}")
 
 # ---------- 12. Cauchy integral formula: f(a) = (1/2 pi i) int f(z)/(z-a) dz --
 f = lambda z: np.exp(z)
 a = 0.3 + 0.2j
 zs = np.exp(1j * ts)
-val = np.trapezoid(f(zs) / (zs - a) * (1j * zs), ts) / (2j * math.pi)
+val = _trapezoid(f(zs) / (zs - a) * (1j * zs), ts) / (2j * math.pi)
 check("cauchy-formula", close(val, f(a), 1e-6), f"integral={val:.8f} f(a)={f(a):.8f}")
 
 # ---------- 13. Taylor coefficients of exp from the Cauchy estimate ----------
 # a_n = (1/2 pi i) int e^z / z^{n+1} dz on |z|=1  ==  1/n!
 for n in range(0, 6):
     zs = np.exp(1j * ts)
-    an = np.trapezoid(np.exp(zs) / zs ** (n + 1) * (1j * zs), ts) / (2j * math.pi)
+    an = _trapezoid(np.exp(zs) / zs ** (n + 1) * (1j * zs), ts) / (2j * math.pi)
     check(f"taylor-exp n={n}", close(an, 1 / math.factorial(n), 1e-5),
           f"a_{n}={an.real:.8f} 1/{n}!={1/math.factorial(n):.8f}")
 
 # ---------- 14. Residue theorem: int_{|z|=2} e^z / z^2 dz = 2 pi i * 1 ----------
 zs = 2 * np.exp(1j * ts)
-val = np.trapezoid(np.exp(zs) / zs ** 2 * (1j * zs), ts)
+val = _trapezoid(np.exp(zs) / zs ** 2 * (1j * zs), ts)
 check("residue-ez-z2", close(val, 2j * math.pi * 1, 1e-5), f"integral={val:.8f}")
 
 # ---------- 15. Real integral by residues: int_{-inf}^{inf} dx/(1+x^2) = pi ------
 xs = np.linspace(-400, 400, 400001)
-val = np.trapezoid(1 / (1 + xs ** 2), xs) + 2 * (math.pi / 2 - math.atan(400))
+val = _trapezoid(1 / (1 + xs ** 2), xs) + 2 * (math.pi / 2 - math.atan(400))
 check("residue-real-integral", abs(val - math.pi) < 1e-6, f"integral={val:.8f} pi={math.pi:.8f}")
 
 # ---------- 16. Residue at a simple pole: Res[1/(z^2+1), i] = 1/(2i) ----------
@@ -137,7 +141,7 @@ check("residue-simple-pole", close(1 / (2j), -0.5j), "Res = 1/(2i) = -i/2")
 # and the numeric contour check around z = i only
 c = 1j
 zs = c + 0.5 * np.exp(1j * ts)
-val = np.trapezoid(1 / (zs ** 2 + 1) * (0.5j * np.exp(1j * ts)), ts)
+val = _trapezoid(1 / (zs ** 2 + 1) * (0.5j * np.exp(1j * ts)), ts)
 check("residue-contour-i", close(val, 2j * math.pi * (1 / (2j)), 1e-5),
       f"integral={val:.8f} 2 pi i Res={2j*math.pi*(1/(2j)):.8f}")
 
@@ -160,7 +164,7 @@ def f2p(z):
     return 2 * z - 0.5 + 0.5j
 
 zs = 2 * np.exp(1j * ts)
-val = np.trapezoid(f2p(zs) / f2(zs) * (2j * np.exp(1j * ts)), ts) / (2j * math.pi)
+val = _trapezoid(f2p(zs) / f2(zs) * (2j * np.exp(1j * ts)), ts) / (2j * math.pi)
 check("argument-principle", close(val, 2, 1e-5), f"N-P={val:.8f}")
 
 # ---------- 20. Maximum modulus: |e^z| on |z|<=1 is max on the boundary ------
@@ -271,20 +275,20 @@ check("exp-homomorphism", close(cmath.exp(a + b), cmath.exp(a) * cmath.exp(b), 1
 # ---------- 35. Integral of an analytic function over a closed curve is 0 ------
 # int_{|z|=1} z^3 dz = 0 (Cauchy theorem).
 zs = np.exp(1j * ts)
-val = np.trapezoid(zs ** 3 * (1j * zs), ts)
+val = _trapezoid(zs ** 3 * (1j * zs), ts)
 check("cauchy-closed-zero", close(val, 0, 1e-9), f"integral={val:.2e}")
 
 # ---------- 36. Mean value property: f(0) = average of f on |z|=r --------------
 f = lambda z: np.exp(z) + z ** 2
 r = 0.8
-avg = np.trapezoid([f(r * np.exp(1j * t)) for t in ts], ts) / (2 * math.pi)
+avg = _trapezoid([f(r * np.exp(1j * t)) for t in ts], ts) / (2 * math.pi)
 check("mean-value", close(avg, f(0), 1e-6), f"average={avg:.8f} f(0)={f(0):.8f}")
 
 # ---------- 37. Derivative from the Cauchy formula: f'(a) ----------------------
 a = 0.2 - 0.1j
 f = lambda z: np.sin(z)
 zs = a + 0.7 * np.exp(1j * ts)
-val = np.trapezoid(f(zs) / (zs - a) ** 2 * (0.7j * np.exp(1j * ts)), ts) / (2j * math.pi)
+val = _trapezoid(f(zs) / (zs - a) ** 2 * (0.7j * np.exp(1j * ts)), ts) / (2j * math.pi)
 check("cauchy-derivative", close(val, cmath.cos(a), 1e-5),
       f"f'(a)={val:.8f} cos(a)={cmath.cos(a):.8f}")
 

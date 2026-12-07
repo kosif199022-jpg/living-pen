@@ -12,6 +12,10 @@ Run: python3 singer_thorpe_topology_geometry_demo.py  -> ALL CHECKS PASSED
 import math
 import itertools
 import numpy as np
+try:
+    _trapezoid = np.trapezoid  # NumPy 2.x
+except AttributeError:  # NumPy 1.x: trapz
+    _trapezoid = np.trapz
 
 CHECKS = 0
 
@@ -216,9 +220,9 @@ check("f_xy = f_yx = 2x for f = x^2 y + sin x",
 # df around a closed loop is 0.
 th = np.linspace(0, 2 * np.pi, 10001)
 check("integral of d(theta) around S^1 = 2 pi (not exact)",
-      abs(np.trapezoid(np.ones_like(th), th) - 2 * np.pi) < 1e-9)
+      abs(_trapezoid(np.ones_like(th), th) - 2 * np.pi) < 1e-9)
 check("integral of df around a closed loop = 0 (exact forms)",
-      abs(np.trapezoid(np.cos(th), th)) < 1e-9)
+      abs(_trapezoid(np.cos(th), th)) < 1e-9)
 
 
 # ---------------------------------------------------------------- 7. Gauss-Bonnet

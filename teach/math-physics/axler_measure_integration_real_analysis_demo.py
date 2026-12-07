@@ -4,6 +4,10 @@ Every check below re-derives a numbered result from the book with NumPy.
 Run:  python3 axler_measure_integration_real_analysis_demo.py  -> exit 0.
 """
 import numpy as np
+try:
+    _trapezoid = np.trapezoid  # NumPy 2.x
+except AttributeError:  # NumPy 1.x: trapz
+    _trapezoid = np.trapz
 
 np.random.seed(7)
 ok = []
@@ -47,21 +51,21 @@ print("== Ch 3: Lebesgue integral / MCT / DCT ==")
 xs = np.linspace(0, 1, 200001)
 for n in (1, 5, 20, 100):
     fn = 1 - (1 - xs) ** n
-    print(f"  MCT n={n}: int f_n = {np.trapezoid(fn, xs):.4f}  (limit 1)")
-check("MCT integrals increase to 1", abs(np.trapezoid(1 - (1 - xs) ** 100, xs) - 1) < 0.02)
+    print(f"  MCT n={n}: int f_n = {_trapezoid(fn, xs):.4f}  (limit 1)")
+check("MCT integrals increase to 1", abs(_trapezoid(1 - (1 - xs) ** 100, xs) - 1) < 0.02)
 # 3.34 Lebesgue criterion: Thomae function integrable, integral 0 (continuous a.e.)
 # 3.39: int_0^1 1/sqrt(x) dx = 2 (improper Riemann = Lebesgue).
 # Uniform grid fails at the singularity; substitute u = sqrt(x), dx = 2u du,
 # so the integrand becomes the constant 2 on [0,1].
 u = np.linspace(0, 1, 200001)
-check("int_0^1 1/sqrt(x) = 2", abs(np.trapezoid(2 * np.ones_like(u), u) - 2) < 1e-9)
+check("int_0^1 1/sqrt(x) = 2", abs(_trapezoid(2 * np.ones_like(u), u) - 2) < 1e-9)
 
 print("== Ch 5: Tonelli/Fubini / unit-ball volume ==")
 # 5.21: int int (x^2+y) over [0,4]^2 = 352/3 both orders
 x = np.linspace(0, 4, 2001)
 y = np.linspace(0, 4, 2001)
 X, Y = np.meshgrid(x, y)
-val = np.trapezoid(np.trapezoid(X**2 + Y, x, axis=1), y)
+val = _trapezoid(_trapezoid(X**2 + Y, x, axis=1), y)
 print(f"  double integral (x^2+y) on [0,4]^2 = {val:.4f} (exact 352/3 = {352/3:.4f})")
 check("iterated integrals agree, 352/3", abs(val - 352 / 3) < 0.05)
 # 5.44: unit-ball volumes: 2, pi, 4pi/3, pi^2/2, 8pi^2/15
@@ -93,7 +97,7 @@ check("L^p norm -> sup norm", abs((np.sum(bump**100) * (6 / 12000)) ** 0.01 - 1)
 print("== Ch 8: Hilbert space / Cauchy-Schwarz / Parseval ==")
 # 8.8: sin(3t) orthogonal to cos(8t) on [-pi, pi]
 t = np.linspace(-pi, pi, 200001)
-ip = np.trapezoid(np.sin(3 * t) * np.cos(8 * t), t)
+ip = _trapezoid(np.sin(3 * t) * np.cos(8 * t), t)
 print(f"  <sin 3t, cos 8t> = {ip:.2e}  (exact 0)")
 check("sin(3t) perp cos(8t)", abs(ip) < 1e-9)
 # 8.11 Cauchy-Schwarz on random vectors, 200 trials
@@ -143,8 +147,8 @@ err = np.max(np.abs(F - target))
 print(f"  Gaussian FT self-duality: max error = {err:.2e}")
 check("Gaussian equals its Fourier transform", err < 1e-6)
 # 11.82 Plancherel: ||f^||_2 = ||f||_2
-n_f = np.sqrt(np.trapezoid(np.abs(f) ** 2, x))
-n_F = np.sqrt(np.trapezoid(np.abs(F) ** 2, freq))
+n_f = np.sqrt(_trapezoid(np.abs(f) ** 2, x))
+n_F = np.sqrt(_trapezoid(np.abs(F) ** 2, freq))
 print(f"  Plancherel: ||f||_2 = {n_f:.6f}, ||f^||_2 = {n_F:.6f}")
 check("Plancherel norm equality", abs(n_f - n_F) < 1e-4)
 # 11.48(b): FT of e^{-2 pi |x|} is 1/(pi (t^2+1))
