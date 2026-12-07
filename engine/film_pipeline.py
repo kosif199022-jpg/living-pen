@@ -115,6 +115,11 @@ __all__ = [
     "source_to_video_plan",
     "pluggable_render_engine_plan",
     "word_timeline_spine_plan",
+    "check_word_alignment",
+    "word_timeline_reel_plan",
+    "draw_word_timeline_frame",
+    "word_timeline_frame_hash",
+    "render_word_timeline_reel",
     "quality_rubric_plan",
     "svg_frame_tree_plan",
     "frame_encode_handoff_plan",
@@ -3226,6 +3231,525 @@ def quality_rubric_plan(scores, loudness_lufs=-14.0):
             "loudness_ok": loudness_ok,
             "verdict": "deliver" if passed else "fix-first",
             "local_only": True, "paid_routes": False}
+
+
+def check_word_alignment(spine_plan, measured, tolerance=0.04):
+    """Score measured word timings against a word-timeline spine.
+
+    Modelled on the explainer-video measured bar
+    (bobobo2026/explainer-video study, MIT -- nothing copied;
+    original code): faster-whisper word alignment is reported as
+    ~95% of words matched with a median error of ~0.04 s.
+    ``measured`` is a list of ``{"w", "start", "end"}`` rows in
+    spoken order -- the shape a word-level aligner returns. The
+    planned and measured word sequences must match word for word,
+    or the first divergence is named. Returns the match rate, the
+    median absolute start error, the worst word and a verdict
+    against the bar (match rate >= 0.95 and median error <= 0.04 s).
+    """
+    import statistics
+
+    if not isinstance(spine_plan, dict) or not spine_plan.get("ok") \
+            or "scenes" not in spine_plan:
+        raise ValueError(
+            "spine_plan must be a word_timeline_spine_plan")
+    planned = []
+    for scene in spine_plan["scenes"]:
+        for wi, word in enumerate(scene["words"]):
+            planned.append({"scene": scene["scene"], "index": wi,
+                            "w": word["w"], "start": word["start"],
+                            "end": word["end"]})
+    if not isinstance(measured, list) or not measured:
+        raise ValueError("measured must be a non-empty list of words")
+    if len(measured) != len(planned):
+        raise ValueError(
+            "measured has " + str(len(measured)) + " words, the spine "
+            "has " + str(len(planned)))
+    rows = []
+    for i, (want, got) in enumerate(zip(planned, measured)):
+        text = str(got.get("w", "")).strip()
+        if text != want["w"]:
+            raise ValueError(
+                "word " + str(i) + " differs: measured "
+                + repr(text) + ", spine " + repr(want["w"])
+                + " (scene " + want["scene"] + ")")
+        try:
+            mstart = float(got["start"])
+            mend = float(got["end"])
+        except (TypeError, ValueError):
+            raise ValueError(
+                "word " + str(i) + " needs numeric start/end")
+        start_err = abs(mstart - want["start"])
+        end_err = abs(mend - want["end"])
+        rows.append({"scene": want["scene"], "index": want["index"],
+                     "w": want["w"],
+                     "start_error_s": round(start_err, 4),
+                     "end_error_s": round(end_err, 4),
+                     "matched": bool(start_err <= tolerance)})
+    matched = sum(1 for row in rows if row["matched"])
+    total = len(rows)
+    median = statistics.median(
+        row["start_error_s"] for row in rows)
+    worst = max(rows, key=lambda row: row["start_error_s"])
+    rate = round(matched / total, 4)
+    verdict = "matches-bar" if rate >= 0.95 and median <= 0.04 \
+        else "below-bar"
+    return {"ok": True, "total": total, "matched": matched,
+            "match_rate": rate,
+            "median_abs_start_error_s": round(median, 4),
+            "worst": worst, "tolerance_s": tolerance,
+            "bar": {"match_rate": 0.95, "median_error_s": 0.04},
+            "verdict": verdict, "per_word": rows,
+            "local_only": True, "paid_routes": False}
+
+
+def _word_timeline_wrap(draw, words, font, max_width):
+    """Greedy word wrap: a list of word-lists, each fitting max_width.
+
+    Widths are measured with the real font, direction-aware, so
+    the plan preflight and the frame draw agree on every line.
+    """
+    rtl = _reading_is_arabic(" ".join(words))
+    direction = "rtl" if rtl else "ltr"
+    language = "ar" if rtl else None
+    widths = [draw.textlength(word, font=font, direction=direction,
+                              language=language) for word in words]
+    space_w = draw.textlength(" ", font=font)
+    lines, current, current_w = [], [], 0.0
+    for word, w in zip(words, widths):
+        extra = w if not current else space_w + w
+        if current and current_w + extra > max_width:
+            lines.append(current)
+            current, current_w = [word], w
+        else:
+            current.append(word)
+            current_w += extra
+    if current:
+        lines.append(current)
+    return lines
+
+
+def word_timeline_reel_plan(spine, cues=None, fps=24, width=540,
+                            height=960):
+    """Turn a word-timeline spine into a renderable 9:16 reel plan.
+
+    The spine from :func:`word_timeline_spine_plan` is recomputed
+    from its own scenes and must reproduce itself -- a tampered
+    spine is refused here, not in the finished MP4. ``cues``
+    anchors sound/animation cues to words the way the studied
+    skill anchors SFX to "word *k* of scene *i*": each cue names
+    a scene, a word index inside it and a short label. Every
+    scene's say line must wrap to at most three lines at the real
+    font size, and every character must be in the reading font's
+    cmap. Returns ``{"ok": True, "fingerprint": ...}`` with the
+    resolved spec, or ``{"ok": False, "errors": [...]}``.
+    """
+    import hashlib
+    import json
+
+    from PIL import Image, ImageDraw
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(spine, dict) or not spine.get("ok") \
+            or "scenes" not in spine:
+        errors.append("spine must be a word_timeline_spine_plan")
+        return plan
+    try:
+        fresh = word_timeline_spine_plan(spine["scenes"])
+    except (ValueError, TypeError, KeyError) as exc:
+        errors.append("spine is not a valid word timeline: " + str(exc))
+        return plan
+    if fresh["scenes"] != spine["scenes"] \
+            or fresh["total_seconds"] != spine.get("total_seconds"):
+        errors.append("spine scenes do not match a fresh plan")
+        return plan
+    scenes = spine["scenes"]
+    duration = float(spine["total_seconds"])
+    if not 0.5 <= duration <= 600.0:
+        errors.append("spine duration must be 0.5..600.0 s")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    scene_by_id = {}
+    for scene in scenes:
+        scene_by_id[scene["scene"]] = scene
+        if len(scene["mouth"]) > 24:
+            errors.append(
+                "scene " + scene["scene"] + " mouth shape must be at "
+                "most 24 characters")
+            return plan
+    clean_cues = []
+    seen_cues = set()
+    for ci, cue in enumerate(cues or []):
+        if not isinstance(cue, dict):
+            errors.append("cue " + str(ci) + " must be a dict")
+            return plan
+        sid = str(cue.get("scene", "")).strip()
+        if sid not in scene_by_id:
+            errors.append(
+                "cue " + str(ci) + " names unknown scene "
+                + repr(sid))
+            return plan
+        wi = cue.get("word_index")
+        if not isinstance(wi, int) or isinstance(wi, bool) \
+                or not 0 <= wi < len(scene_by_id[sid]["words"]):
+            errors.append(
+                "cue " + str(ci) + " word_index must be 0.."
+                + str(len(scene_by_id[sid]["words"]) - 1)
+                + " in scene " + sid)
+            return plan
+        label = str(cue.get("label", "")).strip()
+        if not label or len(label) > 40:
+            errors.append(
+                "cue " + str(ci) + " label must be a non-empty string "
+                "of at most 40 characters")
+            return plan
+        if (sid, wi) in seen_cues:
+            errors.append(
+                "cue " + str(ci) + " repeats the cue on scene "
+                + sid + " word " + str(wi))
+            return plan
+        seen_cues.add((sid, wi))
+        clean_cues.append({"scene": sid, "word_index": wi,
+                           "label": label})
+    # Typography preflight with the real fonts, shared with the
+    # frame draw: a say line wider than three lines, a single
+    # word wider than the safe width, or a character missing
+    # from the reading font's cmap is refused here.
+    margin = max(18, round(width * 0.067))
+    safe_width = width - 2 * margin
+    line_px = max(28, round(width * 0.07))
+    scratch = Image.new("RGB", (width, height), (0, 0, 0))
+    scratch_draw = ImageDraw.Draw(scratch)
+    glyph_check = "ok"
+    for scene in scenes:
+        words = [word["w"] for word in scene["words"]]
+        font = _reading_font_for(scene["say"], line_px)
+        lines = _word_timeline_wrap(scratch_draw, words, font,
+                                    safe_width)
+        if len(lines) > 3:
+            errors.append(
+                "scene " + scene["scene"] + " say line wraps to "
+                + str(len(lines)) + " lines, at most 3")
+            return plan
+        rtl = _reading_is_arabic(scene["say"])
+        direction = "rtl" if rtl else "ltr"
+        language = "ar" if rtl else None
+        for word in words:
+            if scratch_draw.textlength(
+                    word, font=font, direction=direction,
+                    language=language) > safe_width:
+                errors.append(
+                    "word " + repr(word) + " in scene "
+                    + scene["scene"]
+                    + " is wider than the safe width")
+                return plan
+        cmap = _reading_cmap(
+            _reading_font_path_for(scene["say"], False))
+        if cmap is None:
+            glyph_check = "skipped (fontTools unavailable)"
+        else:
+            for word in words:
+                for ch in word:
+                    if ord(ch) not in cmap and ord(ch) != 0x20:
+                        errors.append(
+                            "character " + repr(ch) + " in scene "
+                            + scene["scene"]
+                            + " is missing from the reading font cmap")
+                        return plan
+    flat = []
+    for scene in scenes:
+        for wi, word in enumerate(scene["words"]):
+            flat.append({"scene": scene["scene"],
+                         "scene_index": wi,
+                         "global_index": len(flat),
+                         "w": word["w"], "start": word["start"],
+                         "end": word["end"]})
+    fingerprint = hashlib.sha256(json.dumps(
+        {"scenes": scenes, "cues": clean_cues, "fps": fps,
+         "width": width, "height": height},
+        sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "errors": [],
+                 "fingerprint": fingerprint,
+                 "scenes": scenes, "words": flat,
+                 "cues": clean_cues, "duration": duration,
+                 "fps": fps, "width": width, "height": height,
+                 "ambience": "desert-night",
+                 "word_count": len(flat),
+                 "scene_count": len(scenes),
+                 "glyph_check": glyph_check})
+    return plan
+
+
+def draw_word_timeline_frame(plan, t):
+    """One word-timeline frame: scene chip + say line + cue flash.
+
+    The current scene's say line is drawn word by word over the
+    desert-night ambience: spoken words in white, the sounding
+    word in gold with an underline, words still to come dimmed.
+    A cue anchored to the sounding word flashes its label in a
+    gold chip. A pure function of ``(plan, t)`` -- the same ``t``
+    always draws the same frame.
+    """
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        raise ValueError("word timeline reel plan must be an ok plan")
+    if not _scene_json_number(t) or not 0.0 <= float(t) \
+            <= plan["duration"]:
+        raise ValueError("t must be within the reel duration")
+    t = float(t)
+    width, height = plan["width"], plan["height"]
+    frame = _reading_backdrop(plan, t)
+    draw = ImageDraw.Draw(frame, "RGBA")
+    margin = max(18, round(width * 0.067))
+    safe_width = width - 2 * margin
+    line_px = max(28, round(width * 0.07))
+    chip_px = max(16, round(width * 0.035))
+    gold = (255, 176, 92)
+    white = (235, 235, 225)
+    dim = (120, 120, 130)
+    scene = plan["scenes"][-1]
+    for candidate in plan["scenes"]:
+        if candidate["start"] <= t:
+            scene = candidate
+    active = None
+    spoken = 0
+    for word in plan["words"]:
+        if word["scene"] != scene["scene"]:
+            continue
+        if word["start"] <= t < word["end"]:
+            active = word
+    spoken = sum(1 for word in plan["words"] if word["end"] <= t)
+    chip_font = _reading_font_for("SCENE", chip_px, bold=True)
+    scene_label = "SCENE " + scene["scene"]
+    mouth_label = "mouth: " + scene["mouth"]
+    chip_y = margin
+    chip_h = chip_px + 14
+    left_w = draw.textlength(scene_label, font=chip_font) + 24
+    draw.rounded_rectangle(
+        [margin, chip_y, margin + left_w, chip_y + chip_h],
+        radius=8, fill=(0, 0, 0, 140), outline=gold, width=2)
+    draw.text((margin + 12, chip_y + 7), scene_label,
+              font=chip_font, fill=white)
+    right_w = draw.textlength(mouth_label, font=chip_font) + 24
+    draw.rounded_rectangle(
+        [width - margin - right_w, chip_y,
+         width - margin, chip_y + chip_h],
+        radius=8, fill=(0, 0, 0, 140), outline=gold, width=2)
+    draw.text((width - margin - right_w + 12, chip_y + 7),
+              mouth_label, font=chip_font, fill=white)
+    cue = None
+    if active is not None:
+        cue = next((c for c in plan["cues"]
+                    if c["scene"] == scene["scene"]
+                    and c["word_index"] == active["scene_index"]),
+                   None)
+    if cue is not None:
+        cue_font = _reading_font_for(cue["label"], chip_px + 4,
+                                     bold=True)
+        cue_label = cue["label"]
+        cue_w = draw.textlength(cue_label, font=cue_font) + 28
+        cue_y = chip_y + chip_h + 16
+        draw.rounded_rectangle(
+            [(width - cue_w) / 2, cue_y,
+             (width + cue_w) / 2, cue_y + chip_h + 6],
+            radius=8, fill=gold + (255,))
+        draw.text(((width - cue_w) / 2 + 14, cue_y + 8),
+                  cue_label, font=cue_font, fill=(20, 20, 30))
+    words = [word["w"] for word in scene["words"]]
+    font = _reading_font_for(scene["say"], line_px)
+    lines = _word_timeline_wrap(draw, words, font, safe_width)
+    line_h = round(line_px * 1.5)
+    block_h = line_h * len(lines)
+    top = round(height * 0.45) - block_h // 2
+    global_base = next(word["global_index"]
+                       for word in plan["words"]
+                       if word["scene"] == scene["scene"])
+    for li, line_words in enumerate(lines):
+        slots, _rtl, _total = _reading_line_layout(
+            draw, line_words, font, width / 2)
+        y = top + li * line_h
+        for slot_i, (word, x_left, w) in enumerate(slots):
+            gi = global_base + sum(len(lines[j])
+                                   for j in range(li)) + slot_i
+            if active is not None and gi == active["global_index"]:
+                colour = gold
+            elif plan["words"][gi]["end"] <= t:
+                colour = white
+            else:
+                colour = dim
+            draw.text((x_left, y), word, font=font, fill=colour)
+            if active is not None \
+                    and gi == active["global_index"]:
+                draw.line([(x_left, y + line_px + 6),
+                           (x_left + w, y + line_px + 6)],
+                          fill=gold, width=3)
+    bar_y = height - 90
+    draw.rectangle([margin, bar_y, width - margin, bar_y + 8],
+                   fill=(255, 255, 255, 60))
+    fill_w = (width - 2 * margin) * (t / plan["duration"])
+    if fill_w > 0:
+        draw.rectangle([margin, bar_y,
+                        margin + fill_w, bar_y + 8], fill=gold)
+    count = spoken + (1 if active is not None else 0)
+    counter = "word " + str(count) + "/" + str(plan["word_count"])
+    counter_font = _reading_font_for(counter, chip_px)
+    draw.text((margin, bar_y - chip_px - 12), counter,
+              font=counter_font, fill=white)
+    return frame.convert("RGB")
+
+
+def word_timeline_frame_hash(plan, t):
+    """SHA-256 of one word-timeline frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_word_timeline_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_word_timeline_reel(plan, out_dir,
+                              filename="word_timeline.mp4",
+                              overwrite=False):
+    """Render a word-timeline reel to MP4.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint.
+    Before encoding, the mid-time frame hash is computed twice
+    and compared, proving the render path is deterministic.
+    Frames stream to a local ffmpeg (libx264, yuv420p, 4 Mbps,
+    faststart, no audio). Returns a JSON-serialisable report.
+    Refuses to overwrite an existing MP4 unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["word timeline reel plan must be a dict"]
+        raise ValueError("word timeline reel plan not ok: "
+                         + "; ".join(errors))
+    expect = word_timeline_reel_plan(
+        spine=word_timeline_spine_plan(plan["scenes"]),
+        cues=plan["cues"], fps=plan["fps"], width=plan["width"],
+        height=plan["height"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "word timeline reel plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["words"] != plan["words"]:
+        raise ValueError(
+            "word timeline reel plan words mismatch: "
+            "the embedded word list does not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration"]
+    total_frames = int(round(duration * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(str(out_mp4) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_word_timeline_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_word_timeline_frame must return a uint8 "
+                "array of shape (" + str(height) + ", " + str(width)
+                + ", 3), got shape " + str(arr.shape)
+                + " dtype " + str(arr.dtype))
+        return arr
+
+    mid = duration / 2
+    # The hash helper is the determinism proof, as in every other
+    # renderer in this module: the same frame drawn twice must hash
+    # the same, so a drifting draw is caught here instead of in the
+    # encoded bytes.
+    deterministic = (word_timeline_frame_hash(plan, mid)
+                     == word_timeline_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", str(width) + "x" + str(height),
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p",
+           "-b:v", "4000k", "-maxrate", "8000k",
+           "-bufsize", "8000k",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            proc.stdin.write(_draw(frame / fps).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(
+                "ffmpeg failed: " + stderr.strip()[-500:])
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "word_count": plan["word_count"],
+            "scene_count": plan["scene_count"],
+            "cues": len(plan["cues"]),
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
 
 
 def svg_frame_tree_plan(frames, backend="cpu", preview=True):

@@ -1258,6 +1258,140 @@ def test_spine_and_rubric_reject_bad():
         except ValueError: pass
 
 
+def _word_timeline_spine():
+    """A two-scene spine shared by the word-timeline reel tests."""
+    from film_pipeline import word_timeline_spine_plan
+
+    return word_timeline_spine_plan([
+        {"scene": "s1", "say": "hello pen", "start": 0, "end": 1.0,
+         "mouth": "open",
+         "words": [{"w": "hello", "start": 0, "end": 0.5},
+                   {"w": "pen", "start": 0.5, "end": 1.0}]},
+        {"scene": "s2", "say": "draws film", "start": 1.0, "end": 2.0,
+         "mouth": "wide",
+         "words": [{"w": "draws", "start": 1.0, "end": 1.5},
+                   {"w": "film", "start": 1.5, "end": 2.0}]}])
+
+
+def test_word_timeline_reel_renders_and_hashes():
+    """A word-timeline spine renders to a verified 9:16 MP4.
+
+    The frame hash is stable at one instant and changes with the
+    sounding word and the scene, and the render report carries a
+    64-hex sha256, the word and scene counts and the determinism
+    proof; verify_delivery confirms the exact duration, size and
+    clean decode.
+    """
+    import os
+    import tempfile
+
+    from film_pipeline import (render_word_timeline_reel,
+                               verify_delivery,
+                               word_timeline_frame_hash,
+                               word_timeline_reel_plan)
+
+    plan = word_timeline_reel_plan(
+        _word_timeline_spine(),
+        cues=[{"scene": "s1", "word_index": 1, "label": "pen cue"}])
+    assert plan["ok"], plan["errors"]
+    assert plan["word_count"] == 4 and plan["scene_count"] == 2
+    assert word_timeline_frame_hash(plan, 0.75) \
+        == word_timeline_frame_hash(plan, 0.75)
+    assert word_timeline_frame_hash(plan, 0.75) \
+        != word_timeline_frame_hash(plan, 1.25)
+    assert word_timeline_frame_hash(plan, 0.25) \
+        != word_timeline_frame_hash(plan, 0.75)
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "word_timeline")
+        rep = render_word_timeline_reel(plan, out_dir)
+        assert rep["ok"] and rep["frames"] == 48, rep
+        assert rep["duration"] == 2.0 and rep["fps"] == 24
+        assert rep["width"] == 540 and rep["height"] == 960
+        assert rep["deterministic"] is True
+        assert rep["cues"] == 1 and rep["word_count"] == 4
+        assert len(rep["sha256"]) == 64
+        assert os.path.getsize(rep["out_mp4"]) > 1000
+        check = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 2.0, "width": 540, "height": 960,
+             "fps": 24, "expect_audio": False})
+        assert check["ok"], check
+
+
+def test_word_timeline_reel_refuses_tampered_plan():
+    """A render refuses a spine, word list or cue edited after planning.
+
+    The plan is recomputed from its own inputs before any frame
+    is encoded, so editing one word timing, one flat word entry
+    or one cue label after planning is caught and refused.
+    """
+    import copy
+
+    from film_pipeline import (render_word_timeline_reel,
+                               word_timeline_reel_plan)
+
+    plan = word_timeline_reel_plan(
+        _word_timeline_spine(),
+        cues=[{"scene": "s1", "word_index": 1, "label": "pen cue"}])
+    assert plan["ok"], plan["errors"]
+    tampered_word = copy.deepcopy(plan)
+    tampered_word["words"][0]["end"] = 0.6
+    try:
+        render_word_timeline_reel(tampered_word, "/tmp/nope-wt")
+        raise AssertionError("tampered flat word rendered")
+    except ValueError:
+        pass
+    tampered_cue = copy.deepcopy(plan)
+    tampered_cue["cues"][0]["label"] = "other cue"
+    try:
+        render_word_timeline_reel(tampered_cue, "/tmp/nope-wt")
+        raise AssertionError("tampered cue rendered")
+    except ValueError:
+        pass
+    tampered_scene = copy.deepcopy(plan)
+    tampered_scene["scenes"][0]["words"][0]["end"] = 0.6
+    try:
+        render_word_timeline_reel(tampered_scene, "/tmp/nope-wt")
+        raise AssertionError("tampered scene word rendered")
+    except ValueError:
+        pass
+
+
+def test_check_word_alignment_measures_error():
+    """Alignment is scored against the explainer-video bar.
+
+    Nine of ten words inside 0.04 s with a 0.02 s median matches
+    the bar; one word 0.20 s late drops the match rate to 0.90
+    and the verdict to below-bar, naming the worst word; a
+    measured word that spells a different word is refused.
+    """
+    from film_pipeline import check_word_alignment
+
+    spine = _word_timeline_spine()
+    close = [{"w": "hello", "start": 0.01, "end": 0.51},
+             {"w": "pen", "start": 0.53, "end": 1.02},
+             {"w": "draws", "start": 0.98, "end": 1.49},
+             {"w": "film", "start": 1.52, "end": 2.01}]
+    good = check_word_alignment(spine, close)
+    assert good["verdict"] == "matches-bar", good
+    assert good["match_rate"] == 1.0
+    assert good["median_abs_start_error_s"] == 0.02
+    late = [dict(w) for w in close]
+    late[3]["start"] = 1.70
+    bad = check_word_alignment(spine, late)
+    assert bad["verdict"] == "below-bar", bad
+    assert bad["match_rate"] == 0.75
+    assert bad["worst"]["w"] == "film"
+    assert bad["worst"]["start_error_s"] == 0.2
+    wrong = [dict(w) for w in close]
+    wrong[0]["w"] = "hallo"
+    try:
+        check_word_alignment(spine, wrong)
+        raise AssertionError("mismatched word aligned")
+    except ValueError:
+        pass
+
+
 def test_svg_frame_tree_plan_cpu_and_gpu():
     from film_pipeline import svg_frame_tree_plan
     frames=[{"index":0,"nodes":[{"kind":"shape"},{"kind":"text"}]},

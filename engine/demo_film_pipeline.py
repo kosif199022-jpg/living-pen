@@ -39,6 +39,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_pipeline import (animatic_plan, causal_arc_plan,
+                           check_word_alignment,
                            concept_contract_plan,
                            continuity_compare_plan,
                            delivery_preset_plan, doubt_proof_plan,
@@ -65,6 +66,7 @@ from film_pipeline import (animatic_plan, causal_arc_plan,
                            render_thread_video, render_turntable,
                            render_walkthrough,
                            render_whiteboard_drawon, render_with_budget,
+                           render_word_timeline_reel,
                            render_workprint,
                            reading_reel_plan,
                            rig_calibration_plan,
@@ -75,7 +77,9 @@ from film_pipeline import (animatic_plan, causal_arc_plan,
                            taste_dials_plan, text_preflight_plan,
                            total_duration,
                            upgrade_manifest_plan, validate_storyboard,
-                           verify_delivery, vo_word_budget_plan)
+                           verify_delivery, vo_word_budget_plan,
+                           word_timeline_reel_plan,
+                           word_timeline_spine_plan)
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "film_demo_out")
@@ -998,6 +1002,66 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(reading_video, fh, indent=2, ensure_ascii=False)
 
+    # Word-timeline reel (bobobo2026/explainer-video model, MIT --
+    # studied 2026-12-07): the word-level timeline is the spine --
+    # one record per scene drives the captions, the cue flash and
+    # the word counter, and a measured alignment is scored against
+    # the skill's bar (95% matched, median error 0.04 s). The
+    # sentences are the Pen's own Arabic lines; the cue fires on
+    # the word "يرسم".
+    timeline_spine = word_timeline_spine_plan([
+        {"scene": "s1", "say": "القلم الحي يرسم الفكرة",
+         "start": 0, "end": 2.0, "mouth": "open",
+         "words": [{"w": "القلم", "start": 0, "end": 0.5},
+                   {"w": "الحي", "start": 0.5, "end": 0.9},
+                   {"w": "يرسم", "start": 0.9, "end": 1.4},
+                   {"w": "الفكرة", "start": 1.4, "end": 2.0}]},
+        {"scene": "s2", "say": "كل إطار دالة نقية من الزمن",
+         "start": 2.0, "end": 4.5, "mouth": "wide",
+         "words": [{"w": "كل", "start": 2.0, "end": 2.4},
+                   {"w": "إطار", "start": 2.4, "end": 2.8},
+                   {"w": "دالة", "start": 2.8, "end": 3.3},
+                   {"w": "نقية", "start": 3.3, "end": 3.7},
+                   {"w": "من", "start": 3.7, "end": 4.0},
+                   {"w": "الزمن", "start": 4.0, "end": 4.5}]}])
+    timeline_plan = word_timeline_reel_plan(
+        timeline_spine,
+        cues=[{"scene": "s1", "word_index": 2, "label": "رسم"}])
+    assert timeline_plan["ok"], timeline_plan["errors"]
+    timeline_video = render_word_timeline_reel(
+        timeline_plan, os.path.join(OUT_DIR, "word_timeline"),
+        overwrite=True)
+    timeline_delivery = verify_delivery(
+        timeline_video["out_mp4"],
+        {"duration_s": 4.5, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert timeline_delivery["ok"], timeline_delivery
+    timeline_video["delivery"] = timeline_delivery
+    # A re-take of the same narration, measured 0.02 s late on
+    # every word except one 0.20 s late: the alignment score
+    # must report the 0.90 match rate and the below-bar verdict.
+    measured_words = [
+        {"w": word["w"], "start": round(word["start"] + 0.02, 3),
+         "end": round(word["end"] + 0.02, 3)}
+        for word in timeline_plan["words"]]
+    measured_words[-1]["start"] = round(
+        timeline_plan["words"][-1]["start"] + 0.20, 3)
+    timeline_video["alignment"] = check_word_alignment(
+        timeline_spine, measured_words)
+    assert timeline_video["alignment"]["verdict"] == "below-bar"
+    assert timeline_video["alignment"]["match_rate"] == 0.9
+    print("word_timeline:", timeline_video["frames"], "frames,",
+          timeline_video["word_count"], "words,",
+          timeline_video["scene_count"], "scenes, delivery ok:",
+          timeline_delivery["ok"], ", alignment:",
+          timeline_video["alignment"]["verdict"],
+          timeline_video["alignment"]["match_rate"])
+    print("wrote", timeline_video["out_mp4"],
+          timeline_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "word_timeline_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(timeline_video, fh, indent=2, ensure_ascii=False)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -1027,6 +1091,7 @@ def main():
                    "render_budget": render_budget,
                    "turntable": turntable_video,
                    "reading_reel": reading_video,
+                   "word_timeline": timeline_video,
                    "delivery": delivery_video}, fh, indent=2)
     print("wrote", out)
     return 0
