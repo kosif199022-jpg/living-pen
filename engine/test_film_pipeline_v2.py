@@ -8536,6 +8536,256 @@ def test_split_talking_head_render_end_to_end():
             raise AssertionError("tampered split rendered")
 
 
+def _story_short_words(n=220, duration=60.0):
+    """220 distinct word tokens over 60 s (~3.67 words/s)."""
+    step = duration / n
+    words = []
+    for i in range(n):
+        words.append({"w": "w%03d" % i, "s": round(i * step, 3),
+                      "e": round((i + 1) * step, 3)})
+    words[-1]["e"] = round(duration, 3)
+    return words
+
+
+def _story_short_beats(words):
+    """Ten beats tiling the narration, anchors inside each beat.
+
+    Chunk weights follow the 220-word reference split
+    (22-word beats, 30-word explanation, 18-word tail beats)
+    and scale to any word count.
+    """
+    total = len(words)
+    weights = [22, 22, 22, 22, 22, 22, 22, 30, 18, 18]
+    bounds = [0]
+    acc = 0
+    for wgt in weights:
+        acc += wgt
+        bounds.append(round(total * acc / sum(weights)))
+    bounds[-1] = total
+    kinds = ["hook", "setting", "action", "action", "action",
+             "snap", "deadpan", "explanation", "consequence",
+             "callback"]
+    frames_before = [3, 0, 1, 2, 0, 3, 1, 0, 2, 1]
+    texts = ["A pen drew a bridge nobody could cross.",
+             "In a small painted town beside a slow river.",
+             "Every morning the pen added one more plank.",
+             "Birds landed on the rails and sang to the river.",
+             "Then a little wind came and tickled the ropes.",
+             "The planks danced, the ropes sang, down it went.",
+             "Luckily the river caught every plank.\n"
+             "Unluckily the fish now charge a toll.",
+             "A bridge falls when every step lands on the beat.",
+             "So soldiers break step, and the pen draws each "
+             "footstep on its own beat.",
+             "And the fish still collect their toll, one crumb."]
+    beats = []
+    for i, (kind, before, text) in enumerate(
+            zip(kinds, frames_before, texts)):
+        start_i, end_i = bounds[i], bounds[i + 1]
+        anchor_i = start_i + max(1, (end_i - start_i) // 4)
+        beats.append({
+            "kind": kind, "text": text,
+            "start": words[start_i]["s"],
+            "end": words[end_i - 1]["e"],
+            "anchor": words[anchor_i]["w"],
+            "reaction_frames_before": before})
+    return beats
+
+
+def _story_short_shots(duration=60.0):
+    """Four shots tiling the short: glide, hold, glide, hold."""
+    return [
+        {"name": "Establish", "start": 0.0, "end": 15.0,
+         "kind": "glide", "glide_frames": 24,
+         "creep_pct_per_frame": 0.25, "roll_deg": 0,
+         "kick": False, "dof": 0, "foreground": True,
+         "character_x": 0.5},
+        {"name": "Hook hold", "start": 15.0, "end": 30.0,
+         "kind": "hold", "creep_pct_per_frame": 0.35,
+         "roll_deg": 4.0, "kick": False, "dof": 12,
+         "foreground": False, "character_x": 0.4},
+        {"name": "Snap", "start": 30.0, "end": 45.0,
+         "kind": "glide", "glide_frames": 30,
+         "creep_pct_per_frame": 0.2, "roll_deg": -5.0,
+         "kick": True, "dof": 0, "foreground": True,
+         "character_x": 0.6},
+        {"name": "Callback", "start": 45.0, "end": 60.0,
+         "kind": "hold", "creep_pct_per_frame": 0.6,
+         "punch": True, "roll_deg": 0, "kick": False,
+         "dof": 0, "foreground": False, "character_x": 0.5},
+    ]
+
+
+def _story_short_inputs():
+    import copy
+
+    words = _story_short_words()
+    return ("The Pen Draws a Bridge", _story_short_beats(words),
+            words, _story_short_shots())
+
+
+def test_story_short_plan_beat_formula_and_camera():
+    """A story short plans the beat formula and camera rules.
+
+    Ten beats in the hook/setting/action/snap/deadpan/
+    explanation/consequence/callback order over a 60 s
+    narration at ~3.67 words/s, reactions 0-3 frames before
+    their words, glides 18-40 frames, holds creeping, rolls
+    4-5 degrees, a 7-frame kick and a punch creep of 0.6.
+    The fingerprint recomputes from the same inputs.
+    """
+    import copy
+
+    from film_pipeline import story_short_plan
+
+    title, beats, words, shots = _story_short_inputs()
+    plan = story_short_plan(title, beats, words, shots)
+    assert plan["ok"], plan["errors"]
+    assert plan["beat_count"] == 10
+    assert plan["shot_count"] == 4
+    assert [b["kind"] for b in plan["beats"]] == [
+        "hook", "setting", "action", "action", "action", "snap",
+        "deadpan", "explanation", "consequence", "callback"]
+    assert 3.0 <= plan["pace_words_per_s"] <= 4.4
+    assert plan["duration"] == 60.0
+    assert plan["beats"][0]["reaction_at"] == round(
+        plan["beats"][0]["anchor_start"] - 3 / 24, 3)
+    again = story_short_plan(title, copy.deepcopy(beats),
+                             copy.deepcopy(words),
+                             copy.deepcopy(shots))
+    assert again["fingerprint"] == plan["fingerprint"]
+
+
+def test_story_short_plan_refuses_broken_formula():
+    """Each broken beat/camera rule is refused with its name."""
+    import copy
+
+    from film_pipeline import story_short_plan
+
+    def _refused(mutator, needle):
+        title, beats, words, shots = _story_short_inputs()
+        mutator(beats, words, shots)
+        plan = story_short_plan(title, beats, words, shots)
+        assert not plan["ok"], plan
+        assert needle in "; ".join(plan["errors"]), plan["errors"]
+
+    _refused(lambda b, w, s: b.__setitem__(
+        5, dict(b[5], kind="explanation")), "order")
+    _refused(lambda b, w, s: b.pop(3), "3..4 action")
+    _refused(lambda b, w, s: b[6].__setitem__(
+        "text", "Only one line here."), "two lines")
+    _refused(lambda b, w, s: b[0].__setitem__(
+        "reaction_frames_before", 4), "0..3")
+    _refused(lambda b, w, s: s[1].__setitem__(
+        "creep_pct_per_frame", 0), "creep")
+    _refused(lambda b, w, s: s[0].__setitem__(
+        "glide_frames", 41), "18..40")
+    _refused(lambda b, w, s: s[1].__setitem__(
+        "roll_deg", 6), "4..5")
+    _refused(lambda b, w, s: s[1].__setitem__(
+        "start", 16.0), "previous shot ends")
+    # Pace: 150 words over the same 60 s is 2.5 words/s.
+    title, beats, words, shots = _story_short_inputs()
+    slow_words = _story_short_words(n=150, duration=60.0)
+    slow_beats = _story_short_beats(slow_words)
+    plan = story_short_plan(title, slow_beats, slow_words, shots)
+    assert not plan["ok"], plan
+    assert "pace" in "; ".join(plan["errors"]), plan["errors"]
+    # Duration: 146 words over 40 s is under 55 s.
+    short_words = _story_short_words(n=146, duration=40.0)
+    short_beats = _story_short_beats(short_words)
+    short_shots = copy.deepcopy(shots)
+    for shot in short_shots:
+        shot["end"] = round(shot["end"] * 40.0 / 60.0, 3)
+        shot["start"] = round(shot["start"] * 40.0 / 60.0, 3)
+    plan = story_short_plan(title, short_beats, short_words,
+                            short_shots)
+    assert not plan["ok"], plan
+    assert "55..70" in "; ".join(plan["errors"]), plan["errors"]
+
+
+def test_story_short_frame_deterministic_and_moving():
+    """Story-short frames are deterministic, moving, lit."""
+    import numpy as np
+
+    from film_pipeline import (draw_story_short_frame,
+                               story_short_frame_hash,
+                               story_short_plan)
+
+    title, beats, words, shots = _story_short_inputs()
+    plan = story_short_plan(title, beats, words, shots)
+    assert plan["ok"], plan["errors"]
+    assert story_short_frame_hash(plan, 1.0) \
+        == story_short_frame_hash(plan, 1.0)
+    frame = draw_story_short_frame(plan, 1.0)
+    assert frame.shape == (960, 540, 3)
+    assert frame.dtype == np.uint8
+    later = draw_story_short_frame(plan, 3.0)
+    assert not np.array_equal(frame, later)
+    golden = story_short_plan(title, beats, words, shots,
+                              light="golden")
+    assert golden["ok"], golden["errors"]
+    assert not np.array_equal(
+        frame, draw_story_short_frame(golden, 1.0))
+
+
+def test_story_short_render_window_end_to_end():
+    """A story-short window renders to a verified MP4.
+
+    The 0-6 s hook window (144 frames) verifies as a
+    delivery, a re-render lands on identical bytes, a plan
+    edited after planning is refused, and a window past the
+    narration end is refused.
+    """
+    import copy
+    import os
+    import tempfile
+
+    from film_pipeline import (render_story_short_reel,
+                               story_short_plan, verify_delivery)
+
+    title, beats, words, shots = _story_short_inputs()
+    plan = story_short_plan(title, beats, words, shots)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "story_short")
+        rep = render_story_short_reel(plan, out_dir, t0=0.0,
+                                      t1=6.0, overwrite=True)
+        assert rep["ok"]
+        assert rep["frames"] == 144
+        assert rep["duration"] == 6.0
+        assert rep["full_duration"] == 60.0
+        assert rep["beat_count"] == 10
+        assert rep["shot_count"] == 4
+        assert rep["deterministic"] is True
+        assert len(rep["sha256"]) == 64
+        assert os.path.getsize(rep["out_mp4"]) > 1000
+        check = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 6.0, "width": 540, "height": 960,
+             "fps": 24, "expect_audio": False})
+        assert check["ok"], check
+        again = render_story_short_reel(plan, out_dir, t0=0.0,
+                                        t1=6.0, overwrite=True)
+        assert again["sha256"] == rep["sha256"]
+        tampered = copy.deepcopy(plan)
+        tampered["beats"][0]["text"] = "Edited after planning."
+        try:
+            render_story_short_reel(tampered, out_dir, t0=0.0,
+                                    t1=6.0, overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered story short rendered")
+        try:
+            render_story_short_reel(plan, out_dir, t0=0.0,
+                                    t1=61.0, overwrite=True)
+        except ValueError as exc:
+            assert "t0 < t1 <=" in str(exc) or "window" in str(exc)
+        else:
+            raise AssertionError("over-long window rendered")
+
+
 def _probe_sine_wav(path, seconds, rate=44100, channels=1,
                     freq=440.0):
     """Write a deterministic sine tone WAV (stdlib only)."""

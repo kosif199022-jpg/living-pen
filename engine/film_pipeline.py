@@ -405,6 +405,14 @@ __all__ = [
     "draw_split_talking_head_frame",
     "split_talking_head_frame_hash",
     "render_split_talking_head_reel",
+    # Animated story short (mromidev/claude-animated-shorts study,
+    # MIT -- model only).
+    "STORY_SHORT_LIGHTS",
+    "STORY_SHORT_BEAT_ORDER",
+    "story_short_plan",
+    "draw_story_short_frame",
+    "story_short_frame_hash",
+    "render_story_short_reel",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -24553,6 +24561,768 @@ def render_split_talking_head_reel(plan, out_dir,
             "section_count": plan["section_count"],
             "cue_count": plan["cue_count"],
             "speaker_name": plan["speaker_name"],
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+# ---------------------------------------------------------------------------
+# Animated story short (mromidev/claude-animated-shorts study, MIT --
+# model only, no code copied, no Remotion/three.js used).
+#
+# The model: a 55-70 s vertical cartoon story short, 2D flat
+# characters in a painted 3D-looking town, rendered from code with
+# no AI video generator. Beat formula: hook, setting, three or
+# four escalating action beats, snap, deadpan double line,
+# explanation through an everyday analogy, consequence, callback
+# twist. Narration runs ~3.7 words/s. Every visual reaction lands
+# 0-3 frames before its word. Camera: hard cuts on big jumps,
+# smootherstep glides of 18-40 frames, every hold creeps
+# (0.15-0.35 %/frame, 0.6 %/frame on punch words), rolls of
+# 4-5 degrees, impact kicks that flip sign every frame and decay
+# over 7 frames, foreground props in about a third of shots.
+# Light presets: day (sky #3e7fd2 -> #b8d0ec) and golden
+# (#ffc47c -> #8a6f8a). The Pen re-implements the model in
+# Pillow/ffmpeg: flat cartoon cards with plum ink outlines over a
+# painted town backdrop, camera moves applied as crop/pan/roll.
+# ---------------------------------------------------------------------------
+
+STORY_SHORT_LIGHTS = {
+    "day": {
+        "sky_top": (62, 127, 210),
+        "sky_horizon": (184, 208, 236),
+        "fog": (184, 208, 236),
+        "sun": (255, 244, 214),
+        "house": [(176, 96, 74), (214, 196, 160), (188, 138, 92),
+                  (164, 150, 128)],
+        "roof": (96, 58, 48),
+        "ground": (122, 132, 110),
+        "ink": (11, 10, 12),
+    },
+    "golden": {
+        "sky_top": (255, 196, 124),
+        "sky_horizon": (138, 111, 138),
+        "fog": (255, 208, 138),
+        "sun": (255, 207, 158),
+        "house": [(150, 96, 92), (196, 158, 118), (168, 116, 96),
+                  (120, 104, 128)],
+        "roof": (74, 52, 66),
+        "ground": (110, 96, 104),
+        "ink": (11, 10, 12),
+    },
+}
+
+STORY_SHORT_BEAT_ORDER = ["hook", "setting", "action", "snap",
+                          "deadpan", "explanation", "consequence",
+                          "callback"]
+
+
+def _story_short_smootherstep(p):
+    """smootherstep: 6p^5 - 15p^4 + 10p^3, clamped to 0..1."""
+    if p <= 0.0:
+        return 0.0
+    if p >= 1.0:
+        return 1.0
+    return p * p * p * (p * (p * 6.0 - 15.0) + 10.0)
+
+
+def story_short_plan(title, beats, words, shots, light="day",
+                     width=540, height=960, fps=24):
+    """Plan a 55-70 s animated cartoon story short.
+
+    The mromidev/claude-animated-shorts model (MIT -- studied
+    2026-12-07, model only, no code copied): beat formula hook,
+    setting, 3-4 escalating action beats, snap, deadpan double
+    line, explanation, consequence, callback twist; narration
+    ~3.7 words/s (3.0-4.4 accepted); every visual reaction lands
+    0-3 frames before its anchor word; camera glides run 18-40
+    frames (smootherstep), every hold creeps 0.15-0.35 %/frame
+    (0.6 %/frame on a punch word), rolls are 4-5 degrees, impact
+    kicks decay over 7 frames flipping sign each frame; light is
+    the day or golden preset. Beats and shots must each tile the
+    narration contiguously from 0 to its end. Returns
+    ``{"ok": True, "fingerprint": ...}`` or
+    ``{"ok": False, "errors": [...]}``.
+    """
+    import copy
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not isinstance(title, str) or not title.strip() \
+            or len(title.strip()) > 120:
+        errors.append("title must be a non-empty string of at most "
+                      "120 characters")
+        return plan
+    title = title.strip()
+    if light not in STORY_SHORT_LIGHTS:
+        errors.append("light must be one of "
+                      + ", ".join(sorted(STORY_SHORT_LIGHTS)))
+        return plan
+    try:
+        clean_words = _stage_story_clean_words(words)
+    except (ValueError, TypeError, KeyError) as exc:
+        errors.append(str(exc))
+        return plan
+    duration = clean_words[-1]["e"]
+    if not 55.0 <= duration <= 70.0:
+        errors.append("story short duration must be 55..70 s, got "
+                      + str(round(duration, 3)) + " s")
+        return plan
+    pace = len(clean_words) / duration
+    if not 3.0 <= pace <= 4.4:
+        errors.append("narration pace must be 3.0..4.4 words/s, got "
+                      + str(round(pace, 2)) + " words/s")
+        return plan
+    if not isinstance(beats, list) or not beats:
+        errors.append("beats must be a non-empty list")
+        return plan
+    kinds = []
+    for i, beat in enumerate(beats):
+        if not isinstance(beat, dict):
+            errors.append("beat " + str(i) + " must be a dict")
+            return plan
+        kinds.append(beat.get("kind"))
+    actions = kinds.count("action")
+    if not 3 <= actions <= 4:
+        errors.append("story short needs 3..4 action beats, got "
+                      + str(actions))
+        return plan
+    expected = (["hook", "setting"] + ["action"] * actions
+                + ["snap", "deadpan", "explanation", "consequence",
+                   "callback"])
+    if kinds != expected:
+        errors.append("beats must run in order "
+                      + " > ".join(expected) + ", got "
+                      + " > ".join(str(k) for k in kinds))
+        return plan
+    resolved_beats = []
+    prev_end = 0.0
+    for i, beat in enumerate(beats):
+        label = "beat " + str(i) + " (" + str(beat.get("kind")) + ")"
+        text = beat.get("text", "")
+        if not isinstance(text, str) or not text.strip() \
+                or len(text.strip()) > 400:
+            errors.append(label + " needs text of at most "
+                          "400 characters")
+            return plan
+        text = text.strip()
+        if beat.get("kind") == "deadpan":
+            lines = [ln.strip() for ln in text.split("\n")]
+            lines = [ln for ln in lines if ln]
+            if len(lines) != 2:
+                errors.append(label + " deadpan needs exactly two "
+                              "lines (Luckily ... / Unluckily ...), "
+                              "got " + str(len(lines)))
+                return plan
+        start = beat.get("start")
+        end = beat.get("end")
+        if not _scene_json_number(start) \
+                or not _scene_json_number(end):
+            errors.append(label + " needs numeric start/end")
+            return plan
+        start, end = float(start), float(end)
+        if abs(start - prev_end) > 0.001:
+            errors.append(label + " must start where the previous "
+                          "beat ends (" + str(round(prev_end, 3))
+                          + " s), got " + str(round(start, 3))
+                          + " s")
+            return plan
+        if not start < end <= duration + 0.001:
+            errors.append(label + " needs 0 <= start < end <= "
+                          "duration")
+            return plan
+        try:
+            anchor_i = _stage_story_find_word(
+                clean_words, beat.get("anchor"),
+                after=beat.get("after"))
+        except (ValueError, TypeError, KeyError) as exc:
+            errors.append(label + ": " + str(exc))
+            return plan
+        anchor_word = clean_words[anchor_i]
+        if not start - 0.001 <= anchor_word["s"] <= end + 0.001:
+            errors.append(label + " anchor word "
+                          + repr(anchor_word["w"])
+                          + " is spoken at "
+                          + str(anchor_word["s"])
+                          + " s, outside the beat "
+                          + str(round(start, 3)) + "-"
+                          + str(round(end, 3)) + " s")
+            return plan
+        frames_before = beat.get("reaction_frames_before", 0)
+        if not isinstance(frames_before, int) \
+                or isinstance(frames_before, bool) \
+                or not 0 <= frames_before <= 3:
+            errors.append(label + " reaction_frames_before must be "
+                          "an integer 0..3")
+            return plan
+        reaction_at = anchor_word["s"] - frames_before / fps
+        if reaction_at < start - 0.001:
+            errors.append(label + " reaction lands "
+                          + str(round(reaction_at, 3))
+                          + " s, before the beat starts at "
+                          + str(round(start, 3)) + " s")
+            return plan
+        resolved_beats.append({
+            "kind": beat.get("kind"), "text": text,
+            "start": round(start, 3), "end": round(end, 3),
+            "anchor": anchor_word["w"], "anchor_index": anchor_i,
+            "anchor_start": anchor_word["s"],
+            "reaction_frames_before": frames_before,
+            "reaction_at": round(reaction_at, 3)})
+        prev_end = end
+    if abs(prev_end - duration) > 0.001:
+        errors.append("beats must end at the narration end ("
+                      + str(round(duration, 3)) + " s), last beat "
+                      "ends at " + str(round(prev_end, 3)) + " s")
+        return plan
+    if not isinstance(shots, list) or not shots:
+        errors.append("shots must be a non-empty list")
+        return plan
+    resolved_shots = []
+    prev_end = 0.0
+    for i, shot in enumerate(shots):
+        if not isinstance(shot, dict):
+            errors.append("shot " + str(i) + " must be a dict")
+            return plan
+        name = shot.get("name")
+        if not isinstance(name, str) or not name.strip() \
+                or len(name.strip()) > 60:
+            errors.append("shot " + str(i) + " needs a name of at "
+                          "most 60 characters")
+            return plan
+        name = name.strip()
+        start = shot.get("start")
+        end = shot.get("end")
+        if not _scene_json_number(start) \
+                or not _scene_json_number(end):
+            errors.append("shot " + str(i) + " (" + repr(name)
+                          + ") needs numeric start/end")
+            return plan
+        start, end = float(start), float(end)
+        if abs(start - prev_end) > 0.001:
+            errors.append("shot " + str(i) + " (" + repr(name)
+                          + ") must start where the previous shot "
+                          "ends (" + str(round(prev_end, 3))
+                          + " s), got " + str(round(start, 3))
+                          + " s")
+            return plan
+        if not start < end <= duration + 0.001:
+            errors.append("shot " + str(i) + " (" + repr(name)
+                          + ") needs 0 <= start < end <= duration")
+            return plan
+        kind = shot.get("kind", "hold")
+        if kind not in ("glide", "hold"):
+            errors.append("shot " + str(i) + " (" + repr(name)
+                          + ") kind must be glide or hold")
+            return plan
+        glide_frames = shot.get("glide_frames")
+        if kind == "glide":
+            if not isinstance(glide_frames, int) \
+                    or isinstance(glide_frames, bool) \
+                    or not 18 <= glide_frames <= 40:
+                errors.append("shot " + str(i) + " (" + repr(name)
+                              + ") glide_frames must be an integer "
+                              "18..40")
+                return plan
+        elif glide_frames is not None:
+            errors.append("shot " + str(i) + " (" + repr(name)
+                          + ") glide_frames is only for glide shots")
+            return plan
+        punch = shot.get("punch", False)
+        if not isinstance(punch, bool):
+            errors.append("shot " + str(i) + " (" + repr(name)
+                          + ") punch must be a bool")
+            return plan
+        creep = shot.get("creep_pct_per_frame")
+        if not _scene_json_number(creep):
+            errors.append("shot " + str(i) + " (" + repr(name)
+                          + ") creep_pct_per_frame must be a number")
+            return plan
+        creep = float(creep)
+        # Every hold creeps: no static hold of 4 frames or more.
+        # Punch words push in faster (0.6 %/frame).
+        if punch:
+            if abs(creep - 0.6) > 1e-9:
+                errors.append("shot " + str(i) + " (" + repr(name)
+                              + ") punch creep must be 0.6 %/frame")
+                return plan
+        elif not 0.15 <= creep <= 0.35:
+            errors.append("shot " + str(i) + " (" + repr(name)
+                          + ") creep_pct_per_frame must be "
+                          "0.15..0.35 %/frame (0.6 on a punch word)")
+            return plan
+        roll = shot.get("roll_deg", 0)
+        if not _scene_json_number(roll):
+            errors.append("shot " + str(i) + " (" + repr(name)
+                          + ") roll_deg must be a number")
+            return plan
+        roll = float(roll)
+        if not (roll == 0 or 4.0 <= abs(roll) <= 5.0):
+            errors.append("shot " + str(i) + " (" + repr(name)
+                          + ") roll_deg must be 0 or 4..5 degrees")
+            return plan
+        kick = shot.get("kick", False)
+        if not isinstance(kick, bool):
+            errors.append("shot " + str(i) + " (" + repr(name)
+                          + ") kick must be a bool")
+            return plan
+        dof = shot.get("dof", 0)
+        if not isinstance(dof, int) or isinstance(dof, bool) \
+                or not (dof == 0 or 5 <= dof <= 16):
+            errors.append("shot " + str(i) + " (" + repr(name)
+                          + ") dof must be 0 or 5..16 px")
+            return plan
+        foreground = shot.get("foreground", False)
+        if not isinstance(foreground, bool):
+            errors.append("shot " + str(i) + " (" + repr(name)
+                          + ") foreground must be a bool")
+            return plan
+        char_x = shot.get("character_x", 0.5)
+        if not _scene_json_number(char_x) \
+                or not 0.1 <= float(char_x) <= 0.9:
+            errors.append("shot " + str(i) + " (" + repr(name)
+                          + ") character_x must be 0.1..0.9")
+            return plan
+        framing = {}
+        for key, default in (("from", (0.5, 0.5)),
+                             ("to", (0.5, 0.45))):
+            value = shot.get(key, default)
+            if not isinstance(value, (list, tuple)) \
+                    or len(value) != 2 \
+                    or not all(_scene_json_number(v)
+                               and 0.0 <= float(v) <= 1.0
+                               for v in value):
+                errors.append("shot " + str(i) + " (" + repr(name)
+                              + ") " + key + " must be two "
+                              "fractions 0..1")
+                return plan
+            framing[key] = [round(float(value[0]), 3),
+                            round(float(value[1]), 3)]
+        resolved_shots.append({
+            "name": name, "kind": kind,
+            "start": round(start, 3), "end": round(end, 3),
+            "glide_frames": glide_frames, "punch": punch,
+            "creep_pct_per_frame": creep, "roll_deg": roll,
+            "kick": kick, "dof": dof, "foreground": foreground,
+            "character_x": round(float(char_x), 3),
+            "from": framing["from"], "to": framing["to"]})
+        prev_end = end
+    if abs(prev_end - duration) > 0.001:
+        errors.append("shots must end at the narration end ("
+                      + str(round(duration, 3)) + " s), last shot "
+                      "ends at " + str(round(prev_end, 3)) + " s")
+        return plan
+    canonical = {"title": title, "beats": copy.deepcopy(beats),
+                 "words": copy.deepcopy(words),
+                 "shots": copy.deepcopy(shots), "light": light,
+                 "width": width, "height": height, "fps": fps}
+    fingerprint = hashlib.sha256(json.dumps(
+        canonical, sort_keys=True, ensure_ascii=False).encode(
+        "utf-8")).hexdigest()
+    plan.update({
+        "ok": True, "title": title, "light": light,
+        "width": width, "height": height, "fps": fps,
+        "duration": duration, "pace_words_per_s": round(pace, 3),
+        "word_count": len(clean_words),
+        "beats": resolved_beats, "beat_count": len(resolved_beats),
+        "shots": resolved_shots, "shot_count": len(resolved_shots),
+        "words": copy.deepcopy(words),
+        "beat_inputs": copy.deepcopy(beats),
+        "shot_inputs": copy.deepcopy(shots),
+        "fingerprint": fingerprint})
+    return plan
+
+
+def _story_short_world(plan, shot):
+    """Painted-town backdrop layer for one shot (no character)."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+
+    width = plan["width"]
+    height = plan["height"]
+    look = STORY_SHORT_LIGHTS[plan["light"]]
+    horizon_y = int(height * 0.62)
+    ground_y = int(height * 0.78)
+    top = np.array(look["sky_top"], dtype=np.float64)
+    horizon = np.array(look["sky_horizon"], dtype=np.float64)
+    sky = np.zeros((horizon_y, width, 3), dtype=np.uint8)
+    for y in range(horizon_y):
+        mix = y / max(horizon_y - 1, 1)
+        sky[y, :, :] = np.round(
+            top * (1.0 - mix) + horizon * mix).astype(np.uint8)
+    world = Image.fromarray(sky, "RGB").convert("RGB")
+    world = world.resize((width, height))
+    draw = ImageDraw.Draw(world, "RGBA")
+    # Sun disc, pale by day, warm and blooming at golden hour.
+    sun_x, sun_y = int(width * 0.78), int(height * 0.14)
+    sun_r = int(height * 0.045)
+    draw.ellipse([sun_x - sun_r, sun_y - sun_r,
+                  sun_x + sun_r, sun_y + sun_r],
+                 fill=look["sun"] + (255,))
+    # Fog band: fog is the horizon colour, sitting on the horizon.
+    fog_top = max(horizon_y - int(height * 0.03), 0)
+    draw.rectangle([0, fog_top, width, horizon_y + int(height * 0.01)],
+                   fill=look["fog"] + (110,))
+    # Painted town: four houses with pitched roofs, ink outlines,
+    # muted albedos, standing on the ground band.
+    draw.rectangle([0, ground_y, width, height],
+                   fill=look["ground"])
+    house_w = int(width * 0.24)
+    house_h = int(height * 0.13)
+    for i, colour in enumerate(look["house"]):
+        x0 = int(width * (0.02 + i * 0.25))
+        x1 = x0 + house_w
+        y1 = ground_y + int(height * 0.02)
+        y0 = y1 - house_h - (i % 2) * int(height * 0.02)
+        draw.rectangle([x0, y0, x1, y1], fill=colour,
+                       outline=look["ink"], width=3)
+        draw.polygon([(x0 - 6, y0), (x1 + 6, y0),
+                      ((x0 + x1) // 2, y0 - int(height * 0.05))],
+                     fill=look["roof"], outline=look["ink"])
+        win = int(width * 0.035)
+        draw.rectangle([x0 + house_w // 4, y0 + house_h // 3,
+                        x0 + house_w // 4 + win,
+                        y0 + house_h // 3 + win],
+                       fill=look["ink"])
+        draw.rectangle([x1 - house_w // 4 - win, y0 + house_h // 3,
+                        x1 - house_w // 4,
+                        y0 + house_h // 3 + win],
+                       fill=look["ink"])
+    # Cobble lines on the ground, drawn as dark tints.
+    for j in range(3):
+        y = ground_y + int(height * (0.05 + j * 0.05))
+        draw.line([0, y, width, y], fill=look["ink"] + (60,),
+                  width=2)
+    if shot["dof"]:
+        # Lens blur on the backdrop only: the character card
+        # stays sharp, focus on the front row.
+        world = world.filter(ImageFilter.GaussianBlur(shot["dof"]))
+    return world
+
+
+def _story_short_character(plan, shot, t):
+    """Flat cartoon card character: bean head, plum ink, stick limbs.
+
+    Adults are ~3.5 head-heights; walk bob is 5 % of the
+    character height on a glide, lean 1-7 degrees (3 here).
+    """
+    from PIL import Image, ImageDraw
+
+    width = plan["width"]
+    height = plan["height"]
+    ink = (36, 23, 38)  # plum ink #241726
+    skin = (246, 214, 178)
+    tunic = (29, 74, 165)  # cobalt, the stage-story accent family
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    char_h = int(height * 0.42)
+    head_h = int(char_h / 3.5)
+    head_w = int(head_h / 0.94)
+    feet_y = int(height * 0.86)
+    frames_since = (t - shot["start"]) * plan["fps"]
+    bob = 0
+    if shot["kind"] == "glide":
+        import math
+
+        bob = int(0.05 * char_h
+                  * abs(math.sin(math.pi * frames_since / 12.0)))
+    base_y = feet_y - bob
+    cx = int(shot["character_x"] * width)
+    lean = int(0.05 * char_h)  # ~3 degrees of lean
+    head_top = base_y - char_h
+    # Legs: stick limbs, planted 0.8 m stride apart.
+    stride = int(head_w * 0.28)
+    draw.line([cx - lean // 2, base_y - int(char_h * 0.45),
+               cx - stride, base_y], fill=ink, width=5)
+    draw.line([cx - lean // 2, base_y - int(char_h * 0.45),
+               cx + stride, base_y], fill=ink, width=5)
+    # Tunic: flat card body, plum outline, cobalt fill.
+    body_top = base_y - int(char_h * 0.72)
+    body_bottom = base_y - int(char_h * 0.42)
+    draw.polygon([(cx - head_w // 2 + lean, body_top),
+                  (cx + head_w // 2 + lean, body_top),
+                  (cx + head_w // 2, body_bottom),
+                  (cx - head_w // 2, body_bottom)],
+                 fill=tunic, outline=ink)
+    # Arms: stick limbs, slightly out.
+    draw.line([cx - head_w // 2 + lean, body_top + head_h // 4,
+               cx - head_w // 2 - int(head_w * 0.30),
+               body_top + int(char_h * 0.30)],
+              fill=ink, width=5)
+    draw.line([cx + head_w // 2 + lean, body_top + head_h // 4,
+               cx + head_w // 2 + int(head_w * 0.30),
+               body_top + int(char_h * 0.30)],
+              fill=ink, width=5)
+    # Bean head: h/w 0.94, narrower chin, pointier crown. The
+    # crown point sits on top of the head -- its base on the
+    # head's top edge, never a line across the face.
+    hx0 = cx - head_w // 2 + lean
+    hx1 = cx + head_w // 2 + lean
+    draw.ellipse([hx0, head_top, hx1, head_top + head_h],
+                 fill=skin, outline=ink, width=4)
+    draw.polygon([(hx0 + head_w // 4, head_top + 2),
+                  (hx1 - head_w // 4, head_top + 2),
+                  (cx + lean, head_top - int(head_h * 0.12))],
+                 fill=skin, outline=ink)
+    # Eyes 0.26 head-widths apart, no blush, no highlights.
+    eye_gap = int(head_w * 0.26)
+    eye_y = head_top + int(head_h * 0.48)
+    eye_r = max(2, int(head_w * 0.035))
+    for ex in (cx + lean - eye_gap, cx + lean + eye_gap):
+        draw.ellipse([ex - eye_r, eye_y - eye_r,
+                      ex + eye_r, eye_y + eye_r], fill=ink)
+    # Small mouth line.
+    draw.line([cx + lean - eye_r * 2, head_top + int(head_h * 0.72),
+               cx + lean + eye_r * 2, head_top + int(head_h * 0.72)],
+              fill=ink, width=3)
+    return layer
+
+
+def draw_story_short_frame(plan, t):
+    """Draw one frame of a story short at time ``t`` (seconds).
+
+    The world and the flat cartoon card are drawn, then the
+    shot's camera is applied: smootherstep glide between the
+    ``from``/``to`` framings, the hold creep push-in, the roll,
+    and the impact kick (sign flips every frame, decaying over
+    7 frames). Returns a uint8 NumPy array (height, width, 3).
+    """
+    import numpy as np
+    from PIL import Image
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["story short plan must be a dict"]
+        raise ValueError("story short plan not ok: "
+                         + "; ".join(errors))
+    if not _scene_json_number(t):
+        raise ValueError("t must be a number")
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration"]
+    t = max(0.0, min(float(t), duration - 1e-6))
+    shot = None
+    for candidate in plan["shots"]:
+        if candidate["start"] - 0.001 <= t < candidate["end"] \
+                or (candidate is plan["shots"][-1]
+                    and abs(t - duration) < 0.001):
+            shot = candidate
+            break
+    if shot is None:
+        raise ValueError("no shot covers t=" + str(round(t, 3)))
+    world = _story_short_world(plan, shot)
+    character = _story_short_character(plan, shot, t)
+    world.paste(character, (0, 0), character)
+    if shot["foreground"]:
+        from PIL import ImageDraw
+
+        fg = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        fg_draw = ImageDraw.Draw(fg)
+        ink = STORY_SHORT_LIGHTS[plan["light"]]["ink"]
+        fg_draw.ellipse([int(-width * 0.06), int(height * 0.80),
+                         int(width * 0.20), int(height * 1.02)],
+                        fill=ink + (235,))
+        fg_draw.rectangle([int(width * 0.90), int(height * 0.72),
+                           int(width * 0.94), int(height * 0.98)],
+                          fill=ink + (235,))
+        world.paste(fg, (0, 0), fg)
+    # Camera: glide interpolation, creep push-in, roll, kick.
+    frames_since = (t - shot["start"]) * fps
+    if shot["kind"] == "glide" and shot["glide_frames"]:
+        p = _story_short_smootherstep(
+            frames_since / shot["glide_frames"])
+        cx = shot["from"][0] + (shot["to"][0] - shot["from"][0]) * p
+        cy = shot["from"][1] + (shot["to"][1] - shot["from"][1]) * p
+    else:
+        cx, cy = shot["from"]
+    scale = 1.0 + shot["creep_pct_per_frame"] / 100.0 * frames_since
+    dx = int((0.5 - cx) * width)
+    dy = int((0.5 - cy) * height)
+    if shot["kick"] and frames_since < 7:
+        frame_i = int(frames_since)
+        sign = -1 if frame_i % 2 else 1
+        dx += int(sign * 6 * (1.0 - frames_since / 7.0))
+    big_w, big_h = int(width * 1.4), int(height * 1.4)
+    big = Image.new("RGB", (big_w, big_h), (0, 0, 0))
+    big.paste(world, ((big_w - width) // 2 + dx,
+                      (big_h - height) // 2 + dy))
+    if shot["roll_deg"]:
+        big = big.rotate(shot["roll_deg"], resample=Image.BICUBIC,
+                         center=(big_w / 2, big_h / 2))
+    crop_w = int(width / scale)
+    crop_h = int(height / scale)
+    left = (big_w - crop_w) // 2
+    top = (big_h - crop_h) // 2
+    frame = big.crop((left, top, left + crop_w, top + crop_h))
+    frame = frame.resize((width, height), Image.BICUBIC)
+    return np.asarray(frame, dtype=np.uint8)
+
+
+def story_short_frame_hash(plan, t):
+    """SHA-256 of one story-short frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_story_short_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_story_short_reel(plan, out_dir,
+                            filename="story_short.mp4",
+                            overwrite=False, t0=None, t1=None):
+    """Render a story short (or one window of it) to MP4.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint,
+    beats and shots. ``t0``/``t1`` render one window of the
+    short (the skill's own workflow renders stills and segments
+    for QA) and default to the whole short. Before encoding, the
+    mid-window frame hash is computed twice and compared,
+    proving the render path is deterministic. Frames stream to
+    a local ffmpeg (libx264, yuv420p, 4 Mbps, faststart, no
+    audio). Returns a JSON-serialisable report. Refuses to
+    overwrite an existing MP4 unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["story short plan must be a dict"]
+        raise ValueError("story short plan not ok: "
+                         + "; ".join(errors))
+    expect = story_short_plan(
+        plan["title"], plan["beat_inputs"], plan["words"],
+        plan["shot_inputs"], light=plan["light"],
+        width=plan["width"], height=plan["height"],
+        fps=plan["fps"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "story short plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["beats"] != plan["beats"] \
+            or expect["shots"] != plan["shots"]:
+        raise ValueError(
+            "story short plan beats/shots mismatch: "
+            "the embedded beats or shots do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration"]
+    t0 = 0.0 if t0 is None else t0
+    t1 = duration if t1 is None else t1
+    if not _scene_json_number(t0) or not _scene_json_number(t1) \
+            or not 0.0 <= float(t0) < float(t1) <= duration:
+        raise ValueError("render window must satisfy "
+                         "0 <= t0 < t1 <= duration ("
+                         + str(round(duration, 3)) + " s)")
+    t0, t1 = float(t0), float(t1)
+    window = t1 - t0
+    total_frames = int(round(window * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(str(out_mp4) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_story_short_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_story_short_frame must return a uint8 "
+                "array of shape (" + str(height) + ", " + str(width)
+                + ", 3), got shape " + str(arr.shape)
+                + " dtype " + str(arr.dtype))
+        return arr
+
+    mid = (t0 + t1) / 2
+    deterministic = (story_short_frame_hash(plan, mid)
+                     == story_short_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", str(width) + "x" + str(height),
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p",
+           "-b:v", "4000k", "-maxrate", "8000k",
+           "-bufsize", "8000k",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame_i in range(total_frames):
+            t = t0 + frame_i / fps
+            proc.stdin.write(_draw(t).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read()
+        if proc.wait() != 0:
+            raise RuntimeError(
+                "ffmpeg failed: " + stderr.decode(
+                    "utf-8", "replace").strip()[-500:])
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(window),
+            "full_duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "t0": t0, "t1": t1,
+            "title": plan["title"], "light": plan["light"],
+            "beat_count": plan["beat_count"],
+            "shot_count": plan["shot_count"],
+            "pace_words_per_s": plan["pace_words_per_s"],
             "deterministic": bool(deterministic),
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,

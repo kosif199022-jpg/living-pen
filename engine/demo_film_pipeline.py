@@ -78,6 +78,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            render_scrub_piece,
                            render_split_talking_head_reel,
                            render_stage_story_reel,
+                           render_story_short_reel,
                            render_style_batch, render_style_piece,
                            render_taste_reel,
                            render_template_pack_reel,
@@ -100,6 +101,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            safe_area_contact_sheet_plan, scrub_timeline_plan,
                            split_talking_head_plan,
                            stage_story_plan,
+                           story_short_plan,
                            story_grammar_plan, style_batch_plan,
                            style_kit_plan,
                            taste_dials_plan, template_pack_plan,
@@ -1472,6 +1474,129 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(split_video, fh, indent=2, ensure_ascii=False)
 
+    # Animated story short: the claude-animated-shorts beat
+    # formula over a 60 s narration about the Pen drawing a
+    # bridge -- flat cartoon card over a painted town, gliding
+    # camera, kick on the snap. Only the 0-6 s hook window is
+    # rendered here (the full 60 s plan is validated, the
+    # window keeps the demo fast).
+    _short_texts = [
+        ("hook",
+         "A pen drew a bridge that nobody could cross, not "
+         "because it was broken, but because it was far too "
+         "proud to let anyone walk on it.", "proud", 2),
+        ("setting",
+         "In a small painted town beside a slow grey river, "
+         "the bridge stood between the bakery and the market, "
+         "empty from morning until night.", "bakery", 0),
+        ("action",
+         "Every morning the pen came back with fresh ink and "
+         "added one more plank, one more rope, one more little "
+         "lamp that glowed amber at dusk.", "lamp", 1),
+        ("action",
+         "Birds landed on the rails in neat rows and sang to "
+         "the river below, while the townsfolk watched from "
+         "their windows and clapped.", "clapped", 0),
+        ("action",
+         "Then a little wind came over the hill and tickled "
+         "the ropes, and the bridge began to hum a low and "
+         "happy tune.", "tickled", 2),
+        ("snap",
+         "The hum grew louder and the planks began to dance, "
+         "the ropes sang tight, and with one great sigh the "
+         "whole bridge went down.", "sigh", 3),
+        ("deadpan",
+         "Luckily the river caught every single plank.\n"
+         "Unluckily the fish now charge a toll of one crumb "
+         "per crossing.", "toll", 1),
+        ("explanation",
+         "A bridge falls when every step lands on the same "
+         "beat, again and again, like a child pumping a swing "
+         "a little higher with every push until the swing "
+         "flies too far.", "higher", 0),
+        ("consequence",
+         "So marching soldiers break step on bridges now, and "
+         "the pen learned to draw each footstep on its own "
+         "beat.", "footstep", 2),
+        ("callback",
+         "And the fish still collect their toll, one crumb at "
+         "a time, while the pen draws a brand new bridge "
+         "beside the old one.", "crumb", 1),
+    ]
+    _short_words = []
+    for _kind, _text, _anchor, _before in _short_texts:
+        _short_words.extend(_text.split())
+    _short_n = len(_short_words)
+    _short_step = 60.0 / _short_n
+    _short_timed = []
+    for _i, _w in enumerate(_short_words):
+        _short_timed.append(
+            {"w": _w, "s": round(_i * _short_step, 3),
+             "e": round((_i + 1) * _short_step, 3)})
+    _short_timed[-1]["e"] = 60.0
+    # Beat boundaries follow each beat text's own word count,
+    # so every anchor word sits inside its own beat.
+    _short_bounds = [0]
+    for _kind, _text, _anchor, _before in _short_texts:
+        _short_bounds.append(
+            _short_bounds[-1] + len(_text.split()))
+    _short_beats = []
+    for _i, (_kind, _text, _anchor, _before) in enumerate(
+            _short_texts):
+        _after = None
+        if _anchor == "crumb":
+            _after = "collect"
+        elif _anchor == "toll":
+            _after = "charge"
+        _short_beats.append({
+            "kind": _kind, "text": _text,
+            "start": _short_timed[_short_bounds[_i]]["s"],
+            "end": _short_timed[_short_bounds[_i + 1] - 1]["e"],
+            "anchor": _anchor, "after": _after,
+            "reaction_frames_before": _before})
+    _short_shots = [
+        {"name": "Establish", "start": 0.0, "end": 15.0,
+         "kind": "glide", "glide_frames": 24,
+         "creep_pct_per_frame": 0.25, "roll_deg": 0,
+         "kick": False, "dof": 0, "foreground": True,
+         "character_x": 0.5},
+        {"name": "Hook hold", "start": 15.0, "end": 30.0,
+         "kind": "hold", "creep_pct_per_frame": 0.35,
+         "roll_deg": 4.0, "kick": False, "dof": 12,
+         "foreground": False, "character_x": 0.4},
+        {"name": "Snap", "start": 30.0, "end": 45.0,
+         "kind": "glide", "glide_frames": 30,
+         "creep_pct_per_frame": 0.2, "roll_deg": -5.0,
+         "kick": True, "dof": 0, "foreground": True,
+         "character_x": 0.6},
+        {"name": "Callback", "start": 45.0, "end": 60.0,
+         "kind": "hold", "creep_pct_per_frame": 0.6,
+         "punch": True, "roll_deg": 0, "kick": False,
+         "dof": 0, "foreground": False, "character_x": 0.5},
+    ]
+    short_plan = story_short_plan(
+        "The Pen Draws a Bridge", _short_beats, _short_timed,
+        _short_shots)
+    assert short_plan["ok"], short_plan["errors"]
+    short_video = render_story_short_reel(
+        short_plan, os.path.join(OUT_DIR, "story_short"),
+        t0=0.0, t1=6.0, overwrite=True)
+    short_delivery = verify_delivery(
+        short_video["out_mp4"],
+        {"duration_s": 6.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert short_delivery["ok"], short_delivery
+    short_video["delivery"] = short_delivery
+    print("story_short:", short_video["frames"], "frames,",
+          short_video["beat_count"], "beats,",
+          short_video["shot_count"], "shots, delivery ok:",
+          short_delivery["ok"])
+    print("wrote", short_video["out_mp4"],
+          short_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "story_short_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(short_video, fh, indent=2, ensure_ascii=False)
+
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
     wire_elements = [
@@ -1630,6 +1755,7 @@ def main():
                    "template_pack": pack_video,
                    "stage_story": story_video,
                    "split_talking_head": split_video,
+                   "story_short": short_video,
                    "wireframe_reveal": wire_video,
                    "reel_manifest": manifest_video,
                    "delivery": delivery_video}, fh, indent=2)
