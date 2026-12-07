@@ -48,7 +48,7 @@ across 17 modules.
 | 17 | ai-style-atlas-prompts | none declared | `engine/style_atlas_index.py` (taxonomy only) | checks passed, exit 0 |
 | 18 | app | none declared | — (reachable now; no module) | — |
 | 19 | new | none declared | `film_pipeline.delivery_approval_plan` + `render_delivery(..., approval=...)` (2026-12-07, dev-10min run: human approval gate before delivery + provenance; patterns only, no code copied) | 335/335 v2 |
-| 20 | mafateeh-al-tharwa | none declared | — (real app now, 217 files / 136M cloned 2026-12-07; no module yet — candidate for next (f) run) | — |
+| 20 | mafateeh-al-tharwa | none declared | `film_pipeline.audiobook_timings_plan` / `check_audiobook_timings` / `reading_reel_plan_from_text` (2026-12-07, dev-10min run: word timings estimated from raw text + duration, timings document checked against the reader contract, reading reel built straight from text; patterns only, no code copied) | — |
 | 21 | mafateeh-al-tharwa2 | none declared | `film_pipeline.reading_reel_plan` / `draw_reading_frame` / `reading_frame_hash` / `render_reading_reel` (2026-12-07, dev-10min run: narrated-chapter reading reel from chapter word timings + ambience palettes; patterns only, no code copied) | — |
 | 22 | dash (`-`) | n/a | — (404, out of scope) | — |
 | 23 | kosif-wow | n/a | — (empty repo) | — |
@@ -246,6 +246,21 @@ audiobook verification, book payload parts 01–12. Engine-relevant patterns
 for a future (f) run: the v36–v38 audiobook regression-test shape and the
 word-timings generation script (both map onto the Pen's reading-reel work);
 no licence declared, so patterns only, no code copied.
+**Integrated 2026-12-07 (dev-10min run):** `film_pipeline.audiobook_timings_plan`
+(estimate word timings from raw text + narration duration, following the
+studied script's weight model: 0.75 + sqrt(letters) * 0.38, +1.15
+sentence-final, +0.55 clause-final, spoken span 76% of the slot; the Pen
+reserves a 0.12 s lead + 0.60 s tail so generated timings always satisfy the
+reading-reel contract, where the studied script's 0.3 s trim can end exactly
+at the duration) + `check_audiobook_timings` (validates a timings document
+against the reader contract: version, chapter, duration, wordCount, no
+overlap, last word ≥ 0.5 s before the duration) + `reading_reel_plan_from_text`
+(text -> timings -> reading plan, rendered unchanged by
+`render_reading_reel`). Honest finding: the shipped v1 `chapter-01.json`
+fails the check (last word ends exactly at the duration, tail 0.0 s, and at
+least one pair overlaps) — the checker reports it as failing. +3 tests,
+suite 353/353; demo proof `film_demo_out/audiobook_timings/` (MP4 + report,
+timings fingerprint recorded).
 
 ### 21. mafateeh-al-tharwa2 — none declared — NO MODULE
 Same lineage as #20 (identical `package-lock.json` size/SHA, shared `build/`
