@@ -10,8 +10,10 @@ aubio 0.4.9 مثبّتة فعلًا في هذه البيئة (pip install aubio 
 ملاحظة مُقاسة: إطارات YIN الأولى غير مستقرة (قيم شاذة) — نأخذ وسيط
 الإطارات المستقرة فقط، وإطارات aubio.tempo الأولى تُستخدم للإحماء.
 
-التشغيل: python3 aubio_demo.py
-المخرجات: aubio_demo.wav + aubio_demo_result.json
+التشغيل: .venv-aubio/bin/python aubio_demo.py   (من teach/؛ aubio 0.4.9
+مثبّتة في .venv-aubio فقط — بايثون النظام و.venv-demos يفشلان فيها)
+المخرجات: aubio_demo_clicks.wav + aubio_demo_drums.wav + aubio_demo_tone.wav
++ aubio_demo_result.json
 """
 
 from __future__ import annotations
