@@ -336,6 +336,15 @@ __all__ = [
     "delivery_preset_plan",
     "delivery_approval_plan",
     "render_delivery",
+    # Reel manifest (mahmadmanzoor/reel-studio study, MIT --
+    # model only; stage order also from the
+    # projectalphatech/alpha-video-skill study, MIT).
+    "reel_manifest_plan",
+    "reel_manifest_fingerprint",
+    "reel_manifest_mark_stage",
+    "reel_manifest_resume",
+    "save_reel_manifest",
+    "load_reel_manifest",
     # Synthetic rig turntable (arabian-guy08/
     # 3d-model-to-animation-pipeline study, MIT -- model only).
     "rig_calibration_plan",
@@ -19093,7 +19102,8 @@ def delivery_approval_plan(preset, duration, artifact_hash, stages,
 
 def render_delivery(plan, draw_frame, out_dir,
                     filename="delivery.mp4", overwrite=False,
-                    approval=None):
+                    approval=None, manifest=None,
+                    manifest_path=None):
     """Render one deterministic drawFrame to a delivery preset.
 
     ``draw_frame(t)`` is a pure function of seconds
@@ -19111,7 +19121,18 @@ def render_delivery(plan, draw_frame, out_dir,
     recomputation from its preset + duration + artifact
     hash + stages reproduces its fingerprint -- so a
     delivery can never be encoded before its human
-    approvals are recorded. Before encoding, the mid-time
+    approvals are recorded. When ``manifest`` is given (a
+    ``reel_manifest_plan`` result), the render is also
+    refused unless the manifest's fingerprint recomputes,
+    its preset and duration match this delivery plan, and
+    its next stage is ``render`` -- so a reel can only be
+    rendered after its cut, captions, scenes and music
+    stages are done. On success the ``render`` stage is
+    marked done with the MP4's sha256 and the updated
+    manifest is returned in the report as ``manifest``
+    (and saved to ``manifest_path`` when given).
+    ``manifest_path`` without a manifest is refused.
+    Before encoding, the mid-time
     frame is drawn twice and compared byte for byte,
     proving the render path is deterministic. Frames
     stream to a local ffmpeg (libx264, yuv420p, the
@@ -19165,6 +19186,26 @@ def render_delivery(plan, draw_frame, out_dir,
             raise ValueError(
                 "delivery approval fingerprint mismatch: the "
                 "embedded stages do not match the approval")
+    if manifest_path is not None and manifest is None:
+        raise ValueError(
+            "manifest_path needs a manifest to save")
+    if manifest is not None:
+        if reel_manifest_fingerprint(manifest) \
+                != manifest.get("fingerprint"):
+            raise ValueError(
+                "reel manifest fingerprint mismatch: the "
+                "embedded stages do not match the manifest")
+        if manifest.get("preset") != plan["preset"] \
+                or float(manifest.get("duration", -1)) \
+                != float(plan["duration"]):
+            raise ValueError(
+                "reel manifest preset/duration do not match "
+                "the delivery plan")
+        next_stage = reel_manifest_resume(manifest)
+        if next_stage != "render":
+            raise ValueError(
+                "reel manifest is not ready to render; next "
+                f"stage is {next_stage!r}")
     if not callable(draw_frame):
         raise ValueError("draw_frame must be callable")
     if not isinstance(out_dir, str) or not out_dir.strip():
@@ -19231,7 +19272,7 @@ def render_delivery(plan, draw_frame, out_dir,
     with open(out_mp4, "rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             digest.update(chunk)
-    return {"ok": True, "out_mp4": str(out_mp4),
+    report = {"ok": True, "out_mp4": str(out_mp4),
             "sha256": digest.hexdigest(),
             "bytes": os.path.getsize(out_mp4),
             "frames": total_frames,
@@ -19248,6 +19289,381 @@ def render_delivery(plan, draw_frame, out_dir,
             if approval is not None else None,
             "local_only": True, "paid_routes": False,
             "network_routes": False}
+    if manifest is not None:
+        updated_manifest = reel_manifest_mark_stage(
+            manifest, "render", digest.hexdigest())
+        report["manifest"] = updated_manifest
+        if manifest_path is not None:
+            save_reel_manifest(updated_manifest, manifest_path)
+            report["manifest_path"] = str(manifest_path)
+    return report
+
+
+# --- Reel manifest: one JSON + stage key for a resumable reel ---
+# Model: mahmadmanzoor/reel-studio (MIT, studied 2026-12-07) --
+# one reel.json + a stage key, so a run can stop and resume
+# without redoing finished stages; and projectalphatech/
+# alpha-video-skill (MIT per its README + LICENSE file,
+# studied 2026-12-07, HEAD 3f1a8a70) -- a reel engine is a
+# fixed stage order (cut, captions, scenes, music, render,
+# verify). The Pen takes both shapes: a manifest is one JSON
+# file naming the reel, its delivery preset and its stages in
+# that order, each stage carrying the hash of the artifact it
+# produced, with a fingerprint that refuses tampering. A
+# silent reel simply omits the music stage; a motion-graphics
+# reel made from nothing omits cut. No code copied from
+# either repo; both are workflow models only.
+
+_REEL_MANIFEST_STAGES = ("cut", "captions", "scenes", "music",
+                         "render", "verify")
+
+
+def _reel_manifest_checked(manifest):
+    """Validate a reel manifest and return its normalized form.
+
+    Raises ``ValueError`` naming the problem when the
+    manifest is not a dict, is not ``ok``, carries keys
+    outside the plan shape, names a bad preset or a
+    duration outside the preset's cap, or has a stage
+    list that is empty, unknown, duplicated, out of the
+    canonical order, done while an earlier stage is still
+    pending, or carrying a bad status, hash or note.
+    """
+    allowed = {"ok", "errors", "fingerprint", "name",
+               "preset", "duration", "width", "height",
+               "fps", "note", "stages", "local_only"}
+    if not isinstance(manifest, dict) or not manifest.get("ok"):
+        raise ValueError(
+            "reel manifest must be an ok plan dict")
+    if set(manifest) != allowed:
+        raise ValueError(
+            "reel manifest carries keys outside the plan "
+            "shape")
+    if manifest.get("errors") != []:
+        raise ValueError(
+            "reel manifest errors must be empty")
+    fingerprint = manifest.get("fingerprint")
+    if not isinstance(fingerprint, str) or not fingerprint:
+        raise ValueError("reel manifest has no fingerprint")
+    name = manifest.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError(
+            "reel manifest name must be non-empty")
+    preset = manifest.get("preset")
+    if preset not in _DELIVERY_PRESETS:
+        raise ValueError(
+            f"unknown delivery preset {preset!r}")
+    if not _scene_json_number(manifest.get("duration")):
+        raise ValueError(
+            "reel manifest duration must be a number")
+    duration = float(manifest["duration"])
+    spec = _DELIVERY_PRESETS[preset]
+    if not 1.0 <= duration <= spec["max_duration_s"]:
+        raise ValueError(
+            f"duration must be 1.0..{spec['max_duration_s']} s "
+            f"for preset {preset!r}")
+    for key in ("width", "height", "fps"):
+        if manifest.get(key) != spec[key]:
+            raise ValueError(
+                f"reel manifest {key} does not match preset "
+                f"{preset!r}")
+    stages = manifest.get("stages")
+    if not isinstance(stages, list) or not stages:
+        raise ValueError(
+            "reel manifest needs at least one stage")
+    seen, order, rows = set(), [], []
+    seen_pending = False
+    for stage in stages:
+        if not isinstance(stage, dict) \
+                or set(stage) != {"name", "status",
+                                  "artifact_hash", "note"}:
+            raise ValueError(
+                "each reel manifest stage must carry exactly "
+                "name, status, artifact_hash and note")
+        stage_name = stage["name"]
+        if stage_name not in _REEL_MANIFEST_STAGES \
+                or stage_name in seen:
+            raise ValueError(
+                "reel manifest stage names must be known "
+                "and unique")
+        order.append(_REEL_MANIFEST_STAGES.index(stage_name))
+        status = stage["status"]
+        if status not in ("pending", "done"):
+            raise ValueError(
+                f"stage {stage_name} status must be pending "
+                "or done")
+        artifact = stage["artifact_hash"]
+        if artifact is not None \
+                and (not isinstance(artifact, str)
+                     or not artifact.strip()):
+            raise ValueError(
+                f"stage {stage_name} artifact_hash must be a "
+                "non-empty string or None")
+        if status == "done" and artifact is None:
+            raise ValueError(
+                f"stage {stage_name} is done but names no "
+                "artifact hash")
+        if status == "pending" and artifact is not None:
+            raise ValueError(
+                f"stage {stage_name} is pending but already "
+                "names an artifact hash")
+        if status == "pending":
+            seen_pending = True
+        elif seen_pending:
+            raise ValueError(
+                f"stage {stage_name} is done while an earlier "
+                "stage is still pending")
+        note = stage["note"]
+        if note is not None and not isinstance(note, str):
+            raise ValueError(
+                f"stage {stage_name} note must be a string "
+                "or None")
+        seen.add(stage_name)
+        rows.append({"name": stage_name, "status": status,
+                     "artifact_hash": artifact, "note": note})
+    if order != sorted(order):
+        raise ValueError(
+            "reel manifest stages must follow the canonical "
+            "order: " + ", ".join(_REEL_MANIFEST_STAGES))
+    manifest_note = manifest.get("note")
+    if manifest_note is not None \
+            and not isinstance(manifest_note, str):
+        raise ValueError(
+            "reel manifest note must be a string or None")
+    return {"name": name.strip(), "preset": preset,
+            "duration": duration,
+            "width": spec["width"], "height": spec["height"],
+            "fps": spec["fps"], "note": manifest_note,
+            "stages": rows}
+
+
+def reel_manifest_plan(name, preset, duration, stages=None,
+                       note=None):
+    """Plan one reel as a resumable manifest.
+
+    ``name`` is the reel title; ``preset`` and
+    ``duration`` are validated exactly like
+    ``delivery_preset_plan`` (unknown preset or a
+    duration past the preset's cap is refused, with
+    the same errors). ``stages`` defaults to the full
+    canonical order -- cut, captions, scenes, music,
+    render, verify -- or a subset of it in that order:
+    a silent reel omits ``music``, a motion-graphics
+    reel made from nothing omits ``cut``. An unknown,
+    duplicated or out-of-order stage is refused with
+    the problem named. Every stage starts ``pending``
+    with no artifact hash. Returns ``{"ok": True,
+    "fingerprint": ...}`` with the resolved dimensions
+    and fps, or ``{"ok": False, "errors": [...]}``.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors}
+    if not isinstance(name, str) or not name.strip():
+        errors.append("reel manifest name must be non-empty")
+        return plan
+    preset_plan = delivery_preset_plan(preset, duration)
+    if not preset_plan["ok"]:
+        errors.extend(preset_plan["errors"])
+        return plan
+    if stages is None:
+        wanted = list(_REEL_MANIFEST_STAGES)
+    elif isinstance(stages, (list, tuple)) and stages \
+            and all(isinstance(s, str) for s in stages):
+        wanted = list(stages)
+        unknown = [s for s in wanted
+                   if s not in _REEL_MANIFEST_STAGES]
+        if unknown:
+            errors.append(
+                "unknown reel stage(s): " + ", ".join(unknown)
+                + "; known stages: "
+                + ", ".join(_REEL_MANIFEST_STAGES))
+            return plan
+        if len(set(wanted)) != len(wanted):
+            errors.append("reel stages must be unique")
+            return plan
+        order = [_REEL_MANIFEST_STAGES.index(s) for s in wanted]
+        if order != sorted(order):
+            errors.append(
+                "reel stages must follow the canonical order: "
+                + ", ".join(_REEL_MANIFEST_STAGES))
+            return plan
+    else:
+        errors.append(
+            "stages must be a non-empty list of stage names")
+        return plan
+    if note is not None and not isinstance(note, str):
+        errors.append("note must be a string or None")
+        return plan
+    normalized = {"name": name.strip(), "preset": preset,
+                  "duration": float(duration),
+                  "width": preset_plan["width"],
+                  "height": preset_plan["height"],
+                  "fps": preset_plan["fps"], "note": note,
+                  "stages": [{"name": s, "status": "pending",
+                              "artifact_hash": None,
+                              "note": None} for s in wanted]}
+    fingerprint = hashlib.sha256(json.dumps(
+        normalized, sort_keys=True).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "fingerprint": fingerprint})
+    plan.update(normalized)
+    plan["local_only"] = True
+    return plan
+
+
+def reel_manifest_fingerprint(manifest):
+    """Recompute a reel manifest's fingerprint.
+
+    Raises ``ValueError`` naming the problem when the
+    manifest is malformed (see
+    ``_reel_manifest_checked``). Callers compare the
+    returned hash with the manifest's stored
+    ``fingerprint``: a mismatch means the manifest was
+    edited after it was written.
+    """
+    import hashlib
+    import json
+
+    normalized = _reel_manifest_checked(manifest)
+    return hashlib.sha256(json.dumps(
+        normalized, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def reel_manifest_mark_stage(manifest, stage, artifact_hash,
+                             note=None):
+    """Mark one reel manifest stage done; return a new manifest.
+
+    The returned manifest is a fresh dict: the input is
+    never mutated, so a caller holding the old manifest
+    still holds the old fingerprint. A tampered manifest
+    (stored fingerprint does not recompute) is refused;
+    so is an unknown stage, a stage this manifest does
+    not carry, a stage that is already done, a stage
+    whose earlier stages are still pending, and an empty
+    artifact hash -- a done stage must name the artifact
+    it produced. The new fingerprint is recomputed over
+    the updated stages.
+    """
+    import copy
+    import hashlib
+    import json
+
+    fingerprint = reel_manifest_fingerprint(manifest)
+    if fingerprint != manifest["fingerprint"]:
+        raise ValueError(
+            "reel manifest fingerprint mismatch: the "
+            "embedded stages do not match the manifest")
+    if not isinstance(stage, str) \
+            or stage not in _REEL_MANIFEST_STAGES:
+        raise ValueError(
+            f"unknown reel stage {stage!r}; known stages: "
+            + ", ".join(_REEL_MANIFEST_STAGES))
+    normalized = _reel_manifest_checked(manifest)
+    names = [s["name"] for s in normalized["stages"]]
+    if stage not in names:
+        raise ValueError(
+            f"stage {stage!r} is not in this manifest; "
+            "stages: " + ", ".join(names))
+    if not isinstance(artifact_hash, str) \
+            or not artifact_hash.strip():
+        raise ValueError(
+            "artifact_hash must be a non-empty string")
+    if note is not None and not isinstance(note, str):
+        raise ValueError("note must be a string or None")
+    idx = names.index(stage)
+    if normalized["stages"][idx]["status"] == "done":
+        raise ValueError(f"stage {stage!r} is already done")
+    for earlier in normalized["stages"][:idx]:
+        if earlier["status"] != "done":
+            raise ValueError(
+                f"stage {stage!r} cannot be marked done while "
+                f"stage {earlier['name']!r} is still pending")
+    updated = copy.deepcopy(normalized)
+    updated["stages"][idx]["status"] = "done"
+    updated["stages"][idx]["artifact_hash"] = \
+        artifact_hash.strip()
+    updated["stages"][idx]["note"] = note
+    new_fingerprint = hashlib.sha256(json.dumps(
+        updated, sort_keys=True).encode("utf-8")).hexdigest()
+    return {"ok": True, "errors": [],
+            "fingerprint": new_fingerprint,
+            "local_only": True, **updated}
+
+
+def reel_manifest_resume(manifest):
+    """Return the first pending stage of a reel manifest.
+
+    Returns the stage name a stopped run must continue
+    from, or ``None`` when every stage is done. A
+    tampered manifest (stored fingerprint does not
+    recompute) is refused.
+    """
+    fingerprint = reel_manifest_fingerprint(manifest)
+    if fingerprint != manifest["fingerprint"]:
+        raise ValueError(
+            "reel manifest fingerprint mismatch: the "
+            "embedded stages do not match the manifest")
+    normalized = _reel_manifest_checked(manifest)
+    for stage in normalized["stages"]:
+        if stage["status"] == "pending":
+            return stage["name"]
+    return None
+
+
+def save_reel_manifest(manifest, path):
+    """Save a reel manifest as canonical JSON.
+
+    A tampered manifest is refused before anything is
+    written. ``path`` must end in ``.json``; parent
+    directories are created. Returns the path.
+    """
+    import json
+    import os
+
+    fingerprint = reel_manifest_fingerprint(manifest)
+    if fingerprint != manifest["fingerprint"]:
+        raise ValueError(
+            "reel manifest fingerprint mismatch: the "
+            "embedded stages do not match the manifest")
+    if not isinstance(path, str) or not path.strip() \
+            or not path.endswith(".json"):
+        raise ValueError(
+            "manifest path must be a .json file name")
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, indent=2, sort_keys=True,
+                  ensure_ascii=False)
+    return str(path)
+
+
+def load_reel_manifest(path):
+    """Load a reel manifest from JSON, refusing a tampered one.
+
+    Raises ``ValueError`` when the file cannot be read or
+    parsed, when it does not hold a manifest object, or
+    when the stored fingerprint does not recompute from
+    the file's own stages.
+    """
+    import json
+
+    try:
+        with open(path, encoding="utf-8") as fh:
+            manifest = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise ValueError(
+            f"cannot load reel manifest {path!r}: {exc}") from exc
+    if not isinstance(manifest, dict):
+        raise ValueError(
+            "reel manifest file must hold a JSON object")
+    fingerprint = reel_manifest_fingerprint(manifest)
+    if fingerprint != manifest.get("fingerprint"):
+        raise ValueError(
+            "reel manifest fingerprint mismatch: the file "
+            "was edited after it was written")
+    return manifest
 
 
 # --- Synthetic rig turntable + deformation/timing verification ---

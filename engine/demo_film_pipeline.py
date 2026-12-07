@@ -33,7 +33,9 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       delivery/instagram_reel.mp4 + delivery_report.json,
       loudness/loudness_demo.mp4 + loudness_report.json,
       wireframe_reveal/wireframe_reveal.mp4
-      + wireframe_reveal_report.json.
+      + wireframe_reveal_report.json,
+      reel_manifest/reel_manifest.mp4
+      + reel_manifest.json + reel_manifest_report.json.
 """
 import json
 import os
@@ -55,6 +57,7 @@ from film_pipeline import (animatic_plan, beat_grid_plan,
                            dual_master_audio_plan,
                            flip_transition_plan, graph_countup_plan,
                            launch_film_structure_plan, launch_pack_plan,
+                           load_reel_manifest,
                            lower_third_plan, make_shot, make_storyboard,
                            math_explainer_plan, qa_sheet_gate_plan,
                            qc_rendered_video, render_animatic,
@@ -77,9 +80,14 @@ from film_pipeline import (animatic_plan, beat_grid_plan,
                            render_word_timeline_reel,
                            render_workprint,
                            reading_reel_plan,
+                           reel_manifest_fingerprint,
+                           reel_manifest_mark_stage,
+                           reel_manifest_plan,
+                           reel_manifest_resume,
                            rig_calibration_plan,
                            rhythm_sheet_plan,
                            run_pipeline, scene_graph_plan,
+                           save_reel_manifest,
                            safe_area_contact_sheet_plan, scrub_timeline_plan,
                            story_grammar_plan, style_batch_plan,
                            style_kit_plan,
@@ -1247,6 +1255,90 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(wire_video, fh, indent=2, ensure_ascii=False)
 
+    # Reel manifest (mahmadmanzoor/reel-studio model, MIT --
+    # studied 2026-12-07; stage order from the
+    # projectalphatech/alpha-video-skill model, MIT): one JSON
+    # file tracks the whole reel -- cut, captions, scenes,
+    # render, verify -- so a stopped run resumes at the first
+    # pending stage instead of redoing finished work. This
+    # demo reel is silent, so it has no music stage. The cut
+    # stage is the beat grid, the captions stage is the
+    # lower-third plan, the scenes stage is the animatic plan
+    # above; each stage is marked done with the hash of the
+    # artifact it actually produced. The delivery render
+    # refuses a manifest whose earlier stages are pending,
+    # then marks render done with the MP4 hash; the verify
+    # step marks verify done with the check hash.
+    manifest_grid = beat_grid_plan(120, 2.0, fps=30)
+    assert manifest_grid["ok"], manifest_grid["errors"]
+    manifest_scenes_hash = hashlib.sha256(json.dumps(
+        plan, sort_keys=True, default=str).encode(
+            "utf-8")).hexdigest()
+    reel_manifest = reel_manifest_plan(
+        "Sunrise walk -- reel manifest", "instagram_reel", 2.0,
+        stages=["cut", "captions", "scenes", "render",
+                "verify"])
+    assert reel_manifest["ok"], reel_manifest["errors"]
+    assert reel_manifest_resume(reel_manifest) == "cut"
+    reel_manifest = reel_manifest_mark_stage(
+        reel_manifest, "cut", manifest_grid["fingerprint"],
+        note="beat grid 120 bpm")
+    reel_manifest = reel_manifest_mark_stage(
+        reel_manifest, "captions",
+        delivery_lt["fingerprint"], note="lower third @elkosif")
+    reel_manifest = reel_manifest_mark_stage(
+        reel_manifest, "scenes", manifest_scenes_hash,
+        note="animatic plan")
+    assert reel_manifest_resume(reel_manifest) == "render"
+    manifest_path = os.path.join(
+        OUT_DIR, "reel_manifest", "reel_manifest.json")
+    manifest_video = render_delivery(
+        delivery_preset,
+        lambda t: draw_lower_third_frame(delivery_lt, t),
+        os.path.join(OUT_DIR, "reel_manifest"),
+        filename="reel_manifest.mp4", overwrite=True,
+        approval=delivery_approval, manifest=reel_manifest,
+        manifest_path=manifest_path)
+    assert manifest_video["manifest"]["stages"][3]["status"] \
+        == "done"
+    assert manifest_video["manifest"]["stages"][3][
+        "artifact_hash"] == manifest_video["sha256"]
+    # The same draw at the same preset encodes byte-identical
+    # to the delivery demo above: the manifest changes the
+    # bookkeeping, not the picture.
+    assert manifest_video["sha256"] == delivery_video["sha256"]
+    manifest_check = verify_delivery(
+        manifest_video["out_mp4"],
+        {"duration_s": 2.0, "width": 1080, "height": 1920,
+         "fps": 30, "expect_audio": False})
+    assert manifest_check["ok"], manifest_check
+    manifest_video["delivery"] = manifest_check
+    manifest_verify_hash = hashlib.sha256(json.dumps(
+        manifest_check, sort_keys=True, default=str).encode(
+            "utf-8")).hexdigest()
+    final_manifest = reel_manifest_mark_stage(
+        manifest_video["manifest"], "verify",
+        manifest_verify_hash, note="verify_delivery ok")
+    assert reel_manifest_resume(final_manifest) is None
+    save_reel_manifest(final_manifest, manifest_path)
+    assert load_reel_manifest(manifest_path)["fingerprint"] \
+        == final_manifest["fingerprint"]
+    manifest_video["manifest"] = final_manifest
+    print("reel_manifest:", manifest_video["frames"], "frames,",
+          "stages done:",
+          sum(1 for s in final_manifest["stages"]
+              if s["status"] == "done"), "of",
+          len(final_manifest["stages"]),
+          "resume:", reel_manifest_resume(final_manifest),
+          "delivery ok:", manifest_check["ok"])
+    print("wrote", manifest_video["out_mp4"],
+          manifest_video["sha256"][:16])
+    print("wrote", manifest_path,
+          final_manifest["fingerprint"][:16])
+    with open(os.path.join(OUT_DIR, "reel_manifest_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(manifest_video, fh, indent=2, ensure_ascii=False)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -1279,6 +1371,7 @@ def main():
                    "word_timeline": timeline_video,
                    "rhythm_sheet": rhythm_video,
                    "wireframe_reveal": wire_video,
+                   "reel_manifest": manifest_video,
                    "delivery": delivery_video}, fh, indent=2)
     print("wrote", out)
     return 0

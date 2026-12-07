@@ -7461,6 +7461,217 @@ def test_render_rhythm_reel_with_probe_writes_sheet_and_keeps_bytes():
             raise AssertionError("tampered probe plan was not refused")
 
 
+def test_reel_manifest_plan_validates_and_fingerprints():
+    from film_pipeline import (reel_manifest_fingerprint,
+                               reel_manifest_plan)
+
+    plan = reel_manifest_plan("Demo reel", "instagram_reel", 2.0)
+    assert plan["ok"], plan["errors"]
+    assert plan["fingerprint"] == reel_manifest_fingerprint(plan)
+    assert [s["name"] for s in plan["stages"]] == [
+        "cut", "captions", "scenes", "music", "render",
+        "verify"]
+    assert all(s["status"] == "pending" for s in plan["stages"])
+    assert plan["width"] == 1080 and plan["height"] == 1920
+    assert plan["fps"] == 30
+    # A silent reel omits music; a from-nothing reel omits cut.
+    subset = reel_manifest_plan(
+        "Silent", "tiktok", 2.0,
+        stages=["cut", "captions", "scenes", "render",
+                "verify"])
+    assert subset["ok"], subset["errors"]
+    assert [s["name"] for s in subset["stages"]] == [
+        "cut", "captions", "scenes", "render", "verify"]
+    # Out-of-order, duplicated and unknown stages are refused.
+    for bad in (["verify", "scenes"], ["cut", "cut"],
+                ["grade"]):
+        refused = reel_manifest_plan("Bad", "tiktok", 2.0,
+                                     stages=bad)
+        assert refused["ok"] is False
+        assert refused["errors"]
+    assert reel_manifest_plan(
+        "Bad", "unknown_preset", 2.0)["ok"] is False
+    assert reel_manifest_plan(
+        "Bad", "instagram_reel", 2000.0)["ok"] is False
+    # Editing the duration breaks the fingerprint.
+    tampered = dict(plan)
+    tampered["duration"] = 3.0
+    assert reel_manifest_fingerprint(tampered) \
+        != plan["fingerprint"]
+
+
+def test_reel_manifest_stage_order_and_resume():
+    from film_pipeline import (reel_manifest_mark_stage,
+                               reel_manifest_plan,
+                               reel_manifest_resume)
+
+    plan = reel_manifest_plan(
+        "Order", "tiktok", 2.0,
+        stages=["cut", "render", "verify"])
+    assert reel_manifest_resume(plan) == "cut"
+    try:
+        reel_manifest_mark_stage(plan, "render", "b" * 64)
+    except ValueError as exc:
+        assert "still pending" in str(exc)
+    else:
+        raise AssertionError("out-of-order mark was not refused")
+    try:
+        reel_manifest_mark_stage(plan, "cut", "")
+    except ValueError as exc:
+        assert "artifact_hash" in str(exc)
+    else:
+        raise AssertionError("empty artifact hash was not refused")
+    marked = reel_manifest_mark_stage(plan, "cut", "a" * 64)
+    # The input manifest is untouched (pure function).
+    assert plan["stages"][0]["status"] == "pending"
+    assert reel_manifest_resume(plan) == "cut"
+    assert reel_manifest_resume(marked) == "render"
+    marked = reel_manifest_mark_stage(marked, "render", "b" * 64)
+    marked = reel_manifest_mark_stage(marked, "verify", "c" * 64)
+    assert reel_manifest_resume(marked) is None
+    try:
+        reel_manifest_mark_stage(marked, "cut", "d" * 64)
+    except ValueError as exc:
+        assert "already done" in str(exc)
+    else:
+        raise AssertionError(
+            "re-marking a done stage was not refused")
+    tampered = dict(plan)
+    tampered["fingerprint"] = "0" * 64
+    try:
+        reel_manifest_resume(tampered)
+    except ValueError as exc:
+        assert "fingerprint mismatch" in str(exc)
+    else:
+        raise AssertionError("tampered manifest was not refused")
+
+
+def test_reel_manifest_save_load_roundtrip():
+    import json
+    import os
+    import tempfile
+
+    from film_pipeline import (load_reel_manifest,
+                               reel_manifest_mark_stage,
+                               reel_manifest_plan,
+                               save_reel_manifest)
+
+    plan = reel_manifest_plan("Roundtrip", "tiktok", 2.0)
+    marked = reel_manifest_mark_stage(plan, "cut", "a" * 64)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "reel.json")
+        assert save_reel_manifest(marked, path) == path
+        loaded = load_reel_manifest(path)
+        assert loaded["fingerprint"] == marked["fingerprint"]
+        assert loaded["stages"][0]["status"] == "done"
+        # Editing the file on disk breaks the load.
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        raw["stages"][0]["artifact_hash"] = "f" * 64
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(raw, fh, indent=2, sort_keys=True)
+        try:
+            load_reel_manifest(path)
+        except ValueError as exc:
+            assert "fingerprint mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered file was not refused")
+        # A tampered manifest is refused before any write.
+        tampered = dict(marked)
+        tampered["fingerprint"] = "0" * 64
+        try:
+            save_reel_manifest(
+                tampered, os.path.join(tmp, "nope.json"))
+        except ValueError as exc:
+            assert "fingerprint mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered save was not refused")
+        assert not os.path.exists(os.path.join(tmp, "nope.json"))
+
+
+def test_render_delivery_marks_manifest_render_stage():
+    import os
+    import tempfile
+
+    import numpy as np
+
+    from film_pipeline import (delivery_approval_plan,
+                               delivery_preset_plan,
+                               load_reel_manifest,
+                               reel_manifest_mark_stage,
+                               reel_manifest_plan,
+                               reel_manifest_resume,
+                               render_delivery)
+
+    preset = delivery_preset_plan("instagram_reel", 1.0)
+    assert preset["ok"], preset["errors"]
+    approval = delivery_approval_plan(
+        "instagram_reel", 1.0, preset["fingerprint"],
+        [{"name": "draft", "decision": "approved",
+          "approver": "owner",
+          "approved_hash": preset["fingerprint"]}])
+    assert approval["verdict"] == "deliver"
+    manifest = reel_manifest_plan(
+        "Manifest render", "instagram_reel", 1.0,
+        stages=["cut", "captions", "scenes", "render",
+                "verify"])
+
+    def _draw(t):
+        shade = int(t * 10) % 256
+        return np.full((1920, 1080, 3), shade, dtype=np.uint8)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # Rendering before the earlier stages are done is refused.
+        try:
+            render_delivery(preset, _draw, tmp,
+                            filename="too_early.mp4",
+                            approval=approval, manifest=manifest)
+        except ValueError as exc:
+            assert "not ready to render" in str(exc)
+            assert "'cut'" in str(exc)
+        else:
+            raise AssertionError(
+                "render with pending stages was not refused")
+        # A manifest for another preset is refused too.
+        other = reel_manifest_plan(
+            "Other", "tiktok", 1.0,
+            stages=["cut", "captions", "scenes", "render",
+                    "verify"])
+        other = reel_manifest_mark_stage(other, "cut", "a" * 64)
+        other = reel_manifest_mark_stage(
+            other, "captions", "b" * 64)
+        other = reel_manifest_mark_stage(other, "scenes", "c" * 64)
+        try:
+            render_delivery(preset, _draw, tmp,
+                            filename="wrong_preset.mp4",
+                            approval=approval, manifest=other)
+        except ValueError as exc:
+            assert "do not match" in str(exc)
+        else:
+            raise AssertionError(
+                "preset-mismatched manifest was not refused")
+        for stage, digest in (("cut", "a" * 64),
+                              ("captions", "b" * 64),
+                              ("scenes", "c" * 64)):
+            manifest = reel_manifest_mark_stage(
+                manifest, stage, digest)
+        manifest_path = os.path.join(tmp, "reel.json")
+        report = render_delivery(
+            preset, _draw, tmp, filename="manifest.mp4",
+            overwrite=True, approval=approval,
+            manifest=manifest, manifest_path=manifest_path)
+        assert report["ok"]
+        assert report["manifest"]["stages"][3]["name"] == "render"
+        assert report["manifest"]["stages"][3]["status"] == "done"
+        assert report["manifest"]["stages"][3]["artifact_hash"] \
+            == report["sha256"]
+        assert report["manifest_path"] == manifest_path
+        assert reel_manifest_resume(report["manifest"]) == "verify"
+        saved = load_reel_manifest(manifest_path)
+        assert saved["fingerprint"] \
+            == report["manifest"]["fingerprint"]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
