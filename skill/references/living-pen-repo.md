@@ -237,13 +237,62 @@
   debpalash/VoiceStudio (study only), awesome-claude-5-5-videos; see the
   discovery log.
 
+## Verified state 2026-12-07 (skill-audit run, this skill rotation)
+
+- **Repo:** HEAD `10aee1f` (verified by read-only ls-remote 2026-12-07
+  ~21:35 +03; 831 commits). Before this run's upload, HEAD was
+  `10aee1f` (831 commits). This run uploads the skill-audit slice in 2
+  commits: SKILL.md `SHA`, skill-refs `SHA`
+  (HEAD, verified by ls-remote after the upload; N commits).
+  (Local copy only: the copy on main still says the SHAs are
+  recorded after the upload.)
+- **Skill audit — all SKILL.md claims re-verified live in the skill
+  copy this run:** film suite **821/821** across the 18 test files
+  (re-run; the 4 `N/N passed` runners counted by hand — 30 + 12 + 68
+  + 35 = 145 — plus 676 from the `N tests passed` runners = 821),
+  unittest trio 86/86, test_pen_director.py 67/67,
+  test_pen_director_v2.py 19/19; build-copy spot-check
+  test_film_composite_v2.py 45 + test_film_lighting_v2.py 20.
+- **Audit/refactor (6th run):** 259 `*_plan` defs in film_*.py, 0 dead
+  (every name referenced at least twice); 24 plans referenced only in
+  tests are documented public API in api-inventory.md + SKILL.md, NOT
+  dead code — kept; 785 defs across film_*.py, 0 same-name duplicates
+  across files. Nothing deleted: the audit verified the API surface
+  is real.
+- **Stale doc fixed (1):** SKILL.md's test paragraph still said
+  812/812 (twice) while the film-pipeline bullet said 821/821 —
+  corrected to 821/821.
+- **Sync gap fixed (1):** build docs/api-inventory.md lacked the
+  terrain entry (line 126) — synced from the skill copy, now
+  byte-identical build == skill. Engine film modules re-verified
+  byte-identical build == skill == program. Program-tree SKILL.md /
+  references still the frozen v1.2 snapshot (v1.3 rebuild blocked) —
+  intentionally untouched.
+- **Discovery:** Kimeur/motion-launch-videos STUDIED (MIT verified,
+  13 stars, HEAD 5092579 — 13 kinetic-type/motion skills, closed-form
+  springs, real motion blur, pixel-exact loopcheck, one-film-any-format
+  re-layout; PORT CANDIDATE, strongest loop/typography model studied
+  yet); arla6ka/design.how kinetic typography STUDIED (MIT verified,
+  666 stars, HEAD 1ce5304 — tile-grid wave model; PORT CANDIDATE);
+  Jakubantalik/transitions.dev custom licence — model only, NOT a port
+  candidate; kuratlielia/arc-library MIT (UI components, lowest
+  priority). New queue HIGH first: goose-skills
+  create-kinetic-typography, JuneYaooo/rea-video,
+  kaomei/stickman-video-director, latent-spaces/brag,
+  vincentsch/explainroo, nolangz/pixel2motion, iart-ai/motion-skills.
+  Star updates: hyperframes ~97K, video-shotcraft ~26K, openfilm
+  9,372, Graphite 28,029. Full record in the discovery log.
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
 ## Verified state 2026-12-07 (terrain run, this engine rotation)
 
 - **Repo:** HEAD `b769086` (verified by read-only ls-remote 2026-12-07
   ~21:10 +03; 828 commits). Before this run's upload, HEAD was
-  `b769086` (828 commits). This run uploads the terrain slice in 4
-  commits (engine, docs, SKILL.md, skill-refs — SHAs recorded after
-  the upload; this file cannot name its own commit).
+  `b769086` (828 commits). This run uploads the terrain slice in 3
+  commits: engine `9f0bb1c`, SKILL.md `2744971`, skill-refs `10aee1f`
+  (HEAD, verified by ls-remote after the upload; 831 commits).
+  (Local copy only: the copy on main still says the SHAs are
+  recorded after the upload.)
 - **Procedural noise + terrain (glsl-studies model, MIT):**
   `film_composite.py` gained `procedural_noise` (sine-free integer
   lattice hash, smoothstep value noise, 4-octave fbm with weights
