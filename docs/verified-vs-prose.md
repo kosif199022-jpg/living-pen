@@ -1,5 +1,7 @@
 # Living Pen verified versus prose-only (adopted 2026-12-02)
 
+Corrections 2026-12-07: several "does not exist" bullets below are stale — the files now exist under `living_pen/`; each corrected bullet says what the file actually does and what is still missing.
+
 ## Verified in code
 
 - Stage 1 qalam to PNG: Catmull-Rom centreline, nib law, minimum-jerk smoothing, SHA-256 determinism. The real-nib photo comparison was not tested.
@@ -13,12 +15,7 @@
 - Disney 12 principles in code as closed-form motion calibrations, not as animation.
 - Anatomy and figure in code as parametric rules and rigs, schematic and not fitted or validated.
 - Language workers as narrow fixed-geometry executors with oracle validation.
-- Paper and wet media (updated 2026-12-06): procedural paper (`paper.py`); diffusion wash with edge darkening, granulation and 3-band Kubelka-Munk (`media.py`); shallow-water velocity solver, capillary layer, re-wetting back-runs / blooms and per-pigment staining (`wetflow.py`, `pen watercolor`). Water and pigment are moved by conservative upwind fluxes; tested in `test_living_pen_wetflow.py`.
-- Glazes as Kubelka-Munk layer stacks (`glaze.py`), optional pressure projection in `wetflow.py`; Igarashi 2005 two-step solver (`animate.Igarashi`), bone-heat skinning with forward kinematics and LBS (`skin.py`, `pen skin`); tested in `test_living_pen_stage3d.py`.
-- Inverse painting with straight or curved (Hertzmann) strokes (`inverse.py`), 2D ARAP mesh animation with flicker and optional optical flow (`animate.py`), stroke order (`plan.py`), tested in `test_living_pen_media.py`.
 - No network, credential or exfiltration code in the 91 Python files scanned. No requests, urllib or socket imports in Living Pen code.
-
-- Living Pen Pro (2026-12-05), `engine/living_pen/pro/`, 26 tests in `test_living_pen_pro.py`: pressure brushes, layers with blend modes and OpenRaster, smart ink, gap-closing fill, SVG import and export, book tools tied to lesson rules, book adviser, one JSON document, curved inverse strokes, Studio `/draw`, five MCP tools. Limits in `docs/LIVING_PEN_PRO.md`.
 
 ## Partial
 
@@ -28,11 +25,11 @@
 
 ## Prose-only
 
-- Calligraphy in Arabic scripts with Ibn Muqla dot proportions. No calligraphy.py exists. Only a six-stroke sample_salam.json exists.
-- Ink and paper physics still missing: Kubelka-Munk with 16 plus bands, measured pigment data, Cosserat bristles.
-- Differentiable rasterisation.
-- Visibility test in bone-heat weights, temporal coherence of re-drawn lines.
-- Audio sync with whisperx onsets. No audio_sync.py exists.
+- Calligraphy in Arabic scripts with Ibn Muqla dot proportions. Correction 2026-12-07: `living_pen/calligraphy.py` now exists — but it is Arabic typesetting for lyric motion (real Naskh font through PIL + libraqm, kashida stretching, word-by-word right-to-left layout), not hand calligraphy; Ibn Muqla proportions and hand-drawn strokes are still not in code. Only a six-stroke sample_salam.json exists as a sample.
+- Ink and paper physics: wicking, drying, Kubelka-Munk with 16 plus bands, Cosserat bristles. Correction 2026-12-07: `living_pen/media.py` + `living_pen/paper.py` now exist — a small honest wet-media simulation (capillary flow, edge darkening, granulation, Kubelka-Munk colour; procedural paper maps for height/absorb/fibre) after Curtis et al. 1997; wicking/drying with 16+ bands and Cosserat bristles are still not in code.
+- Inverse painting and differentiable rasterisation. Correction 2026-12-07: `living_pen/inverse.py` now exists (greedy stroke placement after Hertzmann 1998, coarse-to-fine, straight strokes); differentiable rasterisation is still not in code.
+- Full mesh animation with ARAP, optical flow and flicker metric. Correction 2026-12-07: `living_pen/animate.py` now exists (ARAP deformation, per-triangle warp, flicker metric, Farneback flow with cv2); automatic skinning from a skeleton and temporal coherence of re-drawn lines are still not done.
+- Audio sync with whisperx onsets. Correction 2026-12-07: `living_pen/audio_sync.py` now exists (word timing from the reel's own caption bands plus optional faster-whisper word timestamps); whisperx itself is still not used.
 - Teacher, student and examiner multi-agent system. Checklists and deterministic roles only.
 - Continuous and autonomous learning and model training. Explicitly not in code.
 - magic_pen as an engine. One SKILL.md file only, a production workflow.
