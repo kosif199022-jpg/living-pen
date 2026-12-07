@@ -239,10 +239,24 @@
 
 ## Verified state 2026-12-07 (honesty-note partial scan, this lessons rotation)
 
-- **Repo:** HEAD `b15aa40` (verified by read-only ls-remote 2026-12-07
-  ~21:35 +03 by the previous run; 834 commits). This run uploads the
-  honesty-scan slice: 15 lesson files renamed to `.PARTIAL.md` + this
-  file (SHAs recorded after the upload; local copy only until then).
+- **Repo:** HEAD `013b576` (verified by the upload browser task on the
+  commit-history page 2026-12-07 ~22:03 +03; **851 commits**). Before
+  this run's upload, HEAD was `b15aa40` (834 commits). This run uploaded
+  the honesty-scan slice in 17 commits: teach `6f40c3c` (full
+  6f40c3c57d11778a264c7e19a9830f8eaa0c1fbf — 15 new `.PARTIAL.md` files,
+  +5,349 lines, parent b15aa40), 15 single-file deletes
+  (`b6c0585` bridgman, `8379e59` tom-fox, `253e21e` karumanchi,
+  `c63f47b` wirth, `4b1b83d` framed-perspective-vol1, `08035b1`
+  fundamentals-of-character-design, `6b61b80` dynamic-bible-peter-han,
+  `992806b` sketching-from-the-imagination, `903ea78`
+  realistic-portraits-colored-pencil-hull, `d4c8394`
+  morpho-muscled-bodies, `6e5c5c8` clean-code-principles-and-patterns,
+  `d88aad9` introduction-to-python-programming, `d8d6df3`
+  hart-figure-it-out, `72a9c0b` how-to-draw-manga-vol1, `e0b4cea`
+  classic-human-anatomy-winslow), and skill-refs `013b576` (full
+  013b576fab1f7f782b92d304e15c14dd4a65b626 — this file, +75/−3, HEAD).
+  The file on main lives at `skill/references/living-pen-repo.md`
+  (not `skill/living-pen/references/`). No 2SV encountered.
 - **Honesty-note partial-read scan — 15 declared partials uncounted:**
   a scanner (`hidden_files/lesson-honesty-partial-scan.py`, mirrors the
   audit tool's skip rules) read the honesty-note section of all 734
@@ -307,6 +321,67 @@
   RECONSTRUCTION NOTICE at line 256; coverage complete, per-study
   detail condensed. Lesson recorded in the log notice: always append
   mode, verify line count before and after every write.
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-07 (loopcheck run, this engine rotation)
+
+- **Repo:** HEAD `f48de62` (verified by the upload browser task on the
+  commit-history page 2026-12-07 ~22:18 +03; **853 commits**). Before
+  this run's upload, HEAD was `013b576` (851 commits). This run uploaded
+  the loopcheck slice in 3 commits: engine `8ac1bf2` (full
+  8ac1bf20b91ef5c58f0ac87b07d8450a9bc8f4e9 — 5 files in engine/,
+  +86/−12, parent 013b576), SKILL.md `f48de62` (full
+  f48de62f475339cc4e368dcc83cd8722469143c9 — skill/SKILL.md, +3/−2,
+  parent 8ac1bf2), and skill-refs `PENDING`
+  (references/api-inventory.md + this file). No 2SV encountered.
+- **Two loop kinds + loopcheck (motion-launch-videos model, MIT, 13
+  stars, HEAD 5092579; model only, no code copied):** `film_check.py`
+  `loop_plan` / `loopcheck` + `LOOP_KINDS` (`hold`, `cycle`) /
+  `LOOP_SEAM_FACTOR` 1.0. A *hold* loop ends on a still copy of frame 0:
+  the seam must match pixel-exactly, the step into the last frame must
+  be zero, and the last `hold_frames` frames must all equal frame 0. A
+  *cycle* loop never stops: every periodic motion runs a whole number
+  of cycles (each period in `periods_frames` must divide the loop
+  length evenly) and the seam must be as smooth as any other instant
+  (seam diff and velocity jump each within `seam_factor` x the
+  roughest ordinary step). `film_export.py` `verify_loop` +
+  `frames_to_mp4(..., loop=plan)` refuses to encode a loop that does
+  not close (ValueError, nothing written). Wired in
+  `demo_film_export.py`: 12-frame hold loop encoded to
+  `film_demo_out/export_loop_demo.mp4` sha256 `a15e4a94…` +
+  `export_loop_report.json` (hold seam 0.0 pixel-exact; cycle seam
+  0.196 = roughest step; ffprobe 270x480, 24 fps, 0.5 s verified).
+  Caught + fixed mid-run (1, my own test data): the first cycle test
+  used a sine whose steps vary 2.4x, so a median-based seam limit
+  failed a true cycle — the rule is now max-step based, `seam_factor`
+  default 1.0.
+- **Tests:** film suite **831/831** across the 18 test files (was
+  821/821; test_film_check_v2.py 76/76, test_film_export_v2.py 21/21),
+  re-run in build + skill + program copies; director 67/67 + 19/19;
+  demo proofs byte-identical in all three copies (sha256
+  a15e4a94f531232f11c7fa9ea72fe41e0970cd6ecb29bfe9e2f9d0388113ff3c).
+  SKILL.md now says 831/831 and carries the loopcheck bullet;
+  api-inventory.md carries the dated loopcheck entry (check-v2 68/68
+  corrected to 76/76).
+- **Discovery (subagent, 2026-12-07 ~22:05 +03):** Hao0321/Editkin
+  STUDIED (GPL-3.0 DO-NOT-EMBED, 1,273 stars, HEAD 51b1e31 — local-first
+  Tauri editor, EditGraph + plan discipline; requirement + workflow
+  model; source frozen at 0.15.0-preview, proprietary from 0.16.0);
+  kajisho5/ffmpeg-skill STUDIED (MIT, 14,966 stars, HEAD f282621 — 41
+  local FFmpeg tools + MCP + SPEC contract + probe→edit→verify + HTML
+  review page; PORT CANDIDATE, strongest Python/FFmpeg verification
+  model yet); gooseworks-ai/render-offer-ad STUDIED as a goose-skills
+  sub-skill (MIT, HEAD 885edb5, 1,387 stars — 4-beat kinetic-type offer
+  ad; PORT CANDIDATE; correction: no standalone repo exists);
+  scenario-labs/scenario-kinetic-film STUDIED as a scenario-labs/skills
+  sub-skill (MIT, parent HEAD 65cdc36, 4.9K stars — film-as-spec on a
+  beat grid, finish.py motion gates; PORT CANDIDATE; correction: no
+  standalone repo exists). Already studied, not re-studied:
+  JDhruv14/line-art-animation, xikhar/pixelcore,
+  Arekejoker/sprite-turntable (stale queue pointers removed). New queue:
+  varghq/skills kinetic-type-art (HIGH), akais-alt/ai-motion-design-skills
+  kinetic-typography, metiutek/editorvideo-ai kinetic-typography (LOW).
+  Discovery log 527 → 585 lines (append-only, verified).
 - **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
 
 ## Verified state 2026-12-07 (skill-audit run, this skill rotation)
