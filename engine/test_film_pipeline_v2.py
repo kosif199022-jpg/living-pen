@@ -7113,6 +7113,127 @@ def test_render_rhythm_reel_bytes_are_stable():
             raise AssertionError("tampered plan was not refused")
 
 
+def test_beat_probe_plan_counts_one_probe_per_beat():
+    from film_pipeline import (beat_grid_plan, beat_probe_plan,
+                               rhythm_sheet_plan)
+    grid = beat_grid_plan(120, 6.0, fps=24)
+    plan = rhythm_sheet_plan(
+        grid,
+        shots=[{"name": "Hook", "start": 0.0, "end": 1.5},
+               {"name": "Body", "start": 1.5, "end": 3.0},
+               {"name": "Burst", "start": 3.0, "end": 6.0}],
+        hook_s=1.0, burst_s=3.0)
+    assert plan["ok"], plan["errors"]
+    probe = beat_probe_plan(plan)
+    assert probe["ok"], probe["errors"]
+    assert probe["probe_count"] == 12
+    assert len(probe["probes"]) == 12
+    assert probe["probes"][0] == {"beat": 0, "t": 0.0, "frame": 0,
+                                  "bar_start": True}
+    assert probe["probes"][4]["bar_start"] is True
+    assert probe["probes"][5]["bar_start"] is False
+    assert probe["probes"][11]["t"] == 5.5
+    assert probe["cols"] == 4
+    assert probe["rows"] == 3
+    assert probe["sheet_width"] == 1080
+    assert probe["sheet_height"] == 3 * (480 + 28)
+    assert beat_probe_plan(plan)["fingerprint"] \
+        == probe["fingerprint"]
+    # Bad geometry is refused.
+    assert beat_probe_plan(plan, cols=0)["ok"] is False
+    # A tampered sheet fingerprint is refused.
+    tampered = dict(plan)
+    tampered["fingerprint"] = "0" * 64
+    assert beat_probe_plan(tampered)["ok"] is False
+
+
+def test_beat_probe_sheet_refuses_solid_and_frozen_frames():
+    from PIL import Image, ImageDraw
+
+    from film_pipeline import (beat_grid_plan, beat_probe_plan,
+                               draw_beat_probe_sheet,
+                               rhythm_sheet_plan)
+    grid = beat_grid_plan(120, 6.0, fps=24)
+    plan = rhythm_sheet_plan(
+        grid,
+        shots=[{"name": "Hook", "start": 0.0, "end": 1.5},
+               {"name": "Body", "start": 1.5, "end": 3.0},
+               {"name": "Burst", "start": 3.0, "end": 6.0}],
+        hook_s=1.0, burst_s=3.0)
+    probe = beat_probe_plan(plan)
+    assert probe["ok"], probe["errors"]
+    # A solid frame on beat 0 is refused, with the beat named.
+    solid = Image.new("RGB", (540, 960), (8, 14, 30))
+    try:
+        draw_beat_probe_sheet(probe, plan,
+                              draw=lambda p, t: solid)
+    except ValueError as exc:
+        assert "solid" in str(exc)
+        assert "beat 0" in str(exc)
+    else:
+        raise AssertionError("solid probe frame was not refused")
+    # A draw that never changes is refused at beat 1 as frozen.
+    frozen = Image.new("RGB", (540, 960), (8, 14, 30))
+    ImageDraw.Draw(frozen).ellipse([100, 100, 200, 200],
+                                   fill=(255, 176, 92))
+    try:
+        draw_beat_probe_sheet(probe, plan,
+                              draw=lambda p, t: frozen)
+    except ValueError as exc:
+        assert "frozen" in str(exc)
+        assert "beat 1" in str(exc)
+    else:
+        raise AssertionError("frozen probe frames were not refused")
+    # The real draw passes and tiles 12 thumbnails.
+    sheet = draw_beat_probe_sheet(probe, plan)
+    assert sheet.size == (1080, 1524)
+    assert sheet.mode == "RGB"
+
+
+def test_render_rhythm_reel_with_probe_writes_sheet_and_keeps_bytes():
+    import os
+    import tempfile
+
+    from film_pipeline import (beat_grid_plan, beat_probe_plan,
+                               render_beat_probe_sheet,
+                               render_rhythm_reel,
+                               rhythm_sheet_plan)
+    grid = beat_grid_plan(120, 6.0, fps=24)
+    plan = rhythm_sheet_plan(
+        grid,
+        shots=[{"name": "Hook", "start": 0.0, "end": 1.5},
+               {"name": "Body", "start": 1.5, "end": 3.0},
+               {"name": "Burst", "start": 3.0, "end": 6.0}],
+        hook_s=1.0, burst_s=3.0)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        plain = render_rhythm_reel(
+            plan, os.path.join(tmp, "plain"), overwrite=True)
+        probed = render_rhythm_reel(
+            plan, os.path.join(tmp, "probed"), overwrite=True,
+            probe=True)
+        # The probe does not touch the encode: same bytes.
+        assert probed["sha256"] == plain["sha256"]
+        assert probed["probe"]["ok"] is True
+        assert probed["probe"]["probe_count"] == 12
+        assert len(probed["probe"]["probes"]) == 12
+        assert probed["probe"]["probes"][0]["beat"] == 0
+        assert os.path.exists(probed["probe"]["out_png"])
+        assert probed["probe"]["sheet_width"] == 1080
+        # A tampered probe plan is refused at the sheet render.
+        probe = beat_probe_plan(plan)
+        tampered = dict(probe)
+        tampered["fingerprint"] = "0" * 64
+        try:
+            render_beat_probe_sheet(
+                tampered, plan, os.path.join(tmp, "sheet"),
+                overwrite=True)
+        except ValueError as exc:
+            assert "fingerprint mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered probe plan was not refused")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

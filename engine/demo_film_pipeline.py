@@ -1125,7 +1125,11 @@ def main():
     assert rhythm_plan["ok"], rhythm_plan["errors"]
     rhythm_video = render_rhythm_reel(
         rhythm_plan, os.path.join(OUT_DIR, "rhythm_sheet"),
-        overwrite=True)
+        overwrite=True, probe=True)
+    assert rhythm_video["probe"]["ok"], rhythm_video["probe"]
+    assert rhythm_video["probe"]["probe_count"] == 12
+    print("beat probe sheet:", rhythm_video["probe"]["out_png"],
+          rhythm_video["probe"]["sha256"][:16])
     rhythm_delivery = verify_delivery(
         rhythm_video["out_mp4"],
         {"duration_s": 6.0, "width": 540, "height": 960,

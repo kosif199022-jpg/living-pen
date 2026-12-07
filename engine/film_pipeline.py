@@ -354,6 +354,10 @@ __all__ = [
     "draw_rhythm_frame",
     "rhythm_frame_hash",
     "render_rhythm_reel",
+    "beat_probe_plan",
+    "draw_beat_probe_sheet",
+    "beat_probe_sheet_hash",
+    "render_beat_probe_sheet",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -20825,13 +20829,16 @@ def rhythm_frame_hash(plan, t):
 
 def render_rhythm_reel(plan, out_dir,
                        filename="rhythm_sheet.mp4",
-                       overwrite=False):
+                       overwrite=False, probe=False):
     """Render a rhythm-sheet reel to MP4.
 
     The render is refused unless the plan is ``ok`` and a fresh
     recomputation from its inputs reproduces its fingerprint.
     Before encoding, the mid-time frame hash is computed twice
     and compared, proving the render path is deterministic.
+    With ``probe=True`` the kadr beat-frame probe runs first:
+    one frame per beat is drawn into a contact sheet and the
+    encode is refused if any beat draws solid or frozen.
     Frames stream to a local ffmpeg (libx264, yuv420p, 4 Mbps,
     faststart, no audio). Returns a JSON-serialisable report.
     Refuses to overwrite an existing MP4 unless
@@ -20912,6 +20919,20 @@ def render_rhythm_reel(plan, out_dir,
     # encoded bytes.
     deterministic = (rhythm_frame_hash(plan, mid)
                      == rhythm_frame_hash(plan, mid))
+    # kadr model (MIT, studied 2026-12-07): one frame per beat
+    # is checked before the full render. With probe=True the
+    # beat-probe contact sheet is drawn first and the encode is
+    # refused if any beat draws solid or frozen -- the film must
+    # be moving where the music says it should.
+    probe_report = None
+    if probe:
+        probe_plan = beat_probe_plan(plan)
+        if not probe_plan["ok"]:
+            raise ValueError("beat probe plan not ok: "
+                             + "; ".join(probe_plan["errors"]))
+        probe_report = render_beat_probe_sheet(
+            probe_plan, plan, out_dir,
+            filename="beat_probe_sheet.png", overwrite=overwrite)
     # One encoder thread: libx264's threaded lookahead /
     # rate-control decisions vary with thread scheduling on a
     # shared-CPU machine, so a multi-threaded encode of the
@@ -20966,6 +20987,266 @@ def render_rhythm_reel(plan, out_dir,
             "burst_beat": plan["burst_beat"],
             "rest_beat_s": plan["rest_beat_s"],
             "deterministic": bool(deterministic),
+            "probe": probe_report,
             "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def beat_probe_plan(sheet_plan, cols=4, thumb_w=270, thumb_h=480):
+    """Plan the kadr beat-frame probe: one frame per beat.
+
+    The probe list is one entry per beat of the sheet's beat
+    grid (beat index, time, frame index, bar start), plus the
+    contact-sheet geometry: thumbnails tile left to right,
+    top to bottom, each with a label strip underneath. The
+    sheet plan is recomputed from its inputs first, so a
+    tampered fingerprint cannot smuggle in a stale probe list.
+    Returns ``{"ok": True, "fingerprint": ...}`` or
+    ``{"ok": False, "errors": [...]}``.
+    """
+    import hashlib
+    import json
+    import math
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(sheet_plan, dict) or not sheet_plan.get("ok") \
+            or "fingerprint" not in sheet_plan:
+        errors.append("sheet_plan must be an ok rhythm_sheet_plan")
+        return plan
+    try:
+        expect_grid = beat_grid_plan(
+            sheet_plan["bpm"], sheet_plan["duration_s"],
+            fps=sheet_plan["fps"],
+            beats_per_bar=sheet_plan["beats_per_bar"])
+    except (ValueError, TypeError, KeyError) as exc:
+        errors.append("sheet_plan is not a valid beat grid: "
+                      + str(exc))
+        return plan
+    if not expect_grid["ok"] \
+            or expect_grid["fingerprint"] \
+            != sheet_plan["grid_fingerprint"]:
+        errors.append("sheet_plan grid fingerprint mismatch")
+        return plan
+    try:
+        expect = rhythm_sheet_plan(
+            expect_grid, shots=sheet_plan["shots"],
+            hook_s=sheet_plan["hook_s"], burst_s=sheet_plan["burst_s"],
+            fps=sheet_plan["fps"], width=sheet_plan["width"],
+            height=sheet_plan["height"])
+    except (ValueError, TypeError, KeyError) as exc:
+        errors.append("sheet_plan is not a valid rhythm sheet: "
+                      + str(exc))
+        return plan
+    if not expect["ok"] \
+            or expect["fingerprint"] != sheet_plan["fingerprint"]:
+        errors.append("sheet_plan fingerprint mismatch")
+        return plan
+    if not isinstance(cols, int) or isinstance(cols, bool) \
+            or not 1 <= cols <= 8:
+        errors.append("cols must be an integer 1..8")
+        return plan
+    if not isinstance(thumb_w, int) or isinstance(thumb_w, bool) \
+            or not 90 <= thumb_w <= 540:
+        errors.append("thumb_w must be an integer 90..540")
+        return plan
+    if not isinstance(thumb_h, int) or isinstance(thumb_h, bool) \
+            or not 160 <= thumb_h <= 960:
+        errors.append("thumb_h must be an integer 160..960")
+        return plan
+    probes = [{"beat": b["beat"], "t": b["t"], "frame": b["frame"],
+               "bar_start": bool(b["bar_start"])}
+              for b in expect_grid["beats"]]
+    label_h = 28
+    rows = int(math.ceil(len(probes) / cols)) if probes else 0
+    sheet_w = cols * thumb_w
+    sheet_h = rows * (thumb_h + label_h)
+    fingerprint = hashlib.sha256(json.dumps(
+        {"sheet_fingerprint": sheet_plan["fingerprint"],
+         "cols": cols, "thumb_w": thumb_w, "thumb_h": thumb_h},
+        sort_keys=True).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "errors": [],
+                 "fingerprint": fingerprint,
+                 "sheet_fingerprint": sheet_plan["fingerprint"],
+                 "cols": cols, "thumb_w": thumb_w,
+                 "thumb_h": thumb_h, "label_h": label_h,
+                 "rows": rows, "sheet_width": sheet_w,
+                 "sheet_height": sheet_h, "probes": probes,
+                 "probe_count": len(probes),
+                 "bpm": sheet_plan["bpm"],
+                 "duration_s": sheet_plan["duration_s"],
+                 "fps": sheet_plan["fps"]})
+    return plan
+
+
+def draw_beat_probe_sheet(probe_plan, sheet_plan, draw=None):
+    """Draw one probe frame per beat into a contact sheet.
+
+    Each probe frame is drawn with ``draw`` (default
+    :func:`draw_rhythm_frame`) at its beat time, shrunk to a
+    thumbnail, and checked before it is tiled: a solid frame
+    (zero pixel spread) or a frame identical to the previous
+    probe's is refused -- a blank or frozen beat means the
+    film is not moving where the music says it should.
+    Thumbnails tile left to right, top to bottom, each with a
+    ``B<beat> <t>s`` label; bar starts get a gold ``BAR`` tag.
+    Returns the sheet as a PIL RGB image. Raises ValueError
+    naming the beat on a failed probe.
+    """
+    import hashlib
+
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(probe_plan, dict) or not probe_plan.get("ok") \
+            or "fingerprint" not in probe_plan:
+        raise ValueError("beat probe plan must be an ok plan")
+    if not isinstance(sheet_plan, dict) or not sheet_plan.get("ok") \
+            or "fingerprint" not in sheet_plan:
+        raise ValueError("rhythm sheet plan must be an ok plan")
+    if probe_plan["sheet_fingerprint"] != sheet_plan["fingerprint"]:
+        raise ValueError(
+            "beat probe plan does not match the rhythm sheet plan")
+    if draw is None:
+        draw = draw_rhythm_frame
+    if not callable(draw):
+        raise ValueError("draw must be a callable taking (plan, t)")
+    cols = probe_plan["cols"]
+    thumb_w = probe_plan["thumb_w"]
+    thumb_h = probe_plan["thumb_h"]
+    label_h = probe_plan["label_h"]
+    width = sheet_plan["width"]
+    height = sheet_plan["height"]
+    sheet = Image.new("RGB", (probe_plan["sheet_width"],
+                              probe_plan["sheet_height"]),
+                      (8, 14, 30))
+    sheet_draw = ImageDraw.Draw(sheet)
+    gold = (255, 176, 92)
+    white = (235, 235, 225)
+    label_font = _reading_font_for("B0 0.00s", 16, bold=True)
+    bar_font = _reading_font_for("BAR", 14, bold=True)
+    prev_hash = None
+    for index, probe in enumerate(probe_plan["probes"]):
+        frame = draw(sheet_plan, probe["t"])
+        if not isinstance(frame, Image.Image) \
+                or frame.size != (width, height):
+            raise ValueError(
+                "probe frame for beat " + str(probe["beat"])
+                + " must be a " + str(width) + "x" + str(height)
+                + " image")
+        rgb = frame.convert("RGB")
+        arr = np.asarray(rgb)
+        # Per-channel spread: a solid colour has a different
+        # value in each channel, so the whole-array std is
+        # non-zero even for a blank frame -- only a channel
+        # that never varies anywhere counts as solid.
+        if float(arr.std(axis=(0, 1)).max()) == 0.0:
+            raise ValueError(
+                "probe frame for beat " + str(probe["beat"])
+                + " at " + str(probe["t"]) + "s is solid: "
+                "the film draws nothing on that beat")
+        frame_hash = hashlib.sha256(arr.tobytes()).hexdigest()
+        if prev_hash is not None and frame_hash == prev_hash:
+            raise ValueError(
+                "probe frame for beat " + str(probe["beat"])
+                + " at " + str(probe["t"]) + "s is identical to "
+                "the previous beat: the film is frozen there")
+        prev_hash = frame_hash
+        thumb = rgb.resize((thumb_w, thumb_h), Image.LANCZOS)
+        col = index % cols
+        row = index // cols
+        x0 = col * thumb_w
+        y0 = row * (thumb_h + label_h)
+        sheet.paste(thumb, (x0, y0))
+        label = "B" + str(probe["beat"]) + " " \
+            + ("%.2f" % probe["t"]) + "s"
+        sheet_draw.text((x0 + 8, y0 + thumb_h + 5),
+                        label, font=label_font, fill=white)
+        if probe["bar_start"]:
+            bar_w = sheet_draw.textlength("BAR", font=bar_font)
+            sheet_draw.text((x0 + thumb_w - bar_w - 8,
+                             y0 + thumb_h + 6),
+                            "BAR", font=bar_font, fill=gold)
+    return sheet
+
+
+def beat_probe_sheet_hash(probe_plan, sheet_plan, draw=None):
+    """SHA-256 of a beat-probe contact sheet's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_beat_probe_sheet(probe_plan, sheet_plan,
+                              draw=draw).tobytes()).hexdigest()
+
+
+def render_beat_probe_sheet(probe_plan, sheet_plan, out_dir,
+                            filename="beat_probe_sheet.png",
+                            draw=None, overwrite=False):
+    """Write the beat-probe contact sheet to PNG.
+
+    The probe plan is recomputed from the sheet plan first, so
+    a tampered fingerprint cannot smuggle in a stale probe
+    list. Each probe frame is drawn (and checked solid/frozen
+    by :func:`draw_beat_probe_sheet`) and its hash recorded in
+    the report, so the sheet can be re-verified later without
+    re-rendering the film. Returns a JSON-serialisable report.
+    Refuses to overwrite an existing PNG unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import os
+
+    if not isinstance(probe_plan, dict) or not probe_plan.get("ok") \
+            or "fingerprint" not in probe_plan:
+        errors = probe_plan.get("errors") \
+            if isinstance(probe_plan, dict) \
+            else ["beat probe plan must be a dict"]
+        raise ValueError("beat probe plan not ok: "
+                         + "; ".join(errors))
+    expect = beat_probe_plan(sheet_plan, cols=probe_plan["cols"],
+                             thumb_w=probe_plan["thumb_w"],
+                             thumb_h=probe_plan["thumb_h"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != probe_plan["fingerprint"]:
+        raise ValueError(
+            "beat probe plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".png"):
+        raise ValueError("filename must be a plain .png file name")
+    out_png = os.path.join(out_dir, filename)
+    if os.path.exists(out_png) and not overwrite:
+        raise ValueError(str(out_png) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+    sheet = draw_beat_probe_sheet(probe_plan, sheet_plan, draw=draw)
+    sheet.save(out_png)
+    if draw is None:
+        draw = draw_rhythm_frame
+    probes = []
+    for probe in probe_plan["probes"]:
+        frame = draw(sheet_plan, probe["t"])
+        probes.append({"beat": probe["beat"], "t": probe["t"],
+                       "frame": probe["frame"],
+                       "bar_start": probe["bar_start"],
+                       "hash": hashlib.sha256(
+                           frame.convert("RGB").tobytes()
+                           ).hexdigest()})
+    digest = hashlib.sha256()
+    with open(out_png, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_png": str(out_png),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_png),
+            "probes": probes, "probe_count": len(probes),
+            "sheet_width": probe_plan["sheet_width"],
+            "sheet_height": probe_plan["sheet_height"],
+            "cols": probe_plan["cols"], "rows": probe_plan["rows"],
+            "fingerprint": probe_plan["fingerprint"],
             "local_only": True, "paid_routes": False,
             "network_routes": False}
