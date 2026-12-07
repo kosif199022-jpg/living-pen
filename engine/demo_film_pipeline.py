@@ -54,6 +54,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            draw_flip_frame, draw_lower_third_frame,
                            draw_reading_frame,
                            draw_scene_graph_frame,
+                           draw_split_talking_head_frame,
                            draw_stage_story_frame,
                            draw_wireframe_reveal_frame,
                            dual_master_audio_plan,
@@ -73,6 +74,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            render_rhythm_reel,
                            render_scene_graph, render_scene_json,
                            render_scrub_piece,
+                           render_split_talking_head_reel,
                            render_stage_story_reel,
                            render_style_batch, render_style_piece,
                            render_taste_reel,
@@ -94,6 +96,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            run_pipeline, scene_graph_plan,
                            save_reel_manifest,
                            safe_area_contact_sheet_plan, scrub_timeline_plan,
+                           split_talking_head_plan,
                            stage_story_plan,
                            story_grammar_plan, style_batch_plan,
                            style_kit_plan,
@@ -1370,6 +1373,55 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(story_video, fh, indent=2, ensure_ascii=False)
 
+    # Split-animated talking-head: the open-edits flagship --
+    # live band below, animated slot above, captions on the line.
+    split_words = []
+    _split_t = 0.0
+    for _w, _d in [("The", 0.25), ("pen", 0.25), ("draws", 0.35),
+                   ("each", 0.25), ("frame", 0.35), ("on", 0.20),
+                   ("its", 0.20), ("own", 0.25), ("beat.", 0.35),
+                   ("Watch", 0.30), ("the", 0.20), ("count", 0.35),
+                   ("climb", 0.35), ("while", 0.25), ("the", 0.20),
+                   ("card", 0.30), ("springs", 0.35), ("in", 0.20),
+                   ("when", 0.25), ("the", 0.20), ("word", 0.30),
+                   ("says", 0.30), ("so.", 0.35)]:
+        split_words.append({"w": _w, "s": round(_split_t, 3),
+                            "e": round(_split_t + _d, 3)})
+        _split_t += _d
+    split_sections = [
+        {"name": "Code-drawn frames", "anchor": "draws",
+         "text": "Every frame is Pillow and math.",
+         "graphic": {"kind": "card", "band": "slot"}},
+        {"name": "Count the beats", "anchor": "count",
+         "text": "The counter climbs on the word.",
+         "graphic": {"kind": "counter", "band": "slot"},
+         "punch_in": True},
+        {"name": "Spring entrance", "anchor": "springs",
+         "text": "The card rises when the word says so.",
+         "graphic": {"kind": "spring", "band": "slot"}},
+    ]
+    split_plan = split_talking_head_plan(
+        split_words, split_sections, speaker_name="Living Pen")
+    assert split_plan["ok"], split_plan["errors"]
+    split_video = render_split_talking_head_reel(
+        split_plan, os.path.join(OUT_DIR, "split_talking_head"),
+        overwrite=True)
+    split_delivery = verify_delivery(
+        split_video["out_mp4"],
+        {"duration_s": 6.35, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert split_delivery["ok"], split_delivery
+    split_video["delivery"] = split_delivery
+    print("split_talking_head:", split_video["frames"], "frames,",
+          split_video["section_count"], "sections,",
+          split_video["cue_count"], "cues, delivery ok:",
+          split_delivery["ok"])
+    print("wrote", split_video["out_mp4"],
+          split_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "split_talking_head_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(split_video, fh, indent=2, ensure_ascii=False)
+
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
     wire_elements = [
@@ -1527,6 +1579,7 @@ def main():
                    "rhythm_sheet": rhythm_video,
                    "template_pack": pack_video,
                    "stage_story": story_video,
+                   "split_talking_head": split_video,
                    "wireframe_reveal": wire_video,
                    "reel_manifest": manifest_video,
                    "delivery": delivery_video}, fh, indent=2)

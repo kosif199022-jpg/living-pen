@@ -394,6 +394,13 @@ __all__ = [
     "draw_stage_story_frame",
     "stage_story_frame_hash",
     "render_stage_story_reel",
+    # Split-animated talking-head (kevinbadi/open-edits study,
+    # MIT -- model only).
+    "SPLIT_TALKING_HEAD_THEME",
+    "split_talking_head_plan",
+    "draw_split_talking_head_frame",
+    "split_talking_head_frame_hash",
+    "render_split_talking_head_reel",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -23745,6 +23752,643 @@ def render_stage_story_reel(plan, out_dir,
             "duration": float(duration), "fps": fps,
             "width": width, "height": height,
             "panel_count": plan["panel_count"],
+            "cue_count": plan["cue_count"],
+            "speaker_name": plan["speaker_name"],
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+SPLIT_TALKING_HEAD_THEME = {
+    "slot": (10, 16, 30),
+    "band": (32, 38, 52),
+    "paper": (243, 239, 229),
+    "ink": (18, 20, 26),
+    "accent": (239, 104, 30),
+    "line": (29, 74, 165),
+    "card": (255, 255, 255),
+    "grey": (129, 149, 176),
+}
+# PACK LOCK numbers from kevinbadi/open-edits
+# split-animated-talking-head (MIT -- studied 2026-12-07, model
+# only, no code copied): the live band is 1056x960 at y=936 in a
+# 1080x1920 frame, the animation slot is everything above it.
+SPLIT_BAND_W = 1056
+SPLIT_BAND_H = 960
+SPLIT_BAND_Y = 936
+SPLIT_GRAPHIC_MAX_EARLY_S = 0.1
+SPLIT_GRAPHIC_KINDS = ("card", "logo", "counter", "gif", "spring")
+SPLIT_MOVING_KINDS = ("counter", "gif", "spring")
+SPLIT_BANDS = ("slot", "band")
+SPLIT_PUNCH_IN_S = 0.4
+
+
+def split_talking_head_plan(words, sections, speaker_name="Speaker",
+                            width=540, height=960, fps=24):
+    """Plan a split-animated talking-head vertical short.
+
+    The kevinbadi/open-edits split-animated-talking-head model
+    (MIT -- studied 2026-12-07, model only, no code copied): a
+    1080x1920 short with the talking head in a rounded live band
+    (1056x960 at y=936, PACK LOCK) and a dense animated slot
+    above it, captions resting on the accent split line. The
+    clip's audio is the master timeline: every section cuts at
+    a spoken anchor word, its ``t0`` is that word's start, and
+    its graphic lands ON the word -- at most 0.1 s early, never
+    while the speaker is still winding up to say it. The
+    one-moving-stream-per-band lane guard refuses two moving
+    graphics (counter, gif, spring) in the same band whose
+    windows overlap -- a graphic that starts 0.1 s early can
+    collide with the previous section's moving stream. Captions
+    are cues of at most 5 words or 2.4 s, breaking on
+    punctuation (the shared cue builder). Returns
+    ``{\"ok\": True, \"fingerprint\": ...}`` or
+    ``{\"ok\": False, \"errors\": [...]}``.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not isinstance(speaker_name, str) \
+            or not speaker_name.strip() \
+            or len(speaker_name.strip()) > 60:
+        errors.append("speaker_name must be a non-empty string of "
+                      "at most 60 characters")
+        return plan
+    speaker_name = speaker_name.strip()
+    try:
+        clean_words = _stage_story_clean_words(words)
+    except (ValueError, TypeError, KeyError) as exc:
+        errors.append(str(exc))
+        return plan
+    duration = clean_words[-1]["e"]
+    if not 0.5 <= duration <= 120.0:
+        errors.append("speech duration must be 0.5..120.0 s")
+        return plan
+    if not isinstance(sections, list) or not sections:
+        errors.append("sections must be a non-empty list")
+        return plan
+    section_inputs = []
+    resolved = []
+    prev_t0 = None
+    for i, section in enumerate(sections):
+        if not isinstance(section, dict):
+            errors.append("section " + str(i) + " must be a dict")
+            return plan
+        name = section.get("name")
+        if not isinstance(name, str) or not name.strip() \
+                or len(name.strip()) > 60:
+            errors.append("section " + str(i) + " needs a name of "
+                          "at most 60 characters")
+            return plan
+        text = section.get("text", "")
+        if not isinstance(text, str) or len(text.strip()) > 200:
+            errors.append("section " + str(i) + " (" + repr(name.strip())
+                          + ") needs text of at most 200 characters")
+            return plan
+        punch_in = section.get("punch_in", False)
+        if not isinstance(punch_in, bool):
+            errors.append("section " + str(i) + " (" + repr(name.strip())
+                          + ") punch_in must be a bool")
+            return plan
+        graphic = section.get("graphic")
+        if not isinstance(graphic, dict):
+            errors.append("section " + str(i) + " (" + repr(name.strip())
+                          + ") needs a graphic dict")
+            return plan
+        kind = graphic.get("kind", "card")
+        if kind not in SPLIT_GRAPHIC_KINDS:
+            errors.append("section " + str(i) + " (" + repr(name.strip())
+                          + ") graphic kind must be one of "
+                          + ", ".join(SPLIT_GRAPHIC_KINDS))
+            return plan
+        band = graphic.get("band", "slot")
+        if band not in SPLIT_BANDS:
+            errors.append("section " + str(i) + " (" + repr(name.strip())
+                          + ") graphic band must be slot or band")
+            return plan
+        try:
+            anchor_i = _stage_story_find_word(
+                clean_words, section.get("anchor"),
+                after=section.get("after"))
+        except (ValueError, TypeError, KeyError) as exc:
+            errors.append("section " + str(i) + " (" + repr(name.strip())
+                          + "): " + str(exc))
+            return plan
+        anchor_word = clean_words[anchor_i]
+        t0 = anchor_word["s"]
+        start = graphic.get("start", t0)
+        if not _scene_json_number(start):
+            errors.append("section " + str(i) + " (" + repr(name.strip())
+                          + ") graphic start must be a number")
+            return plan
+        start = round(float(start), 3)
+        if start < anchor_word["s"] - SPLIT_GRAPHIC_MAX_EARLY_S - 1e-9 \
+                or start > anchor_word["e"] + 1e-9:
+            errors.append(
+                "section " + str(i) + " (" + repr(name.strip())
+                + ") graphic starts at " + str(start)
+                + " s but its anchor word " + repr(anchor_word["w"])
+                + " runs " + str(anchor_word["s"]) + " s to "
+                + str(anchor_word["e"])
+                + " s: a graphic lands on its word, at most "
+                + str(SPLIT_GRAPHIC_MAX_EARLY_S)
+                + " s early")
+            return plan
+        if prev_t0 is not None and t0 <= prev_t0:
+            errors.append("section " + str(i) + " (" + repr(name.strip())
+                          + ") cuts at " + str(t0)
+                          + " s, not after the previous section at "
+                          + str(prev_t0)
+                          + " s: sections must resolve in spoken order")
+            return plan
+        section_inputs.append({
+            "name": name.strip(), "text": text.strip(),
+            "anchor": section.get("anchor").strip()
+            if isinstance(section.get("anchor"), str)
+            else section.get("anchor"),
+            "after": section.get("after"),
+            "graphic": {"kind": kind, "band": band,
+                        "start": start},
+            "punch_in": punch_in})
+        resolved.append({
+            "name": name.strip(), "text": text.strip(),
+            "anchor": anchor_word["w"], "anchor_index": anchor_i,
+            "t0": t0, "exit": None,
+            "graphic": {"kind": kind, "band": band,
+                        "start": start},
+            "punch_in": punch_in})
+        prev_t0 = t0
+    for j, section in enumerate(resolved):
+        section["exit"] = round(
+            resolved[j + 1]["t0"] if j + 1 < len(resolved)
+            else duration, 3)
+    # One moving stream per band: a graphic that starts early can
+    # overlap the previous section's moving graphic in the same
+    # band, and two moving streams in one band are refused.
+    for a in resolved:
+        if a["graphic"]["kind"] not in SPLIT_MOVING_KINDS:
+            continue
+        for b in resolved:
+            if b is a or b["graphic"]["kind"] \
+                    not in SPLIT_MOVING_KINDS:
+                continue
+            if b["graphic"]["band"] != a["graphic"]["band"]:
+                continue
+            if b["graphic"]["start"] < a["exit"] \
+                    and a["graphic"]["start"] < b["exit"]:
+                errors.append(
+                    "lane guard: moving graphics "
+                    + repr(a["name"]) + " (" + a["graphic"]["kind"]
+                    + ") and " + repr(b["name"]) + " ("
+                    + b["graphic"]["kind"] + ") overlap in the "
+                    + a["graphic"]["band"]
+                    + " band; one moving stream per band")
+                return plan
+    cues = _stage_story_build_cues(clean_words)
+    fingerprint = hashlib.sha256(json.dumps(
+        {"words": clean_words, "sections": section_inputs,
+         "speaker_name": speaker_name,
+         "width": width, "height": height, "fps": fps},
+        sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "errors": [],
+                 "fingerprint": fingerprint,
+                 "words": clean_words, "sections": resolved,
+                 "section_inputs": section_inputs,
+                 "cues": cues, "cue_count": len(cues),
+                 "section_count": len(resolved),
+                 "speaker_name": speaker_name,
+                 "duration": duration, "duration_s": duration,
+                 "total_frames": int(round(duration * fps)),
+                 "width": width, "height": height, "fps": fps,
+                 "theme": "split-talking-head",
+                 "band_w": SPLIT_BAND_W, "band_h": SPLIT_BAND_H,
+                 "band_y": SPLIT_BAND_Y,
+                 "max_early_s": SPLIT_GRAPHIC_MAX_EARLY_S})
+    return plan
+
+
+def draw_split_talking_head_frame(plan, t):
+    """One split-animated talking-head frame: slot, line, band.
+
+    A pure function of ``(plan, t)`` at the plan's size. The
+    animation slot above the split line carries the active
+    section's graphic -- a card with its name and text, a logo
+    badge, a rolling counter, an animated stripe gif, or a
+    spring card rising 24 px in its first 0.25 s. The accent
+    split line is the caption line: the current cue rests on
+    it, spoken words white, the sounding word accent and
+    underlined, coming words dimmed to 38%. Below it the live
+    band (1056x960 at y=936, PACK LOCK) holds the speaker feed
+    -- a face silhouette placeholder (real footage replaces it
+    at edit time) with a lower-third name chip; a punch-in
+    section zooms the band out by up to 10 px in its first
+    0.4 s. A graphic in the ``band`` lane draws as a chip over
+    the top of the live band instead. No gradient anywhere --
+    the bands meet in dry cuts, as the studied skill demands.
+    """
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        raise ValueError("split talking head plan must be an ok plan")
+    if not _scene_json_number(t) or not 0.0 <= float(t) \
+            <= plan["duration"]:
+        raise ValueError("t must be within the split duration")
+    t = float(t)
+    width, height = plan["width"], plan["height"]
+    duration = plan["duration"]
+    theme = SPLIT_TALKING_HEAD_THEME
+    slot_fill = tuple(theme["slot"])
+    band_fill = tuple(theme["band"])
+    paper = tuple(theme["paper"])
+    ink = tuple(theme["ink"])
+    accent = tuple(theme["accent"])
+    card_fill = tuple(theme["card"])
+    grey = tuple(theme["grey"])
+    sc = width / 1080.0
+    band_x0 = round(12 * sc)
+    band_y0 = round(SPLIT_BAND_Y * sc)
+    band_w = round(SPLIT_BAND_W * sc)
+    band_h = round(SPLIT_BAND_H * sc)
+    line_h = max(3, round(6 * sc))
+    frame = Image.new("RGB", (width, height), slot_fill)
+    draw = ImageDraw.Draw(frame)
+    active = None
+    for section in plan["sections"]:
+        if section["t0"] <= t < section["exit"]:
+            active = section
+            break
+    if active is None and t >= plan["duration"]:
+        active = plan["sections"][-1]
+    # --- Animation slot: the active section's graphic. ---
+    if active is not None \
+            and active["graphic"]["band"] == "slot" \
+            and t >= active["graphic"]["start"]:
+        kind = active["graphic"]["kind"]
+        sx0 = round(40 * sc)
+        sy0 = round(60 * sc)
+        sw = round(1000 * sc)
+        inset = round(40 * sc)
+        cx0, cy0 = sx0 + inset, sy0 + inset
+        cx1 = sx0 + sw - inset
+        rise = 0
+        if kind == "spring":
+            p = min(1.0, (t - active["graphic"]["start"]) / 0.25)
+            ease = 1.0 - (1.0 - p) ** 3
+            rise = round(24 * sc * (1.0 - ease))
+        cy0 += rise
+        shadow = round(8 * sc)
+        border = max(2, round(4 * sc))
+        pad = max(12, round(28 * sc))
+        title_px = max(18, round(44 * sc))
+        body_px = max(16, round(34 * sc))
+        title_font = _reading_font_for(active["name"], title_px,
+                                       bold=True)
+        title_rtl = _reading_is_arabic(active["name"])
+        body_font = _reading_font_for(active["text"], body_px)
+        body_rtl = _reading_is_arabic(active["text"])
+        max_w = cx1 - cx0 - 2 * pad
+        lines = []
+        line_text = ""
+        for word in active["text"].split():
+            trial = word if not line_text else line_text + " " + word
+            if draw.textlength(
+                    trial, font=body_font,
+                    direction="rtl" if body_rtl else "ltr",
+                    language="ar" if body_rtl else None) <= max_w:
+                line_text = trial
+            else:
+                if line_text:
+                    lines.append(line_text)
+                line_text = word
+        if line_text:
+            lines.append(line_text)
+        # The card fits its content, as in the stage-story card.
+        extra = 0
+        if kind == "counter":
+            extra = round(90 * sc)
+        if kind == "gif":
+            extra = round(70 * sc)
+        cy1 = cy0 + pad + title_px + pad \
+            + len(lines) * (body_px + 6) + extra + pad
+        draw.rectangle([cx0 + shadow, cy0 + shadow,
+                        cx1 + shadow, cy1 + shadow],
+                       fill=(0, 0, 0))
+        draw.rounded_rectangle([cx0, cy0, cx1, cy1], radius=10,
+                               fill=card_fill, outline=ink,
+                               width=border)
+        draw.text((cx0 + pad, cy0 + pad), active["name"],
+                  font=title_font, fill=ink,
+                  direction="rtl" if title_rtl else "ltr",
+                  language="ar" if title_rtl else None)
+        ty = cy0 + pad + title_px + pad
+        for line_text in lines:
+            draw.text((cx0 + pad, ty), line_text, font=body_font,
+                      fill=ink,
+                      direction="rtl" if body_rtl else "ltr",
+                      language="ar" if body_rtl else None)
+            ty += body_px + 6
+        if kind == "logo":
+            r = round(30 * sc)
+            lx = cx1 - pad - r
+            ly = cy0 + pad + title_px // 2
+            draw.ellipse([lx - r, ly - r, lx + r, ly + r],
+                         fill=accent, outline=ink, width=border)
+            letter = active["name"][:1].upper()
+            letter_font = _reading_font_for(letter, r, bold=True)
+            lw = draw.textlength(letter, font=letter_font)
+            lh = letter_font.size
+            draw.text((lx - lw / 2, ly - lh / 2), letter,
+                      font=letter_font, fill=card_fill)
+        if kind == "counter":
+            value = int((t - active["graphic"]["start"]) * 12)
+            num_font = _reading_font_for(str(value),
+                                         max(24, round(72 * sc)),
+                                         bold=True)
+            draw.text((cx0 + pad, ty + 4), str(value),
+                      font=num_font, fill=accent)
+        if kind == "gif":
+            gy0 = ty + 4
+            gy1 = gy0 + round(56 * sc)
+            stripe = round(24 * sc)
+            off = int((t - active["graphic"]["start"]) * 120) % stripe
+            for x in range(cx0 + pad - off,
+                           cx1 - pad, stripe * 2):
+                draw.rectangle([x, gy0, x + stripe, gy1],
+                               fill=accent)
+            draw.rectangle([cx0 + pad, gy0, cx1 - pad, gy1],
+                           outline=ink, width=max(2, round(3 * sc)))
+    # --- Accent split line. ---
+    draw.rectangle([0, band_y0, width, band_y0 + line_h],
+                   fill=accent)
+    # --- Captions rest on the accent line. ---
+    cue = None
+    for cand in plan["cues"]:
+        if cand["start"] <= t < cand["end"]:
+            cue = cand
+            break
+    if cue is None and t >= plan["duration"]:
+        cue = plan["cues"][-1]
+    if cue is not None:
+        cap_px = max(16, round(36 * sc))
+        cap_font = _reading_font_for(
+            " ".join(w["w"] for w in cue["words"]), cap_px,
+            bold=True)
+        space_w = draw.textlength(" ", font=cap_font)
+        widths = []
+        for w in cue["words"]:
+            widths.append(draw.textlength(w["w"], font=cap_font))
+        total = sum(widths) + space_w * (len(widths) - 1)
+        x = (width - total) / 2
+        cap_y = band_y0 - cap_px - max(8, round(14 * sc))
+        for w, w_w in zip(cue["words"], widths):
+            sounding = w["s"] <= t < w["e"]
+            spoken = t >= w["e"]
+            if sounding:
+                fill = accent
+            elif spoken:
+                fill = card_fill
+            else:
+                # Coming words dimmed to 38%, as in the
+                # stage-story seam.
+                fill = tuple(round(c * 0.38 + slot_fill[i] * 0.62)
+                             for i, c in enumerate(card_fill))
+            rtl = _reading_is_arabic(w["w"])
+            draw.text((x, cap_y), w["w"], font=cap_font, fill=fill,
+                      direction="rtl" if rtl else "ltr",
+                      language="ar" if rtl else None)
+            if sounding:
+                draw.line([x, cap_y + cap_px + 3,
+                           x + w_w, cap_y + cap_px + 3],
+                          fill=accent, width=max(2, round(3 * sc)))
+            x += w_w + space_w
+    # --- Live band: speaker feed with punch-in zoom. ---
+    expand = 0
+    if active is not None and active["punch_in"] \
+            and active["t0"] <= t < active["t0"] + SPLIT_PUNCH_IN_S:
+        p = (t - active["t0"]) / SPLIT_PUNCH_IN_S
+        expand = round(10 * sc * (1.0 - p))
+    bx0 = max(0, band_x0 - expand)
+    by0b = max(0, band_y0 + line_h - expand)
+    bx1 = min(width, band_x0 + band_w + expand)
+    by1 = min(height, band_y0 + line_h + band_h + expand)
+    draw.rounded_rectangle([bx0, by0b, bx1, by1], radius=18,
+                           fill=band_fill,
+                           outline=accent if expand else ink,
+                           width=max(2, round(4 * sc)))
+    # Face silhouette placeholder: real footage replaces it at
+    # edit time. Head + shoulders, centred in the band.
+    cx = (bx0 + bx1) // 2
+    head_r = round(90 * sc)
+    head_cy = by0b + round(band_h * 0.42)
+    draw.ellipse([cx - head_r, head_cy - head_r,
+                  cx + head_r, head_cy + head_r], fill=paper)
+    sh_w = round(220 * sc)
+    sh_h = round(130 * sc)
+    draw.rounded_rectangle(
+        [cx - sh_w // 2, head_cy + head_r - round(20 * sc),
+         cx + sh_w // 2, head_cy + head_r + sh_h],
+        radius=round(40 * sc), fill=paper)
+    # Lower-third name chip.
+    chip_font = _reading_font_for(plan["speaker_name"],
+                                  max(14, round(28 * sc)), bold=True)
+    chip_pad = max(8, round(14 * sc))
+    chip_w = draw.textlength(plan["speaker_name"],
+                             font=chip_font) + 2 * chip_pad
+    chip_h = max(24, round(44 * sc))
+    chip_x0 = bx0 + max(10, round(20 * sc))
+    chip_y0 = by1 - chip_h - max(10, round(20 * sc))
+    draw.rounded_rectangle(
+        [chip_x0, chip_y0, chip_x0 + chip_w, chip_y0 + chip_h],
+        radius=8, fill=ink)
+    draw.text((chip_x0 + chip_pad, chip_y0 + 4),
+              plan["speaker_name"], font=chip_font, fill=card_fill)
+    # A graphic in the band lane draws as a chip over the top of
+    # the live band.
+    if active is not None \
+            and active["graphic"]["band"] == "band" \
+            and t >= active["graphic"]["start"]:
+        kind = active["graphic"]["kind"]
+        gx0 = bx0 + max(10, round(20 * sc))
+        gy0 = by0b + max(10, round(20 * sc))
+        gw = round(300 * sc)
+        gh = round(90 * sc)
+        draw.rounded_rectangle([gx0, gy0, gx0 + gw, gy0 + gh],
+                               radius=10, fill=card_fill,
+                               outline=ink,
+                               width=max(2, round(3 * sc)))
+        chip_font2 = _reading_font_for(active["name"],
+                                       max(14, round(30 * sc)),
+                                       bold=True)
+        if kind == "counter":
+            value = int((t - active["graphic"]["start"]) * 12)
+            draw.text((gx0 + 12, gy0 + 12), str(value),
+                      font=chip_font2, fill=accent)
+        elif kind == "gif":
+            stripe = round(16 * sc)
+            off = int((t - active["graphic"]["start"]) * 120) \
+                % stripe
+            for x in range(int(gx0 + 12) - off,
+                           int(gx0 + gw - 12), stripe * 2):
+                draw.rectangle([x, gy0 + 12, x + stripe,
+                                gy0 + gh - 12], fill=accent)
+        else:
+            draw.text((gx0 + 12, gy0 + 12), active["name"],
+                      font=chip_font2, fill=ink)
+    return frame
+
+
+def split_talking_head_frame_hash(plan, t):
+    """SHA-256 of one split-talking-head frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_split_talking_head_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_split_talking_head_reel(plan, out_dir,
+                                   filename="split_talking_head.mp4",
+                                   overwrite=False):
+    """Render a split-animated talking-head short to MP4.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint,
+    sections and cues. Before encoding, the mid-time frame hash
+    is computed twice and compared, proving the render path is
+    deterministic. Frames stream to a local ffmpeg (libx264,
+    yuv420p, 4 Mbps, faststart, no audio). Returns a
+    JSON-serialisable report. Refuses to overwrite an existing
+    MP4 unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["split talking head plan must be a dict"]
+        raise ValueError("split talking head plan not ok: "
+                         + "; ".join(errors))
+    expect = split_talking_head_plan(
+        plan["words"], plan["section_inputs"],
+        speaker_name=plan["speaker_name"],
+        width=plan["width"], height=plan["height"],
+        fps=plan["fps"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "split talking head plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["sections"] != plan["sections"] \
+            or expect["cues"] != plan["cues"]:
+        raise ValueError(
+            "split talking head plan sections/cues mismatch: "
+            "the embedded sections or cues do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration"]
+    total_frames = int(round(duration * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(str(out_mp4) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_split_talking_head_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_split_talking_head_frame must return a uint8 "
+                "array of shape (" + str(height) + ", " + str(width)
+                + ", 3), got shape " + str(arr.shape)
+                + " dtype " + str(arr.dtype))
+        return arr
+
+    mid = duration / 2
+    # The hash helper is the determinism proof, as in every other
+    # renderer in this module: the same frame drawn twice must hash
+    # the same, so a drifting draw is caught here instead of in the
+    # encoded bytes.
+    deterministic = (split_talking_head_frame_hash(plan, mid)
+                     == split_talking_head_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", str(width) + "x" + str(height),
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p",
+           "-b:v", "4000k", "-maxrate", "8000k",
+           "-bufsize", "8000k",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame_i in range(total_frames):
+            t = frame_i / fps
+            proc.stdin.write(_draw(t).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read()
+        if proc.wait() != 0:
+            raise RuntimeError(
+                "ffmpeg failed: " + stderr.decode(
+                    "utf-8", "replace").strip()[-500:])
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "section_count": plan["section_count"],
             "cue_count": plan["cue_count"],
             "speaker_name": plan["speaker_name"],
             "deterministic": bool(deterministic),

@@ -8341,8 +8341,201 @@ def test_stage_story_render_is_deterministic_and_tamperproof():
                                     overwrite=True)
         except ValueError as exc:
             assert "mismatch" in str(exc)
+def _split_talking_head_sections():
+    """Two sections anchored to spoken words, card then counter."""
+    return [{"name": "Code-drawn frames", "anchor": "draws",
+             "text": "Every frame is Pillow and math.",
+             "graphic": {"kind": "card", "band": "slot"}},
+            {"name": "Count the beats", "anchor": "rules",
+             "text": "The counter climbs on the word.",
+             "graphic": {"kind": "counter", "band": "slot"},
+             "punch_in": True}]
+
+
+def test_split_talking_head_plan_word_anchored_and_lane_guard():
+    """A split talking head cuts at spoken words, on the word.
+
+    The open-edits model: every section cuts at its anchor
+    word's start, its graphic lands on the word (at most 0.1 s
+    early), and the one-moving-stream-per-band lane guard
+    refuses two moving graphics in the same band whose windows
+    overlap -- a graphic that starts 0.1 s early can collide
+    with the previous section's moving stream. A missing anchor
+    or a bad kind or band is refused with the problem named.
+    """
+    from film_pipeline import split_talking_head_plan
+
+    plan = split_talking_head_plan(
+        _stage_story_words(), _split_talking_head_sections(),
+        speaker_name="Living Pen")
+    assert plan["ok"], plan["errors"]
+    assert plan["duration"] == 4.3
+    assert plan["section_count"] == 2
+    assert plan["cue_count"] == 5
+    assert plan["total_frames"] == 103
+    assert plan["sections"][0]["t0"] == 0.55
+    assert plan["sections"][0]["exit"] == 3.4
+    assert plan["sections"][1]["t0"] == 3.4
+    assert plan["sections"][1]["exit"] == 4.3
+    assert plan["sections"][1]["punch_in"] is True
+    assert plan["theme"] == "split-talking-head"
+    assert plan["band_w"] == 1056
+    assert plan["band_h"] == 960
+    assert plan["band_y"] == 936
+    again = split_talking_head_plan(
+        _stage_story_words(), _split_talking_head_sections(),
+        speaker_name="Living Pen")
+    assert again["fingerprint"] == plan["fingerprint"]
+    # A graphic 0.2 s before its anchor word is too early.
+    early = split_talking_head_plan(
+        _stage_story_words(),
+        [{"name": "Too early", "anchor": "draws",
+          "graphic": {"kind": "card", "band": "slot",
+                      "start": 0.35}}])
+    assert early["ok"] is False
+    assert "at most 0.1 s early" in " ".join(early["errors"])
+    # Two moving streams in the slot overlap by the 0.1 s early
+    # start of the second graphic.
+    clash = split_talking_head_plan(
+        _stage_story_words(),
+        [{"name": "Counter one", "anchor": "draws",
+          "graphic": {"kind": "counter", "band": "slot"}},
+         {"name": "Gif two", "anchor": "rules",
+          "graphic": {"kind": "gif", "band": "slot",
+                      "start": 3.3}}])
+    assert clash["ok"] is False
+    assert "lane guard" in " ".join(clash["errors"])
+    # The same two moving kinds in different bands are fine.
+    split_lanes = split_talking_head_plan(
+        _stage_story_words(),
+        [{"name": "Counter one", "anchor": "draws",
+          "graphic": {"kind": "counter", "band": "slot"}},
+         {"name": "Gif two", "anchor": "rules",
+          "graphic": {"kind": "gif", "band": "band",
+                      "start": 3.3}}])
+    assert split_lanes["ok"], split_lanes["errors"]
+    # Refusals name the problem.
+    missing = split_talking_head_plan(
+        _stage_story_words(),
+        [{"name": "Nope", "anchor": "nope",
+          "graphic": {"kind": "card", "band": "slot"}}])
+    assert missing["ok"] is False
+    assert "word not found: 'nope'" in " ".join(missing["errors"])
+    bad_kind = split_talking_head_plan(
+        _stage_story_words(),
+        [{"name": "Bad", "anchor": "draws",
+          "graphic": {"kind": "explode", "band": "slot"}}])
+    assert bad_kind["ok"] is False
+    assert "graphic kind" in " ".join(bad_kind["errors"])
+    bad_band = split_talking_head_plan(
+        _stage_story_words(),
+        [{"name": "Bad", "anchor": "draws",
+          "graphic": {"kind": "card", "band": "middle"}}])
+    assert bad_band["ok"] is False
+    assert "graphic band" in " ".join(bad_band["errors"])
+    assert split_talking_head_plan(
+        _stage_story_words(), [])["ok"] is False
+
+
+def test_split_talking_head_frame_slot_line_and_band():
+    """A split frame is slot, accent line, live band.
+
+    Top: the animation slot carries the active section's card.
+    Middle: the accent split line, with captions resting on it.
+    Bottom: the live band (1056x960 at y=936, PACK LOCK) with
+    the speaker silhouette. A punch-in section zooms the band
+    out by up to 10 px in its first 0.4 s, which a pixel just
+    outside the resting band edge can see. The frame hash is
+    stable at one instant and moves when the caption word does.
+    """
+    import numpy as np
+
+    from film_pipeline import (SPLIT_TALKING_HEAD_THEME,
+                               draw_split_talking_head_frame,
+                               split_talking_head_frame_hash,
+                               split_talking_head_plan)
+
+    plan = split_talking_head_plan(
+        _stage_story_words(), _split_talking_head_sections(),
+        speaker_name="Living Pen")
+    assert plan["ok"], plan["errors"]
+    theme = SPLIT_TALKING_HEAD_THEME
+    frame = np.asarray(draw_split_talking_head_frame(plan, 1.0))
+    assert frame.shape == (960, 540, 3)
+    # Slot background above the card.
+    assert tuple(frame[30, 270]) == tuple(theme["slot"])
+    # The section card is white.
+    assert tuple(frame[100, 270]) == tuple(theme["card"])
+    # The accent split line at y=936 scaled to 540x960.
+    assert tuple(frame[469, 270]) == tuple(theme["accent"])
+    # The face silhouette is paper, inside the band.
+    assert tuple(frame[700, 270]) == tuple(theme["paper"])
+    # Plain band fill away from the silhouette and the chip.
+    assert tuple(frame[900, 100]) == tuple(theme["band"])
+    # Deterministic at one instant; the caption word moves it.
+    assert split_talking_head_frame_hash(plan, 1.0) \
+        == split_talking_head_frame_hash(plan, 1.0)
+    assert split_talking_head_frame_hash(plan, 1.0) \
+        != split_talking_head_frame_hash(plan, 1.3)
+    # Punch-in: a pixel just outside the resting band edge is
+    # band fill while the zoom is on, slot fill once it is off.
+    zoom = np.asarray(draw_split_talking_head_frame(plan, 3.45))
+    assert tuple(zoom[700, 4]) == tuple(theme["band"])
+    rest = np.asarray(draw_split_talking_head_frame(plan, 4.0))
+    assert tuple(rest[700, 4]) == tuple(theme["slot"])
+
+
+def test_split_talking_head_render_end_to_end():
+    """A split talking head renders to a verified MP4.
+
+    Two sections over the 4.3 s demo transcript: the report
+    carries the section and cue counts and the determinism
+    proof, the file verifies as a delivery, a re-render lands
+    on identical bytes, and a plan edited after planning is
+    refused instead of rendered.
+    """
+    import copy
+    import os
+    import tempfile
+
+    from film_pipeline import (render_split_talking_head_reel,
+                               split_talking_head_plan,
+                               verify_delivery)
+
+    plan = split_talking_head_plan(
+        _stage_story_words(), _split_talking_head_sections(),
+        speaker_name="Living Pen")
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "split")
+        rep = render_split_talking_head_reel(plan, out_dir,
+                                             overwrite=True)
+        assert rep["ok"]
+        assert rep["frames"] == 103
+        assert rep["section_count"] == 2
+        assert rep["cue_count"] == 5
+        assert rep["deterministic"] is True
+        assert len(rep["sha256"]) == 64
+        assert os.path.getsize(rep["out_mp4"]) > 1000
+        check = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 4.3, "width": 540, "height": 960,
+             "fps": 24, "expect_audio": False})
+        assert check["ok"], check
+        again = render_split_talking_head_reel(plan, out_dir,
+                                               overwrite=True)
+        assert again["sha256"] == rep["sha256"]
+        tampered = copy.deepcopy(plan)
+        tampered["sections"][0]["name"] = "Edited after planning."
+        try:
+            render_split_talking_head_reel(tampered, out_dir,
+                                           overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
         else:
-            raise AssertionError("tampered story rendered")
+            raise AssertionError("tampered split rendered")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
