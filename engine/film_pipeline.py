@@ -8196,6 +8196,59 @@ def render_whiteboard_drawon(image_path, out_mp4, duration=8.0, fps=24,
 _SCENE_JSON_KINDS = ("rect", "ellipse", "line", "text")
 _SCENE_JSON_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
+# Shared helpers, hoisted out of the per-reel draw/render functions below.
+# film_pipeline.py used to carry six identical nested ``_sha256`` defs and
+# eight identical nested ``font_for`` defs (one per reel type); each is now
+# defined once here and the per-reel functions call it directly. Two
+# intentional exceptions keep their own local helper: ``draw_scene_frame``
+# (its ``font_for`` does not clamp the size) and ``_graph_contact_sheet``
+# (its ``font_for`` loads a fresh font on every call, with no cache).
+
+
+def _file_sha256(path):
+    """SHA-256 hex digest of a file's bytes."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+_FONT_CACHE = {}
+_FONT_CACHE_BOLD = {}
+
+
+def _cached_font(size):
+    """DejaVuSans at ``size`` (clamped to >= 1), cached per size."""
+    from PIL import ImageFont
+
+    size = max(1, int(round(size)))
+    if size not in _FONT_CACHE:
+        try:
+            _FONT_CACHE[size] = ImageFont.truetype(_SCENE_JSON_FONT, size)
+        except (OSError, ValueError):
+            _FONT_CACHE[size] = ImageFont.load_default()
+    return _FONT_CACHE[size]
+
+
+def _cached_font_bold(size, bold=False):
+    """DejaVuSans (or DejaVuSans-Bold) at ``size``, cached per (size, bold)."""
+    from PIL import ImageFont
+
+    size = max(1, int(round(size)))
+    key = (size, bold)
+    if key not in _FONT_CACHE_BOLD:
+        path = _SCENE_JSON_FONT.replace("DejaVuSans.ttf",
+                                        "DejaVuSans-Bold.ttf") \
+            if bold else _SCENE_JSON_FONT
+        try:
+            _FONT_CACHE_BOLD[key] = ImageFont.truetype(path, size)
+        except (OSError, ValueError):
+            _FONT_CACHE_BOLD[key] = ImageFont.load_default()
+    return _FONT_CACHE_BOLD[key]
+
 
 def _scene_json_colour(value):
     """Normalise a colour to an ``(r, g, b)`` tuple, or ``None``.
@@ -10138,17 +10191,6 @@ def _motion_ir_draw_single(cleaned, t, fps):
     def sy(y):
         return (float(y) - cy) * zoom + height / 2.0
 
-    fonts = {}
-
-    def font_for(size):
-        size = max(1, int(round(size)))
-        if size not in fonts:
-            try:
-                fonts[size] = ImageFont.truetype(_SCENE_JSON_FONT, size)
-            except (OSError, ValueError):
-                fonts[size] = ImageFont.load_default()
-        return fonts[size]
-
     for track in cleaned["tracks"]:
         kind = track["kind"]
         if kind in ("camera", "pointer"):
@@ -10174,7 +10216,7 @@ def _motion_ir_draw_single(cleaned, t, fps):
         else:  # text
             size = float(kf.get("size", track.get("size", 32))) * zoom
             draw.text((sx(kf["x"]), sy(kf["y"])), track["text"],
-                      fill=fill, font=font_for(size))
+                      fill=fill, font=_cached_font(size))
     for track in cleaned["tracks"]:
         if track["kind"] != "pointer":
             continue
@@ -10688,17 +10730,6 @@ def draw_walkthrough_frame(walkthrough, t, plan=None, fps=24):
     if ground is not None and ground_y is not None:
         draw.rectangle([0, sy(float(ground_y)), width, height],
                        fill=_scene_json_colour(ground) + (255,))
-    fonts = {}
-
-    def font_for(size):
-        size = max(1, int(round(size)))
-        if size not in fonts:
-            try:
-                fonts[size] = ImageFont.truetype(_SCENE_JSON_FONT, size)
-            except (OSError, ValueError):
-                fonts[size] = ImageFont.load_default()
-        return fonts[size]
-
     for lm in world["landmarks"]:
         x0, y0 = sx(lm["x"]), sy(lm["y"])
         x1, y1 = sx(lm["x"] + lm["w"]), sy(lm["y"] + lm["h"])
@@ -10720,7 +10751,7 @@ def draw_walkthrough_frame(walkthrough, t, plan=None, fps=24):
             colour = (_WALKTHROUGH_FOCUS + (255,)
                       if lm["id"] == focus else (32, 32, 32, 255))
             draw.text((x0, ly), label, fill=colour,
-                      font=font_for(24))
+                      font=_cached_font(24))
     if focus is not None:
         lm = plan["landmarks"][focus]
         x0, y0 = sx(lm["x"]) - 10, sy(lm["y"]) - 10
@@ -11127,33 +11158,22 @@ def draw_lens_shot_frame(shot_plan, t, scene=None, width=540, height=960):
     title = scene.get("title", shot_plan["shot"])
     backdrop = _scene_json_colour(scene.get("backdrop", "#274156"))
     slot = scene.get("slot", "")
-    fonts = {}
-
-    def font_for(size):
-        size = max(1, int(round(size)))
-        if size not in fonts:
-            try:
-                fonts[size] = ImageFont.truetype(_SCENE_JSON_FONT, size)
-            except (OSError, ValueError):
-                fonts[size] = ImageFont.load_default()
-        return fonts[size]
-
     base = Image.new("RGB", (width, height), backdrop)
     draw = ImageDraw.Draw(base)
     card = [56, 330, width - 56, 640]
     draw.rounded_rectangle(card, radius=24, fill=(245, 235, 215))
     draw.rectangle([card[0] + 20, card[1] + 24, card[2] - 20,
                     card[1] + 40], fill=(217, 93, 57))
-    title_font = font_for(46)
+    title_font = _cached_font(46)
     tw = draw.textlength(title, font=title_font)
     draw.text(((width - tw) / 2, card[1] + 72), title, fill=(31, 31, 31),
               font=title_font)
-    shot_font = font_for(30)
+    shot_font = _cached_font(30)
     shot = shot_plan["shot"]
     tw = draw.textlength(shot, font=shot_font)
     draw.text(((width - tw) / 2, card[1] + 150), shot, fill=(90, 90, 90),
               font=shot_font)
-    cap_font = font_for(22)
+    cap_font = _cached_font(22)
     caption = (f"Lens ch. {shot_plan['chapter']} — "
                f"{_LENS_CHAPTER_SHORT[shot_plan['chapter']]}")
     tw = draw.textlength(caption, font=cap_font)
@@ -11178,7 +11198,7 @@ def draw_lens_shot_frame(shot_plan, t, scene=None, width=540, height=960):
         img = Image.fromarray(out)
         overlay = ImageDraw.Draw(img)
         chip = slot.upper()
-        font = font_for(26)
+        font = _cached_font(26)
         tw = overlay.textlength(chip, font=font)
         overlay.rounded_rectangle([36, 36, 36 + tw + 28, 36 + 46],
                                   radius=12, fill=(245, 235, 215))
@@ -11495,21 +11515,10 @@ def draw_animatic_frame(manifest, t):
     width, height = manifest["width"], manifest["height"]
     shot, local_t = _animatic_shot_at(manifest, t)
     index = manifest["shots"].index(shot)
-    fonts = {}
-
-    def font_for(size):
-        size = max(1, int(round(size)))
-        if size not in fonts:
-            try:
-                fonts[size] = ImageFont.truetype(_SCENE_JSON_FONT, size)
-            except (OSError, ValueError):
-                fonts[size] = ImageFont.load_default()
-        return fonts[size]
-
     img = Image.new("RGB", (width, height), (35, 42, 51))
     draw = ImageDraw.Draw(img)
     chip = f"SHOT {index + 1}/{manifest['shot_count']} — {shot['id']}"
-    chip_font = font_for(24)
+    chip_font = _cached_font(24)
     tw = draw.textlength(chip, font=chip_font)
     draw.rounded_rectangle([36, 36, 36 + tw + 28, 36 + 44], radius=11,
                            fill=(245, 235, 215))
@@ -11518,12 +11527,12 @@ def draw_animatic_frame(manifest, t):
     if shot["upgrade"]:
         draw.rounded_rectangle(plate, radius=20, fill=(150, 150, 150),
                                outline=(200, 200, 200), width=3)
-        tag_font = font_for(40)
+        tag_font = _cached_font(40)
         tag = "GREYBOX"
         tw = draw.textlength(tag, font=tag_font)
         draw.text(((width - tw) / 2, 300), tag, fill=(31, 31, 31),
                   font=tag_font)
-        sub_font = font_for(24)
+        sub_font = _cached_font(24)
         sub_lines = _animatic_wrap(
             draw, "upgrade pending — placeholder only".split(),
             sub_font, plate[2] - plate[0] - 64)
@@ -11536,7 +11545,7 @@ def draw_animatic_frame(manifest, t):
     else:
         draw.rounded_rectangle(plate, radius=20, fill=(31, 78, 95),
                                outline=(120, 180, 195), width=3)
-        prompt_font = font_for(30)
+        prompt_font = _cached_font(30)
         lines = _animatic_wrap(draw, shot["prompt"].split(),
                                prompt_font, plate[2] - plate[0] - 64)
         y = 300
@@ -11545,7 +11554,7 @@ def draw_animatic_frame(manifest, t):
             draw.text(((width - tw) / 2, y), line, fill=(245, 235, 215),
                       font=prompt_font)
             y += 44
-    intent_font = font_for(22)
+    intent_font = _cached_font(22)
     lines = _animatic_wrap(draw, shot["camera_intent"].split(),
                            intent_font, width - 96)
     y = 668
@@ -11556,7 +11565,7 @@ def draw_animatic_frame(manifest, t):
         y += 32
     words = shot["say"].split()
     per_word = shot["duration"] / len(words)
-    caption_font = font_for(28)
+    caption_font = _cached_font(28)
     cap_lines, line = [], []
     for i, word in enumerate(words):
         if line and draw.textlength(
@@ -12016,17 +12025,6 @@ def draw_style_frame(kit, grammar, t):
     fps = grammar["fps"]
     beat, local_t, index = _style_beat_at(grammar, t)
     rng = random.Random(k["seed"] + index)
-    fonts = {}
-
-    def font_for(size):
-        size = max(1, int(round(size)))
-        if size not in fonts:
-            try:
-                fonts[size] = ImageFont.truetype(_SCENE_JSON_FONT, size)
-            except (OSError, ValueError):
-                fonts[size] = ImageFont.load_default()
-        return fonts[size]
-
     if style == "pixel":
         scale = k["pixel_scale"]
         small_w, small_h = width // scale, height // scale
@@ -12101,9 +12099,9 @@ def draw_style_frame(kit, grammar, t):
             draw.ellipse([px - 12, py - 12, px + 12, py + 12],
                          fill=k["accent"])
             draw.text((width - 120, 150), "x", fill=k["inks"][0],
-                      font=font_for(36))
+                      font=_cached_font(36))
             draw.text((76, 660), "y", fill=k["inks"][1],
-                      font=font_for(36))
+                      font=_cached_font(36))
         elif style == "isometric":
             top = [(cx, cy - 120), (cx + 150, cy - 40), (cx, cy + 40),
                    (cx - 150, cy - 40)]
@@ -12128,7 +12126,7 @@ def draw_style_frame(kit, grammar, t):
     # Shared chrome: beat chip, beat line, progress bar.
     chip = f"{style.upper()}  BEAT {index + 1}/{grammar['beat_count']} " \
         f"— {beat['id']}"
-    chip_font = font_for(22)
+    chip_font = _cached_font(22)
     tw = draw.textlength(chip, font=chip_font)
     chip_fill = (30, 30, 30) if style == "math" else (245, 235, 215)
     chip_bg = k["accent"] if style != "math" else (232, 163, 61)
@@ -12136,7 +12134,7 @@ def draw_style_frame(kit, grammar, t):
                            fill=chip_bg)
     draw.text((36 + 14, 36 + 7), chip, fill=chip_fill, font=chip_font)
     caption_fill = (245, 235, 215) if style == "math" else (30, 30, 30)
-    cap_font = font_for(28)
+    cap_font = _cached_font(28)
     lines = _animatic_wrap(draw, beat["text"].split(), cap_font,
                            width - 96)
     y = height - 150
@@ -12535,28 +12533,13 @@ def draw_scrub_frame(contract, timeline, progress):
     cream = (250, 246, 236)
     accent = (200, 90, 60)
     keyframe, index, local = _scrub_keyframe_at(timeline, progress)
-    fonts = {}
-
-    def font_for(size, bold=False):
-        size = max(1, int(round(size)))
-        key = (size, bold)
-        if key not in fonts:
-            path = _SCENE_JSON_FONT.replace("DejaVuSans.ttf",
-                                            "DejaVuSans-Bold.ttf") \
-                if bold else _SCENE_JSON_FONT
-            try:
-                fonts[key] = ImageFont.truetype(path, size)
-            except (OSError, ValueError):
-                fonts[key] = ImageFont.load_default()
-        return fonts[key]
-
     img = Image.new("RGB", (width, height), paper)
     draw = ImageDraw.Draw(img)
     # Title: subject name + driver, top left.
-    draw.text((28, 26), c["subject"]["name"], font=font_for(26, True),
+    draw.text((28, 26), c["subject"]["name"], font=_cached_font_bold(26, True),
               fill=ink)
     draw.text((28, 58), f"{c['driver']} drives the progress",
-              font=font_for(16), fill=(110, 105, 95))
+              font=_cached_font_bold(16), fill=(110, 105, 95))
     # Exploded view: parts separate vertically with progress.
     count = len(parts)
     part_h, gap0, spread = 62, 10, 58
@@ -12572,13 +12555,13 @@ def draw_scrub_frame(contract, timeline, progress):
         draw.rounded_rectangle([x0, y0, x1, y1], radius=12, fill=colour,
                                outline=ink, width=3)
         badge = f"{i + 1:02d}"
-        draw.text((x0 + 14, y0 + 18), badge, font=font_for(20, True),
+        draw.text((x0 + 14, y0 + 18), badge, font=_cached_font_bold(20, True),
                   fill=(255, 255, 255))
         # Leader line + part name, right of the part.
         draw.line([(x1 + 4, y0 + part_h // 2),
                    (x1 + 26, y0 + part_h // 2)], fill=ink, width=2)
         draw.text((x1 + 30, y0 + part_h // 2 - 10), part,
-                  font=font_for(17, True), fill=ink)
+                  font=_cached_font_bold(17, True), fill=ink)
     # Scroll rail: right edge, one tick per keyframe, thumb at progress.
     rail_x, rail_top, rail_bottom = width - 28, 130, 760
     draw.line([(rail_x, rail_top), (rail_x, rail_bottom)], fill=ink,
@@ -12587,28 +12570,28 @@ def draw_scrub_frame(contract, timeline, progress):
         ty = rail_top + row["progress"] * (rail_bottom - rail_top)
         draw.line([(rail_x - 9, ty), (rail_x + 9, ty)], fill=ink, width=3)
         draw.text((rail_x - 14, ty - 9), row["state"],
-                  font=font_for(13), fill=(110, 105, 95), anchor="ra")
+                  font=_cached_font_bold(13), fill=(110, 105, 95), anchor="ra")
     thumb_y = rail_top + progress * (rail_bottom - rail_top)
     draw.ellipse([rail_x - 12, thumb_y - 12, rail_x + 12, thumb_y + 12],
                  fill=accent, outline=(255, 255, 255), width=3)
     # Progress % sits in the title zone (top right): the thumb passes
     # the tick labels and the part names, so no readout may ride it.
     draw.text((width - 28, 52), f"{round(progress * 100)}%",
-              font=font_for(22, True), fill=ink, anchor="ra")
+              font=_cached_font_bold(22, True), fill=ink, anchor="ra")
     # Bottom chip: current keyframe state + label (cream on dark --
     # never dark text on a dark chip).
     chip = [28, 830, width - 28, 920]
     draw.rounded_rectangle(chip, radius=14, fill=ink)
     state_text = f"{keyframe['state']}  ·  {keyframe['label']}"
     lines = _animatic_wrap(
-        draw, state_text.split(), font_for(18, True), chip[2] - chip[0] - 32)
+        draw, state_text.split(), _cached_font_bold(18, True), chip[2] - chip[0] - 32)
     y = chip[1] + 12
     for line in lines[:2]:
-        draw.text((chip[0] + 16, y), line, font=font_for(18, True),
+        draw.text((chip[0] + 16, y), line, font=_cached_font_bold(18, True),
                   fill=cream)
         y += 26
     draw.text((28, 934), "same input position = same frame",
-              font=font_for(14), fill=(110, 105, 95))
+              font=_cached_font_bold(14), fill=(110, 105, 95))
     return np.asarray(img)
 
 
@@ -12995,21 +12978,6 @@ def draw_graph_frame(plan, t):
         bg, ink, faint, grid = (255, 255, 255), (18, 18, 18), \
             (120, 120, 120), (232, 232, 232)
         accent = (37, 99, 235)
-    fonts = {}
-
-    def font_for(size, bold=False):
-        size = max(1, int(round(size)))
-        key = (size, bold)
-        if key not in fonts:
-            path = _SCENE_JSON_FONT.replace("DejaVuSans.ttf",
-                                            "DejaVuSans-Bold.ttf") \
-                if bold else _SCENE_JSON_FONT
-            try:
-                fonts[key] = ImageFont.truetype(path, size)
-            except (OSError, ValueError):
-                fonts[key] = ImageFont.load_default()
-        return fonts[key]
-
     img = Image.new("RGB", (width, height), bg)
     draw = ImageDraw.Draw(img)
     value, tip_x, tip_y = _graph_value_at(plan, t)
@@ -13018,9 +12986,9 @@ def draw_graph_frame(plan, t):
     # with clear air under the top UI band.
     draw.text((28, plan["safe_top"] + 20),
               f"0 to {plan['final_formatted']}",
-              font=font_for(24, True), fill=ink)
+              font=_cached_font_bold(24, True), fill=ink)
     draw.text((28, plan["safe_top"] + 52), "counted up, point by point",
-              font=font_for(16), fill=faint)
+              font=_cached_font_bold(16), fill=faint)
     # Grid: three faint lines with the value each one stands for.
     for frac, label in ((0.25, None), (0.5, None), (0.75, None)):
         gy = plot["y1"] - frac * (plot["y1"] - plot["y0"])
@@ -13047,9 +13015,9 @@ def draw_graph_frame(plan, t):
                          fill=bg, outline=accent, width=3)
     # First/last labels sit above their dots, inside the plot.
     draw.text((rows[0]["x"], rows[0]["y"] - 30), rows[0]["label"],
-              font=font_for(15, True), fill=faint, anchor="mm")
+              font=_cached_font_bold(15, True), fill=faint, anchor="mm")
     draw.text((rows[-1]["x"], rows[-1]["y"] - 30),
-              rows[-1]["label"], font=font_for(15, True), fill=faint,
+              rows[-1]["label"], font=_cached_font_bold(15, True), fill=faint,
               anchor="mm")
     # Tip: halo + solid dot + white ring, so it reads at any size.
     draw.ellipse([tip_x - 16, tip_y - 16, tip_x + 16, tip_y + 16],
@@ -13060,16 +13028,16 @@ def draw_graph_frame(plan, t):
     # safe area; the caption sits under it, never in the UI band.
     big_y = plan["safe_bottom"] - 150
     draw.text((28, big_y), _graph_format_value(value),
-              font=font_for(64, True), fill=ink)
+              font=_cached_font_bold(64, True), fill=ink)
     draw.text((28, big_y + 84), plan["points"][-1]["label"]
               + "  ·  " + plan["final_formatted"] + " total",
-              font=font_for(18), fill=faint)
+              font=_cached_font_bold(18), fill=faint)
     if plan["caption"]:
         lines = _animatic_wrap(draw, plan["caption"].split(),
-                               font_for(18, True), width - 56)
+                               _cached_font_bold(18, True), width - 56)
         cy = big_y + 116
         for line in lines[:1]:
-            draw.text((28, cy), line, font=font_for(18, True),
+            draw.text((28, cy), line, font=_cached_font_bold(18, True),
                       fill=ink)
     return np.asarray(img)
 
@@ -13250,17 +13218,10 @@ def render_graph_countup(plan, sheet_plan, out_mp4, out_sheet, fps=24,
     sheet = _graph_contact_sheet(plan, sheet_plan)
     sheet.save(out_sheet, "JPEG", quality=90)
 
-    def _sha256(path):
-        digest = hashlib.sha256()
-        with open(path, "rb") as fh:
-            for chunk in iter(lambda: fh.read(1 << 20), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
-
     return {"ok": True, "out_mp4": str(out_mp4),
             "out_sheet": str(out_sheet),
-            "sha256": _sha256(out_mp4),
-            "sheet_sha256": _sha256(out_sheet),
+            "sha256": _file_sha256(out_mp4),
+            "sheet_sha256": _file_sha256(out_sheet),
             "width": out_w, "height": out_h, "fps": fps,
             "duration": float(duration),
             "frames": total_frames,
@@ -13533,47 +13494,32 @@ def draw_math_frame(plan, t):
         bg, ink, faint, grid = (255, 255, 255), (18, 18, 18), \
             (120, 120, 120), (232, 232, 232)
         accent = (37, 99, 235)
-    fonts = {}
-
-    def font_for(size, bold=False):
-        size = max(1, int(round(size)))
-        key = (size, bold)
-        if key not in fonts:
-            path = _SCENE_JSON_FONT.replace("DejaVuSans.ttf",
-                                            "DejaVuSans-Bold.ttf") \
-                if bold else _SCENE_JSON_FONT
-            try:
-                fonts[key] = ImageFont.truetype(path, size)
-            except (OSError, ValueError):
-                fonts[key] = ImageFont.load_default()
-        return fonts[key]
-
     img = Image.new("RGB", (width, height), bg)
     draw = ImageDraw.Draw(img)
     # Title, then the active equation step with a step counter.
     draw.text((28, plan["safe_top"] + 20), plan["title"],
-              font=font_for(24, True), fill=ink)
+              font=_cached_font_bold(24, True), fill=ink)
     step_index = _math_step_at(plan, t)
     step = plan["steps"][step_index]
     size = 30
     while size > 18:
-        font = font_for(size, True)
+        font = _cached_font_bold(size, True)
         if draw.textlength(step["text"], font=font) \
                 <= width - 56 - 70:
             break
         size -= 2
     draw.text((28, plan["safe_top"] + 56), step["text"],
-              font=font_for(size, True), fill=ink)
+              font=_cached_font_bold(size, True), fill=ink)
     counter = f"{step_index + 1} / {len(plan['steps'])}"
     draw.text((width - 28, plan["safe_top"] + 62), counter,
-              font=font_for(16), fill=faint, anchor="ra")
+              font=_cached_font_bold(16), fill=faint, anchor="ra")
     # Gridlines with y labels, inside the plot.
     for label in plan["y_labels"]:
         gy = label["py"]
         draw.line([(plot["x0"], gy), (plot["x1"], gy)], fill=grid,
                   width=1)
         draw.text((plot["x0"] + 4, gy - 17), label["text"],
-                  font=font_for(13), fill=faint)
+                  font=_cached_font_bold(13), fill=faint)
     # Axes through zero when zero is inside the ranges.
     if plan["zero_x"] is not None:
         draw.line([(plan["zero_x"], plot["y0"]),
@@ -13584,7 +13530,7 @@ def draw_math_frame(plan, t):
     # X labels under the plot.
     for label in plan["x_labels"]:
         draw.text((label["px"], plot["y1"] + 8), label["text"],
-                  font=font_for(13), fill=faint, anchor="ma")
+                  font=_cached_font_bold(13), fill=faint, anchor="ma")
     # The curve so far: Create draws it, eased, in the first 35%.
     progress = _math_smooth(t / plan["create_end"]) \
         if plan["create_end"] > 0 else 1.0
@@ -13610,7 +13556,7 @@ def draw_math_frame(plan, t):
         draw.ellipse([px - 9, py - 9, px + 9, py + 9],
                      fill=accent, outline=(255, 255, 255), width=2)
         readout = f"x = {x:.2f}  y = {y:.2f}"
-        chip_font = font_for(16, True)
+        chip_font = _cached_font_bold(16, True)
         tw = draw.textlength(readout, font=chip_font)
         chip_w, chip_h = int(tw) + 20, 34
         mid_x = (plot["x0"] + plot["x1"]) / 2
@@ -13730,17 +13676,10 @@ def render_math_explainer(plan, out_mp4, out_png, fps=24,
     last = Image.fromarray(draw_math_frame(plan, duration))
     last.save(out_png, "PNG")
 
-    def _sha256(path):
-        digest = hashlib.sha256()
-        with open(path, "rb") as fh:
-            for chunk in iter(lambda: fh.read(1 << 20), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
-
     return {"ok": True, "out_mp4": str(out_mp4),
             "out_png": str(out_png),
-            "sha256": _sha256(out_mp4),
-            "png_sha256": _sha256(out_png),
+            "sha256": _file_sha256(out_mp4),
+            "png_sha256": _file_sha256(out_png),
             "width": out_w, "height": out_h, "fps": fps,
             "duration": float(duration),
             "frames": total_frames,
@@ -14302,17 +14241,10 @@ def render_taste_reel(plan, out_mp4, out_png, fps=24,
     last = Image.fromarray(draw_taste_frame(plan, duration))
     last.save(out_png, "PNG")
 
-    def _sha256(path):
-        digest = hashlib.sha256()
-        with open(path, "rb") as fh:
-            for chunk in iter(lambda: fh.read(1 << 20), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
-
     return {"ok": True, "out_mp4": str(out_mp4),
             "out_png": str(out_png),
-            "sha256": _sha256(out_mp4),
-            "png_sha256": _sha256(out_png),
+            "sha256": _file_sha256(out_mp4),
+            "png_sha256": _file_sha256(out_png),
             "width": out_w, "height": out_h, "fps": fps,
             "duration": float(duration),
             "frames": total_frames,
@@ -14648,20 +14580,13 @@ def qc_rendered_video(plan, out_json, out_sheet, overwrite=False):
                   font=_qc_font(18, bold=bool(tags)),
                   fill=(200, 30, 30) if tags else (90, 90, 90))
 
-    def _sha256_file(path):
-        digest = hashlib.sha256()
-        with open(path, "rb") as fh:
-            for chunk in iter(lambda: fh.read(1 << 20), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
-
     json_parent = os.path.dirname(os.path.abspath(out_json))
     sheet_parent = os.path.dirname(os.path.abspath(out_sheet))
     os.makedirs(json_parent, exist_ok=True)
     os.makedirs(sheet_parent, exist_ok=True)
     sheet.save(out_sheet, "PNG")
     report = {"ok": bool(ok), "video": video,
-              "video_sha256": _sha256_file(video),
+              "video_sha256": _file_sha256(video),
               "frames": n, "fps": fps, "width": width,
               "height": height, "duration_s": round(n / fps, 6),
               "pops": pops, "flash": flash, "loop_seam": seam,
@@ -14670,7 +14595,7 @@ def qc_rendered_video(plan, out_json, out_sheet, overwrite=False):
               "max_frame_diff": round(max(diffs) if diffs else 0.0, 6),
               "frames_sha256": frame_hash.hexdigest(),
               "out_json": str(out_json), "out_sheet": str(out_sheet),
-              "sheet_sha256": _sha256_file(out_sheet),
+              "sheet_sha256": _file_sha256(out_sheet),
               "is_loop": plan["is_loop"],
               "local_only": True, "paid_routes": False,
               "network_routes": False}
@@ -15414,17 +15339,10 @@ def render_launch_pack_piece(pack_plan, audio_plan, qa_plan,
                   else (90, 90, 90))
     sheet.save(out_sheet, "PNG")
 
-    def _sha256(path):
-        digest = hashlib.sha256()
-        with open(path, "rb") as fh:
-            for chunk in iter(lambda: fh.read(1 << 20), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
-
     return {"ok": True, "out_mp4": str(out_mp4),
             "out_sheet": str(out_sheet),
-            "sha256": _sha256(out_mp4),
-            "sheet_sha256": _sha256(out_sheet),
+            "sha256": _file_sha256(out_mp4),
+            "sheet_sha256": _file_sha256(out_sheet),
             "width": out_w, "height": out_h, "fps": fps,
             "duration": float(duration),
             "frames": total_frames,
@@ -16046,13 +15964,6 @@ def render_style_batch(batch_plan, preflight, out_dir, fps=24,
     out_w, out_h = width + pad_w, height + pad_h
     os.makedirs(out_dir, exist_ok=True)
 
-    def _sha256(path):
-        digest = hashlib.sha256()
-        with open(path, "rb") as fh:
-            for chunk in iter(lambda: fh.read(1 << 20), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
-
     videos = []
     for style in batch_plan["styles"]:
         deterministic = draw_style_batch_frame(
@@ -16092,7 +16003,7 @@ def render_style_batch(batch_plan, preflight, out_dir, fps=24,
                 os.remove(out_mp4)
             raise
         videos.append({"style": style, "out_mp4": str(out_mp4),
-                       "sha256": _sha256(out_mp4),
+                       "sha256": _file_sha256(out_mp4),
                        "frames": total_frames,
                        "deterministic": bool(deterministic)})
 
