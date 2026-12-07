@@ -78,6 +78,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            render_lower_third, render_math_explainer, render_motion_ir,
                            render_paper_collage_scene, render_qc_plan,
                            render_reading_reel,
+                           render_reads_sheet_reel,
                            render_rhythm_reel,
                            render_scene_graph, render_scene_json,
                            render_scrub_piece,
@@ -95,6 +96,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            render_workprint,
                            reading_reel_plan,
                            reading_reel_plan_from_text,
+                           reads_sheet_plan,
                            reel_manifest_fingerprint,
                            reel_manifest_mark_stage,
                            reel_manifest_plan,
@@ -1636,6 +1638,45 @@ def main():
             "w", encoding="utf-8") as fh:
         json.dump(_cap_video, fh, indent=2, ensure_ascii=False)
 
+    # Reads sheet: the same pen story as a per-shot timing
+    # sheet -- one thing per read, each with frames to land,
+    # no important reads overlapping, no dead stretches.
+    _reads_shots = [
+        {"shot_id": "hook", "duration": 2.0,
+         "reads": [{"label": "the pen", "t0": 0.1, "t1": 0.95},
+                   {"label": "draws a bridge", "t0": 1.05,
+                    "t1": 1.95}]},
+        {"shot_id": "body", "duration": 3.0,
+         "reads": [{"label": "birds sing", "t0": 0.1, "t1": 0.95},
+                   {"label": "river laughs", "t0": 1.05,
+                    "t1": 1.95},
+                   {"label": "bridge holds", "t0": 2.05,
+                    "t1": 2.95}]},
+        {"shot_id": "close", "duration": 2.0,
+         "reads": [{"label": "the pen rests", "t0": 0.1,
+                    "t1": 1.9}]},
+    ]
+    _reads_plan = reads_sheet_plan(_reads_shots)
+    assert _reads_plan["ok"], _reads_plan["errors"]
+    _reads_video = render_reads_sheet_reel(
+        _reads_plan, os.path.join(OUT_DIR, "reads_sheet"),
+        t0=0.0, t1=7.0, overwrite=True)
+    _reads_delivery = verify_delivery(
+        _reads_video["out_mp4"],
+        {"duration_s": 7.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert _reads_delivery["ok"], _reads_delivery
+    _reads_video["delivery"] = _reads_delivery
+    print("reads_sheet:", _reads_video["frames"],
+          "frames,", _reads_video["read_count"],
+          "reads, delivery ok:", _reads_delivery["ok"])
+    print("wrote", _reads_video["out_mp4"],
+          _reads_video["sha256"][:16])
+    with open(os.path.join(
+            OUT_DIR, "reads_sheet_report.json"),
+            "w", encoding="utf-8") as fh:
+        json.dump(_reads_video, fh, indent=2, ensure_ascii=False)
+
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
     wire_elements = [
@@ -1796,6 +1837,7 @@ def main():
                    "split_talking_head": split_video,
                    "story_short": short_video,
                    "green_screen_captions": _cap_video,
+                   "reads_sheet": _reads_video,
                    "wireframe_reveal": wire_video,
                    "reel_manifest": manifest_video,
                    "delivery": delivery_video}, fh, indent=2)

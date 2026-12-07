@@ -9172,6 +9172,197 @@ def test_render_workprint_probes_audio_first():
         assert check["audio_heard"] is True
 
 
+def _reads_sheet_shots():
+    return [
+        {"shot_id": "hook", "duration": 2.0,
+         "reads": [{"label": "the pen", "t0": 0.1, "t1": 0.95},
+                   {"label": "draws a bridge", "t0": 1.05,
+                    "t1": 1.95}]},
+        {"shot_id": "body", "duration": 3.0,
+         "reads": [{"label": "birds sing", "t0": 0.1, "t1": 0.95},
+                   {"label": "river laughs", "t0": 1.05,
+                    "t1": 1.95},
+                   {"label": "bridge holds", "t0": 2.05,
+                    "t1": 2.95}]},
+    ]
+
+
+def test_reads_sheet_plan_budgets_and_fingerprint():
+    """A reads sheet budgets frames per read and fingerprints.
+
+    Two shots, five reads: every read is 0.85 s, so 20 frames
+    at 24 fps -- above the 12-frame minimum and the 18-frame
+    comfortable line, so nothing is tight and no stretch is
+    dead. The plan carries film-global start/end frames per
+    read, and the same input fingerprints identically twice.
+    """
+    from film_pipeline import reads_sheet_plan
+
+    plan = reads_sheet_plan(_reads_sheet_shots())
+    assert plan["ok"], plan["errors"]
+    assert plan["total_duration"] == 5.0
+    assert plan["total_frames"] == 120
+    assert plan["read_count"] == 5
+    assert plan["tight_reads"] == []
+    assert plan["dead_gaps"] == []
+    first = plan["shots"][0]["reads"][0]
+    assert first["label"] == "the pen"
+    assert first["frames"] == 20
+    assert first["tight"] is False
+    assert first["start_frame"] == 2
+    assert first["end_frame"] == 23
+    assert plan["shots"][1]["start"] == 2.0
+    assert plan["shots"][1]["end"] == 5.0
+    again = reads_sheet_plan(_reads_sheet_shots())
+    assert again["fingerprint"] == plan["fingerprint"]
+    assert again["shots"] == plan["shots"]
+
+
+def test_reads_sheet_plan_refuses_broken_rules():
+    """The reads sheet refuses overlapping, short and stray reads.
+
+    Two important reads may not overlap; an important read
+    under 12 frames and a minor read under 6 frames are
+    refused; a read past its shot, reads out of order, a
+    repeated shot id and an empty label are refused too. A
+    14-frame important read is kept but flagged tight, and a
+    2.5 s stretch with no read is flagged as a dead gap.
+    """
+    from film_pipeline import reads_sheet_plan
+
+    def _refused(shots, *needles):
+        plan = reads_sheet_plan(shots)
+        assert plan["ok"] is False, plan
+        joined = "; ".join(plan["errors"])
+        for needle in needles:
+            assert needle in joined, joined
+
+    _refused([{"shot_id": "s", "duration": 2.0,
+               "reads": [{"label": "a", "t0": 0.1, "t1": 1.0},
+                         {"label": "b", "t0": 0.9, "t1": 1.9}]}],
+             "overlap")
+    _refused([{"shot_id": "s", "duration": 2.0,
+               "reads": [{"label": "a", "t0": 0.1, "t1": 0.5}]}],
+             "12", "frames")
+    _refused([{"shot_id": "s", "duration": 2.0,
+               "reads": [{"label": "a", "t0": 0.1, "t1": 0.3,
+                          "important": False}]}],
+             "6", "frames")
+    _refused([{"shot_id": "s", "duration": 2.0,
+               "reads": [{"label": "a", "t0": 0.1, "t1": 2.5}]}],
+             "t1")
+    _refused([{"shot_id": "s", "duration": 2.0,
+               "reads": [{"label": "b", "t0": 1.0, "t1": 1.9},
+                         {"label": "a", "t0": 0.1, "t1": 0.9}]}],
+             "time order")
+    _refused([{"shot_id": "s", "duration": 1.0, "reads": []},
+              {"shot_id": "s", "duration": 1.0, "reads": []}],
+             "duplicate")
+    _refused([{"shot_id": "s", "duration": 2.0,
+               "reads": [{"label": "  ", "t0": 0.1, "t1": 1.0}]}],
+             "label")
+    tight = reads_sheet_plan(
+        [{"shot_id": "s", "duration": 2.0,
+          "reads": [{"label": "a", "t0": 0.1, "t1": 0.7},
+                    {"label": "b", "t0": 0.8, "t1": 1.9}]}])
+    assert tight["ok"], tight["errors"]
+    assert tight["tight_reads"] == [
+        {"shot_id": "s", "label": "a", "frames": 14}]
+    assert tight["shots"][0]["reads"][0]["tight"] is True
+    dead = reads_sheet_plan(
+        [{"shot_id": "s", "duration": 3.0,
+          "reads": [{"label": "a", "t0": 0.1, "t1": 0.7}]}])
+    assert dead["ok"], dead["errors"]
+    assert dead["dead_gaps"] == [
+        {"shot_id": "s", "from": 0.7, "to": 3.0, "seconds": 2.3}]
+
+
+def test_reads_sheet_frame_deterministic_and_playhead():
+    """A reads-sheet frame is deterministic and moves with t.
+
+    The same time hashes identically twice; a frame inside a
+    read and a frame in the gap between reads hash
+    differently -- the playhead moves and the live read lights
+    up -- and the frame is a 540x960 uint8 image.
+    """
+    import numpy as np
+
+    from film_pipeline import (draw_reads_sheet_frame,
+                               reads_sheet_frame_hash,
+                               reads_sheet_plan)
+
+    plan = reads_sheet_plan(_reads_sheet_shots())
+    assert plan["ok"], plan["errors"]
+    frame = draw_reads_sheet_frame(plan, 0.5)
+    assert frame.shape == (960, 540, 3)
+    assert frame.dtype == np.uint8
+    assert reads_sheet_frame_hash(plan, 0.5) \
+        == reads_sheet_frame_hash(plan, 0.5)
+    assert reads_sheet_frame_hash(plan, 0.5) \
+        != reads_sheet_frame_hash(plan, 1.0)
+
+
+def test_reads_sheet_render_window_end_to_end():
+    """A reads-sheet window renders to a verified MP4 + JSON.
+
+    A 2 s window (48 frames) renders, verifies as a delivery,
+    re-renders on identical bytes, writes a reads_sheet.json
+    whose fingerprint matches the plan, refuses a plan edited
+    after planning, and refuses a window past the sheet end.
+    """
+    import copy
+    import json
+    import os
+    import tempfile
+
+    from film_pipeline import (reads_sheet_plan,
+                               render_reads_sheet_reel,
+                               verify_delivery)
+
+    plan = reads_sheet_plan(_reads_sheet_shots())
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "reads_sheet")
+        rep = render_reads_sheet_reel(
+            plan, out_dir, t0=0.0, t1=2.0, overwrite=True)
+        assert rep["ok"]
+        assert rep["frames"] == 48
+        assert rep["duration"] == 2.0
+        assert rep["full_duration"] == 5.0
+        assert rep["read_count"] == 5
+        assert rep["deterministic"] is True
+        assert len(rep["sha256"]) == 64
+        assert os.path.getsize(rep["out_mp4"]) > 1000
+        check = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 2.0, "width": 540, "height": 960,
+             "fps": 24, "expect_audio": False})
+        assert check["ok"], check
+        with open(rep["reads_sheet_json"], encoding="utf-8") as fh:
+            sheet = json.load(fh)
+        assert sheet["fingerprint"] == plan["fingerprint"]
+        assert [r["label"] for r in sheet["shots"][0]["reads"]] == [
+            "the pen", "draws a bridge"]
+        again = render_reads_sheet_reel(
+            plan, out_dir, t0=0.0, t1=2.0, overwrite=True)
+        assert again["sha256"] == rep["sha256"]
+        tampered = copy.deepcopy(plan)
+        tampered["shots"][0]["reads"][0]["label"] = "Edited."
+        try:
+            render_reads_sheet_reel(
+                tampered, out_dir, t0=0.0, t1=2.0, overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered sheet rendered")
+        try:
+            render_reads_sheet_reel(
+                plan, out_dir, t0=0.0, t1=6.0, overwrite=True)
+        except ValueError as exc:
+            assert "window" in str(exc)
+        else:
+            raise AssertionError("over-long window rendered")
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

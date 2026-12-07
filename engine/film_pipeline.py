@@ -424,6 +424,10 @@ __all__ = [
     "draw_green_screen_captions_frame",
     "green_screen_captions_frame_hash",
     "render_green_screen_captions_reel",
+    "reads_sheet_plan",
+    "draw_reads_sheet_frame",
+    "reads_sheet_frame_hash",
+    "render_reads_sheet_reel",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -25895,6 +25899,617 @@ def render_green_screen_captions_reel(plan, out_dir,
             "captions_json_sha256": json_digest.hexdigest(),
             "caption_count": plan["caption_count"],
             "lone_word_captions": plan["lone_word_captions"],
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+READS_SHEET_PAPER = (243, 239, 229)
+READS_SHEET_INK = (18, 20, 26)
+READS_SHEET_COBALT = (29, 74, 165)
+READS_SHEET_BEACON = (239, 104, 30)
+READS_SHEET_TIGHT = (178, 58, 28)
+READS_SHEET_DEAD = (203, 196, 180)
+READS_SHEET_MINOR_FILL = (225, 221, 212)
+
+
+def reads_sheet_plan(shots, fps=24, width=540, height=960,
+                     min_important_frames=12, min_minor_frames=6,
+                     comfortable_frames=18, dead_gap_s=1.2,
+                     max_shots=12):
+    """Plan a per-shot timing sheet of viewer 'reads'.
+
+    The oaustegard/claude-skills animating-with-code model (MIT --
+    studied 2026-12-07, model only, no code copied): storyboard
+    in writing first, and per shot write the reads -- one thing
+    the viewer must understand, with a start and end time. Each
+    read needs time for the eye to find it, to understand it and
+    to register before the next starts, so no two important reads
+    may overlap, and a read that gets only a few frames will be
+    missed: an important read needs at least
+    ``min_important_frames`` frames (12 by default -- half a
+    second at 24 fps) and a minor read at least
+    ``min_minor_frames`` (6). An important read under
+    ``comfortable_frames`` (18 -- three quarters of a second)
+    is kept but flagged tight, so the reviewer sees it before
+    the render. Stretches with no read at least ``dead_gap_s``
+    long (1.2 s) are flagged as dead gaps -- the review loop's
+    "dead stretches" a contact sheet is meant to catch. Reads
+    are timed inside their shot; the sheet lays the shots end
+    to end on one film-wide timeline. Returns ``{\"ok\": True,
+    \"fingerprint\": ...}`` or ``{\"ok\": False, \"errors\": [...]}``.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    if not isinstance(min_important_frames, int) \
+            or isinstance(min_important_frames, bool) \
+            or not 1 <= min_important_frames <= 60:
+        errors.append("min_important_frames must be an integer "
+                      "1..60")
+        return plan
+    if not isinstance(min_minor_frames, int) \
+            or isinstance(min_minor_frames, bool) \
+            or not 1 <= min_minor_frames <= 60:
+        errors.append("min_minor_frames must be an integer 1..60")
+        return plan
+    if not isinstance(comfortable_frames, int) \
+            or isinstance(comfortable_frames, bool) \
+            or not min_important_frames <= comfortable_frames <= 60:
+        errors.append("comfortable_frames must be an integer "
+                      ">= min_important_frames and <= 60")
+        return plan
+    if not _scene_json_number(dead_gap_s) \
+            or not 0.5 <= float(dead_gap_s) <= 5.0:
+        errors.append("dead_gap_s must be a number 0.50..5.00")
+        return plan
+    if not isinstance(max_shots, int) or isinstance(max_shots, bool) \
+            or not 1 <= max_shots <= 24:
+        errors.append("max_shots must be an integer 1..24")
+        return plan
+    if not isinstance(shots, (list, tuple)) or not shots:
+        errors.append("shots must be a non-empty list")
+        return plan
+    if len(shots) > max_shots:
+        errors.append(str(len(shots)) + " shots over max_shots "
+                      + str(max_shots))
+        return plan
+    try:
+        shots_in = json.loads(json.dumps(shots))
+    except (TypeError, ValueError):
+        errors.append("shots must be JSON-serialisable")
+        return plan
+    computed = []
+    seen_ids = set()
+    offset = 0.0
+    tight_reads = []
+    all_dead = []
+    read_count = 0
+    for si, shot in enumerate(shots):
+        tag = "shot " + str(si)
+        if not isinstance(shot, dict):
+            errors.append(tag + " must be a dict")
+            return plan
+        shot_id = shot.get("shot_id")
+        if not isinstance(shot_id, str) or not shot_id.strip():
+            errors.append(tag + " needs a non-empty shot_id")
+            return plan
+        if shot_id in seen_ids:
+            errors.append("duplicate shot_id " + repr(shot_id))
+            return plan
+        seen_ids.add(shot_id)
+        duration = shot.get("duration")
+        if not _scene_json_number(duration) or float(duration) <= 0:
+            errors.append(tag + " " + repr(shot_id)
+                          + " needs a positive duration")
+            return plan
+        duration = float(duration)
+        reads_in = shot.get("reads", [])
+        if not isinstance(reads_in, (list, tuple)):
+            errors.append(tag + " " + repr(shot_id)
+                          + " reads must be a list")
+            return plan
+        reads = []
+        prev_t0 = None
+        last_important_end = None
+        last_important_label = None
+        for ri, read in enumerate(reads_in):
+            rtag = tag + " " + repr(shot_id) + " read " + str(ri)
+            if not isinstance(read, dict):
+                errors.append(rtag + " must be a dict")
+                return plan
+            label = read.get("label")
+            if not isinstance(label, str) or not label.strip():
+                errors.append(rtag + " needs a non-empty label")
+                return plan
+            t0 = read.get("t0")
+            t1 = read.get("t1")
+            if not _scene_json_number(t0) \
+                    or not _scene_json_number(t1):
+                errors.append(rtag + " " + repr(label)
+                              + " needs numeric t0/t1")
+                return plan
+            t0, t1 = float(t0), float(t1)
+            if not 0.0 <= t0 < t1 <= duration:
+                errors.append(rtag + " " + repr(label)
+                              + " must satisfy 0 <= t0 < t1 "
+                              + "<= shot duration "
+                              + str(round(duration, 3)))
+                return plan
+            if prev_t0 is not None and t0 < prev_t0 - 1e-9:
+                errors.append(rtag + " " + repr(label)
+                              + " starts before the previous "
+                              + "read: reads must be in time "
+                              + "order")
+                return plan
+            prev_t0 = t0
+            important = read.get("important", True)
+            if not isinstance(important, bool):
+                errors.append(rtag + " " + repr(label)
+                              + " important must be a bool")
+                return plan
+            frames = int(round((t1 - t0) * fps))
+            need = min_important_frames if important \
+                else min_minor_frames
+            if frames < need:
+                errors.append(rtag + " " + repr(label)
+                              + " gets " + str(frames)
+                              + " frames, below the minimum "
+                              + str(need) + " for a "
+                              + ("important" if important
+                                 else "minor")
+                              + " read -- lengthen the shot "
+                              + "or cut the read")
+                return plan
+            if important and last_important_end is not None \
+                    and t0 < last_important_end - 1e-9:
+                errors.append(rtag + " " + repr(label)
+                              + " overlaps important read "
+                              + repr(last_important_label)
+                              + " -- no two important reads "
+                              + "may overlap")
+                return plan
+            if important:
+                last_important_end = t1
+                last_important_label = label
+            tight = bool(important
+                         and frames < comfortable_frames)
+            entry = {"label": label, "t0": round(t0, 6),
+                     "t1": round(t1, 6), "important": important,
+                     "frames": frames, "tight": tight,
+                     "start_frame": int(round((offset + t0)
+                                              * fps)),
+                     "end_frame": int(round((offset + t1)
+                                            * fps))}
+            reads.append(entry)
+            read_count += 1
+            if tight:
+                tight_reads.append({"shot_id": shot_id,
+                                    "label": label,
+                                    "frames": frames})
+        dead = []
+        bounds = [(0.0, reads[0]["t0"])] if reads else [(0.0, duration)]
+        for a, b in zip(reads, reads[1:]):
+            bounds.append((a["t1"], b["t0"]))
+        if reads:
+            bounds.append((reads[-1]["t1"], duration))
+        for start, end in bounds:
+            if end - start >= float(dead_gap_s) - 1e-9:
+                gap = {"shot_id": shot_id,
+                       "from": round(start, 6),
+                       "to": round(end, 6),
+                       "seconds": round(end - start, 6)}
+                dead.append(gap)
+                all_dead.append(gap)
+        computed.append({"shot_id": shot_id,
+                         "duration": round(duration, 6),
+                         "start": round(offset, 6),
+                         "end": round(offset + duration, 6),
+                         "reads": reads,
+                         "read_count": len(reads),
+                         "dead_gaps": dead})
+        offset += duration
+    total_duration = round(offset, 6)
+    total_frames = int(round(total_duration * fps))
+    fingerprint = hashlib.sha256(json.dumps(
+        {"shots_in": shots_in,
+         "params": {"fps": fps, "width": width, "height": height,
+                    "min_important_frames": min_important_frames,
+                    "min_minor_frames": min_minor_frames,
+                    "comfortable_frames": comfortable_frames,
+                    "dead_gap_s": float(dead_gap_s),
+                    "max_shots": max_shots},
+         "shots": computed,
+         "total_duration": total_duration,
+         "total_frames": total_frames},
+        sort_keys=True, ensure_ascii=False).encode(
+            "utf-8")).hexdigest()
+    return {"ok": True, "shots_in": shots_in, "shots": computed,
+            "fps": fps, "width": width, "height": height,
+            "min_important_frames": min_important_frames,
+            "min_minor_frames": min_minor_frames,
+            "comfortable_frames": comfortable_frames,
+            "dead_gap_s": float(dead_gap_s),
+            "max_shots": max_shots,
+            "total_duration": total_duration,
+            "total_frames": total_frames,
+            "read_count": read_count,
+            "tight_reads": tight_reads,
+            "dead_gaps": all_dead,
+            "fingerprint": fingerprint,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def _reads_sheet_fit(font, text, max_w):
+    """Shorten ``text`` with an ellipsis until it fits ``max_w``."""
+    if font.getlength(text) <= max_w or len(text) <= 1:
+        return text
+    cut = text
+    while len(cut) > 1 and font.getlength(cut + "…") > max_w:
+        cut = cut[:-1]
+    return cut + "…"
+
+
+def draw_reads_sheet_frame(plan, t):
+    """Draw one reads-sheet frame at time ``t``.
+
+    A paper sheet with one row per shot on a single film-wide
+    timeline: important reads are cobalt blocks, minor reads
+    outlined, the read live at ``t`` is beacon, tight reads
+    carry a red corner mark, stretches with no read are grey
+    dead bands, and a playhead line marks ``t``. Pure function
+    of (plan, t). Returns a uint8 NumPy array (height, width, 3).
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["reads sheet plan must be a dict"]
+        raise ValueError("reads sheet plan not ok: "
+                         + "; ".join(errors))
+    if not _scene_json_number(t):
+        raise ValueError("t must be a number")
+    width = plan["width"]
+    height = plan["height"]
+    duration = plan["total_duration"]
+    t = max(0.0, min(float(t), duration - 1e-6))
+    frame = np.zeros((height, width, 3), dtype=np.uint8)
+    frame[:, :] = READS_SHEET_PAPER
+    img = Image.fromarray(frame)
+    draw = ImageDraw.Draw(img)
+    margin = max(12, round(width * 0.044))
+    track_x0 = float(margin)
+    track_x1 = float(width - margin)
+    track_w = track_x1 - track_x0
+
+    def _x(abs_t):
+        return track_x0 + (abs_t / duration) * track_w
+
+    title_font = _cached_font_bold(max(14, round(height * 0.029)),
+                                   bold=True)
+    small_font = _cached_font(max(10, round(height * 0.0135)))
+    label_font = _cached_font(max(11, round(height * 0.016)))
+    label_font_bold = _cached_font_bold(
+        max(11, round(height * 0.016)), bold=True)
+    draw.text((margin, margin), "READS SHEET", font=title_font,
+              fill=READS_SHEET_INK)
+    meta = (str(round(duration, 1)) + "s · "
+            + str(plan["total_frames"]) + "f · "
+            + str(plan["read_count"]) + " reads")
+    draw.text((width - margin, margin + 4), meta, font=small_font,
+              fill=READS_SHEET_INK, anchor="ra")
+    rows_y0 = round(height * 0.115)
+    rows_y1 = round(height * 0.94)
+    rows_h = rows_y1 - rows_y0
+    n_shots = len(plan["shots"])
+    row_h = rows_h / n_shots
+    # Second ruler: one tick per second.
+    tick = 0.0
+    while tick <= duration + 1e-9:
+        xt = _x(tick)
+        draw.line([(xt, rows_y0 - 14), (xt, rows_y0 - 8)],
+                  fill=READS_SHEET_INK, width=1)
+        draw.text((xt, rows_y0 - 28), str(int(round(tick))) + "s",
+                  font=small_font, fill=READS_SHEET_INK,
+                  anchor="ma")
+        tick += 1.0
+    for si, shot in enumerate(plan["shots"]):
+        row_y = rows_y0 + si * row_h
+        if si:
+            draw.line([(track_x0, row_y), (track_x1, row_y)],
+                      fill=READS_SHEET_DEAD, width=1)
+        draw.text((track_x0, row_y + 10),
+                  shot["shot_id"] + "  "
+                  + str(round(shot["duration"], 1)) + "s",
+                  font=small_font, fill=READS_SHEET_INK)
+        band_y0 = row_y + max(26, round(height * 0.028))
+        band_y1 = row_y + row_h - max(6, round(height * 0.008))
+        band_h = band_y1 - band_y0
+        for gap in shot["dead_gaps"]:
+            gx0 = _x(shot["start"] + gap["from"])
+            gx1 = _x(shot["start"] + gap["to"])
+            if gx1 - gx0 < 1:
+                continue
+            draw.rectangle([(gx0, band_y0), (gx1, band_y1)],
+                           fill=READS_SHEET_DEAD)
+            if gx1 - gx0 >= 34:
+                draw.text(((gx0 + gx1) / 2, band_y0 + band_h / 2),
+                          "dead", font=small_font,
+                          fill=READS_SHEET_INK, anchor="mm")
+        for read in shot["reads"]:
+            rx0 = _x(shot["start"] + read["t0"])
+            rx1 = _x(shot["start"] + read["t1"])
+            if rx1 - rx0 < 1:
+                continue
+            active = (shot["start"] + read["t0"] - 0.001 <= t
+                      < shot["start"] + read["t1"])
+            if active:
+                fill = READS_SHEET_BEACON
+                font = label_font_bold
+                text_fill = (255, 255, 255)
+                outline = None
+            elif read["important"]:
+                fill = READS_SHEET_COBALT
+                font = label_font
+                text_fill = (255, 255, 255)
+                outline = None
+            else:
+                fill = READS_SHEET_MINOR_FILL
+                font = label_font
+                text_fill = READS_SHEET_INK
+                outline = READS_SHEET_INK
+            draw.rectangle([(rx0, band_y0), (rx1, band_y1)],
+                           fill=fill, outline=outline, width=1)
+            if read["tight"]:
+                tri = max(4, round(height * 0.007))
+                draw.polygon([(rx1 - tri, band_y0),
+                              (rx1, band_y0),
+                              (rx1, band_y0 + tri)],
+                             fill=READS_SHEET_TIGHT)
+            # The block is narrow (a 0.85 s read is ~60 px on
+            # a 7 s sheet), so the label wraps onto lines and
+            # shrinks until its longest word fits -- a truncated
+            # "the ..." tells the reviewer nothing.
+            avail = max(1.0, rx1 - rx0 - 8)
+            fsize = max(11, round(height * 0.016))
+            while True:
+                trial = _cached_font_bold(fsize, bold=True) \
+                    if active else _cached_font(fsize)
+                longest = max(
+                    [trial.getlength(w)
+                     for w in read["label"].split()] or [0.0])
+                if longest <= avail or fsize <= 10:
+                    font = trial
+                    break
+                fsize -= 1
+            words = read["label"].split()
+            lines = []
+            current = ""
+            for word in words:
+                trial_text = (current + " " + word).strip()
+                if font.getlength(trial_text) <= avail or not current:
+                    current = trial_text
+                else:
+                    lines.append(current)
+                    current = word
+            if current:
+                lines.append(current)
+            while len(lines) > 3:
+                lines = lines[:2] + [" ".join(lines[2:])]
+            if len(lines) == 3:
+                lines[2] = _reads_sheet_fit(font, lines[2], avail)
+            lh = font.getbbox("Hg")
+            line_h = max(1, lh[3] - lh[1])
+            total_h = line_h * len(lines)
+            ly = band_y0 + (band_h - total_h) / 2.0
+            for line in lines:
+                draw.text(((rx0 + rx1) / 2, ly), line, font=font,
+                          fill=text_fill, anchor="ma")
+                ly += line_h
+    px = _x(t)
+    draw.line([(px, rows_y0), (px, rows_y1)],
+              fill=READS_SHEET_INK, width=2)
+    tri = max(5, round(height * 0.008))
+    draw.polygon([(px - tri, rows_y0 - 2), (px + tri, rows_y0 - 2),
+                  (px, rows_y0 + tri - 2)], fill=READS_SHEET_INK)
+    footer = ("tight reads: " + str(len(plan["tight_reads"]))
+              + "  ·  dead gaps: " + str(len(plan["dead_gaps"])))
+    draw.text((margin, rows_y1 + 6), footer, font=small_font,
+              fill=READS_SHEET_INK)
+    return np.asarray(img, dtype=np.uint8)
+
+
+def reads_sheet_frame_hash(plan, t):
+    """SHA-256 of one reads-sheet frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_reads_sheet_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_reads_sheet_reel(plan, out_dir,
+                            filename="reads_sheet.mp4",
+                            overwrite=False, t0=None, t1=None):
+    """Render the reads sheet with a sweeping playhead to MP4 + JSON.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint
+    and shots. ``t0``/``t1`` render one window (the skill's own
+    workflow tests a short span before the full render) and
+    default to the whole sheet. Before encoding, the mid-window
+    frame hash is computed twice and compared, proving the
+    render path is deterministic. Frames stream to a local
+    ffmpeg (libx264, yuv444p, crf 8, one thread, faststart, no
+    audio). A ``reads_sheet.json`` is written next to the MP4
+    with every shot, read and dead gap, for review without
+    playing the video. Returns a JSON-serialisable report.
+    Refuses to overwrite an existing MP4 unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import json
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["reads sheet plan must be a dict"]
+        raise ValueError("reads sheet plan not ok: "
+                         + "; ".join(errors))
+    expect = reads_sheet_plan(
+        plan["shots_in"], fps=plan["fps"], width=plan["width"],
+        height=plan["height"],
+        min_important_frames=plan["min_important_frames"],
+        min_minor_frames=plan["min_minor_frames"],
+        comfortable_frames=plan["comfortable_frames"],
+        dead_gap_s=plan["dead_gap_s"],
+        max_shots=plan["max_shots"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "reads sheet plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["shots"] != plan["shots"]:
+        raise ValueError(
+            "reads sheet plan shots mismatch: "
+            "the embedded shots do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["total_duration"]
+    t0 = 0.0 if t0 is None else t0
+    t1 = duration if t1 is None else t1
+    if not _scene_json_number(t0) or not _scene_json_number(t1) \
+            or not 0.0 <= float(t0) < float(t1) <= duration:
+        raise ValueError("render window must satisfy "
+                         "0 <= t0 < t1 <= duration ("
+                         + str(round(duration, 3)) + " s)")
+    t0, t1 = float(t0), float(t1)
+    window = t1 - t0
+    total_frames = int(round(window * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(str(out_mp4) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_reads_sheet_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_reads_sheet_frame must return "
+                "a uint8 array of shape (" + str(height) + ", "
+                + str(width) + ", 3), got shape " + str(arr.shape)
+                + " dtype " + str(arr.dtype))
+        return arr
+
+    mid = (t0 + t1) / 2
+    deterministic = (reads_sheet_frame_hash(plan, mid)
+                     == reads_sheet_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", str(width) + "x" + str(height),
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv444p", "-crf", "8",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame_i in range(total_frames):
+            t = t0 + frame_i / fps
+            proc.stdin.write(_draw(t).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read()
+        if proc.wait() != 0:
+            raise RuntimeError(
+                "ffmpeg failed: " + stderr.decode(
+                    "utf-8", "replace").strip()[-500:])
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    sheet_json = os.path.join(out_dir, "reads_sheet.json")
+    with open(sheet_json, "w", encoding="utf-8") as fh:
+        json.dump({"ok": True,
+                   "shots": plan["shots"],
+                   "total_duration": plan["total_duration"],
+                   "total_frames": plan["total_frames"],
+                   "read_count": plan["read_count"],
+                   "tight_reads": plan["tight_reads"],
+                   "dead_gaps": plan["dead_gaps"],
+                   "fps": fps, "width": width, "height": height,
+                   "fingerprint": plan["fingerprint"],
+                   "local_only": True, "paid_routes": False,
+                   "network_routes": False},
+                  fh, indent=2, sort_keys=True,
+                  ensure_ascii=False)
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    json_digest = hashlib.sha256()
+    with open(sheet_json, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            json_digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(window),
+            "full_duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "t0": t0, "t1": t1,
+            "reads_sheet_json": str(sheet_json),
+            "reads_sheet_json_sha256": json_digest.hexdigest(),
+            "read_count": plan["read_count"],
+            "tight_reads": plan["tight_reads"],
+            "dead_gaps": plan["dead_gaps"],
             "deterministic": bool(deterministic),
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,
