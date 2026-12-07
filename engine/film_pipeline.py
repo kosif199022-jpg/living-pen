@@ -482,6 +482,14 @@ __all__ = [
     "draw_handdraw_frame",
     "handdraw_frame_hash",
     "render_handdraw_reel",
+    # Isometric machine figures (wheresryan22/anatomy study,
+    # MIT -- model only): the object is the explanation -- a
+    # dial-indicator rig whose needle, readout and plunger all
+    # come from one model value, built from 43 audited parts.
+    "anatomy_figure_plan",
+    "draw_anatomy_frame",
+    "anatomy_frame_hash",
+    "render_anatomy_reel",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -33253,6 +33261,1075 @@ def render_handdraw_reel(plan, out_dir,
             "stroke_count": plan["stroke_count"],
             "style": plan["style"],
             "subjects": [s["subject"] for s in plan["shots"]],
+            "cover_s": plan["cover_s"],
+            "tail_s": plan["tail_s"],
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+# --- Anatomy isometric machine figures ------------------------------------
+# wheresryan22/anatomy study (MIT, HEAD 1482e84, 30,705 stars,
+# README read in full 2026-12-07 -- model only, no code copied):
+# a technical idea is explained as a real working object. The
+# dial-indicator rig is the smallest example: a dial gauge on a
+# stand over a sliding carriage with gauge blocks, the needle
+# reading each block. The figure is built from a parts list of
+# at least forty grouped solids, every solid shaded in four
+# tones and painted back to front in painter's order, framed in
+# a card with a title, a hint and a live readout, and every
+# number -- the needle angle, the readout, the block the
+# plunger touches -- comes from the same small model. The
+# geometry audit proves nothing passes through anything and
+# every part sits on a mount.
+
+_ANATOMY_MACHINE = "dial_indicator"
+_ANATOMY_BLOCKS = 3
+_ANATOMY_BLOCK_OFFSETS = (-24.0, 0.0, 24.0)
+_ANATOMY_PLUNGER_X = 105.0
+_ANATOMY_DIAL_CENTRE = (106.0, 81.0)
+_ANATOMY_DIAL_RADIUS = 9.0
+_ANATOMY_NEEDLE_SWEEP = 120.0
+_ANATOMY_EASE_S = 0.8
+_ANATOMY_THEMES = {
+    "light": {"paper": (250, 244, 230), "ink": (43, 38, 32),
+              "card": (253, 249, 240), "dim": (120, 112, 100),
+              "gold": (176, 124, 20), "face": (250, 246, 232),
+              "red": (178, 52, 40)},
+    "dark": {"paper": (28, 26, 22), "ink": (242, 234, 217),
+             "card": (40, 37, 31), "dim": (150, 142, 128),
+             "gold": (255, 176, 92), "face": (52, 48, 40),
+             "red": (232, 110, 88)},
+}
+# Fixed solids: (name, kind, box, colour, mount). Boxes are
+# (x0, y0, z0, x1, y1, z1) in millimetres; every box touches
+# its mount on exactly one face and overlaps nothing.
+_ANATOMY_FIXED_PARTS = (
+    ("base", "base", (0.0, 0.0, 0.0, 180.0, 80.0, 6.0),
+     (90, 105, 125), None),
+    ("foot_0", "foot", (8.0, 8.0, -6.0, 20.0, 20.0, 0.0),
+     (70, 82, 98), "base"),
+    ("foot_1", "foot", (160.0, 8.0, -6.0, 172.0, 20.0, 0.0),
+     (70, 82, 98), "base"),
+    ("foot_2", "foot", (8.0, 60.0, -6.0, 20.0, 72.0, 0.0),
+     (70, 82, 98), "base"),
+    ("foot_3", "foot", (160.0, 60.0, -6.0, 172.0, 72.0, 0.0),
+     (70, 82, 98), "base"),
+    ("rail_0", "rail", (10.0, 20.0, 6.0, 170.0, 26.0, 10.0),
+     (140, 155, 175), "base"),
+    ("rail_1", "rail", (10.0, 54.0, 6.0, 170.0, 60.0, 10.0),
+     (140, 155, 175), "base"),
+    ("ruler", "ruler", (10.0, 38.0, 6.0, 170.0, 42.0, 8.0),
+     (210, 200, 170), "base"),
+    ("spring_0", "spring", (2.0, 21.0, 10.0, 12.0, 25.0, 14.0),
+     (150, 160, 175), "rail_0"),
+    ("spring_1", "spring", (168.0, 55.0, 10.0, 178.0, 59.0, 14.0),
+     (150, 160, 175), "rail_1"),
+    ("post", "post", (104.0, 66.0, 6.0, 114.0, 76.0, 68.0),
+     (90, 105, 125), "base"),
+    ("arm", "arm", (100.0, 48.0, 68.0, 112.0, 76.0, 72.0),
+     (90, 105, 125), "post"),
+    ("case", "case", (96.0, 36.0, 70.0, 116.0, 48.0, 92.0),
+     (198, 158, 74), "arm"),
+    ("face", "face", (98.0, 48.0, 72.0, 114.0, 49.0, 90.0),
+     None, "case"),
+    ("needle", "needle", (105.0, 49.0, 78.0, 107.0, 50.0, 86.0),
+     None, "face"),
+    ("screw_0", "screw", (12.0, 12.0, 6.0, 16.0, 16.0, 8.0),
+     (60, 70, 85), "base"),
+    ("screw_1", "screw", (164.0, 12.0, 6.0, 168.0, 16.0, 8.0),
+     (60, 70, 85), "base"),
+    ("screw_2", "screw", (12.0, 64.0, 6.0, 16.0, 68.0, 8.0),
+     (60, 70, 85), "base"),
+    ("screw_3", "screw", (164.0, 64.0, 6.0, 168.0, 68.0, 8.0),
+     (60, 70, 85), "base"),
+)
+
+
+def _anatomy_shade(rgb, factor):
+    return [max(0, min(255, int(round(c * factor))))
+            for c in rgb]
+
+
+def _anatomy_tones(base, ink):
+    return {"top": _anatomy_shade(base, 1.30),
+            "left": [int(c) for c in base],
+            "right": _anatomy_shade(base, 0.72),
+            "edge": [int(c) for c in ink]}
+
+
+def _anatomy_boxes_overlap(a, b):
+    return (a[0] < b[3] and b[0] < a[3]
+            and a[1] < b[4] and b[1] < a[4]
+            and a[2] < b[5] and b[2] < a[5])
+
+
+def _anatomy_boxes_touch(a, b):
+    for ax in range(3):
+        if abs(a[ax + 3] - b[ax]) < 1e-9 \
+                or abs(b[ax + 3] - a[ax]) < 1e-9:
+            others = [i for i in range(3) if i != ax]
+            if all(a[o] < b[o + 3] - 1e-9
+                   and b[o] < a[o + 3] - 1e-9
+                   for o in others):
+                return True
+    return False
+
+
+def _anatomy_parts_for_shot(block_heights, carriage_cx,
+                            plunger_top_z, theme):
+    import math
+
+    ink = theme["ink"]
+    parts = []
+
+    def add(name, kind, box, colour, mount):
+        parts.append({"name": name, "kind": kind,
+                      "box": [float(v) for v in box],
+                      "base": [int(v) for v in colour],
+                      "tones": _anatomy_tones(colour, ink),
+                      "mount": mount})
+
+    for (name, kind, box, colour, mount) in _ANATOMY_FIXED_PARTS:
+        if colour is None:
+            colour = theme["face"] if kind == "face" \
+                else theme["red"]
+        add(name, kind, box, colour, mount)
+    for k, tx in enumerate((30.0, 55.0, 80.0, 105.0, 130.0,
+                            155.0)):
+        add("ruler_tick_%d" % k, "ruler_tick",
+            (tx, 39.0, 8.0, tx + 2.0, 41.0, 9.0),
+            ink, "ruler")
+    for k in range(12):
+        theta = math.radians(-120.0 + 24.0 * k)
+        tcx = 106.0 + 8.0 * math.sin(theta)
+        tcz = 81.0 + 8.0 * math.cos(theta)
+        add("dial_tick_%d" % k, "dial_tick",
+            (tcx - 0.6, 49.0, tcz - 1.3,
+             tcx + 0.6, 50.0, tcz + 1.3),
+            ink, "face")
+    add("carriage", "carriage",
+        (carriage_cx - 36.0, 16.0, 10.0,
+         carriage_cx + 36.0, 64.0, 18.0),
+        (178, 120, 80), "rail_0")
+    for i in range(_ANATOMY_BLOCKS):
+        ccx = carriage_cx + _ANATOMY_BLOCK_OFFSETS[i]
+        add("block_%d" % i, "block",
+            (ccx - 6.0, 30.0, 18.0,
+             ccx + 6.0, 50.0,
+             round(18.0 + block_heights[i], 6)),
+            (200, 205, 210), "carriage")
+    add("knob", "knob",
+        (carriage_cx + 36.0, 36.0, 12.0,
+         carriage_cx + 42.0, 44.0, 16.0),
+        (60, 70, 85), "carriage")
+    add("plunger", "plunger",
+        (104.0, 38.0, plunger_top_z, 106.0, 42.0, 70.0),
+        (90, 105, 125), "case")
+    return parts
+
+
+def _anatomy_audit(parts):
+    errors = []
+    by_name = {p["name"]: p for p in parts}
+    for i, a in enumerate(parts):
+        if a["box"][0] >= a["box"][3] \
+                or a["box"][1] >= a["box"][4] \
+                or a["box"][2] >= a["box"][5]:
+            errors.append("part " + a["name"]
+                          + " has an empty box")
+        for b in parts[i + 1:]:
+            if _anatomy_boxes_overlap(a["box"], b["box"]):
+                errors.append(
+                    "part " + a["name"]
+                    + " passes through part " + b["name"])
+    for p in parts:
+        mount = p.get("mount")
+        if mount is None:
+            continue
+        m = by_name.get(mount)
+        if m is None:
+            errors.append("part " + p["name"]
+                          + " mounts on missing part "
+                          + str(mount))
+        elif not _anatomy_boxes_touch(p["box"], m["box"]):
+            errors.append("part " + p["name"]
+                          + " does not sit on its mount "
+                          + mount)
+    return errors
+
+
+def _anatomy_wrap_caption(word_times, font, max_w):
+    """Greedy-wrap caption words into lines at most ``max_w`` wide.
+
+    Returns a list of (first, last) word-index spans, one per
+    line. A single word wider than ``max_w`` still gets its
+    own line -- the plan refuses it there instead of drawing
+    off the frame.
+    """
+    lines = []
+    start = 0
+    width = 0.0
+    space = font.getlength(" ")
+    for wi, entry in enumerate(word_times):
+        w = font.getlength(entry["word"])
+        add = w if wi == start else width + space + w
+        if wi > start and add > max_w:
+            lines.append((start, wi - 1))
+            start = wi
+            width = w
+        else:
+            width = add
+    lines.append((start, len(word_times) - 1))
+    return lines
+
+
+def _anatomy_paint_order(parts):
+    def depth(p):
+        b = p["box"]
+        return ((b[0] + b[3]) / 2.0 + (b[1] + b[4]) / 2.0,
+                (b[2] + b[5]) / 2.0, p["name"])
+
+    return [p["name"] for p in sorted(parts, key=depth)]
+
+
+def anatomy_figure_plan(lines, machine="dial_indicator",
+                        title="The dial indicator",
+                        hint="Slide the carriage -- the needle "
+                             "reads each block",
+                        duration_s=None, fps=24,
+                        width=540, height=960, seed=7,
+                        min_pace_wps=1.5, max_pace_wps=5.0,
+                        cover_s=1.0, tail_s=0.45,
+                        value_min=24.90, value_max=25.10,
+                        unit="mm", theme="light", max_lines=12):
+    """Plan an Anatomy-style isometric machine figure reel.
+
+    The wheresryan22/anatomy model (MIT -- studied 2026-12-07,
+    model only, no code copied): the object is the
+    explanation. A dial-indicator rig -- a dial gauge on a
+    stand over a sliding carriage with gauge blocks -- reads
+    one block per spoken line. The carriage slides so the
+    named block sits under the plunger, the needle swings to
+    the line's value, and the card readout shows the same
+    value: needle, readout and plunger all come from one
+    model value per line. The figure is built from 43 grouped
+    solids (at least forty, as the skill requires), every
+    solid shaded in four tones and painted back to front in
+    painter's order, and the plan is refused unless the
+    geometry audit passes: nothing passes through anything
+    and every part sits on a mount. Lines tile
+    [cover_s, duration_s - tail_s] with hard cuts at the
+    line's pace (1.5..5.0 words/s); the needle and carriage
+    ease to the line's value over the first 0.8 s of the
+    shot, calmly. A line is ``{"id", "text", "t0", "t1",
+    "caption": {"x", "y"}, "block", "value_mm"}``; a block
+    named twice must read the same value both times, because
+    a block has one height. Captions sit on the top paper
+    margin (y 0.05..0.13). Returns ``{"ok": True,
+    "fingerprint": ...}`` or ``{"ok": False, "errors":
+    [...]}``.
+    """
+    import hashlib
+    import json
+    import math
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    if not _scene_json_number(duration_s) \
+            or float(duration_s) <= 0:
+        errors.append("duration_s must be a positive number")
+        return plan
+    duration_s = float(duration_s)
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        errors.append("seed must be an integer")
+        return plan
+    if not _scene_json_number(min_pace_wps) \
+            or not 0.5 <= float(min_pace_wps) <= 10.0:
+        errors.append("min_pace_wps must be a number "
+                      "0.50..10.00")
+        return plan
+    if not _scene_json_number(max_pace_wps) \
+            or not float(min_pace_wps) <= float(max_pace_wps) \
+            <= 10.0:
+        errors.append("max_pace_wps must be a number "
+                      ">= min_pace_wps and <= 10.00")
+        return plan
+    min_pace_wps = float(min_pace_wps)
+    max_pace_wps = float(max_pace_wps)
+    if not _scene_json_number(cover_s) \
+            or not 0.0 <= float(cover_s) <= 2.0:
+        errors.append("cover_s must be a number 0.00..2.00")
+        return plan
+    cover_s = float(cover_s)
+    if not _scene_json_number(tail_s) \
+            or not 0.0 <= float(tail_s) <= 1.0:
+        errors.append("tail_s must be a number 0.00..1.00")
+        return plan
+    tail_s = float(tail_s)
+    if cover_s + tail_s >= duration_s:
+        errors.append("cover + tail must leave time for "
+                      "the lines")
+        return plan
+    if not isinstance(title, str) or not title.strip():
+        errors.append("title must be a non-empty string")
+        return plan
+    title = " ".join(title.split())
+    if not isinstance(hint, str) or not hint.strip():
+        errors.append("hint must be a non-empty string")
+        return plan
+    hint = " ".join(hint.split())
+    if not isinstance(max_lines, int) \
+            or isinstance(max_lines, bool) \
+            or not 1 <= max_lines <= 40:
+        errors.append("max_lines must be an integer 1..40")
+        return plan
+    if machine != _ANATOMY_MACHINE:
+        errors.append("machine " + repr(machine)
+                      + " must be " + repr(_ANATOMY_MACHINE))
+        return plan
+    if theme not in _ANATOMY_THEMES:
+        errors.append("theme " + repr(theme) + " must be one of "
+                      + ", ".join(sorted(_ANATOMY_THEMES)))
+        return plan
+    if not _scene_json_number(value_min) \
+            or not _scene_json_number(value_max) \
+            or not float(value_min) < float(value_max):
+        errors.append("value_min must be a number below "
+                      "value_max")
+        return plan
+    value_min = float(value_min)
+    value_max = float(value_max)
+    if not isinstance(unit, str) or not unit.strip():
+        errors.append("unit must be a non-empty string")
+        return plan
+    unit = " ".join(unit.split())
+    if not isinstance(lines, (list, tuple)) or not lines:
+        errors.append("lines must be a non-empty list")
+        return plan
+    if len(lines) > max_lines:
+        errors.append(str(len(lines)) + " lines over max_lines "
+                      + str(max_lines))
+        return plan
+    try:
+        lines_in = json.loads(json.dumps(lines))
+    except (TypeError, ValueError):
+        errors.append("lines must be JSON-serialisable")
+        return plan
+    ink = _ANATOMY_THEMES[theme]["ink"]
+    theme_spec = _ANATOMY_THEMES[theme]
+    value_mid = (value_min + value_max) / 2.0
+    block_heights = {i: value_mid
+                     for i in range(_ANATOMY_BLOCKS)}
+    seen_blocks = set()
+    computed = []
+    seen_ids = set()
+    cursor = cover_s
+    prev_value = value_mid
+    prev_cx = _ANATOMY_PLUNGER_X
+    for li, line in enumerate(lines):
+        ltag = "line " + str(li)
+        if not isinstance(line, dict):
+            errors.append(ltag + " must be a dict")
+            return plan
+        lid = line.get("id")
+        if not isinstance(lid, str) or not lid.strip():
+            errors.append(ltag + " needs a non-empty id")
+            return plan
+        if lid in seen_ids:
+            errors.append("duplicate line id " + repr(lid))
+            return plan
+        seen_ids.add(lid)
+        text = line.get("text")
+        if not isinstance(text, str) or not text.strip():
+            errors.append(ltag + " " + repr(lid)
+                          + " needs non-empty spoken text")
+            return plan
+        t0 = line.get("t0")
+        t1 = line.get("t1")
+        if not _scene_json_number(t0) \
+                or not _scene_json_number(t1):
+            errors.append(ltag + " " + repr(lid)
+                          + " needs numeric t0/t1")
+            return plan
+        t0, t1 = float(t0), float(t1)
+        if not cover_s <= t0 < t1 <= duration_s - tail_s:
+            errors.append(ltag + " " + repr(lid)
+                          + " must satisfy cover_s <= t0 < t1 "
+                          "<= duration - tail_s ("
+                          + str(round(duration_s - tail_s, 3))
+                          + " s)")
+            return plan
+        if abs(t0 - cursor) > 1e-9:
+            errors.append(ltag + " " + repr(lid)
+                          + " starts at " + str(t0)
+                          + " s but the previous line ends at "
+                          + str(round(cursor, 3))
+                          + " s -- lines must tile the story "
+                          "with hard cuts, no gaps")
+            return plan
+        cursor = t1
+        words = text.split()
+        pace = len(words) / (t1 - t0)
+        if pace < min_pace_wps - 1e-9 \
+                or pace > max_pace_wps + 1e-9:
+            errors.append(ltag + " " + repr(lid)
+                          + " speaks at "
+                          + str(round(pace, 2))
+                          + " words/s, outside "
+                          + str(min_pace_wps) + ".."
+                          + str(max_pace_wps)
+                          + " -- a line is neither mumbled "
+                          "nor rushed")
+            return plan
+        word_times = []
+        for wi, word in enumerate(words):
+            word_times.append(
+                {"word": word,
+                 "t0": round(t0 + wi / pace, 6),
+                 "t1": round(t0 + (wi + 1) / pace, 6)})
+        caption = line.get("caption")
+        if not isinstance(caption, dict):
+            errors.append(ltag + " " + repr(lid)
+                          + " needs a caption {\"x\", \"y\"}")
+            return plan
+        cap = {}
+        for key in ("x", "y"):
+            val = caption.get(key)
+            if not _scene_json_number(val):
+                errors.append(ltag + " " + repr(lid)
+                              + " caption needs a numeric "
+                              + key)
+                return plan
+            cap[key] = float(val)
+        if not 0.05 <= cap["x"] <= 0.84 \
+                or not _PAPER_CAPTION_Y0 <= cap["y"] \
+                <= _PAPER_CAPTION_Y1:
+            errors.append(ltag + " " + repr(lid)
+                          + " caption must sit on the top "
+                          "paper margin (x 0.05..0.84, y "
+                          "0.05..0.13), clear of the figure "
+                          "and inside the safe zone")
+            return plan
+        cap["x_px"] = int(round(cap["x"] * width))
+        cap["y_px"] = int(round(cap["y"] * height))
+        # The caption must fit the top paper margin wrapped
+        # into at most two lines; a longer spoken line is
+        # refused here instead of running off the frame.
+        cap_size = max(16, round(height * 0.027))
+        cap_font = _cached_font_bold(cap_size, bold=True)
+        cap_lines = _anatomy_wrap_caption(
+            word_times, cap_font, int(width * 0.86))
+        if len(cap_lines) > 2:
+            errors.append(ltag + " " + repr(lid)
+                          + " caption needs "
+                          + str(len(cap_lines))
+                          + " lines at this size -- shorten "
+                          "the spoken line")
+            return plan
+        cap_line_h = int(cap_size * 1.3)
+        cap_top = cap["y_px"] \
+            - (len(cap_lines) - 1) * cap_line_h / 2.0 \
+            - cap_size * 0.8
+        cap_bottom = cap["y_px"] \
+            + (len(cap_lines) - 1) * cap_line_h / 2.0 \
+            + cap_size * 0.25
+        if cap_top < 0.02 * height \
+                or cap_bottom > 0.16 * height:
+            errors.append(ltag + " " + repr(lid)
+                          + " caption block would leave the "
+                          "top paper margin -- move the "
+                          "caption down or shorten the line")
+            return plan
+        block = line.get("block")
+        if not isinstance(block, int) or isinstance(block, bool) \
+                or not 0 <= block < _ANATOMY_BLOCKS:
+            errors.append(ltag + " " + repr(lid)
+                          + " block must be an integer 0.."
+                          + str(_ANATOMY_BLOCKS - 1))
+            return plan
+        value = line.get("value_mm")
+        if not _scene_json_number(value):
+            errors.append(ltag + " " + repr(lid)
+                          + " needs a numeric value_mm")
+            return plan
+        value = float(value)
+        if not value_min <= value <= value_max:
+            errors.append(ltag + " " + repr(lid)
+                          + " value_mm " + str(value)
+                          + " is outside the dial range "
+                          + str(value_min) + ".."
+                          + str(value_max) + " " + unit)
+            return plan
+        if block in seen_blocks \
+                and abs(block_heights[block] - value) > 1e-9:
+            errors.append(ltag + " " + repr(lid)
+                          + " block " + str(block)
+                          + " already reads "
+                          + str(round(block_heights[block], 2))
+                          + " " + unit + " -- one block has "
+                          "one height, one model")
+            return plan
+        seen_blocks.add(block)
+        block_heights[block] = value
+        frac = (value - value_min) / (value_max - value_min)
+        needle_deg = round(-_ANATOMY_NEEDLE_SWEEP
+                           + 2.0 * _ANATOMY_NEEDLE_SWEEP * frac,
+                           6)
+        carriage_cx = round(_ANATOMY_PLUNGER_X
+                            - _ANATOMY_BLOCK_OFFSETS[block], 6)
+        plunger_top_z = round(
+            18.0 + block_heights[block], 6)
+        # The audit runs on this shot's own geometry: the
+        # carriage slid to this block, the plunger resting on
+        # its top.
+        shot_parts = _anatomy_parts_for_shot(
+            block_heights, carriage_cx, plunger_top_z,
+            theme_spec)
+        audit = _anatomy_audit(shot_parts)
+        if audit:
+            errors.append(ltag + " " + repr(lid)
+                          + " geometry audit failed: "
+                          + "; ".join(audit))
+            return plan
+        deg_str = ("+%d" % int(round(needle_deg))) \
+            if needle_deg > 0 else str(int(round(needle_deg)))
+        computed.append({
+            "id": lid, "line_index": li, "text": text,
+            "t0": t0, "t1": t1, "block": block,
+            "value_mm": value,
+            "needle_deg": needle_deg,
+            "readout": ("%.2f %s" % (value, unit)),
+            "readout_full": ("%.2f %s \u00b7 %s\u00b0"
+                             % (value, unit, deg_str)),
+            "carriage_x": carriage_cx,
+            "plunger_top_z": plunger_top_z,
+            "prev_value_mm": prev_value,
+            "prev_needle_deg": round(
+                -_ANATOMY_NEEDLE_SWEEP
+                + 2.0 * _ANATOMY_NEEDLE_SWEEP
+                * (prev_value - value_min)
+                / (value_max - value_min), 6),
+            "prev_carriage_x": prev_cx,
+            "ease_t0": t0,
+            "ease_t1": min(t1, t0 + _ANATOMY_EASE_S),
+            "word_times": word_times,
+            "caption": cap,
+            "caption_lines": [[a, b] for (a, b) in cap_lines],
+            "paint_order": _anatomy_paint_order(shot_parts),
+            "moving_boxes": {
+                p["name"]: p["box"]
+                for p in shot_parts
+                if p["name"] in ("carriage", "block_0",
+                                 "block_1", "block_2",
+                                 "knob", "plunger")},
+        })
+        prev_value = value
+        prev_cx = carriage_cx
+    # The first shot starts settled: the cover shows its
+    # finished rig, so there is no jump when the first line
+    # begins -- its previous state is itself.
+    computed[0]["prev_value_mm"] = computed[0]["value_mm"]
+    computed[0]["prev_needle_deg"] = computed[0]["needle_deg"]
+    computed[0]["prev_carriage_x"] = computed[0]["carriage_x"]
+    if abs(cursor - (duration_s - tail_s)) > 1e-9:
+        errors.append("lines must end at duration - tail_s ("
+                      + str(round(duration_s - tail_s, 3))
+                      + " s), last line ends at "
+                      + str(round(cursor, 3)) + " s")
+        return plan
+    first = computed[0]
+    canonical_parts = _anatomy_parts_for_shot(
+        block_heights, first["carriage_x"],
+        first["plunger_top_z"], theme_spec)
+    plan.update({
+        "ok": True, "machine": machine, "title": title,
+        "hint": hint, "duration_s": duration_s, "fps": fps,
+        "width": width, "height": height, "seed": seed,
+        "min_pace_wps": min_pace_wps,
+        "max_pace_wps": max_pace_wps,
+        "cover_s": cover_s, "tail_s": tail_s,
+        "value_min": value_min, "value_max": value_max,
+        "unit": unit, "theme": theme, "max_lines": max_lines,
+        "lines_in": lines_in, "shots": computed,
+        "parts": canonical_parts,
+        "block_heights": [block_heights[i]
+                          for i in range(_ANATOMY_BLOCKS)],
+        "part_count": len(canonical_parts),
+        "shot_count": len(computed),
+        "total_frames": int(round(duration_s * fps)),
+    })
+    fingerprint_src = {
+        "machine": machine, "title": title, "hint": hint,
+        "duration_s": duration_s, "fps": fps,
+        "width": width, "height": height, "seed": seed,
+        "min_pace_wps": min_pace_wps,
+        "max_pace_wps": max_pace_wps,
+        "cover_s": cover_s, "tail_s": tail_s,
+        "value_min": value_min, "value_max": value_max,
+        "unit": unit, "theme": theme, "max_lines": max_lines,
+        "lines_in": lines_in, "shots": computed,
+        "parts": canonical_parts,
+        "block_heights": plan["block_heights"],
+    }
+    plan["fingerprint"] = hashlib.sha256(
+        json.dumps(fingerprint_src, sort_keys=True,
+                   ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    return plan
+
+
+def draw_anatomy_frame(plan, t):
+    """Draw one Anatomy figure frame at time ``t``.
+
+    The framed card first (title, hint, readout, parts line),
+    then the rig: every solid as an isometric box in four-tone
+    shading, painted back to front in the order the current
+    geometry demands, the dial face drawn as a sampled ellipse
+    with its twelve ticks and the needle at the model's angle,
+    the active block outlined in gold. The needle and the
+    carriage ease from the previous line's value over the
+    first 0.8 s of the shot, and the plunger lifts clear of
+    the blocks while the carriage slides, dropping onto the
+    active block when the ease ends. Captions appear word by
+    word on the top paper margin with the spoken word gold.
+    The cover shows the first shot settled and the tail holds
+    the last, so the film's last frame is the still. Pure
+    function of (plan, t). Returns a uint8 NumPy array
+    (height, width, 3).
+    """
+    import math
+    import random
+
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["anatomy plan must be a dict"]
+        raise ValueError("anatomy plan not ok: "
+                         + "; ".join(errors))
+    if not _scene_json_number(t):
+        raise ValueError("t must be a number")
+    width = plan["width"]
+    height = plan["height"]
+    duration = plan["duration_s"]
+    t = max(0.0, min(float(t), duration - 1e-6))
+    theme = _ANATOMY_THEMES[plan["theme"]]
+    paper = theme["paper"]
+    ink = theme["ink"]
+    dim = theme["dim"]
+    gold = theme["gold"]
+    face_fill = theme["face"]
+    red = theme["red"]
+    img = Image.new("RGBA", (width, height), paper + (255,))
+    draw = ImageDraw.Draw(img)
+    rng = random.Random(plan["seed"] * 104729 + 17)
+    for _ in range(140):
+        sx = rng.randrange(0, width)
+        sy = rng.randrange(0, height)
+        tone = _cel_shade(
+            paper, 0.88 if rng.random() < 0.5 else 1.12)
+        draw.ellipse([sx, sy, sx + 2, sy + 2],
+                     fill=tone + (255,))
+    draw.rounded_rectangle([16, 16, width - 16, height - 16],
+                           radius=18, fill=theme["card"] + (255,),
+                           outline=ink + (255,), width=2)
+    cover_s = plan["cover_s"]
+    tail_s = plan["tail_s"]
+    shots = plan["shots"]
+    if t < cover_s:
+        shot = shots[0]
+        eased = 1.0
+    elif t >= duration - tail_s:
+        shot = shots[-1]
+        eased = 1.0
+    else:
+        shot = next(s for s in shots
+                    if s["t0"] <= t < s["t1"])
+        span = shot["ease_t1"] - shot["ease_t0"]
+        u = 0.0 if span <= 0 else \
+            (t - shot["ease_t0"]) / span
+        u = max(0.0, min(1.0, u))
+        eased = u * u * (3.0 - 2.0 * u)
+    value = shot["prev_value_mm"] \
+        + (shot["value_mm"] - shot["prev_value_mm"]) * eased
+    angle = shot["prev_needle_deg"] \
+        + (shot["needle_deg"] - shot["prev_needle_deg"]) * eased
+    carriage_cx = shot["prev_carriage_x"] \
+        + (shot["carriage_x"] - shot["prev_carriage_x"]) * eased
+    block_heights = plan["block_heights"]
+    if eased >= 1.0:
+        tip_z = round(18.0 + block_heights[shot["block"]], 6)
+    else:
+        tip_z = round(18.0 + max(block_heights) + 2.0, 6)
+    s = 2.2
+    cx = width / 2.0
+    cy = 340.0
+
+    def proj(x, y, z):
+        return (cx + (x - y) * 0.8660254 * s,
+                cy + (x + y) * 0.5 * s - z * s)
+
+    def draw_box(box, tones):
+        x0, y0, z0, x1, y1, z1 = box
+        edge = tuple(tones["edge"])
+        left = [proj(x0, y1, z0), proj(x1, y1, z0),
+                proj(x1, y1, z1), proj(x0, y1, z1)]
+        right = [proj(x1, y0, z0), proj(x1, y1, z0),
+                 proj(x1, y1, z1), proj(x1, y0, z1)]
+        top = [proj(x0, y0, z1), proj(x1, y0, z1),
+               proj(x1, y1, z1), proj(x0, y1, z1)]
+        draw.polygon(left, fill=tuple(tones["left"]),
+                     outline=edge)
+        draw.polygon(right, fill=tuple(tones["right"]),
+                     outline=edge)
+        draw.polygon(top, fill=tuple(tones["top"]),
+                     outline=edge)
+        return top
+
+    moving = {"carriage": [carriage_cx - 36.0, 16.0, 10.0,
+                           carriage_cx + 36.0, 64.0, 18.0],
+              "knob": [carriage_cx + 36.0, 36.0, 12.0,
+                       carriage_cx + 42.0, 44.0, 16.0],
+              "plunger": [104.0, 38.0, tip_z, 106.0, 42.0, 70.0]}
+    for i in range(_ANATOMY_BLOCKS):
+        ccx = carriage_cx + _ANATOMY_BLOCK_OFFSETS[i]
+        moving["block_%d" % i] = [
+            ccx - 6.0, 30.0, 18.0,
+            ccx + 6.0, 50.0,
+            round(18.0 + block_heights[i], 6)]
+    by_name = {p["name"]: p for p in plan["parts"]}
+    boxes = {}
+    for name, part in by_name.items():
+        boxes[name] = moving.get(name, part["box"])
+    order = sorted(by_name, key=lambda name: (
+        (boxes[name][0] + boxes[name][3]) / 2.0
+        + (boxes[name][1] + boxes[name][4]) / 2.0,
+        (boxes[name][2] + boxes[name][5]) / 2.0, name))
+    active_top = None
+    for name in order:
+        part = by_name[name]
+        if part["kind"] in ("face", "needle", "dial_tick"):
+            continue
+        top = draw_box(boxes[name], part["tones"])
+        if name == "block_%d" % shot["block"]:
+            active_top = top
+    if active_top is not None:
+        draw.polygon(active_top, outline=gold, width=2)
+    # The dial face: a sampled circle in the x-z plane at the
+    # front of the case, its twelve ticks, and the needle at
+    # the model's angle. Nothing sits in front of the face,
+    # so it is drawn after the solids.
+    pts = []
+    for a in range(48):
+        th = 2.0 * math.pi * a / 48.0
+        pts.append(proj(106.0 + _ANATOMY_DIAL_RADIUS
+                        * math.sin(th), 49.0,
+                        81.0 + _ANATOMY_DIAL_RADIUS
+                        * math.cos(th)))
+    draw.polygon(pts, fill=face_fill, outline=ink)
+    for k in range(12):
+        th = math.radians(-120.0 + 24.0 * k)
+        p_in = proj(106.0 + 7.0 * math.sin(th), 49.0,
+                    81.0 + 7.0 * math.cos(th))
+        p_out = proj(106.0 + 8.6 * math.sin(th), 49.0,
+                     81.0 + 8.6 * math.cos(th))
+        draw.line([p_in, p_out], fill=ink, width=2)
+    centre = proj(106.0, 49.0, 81.0)
+    na = math.radians(angle)
+    tip = proj(106.0 + 7.6 * math.sin(na), 49.0,
+               81.0 + 7.6 * math.cos(na))
+    draw.line([centre, tip], fill=red, width=3)
+    draw.ellipse([centre[0] - 3, centre[1] - 3,
+                  centre[0] + 3, centre[1] + 3], fill=red)
+    # Card furniture: title, hint, live readout, parts line.
+    title_font = _cached_font_bold(max(16, round(height * 0.029)))
+    title = "Fig 1 \u00b7 " + plan["title"]
+    tw = draw.textlength(title, font=title_font)
+    draw.text(((width - tw) / 2, 150), title,
+              font=title_font, fill=ink)
+    hint_font = _cached_font(max(12, round(height * 0.019)))
+    hw = draw.textlength(plan["hint"], font=hint_font)
+    draw.text(((width - hw) / 2, 186), plan["hint"],
+              font=hint_font, fill=dim)
+    deg = int(round(angle))
+    deg_str = ("+%d" % deg) if deg > 0 else str(deg)
+    readout = ("%.2f %s \u00b7 %s\u00b0"
+               % (value, plan["unit"], deg_str))
+    chip_font = _cached_font_bold(max(16, round(height * 0.027)))
+    rw = draw.textlength(readout, font=chip_font)
+    chip = [int((width - rw) / 2) - 24, 690,
+            int((width + rw) / 2) + 24, 754]
+    draw.rounded_rectangle(chip, radius=12,
+                           outline=gold, width=2)
+    draw.text(((width - rw) / 2, 709), readout,
+              font=chip_font, fill=ink)
+    parts_font = _cached_font(max(11, round(height * 0.017)))
+    parts_line = (str(plan["part_count"])
+                  + " parts \u00b7 audit passed \u00b7 "
+                  "painter's order")
+    pw = draw.textlength(parts_line, font=parts_font)
+    draw.text(((width - pw) / 2, 786), parts_line,
+              font=parts_font, fill=dim)
+    # Captions appear word by word; the spoken word is gold.
+    if t >= cover_s:
+        size = max(16, round(height * 0.027))
+        font = _cached_font_bold(size, bold=True)
+        entries = shot["word_times"]
+        spoken = -1
+        for wi, entry in enumerate(entries):
+            if entry["t0"] <= t < entry["t1"]:
+                spoken = wi
+            elif t >= entry["t1"]:
+                spoken = wi
+        line_h = int(size * 1.3)
+        space = draw.textlength(" ", font=font)
+        nlines = len(shot["caption_lines"])
+        for li, (first, last) in enumerate(shot["caption_lines"]):
+            total = 0.0
+            for wi in range(first, last + 1):
+                total += draw.textlength(entries[wi]["word"],
+                                         font=font)
+            total += space * max(0, last - first)
+            x = shot["caption"]["x_px"] - total / 2.0
+            cy_cap = shot["caption"]["y_px"] \
+                + (li - (nlines - 1) / 2.0) * line_h
+            for wi in range(first, last + 1):
+                if wi == spoken:
+                    colour = gold
+                elif wi < spoken:
+                    colour = ink
+                else:
+                    colour = dim
+                draw.text((x, cy_cap), entries[wi]["word"],
+                          font=font, fill=colour)
+                x += draw.textlength(entries[wi]["word"],
+                                     font=font) + space
+    # The Shorts safe-zone guide, dashed, and the shot label.
+    m = int(round(width * 0.05))
+    zx0, zy0 = m, m
+    zx1, zy1 = width - m, height - m
+    dash = 10
+    for gx in range(zx0, zx1, dash * 2):
+        draw.line([(gx, zy0), (min(gx + dash, zx1), zy0)],
+                  fill=_CEL_SAFE, width=1)
+        draw.line([(gx, zy1), (min(gx + dash, zx1), zy1)],
+                  fill=_CEL_SAFE, width=1)
+    for gy in range(zy0, zy1, dash * 2):
+        draw.line([(zx0, gy), (zx0, min(gy + dash, zy1))],
+                  fill=_CEL_SAFE, width=1)
+        draw.line([(zx1, gy), (zx1, min(gy + dash, zy1))],
+                  fill=_CEL_SAFE, width=1)
+    label_font = _cached_font(max(11, round(height * 0.014)))
+    label = ("anatomy \u00b7 dial_indicator \u00b7 shot "
+             + str(shot["line_index"] + 1) + "/"
+             + str(len(shots)) + " \u00b7 "
+             + str(round(t, 2)) + "s")
+    draw.text((m + 4, m + 4), label, font=label_font,
+              fill=_CEL_INK, stroke_width=2,
+              stroke_fill=(255, 255, 255))
+    return np.asarray(img.convert("RGB"))
+
+
+def anatomy_frame_hash(plan, t):
+    """SHA-256 of one Anatomy figure frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_anatomy_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_anatomy_reel(plan, out_dir,
+                        filename="anatomy.mp4",
+                        overwrite=False, t0=None, t1=None):
+    """Render the Anatomy figure reel to MP4 + JSON.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint
+    and shots. ``t0``/``t1`` render one window (the skill's own
+    workflow tests a short span before the full render) and
+    default to the whole story. Before encoding, the mid-window
+    frame hash is computed twice and compared, proving the
+    render path is deterministic. Frames stream to a local
+    ffmpeg (libx264, yuv444p, crf 8, one thread, faststart, no
+    audio). An ``anatomy.json`` is written next to the MP4 with
+    every shot, its parts and its model values, for review
+    without playing the video. Returns a JSON-serialisable
+    report. Refuses to overwrite an existing MP4 unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import json
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["anatomy plan must be a dict"]
+        raise ValueError("anatomy plan not ok: "
+                         + "; ".join(errors))
+    expect = anatomy_figure_plan(
+        plan["lines_in"], machine=plan["machine"],
+        title=plan["title"], hint=plan["hint"],
+        duration_s=plan["duration_s"], fps=plan["fps"],
+        width=plan["width"], height=plan["height"],
+        seed=plan["seed"], min_pace_wps=plan["min_pace_wps"],
+        max_pace_wps=plan["max_pace_wps"],
+        cover_s=plan["cover_s"], tail_s=plan["tail_s"],
+        value_min=plan["value_min"],
+        value_max=plan["value_max"], unit=plan["unit"],
+        theme=plan["theme"],
+        max_lines=plan.get("max_lines", 12))
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "anatomy plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["shots"] != plan["shots"]:
+        raise ValueError(
+            "anatomy plan shots mismatch: "
+            "the embedded shots do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration_s"]
+    t0 = 0.0 if t0 is None else t0
+    t1 = duration if t1 is None else t1
+    if not _scene_json_number(t0) or not _scene_json_number(t1) \
+            or not 0.0 <= float(t0) < float(t1) <= duration:
+        raise ValueError("render window must satisfy "
+                         "0 <= t0 < t1 <= duration ("
+                         + str(round(duration, 3)) + " s)")
+    t0, t1 = float(t0), float(t1)
+    window = t1 - t0
+    total_frames = int(round(window * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(str(out_mp4) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_anatomy_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_anatomy_frame must return "
+                "a uint8 array of shape (" + str(height) + ", "
+                + str(width) + ", 3), got shape " + str(arr.shape)
+                + " dtype " + str(arr.dtype))
+        return arr
+
+    mid = t0 + window / 2.0
+    deterministic = (anatomy_frame_hash(plan, mid)
+                     == anatomy_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", str(width) + "x" + str(height),
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv444p", "-crf", "8",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame_i in range(total_frames):
+            t = t0 + frame_i / fps
+            proc.stdin.write(_draw(t).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read()
+        if proc.wait() != 0:
+            raise RuntimeError(
+                "ffmpeg failed: " + stderr.decode(
+                    "utf-8", "replace").strip()[-500:])
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    anatomy_json = os.path.join(out_dir, "anatomy.json")
+    with open(anatomy_json, "w", encoding="utf-8") as fh:
+        json.dump({"ok": True,
+                   "shots": plan["shots"],
+                   "parts": plan["parts"],
+                   "block_heights": plan["block_heights"],
+                   "machine": plan["machine"],
+                   "title": plan["title"],
+                   "hint": plan["hint"],
+                   "duration_s": plan["duration_s"],
+                   "total_frames": plan["total_frames"],
+                   "shot_count": plan["shot_count"],
+                   "part_count": plan["part_count"],
+                   "theme": plan["theme"],
+                   "cover_s": plan["cover_s"],
+                   "tail_s": plan["tail_s"],
+                   "fps": fps, "width": width, "height": height,
+                   "fingerprint": plan["fingerprint"],
+                   "local_only": True, "paid_routes": False,
+                   "network_routes": False},
+                  fh, indent=2, sort_keys=True,
+                  ensure_ascii=False)
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    json_digest = hashlib.sha256()
+    with open(anatomy_json, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            json_digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(window),
+            "full_duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "t0": t0, "t1": t1,
+            "anatomy_json": str(anatomy_json),
+            "anatomy_json_sha256": json_digest.hexdigest(),
+            "shot_count": plan["shot_count"],
+            "part_count": plan["part_count"],
+            "machine": plan["machine"],
+            "blocks": [s["block"] for s in plan["shots"]],
             "cover_s": plan["cover_s"],
             "tail_s": plan["tail_s"],
             "deterministic": bool(deterministic),

@@ -11221,6 +11221,302 @@ def test_handdraw_render_end_to_end():
         else:
             raise AssertionError("overwrite without flag rendered")
 
+def _anatomy_lines():
+    return [
+        {"id": "block-a",
+         "text": "The block stands twenty five millimetres tall",
+         "t0": 1.0, "t1": 3.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "block": 0, "value_mm": 25.00},
+        {"id": "block-b",
+         "text": "The needle swings to the mark",
+         "t0": 3.0, "t1": 5.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "block": 1, "value_mm": 25.02},
+        {"id": "block-c",
+         "text": "Every reading comes from one model",
+         "t0": 5.0, "t1": 7.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "block": 2, "value_mm": 24.98},
+    ]
+
+
+def test_anatomy_figure_plan_ok_and_fingerprint():
+    """An Anatomy figure plan builds one model, 43 parts, 3 shots.
+
+    Three lines over 7.45 s (1 s cover + 3 x 2 s + 0.45 s
+    tail): block 0 reads 25.00 mm with the needle at 0 deg
+    and the carriage at x 129, block 1 reads 25.02 mm at
+    +24 deg with the carriage at 105, block 2 reads 24.98 mm
+    at -24 deg with the carriage at 81; the plunger rests on
+    each block's top (43.00 / 43.02 / 42.98). The stored
+    painter's order is non-decreasing in depth. The same
+    lines plan the same fingerprint twice; a different seed
+    plans a different one; the dark theme plans the same 43
+    parts with a different fingerprint.
+    """
+    from film_pipeline import anatomy_figure_plan
+
+    plan = anatomy_figure_plan(_anatomy_lines(),
+                               duration_s=7.45)
+    assert plan["ok"], plan["errors"]
+    assert plan["shot_count"] == 3
+    assert plan["part_count"] == 43
+    assert plan["total_frames"] == 179
+    assert plan["block_heights"] == [25.0, 25.02, 24.98]
+    assert plan["shots"][0]["needle_deg"] == 0.0
+    assert plan["shots"][0]["carriage_x"] == 129.0
+    assert plan["shots"][0]["plunger_top_z"] == 43.0
+    assert plan["shots"][0]["readout"] == "25.00 mm"
+    assert plan["shots"][0]["readout_full"] == "25.00 mm \u00b7 0\u00b0"
+    assert plan["shots"][1]["needle_deg"] == 24.0
+    assert plan["shots"][1]["carriage_x"] == 105.0
+    assert plan["shots"][1]["plunger_top_z"] == 43.02
+    assert plan["shots"][1]["readout_full"] == "25.02 mm \u00b7 +24\u00b0"
+    assert plan["shots"][2]["needle_deg"] == -24.0
+    assert plan["shots"][2]["carriage_x"] == 81.0
+    assert plan["shots"][2]["plunger_top_z"] == 42.98
+    assert plan["shots"][2]["readout_full"] == "24.98 mm \u00b7 -24\u00b0"
+    # The longest line wraps into two caption lines; the
+    # short lines stay on one.
+    assert plan["shots"][0]["caption_lines"] == [[0, 4], [5, 6]]
+    assert plan["shots"][1]["caption_lines"] == [[0, 5]]
+    assert plan["shots"][2]["caption_lines"] == [[0, 4], [5, 5]]
+    by_name = {p["name"]: p for p in plan["parts"]}
+    order = plan["shots"][0]["paint_order"]
+    assert sorted(by_name) == sorted(order)
+    depths = []
+    for name in order:
+        box = plan["shots"][0]["moving_boxes"].get(
+            name, by_name[name]["box"])
+        depths.append(((box[0] + box[3]) / 2.0
+                       + (box[1] + box[4]) / 2.0,
+                       (box[2] + box[5]) / 2.0))
+    assert depths == sorted(depths)
+    again = anatomy_figure_plan(_anatomy_lines(),
+                                duration_s=7.45)
+    assert again["fingerprint"] == plan["fingerprint"]
+    other = anatomy_figure_plan(_anatomy_lines(),
+                                duration_s=7.45, seed=8)
+    assert other["fingerprint"] != plan["fingerprint"]
+    dark = anatomy_figure_plan(_anatomy_lines(),
+                               duration_s=7.45, theme="dark")
+    assert dark["ok"], dark["errors"]
+    assert dark["part_count"] == 43
+    assert dark["fingerprint"] != plan["fingerprint"]
+
+
+def test_anatomy_figure_plan_refusals():
+    """An Anatomy figure plan refuses bad machines and models.
+
+    Ten plan cases: an unknown machine, a value outside the
+    dial range, a block index outside 0..2, one block read at
+    two different heights, a gap between the lines, a line
+    speaking too fast, a caption off the top paper margin, a
+    caption too long for two lines, an empty lines list, a
+    bad fps, and an unknown theme. Plus
+    the geometry audit itself: the built rig passes, a block
+    moved onto the post is refused as passing through it,
+    and a foot lifted off the base is refused as not sitting
+    on its mount.
+    """
+    import copy
+
+    from film_pipeline import (_ANATOMY_THEMES,
+                               _anatomy_audit,
+                               _anatomy_parts_for_shot,
+                               anatomy_figure_plan)
+
+    machine = anatomy_figure_plan(_anatomy_lines(),
+                                  machine="lathe",
+                                  duration_s=7.45)
+    assert machine["ok"] is False
+    assert "machine" in "; ".join(machine["errors"])
+    high = copy.deepcopy(_anatomy_lines())
+    high[0]["value_mm"] = 25.50
+    bad = anatomy_figure_plan(high, duration_s=7.45)
+    assert bad["ok"] is False
+    assert "dial range" in "; ".join(bad["errors"])
+    block = copy.deepcopy(_anatomy_lines())
+    block[0]["block"] = 3
+    bad = anatomy_figure_plan(block, duration_s=7.45)
+    assert bad["ok"] is False
+    assert "block" in "; ".join(bad["errors"])
+    twice = copy.deepcopy(_anatomy_lines())
+    twice[1]["block"] = 0
+    twice[1]["value_mm"] = 25.01
+    bad = anatomy_figure_plan(twice, duration_s=7.45)
+    assert bad["ok"] is False
+    assert "one height" in "; ".join(bad["errors"])
+    gap = copy.deepcopy(_anatomy_lines())
+    gap[1]["t0"] = 3.1
+    bad = anatomy_figure_plan(gap, duration_s=7.45)
+    assert bad["ok"] is False
+    assert "no gaps" in "; ".join(bad["errors"])
+    fast = [dict(_anatomy_lines()[0], t1=2.0),
+            dict(_anatomy_lines()[1], t0=2.0, t1=5.0),
+            dict(_anatomy_lines()[2], t0=5.0, t1=7.0)]
+    bad = anatomy_figure_plan(fast, duration_s=7.45)
+    assert bad["ok"] is False
+    assert "words/s" in "; ".join(bad["errors"])
+    low_caption = copy.deepcopy(_anatomy_lines())
+    low_caption[0]["caption"]["y"] = 0.50
+    bad = anatomy_figure_plan(low_caption, duration_s=7.45)
+    assert bad["ok"] is False
+    assert "top paper margin" in "; ".join(bad["errors"])
+    long_caption = [{
+        "id": "long",
+        "text": "The block stands twenty five millimetres tall "
+                "and true and square and",
+        "t0": 1.0, "t1": 7.0,
+        "caption": {"x": 0.5, "y": 0.10},
+        "block": 0, "value_mm": 25.00}]
+    bad = anatomy_figure_plan(long_caption, duration_s=7.45)
+    assert bad["ok"] is False
+    assert "lines" in "; ".join(bad["errors"])
+    empty = anatomy_figure_plan([], duration_s=7.45)
+    assert empty["ok"] is False
+    assert "non-empty" in "; ".join(empty["errors"])
+    fps = anatomy_figure_plan(_anatomy_lines(),
+                              duration_s=7.45, fps=8)
+    assert fps["ok"] is False
+    assert "fps" in "; ".join(fps["errors"])
+    theme = anatomy_figure_plan(_anatomy_lines(),
+                                duration_s=7.45, theme="sepia")
+    assert theme["ok"] is False
+    assert "theme" in "; ".join(theme["errors"])
+    parts = _anatomy_parts_for_shot(
+        [25.0, 25.02, 24.98], 129.0, 43.0,
+        _ANATOMY_THEMES["light"])
+    assert len(parts) == 43
+    assert _anatomy_audit(parts) == []
+    through = copy.deepcopy(parts)
+    for part in through:
+        if part["name"] == "block_0":
+            part["box"] = [104.0, 66.0, 6.0, 114.0, 76.0, 68.0]
+    audit = _anatomy_audit(through)
+    assert any("passes through" in e for e in audit)
+    floating = copy.deepcopy(parts)
+    for part in floating:
+        if part["name"] == "foot_0":
+            part["box"] = [8.0, 8.0, 10.0, 20.0, 20.0, 16.0]
+    audit = _anatomy_audit(floating)
+    assert any("does not sit on its mount" in e for e in audit)
+
+
+def test_anatomy_frame_deterministic_and_moving():
+    """An Anatomy frame is deterministic and the needle moves.
+
+    The same instant draws the same pixels twice; the frame
+    at 0.2 s (cover) differs from the frame at 6.9 s (the
+    third block settled). Mid-way through the first shot the
+    needle stands at 0 deg, so the pixel halfway up the
+    needle is the needle red, not the face cream; the paper
+    corner reads the light paper colour. The film's last
+    frame is the still: the figure crop at the duration
+    equals the crop one frame earlier. The settled second
+    shot (needle +24 deg) differs from the settled third
+    (needle -24 deg). The frame is a 540x960 uint8 image.
+    """
+    import hashlib
+
+    from film_pipeline import (anatomy_figure_plan,
+                               anatomy_frame_hash,
+                               draw_anatomy_frame)
+
+    plan = anatomy_figure_plan(_anatomy_lines(),
+                               duration_s=7.45)
+    assert plan["ok"], plan["errors"]
+    frame = draw_anatomy_frame(plan, 2.5)
+    assert frame.shape == (960, 540, 3)
+    assert str(frame.dtype) == "uint8"
+    assert anatomy_frame_hash(plan, 2.5) \
+        == anatomy_frame_hash(plan, 2.5)
+    assert anatomy_frame_hash(plan, 0.2) \
+        != anatomy_frame_hash(plan, 6.9)
+    assert tuple(frame[5, 5]) == (250, 244, 230)
+    assert tuple(frame[324, 379]) == (178, 52, 40)
+    assert anatomy_frame_hash(plan, 4.9) \
+        != anatomy_frame_hash(plan, 6.9)
+    last = draw_anatomy_frame(plan, 7.45)
+    one_before = draw_anatomy_frame(plan, 7.45 - 1 / 24)
+    crop = lambda arr: hashlib.sha256(
+        arr[150:900].tobytes()).hexdigest()
+    assert crop(last) == crop(one_before)
+
+
+def test_anatomy_render_end_to_end():
+    """An Anatomy reel renders, refuses tampering and overwrites.
+
+    The 7.45 s fixture renders 179 frames with a deterministic
+    mid-frame hash; the manifest carries the fingerprint, the
+    3 shots, the 43 parts and the block heights; a plan with a
+    changed word is refused as a mismatch; rendering again
+    without overwrite is refused. A 2 s window renders
+    48 frames first.
+    """
+    import copy
+    import hashlib
+    import json
+    import os
+    import tempfile
+
+    from film_pipeline import (anatomy_figure_plan,
+                               render_anatomy_reel)
+
+    plan = anatomy_figure_plan(_anatomy_lines(),
+                               duration_s=7.45)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "anatomy")
+        window = render_anatomy_reel(
+            plan, out_dir, filename="window.mp4",
+            t0=0.0, t1=2.0, overwrite=True)
+        assert window["frames"] == 48
+        assert window["duration"] == 2.0
+        rep = render_anatomy_reel(plan, out_dir,
+                                  overwrite=True)
+        assert rep["ok"]
+        assert rep["frames"] == 179
+        assert rep["duration"] == 7.45
+        assert rep["deterministic"] is True
+        assert rep["shot_count"] == 3
+        assert rep["part_count"] == 43
+        assert rep["machine"] == "dial_indicator"
+        assert rep["blocks"] == [0, 1, 2]
+        assert os.path.exists(rep["out_mp4"])
+        with open(rep["anatomy_json"], encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        assert manifest["fingerprint"] == plan["fingerprint"]
+        assert manifest["shots"] == json.loads(
+            json.dumps(plan["shots"]))
+        assert manifest["parts"] == json.loads(
+            json.dumps(plan["parts"]))
+        assert manifest["block_heights"] == [25.0, 25.02, 24.98]
+        file_digest = hashlib.sha256()
+        with open(rep["anatomy_json"], "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                file_digest.update(chunk)
+        assert rep["anatomy_json_sha256"] \
+            == file_digest.hexdigest()
+        tampered = copy.deepcopy(plan)
+        tampered["shots"][0]["text"] = "The block stands tall today"
+        try:
+            render_anatomy_reel(tampered, out_dir,
+                                overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered anatomy rendered")
+        try:
+            render_anatomy_reel(plan, out_dir,
+                                overwrite=False)
+        except ValueError as exc:
+            assert "exists" in str(exc)
+        else:
+            raise AssertionError("overwrite without flag rendered")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

@@ -45,6 +45,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_pipeline import (animatic_plan, audiobook_timings_plan,
+                           anatomy_figure_plan,
                            beat_grid_plan,
                            causal_arc_plan, check_audiobook_timings,
                            check_word_alignment,
@@ -55,12 +56,14 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            cel_story_frame_hash,
                            doodle_draw_plan,
                            doodle_frame_hash,
+                           draw_anatomy_frame,
                            draw_doodle_frame,
                            draw_handdraw_frame,
                            handdraw_narration_plan,
                            draw_papercraft_frame,
                            papercraft_frame_hash,
                            papercraft_scene_plan,
+                           render_anatomy_reel,
                            render_doodle_reel,
                            render_handdraw_reel,
                            render_papercraft_reel,
@@ -2110,6 +2113,57 @@ def main():
             OUT_DIR, "handdraw_report.json"),
             "w", encoding="utf-8") as fh:
         json.dump(_handdraw_video, fh, indent=2, ensure_ascii=False)
+    # Anatomy isometric machine figure: a dial-indicator rig
+    # reads three gauge blocks -- the carriage slides, the
+    # needle swings, the readout follows, all from one model
+    # value per line; 43 parts, four-tone shading, painter's
+    # order, geometry audit passed.
+    _anatomy_lines = [
+        {"id": "block-a",
+         "text": "The block stands twenty five millimetres tall",
+         "t0": 1.0, "t1": 3.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "block": 0, "value_mm": 25.00},
+        {"id": "block-b",
+         "text": "The needle swings to the mark",
+         "t0": 3.0, "t1": 5.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "block": 1, "value_mm": 25.02},
+        {"id": "block-c",
+         "text": "Every reading comes from one model",
+         "t0": 5.0, "t1": 7.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "block": 2, "value_mm": 24.98},
+    ]
+    _anatomy_plan = anatomy_figure_plan(
+        _anatomy_lines, duration_s=7.45)
+    assert _anatomy_plan["ok"], _anatomy_plan["errors"]
+    _anatomy_video = render_anatomy_reel(
+        _anatomy_plan, os.path.join(OUT_DIR, "anatomy"),
+        t0=0.0, t1=7.45, overwrite=True)
+    _anatomy_delivery = verify_delivery(
+        _anatomy_video["out_mp4"],
+        {"duration_s": 7.45, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert _anatomy_delivery["ok"], _anatomy_delivery
+    _anatomy_video["delivery"] = _anatomy_delivery
+    print("anatomy:", _anatomy_video["frames"],
+          "frames,", _anatomy_video["part_count"],
+          "parts, delivery ok:", _anatomy_delivery["ok"])
+    print("wrote", _anatomy_video["out_mp4"],
+          _anatomy_video["sha256"][:16])
+    from PIL import Image as _AnatomyImage
+
+    _anatomy_still = draw_anatomy_frame(_anatomy_plan, 1.5)
+    _AnatomyImage.fromarray(_anatomy_still).save(os.path.join(
+        OUT_DIR, "anatomy", "anatomy_t15.png"))
+    _anatomy_still = draw_anatomy_frame(_anatomy_plan, 6.5)
+    _AnatomyImage.fromarray(_anatomy_still).save(os.path.join(
+        OUT_DIR, "anatomy", "anatomy_t65.png"))
+    with open(os.path.join(
+            OUT_DIR, "anatomy_report.json"),
+            "w", encoding="utf-8") as fh:
+        json.dump(_anatomy_video, fh, indent=2, ensure_ascii=False)
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
     wire_elements = [
