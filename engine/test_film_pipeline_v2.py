@@ -10961,6 +10961,265 @@ def test_doodle_render_end_to_end():
         else:
             raise AssertionError("overwrite without flag rendered")
 
+def _handdraw_lines():
+    return [
+        {"id": "snake",
+         "text": "The snake met the saw today",
+         "t0": 1.0, "t1": 4.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "subject": "snake", "key_phrase": "the snake"},
+        {"id": "saw",
+         "text": "Anger only doubles the hurt",
+         "t0": 4.0, "t1": 7.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "subject": "saw", "key_phrase": "the saw"},
+    ]
+
+
+def test_handdraw_narration_plan_ok_and_fingerprint():
+    """A hand-drawn narration plan budgets pictures from words.
+
+    Two lines over 7.45 s (1 s cover + 3 s + 3 s + 0.45 s
+    tail): the snake picture takes 8 strokes against a
+    budget of 8 at 3.9 strokes/s over its 2.1 s drawing
+    window, the saw 7 against 8; the drawing window ends
+    at 3.1 s and the writing window runs 3.1..4.0 s. The
+    strokes resolve object by object in the order
+    construction, contour, internal, fills light then dark.
+    The same lines plan the same fingerprint twice; a
+    different seed plans a different one; the crayon style
+    skips construction (13 strokes) and budgets 12 at
+    6.0 strokes/s.
+    """
+    from film_pipeline import handdraw_narration_plan
+
+    plan = handdraw_narration_plan(_handdraw_lines(),
+                                   duration_s=7.45)
+    assert plan["ok"], plan["errors"]
+    assert plan["shot_count"] == 2
+    assert plan["stroke_count"] == 15
+    assert plan["total_frames"] == 179
+    assert plan["shots"][0]["draw_t0"] == 1.0
+    assert plan["shots"][0]["draw_t1"] == 3.1
+    assert plan["shots"][0]["write_t0"] == 3.1
+    assert plan["shots"][0]["write_t1"] == 4.0
+    assert plan["shots"][0]["stroke_count"] == 8
+    assert plan["shots"][0]["stroke_budget"] == 8
+    assert plan["shots"][0]["rate"] == 3.9
+    assert plan["shots"][1]["stroke_count"] == 7
+    assert plan["shots"][1]["stroke_budget"] == 8
+    kinds = [(s["object"], s["kind"], s.get("shade", ""))
+             for s in plan["strokes"]]
+    assert kinds == [
+        ("body", "construction", ""),
+        ("body", "contour", ""),
+        ("body", "fill", "light"),
+        ("body", "fill", "dark"),
+        ("head", "contour", ""),
+        ("head", "internal", ""),
+        ("head", "internal", ""),
+        ("head", "fill", "light"),
+        ("blade", "construction", ""),
+        ("blade", "contour", ""),
+        ("blade", "internal", ""),
+        ("blade", "fill", "light"),
+        ("handle", "contour", ""),
+        ("handle", "internal", ""),
+        ("handle", "fill", "dark"),
+    ]
+    again = handdraw_narration_plan(_handdraw_lines(),
+                                    duration_s=7.45)
+    assert again["fingerprint"] == plan["fingerprint"]
+    other = handdraw_narration_plan(_handdraw_lines(),
+                                    duration_s=7.45, seed=8)
+    assert other["fingerprint"] != plan["fingerprint"]
+    crayon = handdraw_narration_plan(_handdraw_lines(),
+                                     style="crayon",
+                                     duration_s=7.45)
+    assert crayon["ok"], crayon["errors"]
+    assert crayon["stroke_count"] == 13
+    assert crayon["shots"][0]["stroke_budget"] == 12
+    assert crayon["shots"][0]["rate"] == 6.0
+
+
+def test_handdraw_narration_plan_refusals():
+    """A hand-drawn narration plan refuses bad budgets and timing.
+
+    Ten cases: an unknown style, an unknown subject, a
+    picture over its stroke budget (2 s lines pay for 5
+    strokes, the snake needs 8), a gap between the lines, a
+    line speaking too fast, a caption off the top paper
+    margin, an empty key phrase, a key phrase over 40
+    characters, an empty lines list, and a bad fps.
+    """
+    import copy
+
+    from film_pipeline import handdraw_narration_plan
+
+    bad = handdraw_narration_plan(_handdraw_lines(),
+                                  duration_s=7.45)
+    assert bad["ok"]
+    style = handdraw_narration_plan(_handdraw_lines(),
+                                    style="oil",
+                                    duration_s=7.45)
+    assert style["ok"] is False
+    assert "style" in "; ".join(style["errors"])
+    subject = copy.deepcopy(_handdraw_lines())
+    subject[0]["subject"] = "cat"
+    bad = handdraw_narration_plan(subject, duration_s=7.45)
+    assert bad["ok"] is False
+    assert "subject" in "; ".join(bad["errors"])
+    short = [dict(_handdraw_lines()[0], t1=3.0),
+             dict(_handdraw_lines()[1], t0=3.0, t1=5.0)]
+    bad = handdraw_narration_plan(short, duration_s=5.45)
+    assert bad["ok"] is False
+    assert "budget" in "; ".join(bad["errors"])
+    gap = copy.deepcopy(_handdraw_lines())
+    gap[1]["t0"] = 4.1
+    bad = handdraw_narration_plan(gap, duration_s=7.45)
+    assert bad["ok"] is False
+    assert "no gaps" in "; ".join(bad["errors"])
+    fast = [dict(_handdraw_lines()[0], t1=2.0),
+            dict(_handdraw_lines()[1], t0=2.0, t1=5.0)]
+    bad = handdraw_narration_plan(fast, duration_s=5.45)
+    assert bad["ok"] is False
+    assert "words/s" in "; ".join(bad["errors"])
+    low_caption = copy.deepcopy(_handdraw_lines())
+    low_caption[0]["caption"]["y"] = 0.50
+    bad = handdraw_narration_plan(low_caption, duration_s=7.45)
+    assert bad["ok"] is False
+    assert "top paper margin" in "; ".join(bad["errors"])
+    no_key = copy.deepcopy(_handdraw_lines())
+    no_key[0]["key_phrase"] = "  "
+    bad = handdraw_narration_plan(no_key, duration_s=7.45)
+    assert bad["ok"] is False
+    assert "key_phrase" in "; ".join(bad["errors"])
+    long_key = copy.deepcopy(_handdraw_lines())
+    long_key[0]["key_phrase"] = "a" * 41
+    bad = handdraw_narration_plan(long_key, duration_s=7.45)
+    assert bad["ok"] is False
+    assert "40 chars" in "; ".join(bad["errors"])
+    empty = handdraw_narration_plan([], duration_s=7.45)
+    assert empty["ok"] is False
+    assert "non-empty" in "; ".join(empty["errors"])
+    fps = handdraw_narration_plan(_handdraw_lines(),
+                                  duration_s=7.45, fps=8)
+    assert fps["ok"] is False
+    assert "fps" in "; ".join(fps["errors"])
+
+
+def test_handdraw_frame_deterministic_and_growing():
+    """A hand-drawn frame is deterministic and the drawing grows.
+
+    The same instant draws the same pixels twice; the frame
+    at 0.2 s (cover) differs from the frame at 6.5 s (the saw
+    nearly done). Mid-way through the first stroke the pen
+    tip sits at the bottom of the body's construction
+    ellipse, so that pixel is ink, not paper; the paper
+    corner reads the ink-sketch paper colour. The film's
+    last frame is the still: the picture crop at the duration
+    equals the crop one frame earlier, and differs two
+    frames before the last line's writing window ends (the
+    final letter of "the saw" is not yet written). The frame
+    is a 540x960 uint8 image.
+    """
+    import hashlib
+
+    from film_pipeline import (draw_handdraw_frame,
+                               handdraw_frame_hash,
+                               handdraw_narration_plan)
+
+    plan = handdraw_narration_plan(_handdraw_lines(),
+                                   duration_s=7.45)
+    assert plan["ok"], plan["errors"]
+    frame = draw_handdraw_frame(plan, 2.0)
+    assert frame.shape == (960, 540, 3)
+    assert str(frame.dtype) == "uint8"
+    assert handdraw_frame_hash(plan, 2.0) \
+        == handdraw_frame_hash(plan, 2.0)
+    assert handdraw_frame_hash(plan, 0.2) \
+        != handdraw_frame_hash(plan, 6.5)
+    assert tuple(frame[5, 5]) == (250, 244, 230)
+    tip_frame = draw_handdraw_frame(plan, 1.0 + 0.5 * 2.1 / 8)
+    assert tuple(tip_frame[595, 243]) != (250, 244, 230)
+    last = draw_handdraw_frame(plan, 7.45)
+    one_before = draw_handdraw_frame(plan, 7.45 - 1 / 24)
+    writing = draw_handdraw_frame(plan, 7.0 - 2 / 24)
+    crop = lambda arr: hashlib.sha256(
+        arr[150:900].tobytes()).hexdigest()
+    assert crop(last) == crop(one_before)
+    assert crop(last) != crop(writing)
+
+
+def test_handdraw_render_end_to_end():
+    """A hand-drawn reel renders, refuses tampering and overwrites.
+
+    The 7.45 s fixture renders 179 frames with a deterministic
+    mid-frame hash; the manifest carries the fingerprint, the
+    2 pictures, the 15 strokes and the ink_sketch style; a plan
+    with a changed word is refused as a mismatch; rendering
+    again without overwrite is refused. A 2 s window renders
+    48 frames first.
+    """
+    import copy
+    import hashlib
+    import json
+    import os
+    import tempfile
+
+    from film_pipeline import (handdraw_narration_plan,
+                               render_handdraw_reel)
+
+    plan = handdraw_narration_plan(_handdraw_lines(),
+                                   duration_s=7.45)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "handdraw")
+        window = render_handdraw_reel(
+            plan, out_dir, filename="window.mp4",
+            t0=0.0, t1=2.0, overwrite=True)
+        assert window["frames"] == 48
+        assert window["duration"] == 2.0
+        rep = render_handdraw_reel(plan, out_dir,
+                                   overwrite=True)
+        assert rep["ok"]
+        assert rep["frames"] == 179
+        assert rep["duration"] == 7.45
+        assert rep["deterministic"] is True
+        assert rep["shot_count"] == 2
+        assert rep["stroke_count"] == 15
+        assert rep["style"] == "ink_sketch"
+        assert rep["subjects"] == ["snake", "saw"]
+        assert os.path.exists(rep["out_mp4"])
+        with open(rep["handdraw_json"], encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        assert manifest["fingerprint"] == plan["fingerprint"]
+        assert manifest["shots"] == json.loads(
+            json.dumps(plan["shots"]))
+        assert manifest["strokes"] == json.loads(
+            json.dumps(plan["strokes"]))
+        file_digest = hashlib.sha256()
+        with open(rep["handdraw_json"], "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                file_digest.update(chunk)
+        assert rep["handdraw_json_sha256"] \
+            == file_digest.hexdigest()
+        tampered = copy.deepcopy(plan)
+        tampered["shots"][0]["text"] = "The snake met the fox today"
+        try:
+            render_handdraw_reel(tampered, out_dir,
+                                 overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered handdraw rendered")
+        try:
+            render_handdraw_reel(plan, out_dir,
+                                 overwrite=False)
+        except ValueError as exc:
+            assert "exists" in str(exc)
+        else:
+            raise AssertionError("overwrite without flag rendered")
 
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())

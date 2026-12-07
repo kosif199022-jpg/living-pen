@@ -472,6 +472,16 @@ __all__ = [
     "draw_doodle_frame",
     "doodle_frame_hash",
     "render_doodle_reel",
+    # Hand-drawn narration explainer
+    # (threerocks/sweety-handdraw-video study, MIT -- model
+    # only): the narration is budgeted into stroke counts,
+    # each picture draws object by object with a hand and pen
+    # following the live tip, and the key phrase is written
+    # out by the pen.
+    "handdraw_narration_plan",
+    "draw_handdraw_frame",
+    "handdraw_frame_hash",
+    "render_handdraw_reel",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -32088,6 +32098,1163 @@ def render_doodle_reel(plan, out_dir,
             "stroke_count": plan["stroke_count"],
             "style": plan["style"],
             "subject": plan["subject"],
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+# ---------------------------------------------------------------------------
+# Hand-drawn narration explainer (threerocks/sweety-handdraw-video
+# study, MIT -- model only, no code copied)
+#
+# The sweety model is a voice-first hand-drawn explainer: the
+# narration is written first, the storyboard is budgeted from
+# the narration (each picture may only use the strokes its
+# seconds pay for), and the local renderer then draws each
+# picture object by object -- outer contour first, internal
+# lines growing from lines already drawn, marker colour
+# light to dark -- while a hand and pen follow the live pen
+# tip and the key sentence is written out by the pen. A 1 s
+# cover opens the film and a short tail holds the finished
+# picture. No AI video generation anywhere: the picture is
+# drawn by code, frame by frame, from the plan.
+# ---------------------------------------------------------------------------
+_HANDDRAW_STYLES = {
+    "ink_sketch": {
+        "paper": (250, 244, 230),
+        "ink": (38, 38, 38),
+        "construction": True,
+        "rate": 3.9,
+        "fill_light": (232, 196, 138),
+        "fill_dark": (168, 92, 60),
+        "sleeve": (88, 108, 158),
+    },
+    "crayon": {
+        "paper": (253, 248, 232),
+        "ink": (52, 48, 44),
+        "construction": False,
+        "rate": 6.0,
+        "fill_light": (244, 201, 120),
+        "fill_dark": (214, 110, 82),
+        "sleeve": (120, 90, 140),
+    },
+    "pencil": {
+        "paper": (248, 248, 246),
+        "ink": (70, 70, 70),
+        "construction": True,
+        "rate": 3.9,
+        "fill_light": (205, 205, 200),
+        "fill_dark": (120, 120, 118),
+        "sleeve": (100, 100, 100),
+    },
+}
+_HANDDRAW_CONSTRUCTION = (150, 150, 150)
+# A subject is objects in drawing order; a stroke is
+# {"kind", "shape", ...}: "construction" is the faint guide
+# the pen draws over, "contour" is the object's outer line,
+# "internal" must start on that contour (the sweety rule: an
+# inner line grows from a line already drawn), "fill" is
+# marker colour, light shade before dark. "shape" is
+# "ellipse" with a "box" or "poly" with "pts" (fractions of
+# the frame); a "poly" contour with "closed" True closes back
+# to its first point. Colours are JSON lists, so a plan
+# round-trips exactly.
+_HANDDRAW_SUBJECTS = {
+    "snake": (
+        {"name": "body",
+         "strokes": [
+             {"kind": "construction", "shape": "ellipse",
+              "box": [0.14, 0.42, 0.76, 0.62]},
+             {"kind": "contour", "shape": "poly", "closed": True,
+              "pts": [[0.16, 0.495], [0.218, 0.524], [0.276, 0.543],
+                      [0.334, 0.543], [0.392, 0.524], [0.45, 0.495],
+                      [0.508, 0.466], [0.566, 0.447], [0.624, 0.447],
+                      [0.682, 0.466], [0.74, 0.495], [0.74, 0.545],
+                      [0.682, 0.516], [0.624, 0.497], [0.566, 0.497],
+                      [0.508, 0.516], [0.45, 0.545], [0.392, 0.574],
+                      [0.334, 0.593], [0.276, 0.593], [0.218, 0.574],
+                      [0.16, 0.545]]},
+             {"kind": "fill", "shape": "poly", "shade": "light",
+              "pts": [[0.16, 0.495], [0.218, 0.524], [0.276, 0.543],
+                      [0.334, 0.543], [0.392, 0.524], [0.45, 0.495],
+                      [0.508, 0.466], [0.566, 0.447], [0.624, 0.447],
+                      [0.682, 0.466], [0.74, 0.495], [0.74, 0.545],
+                      [0.682, 0.516], [0.624, 0.497], [0.566, 0.497],
+                      [0.508, 0.516], [0.45, 0.545], [0.392, 0.574],
+                      [0.334, 0.593], [0.276, 0.593], [0.218, 0.574],
+                      [0.16, 0.545]]},
+             {"kind": "fill", "shape": "poly", "shade": "dark",
+              "pts": [[0.16, 0.495], [0.218, 0.524], [0.276, 0.543],
+                      [0.334, 0.543], [0.392, 0.524], [0.45, 0.495],
+                      [0.508, 0.466], [0.566, 0.447], [0.624, 0.447],
+                      [0.682, 0.466], [0.74, 0.495], [0.74, 0.507],
+                      [0.682, 0.478], [0.624, 0.459], [0.566, 0.459],
+                      [0.508, 0.478], [0.45, 0.507], [0.392, 0.536],
+                      [0.334, 0.555], [0.276, 0.555], [0.218, 0.536],
+                      [0.16, 0.507]]},
+         ]},
+        {"name": "head",
+         "strokes": [
+             {"kind": "contour", "shape": "ellipse",
+              "box": [0.68, 0.30, 0.88, 0.48]},
+             {"kind": "internal", "shape": "ellipse",
+              "box": [0.78, 0.35, 0.82, 0.39]},
+             {"kind": "internal", "shape": "poly",
+              "pts": [[0.88, 0.40], [0.93, 0.40], [0.95, 0.37]]},
+             {"kind": "fill", "shape": "ellipse", "shade": "light",
+              "box": [0.68, 0.30, 0.88, 0.48]},
+         ]},
+    ),
+    "saw": (
+        {"name": "blade",
+         "strokes": [
+             {"kind": "construction", "shape": "poly",
+              "closed": True,
+              "pts": [[0.15, 0.36], [0.85, 0.36], [0.85, 0.54],
+                      [0.15, 0.54]]},
+             {"kind": "contour", "shape": "poly", "closed": True,
+              "pts": [[0.15, 0.36], [0.85, 0.36], [0.85, 0.54],
+                      [0.15, 0.54]]},
+             {"kind": "internal", "shape": "poly",
+              "pts": [[0.22, 0.54], [0.26, 0.60], [0.30, 0.54],
+                      [0.34, 0.60], [0.38, 0.54], [0.42, 0.60],
+                      [0.46, 0.54], [0.50, 0.60], [0.54, 0.54],
+                      [0.58, 0.60], [0.62, 0.54], [0.66, 0.60],
+                      [0.70, 0.54], [0.74, 0.60], [0.78, 0.54]]},
+             {"kind": "fill", "shape": "poly", "shade": "light",
+              "pts": [[0.15, 0.36], [0.85, 0.36], [0.85, 0.54],
+                      [0.15, 0.54]]},
+         ]},
+        {"name": "handle",
+         "strokes": [
+             {"kind": "contour", "shape": "poly", "closed": True,
+              "pts": [[0.10, 0.34], [0.17, 0.34], [0.17, 0.56],
+                      [0.10, 0.56]]},
+             {"kind": "internal", "shape": "poly",
+              "pts": [[0.10, 0.40], [0.15, 0.40]]},
+             {"kind": "fill", "shape": "poly", "shade": "dark",
+              "pts": [[0.10, 0.34], [0.17, 0.34], [0.17, 0.56],
+                      [0.10, 0.56]]},
+         ]},
+    ),
+}
+
+
+def _handdraw_box_px(box, width, height):
+    return [int(round(box[0] * width)),
+            int(round(box[1] * height)),
+            int(round(box[2] * width)),
+            int(round(box[3] * height))]
+
+
+def _handdraw_pts_px(pts, width, height):
+    return [(int(round(p[0] * width)), int(round(p[1] * height)))
+            for p in pts]
+
+
+def _handdraw_stroke_box_px(stroke, width, height):
+    if stroke["shape"] == "ellipse":
+        return _handdraw_box_px(stroke["box"], width, height)
+    pts = _handdraw_pts_px(stroke["pts"], width, height)
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    return [min(xs), min(ys), max(xs), max(ys)]
+
+
+def _handdraw_point_on_shape(x, y, stroke):
+    """Is (x, y) (fractions of the frame) on the stroke's shape?
+
+    The sweety rule, checked at plan time: an internal line
+    must start on its object's contour, so it grows from a
+    line already drawn instead of floating in the air.
+    """
+    import math
+
+    if stroke["shape"] == "ellipse":
+        box = stroke["box"]
+        cx = (box[0] + box[2]) / 2.0
+        cy = (box[1] + box[3]) / 2.0
+        rx = (box[2] - box[0]) / 2.0
+        ry = (box[3] - box[1]) / 2.0
+        if rx <= 0 or ry <= 0:
+            return False
+        val = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+        return abs(val - 1.0) <= 0.08
+    pts = stroke["pts"]
+    best = None
+    for a, b in zip(pts, pts[1:] + pts[:1]):
+        ax, ay = a
+        bx, by = b
+        dx, dy = bx - ax, by - ay
+        dd = dx * dx + dy * dy
+        if dd <= 0:
+            dist = math.hypot(x - ax, y - ay)
+        else:
+            u = max(0.0, min(1.0,
+                             ((x - ax) * dx + (y - ay) * dy) / dd))
+            dist = math.hypot(x - (ax + u * dx),
+                              y - (ay + u * dy))
+        best = dist if best is None else min(best, dist)
+    return best is not None and best <= 0.02
+
+
+def _handdraw_point_in_shape(x, y, stroke):
+    """Is (x, y) (fractions) inside the stroke's shape?"""
+    if stroke["shape"] == "ellipse":
+        box = stroke["box"]
+        cx = (box[0] + box[2]) / 2.0
+        cy = (box[1] + box[3]) / 2.0
+        rx = (box[2] - box[0]) / 2.0
+        ry = (box[3] - box[1]) / 2.0
+        if rx <= 0 or ry <= 0:
+            return False
+        return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1.05
+    return _doodle_point_in_poly(x, y, stroke["pts"])
+
+
+def handdraw_narration_plan(lines, style="ink_sketch",
+                            title="A hand-drawn story",
+                            duration_s=None, fps=24,
+                            width=540, height=960, seed=7,
+                            min_pace_wps=1.5, max_pace_wps=5.0,
+                            cover_s=1.0, tail_s=0.45,
+                            draw_frac=0.7, max_lines=40):
+    """Plan a voice-first hand-drawn explainer for spoken lines.
+
+    The threerocks/sweety-handdraw-video model (MIT -- studied
+    2026-12-07, model only, no code copied): the narration
+    comes first and the pictures are budgeted from it. One
+    spoken line gets one picture (a subject drawn object by
+    object); the line's span splits into a drawing window
+    (``draw_frac`` of the span) and a writing window where
+    the pen writes the line's key phrase. A picture may only
+    use the strokes its drawing seconds pay for -- the
+    style's rate is 3.9 strokes/s with construction lines
+    and 6.0 without -- and the plan is refused when a picture
+    is over budget, instead of squeezing the drawing. Within
+    a picture the objects draw one at a time, each in the
+    order construction, contour, internal lines (each must
+    start on its object's contour), marker fills light to
+    dark. Lines tile [cover_s, duration_s - tail_s] with hard
+    cuts at the line's pace (1.5..5.0 words/s); a 1 s cover
+    opens the film and a 0.45 s tail holds the finished
+    picture. Captions sit on the top paper margin
+    (y 0.05..0.13). A line is ``{\"id\", \"text\", \"t0\",
+    \"t1\", \"caption\": {\"x\", \"y\"}, \"subject\", \"key_phrase\"}``.
+    Returns ``{\"ok\": True, \"fingerprint\": ...}`` or
+    ``{\"ok\": False, \"errors\": [...]}``.
+    """
+    import hashlib
+    import json
+    import math
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    if not _scene_json_number(duration_s) \
+            or float(duration_s) <= 0:
+        errors.append("duration_s must be a positive number")
+        return plan
+    duration_s = float(duration_s)
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        errors.append("seed must be an integer")
+        return plan
+    if not _scene_json_number(min_pace_wps) \
+            or not 0.5 <= float(min_pace_wps) <= 10.0:
+        errors.append("min_pace_wps must be a number "
+                      "0.50..10.00")
+        return plan
+    if not _scene_json_number(max_pace_wps) \
+            or not float(min_pace_wps) <= float(max_pace_wps) \
+            <= 10.0:
+        errors.append("max_pace_wps must be a number "
+                      ">= min_pace_wps and <= 10.00")
+        return plan
+    min_pace_wps = float(min_pace_wps)
+    max_pace_wps = float(max_pace_wps)
+    if not _scene_json_number(cover_s) \
+            or not 0.0 <= float(cover_s) <= 2.0:
+        errors.append("cover_s must be a number 0.00..2.00")
+        return plan
+    cover_s = float(cover_s)
+    if not _scene_json_number(tail_s) \
+            or not 0.0 <= float(tail_s) <= 1.0:
+        errors.append("tail_s must be a number 0.00..1.00")
+        return plan
+    tail_s = float(tail_s)
+    if not _scene_json_number(draw_frac) \
+            or not 0.5 <= float(draw_frac) <= 0.9:
+        errors.append("draw_frac must be a number 0.50..0.90")
+        return plan
+    draw_frac = float(draw_frac)
+    if cover_s + tail_s >= duration_s:
+        errors.append("cover + tail must leave time for "
+                      "the lines")
+        return plan
+    if not isinstance(title, str) or not title.strip():
+        errors.append("title must be a non-empty string")
+        return plan
+    title = " ".join(title.split())
+    if not isinstance(max_lines, int) \
+            or isinstance(max_lines, bool) \
+            or not 1 <= max_lines <= 100:
+        errors.append("max_lines must be an integer 1..100")
+        return plan
+    if style not in _HANDDRAW_STYLES:
+        errors.append("style " + repr(style) + " must be one of "
+                      + ", ".join(sorted(_HANDDRAW_STYLES)))
+        return plan
+    spec = _HANDDRAW_STYLES[style]
+    rate = spec["rate"]
+    if not isinstance(lines, (list, tuple)) or not lines:
+        errors.append("lines must be a non-empty list")
+        return plan
+    if len(lines) > max_lines:
+        errors.append(str(len(lines)) + " lines over max_lines "
+                      + str(max_lines))
+        return plan
+    try:
+        lines_in = json.loads(json.dumps(lines))
+    except (TypeError, ValueError):
+        errors.append("lines must be JSON-serialisable")
+        return plan
+    computed = []
+    all_strokes = []
+    seen_ids = set()
+    cursor = cover_s
+    for li, line in enumerate(lines):
+        ltag = "line " + str(li)
+        if not isinstance(line, dict):
+            errors.append(ltag + " must be a dict")
+            return plan
+        lid = line.get("id")
+        if not isinstance(lid, str) or not lid.strip():
+            errors.append(ltag + " needs a non-empty id")
+            return plan
+        if lid in seen_ids:
+            errors.append("duplicate line id " + repr(lid))
+            return plan
+        seen_ids.add(lid)
+        text = line.get("text")
+        if not isinstance(text, str) or not text.strip():
+            errors.append(ltag + " " + repr(lid)
+                          + " needs non-empty spoken text")
+            return plan
+        t0 = line.get("t0")
+        t1 = line.get("t1")
+        if not _scene_json_number(t0) \
+                or not _scene_json_number(t1):
+            errors.append(ltag + " " + repr(lid)
+                          + " needs numeric t0/t1")
+            return plan
+        t0, t1 = float(t0), float(t1)
+        if not cover_s <= t0 < t1 <= duration_s - tail_s:
+            errors.append(ltag + " " + repr(lid)
+                          + " must satisfy cover_s <= t0 < t1 "
+                          "<= duration - tail_s ("
+                          + str(round(duration_s - tail_s, 3))
+                          + " s)")
+            return plan
+        if abs(t0 - cursor) > 1e-9:
+            errors.append(ltag + " " + repr(lid)
+                          + " starts at " + str(t0)
+                          + " s but the previous line ends at "
+                          + str(round(cursor, 3))
+                          + " s -- lines must tile the story "
+                          "with hard cuts, no gaps")
+            return plan
+        cursor = t1
+        words = text.split()
+        pace = len(words) / (t1 - t0)
+        if pace < min_pace_wps - 1e-9 \
+                or pace > max_pace_wps + 1e-9:
+            errors.append(ltag + " " + repr(lid)
+                          + " speaks at "
+                          + str(round(pace, 2))
+                          + " words/s, outside "
+                          + str(min_pace_wps) + ".."
+                          + str(max_pace_wps)
+                          + " -- a line is neither mumbled "
+                          "nor rushed")
+            return plan
+        word_times = []
+        for wi, word in enumerate(words):
+            word_times.append(
+                {"word": word,
+                 "t0": round(t0 + wi / pace, 6),
+                 "t1": round(t0 + (wi + 1) / pace, 6)})
+        caption = line.get("caption")
+        if not isinstance(caption, dict):
+            errors.append(ltag + " " + repr(lid)
+                          + " needs a caption {\"x\", \"y\"}")
+            return plan
+        cap = {}
+        for key in ("x", "y"):
+            val = caption.get(key)
+            if not _scene_json_number(val):
+                errors.append(ltag + " " + repr(lid)
+                              + " caption needs a numeric "
+                              + key)
+                return plan
+            cap[key] = float(val)
+        if not 0.05 <= cap["x"] <= 0.84 \
+                or not _PAPER_CAPTION_Y0 <= cap["y"] \
+                <= _PAPER_CAPTION_Y1:
+            errors.append(ltag + " " + repr(lid)
+                          + " caption must sit on the top "
+                          "paper margin (x 0.05..0.84, y "
+                          "0.05..0.13), clear of the picture "
+                          "and inside the safe zone")
+            return plan
+        cap["x_px"] = int(round(cap["x"] * width))
+        cap["y_px"] = int(round(cap["y"] * height))
+        subject = line.get("subject")
+        if subject not in _HANDDRAW_SUBJECTS:
+            errors.append(ltag + " " + repr(lid)
+                          + " subject " + repr(subject)
+                          + " must be one of "
+                          + ", ".join(sorted(_HANDDRAW_SUBJECTS)))
+            return plan
+        key_phrase = line.get("key_phrase")
+        if not isinstance(key_phrase, str) \
+                or not key_phrase.strip():
+            errors.append(ltag + " " + repr(lid)
+                          + " needs a non-empty key_phrase")
+            return plan
+        key_phrase = " ".join(key_phrase.split())
+        if len(key_phrase) > 40:
+            errors.append(ltag + " " + repr(lid)
+                          + " key_phrase must be 40 chars or "
+                          "fewer")
+            return plan
+        draw_t0 = t0
+        draw_t1 = t0 + draw_frac * (t1 - t0)
+        write_t0 = draw_t1
+        write_t1 = t1
+        # Resolve the picture's strokes in drawing order:
+        # objects one at a time, each construction, contour,
+        # internal lines, fills light then dark. A style
+        # without construction skips those strokes.
+        strokes = []
+        for obj in _HANDDRAW_SUBJECTS[subject]:
+            contour = None
+            for st in obj["strokes"]:
+                if st["kind"] == "contour":
+                    contour = st
+                    break
+            for st in obj["strokes"]:
+                if st["kind"] == "construction" \
+                        and not spec["construction"]:
+                    continue
+                if st["kind"] == "internal":
+                    if contour is None:
+                        errors.append(
+                            "subject " + repr(subject)
+                            + " object " + repr(obj["name"])
+                            + " has an internal line but no "
+                            "contour to grow from")
+                        return plan
+                    if st["shape"] == "ellipse":
+                        box = st["box"]
+                        cx = (box[0] + box[2]) / 2.0
+                        cy = (box[1] + box[3]) / 2.0
+                        if not _handdraw_point_in_shape(
+                                cx, cy, contour):
+                            errors.append(
+                                "subject " + repr(subject)
+                                + " object " + repr(obj["name"])
+                                + ": an internal shape sits "
+                                "outside its contour")
+                            return plan
+                    else:
+                        fx, fy = st["pts"][0]
+                        if not _handdraw_point_on_shape(
+                                fx, fy, contour):
+                            errors.append(
+                                "subject " + repr(subject)
+                                + " object " + repr(obj["name"])
+                                + ": an internal line does not "
+                                "start on its contour")
+                            return plan
+                resolved = dict(st)
+                resolved["object"] = obj["name"]
+                resolved["line_index"] = li
+                resolved["step"] = len(strokes)
+                strokes.append(resolved)
+        # The budget first: the picture may only use the
+        # strokes its drawing seconds pay for.
+        draw_seconds = draw_t1 - draw_t0
+        budget = int(math.floor(draw_seconds * rate))
+        if len(strokes) > budget:
+            errors.append(
+                "picture " + repr(subject) + " needs "
+                + str(len(strokes)) + " strokes but the "
+                "budget is " + str(budget) + " at "
+                + str(rate) + " strokes/s over "
+                + str(round(draw_seconds, 2))
+                + " s -- simplify the picture or give the "
+                "line more seconds")
+            return plan
+        all_strokes.extend(strokes)
+        computed.append(
+            {"id": lid, "text": " ".join(words),
+             "t0": round(t0, 6), "t1": round(t1, 6),
+             "subject": subject, "key_phrase": key_phrase,
+             "line_index": li,
+             "draw_t0": round(draw_t0, 6),
+             "draw_t1": round(draw_t1, 6),
+             "write_t0": round(write_t0, 6),
+             "write_t1": round(write_t1, 6),
+             "stroke_count": len(strokes),
+             "stroke_budget": budget, "rate": rate,
+             "caption": cap, "words": word_times})
+    if abs(cursor - (duration_s - tail_s)) > 1e-9:
+        errors.append("lines end at " + str(round(cursor, 3))
+                      + " s but the story runs to "
+                      + str(round(duration_s - tail_s, 3))
+                      + " s -- the last line must end at "
+                      "duration - tail_s")
+        return plan
+    total_frames = int(round(duration_s * fps))
+    fingerprint = hashlib.sha256(json.dumps(
+        {"lines_in": lines_in,
+         "params": {"style": style, "title": title,
+                    "fps": fps, "width": width,
+                    "height": height, "seed": seed,
+                    "min_pace_wps": min_pace_wps,
+                    "max_pace_wps": max_pace_wps,
+                    "cover_s": cover_s, "tail_s": tail_s,
+                    "draw_frac": draw_frac,
+                    "max_lines": max_lines},
+         "shots": computed,
+         "strokes": all_strokes,
+         "duration_s": round(duration_s, 6),
+         "total_frames": total_frames},
+        sort_keys=True, ensure_ascii=False).encode(
+            "utf-8")).hexdigest()
+    return {"ok": True, "lines_in": lines_in,
+            "shots": computed, "style": style, "title": title,
+            "strokes": all_strokes,
+            "fps": fps, "width": width, "height": height,
+            "seed": seed, "min_pace_wps": min_pace_wps,
+            "max_pace_wps": max_pace_wps,
+            "cover_s": cover_s, "tail_s": tail_s,
+            "draw_frac": draw_frac, "max_lines": max_lines,
+            "duration_s": round(duration_s, 6),
+            "total_frames": total_frames,
+            "shot_count": len(computed),
+            "stroke_count": len(all_strokes),
+            "fingerprint": fingerprint,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def _handdraw_shape_mask(stroke, width, height):
+    """An L mask, white inside the stroke's shape."""
+    from PIL import Image, ImageDraw
+
+    mask = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(mask)
+    if stroke["shape"] == "ellipse":
+        draw.ellipse(_handdraw_box_px(stroke["box"], width,
+                                      height),
+                     fill=255)
+    else:
+        draw.polygon(_handdraw_pts_px(stroke["pts"], width,
+                                      height),
+                     fill=255)
+    return mask
+
+
+def _handdraw_sweep_mask(box_px, progress, width, height):
+    """An L mask for a marker fill's diagonal sweep.
+
+    The front is the diagonal ``(x - x0) / w + (y - y0) / h
+    <= 2 * progress``: a triangle while it crosses the first
+    half of the shape, a pentagon after that.
+    """
+    from PIL import Image, ImageDraw
+
+    mask = Image.new("L", (width, height), 0)
+    p = max(0.0, min(1.0, float(progress))) * 2.0
+    if p <= 0.0:
+        return mask
+    x0, y0, x1, y1 = box_px
+    draw = ImageDraw.Draw(mask)
+    if p <= 1.0:
+        pts = [(x0, y0), (x0 + p * (x1 - x0), y0),
+               (x0, y0 + p * (y1 - y0))]
+    else:
+        q = p - 1.0
+        pts = [(x0, y0), (x1, y0),
+               (x1, y0 + q * (y1 - y0)),
+               (x0 + q * (x1 - x0), y1), (x0, y1)]
+    draw.polygon(pts, fill=255)
+    return mask
+
+
+def _handdraw_apply_fill(img, stroke, colour, progress,
+                         width, height):
+    """Paint one marker fill onto RGBA ``img`` at ``progress``.
+
+    The fill is translucent marker (alpha 170), so the
+    contour drawn before it stays visible through the
+    colour, and it is clipped to the shape swept so far,
+    so no colour escapes the outline.
+    """
+    from PIL import Image, ImageChops
+
+    shape = _handdraw_shape_mask(stroke, width, height)
+    box = _handdraw_stroke_box_px(stroke, width, height)
+    sweep = _handdraw_sweep_mask(box, progress, width, height)
+    alpha = ImageChops.multiply(shape, sweep).point(
+        lambda v: v * 170 // 255)
+    layer = Image.new("RGBA", (width, height),
+                      tuple(colour) + (255,))
+    img.paste(layer, (0, 0), alpha)
+
+
+def _handdraw_draw_stroke(img, stroke, progress, spec,
+                          width, height):
+    """Draw one stroke at ``progress`` (0..1) on RGBA ``img``.
+
+    Lines grow along their length, outline ellipses sweep
+    from the top, fills spread diagonally. A closed poly
+    closes back to its first point when it finishes -- an
+    open outline would read as a bar, not a shape.
+    """
+    from PIL import ImageDraw
+
+    if progress <= 0.0:
+        return
+    kind = stroke["kind"]
+    if kind == "fill":
+        colour = spec["fill_light"] \
+            if stroke["shade"] == "light" else spec["fill_dark"]
+        _handdraw_apply_fill(img, stroke, colour, progress,
+                             width, height)
+        return
+    colour = _HANDDRAW_CONSTRUCTION if kind == "construction" \
+        else spec["ink"]
+    line_width = 2 if kind == "construction" else 3
+    draw = ImageDraw.Draw(img)
+    if stroke["shape"] == "ellipse":
+        box = _handdraw_box_px(stroke["box"], width, height)
+        start = -90.0
+        end = start + 360.0 * max(0.0, min(1.0, progress))
+        if end - start >= 360.0:
+            draw.ellipse(box, outline=colour, width=line_width)
+        else:
+            draw.arc(box, start=start, end=end, fill=colour,
+                     width=line_width)
+        return
+    pts = _handdraw_pts_px(stroke["pts"], width, height)
+    partial = _doodle_partial_pts(pts, progress)
+    if len(partial) < 2:
+        return
+    if stroke.get("closed") and progress >= 1.0:
+        partial.append(partial[0])
+    draw.line([tuple(p) for p in partial], fill=colour,
+              width=line_width)
+
+
+def _handdraw_stroke_point(stroke, progress, width, height):
+    """The pen-tip pixel of a stroke at ``progress``.
+
+    Lines: the end of the grown part. Ellipses: the point
+    on the sweep. Fills: the marker zigzags in four rows,
+    so the tip walks left to right, then right to left.
+    """
+    import math
+
+    progress = max(0.0, min(1.0, float(progress)))
+    if stroke["kind"] == "fill":
+        box = _handdraw_stroke_box_px(stroke, width, height)
+        x0, y0, x1, y1 = box
+        rows = 4
+        row = min(rows - 1, int(progress * rows))
+        within = progress * rows - row
+        fx = within if row % 2 == 0 else 1.0 - within
+        return (int(round(x0 + fx * (x1 - x0))),
+                int(round(y0 + (row + 0.5) / rows
+                          * (y1 - y0))))
+    if stroke["shape"] == "ellipse":
+        box = _handdraw_box_px(stroke["box"], width, height)
+        cx = (box[0] + box[2]) / 2.0
+        cy = (box[1] + box[3]) / 2.0
+        rx = (box[2] - box[0]) / 2.0
+        ry = (box[3] - box[1]) / 2.0
+        ang = math.radians(-90.0 + 360.0 * progress)
+        return (int(round(cx + rx * math.cos(ang))),
+                int(round(cy + ry * math.sin(ang))))
+    pts = _handdraw_pts_px(stroke["pts"], width, height)
+    partial = _doodle_partial_pts(pts, progress)
+    if not partial:
+        return (int(round(pts[0][0])), int(round(pts[0][1])))
+    return (int(round(partial[-1][0])),
+            int(round(partial[-1][1])))
+
+
+def _handdraw_phrase_layout(shot, width, height):
+    """(font, x_px, y_px) for a line's key phrase, centred."""
+    from PIL import Image, ImageDraw
+
+    size = max(12, round(height * 0.028))
+    font = _cached_font_bold(size, bold=True)
+    tmp = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+    total = tmp.textlength(shot["key_phrase"], font=font)
+    return font, (width - total) / 2.0, round(height * 0.75)
+
+
+def _handdraw_phrase_end(plan, shot, n_letters):
+    """The pen-tip pixel after writing ``n_letters``."""
+    from PIL import Image, ImageDraw
+
+    font, x0, y = _handdraw_phrase_layout(
+        shot, plan["width"], plan["height"])
+    tmp = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+    x = x0 + tmp.textlength(shot["key_phrase"][:n_letters],
+                            font=font)
+    return (int(round(x)), int(round(y + 6)))
+
+
+def _handdraw_draw_phrase(img, shot, progress, spec,
+                          width, height):
+    """Write the line's key phrase, letter by letter.
+
+    The phrase is centred on its full width, so the letters
+    already written never jump as more arrive.
+    """
+    from PIL import ImageDraw
+
+    phrase = shot["key_phrase"]
+    if progress >= 1.0:
+        shown = phrase
+    else:
+        shown = phrase[:int(progress * len(phrase))]
+    if not shown:
+        return
+    font, x0, y = _handdraw_phrase_layout(shot, width, height)
+    draw = ImageDraw.Draw(img)
+    draw.text((x0, y), shown, font=font,
+              fill=spec["ink"] + (255,))
+
+
+def _handdraw_pen_tip(plan, t):
+    """(x_px, y_px) of the pen tip at time ``t``, or None.
+
+    During the drawing window the tip rides the stroke
+    being drawn; during the writing window it rides the end
+    of the key phrase; during the tail it rests where the
+    last phrase ended. No tip on the cover -- the hand has
+    not arrived yet.
+    """
+    if t < plan["cover_s"] - 1e-9:
+        return None
+    for shot in plan["shots"]:
+        if shot["t0"] - 1e-9 <= t < shot["t1"] - 1e-9:
+            if t < shot["draw_t1"] - 1e-9:
+                strokes = [s for s in plan["strokes"]
+                           if s["line_index"]
+                           == shot["line_index"]]
+                n = len(strokes)
+                span = shot["draw_t1"] - shot["draw_t0"]
+                k = min(n - 1,
+                        int((t - shot["draw_t0"]) / span * n))
+                st = strokes[k]
+                s0 = shot["draw_t0"] + k * span / n
+                s1 = shot["draw_t0"] + (k + 1) * span / n
+                prog = _doodle_smoothstep((t - s0) / (s1 - s0)) \
+                    if s1 > s0 else 1.0
+                return _handdraw_stroke_point(
+                    st, prog, plan["width"], plan["height"])
+            phrase = shot["key_phrase"]
+            wp = (t - shot["write_t0"]) \
+                / (shot["write_t1"] - shot["write_t0"])
+            n_letters = min(
+                len(phrase),
+                int(max(0.0, min(1.0, wp)) * len(phrase)))
+            return _handdraw_phrase_end(plan, shot, n_letters)
+    last = plan["shots"][-1]
+    return _handdraw_phrase_end(plan, last,
+                                len(last["key_phrase"]))
+
+
+def _handdraw_draw_pen(img, tip, spec, width, height):
+    """A schematic hand and pen at the live pen tip."""
+    from PIL import ImageDraw
+
+    tx, ty = tip
+    draw = ImageDraw.Draw(img)
+    sleeve = spec["sleeve"]
+    draw.ellipse([tx + 18, ty - 78, tx + 62, ty - 30],
+                 fill=sleeve + (255,))
+    draw.ellipse([tx + 24, ty - 40, tx + 48, ty - 16],
+                 fill=(232, 196, 168, 255))
+    draw.line([(tx + 30, ty - 52), (tx + 2, ty - 2)],
+              fill=(40, 40, 40, 255), width=7)
+    draw.line([(tx + 30, ty - 52), (tx + 2, ty - 2)],
+              fill=(200, 200, 200, 255), width=2)
+    draw.polygon([(tx, ty), (tx + 6, ty - 10), (tx - 4, ty - 8)],
+                 fill=(30, 30, 30, 255))
+
+
+def draw_handdraw_frame(plan, t):
+    """Draw one hand-drawn narration frame at time ``t``.
+
+    The paper and its grain are drawn first, then the cover
+    (still for its first half, fading out for its second),
+    then every picture whose time has come -- strokes in
+    their budgeted order, the key phrase letter by letter --
+    with the hand and pen riding the live tip. Captions
+    appear word by word on the top paper margin with the
+    spoken word gold. The tail holds the finished picture
+    with the pen resting where the last phrase ended, so the
+    film's last frame is the still. Pure function of (plan,
+    t). Returns a uint8 NumPy array (height, width, 3).
+    """
+    import random
+
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["handdraw plan must be a dict"]
+        raise ValueError("handdraw plan not ok: "
+                         + "; ".join(errors))
+    if not _scene_json_number(t):
+        raise ValueError("t must be a number")
+    width = plan["width"]
+    height = plan["height"]
+    duration = plan["duration_s"]
+    fps = plan["fps"]
+    t = max(0.0, min(float(t), duration - 1e-6))
+    style = plan["style"]
+    spec = _HANDDRAW_STYLES[style]
+    paper = spec["paper"]
+    ink = spec["ink"]
+    img = Image.new("RGBA", (width, height), paper + (255,))
+    draw = ImageDraw.Draw(img)
+    rng = random.Random(plan["seed"] * 104729 + 17)
+    for _ in range(140):
+        sx = rng.randrange(0, width)
+        sy = rng.randrange(0, height)
+        tone = _cel_shade(
+            paper, 0.88 if rng.random() < 0.5 else 1.12)
+        draw.ellipse([sx, sy, sx + 2, sy + 2],
+                     fill=tone + (255,))
+    cover_s = plan["cover_s"]
+    if t < cover_s:
+        size = max(16, round(height * 0.036))
+        font = _cached_font_bold(size, bold=True)
+        title = plan["title"]
+        tw = draw.textlength(title, font=font)
+        alpha = 255
+        if cover_s > 0.0 and t >= cover_s / 2.0:
+            alpha = int(round(
+                255 * (1.0 - (t - cover_s / 2.0)
+                       / (cover_s / 2.0))))
+            alpha = max(0, min(255, alpha))
+        if alpha > 0:
+            layer = Image.new("RGBA", (width, height),
+                              (0, 0, 0, 0))
+            layer_draw = ImageDraw.Draw(layer)
+            layer_draw.text(((width - tw) / 2, height * 0.45),
+                            title, font=font,
+                            fill=ink + (alpha,))
+            img = Image.alpha_composite(img, layer)
+    strokes_by_line = {}
+    for st in plan["strokes"]:
+        strokes_by_line.setdefault(st["line_index"], []).append(st)
+    # One picture per page: a hard cut to a fresh page when the
+    # line changes, so an earlier picture never ghosts behind
+    # the next one. During the tail the last picture holds.
+    shot = None
+    for entry in plan["shots"]:
+        if entry["t0"] - 1e-9 <= t < entry["t1"] - 1e-9:
+            shot = entry
+            break
+    if shot is None and t >= duration - plan["tail_s"] - 1e-9:
+        shot = plan["shots"][-1]
+    if shot is not None:
+        strokes = strokes_by_line.get(shot["line_index"], [])
+        n = len(strokes)
+        span = shot["draw_t1"] - shot["draw_t0"]
+        for k, st in enumerate(strokes):
+            s0 = shot["draw_t0"] + k * span / n
+            s1 = shot["draw_t0"] + (k + 1) * span / n
+            prog = _doodle_smoothstep((t - s0) / (s1 - s0)) \
+                if s1 > s0 else 1.0
+            if t >= shot["draw_t1"] - 1e-9:
+                prog = 1.0
+            _handdraw_draw_stroke(img, st, prog, spec,
+                                  width, height)
+        if t >= shot["write_t0"] - 1e-9:
+            wp = (t - shot["write_t0"]) \
+                / (shot["write_t1"] - shot["write_t0"]) \
+                if shot["write_t1"] > shot["write_t0"] else 1.0
+            wp = max(0.0, min(1.0, wp))
+            _handdraw_draw_phrase(img, shot, wp, spec,
+                                  width, height)
+    tip = _handdraw_pen_tip(plan, t)
+    if tip is not None:
+        _handdraw_draw_pen(img, tip, spec, width, height)
+    img = img.convert("RGB")
+    draw = ImageDraw.Draw(img)
+    # Captions appear word by word; the spoken word is gold.
+    if shot is not None:
+        words = shot["words"]
+        if words:
+            size = max(12, round(height * 0.030))
+            font = _cached_font_bold(size, bold=True)
+            total = sum(draw.textlength(w["word"] + " ",
+                                        font=font)
+                        for w in words)
+            while total > width * 0.79 and size > 10:
+                size -= 1
+                font = _cached_font_bold(size, bold=True)
+                total = sum(draw.textlength(w["word"] + " ",
+                                            font=font)
+                            for w in words)
+            cx = shot["caption"]["x_px"]
+            cy = shot["caption"]["y_px"]
+            x = cx - total / 2
+            for entry in words:
+                if t < entry["t0"] - 1e-9:
+                    break
+                colour = _CEL_CAPTION_WORD \
+                    if entry["t0"] - 1e-9 <= t \
+                    < entry["t1"] - 1e-9 else _CEL_CAPTION
+                draw.text((x, cy), entry["word"], font=font,
+                          fill=colour, stroke_width=2,
+                          stroke_fill=_CEL_INK)
+                x += draw.textlength(entry["word"] + " ",
+                                     font=font)
+    # The Shorts safe-zone guide, dashed, and the shot label.
+    m = int(round(width * 0.05))
+    zx1 = int(width * 0.84)
+    zy1 = int(height * 0.80)
+    dash, gap = 8, 6
+    for x0 in range(m, zx1, dash + gap):
+        draw.line([(x0, m),
+                   (min(x0 + dash, zx1), m)],
+                  fill=_CEL_SAFE, width=1)
+        draw.line([(x0, zy1),
+                   (min(x0 + dash, zy1), zy1)],
+                  fill=_CEL_SAFE, width=1)
+    for y0 in range(m, zy1, dash + gap):
+        draw.line([(m, y0), (m, min(y0 + dash, zy1))],
+                  fill=_CEL_SAFE, width=1)
+        draw.line([(zx1, y0), (zx1, min(y0 + dash, zy1))],
+                  fill=_CEL_SAFE, width=1)
+    label_font = _cached_font(max(11, round(height * 0.014)))
+    label = "handdraw"
+    if shot is not None:
+        label = (shot["id"] + " · " + shot["subject"] + " · "
+                 + style + " · picture "
+                 + str(shot["line_index"] + 1) + "/"
+                 + str(len(plan["shots"])) + " · "
+                 + str(round(t, 2)) + "s")
+    draw.text((m + 4, m + 4), label, font=label_font,
+              fill=_CEL_INK, stroke_width=2,
+              stroke_fill=(255, 255, 255))
+    return np.asarray(img)
+
+
+def handdraw_frame_hash(plan, t):
+    """SHA-256 of one hand-drawn narration frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_handdraw_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_handdraw_reel(plan, out_dir,
+                         filename="handdraw.mp4",
+                         overwrite=False, t0=None, t1=None):
+    """Render the hand-drawn narration explainer to MP4 + JSON.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint
+    and shots. ``t0``/``t1`` render one window (the skill's own
+    workflow tests a short span before the full render) and
+    default to the whole story. Before encoding, the mid-window
+    frame hash is computed twice and compared, proving the
+    render path is deterministic. Frames stream to a local
+    ffmpeg (libx264, yuv444p, crf 8, one thread, faststart, no
+    audio). A ``handdraw.json`` is written next to the MP4 with
+    every picture, its strokes and words, for review without
+    playing the video. Returns a JSON-serialisable report.
+    Refuses to overwrite an existing MP4 unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import json
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["handdraw plan must be a dict"]
+        raise ValueError("handdraw plan not ok: "
+                         + "; ".join(errors))
+    expect = handdraw_narration_plan(
+        plan["lines_in"], style=plan["style"],
+        title=plan["title"], duration_s=plan["duration_s"],
+        fps=plan["fps"], width=plan["width"],
+        height=plan["height"], seed=plan["seed"],
+        min_pace_wps=plan["min_pace_wps"],
+        max_pace_wps=plan["max_pace_wps"],
+        cover_s=plan["cover_s"], tail_s=plan["tail_s"],
+        draw_frac=plan["draw_frac"],
+        max_lines=plan["max_lines"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "handdraw plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["shots"] != plan["shots"]:
+        raise ValueError(
+            "handdraw plan shots mismatch: "
+            "the embedded shots do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration_s"]
+    t0 = 0.0 if t0 is None else t0
+    t1 = duration if t1 is None else t1
+    if not _scene_json_number(t0) or not _scene_json_number(t1) \
+            or not 0.0 <= float(t0) < float(t1) <= duration:
+        raise ValueError("render window must satisfy "
+                         "0 <= t0 < t1 <= duration ("
+                         + str(round(duration, 3)) + " s)")
+    t0, t1 = float(t0), float(t1)
+    window = t1 - t0
+    total_frames = int(round(window * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(str(out_mp4) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_handdraw_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_handdraw_frame must return "
+                "a uint8 array of shape (" + str(height) + ", "
+                + str(width) + ", 3), got shape " + str(arr.shape)
+                + " dtype " + str(arr.dtype))
+        return arr
+
+    mid = t0 + window / 2.0
+    deterministic = (handdraw_frame_hash(plan, mid)
+                     == handdraw_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", str(width) + "x" + str(height),
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv444p", "-crf", "8",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame_i in range(total_frames):
+            t = t0 + frame_i / fps
+            proc.stdin.write(_draw(t).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read()
+        if proc.wait() != 0:
+            raise RuntimeError(
+                "ffmpeg failed: " + stderr.decode(
+                    "utf-8", "replace").strip()[-500:])
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    handdraw_json = os.path.join(out_dir, "handdraw.json")
+    with open(handdraw_json, "w", encoding="utf-8") as fh:
+        json.dump({"ok": True,
+                   "shots": plan["shots"],
+                   "strokes": plan["strokes"],
+                   "style": plan["style"],
+                   "title": plan["title"],
+                   "duration_s": plan["duration_s"],
+                   "total_frames": plan["total_frames"],
+                   "shot_count": plan["shot_count"],
+                   "stroke_count": plan["stroke_count"],
+                   "cover_s": plan["cover_s"],
+                   "tail_s": plan["tail_s"],
+                   "fps": fps, "width": width, "height": height,
+                   "fingerprint": plan["fingerprint"],
+                   "local_only": True, "paid_routes": False,
+                   "network_routes": False},
+                  fh, indent=2, sort_keys=True,
+                  ensure_ascii=False)
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    json_digest = hashlib.sha256()
+    with open(handdraw_json, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            json_digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(window),
+            "full_duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "t0": t0, "t1": t1,
+            "handdraw_json": str(handdraw_json),
+            "handdraw_json_sha256": json_digest.hexdigest(),
+            "shot_count": plan["shot_count"],
+            "stroke_count": plan["stroke_count"],
+            "style": plan["style"],
+            "subjects": [s["subject"] for s in plan["shots"]],
+            "cover_s": plan["cover_s"],
+            "tail_s": plan["tail_s"],
             "deterministic": bool(deterministic),
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,

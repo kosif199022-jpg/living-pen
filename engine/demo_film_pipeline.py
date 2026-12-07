@@ -56,10 +56,13 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            doodle_draw_plan,
                            doodle_frame_hash,
                            draw_doodle_frame,
+                           draw_handdraw_frame,
+                           handdraw_narration_plan,
                            draw_papercraft_frame,
                            papercraft_frame_hash,
                            papercraft_scene_plan,
                            render_doodle_reel,
+                           render_handdraw_reel,
                            render_papercraft_reel,
                            cel_story_plan,
                            draw_cel_story_frame,
@@ -2062,6 +2065,51 @@ def main():
             OUT_DIR, "doodle_report.json"),
             "w", encoding="utf-8") as fh:
         json.dump(_doodle_video, fh, indent=2, ensure_ascii=False)
+    # Hand-drawn narration explainer: the snake meets the saw,
+    # drawn stroke by stroke on a stroke budget, the hand and
+    # pen following the tip, the key phrase written out by the
+    # pen -- then the saw, and anger doubling the hurt.
+    _handdraw_lines = [
+        {"id": "snake",
+         "text": "The snake met the saw today",
+         "t0": 1.0, "t1": 4.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "subject": "snake", "key_phrase": "the snake"},
+        {"id": "saw",
+         "text": "Anger only doubles the hurt",
+         "t0": 4.0, "t1": 7.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "subject": "saw", "key_phrase": "the saw"},
+    ]
+    _handdraw_plan = handdraw_narration_plan(
+        _handdraw_lines, duration_s=7.45)
+    assert _handdraw_plan["ok"], _handdraw_plan["errors"]
+    _handdraw_video = render_handdraw_reel(
+        _handdraw_plan, os.path.join(OUT_DIR, "handdraw"),
+        t0=0.0, t1=7.45, overwrite=True)
+    _handdraw_delivery = verify_delivery(
+        _handdraw_video["out_mp4"],
+        {"duration_s": 7.45, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert _handdraw_delivery["ok"], _handdraw_delivery
+    _handdraw_video["delivery"] = _handdraw_delivery
+    print("handdraw:", _handdraw_video["frames"],
+          "frames,", _handdraw_video["stroke_count"],
+          "strokes, delivery ok:", _handdraw_delivery["ok"])
+    print("wrote", _handdraw_video["out_mp4"],
+          _handdraw_video["sha256"][:16])
+    from PIL import Image as _HanddrawImage
+
+    _handdraw_still = draw_handdraw_frame(_handdraw_plan, 1.5)
+    _HanddrawImage.fromarray(_handdraw_still).save(os.path.join(
+        OUT_DIR, "handdraw", "handdraw_t15.png"))
+    _handdraw_still = draw_handdraw_frame(_handdraw_plan, 6.5)
+    _HanddrawImage.fromarray(_handdraw_still).save(os.path.join(
+        OUT_DIR, "handdraw", "handdraw_t65.png"))
+    with open(os.path.join(
+            OUT_DIR, "handdraw_report.json"),
+            "w", encoding="utf-8") as fh:
+        json.dump(_handdraw_video, fh, indent=2, ensure_ascii=False)
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
     wire_elements = [
