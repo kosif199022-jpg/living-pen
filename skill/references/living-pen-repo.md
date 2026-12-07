@@ -237,16 +237,45 @@
   debpalash/VoiceStudio (study only), awesome-claude-5-5-videos; see the
   discovery log.
 
+## Verified state 2026-12-07 (skill-audit run, this skill rotation)
+
+- **Repo:** HEAD `66b1bc8` (verified by read-only ls-remote 2026-12-07
+  ~20:42 +03; 823 commits). This run uploads 1 file in the skill-refs
+  commit `PENDING` (SHA to be corrected next run):
+  skill/references/living-pen-repo.md.
+- **Skill audit — all SKILL.md claims re-verified live in the skill
+  copy this run:** film suite **812/812** across the 18 test files
+  (re-run; the 4 files whose runners print `N/N passed` were counted
+  by hand — 30 + 12 + 68 + 35 = 145 — plus 667 = 812), unittest
+  86/86, test_pen_director.py 67/67, test_pen_director_v2.py 19/19,
+  beat_sync.py demo OK, all 7 demo_film_*.py + demo_pen_director.py
+  exit 0. Proofs byte-identical to the shadow-throw run
+  (`film_demo_out/lighting_shadow_throw.png` sha256 `c797da31…`,
+  `lighting_grades.png` `c64b5d75…`).
+- **Sync — no gaps:** `film_lighting.py` + `test_film_lighting_v2.py`
+  byte-identical build == skill == program copies;
+  `api-inventory.md` identical build == skill; SKILL.md already
+  carries the 812/812 claim and the shadow-throw bullet, so no
+  SKILL.md change this run.
+- **Stale doc fixed (1):** this file's shadow-throw section HEAD line
+  said `854245f` / 822 commits — corrected to `66b1bc8` / 823 commits.
+- **Discovery:** gokayfem/glsl-studies STUDIED (MIT verified, 1,352
+  stars, HEAD 1191447, 547 studies — port candidate; first slice:
+  `procedural_noise` + `terrain_height_plan` → film_composite.py).
+  New finds: scrolltide/ai-studio-skill (740 stars, split licence —
+  skill MIT, assets © Scrolltide — study candidate, model only),
+  tt-a1i/archify (105,160 stars, Apache-2.0, low priority).
+  Moh4696/cinematic-skill now 1,502 stars. Full record in the
+  discovery log.
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
 ## Verified state 2026-12-07 (shadow-throw run, this engine rotation)
 
-- **Repo:** HEAD `854245f` (verified by read-only ls-remote this run
-  2026-12-07 ~20:36 +03 and by the upload verification; 822 commits).
-  Before this run's upload, HEAD was `f010f9c` (819 commits, verified
-  ~20:20 +03). The shadow-throw slice was uploaded in 3 commits during
-  this run: engine `40c687c`, docs `1200940`, SKILL.md `854245f`; the
-  skill-refs commit (this file + api-inventory.md) is PENDING at the
-  time this section was written — the file cannot name its own commit;
-  the local skill copy carries the real SHA once it lands.
+- **Repo:** HEAD `66b1bc8` (verified by read-only ls-remote 2026-12-07
+  ~20:42 +03; 823 commits). Before this run's upload, HEAD was
+  `f010f9c` (819 commits, verified ~20:20 +03). The shadow-throw slice
+  was uploaded in 4 commits during this run: engine `40c687c`, docs
+  `1200940`, SKILL.md `854245f`, and the skill-refs commit `66b1bc8`.
 - **Film lighting:** `film_lighting.py` gained `shadow_throw_plan` +
   `cast_shadow` (xikhar/pixelcore v0.2.0 shadow-throw-by-elevation
   model, MIT, 1,375 stars Dec 7, HEAD d6ed15e; model only, no code
