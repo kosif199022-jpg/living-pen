@@ -945,9 +945,22 @@
 
 - **Repo:** HEAD `82030e7` (verified by read-only ls-remote 2026-12-08
   00:36 +03; **872 commits**) — the AMV beat-detector run landed 4
-  commits after `e82d0bc`; this run's cinema files are local-only so
-  far (upload pending — browser upload is done by the main agent, not
-  from this subagent run).
+  commits after `e82d0bc`. **Uploaded 2026-12-08 ~00:42–00:49 +03 by
+  the dev-10min skill-audit run:** engine `79c87f1` (full
+  79c87f16252d5592942c18666604b4265ee5ed16, parent 82030e7;
+  `film_check.py` + `test_film_check_v2.py` + `demo_film_check.py`,
+  +870 −5 — note `demo_film_check.py` was NEW on main, not a
+  replacement), SKILL.md `417f70b` (full
+  417f70b83e922d5f739fc9f6fa4dfb091bd81571, parent 79c87f1, +4 −3),
+  docs `e1135ab` (full e1135aba774833b7de38c0ccb9c450766125b23f,
+  parent 417f70b, +3 −1), skill-refs cinema `af6c2da` (full
+  af6c2dab8a6fbd450e5c64c2b9b7fa643422d19c, parent e1135ab, 13 new
+  files, +2408) and skill-refs root `f678b0c` (full
+  f678b0cb8b02b86a8281976d7c8bb22e549ef127, parent af6c2da,
+  `api-inventory.md` + this file, +104 −4) — the web UI stages one
+  folder per upload, so the skill-refs files landed as two commits
+  with the same message; HEAD `f678b0c`, **877 commits** (872 + 5);
+  ls-remote verified.
 - **Cinema skill merged (owner order 2026-12-08 00:24 «ادمجها في القلم
   الحي»):** the owner's `cinema-skill.zip` (12 Markdown files, 2,310
   lines, no code) installed verbatim under
@@ -1034,6 +1047,10 @@
   stars, HEAD c3a13a85), enraidev/lyricsenrai (MEDIUM, MIT, 65
   stars, HEAD 329a8fd7). Discovery log 896 → 952 lines (verified
   append-only, head intact).
+- **Uploaded this run:** engine `79c87f1`, SKILL.md `417f70b`, docs
+  `e1135ab`, skill-refs `af6c2da` + `f678b0c` (full SHAs + parent
+  chain in the cinema section above); ls-remote verified HEAD
+  `f678b0c`, **877 commits** (872 + 5).
 - **Still blocked:** v1.3 program rebuild awaits the owner's
   go-ahead.
 
