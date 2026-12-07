@@ -323,17 +323,56 @@
   mode, verify line count before and after every write.
 - **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
 
+## Verified state 2026-12-07 (skill-audit run, this skill rotation)
+
+- **Repo:** HEAD `2fd7983` (verified by read-only ls-remote 2026-12-07
+  ~22:26 +03; **854 commits**). This run uploads docs `api-inventory.md`
+  (sync fix) + skill-refs `living-pen-repo.md` (this file) — SHAs recorded
+  after upload, same pattern as before. The HEAD line in the loopcheck
+  section below was corrected this run from f48de62/853 to 2fd7983/854.
+- **Skill audit:** film suite **831/831** across the 18 test files re-run
+  live in the skill copy AND the build copy (check-v2 76/76, export-v2
+  21/21, pipeline-v2 426/426); unittest trio 86/86; director 67/67 +
+  19/19; all 7 demo_film_*.py + demo_pen_director.py exit 0 from the
+  skill copy; loop proof export_loop_demo.mp4 byte-identical sha256
+  `a15e4a94…`. SKILL.md claims (831/831 x4, 86/86, 67/67, 19/19) all
+  re-verified true.
+- **Sync gap fixed (1):** build docs/api-inventory.md was stale (68/68,
+  821/821, 127 lines, pre-loopcheck) — synced from the skill copy
+  (76/76, 831/831, 129 lines), now byte-identical build == skill
+  (sha256 `c88c9482…`). Engine film modules re-verified byte-identical
+  build == skill == program. Program-tree api-inventory.md + SKILL.md
+  remain the frozen v1.2 snapshot (v1.3 blocked) — intentionally
+  untouched. All remaining 812/812 / 821/821 mentions in the skill tree
+  sit inside dated historical sections — correct as history.
+- **Discovery (subagent, 2026-12-07 ~22:25 +03):** varghq/skills
+  kinetic-type-art STUDIED (MIT, 69 stars, HEAD a68e84b — 17 kinetic-type
+  templates, 54 presets, richest numbers set yet: frames-per-beat,
+  ≤20 chars/s, 9:16 safe zones; PORT CANDIDATE, TOP slice: beat-locked
+  absolute-time timing → beat_sync.py / caption module);
+  akais-alt/ai-motion-design-skills STUDIED (MIT, 1 star, HEAD 36f19a0 —
+  thin 53-line skill, PORT CANDIDATE LOW); metiutek/editorvideo-ai
+  STUDIED (MIT, 45 stars, HEAD 26c4843 — sub-skill, derivative of the
+  already-studied iart kinetic-typography; PORT CANDIDATE LOW). Fresh
+  sweep NEW: bangtutorial/bang-motion (MIT verified, 3,576 stars,
+  +1.5k/18d fast riser — QUEUED HIGH, next study),
+  phantomtonyt/motion-design-skills (MIT, 33 stars, QUEUED),
+  2boysfromtown/hyperframes-motion (MIT, 10 stars, QUEUED LOW).
+  Discovery log 585 → 619 lines (append-only, verified).
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
 ## Verified state 2026-12-07 (loopcheck run, this engine rotation)
 
-- **Repo:** HEAD `f48de62` (verified by the upload browser task on the
-  commit-history page 2026-12-07 ~22:18 +03; **853 commits**). Before
-  this run's upload, HEAD was `013b576` (851 commits). This run uploaded
+- **Repo:** HEAD `2fd7983` (verified by read-only ls-remote 2026-12-07
+  ~22:26 +03; **854 commits**). Before this run's upload, HEAD was
+  `013b576` (851 commits). This run uploaded
   the loopcheck slice in 3 commits: engine `8ac1bf2` (full
   8ac1bf20b91ef5c58f0ac87b07d8450a9bc8f4e9 — 5 files in engine/,
   +86/−12, parent 013b576), SKILL.md `f48de62` (full
   f48de62f475339cc4e368dcc83cd8722469143c9 — skill/SKILL.md, +3/−2,
-  parent 8ac1bf2), and skill-refs `PENDING`
-  (references/api-inventory.md + this file). No 2SV encountered.
+  parent 8ac1bf2), and skill-refs `2fd7983` (full
+  2fd79837c92fe52448ed8f3c836357f871f7a043 — this file + api-inventory.md,
+  +82/−5, parent f48de62, HEAD). No 2SV encountered.
 - **Two loop kinds + loopcheck (motion-launch-videos model, MIT, 13
   stars, HEAD 5092579; model only, no code copied):** `film_check.py`
   `loop_plan` / `loopcheck` + `LOOP_KINDS` (`hold`, `cycle`) /
