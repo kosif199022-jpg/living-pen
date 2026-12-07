@@ -9363,6 +9363,202 @@ def test_reads_sheet_render_window_end_to_end():
         else:
             raise AssertionError("over-long window rendered")
 
+def test_review_sheet_plan_samples_and_geometry():
+    """A review-sheet plan samples a real render at fixed steps.
+
+    A 2 s reads-sheet window plans at 0.5 s steps to
+    [0, 0.5, 1.0, 1.5] plus the end frame (2.0 - 1/24 s): the
+    tail after the last fixed step is a full step, so the end
+    sample is appended -- laid out 3 columns x 2 rows at
+    180x320 cells, with a stable fingerprint across two plans
+    of the same video.
+    """
+    import os
+    import tempfile
+
+    from film_pipeline import (reads_sheet_plan,
+                               render_reads_sheet_reel,
+                               review_sheet_plan)
+
+    plan = reads_sheet_plan(_reads_sheet_shots())
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        rep = render_reads_sheet_reel(
+            plan, os.path.join(tmp, "reel"),
+            t0=0.0, t1=2.0, overwrite=True)
+        sheet = review_sheet_plan(
+            rep["out_mp4"], step_s=0.5, columns=3)
+        assert sheet["ok"], sheet["errors"]
+        assert sheet["sample_times"] == [0.0, 0.5, 1.0, 1.5,
+                                         1.958333]
+        assert sheet["end_sample"] is True
+        assert sheet["sample_count"] == 5
+        assert sheet["columns"] == 3 and sheet["rows"] == 2
+        assert (sheet["thumb_w"], sheet["thumb_h"]) == (180, 320)
+        assert (sheet["sheet_w"], sheet["sheet_h"]) == (580, 762)
+        assert (sheet["strip_w"], sheet["strip_h"]) == (956, 412)
+        assert len(sheet["cells"]) == 5
+        assert sheet["cells"][3]["x"] == 12
+        assert sheet["cells"][3]["y"] == 12 + 46 + 342 + 8
+        assert sheet["cells"][3]["end"] is False
+        assert sheet["cells"][4]["end"] is True
+        assert len(sheet["video_sha256"]) == 64
+        again = review_sheet_plan(
+            rep["out_mp4"], step_s=0.5, columns=3)
+        assert again["fingerprint"] == sheet["fingerprint"]
+
+
+def test_review_sheet_plan_appends_end_sample():
+    """The last frame is appended when over half a step is unreviewed.
+
+    A 2 s reel at 0.7 s steps leaves a 0.6 s tail -- more than
+    half a step -- so the final frame (2.0 - 1/24 s) is appended
+    as an end sample, outlined on the sheet.
+    """
+    import os
+    import tempfile
+
+    from film_pipeline import (reads_sheet_plan,
+                               render_reads_sheet_reel,
+                               review_sheet_plan)
+
+    plan = reads_sheet_plan(_reads_sheet_shots())
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        rep = render_reads_sheet_reel(
+            plan, os.path.join(tmp, "reel"),
+            t0=0.0, t1=2.0, overwrite=True)
+        sheet = review_sheet_plan(
+            rep["out_mp4"], step_s=0.7, columns=2)
+        assert sheet["ok"], sheet["errors"]
+        assert sheet["sample_times"] == [0.0, 0.7, 1.4, 1.958333]
+        assert sheet["end_sample"] is True
+        assert sheet["cells"][-1]["end"] is True
+        assert sheet["rows"] == 2
+
+
+def test_review_sheet_plan_refusals():
+    """A review-sheet plan refuses missing, audio-only and bad inputs."""
+    import os
+    import tempfile
+    import wave
+
+    from film_pipeline import (reads_sheet_plan,
+                               render_reads_sheet_reel,
+                               review_sheet_plan)
+
+    missing = review_sheet_plan(
+        os.path.join(tempfile.gettempdir(), "no-such-reel.mp4"))
+    assert missing["ok"] is False
+    assert "not found" in "; ".join(missing["errors"])
+    plan = reads_sheet_plan(_reads_sheet_shots())
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        # Audio-only: a generated 0.1 s silent wav, no fixture
+        # file needed, so the test is self-contained in every
+        # copy of the engine.
+        audio_path = os.path.join(tmp, "tone.wav")
+        with wave.open(audio_path, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(44100)
+            wav.writeframes(b"\x00\x00" * 4410)
+        audio = review_sheet_plan(audio_path)
+        assert audio["ok"] is False
+        assert "video stream" in "; ".join(audio["errors"])
+        rep = render_reads_sheet_reel(
+            plan, os.path.join(tmp, "reel"),
+            t0=0.0, t1=2.0, overwrite=True)
+        tiny = review_sheet_plan(
+            rep["out_mp4"], step_s=0.1, max_samples=5)
+        assert tiny["ok"] is False
+        assert "max_samples" in "; ".join(tiny["errors"])
+        bad_cols = review_sheet_plan(rep["out_mp4"], columns=0)
+        assert bad_cols["ok"] is False
+        assert "columns" in "; ".join(bad_cols["errors"])
+        bad_thumb = review_sheet_plan(
+            rep["out_mp4"], thumb_width=10)
+        assert bad_thumb["ok"] is False
+        assert "thumb_width" in "; ".join(bad_thumb["errors"])
+        bad_step = review_sheet_plan(rep["out_mp4"], step_s=0.05)
+        assert bad_step["ok"] is False
+        assert "step_s" in "; ".join(bad_step["errors"])
+
+
+def test_render_review_sheet_end_to_end():
+    """A review sheet renders to a sheet + strip + manifest, deterministically.
+
+    A 2 s reel reviews to a 580x762 sheet and a 956x412 strip,
+    both on paper with real frame pixels inside the cells, a
+    manifest whose hashes match the files, byte-identical
+    re-renders, and refusals for a tampered plan and for
+    overwriting without the flag.
+    """
+    import copy
+    import json
+    import os
+    import tempfile
+
+    from PIL import Image
+
+    from film_pipeline import (reads_sheet_plan,
+                               render_reads_sheet_reel,
+                               review_sheet_plan,
+                               render_review_sheet)
+
+    plan = reads_sheet_plan(_reads_sheet_shots())
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        rep = render_reads_sheet_reel(
+            plan, os.path.join(tmp, "reel"),
+            t0=0.0, t1=2.0, overwrite=True)
+        sheet_plan = review_sheet_plan(
+            rep["out_mp4"], step_s=0.5, columns=3)
+        assert sheet_plan["ok"], sheet_plan["errors"]
+        out_dir = os.path.join(tmp, "review")
+        report = render_review_sheet(
+            sheet_plan, out_dir, overwrite=True)
+        assert report["ok"]
+        assert report["deterministic"] is True
+        assert report["sample_count"] == 5
+        assert os.path.getsize(report["out_sheet"]) > 1000
+        assert os.path.getsize(report["out_strip"]) > 1000
+        sheet_img = Image.open(report["out_sheet"])
+        assert sheet_img.size == (580, 762)
+        strip_img = Image.open(report["out_strip"])
+        assert strip_img.size == (956, 412)
+        assert sheet_img.getpixel((2, 2)) == (243, 239, 229)
+        colours = sheet_img.getcolors(maxcolors=1000000)
+        assert colours is not None and len(colours) > 50
+        with open(report["review_sheet_json"],
+                  encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        assert manifest["sheet_sha256"] == report["sheet_sha256"]
+        assert manifest["strip_sha256"] == report["strip_sha256"]
+        assert manifest["sample_times"] == [0.0, 0.5, 1.0, 1.5,
+                                            1.958333]
+        assert manifest["fingerprint"] \
+            == sheet_plan["fingerprint"]
+        again = render_review_sheet(
+            sheet_plan, out_dir, overwrite=True)
+        assert again["sheet_sha256"] == report["sheet_sha256"]
+        assert again["strip_sha256"] == report["strip_sha256"]
+        tampered = copy.deepcopy(sheet_plan)
+        tampered["fingerprint"] = "0" * 64
+        try:
+            render_review_sheet(tampered, out_dir, overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered review sheet rendered")
+        try:
+            render_review_sheet(sheet_plan, out_dir,
+                                overwrite=False)
+        except ValueError as exc:
+            assert "exists" in str(exc)
+        else:
+            raise AssertionError("overwrite without flag rendered")
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

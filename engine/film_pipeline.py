@@ -428,6 +428,11 @@ __all__ = [
     "draw_reads_sheet_frame",
     "reads_sheet_frame_hash",
     "render_reads_sheet_reel",
+    # Fixed-step review sheet + frame strip
+    # (oaustegard animating-with-code review loop +
+    # silver-reel / codefilm-studio QA sheets -- model only).
+    "review_sheet_plan",
+    "render_review_sheet",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -26510,6 +26515,398 @@ def render_reads_sheet_reel(plan, out_dir,
             "read_count": plan["read_count"],
             "tight_reads": plan["tight_reads"],
             "dead_gaps": plan["dead_gaps"],
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+REVIEW_SHEET_PAPER = (243, 239, 229)
+REVIEW_SHEET_INK = (18, 20, 26)
+REVIEW_SHEET_ACCENT = (29, 74, 165)
+REVIEW_SHEET_END = (239, 104, 30)
+REVIEW_SHEET_MARGIN = 12
+REVIEW_SHEET_GAP = 8
+REVIEW_SHEET_HEADER = 46
+REVIEW_SHEET_LABEL_H = 22
+
+
+def review_sheet_plan(video_path, step_s=0.5, columns=3,
+                      thumb_width=180, max_samples=48):
+    """Plan a fixed-step review sheet + frame strip for a rendered reel.
+
+    Model only (oaustegard/claude-skills animating-with-code
+    study, MIT -- studied 2026-12-07; haiderfarooq3/silver-reel,
+    MIT, and WoYun520/codefilm-studio, Apache-2.0 -- discovered
+    2026-12-07, model only, no code copied): after a render, look
+    at the reel before exporting it -- a contact sheet of frames
+    at fixed steps plus a single-row film strip, each frame
+    labelled with its second, so a dead stretch or a missed read
+    shows up before the reel ships. The plan probes the video
+    first (see :func:`probe_media`) and refuses an audio-only
+    file, then samples 0, step, 2*step, ... while under the
+    duration; when more than half a step of the reel would
+    otherwise go unreviewed, the last frame (duration - 1/fps)
+    is appended as an end sample, outlined in orange. Geometry:
+    ``thumb_width`` wide cells (height from the video aspect),
+    ``columns`` per row on the sheet, one row on the strip.
+    Returns ``{"ok": True, "fingerprint": ...}`` or
+    ``{"ok": False, "errors": [...]}``.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not _scene_json_number(step_s) \
+            or not 0.1 <= float(step_s) <= 5.0:
+        errors.append("step_s must be a number 0.10..5.00")
+        return plan
+    if not isinstance(columns, int) or isinstance(columns, bool) \
+            or not 1 <= columns <= 6:
+        errors.append("columns must be an integer 1..6")
+        return plan
+    if not isinstance(thumb_width, int) \
+            or isinstance(thumb_width, bool) \
+            or not 90 <= thumb_width <= 540:
+        errors.append("thumb_width must be an integer 90..540")
+        return plan
+    if not isinstance(max_samples, int) \
+            or isinstance(max_samples, bool) \
+            or not 1 <= max_samples <= 120:
+        errors.append("max_samples must be an integer 1..120")
+        return plan
+    step_s = float(step_s)
+    if not isinstance(video_path, str) or not video_path.strip():
+        errors.append("video_path must be a non-empty string")
+        return plan
+    try:
+        probe = probe_media(video_path)
+    except (ValueError, RuntimeError) as exc:
+        errors.append(str(exc))
+        return plan
+    if not probe.get("has_video"):
+        errors.append("review sheet needs a video stream: "
+                      + str(video_path))
+        return plan
+    duration = probe.get("duration_s")
+    width = probe.get("width")
+    height = probe.get("height")
+    fps = probe.get("fps")
+    if not _scene_json_number(duration) or float(duration) <= 0:
+        errors.append("probed video has no positive duration")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or width <= 0 or not isinstance(height, int) \
+            or isinstance(height, bool) or height <= 0:
+        errors.append("probed video has no positive resolution")
+        return plan
+    duration = float(duration)
+    times = []
+    t = 0.0
+    while t < duration - 1e-9:
+        times.append(round(t, 6))
+        t += step_s
+    if len(times) > max_samples:
+        errors.append("step " + str(step_s) + " s samples "
+                      + str(len(times)) + " frames, over "
+                      "max_samples " + str(max_samples))
+        return plan
+    end_sample = False
+    if _scene_json_number(fps) and float(fps) > 0:
+        last_frame_t = duration - 1.0 / float(fps)
+        if duration - times[-1] > step_s / 2.0 \
+                and last_frame_t > times[-1] + 1e-9:
+            times.append(round(last_frame_t, 6))
+            end_sample = True
+            if len(times) > max_samples:
+                errors.append("step " + str(step_s) + " s samples "
+                              + str(len(times)) + " frames with the "
+                              "end sample, over max_samples "
+                              + str(max_samples))
+                return plan
+    thumb_h = max(1, round(thumb_width * height / width))
+    rows = (len(times) + columns - 1) // columns
+    sheet_w = (REVIEW_SHEET_MARGIN * 2 + columns * thumb_width
+               + (columns - 1) * REVIEW_SHEET_GAP)
+    sheet_h = (REVIEW_SHEET_MARGIN * 2 + REVIEW_SHEET_HEADER
+               + rows * (thumb_h + REVIEW_SHEET_LABEL_H)
+               + (rows - 1) * REVIEW_SHEET_GAP)
+    strip_w = (REVIEW_SHEET_MARGIN * 2 + len(times) * thumb_width
+               + (len(times) - 1) * REVIEW_SHEET_GAP)
+    strip_h = (REVIEW_SHEET_MARGIN * 2 + REVIEW_SHEET_HEADER
+               + thumb_h + REVIEW_SHEET_LABEL_H)
+    cells = []
+    for i, sample_t in enumerate(times):
+        r, c = divmod(i, columns)
+        cells.append({
+            "t": sample_t,
+            "x": REVIEW_SHEET_MARGIN
+                 + c * (thumb_width + REVIEW_SHEET_GAP),
+            "y": REVIEW_SHEET_MARGIN + REVIEW_SHEET_HEADER
+                 + r * (thumb_h + REVIEW_SHEET_LABEL_H
+                        + REVIEW_SHEET_GAP),
+            "end": bool(end_sample and i == len(times) - 1)})
+    try:
+        video_sha256 = _file_sha256(video_path)
+    except OSError as exc:
+        errors.append("cannot read video: " + str(exc))
+        return plan
+    geometry = {"thumb_w": thumb_width, "thumb_h": thumb_h,
+                "columns": columns, "rows": rows,
+                "sheet_w": sheet_w, "sheet_h": sheet_h,
+                "strip_w": strip_w, "strip_h": strip_h,
+                "cells": cells}
+    fingerprint = hashlib.sha256(json.dumps(
+        {"video_sha256": video_sha256,
+         "probe_fingerprint": probe["fingerprint"],
+         "params": {"step_s": step_s, "columns": columns,
+                    "thumb_width": thumb_width,
+                    "max_samples": max_samples},
+         "sample_times": times,
+         "end_sample": end_sample,
+         "geometry": geometry},
+        sort_keys=True, ensure_ascii=False).encode(
+            "utf-8")).hexdigest()
+    return {"ok": True, "video_path": str(video_path),
+            "probe": probe, "video_sha256": video_sha256,
+            "sample_times": times,
+            "sample_count": len(times),
+            "end_sample": end_sample,
+            "step_s": step_s, "columns": columns,
+            "thumb_width": thumb_width,
+            "thumb_w": thumb_width,
+            "max_samples": max_samples,
+            "duration": duration, "fps": fps,
+            "width": width, "height": height,
+            "thumb_h": thumb_h, "rows": rows,
+            "sheet_w": sheet_w, "sheet_h": sheet_h,
+            "strip_w": strip_w, "strip_h": strip_h,
+            "cells": cells,
+            "fingerprint": fingerprint,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def _review_sheet_images(plan, frames):
+    """Compose the sheet + strip PNG bytes from extracted frames.
+
+    Pure function of (plan, frames): same inputs give the same
+    bytes, which is what the render's determinism check compares.
+    Each cell is its frame at ``thumb_w`` x ``thumb_h`` with the
+    sampled second printed underneath; the end sample carries an
+    orange outline and an ``END`` tag.
+    """
+    import io
+
+    from PIL import Image, ImageDraw
+
+    thumb_w = plan["thumb_width"]
+    thumb_h = plan["thumb_h"]
+    margin = REVIEW_SHEET_MARGIN
+    title_font = _cached_font_bold(max(14, thumb_w // 9),
+                                   bold=True)
+    small_font = _cached_font(max(10, thumb_w // 15))
+    label_font = _cached_font(max(10, thumb_w // 16))
+    title = "REVIEW SHEET"
+    meta = (str(round(plan["duration"], 1)) + "s · "
+            + str(plan["fps"]) + "fps · "
+            + str(plan["sample_count"]) + " frames")
+    sheet = Image.new("RGB", (plan["sheet_w"], plan["sheet_h"]),
+                      REVIEW_SHEET_PAPER)
+    draw = ImageDraw.Draw(sheet)
+    draw.text((margin, margin), title, font=title_font,
+              fill=REVIEW_SHEET_INK)
+    draw.text((plan["sheet_w"] - margin, margin + 4), meta,
+              font=small_font, fill=REVIEW_SHEET_INK,
+              anchor="ra")
+    for cell, frame in zip(plan["cells"], frames):
+        x, y = cell["x"], cell["y"]
+        sheet.paste(frame, (x, y))
+        if cell["end"]:
+            draw.rectangle(
+                [x - 2, y - 2, x + thumb_w + 1, y + thumb_h + 1],
+                outline=REVIEW_SHEET_END, width=3)
+        label = ("%.2fs END" % cell["t"]) if cell["end"] \
+            else ("%.2fs" % cell["t"])
+        draw.text((x + thumb_w / 2,
+                   y + thumb_h + 4), label, font=label_font,
+                  fill=REVIEW_SHEET_END if cell["end"]
+                  else REVIEW_SHEET_INK, anchor="ma")
+    strip = Image.new("RGB", (plan["strip_w"], plan["strip_h"]),
+                      REVIEW_SHEET_PAPER)
+    draw = ImageDraw.Draw(strip)
+    draw.text((margin, margin), "FRAME STRIP",
+              font=title_font, fill=REVIEW_SHEET_INK)
+    draw.text((plan["strip_w"] - margin, margin + 4), meta,
+              font=small_font, fill=REVIEW_SHEET_INK,
+              anchor="ra")
+    for i, (cell, frame) in enumerate(zip(plan["cells"], frames)):
+        x = margin + i * (thumb_w + REVIEW_SHEET_GAP)
+        y = margin + REVIEW_SHEET_HEADER
+        strip.paste(frame, (x, y))
+        if cell["end"]:
+            draw.rectangle(
+                [x - 2, y - 2, x + thumb_w + 1, y + thumb_h + 1],
+                outline=REVIEW_SHEET_END, width=3)
+        label = ("%.2fs END" % cell["t"]) if cell["end"] \
+            else ("%.2fs" % cell["t"])
+        draw.text((x + thumb_w / 2,
+                   y + thumb_h + 4), label, font=label_font,
+                  fill=REVIEW_SHEET_END if cell["end"]
+                  else REVIEW_SHEET_INK, anchor="ma")
+    sheet_buf = io.BytesIO()
+    sheet.save(sheet_buf, format="PNG")
+    strip_buf = io.BytesIO()
+    strip.save(strip_buf, format="PNG")
+    return sheet_buf.getvalue(), strip_buf.getvalue()
+
+
+def render_review_sheet(plan, out_dir,
+                        sheet_name="review_sheet.png",
+                        strip_name="frame_strip.png",
+                        overwrite=False):
+    """Extract fixed-step frames and write the review sheet + strip.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    probe + recomputation from its inputs reproduces its
+    fingerprint and sample times, so a plan edited after planning
+    -- or a video re-encoded since -- cannot be reviewed as if
+    it were the planned one. Frames are pulled one by one with a
+    local ffmpeg (``-ss`` to each sampled second, one PNG each),
+    then composed twice in memory and compared, proving the
+    sheet is deterministic, before anything is written. A
+    ``review_sheet.json`` manifest is written next to the PNGs
+    with the video's measured probe, every sampled second and
+    both files' SHA-256. Returns a JSON-serialisable report.
+    Refuses to overwrite existing PNGs unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import json
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+
+    from PIL import Image
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["review sheet plan must be a dict"]
+        raise ValueError("review sheet plan not ok: "
+                         + "; ".join(errors))
+    expect = review_sheet_plan(
+        plan["video_path"], step_s=plan["step_s"],
+        columns=plan["columns"], thumb_width=plan["thumb_width"],
+        max_samples=plan["max_samples"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "review sheet plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["sample_times"] != plan["sample_times"] \
+            or expect["cells"] != plan["cells"]:
+        raise ValueError(
+            "review sheet plan samples mismatch: "
+            "the embedded sample times do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    for name in (sheet_name, strip_name):
+        if not isinstance(name, str) or not name.strip() \
+                or os.path.basename(name) != name \
+                or not name.endswith(".png"):
+            raise ValueError(
+                "sheet/strip names must be plain .png file names")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+    out_sheet = os.path.join(out_dir, sheet_name)
+    out_strip = os.path.join(out_dir, strip_name)
+    if (os.path.exists(out_sheet) or os.path.exists(out_strip)) \
+            and not overwrite:
+        raise ValueError(str(out_sheet) + " or " + str(out_strip)
+                         + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+    frames = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, sample_t in enumerate(plan["sample_times"]):
+            frame_png = os.path.join(
+                tmp, "frame_%03d.png" % i)
+            cmd = [ffmpeg, "-v", "error", "-y",
+                   "-ss", "%.6f" % sample_t, "-i",
+                   plan["video_path"], "-frames:v", "1",
+                   "-f", "image2", frame_png]
+            result = subprocess.run(cmd, capture_output=True,
+                                    timeout=60)
+            if result.returncode or not os.path.exists(frame_png):
+                diagnostics = result.stderr.decode(
+                    "utf8", errors="replace").strip().splitlines()
+                raise RuntimeError(
+                    "frame extract failed at " + str(sample_t)
+                    + " s: " + (diagnostics[-1][:180]
+                                if diagnostics else "no diagnostic"))
+            img = Image.open(frame_png).convert("RGB")
+            if img.size != (plan["thumb_w"], plan["thumb_h"]):
+                img = img.resize((plan["thumb_w"], plan["thumb_h"]),
+                                 Image.LANCZOS)
+            frames.append(img)
+    sheet_bytes_1, strip_bytes_1 = _review_sheet_images(
+        plan, frames)
+    sheet_bytes_2, strip_bytes_2 = _review_sheet_images(
+        plan, frames)
+    deterministic = (
+        hashlib.sha256(sheet_bytes_1).hexdigest()
+        == hashlib.sha256(sheet_bytes_2).hexdigest()
+        and hashlib.sha256(strip_bytes_1).hexdigest()
+        == hashlib.sha256(strip_bytes_2).hexdigest())
+    sheet_sha256 = hashlib.sha256(sheet_bytes_1).hexdigest()
+    strip_sha256 = hashlib.sha256(strip_bytes_1).hexdigest()
+    with open(out_sheet, "wb") as fh:
+        fh.write(sheet_bytes_1)
+    with open(out_strip, "wb") as fh:
+        fh.write(strip_bytes_1)
+    manifest = {"ok": True, "video_path": plan["video_path"],
+                "video_sha256": plan["video_sha256"],
+                "probe": plan["probe"],
+                "sample_times": plan["sample_times"],
+                "sample_count": plan["sample_count"],
+                "end_sample": plan["end_sample"],
+                "sheet": sheet_name, "sheet_sha256": sheet_sha256,
+                "strip": strip_name, "strip_sha256": strip_sha256,
+                "sheet_w": plan["sheet_w"],
+                "sheet_h": plan["sheet_h"],
+                "strip_w": plan["strip_w"],
+                "strip_h": plan["strip_h"],
+                "fingerprint": plan["fingerprint"],
+                "local_only": True, "paid_routes": False,
+                "network_routes": False}
+    sheet_json = os.path.join(out_dir, "review_sheet.json")
+    with open(sheet_json, "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, indent=2, sort_keys=True,
+                  ensure_ascii=False)
+    json_digest = hashlib.sha256()
+    with open(sheet_json, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            json_digest.update(chunk)
+    return {"ok": True, "out_sheet": str(out_sheet),
+            "sheet_sha256": sheet_sha256,
+            "sheet_bytes": os.path.getsize(out_sheet),
+            "out_strip": str(out_strip),
+            "strip_sha256": strip_sha256,
+            "strip_bytes": os.path.getsize(out_strip),
+            "sample_count": plan["sample_count"],
+            "sample_times": plan["sample_times"],
+            "end_sample": plan["end_sample"],
+            "sheet_w": plan["sheet_w"],
+            "sheet_h": plan["sheet_h"],
+            "strip_w": plan["strip_w"],
+            "strip_h": plan["strip_h"],
+            "review_sheet_json": str(sheet_json),
+            "review_sheet_json_sha256": json_digest.hexdigest(),
             "deterministic": bool(deterministic),
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,

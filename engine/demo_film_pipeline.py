@@ -79,6 +79,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            render_paper_collage_scene, render_qc_plan,
                            render_reading_reel,
                            render_reads_sheet_reel,
+                           render_review_sheet,
                            render_rhythm_reel,
                            render_scene_graph, render_scene_json,
                            render_scrub_piece,
@@ -101,6 +102,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            reel_manifest_mark_stage,
                            reel_manifest_plan,
                            reel_manifest_resume,
+                           review_sheet_plan,
                            rig_calibration_plan,
                            rhythm_sheet_plan,
                            run_pipeline, scene_graph_plan,
@@ -1677,6 +1679,31 @@ def main():
             "w", encoding="utf-8") as fh:
         json.dump(_reads_video, fh, indent=2, ensure_ascii=False)
 
+    # Review sheet: the animating-with-code review loop -- look
+    # at the rendered reel at fixed steps before exporting it.
+    # The sheet (grid) + the strip (one row) come from the
+    # reads-sheet MP4 above, 0.5 s steps, so the reviewer sees
+    # every half second of the reel including its last frame.
+    _review_plan = review_sheet_plan(
+        _reads_video["out_mp4"], step_s=0.5, columns=3)
+    assert _review_plan["ok"], _review_plan["errors"]
+    _review_report = render_review_sheet(
+        _review_plan, os.path.join(OUT_DIR, "review_sheet"),
+        overwrite=True)
+    assert _review_report["ok"]
+    assert _review_report["deterministic"] is True
+    print("review_sheet:", _review_report["sample_count"],
+          "samples,", _review_report["sheet_w"], "x",
+          _review_report["sheet_h"], "sheet,",
+          _review_report["strip_w"], "x",
+          _review_report["strip_h"], "strip")
+    print("wrote", _review_report["out_sheet"],
+          _review_report["sheet_sha256"][:16])
+    with open(os.path.join(
+            OUT_DIR, "review_sheet_report.json"),
+            "w", encoding="utf-8") as fh:
+        json.dump(_review_report, fh, indent=2, ensure_ascii=False)
+
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
     wire_elements = [
@@ -1838,6 +1865,7 @@ def main():
                    "story_short": short_video,
                    "green_screen_captions": _cap_video,
                    "reads_sheet": _reads_video,
+                   "review_sheet": _review_report,
                    "wireframe_reveal": wire_video,
                    "reel_manifest": manifest_video,
                    "delivery": delivery_video}, fh, indent=2)
