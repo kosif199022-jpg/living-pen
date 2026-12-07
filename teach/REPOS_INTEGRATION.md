@@ -47,9 +47,9 @@ across 17 modules.
 | 16 | red-rose-outputs | none declared | `engine/rose_quality.py` | checks passed, exit 0 |
 | 17 | ai-style-atlas-prompts | none declared | `engine/style_atlas_index.py` (taxonomy only) | checks passed, exit 0 |
 | 18 | app | none declared | — (reachable now; no module) | — |
-| 19 | new | none seen | — (docs-only) | — |
-| 20 | mafateeh-al-tharwa | none declared | — (real app now; no module) | — |
-| 21 | mafateeh-al-tharwa2 | none declared | — (real app now; no module) | — |
+| 19 | new | none declared | `film_pipeline.delivery_approval_plan` + `render_delivery(..., approval=...)` (2026-12-07, dev-10min run: human approval gate before delivery + provenance; patterns only, no code copied) | 335/335 v2 |
+| 20 | mafateeh-al-tharwa | none declared | — (real app now, 217 files / 136M cloned 2026-12-07; no module yet — candidate for next (f) run) | — |
+| 21 | mafateeh-al-tharwa2 | none declared | `film_pipeline.reading_reel_plan` / `draw_reading_frame` / `reading_frame_hash` / `render_reading_reel` (2026-12-07, dev-10min run: narrated-chapter reading reel from chapter word timings + ambience palettes; patterns only, no code copied) | — |
 | 22 | dash (`-`) | n/a | — (404, out of scope) | — |
 | 23 | kosif-wow | n/a | — (empty repo) | — |
 | 24 | golden-dragon-alloy-private | none declared | `engine/reel_tools.py`, `engine/toolbox.py` (gap-fill) | 8/8 + 9/9, exit 0 |
@@ -58,7 +58,9 @@ across 17 modules.
 | 27 | kosif-atlas-private | — | — EXCLUDED ENTIRELY | — |
 
 **Totals:** 17 new engine modules from 17 repos (13, 14 share one module; 6, 7
-share one module). 5 repos verified but no module (18–21 + 22–23 with reasons
+share one module) + 2 film_pipeline integrations from owner repos
+(mafateeh-al-tharwa2 reading reel 2026-12-07; `new` delivery approval
+2026-12-07). 4 repos verified but no module (18, 20, 22, 23 with reasons
 below). 1 held (25). 2 never touched (26–27).
 
 ## Per-repo detail
@@ -214,9 +216,21 @@ UI, not an engine capability the Pen lacks.
 prior commits include a tracked `.env.local` with API credentials. **Owner
 must rotate those credentials and purge the file from Git history.**
 
-### 19. new — none seen — NO MODULE
+### 19. new — none declared — INTEGRATED 2026-12-07 (dev-10min run)
 Docs-only (`docs/superpowers/plans|specs`), no code, no README, no licence.
-Nothing integratable as working code from a bare directory listing.
+Cloned 2026-12-07 (HEAD e0a0cc35): 10 .md files, 3,445 lines — an
+Arabic-first accounting/audit/evidence/AI/council/voice/workflow/knowledge
+enterprise platform spec (TypeScript monorepo plan). Integrated as patterns
+only, no code copied: the master plan's "human approval mandatory before any
+posting or side-effecting step" + provenance (actor, time, correlation id,
+source refs) + the council-voice plan's challenge rounds and human final
+decision (CouncilDecision: reviewer, status, rationale, accepted/rejected
+finding ids; consensus never promoted directly to final authority) became
+`film_pipeline.delivery_approval_plan` (named approval stops with
+decision/approver/approved_hash/provenance, verdict deliver/wait/stop,
+fingerprint) wired into `render_delivery(..., approval=...)`, which refuses
+to encode without a deliver verdict and a recomputing fingerprint. Tests
+335/335 v2; demo delivery MP4 byte-identical (b2441780...).
 
 ### 20. mafateeh-al-tharwa — none declared — NO MODULE
 **Correction:** the Dec 2026 record ("2 tiny files only, BLOCKED") is OUT OF
@@ -224,6 +238,14 @@ DATE. Live listing 2026-12-04: 24 entries — a substantial Next.js/Drizzle
 app (v36 audiobook / Gemini-TTS triggers). No module: no licence declared;
 only the root listing was read, no code read, no verified engine-relevant
 pattern. Needs a pattern-study pass + owner decision.
+**Re-check 2026-12-07 (dev-10min run, HEAD a182735f):** full shallow clone —
+217 files, 136M: TypeScript worker + Vite app, regression tests v34–v38
+(stable-reader, scroll, audiobook, audio-sheet-scroll, multi-book-library),
+scripts for word-timing generation (`generate-audio-timings.mjs`) and mixed
+audiobook verification, book payload parts 01–12. Engine-relevant patterns
+for a future (f) run: the v36–v38 audiobook regression-test shape and the
+word-timings generation script (both map onto the Pen's reading-reel work);
+no licence declared, so patterns only, no code copied.
 
 ### 21. mafateeh-al-tharwa2 — none declared — NO MODULE
 Same lineage as #20 (identical `package-lock.json` size/SHA, shared `build/`

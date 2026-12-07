@@ -37,10 +37,10 @@
 | 16 | kosif-studio | INDEX-ONLY | **مكتمل 2026-12-02 — 20 قاعدة / 10 تمارين، الديمو نجح** (بلا ترخيص مصرَّح؛ مستودع خاص) |
 | 17 | kosif-tool | INDEX-ONLY (provisional) | **مكتمل 2026-12-02 — 22 قاعدة / 10 تمارين، الديمو نجح** (MIT + استثناءان LGPL موثَّقان في الدرس) |
 | 18 | kosif-wow | OUT-OF-SCOPE — EMPTY | فارغ — لا عامل. **أُعيد التحقق 2026-12-02 (جولة W6-31): صفحة GitHub الحيّة «This repository is empty.» — لا درس ممكن؛ سجل التحقق في `teach/repos/kosif-wow-repo.md` (0 قواعد، ليس درسًا).** |
-| 19 | mafateeh-al-tharwa | BLOCKED | **محظور — لا عامل (ملفان صغيران فقط)** |
-| 20 | mafateeh-al-tharwa2 | INDEX-ONLY (صفر ملفات) | بلا محتوى قابل للتدريس |
+| 19 | mafateeh-al-tharwa | BLOCKED → RE-CHECKED 2026-12-07 | **تغيّر منذ الحظر: تطبيق حقيقي الآن (217 ملفًا، 136M، TypeScript/Vite، اختبارات انحدار v34–v38 للقراءة الصوتية + سكربتات توليد توقيتات الكلمات) — لم يُدمج بعد؛ مرشح لجولة (f) قادمة (بلا ترخيص مصرَّح؛ أنماط فقط)** |
+| 20 | mafateeh-al-tharwa2 | INDEX-ONLY (صفر ملفات) | **مُدمج في المحرك 2026-12-07** — `film_pipeline.reading_reel_plan`/`draw_reading_frame`/`reading_frame_hash`/`render_reading_reel` (ريل قراءة مسموعة من توقيتات كلمات الفصول + أجواء desert-night/forest-mist/ocean-dawn؛ أنماط فقط، بلا ترخيص مصرَّح، بلا كود منسوخ) |
 | 21 | moon | OUT-OF-SCOPE | خارج النطاق — لا عامل |
-| 22 | new | UNVERIFIED / BLOCKED | **محظور — لا عامل (محتويات غير معروفة)** |
+| 22 | new | INDEX-ONLY (10 ملفات) | **مقروء 2026-12-07 — مستودع مواصفات فقط (10 ملفات .md، 3,445 سطرًا، بلا كود وبلا ترخيص مصرَّح)؛ مُدمج في المحرك 2026-12-07** — `film_pipeline.delivery_approval_plan` + ربطه في `render_delivery` (بوابة موافقة بشرية قبل التسليم + provenance؛ أنماط فقط، بلا كود منسوخ) |
 | 23 | red-rose-outputs | INDEX-ONLY | مرجع بصري/جودة فقط — في الطابور |
 | 24 | see | OUT-OF-SCOPE | **مكتمل 2026-12-02 — 40 قاعدة / 15 تمرينًا، الديمو نجح** (بلا ترخيص مصرَّح؛ `"private": true` — أنماط/حوكمة فقط، بلا كود منسوخ؛ 230 ملفًا مقروءًا كاملًا) |
 | 25 | smart-trial-balance-review | OUT-OF-SCOPE | خارج النطاق — لا عامل |
