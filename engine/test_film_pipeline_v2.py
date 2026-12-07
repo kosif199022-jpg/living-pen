@@ -10009,6 +10009,237 @@ def test_read_timing_render_end_to_end():
             raise AssertionError("overwrite without flag rendered")
 
 
+def _pov_shot_lines():
+    return [
+        {"id": "gold-at-last", "text": "We struck gold at last",
+         "t0": 0.0, "t1": 2.5, "look": "golden",
+         "face": {"expression": "neutral", "x": 0.5, "y": 0.30,
+                  "r": 0.15},
+         "hands": [{"x": 0.30, "y": 0.88}, {"x": 0.70, "y": 0.88}],
+         "prop": {"name": "pan", "x": 0.5, "y": 0.84, "grip": "both",
+                  "grip_points": [[0.38, 0.86], [0.62, 0.86]]},
+         "caption": {"x": 0.5, "y": 0.72},
+         "reactions": [{"word": "gold", "at": 0.92,
+                        "expression": "shock"}]},
+        {"id": "river-secret",
+         "text": "The river keeps its secret still",
+         "t0": 2.5, "t1": 6.0, "look": "dusk",
+         "face": {"expression": "tired", "x": 0.5, "y": 0.30,
+                  "r": 0.15},
+         "hands": [{"x": 0.30, "y": 0.88}, {"x": 0.56, "y": 0.88}],
+         "prop": {"name": "letter", "x": 0.5, "y": 0.86,
+                  "grip": "right"},
+         "caption": {"x": 0.5, "y": 0.70},
+         "reactions": [{"word": "secret", "at": 4.78,
+                        "expression": "smile"}]},
+    ]
+
+
+def test_pov_shot_plan_ok_and_fingerprint():
+    """A POV shot plan tiles lines and times word reactions.
+
+    Two Gold Rush lines over 6 s: the first speaks at 2.0
+    words/s, the second at 1.71; "gold" is spoken at 1.0 s and
+    the face changes to shock 2 frames before it, "secret"
+    is spoken at 4.25 s and the face changes to smile 1 frame
+    before it; the pan is gripped by both hands, the letter
+    by the right hand. The same lines plan the same
+    fingerprint twice; a different fps plans a different one.
+    """
+    from film_pipeline import pov_shot_plan
+
+    plan = pov_shot_plan(_pov_shot_lines(), 6.0)
+    assert plan["ok"], plan["errors"]
+    assert plan["line_count"] == 2
+    assert plan["reaction_count"] == 2
+    first, second = plan["lines"]
+    assert first["pace_wps"] == 2.0
+    assert second["pace_wps"] == 1.714
+    assert first["words"][2] == {"word": "gold", "t0": 1.0,
+                                 "t1": 1.5}
+    assert first["reactions"][0]["word_t"] == 1.0
+    assert first["reactions"][0]["lead_frames"] == 2
+    assert second["words"][4]["word"] == "secret"
+    assert second["reactions"][0]["word_t"] == 4.833333
+    assert second["reactions"][0]["lead_frames"] == 1
+    assert first["expression_timeline"] == [
+        {"at": 0.0, "expression": "neutral"},
+        {"at": 0.92, "expression": "shock"}]
+    again = pov_shot_plan(_pov_shot_lines(), 6.0)
+    assert again["fingerprint"] == plan["fingerprint"]
+    other = pov_shot_plan(_pov_shot_lines(), 6.0, fps=30)
+    assert other["ok"], other["errors"]
+    assert other["fingerprint"] != plan["fingerprint"]
+
+
+def test_pov_shot_plan_refusals():
+    """A POV shot plan refuses bad geometry and bad timing.
+
+    A face cut by the frame edge; a grip point out of the
+    hand's reach; a reaction naming a word the line never
+    speaks; a reaction after its word starts; two reactions
+    closer than 6 frames; a line spoken too fast; a gap
+    between lines; an unknown look; a caption outside the
+    safe area; and a reaction that repeats the face the
+    character already wears.
+    """
+    import copy
+
+    from film_pipeline import pov_shot_plan
+
+    cut = copy.deepcopy(_pov_shot_lines())
+    cut[0]["face"]["x"] = 0.9
+    bad = pov_shot_plan(cut, 6.0)
+    assert bad["ok"] is False
+    assert "cut by the frame edge" in "; ".join(bad["errors"])
+    far = copy.deepcopy(_pov_shot_lines())
+    far[0]["prop"]["grip_points"] = [[0.10, 0.86], [0.90, 0.86]]
+    bad = pov_shot_plan(far, 6.0)
+    assert bad["ok"] is False
+    assert "grip too far" in "; ".join(bad["errors"])
+    unknown_word = copy.deepcopy(_pov_shot_lines())
+    unknown_word[0]["reactions"] = [
+        {"word": "diamond", "at": 0.92, "expression": "shock"}]
+    bad = pov_shot_plan(unknown_word, 6.0)
+    assert bad["ok"] is False
+    assert "0 time(s)" in "; ".join(bad["errors"])
+    late = copy.deepcopy(_pov_shot_lines())
+    late[0]["reactions"] = [
+        {"word": "gold", "at": 1.1, "expression": "shock"}]
+    bad = pov_shot_plan(late, 6.0)
+    assert bad["ok"] is False
+    assert "never follow it" in "; ".join(bad["errors"])
+    snap = [{"id": "fast-talk",
+             "text": "One two three four five six",
+             "t0": 0.0, "t1": 1.2, "look": "day",
+             "face": {"expression": "neutral", "x": 0.5,
+                      "y": 0.30, "r": 0.15},
+             "hands": [{"x": 0.30, "y": 0.88},
+                       {"x": 0.70, "y": 0.88}],
+             "prop": {"name": "mug", "x": 0.5, "y": 0.86,
+                      "grip": "both",
+                      "grip_points": [[0.38, 0.86], [0.62, 0.86]]},
+             "caption": {"x": 0.5, "y": 0.72},
+             "reactions": [
+                 {"word": "two", "at": 0.15,
+                  "expression": "smile"},
+                 {"word": "three", "at": 0.35,
+                  "expression": "shock"}]}]
+    bad = pov_shot_plan(snap, 1.2)
+    assert bad["ok"] is False
+    assert "never snap" in "; ".join(bad["errors"])
+    rushed = copy.deepcopy(_pov_shot_lines())
+    rushed[0]["text"] = "One two three four five six seven eight"
+    rushed[0]["t1"] = 1.0
+    rushed[1]["t0"] = 1.0
+    bad = pov_shot_plan(rushed, 6.0)
+    assert bad["ok"] is False
+    assert "neither mumbled nor rushed" in "; ".join(
+        bad["errors"])
+    gap = copy.deepcopy(_pov_shot_lines())
+    gap[1]["t0"] = 2.6
+    bad = pov_shot_plan(gap, 6.0)
+    assert bad["ok"] is False
+    assert "no gaps" in "; ".join(bad["errors"])
+    look = copy.deepcopy(_pov_shot_lines())
+    look[0]["look"] = "neon"
+    bad = pov_shot_plan(look, 6.0)
+    assert bad["ok"] is False
+    assert "look must be one of" in "; ".join(bad["errors"])
+    caption = copy.deepcopy(_pov_shot_lines())
+    caption[0]["caption"]["x"] = 0.02
+    bad = pov_shot_plan(caption, 6.0)
+    assert bad["ok"] is False
+    assert "outside safe area" in "; ".join(bad["errors"])
+    same = copy.deepcopy(_pov_shot_lines())
+    same[0]["reactions"] = [
+        {"word": "gold", "at": 0.92, "expression": "neutral"}]
+    bad = pov_shot_plan(same, 6.0)
+    assert bad["ok"] is False
+    assert "repeats the expression" in "; ".join(bad["errors"])
+
+
+def test_pov_shot_frame_deterministic_and_reaction():
+    """A POV frame is deterministic and the face reacts.
+
+    The same instant draws the same pixels twice; the frame
+    at 0.5 s (neutral face, one word spoken) differs from
+    the frame at 1.5 s (shocked face, three words spoken);
+    the frame is a 540x960 uint8 image.
+    """
+    from film_pipeline import (draw_pov_shot_frame,
+                               pov_shot_frame_hash,
+                               pov_shot_plan)
+
+    plan = pov_shot_plan(_pov_shot_lines(), 6.0)
+    assert plan["ok"], plan["errors"]
+    frame = draw_pov_shot_frame(plan, 0.5)
+    assert frame.shape == (960, 540, 3)
+    assert str(frame.dtype) == "uint8"
+    assert pov_shot_frame_hash(plan, 0.5) \
+        == pov_shot_frame_hash(plan, 0.5)
+    assert pov_shot_frame_hash(plan, 0.5) \
+        != pov_shot_frame_hash(plan, 1.5)
+    assert pov_shot_frame_hash(plan, 1.5) \
+        != pov_shot_frame_hash(plan, 4.5)
+
+
+def test_pov_shot_render_end_to_end():
+    """A POV reel renders, refuses tampering and overwrites.
+
+    The 6 s fixture renders 144 frames with a deterministic
+    mid-frame hash; the manifest carries the fingerprint, the
+    2 lines and the 2 reactions; a plan with a changed word
+    is refused as a fingerprint mismatch; rendering again
+    without overwrite is refused.
+    """
+    import copy
+    import hashlib
+    import json
+    import os
+    import tempfile
+
+    from film_pipeline import pov_shot_plan, render_pov_shot_reel
+
+    plan = pov_shot_plan(_pov_shot_lines(), 6.0)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "pov")
+        rep = render_pov_shot_reel(plan, out_dir, overwrite=True)
+        assert rep["ok"]
+        assert rep["frames"] == 144
+        assert rep["duration"] == 6.0
+        assert rep["deterministic"] is True
+        assert rep["line_count"] == 2
+        assert rep["reaction_count"] == 2
+        assert os.path.exists(rep["out_mp4"])
+        with open(rep["pov_shot_json"], encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        assert manifest["fingerprint"] == plan["fingerprint"]
+        assert manifest["lines"] == plan["lines"]
+        file_digest = hashlib.sha256()
+        with open(rep["pov_shot_json"], "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                file_digest.update(chunk)
+        assert rep["pov_shot_json_sha256"] \
+            == file_digest.hexdigest()
+        tampered = copy.deepcopy(plan)
+        tampered["lines"][0]["text"] = "We struck silver at last"
+        try:
+            render_pov_shot_reel(tampered, out_dir,
+                                 overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered pov shot rendered")
+        try:
+            render_pov_shot_reel(plan, out_dir, overwrite=False)
+        except ValueError as exc:
+            assert "exists" in str(exc)
+        else:
+            raise AssertionError("overwrite without flag rendered")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

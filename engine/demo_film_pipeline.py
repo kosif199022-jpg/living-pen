@@ -55,6 +55,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            draw_flip_frame,
                            draw_green_screen_captions_frame,
                            draw_lower_third_frame,
+                           draw_pov_shot_frame,
                            draw_read_timing_frame,
                            draw_reading_frame,
                            draw_scene_graph_frame,
@@ -69,7 +70,8 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            load_reel_manifest,
                            lower_third_plan, make_shot, make_storyboard,
                            math_explainer_plan, probe_media,
-                           probe_media_matches, qa_sheet_gate_plan,
+                           probe_media_matches, pov_shot_frame_hash,
+                           pov_shot_plan, qa_sheet_gate_plan,
                            qc_rendered_video, render_animatic,
                            render_budget_plan, render_budget_report,
                            render_diary_page_reveal, render_delivery,
@@ -81,6 +83,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            render_reading_reel,
                            render_reads_sheet_reel,
                            render_read_timing_reel,
+                           render_pov_shot_reel,
                            render_review_sheet,
                            render_rhythm_reel,
                            render_scene_graph, render_scene_json,
@@ -1800,6 +1803,59 @@ def main():
             OUT_DIR, "read_timing_report.json"),
             "w", encoding="utf-8") as fh:
         json.dump(_timing_video, fh, indent=2, ensure_ascii=False)
+
+    # POV cartoon shots: the camera is the character -- the
+    # facing face reacts on the spoken word, the viewer's own
+    # hands hold a prop, captions appear word by word.
+    _pov_lines = [
+        {"id": "gold-at-last", "text": "We struck gold at last",
+         "t0": 0.0, "t1": 2.5, "look": "golden",
+         "face": {"expression": "neutral", "x": 0.5, "y": 0.30,
+                  "r": 0.15},
+         "hands": [{"x": 0.30, "y": 0.88}, {"x": 0.70, "y": 0.88}],
+         "prop": {"name": "pan", "x": 0.5, "y": 0.84, "grip": "both",
+                  "grip_points": [[0.38, 0.86], [0.62, 0.86]]},
+         "caption": {"x": 0.5, "y": 0.72},
+         "reactions": [{"word": "gold", "at": 0.92,
+                        "expression": "shock"}]},
+        {"id": "river-secret",
+         "text": "The river keeps its secret still",
+         "t0": 2.5, "t1": 6.0, "look": "dusk",
+         "face": {"expression": "tired", "x": 0.5, "y": 0.30,
+                  "r": 0.15},
+         "hands": [{"x": 0.30, "y": 0.88}, {"x": 0.56, "y": 0.88}],
+         "prop": {"name": "letter", "x": 0.5, "y": 0.86,
+                  "grip": "right"},
+         "caption": {"x": 0.5, "y": 0.70},
+         "reactions": [{"word": "secret", "at": 4.78,
+                        "expression": "smile"}]},
+    ]
+    _pov_plan = pov_shot_plan(_pov_lines, 6.0)
+    assert _pov_plan["ok"], _pov_plan["errors"]
+    _pov_video = render_pov_shot_reel(
+        _pov_plan, os.path.join(OUT_DIR, "pov_shot"),
+        t0=0.0, t1=6.0, overwrite=True)
+    _pov_delivery = verify_delivery(
+        _pov_video["out_mp4"],
+        {"duration_s": 6.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert _pov_delivery["ok"], _pov_delivery
+    _pov_video["delivery"] = _pov_delivery
+    print("pov_shot:", _pov_video["frames"],
+          "frames,", _pov_video["line_count"],
+          "lines,", _pov_video["reaction_count"],
+          "reactions, delivery ok:", _pov_delivery["ok"])
+    print("wrote", _pov_video["out_mp4"],
+          _pov_video["sha256"][:16])
+    from PIL import Image as _PovImage
+
+    _pov_still = draw_pov_shot_frame(_pov_plan, 1.5)
+    _PovImage.fromarray(_pov_still).save(os.path.join(
+        OUT_DIR, "pov_shot", "pov_shot_t15.png"))
+    with open(os.path.join(
+            OUT_DIR, "pov_shot_report.json"),
+            "w", encoding="utf-8") as fh:
+        json.dump(_pov_video, fh, indent=2, ensure_ascii=False)
 
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
