@@ -10489,6 +10489,249 @@ def test_cel_story_render_end_to_end():
             raise AssertionError("overwrite without flag rendered")
 
 
+def _papercraft_lines():
+    return [
+        {"id": "forest-page",
+         "text": "Paper trees fold up from the page",
+         "t0": 0.0, "t1": 3.5, "world": "forest",
+         "pieces": [
+             {"kind": "flat", "x": 0.12, "y": 0.55, "w": 0.16,
+              "h": 0.22, "colour": (52, 96, 62),
+              "accent": (214, 130, 62), "rise": 0.5},
+             {"kind": "cross", "x": 0.32, "y": 0.50, "w": 0.18,
+              "h": 0.30, "colour": (40, 80, 52),
+              "accent": (240, 220, 180), "rise": 0.7},
+             {"kind": "box", "x": 0.58, "y": 0.48, "w": 0.24,
+              "h": 0.32, "colour": (168, 120, 86),
+              "accent": (255, 214, 120), "rise": 0.9,
+              "hero": True}],
+         "caption": {"x": 0.5, "y": 0.10}},
+        {"id": "snow-town",
+         "text": "Snow falls on the paper town",
+         "t0": 3.5, "t1": 7.0, "world": "snow",
+         "pieces": [
+             {"kind": "dome", "x": 0.15, "y": 0.58, "w": 0.20,
+              "h": 0.22, "colour": (200, 216, 232),
+              "accent": (190, 60, 60), "rise": 0.6},
+             {"kind": "bridge", "x": 0.40, "y": 0.55, "w": 0.26,
+              "h": 0.18, "colour": (150, 120, 90),
+              "accent": (58, 92, 140), "rise": 0.8},
+             {"kind": "flat", "x": 0.72, "y": 0.50, "w": 0.12,
+              "h": 0.30, "colour": (240, 200, 90),
+              "accent": (255, 240, 200), "rise": 0.5,
+              "hero": True}],
+         "caption": {"x": 0.5, "y": 0.10}},
+    ]
+
+
+def test_papercraft_scene_plan_ok_and_fingerprint():
+    """A papercraft plan folds two spreads up on hinges.
+
+    Two lines over 7 s: a forest spread (flat tree, slotted
+    pine, cottage hero) then a snow spread (igloo dome,
+    bridge, lamp hero); both speak inside 1.5-5.0 words/s,
+    each spread has exactly one hero and it stands last.
+    The same lines plan the same fingerprint twice; a
+    different seed plans a different one.
+    """
+    from film_pipeline import papercraft_scene_plan
+
+    plan = papercraft_scene_plan(_papercraft_lines(), 7.0)
+    assert plan["ok"], plan["errors"]
+    assert plan["shot_count"] == 2
+    assert plan["piece_count"] == 6
+    assert plan["hero_count"] == 2
+    assert plan["shots"][0]["pieces"][-1]["hero"] is True
+    assert plan["shots"][0]["pieces"][-1]["kind"] == "box"
+    assert plan["shots"][1]["world"] == "snow"
+    assert plan["shots"][0]["words"][0]["t0"] == 0.0
+    assert plan["shots"][0]["words"][-1]["t1"] == 3.5
+    again = papercraft_scene_plan(_papercraft_lines(), 7.0)
+    assert again["fingerprint"] == plan["fingerprint"]
+    other = papercraft_scene_plan(_papercraft_lines(), 7.0,
+                                  seed=8)
+    assert other["fingerprint"] != plan["fingerprint"]
+
+
+def test_papercraft_scene_plan_refusals():
+    """A papercraft plan refuses bad worlds, heroes and geometry.
+
+    Eleven cases: an unknown world, no hero, two heroes, a
+    hero that is not last, a caption off the top paper margin,
+    a piece past the ground's bottom edge, a hinge faster
+    than 0.2 s, a line speaking too fast, a gap between the
+    lines, thirteen pieces, and an empty pieces list.
+    """
+    import copy
+
+    from film_pipeline import papercraft_scene_plan
+
+    bad = papercraft_scene_plan(_papercraft_lines(), 7.0)
+    assert bad["ok"]
+    world = copy.deepcopy(_papercraft_lines())
+    world[0]["world"] = "ocean"
+    bad = papercraft_scene_plan(world, 7.0)
+    assert bad["ok"] is False
+    assert "world" in "; ".join(bad["errors"])
+    no_hero = copy.deepcopy(_papercraft_lines())
+    no_hero[0]["pieces"][2]["hero"] = False
+    bad = papercraft_scene_plan(no_hero, 7.0)
+    assert bad["ok"] is False
+    assert "exactly one hero" in "; ".join(bad["errors"])
+    two_heroes = copy.deepcopy(_papercraft_lines())
+    two_heroes[0]["pieces"][0]["hero"] = True
+    bad = papercraft_scene_plan(two_heroes, 7.0)
+    assert bad["ok"] is False
+    assert "exactly one hero" in "; ".join(bad["errors"])
+    hero_first = copy.deepcopy(_papercraft_lines())
+    pieces = hero_first[0]["pieces"]
+    pieces.insert(0, pieces.pop(2))
+    bad = papercraft_scene_plan(hero_first, 7.0)
+    assert bad["ok"] is False
+    assert "must be last" in "; ".join(bad["errors"])
+    low_caption = copy.deepcopy(_papercraft_lines())
+    low_caption[0]["caption"]["y"] = 0.50
+    bad = papercraft_scene_plan(low_caption, 7.0)
+    assert bad["ok"] is False
+    assert "top paper margin" in "; ".join(bad["errors"])
+    off_ground = copy.deepcopy(_papercraft_lines())
+    off_ground[0]["pieces"][2]["h"] = 0.45
+    bad = papercraft_scene_plan(off_ground, 7.0)
+    assert bad["ok"] is False
+    assert "bottom edge" in "; ".join(bad["errors"])
+    fast_hinge = copy.deepcopy(_papercraft_lines())
+    fast_hinge[0]["pieces"][0]["rise"] = 0.1
+    bad = papercraft_scene_plan(fast_hinge, 7.0)
+    assert bad["ok"] is False
+    assert "rise" in "; ".join(bad["errors"])
+    rushed = [{"id": "fast",
+               "text": "Paper trees fold up from the page",
+               "t0": 0.0, "t1": 1.0, "world": "forest",
+               "pieces": _papercraft_lines()[0]["pieces"],
+               "caption": {"x": 0.5, "y": 0.10}}]
+    bad = papercraft_scene_plan(rushed, 1.0)
+    assert bad["ok"] is False
+    assert "words/s" in "; ".join(bad["errors"])
+    gap = copy.deepcopy(_papercraft_lines())
+    gap[1]["t0"] = 3.6
+    bad = papercraft_scene_plan(gap, 7.0)
+    assert bad["ok"] is False
+    assert "no gaps" in "; ".join(bad["errors"])
+    crowded = copy.deepcopy(_papercraft_lines())
+    crowded[0]["pieces"] = \
+        [copy.deepcopy(crowded[0]["pieces"][0])
+         for _ in range(12)] \
+        + [copy.deepcopy(crowded[0]["pieces"][2])]
+    bad = papercraft_scene_plan(crowded, 7.0)
+    assert bad["ok"] is False
+    assert "over the max" in "; ".join(bad["errors"])
+    empty = copy.deepcopy(_papercraft_lines())
+    empty[0]["pieces"] = []
+    bad = papercraft_scene_plan(empty, 7.0)
+    assert bad["ok"] is False
+    assert "non-empty pieces" in "; ".join(bad["errors"])
+
+
+def test_papercraft_frame_deterministic_and_rising():
+    """A papercraft frame is deterministic and the hinges move.
+
+    The same instant draws the same pixels twice; the frame
+    at 0.2 s (pieces still folding up) differs from the frame
+    at 2.0 s (all three pieces standing); one frame later the
+    shot label has ticked, so the hash changes. The hero
+    cottage's front face reads
+    its own colour at its centre, and the page below the
+    ground reads the forest paper colour. The frame is a
+    540x960 uint8 image.
+    """
+    from film_pipeline import (draw_papercraft_frame,
+                               papercraft_frame_hash,
+                               papercraft_scene_plan)
+
+    plan = papercraft_scene_plan(_papercraft_lines(), 7.0)
+    assert plan["ok"], plan["errors"]
+    frame = draw_papercraft_frame(plan, 2.0)
+    assert frame.shape == (960, 540, 3)
+    assert str(frame.dtype) == "uint8"
+    assert papercraft_frame_hash(plan, 2.0) \
+        == papercraft_frame_hash(plan, 2.0)
+    assert papercraft_frame_hash(plan, 0.2) \
+        != papercraft_frame_hash(plan, 2.0)
+    assert papercraft_frame_hash(plan, 2.0) \
+        != papercraft_frame_hash(plan, 2.0 + 1 / 24)
+    assert tuple(frame[614, 378]) == (168, 120, 86)
+    assert tuple(frame[850, 500]) == (244, 238, 222)
+
+
+def test_papercraft_render_end_to_end():
+    """A papercraft reel renders, refuses tampering and overwrites.
+
+    The 7 s fixture renders 168 frames with a deterministic
+    mid-frame hash; the manifest carries the fingerprint, the
+    2 spreads, the 6 pieces and the 2 heroes; a plan with a
+    changed word is refused as a mismatch; rendering again
+    without overwrite is refused. A 2 s window renders 48
+    frames first.
+    """
+    import copy
+    import hashlib
+    import json
+    import os
+    import tempfile
+
+    from film_pipeline import (papercraft_scene_plan,
+                               render_papercraft_reel)
+
+    plan = papercraft_scene_plan(_papercraft_lines(), 7.0)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "paper")
+        window = render_papercraft_reel(
+            plan, out_dir, filename="window.mp4",
+            t0=0.0, t1=2.0, overwrite=True)
+        assert window["frames"] == 48
+        assert window["duration"] == 2.0
+        rep = render_papercraft_reel(plan, out_dir,
+                                     overwrite=True)
+        assert rep["ok"]
+        assert rep["frames"] == 168
+        assert rep["duration"] == 7.0
+        assert rep["deterministic"] is True
+        assert rep["shot_count"] == 2
+        assert rep["piece_count"] == 6
+        assert rep["hero_count"] == 2
+        assert os.path.exists(rep["out_mp4"])
+        with open(rep["papercraft_json"], encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        assert manifest["fingerprint"] == plan["fingerprint"]
+        # The manifest is JSON: piece colour/accent tuples
+        # round-trip as lists, so compare against the JSON
+        # form of the shots.
+        assert manifest["shots"] == json.loads(
+            json.dumps(plan["shots"]))
+        file_digest = hashlib.sha256()
+        with open(rep["papercraft_json"], "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                file_digest.update(chunk)
+        assert rep["papercraft_json_sha256"] \
+            == file_digest.hexdigest()
+        tampered = copy.deepcopy(plan)
+        tampered["shots"][0]["text"] = "Paper trees fold down"
+        try:
+            render_papercraft_reel(tampered, out_dir,
+                                   overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered papercraft rendered")
+        try:
+            render_papercraft_reel(plan, out_dir,
+                                   overwrite=False)
+        except ValueError as exc:
+            assert "exists" in str(exc)
+        else:
+            raise AssertionError("overwrite without flag rendered")
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

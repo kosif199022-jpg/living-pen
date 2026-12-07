@@ -460,6 +460,10 @@ __all__ = [
     "draw_cel_story_frame",
     "cel_story_frame_hash",
     "render_cel_story_reel",
+    "papercraft_scene_plan",
+    "draw_papercraft_frame",
+    "papercraft_frame_hash",
+    "render_papercraft_reel",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -30173,6 +30177,839 @@ def render_cel_story_reel(plan, out_dir,
             "split_count": plan["split_count"],
             "callout_count": plan["callout_count"],
             "map_count": plan["map_count"],
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+# Papercraft pop-up scenes (xikhar/papercraft study, MIT, HEAD
+# 30e9aaf, 3,614 stars, created 2026-11-21 -- README read in
+# full 2026-12-07, model only, no code copied): printed
+# cardstock pieces with thin cut edges fold up on hinges from
+# a printed ground, soft shadows tinted by the world, a
+# tilt-shift macro lens looking down into the world, calm
+# hinge motion, every print a small layered paper collage.
+_PAPER_WORLDS = {
+    "forest": {"page": (244, 238, 222), "ground": (122, 158, 96),
+               "shadow": (52, 84, 52), "accent": (214, 130, 62)},
+    "desert": {"page": (248, 240, 220), "ground": (216, 178, 120),
+               "shadow": (146, 96, 52), "accent": (58, 92, 140)},
+    "snow": {"page": (244, 246, 250), "ground": (228, 236, 244),
+             "shadow": (110, 130, 158), "accent": (190, 60, 60)},
+    "spring": {"page": (246, 242, 228), "ground": (150, 190, 130),
+               "shadow": (74, 110, 84), "accent": (226, 120, 150)},
+    "autumn": {"page": (246, 238, 220), "ground": (186, 138, 82),
+               "shadow": (120, 74, 44), "accent": (140, 60, 44)},
+}
+_PAPER_PIECE_KINDS = ("cross", "flat", "box", "dome", "bridge",
+                      "stairs", "water")
+_PAPER_MAX_PIECES = 12
+_PAPER_STAGGER_S = 0.15
+_PAPER_GROUND_Y0 = 0.16
+_PAPER_GROUND_Y1 = 0.88
+_PAPER_CAPTION_Y0 = 0.05
+_PAPER_CAPTION_Y1 = 0.13
+
+
+def _paper_validate_piece(piece, tag, errors, width, height):
+    """Validate one pop-up piece; return a normalised dict or None.
+
+    A piece is ``{\"kind\", \"x\", \"y\", \"w\", \"h\", \"colour\",
+    \"accent\", \"rise\", \"hero\"}``; ``x``/``y``/``w``/``h`` are
+    fractions of the frame, the piece stands on the printed
+    ground (``y`` 0.18..0.85, bottom at most 0.88), ``rise``
+    is the seconds the hinge takes to fold the piece up,
+    ``hero`` marks the one piece the macro lens focuses on.
+    """
+    if not isinstance(piece, dict):
+        errors.append(tag + " must be a dict")
+        return None
+    kind = piece.get("kind")
+    if kind not in _PAPER_PIECE_KINDS:
+        errors.append(tag + " kind " + repr(kind)
+                      + " must be one of "
+                      + ", ".join(_PAPER_PIECE_KINDS))
+        return None
+    vals = {}
+    for key in ("x", "y", "w", "h"):
+        val = piece.get(key)
+        if not _scene_json_number(val):
+            errors.append(tag + " needs a numeric " + key)
+            return None
+        vals[key] = float(val)
+    if not 0.04 <= vals["x"] <= 0.96 \
+            or not 0.18 <= vals["y"] <= 0.85 \
+            or not 0.02 <= vals["w"] <= 0.60 \
+            or not 0.02 <= vals["h"] <= 0.60:
+        errors.append(tag + " must satisfy 0.04 <= x <= 0.96, "
+                      "0.18 <= y <= 0.85, 0.02 <= w/h <= 0.60")
+        return None
+    if vals["x"] + vals["w"] > 0.96 + 1e-9:
+        errors.append(tag + " runs past the right edge of "
+                      "the printed ground")
+        return None
+    if vals["y"] + vals["h"] > _PAPER_GROUND_Y1 + 1e-9:
+        errors.append(tag + " runs past the bottom edge of "
+                      "the printed ground")
+        return None
+    colours = {}
+    for key in ("colour", "accent"):
+        val = piece.get(key)
+        if not isinstance(val, (list, tuple)) or len(val) != 3 \
+                or any(not isinstance(c, int)
+                       or isinstance(c, bool)
+                       or not 0 <= c <= 255 for c in val):
+            errors.append(tag + " " + key + " must be three "
+                          "integers 0..255")
+            return None
+        colours[key] = tuple(val)
+    rise = piece.get("rise", 0.6)
+    if not _scene_json_number(rise) \
+            or not 0.2 <= float(rise) <= 2.0:
+        errors.append(tag + " rise must be a number 0.2..2.0 s")
+        return None
+    hero = piece.get("hero", False)
+    if not isinstance(hero, bool):
+        errors.append(tag + " hero must be true or false")
+        return None
+    return {"kind": kind, "x": vals["x"], "y": vals["y"],
+            "w": vals["w"], "h": vals["h"],
+            "colour": colours["colour"],
+            "accent": colours["accent"],
+            "rise": float(rise), "hero": hero,
+            "x_px": int(round(vals["x"] * width)),
+            "y_px": int(round(vals["y"] * height)),
+            "w_px": int(round(vals["w"] * width)),
+            "h_px": int(round(vals["h"] * height))}
+
+
+def _paper_draw_piece(draw, piece, height_px):
+    """Draw one piece standing on its hinge line.
+
+    ``height_px`` is the piece's current standing height (the
+    hinge fold: 0.12 of full height when flat on the page, full
+    height when the hinge has finished). Every piece gets the
+    papercraft marks: a thin dark cut edge and a small
+    contrasting accent print -- every print a small layered
+    collage. The pale highlight on the lit side is drawn
+    separately by ``_paper_draw_piece_highlight``.
+    """
+    x0 = piece["x_px"]
+    y1 = piece["y_px"] + piece["h_px"]
+    x1 = x0 + piece["w_px"]
+    h = max(2, int(height_px))
+    y0 = y1 - h
+    colour = piece["colour"]
+    accent = piece["accent"]
+    lit = _cel_shade(colour, 1.28)
+    kind = piece["kind"]
+    if kind == "water":
+        # Printed water never rises: it is ink on the ground.
+        draw.ellipse([x0, piece["y_px"], x1,
+                      piece["y_px"] + piece["h_px"]],
+                     fill=colour, outline=_CEL_INK, width=2)
+        mid_y = piece["y_px"] + piece["h_px"] // 2
+        draw.arc([x0 + 4, mid_y - 6, x1 - 4, mid_y + 6],
+                 200, 340, fill=lit, width=2)
+        draw.arc([x0 + 10, mid_y + 2, x1 - 10, mid_y + 14],
+                 200, 340, fill=lit, width=2)
+        return
+    if kind == "cross":
+        # Slotted cross: a vertical card slotted through a
+        # horizontal one.
+        cx = (x0 + x1) // 2
+        bar = max(3, piece["w_px"] // 5)
+        draw.rectangle([cx - bar, y0, cx + bar, y1],
+                       fill=colour, outline=_CEL_INK, width=2)
+        draw.rectangle([x0, y0 + h // 3, x1,
+                        y0 + 2 * h // 3],
+                       fill=_cel_shade(colour, 0.85),
+                       outline=_CEL_INK, width=2)
+    elif kind == "flat":
+        draw.rectangle([x0, y0, x1, y1], fill=colour,
+                       outline=_CEL_INK, width=2)
+        inset_x = max(3, piece["w_px"] // 6)
+        inset_y = max(3, h // 6)
+        draw.rectangle([x0 + inset_x, y0 + inset_y,
+                        x1 - inset_x, y1 - inset_y],
+                       fill=_cel_shade(colour, 1.18),
+                       outline=_CEL_INK, width=1)
+    elif kind == "box":
+        # Folded box: front face plus a lighter folded top.
+        draw.rectangle([x0, y0, x1, y1], fill=colour,
+                       outline=_CEL_INK, width=2)
+        top_h = max(3, h // 5)
+        draw.rectangle([x0, y0, x1, y0 + top_h], fill=lit,
+                       outline=_CEL_INK, width=1)
+        win_w = max(4, piece["w_px"] // 5)
+        win_h = max(4, h // 5)
+        draw.rectangle([x0 + piece["w_px"] // 4,
+                        y0 + top_h + h // 6,
+                        x0 + piece["w_px"] // 4 + win_w,
+                        y0 + top_h + h // 6 + win_h],
+                       fill=accent, outline=_CEL_INK, width=1)
+    elif kind == "dome":
+        base_h = max(3, h // 4)
+        draw.rectangle([x0, y1 - base_h, x1, y1], fill=colour,
+                       outline=_CEL_INK, width=2)
+        draw.ellipse([x0, y0, x1, y1 - base_h // 2],
+                     fill=lit, outline=_CEL_INK, width=2)
+    elif kind == "bridge":
+        post_w = max(3, piece["w_px"] // 12)
+        draw.rectangle([x0, y1 - h // 2, x0 + post_w, y1],
+                       fill=colour, outline=_CEL_INK, width=2)
+        draw.rectangle([x1 - post_w, y1 - h // 2, x1, y1],
+                       fill=colour, outline=_CEL_INK, width=2)
+        draw.arc([x0, y0, x1, y1 + h // 3], 180, 360,
+                 fill=colour, width=max(4, h // 6))
+        draw.arc([x0, y0, x1, y1 + h // 3], 180, 360,
+                 fill=_CEL_INK, width=1)
+    elif kind == "stairs":
+        steps = 4
+        for si in range(steps):
+            step_x0 = x0 + si * piece["w_px"] // steps
+            step_x1 = x0 + (si + 1) * piece["w_px"] // steps
+            step_y0 = y1 - h * (si + 1) // steps
+            draw.rectangle([step_x0, step_y0, step_x1, y1],
+                           fill=colour if si % 2 == 0
+                           else _cel_shade(colour, 0.88),
+                           outline=_CEL_INK, width=2)
+    # The small contrasting accent print on the piece.
+    if kind not in ("box", "water"):
+        ax = (x0 + x1) // 2
+        ay = y0 + h // 3
+        ar = max(3, min(piece["w_px"], h) // 8)
+        draw.ellipse([ax - ar, ay - ar, ax + ar, ay + ar],
+                     fill=accent, outline=_CEL_INK, width=1)
+
+
+def _paper_draw_piece_highlight(draw, piece, height_px):
+    """The pale highlight on a piece's lit (upper-left) side.
+
+    Drawn on a separate overlay and composited, because PIL's
+    ImageDraw replaces pixels instead of blending: a
+    semi-transparent line drawn straight onto the scene would
+    come out at full strength when the scene is flattened.
+    """
+    x0 = piece["x_px"]
+    y1 = piece["y_px"] + piece["h_px"]
+    x1 = x0 + piece["w_px"]
+    h = max(2, int(height_px))
+    y0 = y1 - h
+    if piece["kind"] == "water":
+        return
+    draw.line([(x0, y0), (x1, y0)],
+              fill=(255, 255, 255, 200), width=2)
+    draw.line([(x0, y0), (x0, y1)],
+              fill=(255, 255, 255, 200), width=2)
+
+
+def papercraft_scene_plan(lines, duration_s=None, fps=24,
+                          width=540, height=960, seed=7,
+                          min_pace_wps=1.5, max_pace_wps=5.0,
+                          max_lines=40):
+    """Plan pop-up papercraft spreads for spoken lines.
+
+    The xikhar/papercraft model (MIT -- studied 2026-12-07,
+    model only, no code copied): one spread per spoken line,
+    lines tile the story with hard cuts, the voice is the
+    clock (words run evenly at the line's pace). Each spread
+    is one of the gallery worlds (forest/desert/snow/spring/
+    autumn); its pieces fold up on hinges from the printed
+    ground in list order, 0.15 s apart, calm hinge motion.
+    Exactly one piece per spread is the hero: it is drawn
+    last (in front) and the tilt-shift macro lens focuses
+    its sharp band on the hero's centre. Captions sit on
+    the top paper margin (y 0.05..0.13), clear of every
+    piece and inside the Shorts safe zone. A line is
+    ``{\"id\", \"text\", \"t0\", \"t1\", \"world\",
+    \"pieces\": [...], \"caption\": {\"x\", \"y\"}}``; a piece is
+    ``{\"kind\": \"cross\"|\"flat\"|\"box\"|\"dome\"|\"bridge\"|
+    \"stairs\"|\"water\", \"x\", \"y\", \"w\", \"h\", \"colour\",
+    \"accent\", \"rise\", \"hero\"}``. Coordinates are fractions
+    of the frame. Returns ``{\"ok\": True, \"fingerprint\":
+    ...}`` or ``{\"ok\": False, \"errors\": [...]}``.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    if not _scene_json_number(duration_s) \
+            or float(duration_s) <= 0:
+        errors.append("duration_s must be a positive number")
+        return plan
+    duration_s = float(duration_s)
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        errors.append("seed must be an integer")
+        return plan
+    if not _scene_json_number(min_pace_wps) \
+            or not 0.5 <= float(min_pace_wps) <= 10.0:
+        errors.append("min_pace_wps must be a number "
+                      "0.50..10.00")
+        return plan
+    if not _scene_json_number(max_pace_wps) \
+            or not float(min_pace_wps) <= float(max_pace_wps) \
+            <= 10.0:
+        errors.append("max_pace_wps must be a number "
+                      ">= min_pace_wps and <= 10.00")
+        return plan
+    min_pace_wps = float(min_pace_wps)
+    max_pace_wps = float(max_pace_wps)
+    if not isinstance(max_lines, int) \
+            or isinstance(max_lines, bool) \
+            or not 1 <= max_lines <= 100:
+        errors.append("max_lines must be an integer 1..100")
+        return plan
+    if not isinstance(lines, (list, tuple)) or not lines:
+        errors.append("lines must be a non-empty list")
+        return plan
+    if len(lines) > max_lines:
+        errors.append(str(len(lines)) + " lines over max_lines "
+                      + str(max_lines))
+        return plan
+    try:
+        lines_in = json.loads(json.dumps(lines))
+    except (TypeError, ValueError):
+        errors.append("lines must be JSON-serialisable")
+        return plan
+    computed = []
+    seen_ids = set()
+    cursor = 0.0
+    piece_count = 0
+    hero_count = 0
+    for li, line in enumerate(lines):
+        ltag = "line " + str(li)
+        if not isinstance(line, dict):
+            errors.append(ltag + " must be a dict")
+            return plan
+        lid = line.get("id")
+        if not isinstance(lid, str) or not lid.strip():
+            errors.append(ltag + " needs a non-empty id")
+            return plan
+        if lid in seen_ids:
+            errors.append("duplicate line id " + repr(lid))
+            return plan
+        seen_ids.add(lid)
+        text = line.get("text")
+        if not isinstance(text, str) or not text.strip():
+            errors.append(ltag + " " + repr(lid)
+                          + " needs non-empty spoken text")
+            return plan
+        t0 = line.get("t0")
+        t1 = line.get("t1")
+        if not _scene_json_number(t0) \
+                or not _scene_json_number(t1):
+            errors.append(ltag + " " + repr(lid)
+                          + " needs numeric t0/t1")
+            return plan
+        t0, t1 = float(t0), float(t1)
+        if not 0.0 <= t0 < t1 <= duration_s:
+            errors.append(ltag + " " + repr(lid)
+                          + " must satisfy 0 <= t0 < t1 "
+                          + "<= shot duration "
+                          + str(round(duration_s, 3)))
+            return plan
+        if abs(t0 - cursor) > 1e-9:
+            errors.append(ltag + " " + repr(lid)
+                          + " starts at " + str(t0)
+                          + " s but the previous line ends at "
+                          + str(round(cursor, 3))
+                          + " s -- lines must tile the shot "
+                          "with hard cuts, no gaps")
+            return plan
+        cursor = t1
+        words = text.split()
+        pace = len(words) / (t1 - t0)
+        if pace < min_pace_wps - 1e-9 \
+                or pace > max_pace_wps + 1e-9:
+            errors.append(ltag + " " + repr(lid)
+                          + " speaks at "
+                          + str(round(pace, 2))
+                          + " words/s, outside "
+                          + str(min_pace_wps) + ".."
+                          + str(max_pace_wps)
+                          + " -- a line is neither mumbled "
+                          + "nor rushed")
+            return plan
+        word_times = []
+        for wi, word in enumerate(words):
+            word_times.append(
+                {"word": word,
+                 "t0": round(t0 + wi / pace, 6),
+                 "t1": round(t0 + (wi + 1) / pace, 6)})
+        world = line.get("world")
+        if world not in _PAPER_WORLDS:
+            errors.append(ltag + " " + repr(lid)
+                          + " world " + repr(world)
+                          + " must be one of "
+                          + ", ".join(sorted(_PAPER_WORLDS)))
+            return plan
+        pieces_in = line.get("pieces")
+        if not isinstance(pieces_in, (list, tuple)) \
+                or not pieces_in:
+            errors.append(ltag + " " + repr(lid)
+                          + " needs a non-empty pieces list")
+            return plan
+        if len(pieces_in) > _PAPER_MAX_PIECES:
+            errors.append(ltag + " " + repr(lid) + " has "
+                          + str(len(pieces_in))
+                          + " pieces over the max "
+                          + str(_PAPER_MAX_PIECES))
+            return plan
+        pieces = []
+        heroes = []
+        for pi, piece_in in enumerate(pieces_in):
+            piece = _paper_validate_piece(
+                piece_in, ltag + " " + repr(lid)
+                + " piece " + str(pi), errors, width, height)
+            if piece is None:
+                return plan
+            if piece["hero"]:
+                heroes.append(pi)
+            pieces.append(piece)
+        if len(heroes) != 1:
+            errors.append(ltag + " " + repr(lid)
+                          + " needs exactly one hero piece, "
+                          "found " + str(len(heroes)))
+            return plan
+        if heroes[0] != len(pieces) - 1:
+            errors.append(ltag + " " + repr(lid)
+                          + " hero piece must be last in the "
+                          "pieces list -- it stands in front")
+            return plan
+        caption = line.get("caption")
+        if not isinstance(caption, dict):
+            errors.append(ltag + " " + repr(lid)
+                          + " needs a caption {\"x\", \"y\"}")
+            return plan
+        cap = {}
+        for key in ("x", "y"):
+            val = caption.get(key)
+            if not _scene_json_number(val):
+                errors.append(ltag + " " + repr(lid)
+                              + " caption needs a numeric "
+                              + key)
+                return plan
+            cap[key] = float(val)
+        if not 0.05 <= cap["x"] <= 0.84 \
+                or not _PAPER_CAPTION_Y0 <= cap["y"] \
+                <= _PAPER_CAPTION_Y1:
+            errors.append(ltag + " " + repr(lid)
+                          + " caption must sit on the top "
+                          "paper margin (x 0.05..0.84, y "
+                          "0.05..0.13), clear of every piece "
+                          "and inside the safe zone")
+            return plan
+        cap["x_px"] = int(round(cap["x"] * width))
+        cap["y_px"] = int(round(cap["y"] * height))
+        piece_count += len(pieces)
+        hero_count += 1
+        computed.append(
+            {"id": lid, "text": " ".join(words),
+             "t0": round(t0, 6), "t1": round(t1, 6),
+             "world": world, "pieces": pieces,
+             "caption": cap, "words": word_times})
+    if abs(cursor - duration_s) > 1e-9:
+        errors.append("lines end at " + str(round(cursor, 3))
+                      + " s but the shot is "
+                      + str(round(duration_s, 3))
+                      + " s -- the last line must end at the "
+                      "duration")
+        return plan
+    total_frames = int(round(duration_s * fps))
+    fingerprint = hashlib.sha256(json.dumps(
+        {"lines_in": lines_in,
+         "params": {"fps": fps, "width": width,
+                    "height": height, "seed": seed,
+                    "min_pace_wps": min_pace_wps,
+                    "max_pace_wps": max_pace_wps,
+                    "max_lines": max_lines},
+         "shots": computed,
+         "duration_s": round(duration_s, 6),
+         "total_frames": total_frames},
+        sort_keys=True, ensure_ascii=False).encode(
+            "utf-8")).hexdigest()
+    return {"ok": True, "lines_in": lines_in,
+            "shots": computed,
+            "fps": fps, "width": width, "height": height,
+            "seed": seed, "min_pace_wps": min_pace_wps,
+            "max_pace_wps": max_pace_wps,
+            "max_lines": max_lines,
+            "duration_s": round(duration_s, 6),
+            "total_frames": total_frames,
+            "shot_count": len(computed),
+            "piece_count": piece_count,
+            "hero_count": hero_count,
+            "fingerprint": fingerprint,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def draw_papercraft_frame(plan, t):
+    """Draw one pop-up papercraft frame at time ``t``.
+
+    The paper page and its printed ground are drawn first,
+    then the pieces fold up on their hinges in list order
+    (0.15 s apart, smoothstep), each casting a soft shadow
+    tinted by the world that shortens as the piece stands
+    up. The tilt-shift macro lens is applied next: a haze
+    that grows with distance from the sharp band around the
+    hero's centre, so the hero stays crisp while the top
+    and bottom of the page fall soft. Captions appear word
+    by word on the top paper margin with the spoken word
+    gold. Pure function of (plan, t). Returns a uint8 NumPy
+    array (height, width, 3).
+    """
+    import math
+    import random
+
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["papercraft plan must be a dict"]
+        raise ValueError("papercraft plan not ok: "
+                         + "; ".join(errors))
+    if not _scene_json_number(t):
+        raise ValueError("t must be a number")
+    width = plan["width"]
+    height = plan["height"]
+    duration = plan["duration_s"]
+    t = max(0.0, min(float(t), duration - 1e-6))
+    shot = plan["shots"][-1]
+    for entry in plan["shots"]:
+        if entry["t0"] - 1e-9 <= t < entry["t1"] - 1e-9:
+            shot = entry
+            break
+    shot_index = plan["shots"].index(shot)
+    world = _PAPER_WORLDS[shot["world"]]
+    img = Image.new("RGBA", (width, height),
+                    world["page"] + (255,))
+    draw = ImageDraw.Draw(img)
+    # The printed ground: one big rounded card on the page.
+    gx0, gy0 = int(width * 0.04), \
+        int(height * _PAPER_GROUND_Y0)
+    gx1, gy1 = int(width * 0.96), \
+        int(height * _PAPER_GROUND_Y1)
+    draw.rounded_rectangle([gx0, gy0, gx1, gy1], radius=18,
+                           fill=world["ground"] + (255,),
+                           outline=_CEL_INK, width=2)
+    # Paper grain on the ground, seeded per shot.
+    rng = random.Random(plan["seed"] * 7919
+                        + shot_index * 131 + 23)
+    for _ in range(140):
+        sx = rng.randrange(gx0, gx1)
+        sy = rng.randrange(gy0, gy1)
+        tone = _cel_shade(world["ground"],
+                          0.88 if rng.random() < 0.5 else 1.12)
+        draw.ellipse([sx, sy, sx + 2, sy + 2],
+                     fill=tone + (255,))
+    # A printed path across the ground, lighter than the grass.
+    draw.rounded_rectangle(
+        [gx0 + 12, int(height * 0.60), gx1 - 12,
+         int(height * 0.66)], radius=10,
+        fill=_cel_shade(world["ground"], 1.18) + (255,))
+    # The pieces, folding up on their hinges in list order.
+    # Shadows and highlights live on their own overlays: PIL's
+    # ImageDraw replaces pixels instead of blending, so a
+    # translucent shadow or highlight drawn straight onto the
+    # scene would flatten at full strength. The shadow overlay
+    # is composited under the pieces, the highlight overlay
+    # above them, and the tilt-shift haze above both.
+    hero = shot["pieces"][-1]
+    heights = []
+    for pi, piece in enumerate(shot["pieces"]):
+        start = shot["t0"] + pi * _PAPER_STAGGER_S
+        raw = (t - start) / piece["rise"]
+        prog = max(0.0, min(1.0, raw))
+        ease = prog * prog * (3.0 - 2.0 * prog)
+        if piece["kind"] == "water":
+            heights.append(float(piece["h_px"]))
+        else:
+            heights.append(piece["h_px"] * (0.12 + 0.88 * ease))
+    shadow_layer = Image.new("RGBA", (width, height),
+                             (0, 0, 0, 0))
+    shadow_draw = ImageDraw.Draw(shadow_layer)
+    for piece, h_now in zip(shot["pieces"], heights):
+        if piece["kind"] == "water":
+            continue
+        # Soft world-tinted shadow, shortening as the piece
+        # stands up off the page.
+        ease = (h_now / piece["h_px"] - 0.12) / 0.88 \
+            if piece["h_px"] else 0.0
+        sh_dx = int(width * 0.018 * (1.0 - 0.4 * ease))
+        sh_dy = int(height * 0.012 * (1.0 - 0.4 * ease))
+        sh_y0 = piece["y_px"] + piece["h_px"] - int(h_now)
+        shadow_draw.rectangle(
+            [piece["x_px"] + sh_dx, sh_y0 + sh_dy,
+             piece["x_px"] + piece["w_px"] + sh_dx,
+             piece["y_px"] + piece["h_px"] + sh_dy],
+            fill=world["shadow"] + (90,))
+    img = Image.alpha_composite(img, shadow_layer)
+    draw = ImageDraw.Draw(img)
+    hl_layer = Image.new("RGBA", (width, height),
+                         (0, 0, 0, 0))
+    hl_draw = ImageDraw.Draw(hl_layer)
+    for piece, h_now in zip(shot["pieces"], heights):
+        _paper_draw_piece(draw, piece, h_now)
+        _paper_draw_piece_highlight(hl_draw, piece, h_now)
+    img = Image.alpha_composite(img, hl_layer)
+    # Tilt-shift: haze grows with distance from the sharp band
+    # around the hero's centre, so the hero stays crisp.
+    focus_y = hero["y_px"] + hero["h_px"] // 2
+    band = int(height * 0.20)
+    haze = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    haze_draw = ImageDraw.Draw(haze)
+    for y in range(0, height, 6):
+        dist = abs(y - focus_y) - band
+        if dist <= 0:
+            continue
+        alpha = min(110, int(dist * 0.55))
+        haze_draw.rectangle(
+            [0, y, width, y + 6],
+            fill=world["page"] + (alpha,))
+    img = Image.alpha_composite(img, haze)
+    img = img.convert("RGB")
+    draw = ImageDraw.Draw(img)
+    # Captions appear word by word; the spoken word is gold.
+    words = shot["words"]
+    if words:
+        size = max(12, round(height * 0.030))
+        font = _cached_font_bold(size, bold=True)
+        total = sum(draw.textlength(w["word"] + " ", font=font)
+                    for w in words)
+        while total > width * 0.79 and size > 10:
+            size -= 1
+            font = _cached_font_bold(size, bold=True)
+            total = sum(draw.textlength(w["word"] + " ",
+                                        font=font)
+                        for w in words)
+        cx = shot["caption"]["x_px"]
+        cy = shot["caption"]["y_px"]
+        x = cx - total / 2
+        for entry in words:
+            if t < entry["t0"] - 1e-9:
+                break
+            colour = _CEL_CAPTION_WORD \
+                if entry["t0"] - 1e-9 <= t < entry["t1"] - 1e-9 \
+                else _CEL_CAPTION
+            draw.text((x, cy), entry["word"], font=font,
+                      fill=colour, stroke_width=2,
+                      stroke_fill=_CEL_INK)
+            x += draw.textlength(entry["word"] + " ", font=font)
+    # The Shorts safe-zone guide, dashed, and the shot label.
+    m = int(round(width * 0.05))
+    zx1 = int(width * 0.84)
+    zy1 = int(height * 0.80)
+    dash, gap = 8, 6
+    for x0 in range(m, zx1, dash + gap):
+        draw.line([(x0, m),
+                   (min(x0 + dash, zx1), m)],
+                  fill=_CEL_SAFE, width=1)
+        draw.line([(x0, zy1),
+                   (min(x0 + dash, zx1), zy1)],
+                  fill=_CEL_SAFE, width=1)
+    for y0 in range(m, zy1, dash + gap):
+        draw.line([(m, y0), (m, min(y0 + dash, zy1))],
+                  fill=_CEL_SAFE, width=1)
+        draw.line([(zx1, y0), (zx1, min(y0 + dash, zy1))],
+                  fill=_CEL_SAFE, width=1)
+    label_font = _cached_font(max(11, round(height * 0.014)))
+    draw.text((m + 4, m + 4),
+              shot["id"] + " · " + shot["world"] + " · "
+              + str(round(t, 2)) + "s", font=label_font,
+              fill=_CEL_INK, stroke_width=2,
+              stroke_fill=(255, 255, 255))
+    return np.asarray(img)
+
+
+def papercraft_frame_hash(plan, t):
+    """SHA-256 of one papercraft frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_papercraft_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_papercraft_reel(plan, out_dir,
+                           filename="papercraft.mp4",
+                           overwrite=False, t0=None, t1=None):
+    """Render the papercraft spreads to MP4 + JSON.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint
+    and shots. ``t0``/``t1`` render one window (the skill's own
+    workflow tests a short span before the full render) and
+    default to the whole story. Before encoding, the mid-window
+    frame hash is computed twice and compared, proving the
+    render path is deterministic. Frames stream to a local
+    ffmpeg (libx264, yuv444p, crf 8, one thread, faststart, no
+    audio). A ``papercraft.json`` is written next to the MP4
+    with every spread, its pieces and words, for review
+    without playing the video. Returns a JSON-serialisable
+    report. Refuses to overwrite an existing MP4 unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import json
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["papercraft plan must be a dict"]
+        raise ValueError("papercraft plan not ok: "
+                         + "; ".join(errors))
+    expect = papercraft_scene_plan(
+        plan["lines_in"], plan["duration_s"],
+        fps=plan["fps"], width=plan["width"],
+        height=plan["height"], seed=plan["seed"],
+        min_pace_wps=plan["min_pace_wps"],
+        max_pace_wps=plan["max_pace_wps"],
+        max_lines=plan["max_lines"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "papercraft plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["shots"] != plan["shots"]:
+        raise ValueError(
+            "papercraft plan shots mismatch: "
+            "the embedded shots do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration_s"]
+    t0 = 0.0 if t0 is None else t0
+    t1 = duration if t1 is None else t1
+    if not _scene_json_number(t0) or not _scene_json_number(t1) \
+            or not 0.0 <= float(t0) < float(t1) <= duration:
+        raise ValueError("render window must satisfy "
+                         "0 <= t0 < t1 <= duration ("
+                         + str(round(duration, 3)) + " s)")
+    t0, t1 = float(t0), float(t1)
+    window = t1 - t0
+    total_frames = int(round(window * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(str(out_mp4) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_papercraft_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_papercraft_frame must return "
+                "a uint8 array of shape (" + str(height) + ", "
+                + str(width) + ", 3), got shape " + str(arr.shape)
+                + " dtype " + str(arr.dtype))
+        return arr
+
+    mid = t0 + window / 2.0
+    deterministic = (papercraft_frame_hash(plan, mid)
+                     == papercraft_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", str(width) + "x" + str(height),
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv444p", "-crf", "8",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame_i in range(total_frames):
+            t = t0 + frame_i / fps
+            proc.stdin.write(_draw(t).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read()
+        if proc.wait() != 0:
+            raise RuntimeError(
+                "ffmpeg failed: " + stderr.decode(
+                    "utf-8", "replace").strip()[-500:])
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    paper_json = os.path.join(out_dir, "papercraft.json")
+    with open(paper_json, "w", encoding="utf-8") as fh:
+        json.dump({"ok": True,
+                   "shots": plan["shots"],
+                   "duration_s": plan["duration_s"],
+                   "total_frames": plan["total_frames"],
+                   "shot_count": plan["shot_count"],
+                   "piece_count": plan["piece_count"],
+                   "hero_count": plan["hero_count"],
+                   "fps": fps, "width": width, "height": height,
+                   "fingerprint": plan["fingerprint"],
+                   "local_only": True, "paid_routes": False,
+                   "network_routes": False},
+                  fh, indent=2, sort_keys=True,
+                  ensure_ascii=False)
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    json_digest = hashlib.sha256()
+    with open(paper_json, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            json_digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(window),
+            "full_duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "t0": t0, "t1": t1,
+            "papercraft_json": str(paper_json),
+            "papercraft_json_sha256": json_digest.hexdigest(),
+            "shot_count": plan["shot_count"],
+            "piece_count": plan["piece_count"],
+            "hero_count": plan["hero_count"],
             "deterministic": bool(deterministic),
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,

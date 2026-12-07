@@ -53,6 +53,10 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            delivery_approval_plan,
                            delivery_preset_plan, doubt_proof_plan,
                            cel_story_frame_hash,
+                           draw_papercraft_frame,
+                           papercraft_frame_hash,
+                           papercraft_scene_plan,
+                           render_papercraft_reel,
                            cel_story_plan,
                            draw_cel_story_frame,
                            draw_flip_frame,
@@ -1935,6 +1939,73 @@ def main():
             "w", encoding="utf-8") as fh:
         json.dump(_cel_video, fh, indent=2, ensure_ascii=False)
 
+
+    # Papercraft pop-up scenes: cardstock pieces fold up on
+    # hinges from a printed ground, soft world-tinted shadows,
+    # a tilt-shift macro lens on the hero, captions on the top
+    # paper margin.
+    _paper_lines = [
+        {"id": "forest-page",
+         "text": "Paper trees fold up from the page",
+         "t0": 0.0, "t1": 3.5, "world": "forest",
+         "pieces": [
+             {"kind": "flat", "x": 0.12, "y": 0.55, "w": 0.16,
+              "h": 0.22, "colour": (52, 96, 62),
+              "accent": (214, 130, 62), "rise": 0.5},
+             {"kind": "cross", "x": 0.32, "y": 0.50, "w": 0.18,
+              "h": 0.30, "colour": (40, 80, 52),
+              "accent": (240, 220, 180), "rise": 0.7},
+             {"kind": "box", "x": 0.58, "y": 0.48, "w": 0.24,
+              "h": 0.32, "colour": (168, 120, 86),
+              "accent": (255, 214, 120), "rise": 0.9,
+              "hero": True}],
+         "caption": {"x": 0.5, "y": 0.10}},
+        {"id": "snow-town",
+         "text": "Snow falls on the paper town",
+         "t0": 3.5, "t1": 7.0, "world": "snow",
+         "pieces": [
+             {"kind": "dome", "x": 0.15, "y": 0.58, "w": 0.20,
+              "h": 0.22, "colour": (200, 216, 232),
+              "accent": (190, 60, 60), "rise": 0.6},
+             {"kind": "bridge", "x": 0.40, "y": 0.55, "w": 0.26,
+              "h": 0.18, "colour": (150, 120, 90),
+              "accent": (58, 92, 140), "rise": 0.8},
+             {"kind": "flat", "x": 0.72, "y": 0.50, "w": 0.12,
+              "h": 0.30, "colour": (240, 200, 90),
+              "accent": (255, 240, 200), "rise": 0.5,
+              "hero": True}],
+         "caption": {"x": 0.5, "y": 0.10}},
+    ]
+    _paper_plan = papercraft_scene_plan(_paper_lines, 7.0)
+    assert _paper_plan["ok"], _paper_plan["errors"]
+    _paper_video = render_papercraft_reel(
+        _paper_plan, os.path.join(OUT_DIR, "papercraft"),
+        t0=0.0, t1=7.0, overwrite=True)
+    _paper_delivery = verify_delivery(
+        _paper_video["out_mp4"],
+        {"duration_s": 7.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert _paper_delivery["ok"], _paper_delivery
+    _paper_video["delivery"] = _paper_delivery
+    print("papercraft:", _paper_video["frames"],
+          "frames,", _paper_video["shot_count"],
+          "spreads,", _paper_video["piece_count"],
+          "pieces,", _paper_video["hero_count"],
+          "heroes, delivery ok:", _paper_delivery["ok"])
+    print("wrote", _paper_video["out_mp4"],
+          _paper_video["sha256"][:16])
+    from PIL import Image as _PaperImage
+
+    _paper_still = draw_papercraft_frame(_paper_plan, 1.0)
+    _PaperImage.fromarray(_paper_still).save(os.path.join(
+        OUT_DIR, "papercraft", "papercraft_t10.png"))
+    _paper_still = draw_papercraft_frame(_paper_plan, 5.0)
+    _PaperImage.fromarray(_paper_still).save(os.path.join(
+        OUT_DIR, "papercraft", "papercraft_t50.png"))
+    with open(os.path.join(
+            OUT_DIR, "papercraft_report.json"),
+            "w", encoding="utf-8") as fh:
+        json.dump(_paper_video, fh, indent=2, ensure_ascii=False)
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
     wire_elements = [
