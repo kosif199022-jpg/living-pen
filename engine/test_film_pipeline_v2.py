@@ -6856,6 +6856,103 @@ def test_render_lower_third_with_proof():
         assert proven["sha256"] == plain["sha256"]
 
 
+def test_rhythm_sheet_plan_refuses_bad_hook_burst_and_off_grid_cut():
+    from film_pipeline import beat_grid_plan, rhythm_sheet_plan
+    grid = beat_grid_plan(120, 6.0, fps=24)
+    assert grid["ok"], grid["errors"]
+    assert grid["beat_count"] == 12
+    assert grid["beat_s"] == 0.5
+    assert grid["bar_starts"] == [0.0, 2.0, 4.0]
+    shots = [{"name": "Hook", "start": 0.0, "end": 1.5},
+             {"name": "Body", "start": 1.5, "end": 3.0},
+             {"name": "Burst", "start": 3.0, "end": 6.0}]
+    # Hook after 3 seconds is refused.
+    late_hook = rhythm_sheet_plan(grid, shots, hook_s=3.5, burst_s=3.0)
+    assert late_hook["ok"] is False
+    assert any("hook" in e for e in late_hook["errors"])
+    # Burst outside the middle third (2.0..4.0 s) is refused.
+    late_burst = rhythm_sheet_plan(grid, shots, hook_s=1.0, burst_s=5.0)
+    assert late_burst["ok"] is False
+    assert any("burst" in e for e in late_burst["errors"])
+    # A cut off the beat grid is refused, with the miss named.
+    off_grid = [{"name": "Hook", "start": 0.0, "end": 1.3},
+                {"name": "Body", "start": 1.3, "end": 3.0},
+                {"name": "Burst", "start": 3.0, "end": 6.0}]
+    bad_cut = rhythm_sheet_plan(grid, off_grid, hook_s=1.0, burst_s=3.0)
+    assert bad_cut["ok"] is False
+    assert any("off the beat grid" in e for e in bad_cut["errors"])
+    assert any("0.2" in e for e in bad_cut["errors"])
+    # A gap between shots is refused.
+    gapped = [{"name": "Hook", "start": 0.0, "end": 1.5},
+              {"name": "Body", "start": 2.0, "end": 3.0},
+              {"name": "Burst", "start": 3.0, "end": 6.0}]
+    bad_gap = rhythm_sheet_plan(grid, gapped, hook_s=1.0, burst_s=3.0)
+    assert bad_gap["ok"] is False
+    # The good sheet is ok: hook on beat 2, burst on beat 6,
+    # one beat of rest at 2.5 s before it.
+    plan = rhythm_sheet_plan(grid, shots, hook_s=1.0, burst_s=3.0)
+    assert plan["ok"], plan["errors"]
+    assert plan["hook_beat"] == 2
+    assert plan["burst_beat"] == 6
+    assert plan["rest_beat_s"] == 2.5
+    assert plan["rest_beat"] == 5
+    assert plan["shot_count"] == 3
+
+
+def test_rhythm_frame_hash_is_deterministic():
+    from film_pipeline import (beat_grid_plan, draw_rhythm_frame,
+                               rhythm_frame_hash, rhythm_sheet_plan)
+    grid = beat_grid_plan(120, 6.0, fps=24)
+    plan = rhythm_sheet_plan(
+        grid,
+        shots=[{"name": "Hook", "start": 0.0, "end": 1.5},
+               {"name": "Body", "start": 1.5, "end": 3.0},
+               {"name": "Burst", "start": 3.0, "end": 6.0}],
+        hook_s=1.0, burst_s=3.0)
+    assert plan["ok"], plan["errors"]
+    frame = draw_rhythm_frame(plan, 2.5)
+    assert frame.size == (540, 960)
+    assert frame.mode == "RGB"
+    assert rhythm_frame_hash(plan, 2.5) \
+        == rhythm_frame_hash(plan, 2.5)
+    assert rhythm_frame_hash(plan, 2.5) \
+        != rhythm_frame_hash(plan, 4.0)
+
+
+def test_render_rhythm_reel_bytes_are_stable():
+    import tempfile
+
+    from film_pipeline import (beat_grid_plan, render_rhythm_reel,
+                               rhythm_sheet_plan)
+    grid = beat_grid_plan(120, 6.0, fps=24)
+    plan = rhythm_sheet_plan(
+        grid,
+        shots=[{"name": "Hook", "start": 0.0, "end": 1.5},
+               {"name": "Body", "start": 1.5, "end": 3.0},
+               {"name": "Burst", "start": 3.0, "end": 6.0}],
+        hook_s=1.0, burst_s=3.0)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        first = render_rhythm_reel(
+            plan, os.path.join(tmp, "a"), overwrite=True)
+        second = render_rhythm_reel(
+            plan, os.path.join(tmp, "b"), overwrite=True)
+        assert first["ok"] and second["ok"]
+        assert first["frames"] == 144
+        assert first["deterministic"] is True
+        assert first["sha256"] == second["sha256"]
+        # A tampered fingerprint is refused at the render gate.
+        tampered = dict(plan)
+        tampered["fingerprint"] = "0" * 64
+        try:
+            render_rhythm_reel(
+                tampered, os.path.join(tmp, "c"), overwrite=True)
+        except ValueError as exc:
+            assert "fingerprint mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered plan was not refused")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

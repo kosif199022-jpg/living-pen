@@ -345,6 +345,14 @@ __all__ = [
     "draw_reading_frame",
     "reading_frame_hash",
     "render_reading_reel",
+    # Beat grid + rhythm sheet (alchaincyf/huashu-motion
+    # study, MIT -- model only; beat-grid shape also from the
+    # kuhnhomeuk-cell/procedural-film study, MIT).
+    "beat_grid_plan",
+    "rhythm_sheet_plan",
+    "draw_rhythm_frame",
+    "rhythm_frame_hash",
+    "render_rhythm_reel",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -20213,6 +20221,592 @@ def render_reading_reel(plan, out_dir, filename="reading_reel.mp4",
             "ambience": plan["ambience"],
             "word_count": len(plan["words"]),
             "pages": len(plan["pages"]),
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# ---------------------------------------------------------------------------
+# Beat grid + rhythm sheet (alchaincyf/huashu-motion study, MIT --
+# model only, studied 2026-12-07; the beat-grid shape also from
+# the kuhnhomeuk-cell/procedural-film study, MIT). The rhythm sheet
+# is written before any frame is drawn: the hook lands inside the
+# first 3 seconds, the burst lands in the middle third with one
+# beat of rest before it, and every shot cut lands on a beat.
+# ---------------------------------------------------------------------------
+
+
+def beat_grid_plan(bpm, duration_s, fps=24, beats_per_bar=4):
+    """Plan the film-level beat grid: bpm -> beats -> frames.
+
+    The single time authority for a film. ``beat_s`` is 60/bpm;
+    every beat gets a time and a frame index, every bar start is
+    named, and the total frame count is fixed here so a shot cut
+    can be checked against the grid instead of against a clock
+    that drifts. Returns ``{"ok": True, "fingerprint": ...}``
+    or ``{"ok": False, "errors": [...]}``.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not _scene_json_number(bpm) or not 40.0 <= float(bpm) <= 240.0:
+        errors.append("bpm must be a number 40..240")
+        return plan
+    if not _scene_json_number(duration_s) \
+            or not 0.5 <= float(duration_s) <= 600.0:
+        errors.append("duration_s must be a number 0.5..600.0")
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not isinstance(beats_per_bar, int) \
+            or isinstance(beats_per_bar, bool) \
+            or not 2 <= beats_per_bar <= 8:
+        errors.append("beats_per_bar must be an integer 2..8")
+        return plan
+    bpm = float(bpm)
+    duration_s = float(duration_s)
+    beat_s = 60.0 / bpm
+    beats = []
+    t = 0.0
+    while t < duration_s - 1e-9:
+        beats.append({"beat": len(beats),
+                      "t": round(t, 6),
+                      "frame": int(round(t * fps)),
+                      "bar_start": len(beats) % beats_per_bar == 0})
+        t += beat_s
+    total_frames = int(round(duration_s * fps))
+    fingerprint = hashlib.sha256(json.dumps(
+        {"bpm": bpm, "duration_s": duration_s, "fps": fps,
+         "beats_per_bar": beats_per_bar},
+        sort_keys=True).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "errors": [],
+                 "fingerprint": fingerprint,
+                 "bpm": bpm, "duration": duration_s,
+                 "duration_s": duration_s, "fps": fps,
+                 "beats_per_bar": beats_per_bar,
+                 "beat_s": beat_s, "beats": beats,
+                 "beat_count": len(beats),
+                 "bar_starts": [b["t"] for b in beats
+                                if b["bar_start"]],
+                 "total_frames": total_frames})
+    return plan
+
+
+def rhythm_sheet_plan(grid_plan, shots, hook_s, burst_s, fps=None,
+                      width=540, height=960):
+    """Turn a beat grid into a huashu-motion rhythm sheet.
+
+    The sheet is written before any frame is drawn: the hook must
+    land on a beat inside the first 3 seconds, the burst must land
+    on a beat inside the middle third of the film, the beat right
+    before the burst is a rest beat (the loudest hit is preceded
+    by one beat of pause), and the shots must tile the whole film
+    with every cut on a beat. Each shot name must fit its own bar
+    at the real font size. Returns ``{"ok": True,
+    "fingerprint": ...}`` or ``{"ok": False, "errors": [...]}``.
+    """
+    import hashlib
+    import json
+
+    from PIL import Image, ImageDraw
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(grid_plan, dict) or not grid_plan.get("ok") \
+            or "fingerprint" not in grid_plan:
+        errors.append("grid_plan must be an ok beat_grid_plan")
+        return plan
+    try:
+        fresh_grid = beat_grid_plan(
+            grid_plan["bpm"], grid_plan["duration_s"],
+            fps=grid_plan["fps"],
+            beats_per_bar=grid_plan["beats_per_bar"])
+    except (ValueError, TypeError, KeyError) as exc:
+        errors.append("grid_plan is not a valid beat grid: " + str(exc))
+        return plan
+    if not fresh_grid["ok"] \
+            or fresh_grid["fingerprint"] != grid_plan["fingerprint"]:
+        errors.append("grid_plan does not match a fresh beat grid")
+        return plan
+    duration = float(grid_plan["duration_s"])
+    beat_s = float(grid_plan["beat_s"])
+    beat_times = [b["t"] for b in grid_plan["beats"]]
+
+    def _on_beat(value):
+        return any(abs(value - bt) <= 1e-6 for bt in beat_times) \
+            or abs(value - duration) <= 1e-9
+
+    def _beat_index(value):
+        for b in grid_plan["beats"]:
+            if abs(value - b["t"]) <= 1e-6:
+                return b["beat"]
+        return None
+
+    if fps is None:
+        fps = grid_plan["fps"]
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if fps != grid_plan["fps"]:
+        errors.append("fps must match the beat grid fps "
+                      + str(grid_plan["fps"]))
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    if not _scene_json_number(hook_s) \
+            or not 0.0 < float(hook_s) <= 3.0:
+        errors.append("hook_s must be a number 0..3.0, inside the "
+                      "first 3 seconds")
+        return plan
+    hook_s = float(hook_s)
+    if not _on_beat(hook_s):
+        errors.append("hook_s " + str(hook_s)
+                      + " is not on a beat of the grid")
+        return plan
+    third = duration / 3.0
+    if not _scene_json_number(burst_s) \
+            or not third <= float(burst_s) <= 2.0 * third:
+        errors.append("burst_s must be a number inside the middle "
+                      "third " + str(round(third, 3)) + ".."
+                      + str(round(2.0 * third, 3)) + " s")
+        return plan
+    burst_s = float(burst_s)
+    if not _on_beat(burst_s):
+        errors.append("burst_s " + str(burst_s)
+                      + " is not on a beat of the grid")
+        return plan
+    burst_beat = _beat_index(burst_s)
+    if burst_beat is None or burst_beat < 1:
+        errors.append("burst_s needs a beat before it for the rest")
+        return plan
+    rest_beat_s = round(burst_s - beat_s, 6)
+    if not isinstance(shots, list) or not shots:
+        errors.append("shots must be a non-empty list")
+        return plan
+    clean_shots = []
+    for si, shot in enumerate(shots):
+        if not isinstance(shot, dict):
+            errors.append("shot " + str(si) + " must be a dict")
+            return plan
+        name = str(shot.get("name", "")).strip()
+        if not name or len(name) > 40:
+            errors.append("shot " + str(si) + " name must be a "
+                          "non-empty string of at most 40 characters")
+            return plan
+        start = shot.get("start")
+        end = shot.get("end")
+        if not _scene_json_number(start) \
+                or not _scene_json_number(end):
+            errors.append("shot " + str(si) + " start/end must be "
+                          "numbers")
+            return plan
+        start = float(start)
+        end = float(end)
+        if not 0.0 <= start < end <= duration:
+            errors.append("shot " + str(si) + " must lie inside "
+                          "0.." + str(duration) + " s")
+            return plan
+        if not _on_beat(start) or not _on_beat(end):
+            off = start if not _on_beat(start) else end
+            nearest = min(beat_times + [duration],
+                          key=lambda bt: abs(bt - off))
+            errors.append("shot " + str(si) + " cut at "
+                          + str(off) + " s is off the beat grid by "
+                          + str(round(abs(off - nearest), 3))
+                          + " s (nearest beat "
+                          + str(nearest) + " s)")
+            return plan
+        clean_shots.append({"name": name, "start": start,
+                            "end": end})
+    if abs(clean_shots[0]["start"]) > 1e-9:
+        errors.append("first shot must start at 0.0 s")
+        return plan
+    if abs(clean_shots[-1]["end"] - duration) > 1e-9:
+        errors.append("last shot must end at " + str(duration) + " s")
+        return plan
+    for si in range(1, len(clean_shots)):
+        if abs(clean_shots[si]["start"]
+               - clean_shots[si - 1]["end"]) > 1e-9:
+            errors.append("shot " + str(si) + " starts at "
+                          + str(clean_shots[si]["start"])
+                          + " s but the previous shot ends at "
+                          + str(clean_shots[si - 1]["end"]) + " s")
+            return plan
+    # Typography preflight with the real font, shared with the
+    # frame draw: a shot name wider than its own bar is refused
+    # here, not clipped in the finished MP4.
+    margin = max(18, round(width * 0.067))
+    span = width - 2 * margin
+    chip_px = max(16, round(width * 0.035))
+    scratch = Image.new("RGB", (width, height), (0, 0, 0))
+    scratch_draw = ImageDraw.Draw(scratch)
+    for shot in clean_shots:
+        bar_w = (shot["end"] - shot["start"]) / duration * span
+        font = _reading_font_for(shot["name"], chip_px, bold=True)
+        rtl = _reading_is_arabic(shot["name"])
+        if scratch_draw.textlength(
+                shot["name"], font=font,
+                direction="rtl" if rtl else "ltr",
+                language="ar" if rtl else None) > bar_w - 20:
+            errors.append("shot " + repr(shot["name"])
+                          + " name is wider than its bar ("
+                          + str(round(bar_w, 1)) + " px)")
+            return plan
+    fingerprint = hashlib.sha256(json.dumps(
+        {"grid": grid_plan["fingerprint"], "shots": clean_shots,
+         "hook_s": hook_s, "burst_s": burst_s, "fps": fps,
+         "width": width, "height": height},
+        sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "errors": [],
+                 "fingerprint": fingerprint,
+                 "grid_fingerprint": grid_plan["fingerprint"],
+                 "bpm": grid_plan["bpm"], "duration": duration,
+                 "duration_s": duration, "fps": fps,
+                 "beats_per_bar": grid_plan["beats_per_bar"],
+                 "beat_s": beat_s, "beats": grid_plan["beats"],
+                 "beat_count": grid_plan["beat_count"],
+                 "bar_starts": grid_plan["bar_starts"],
+                 "total_frames": grid_plan["total_frames"],
+                 "shots": clean_shots,
+                 "shot_count": len(clean_shots),
+                 "hook_s": hook_s,
+                 "hook_beat": _beat_index(hook_s),
+                 "burst_s": burst_s, "burst_beat": burst_beat,
+                 "rest_beat_s": rest_beat_s,
+                 "rest_beat": burst_beat - 1,
+                 "width": width, "height": height})
+    return plan
+
+
+def draw_rhythm_frame(plan, t):
+    """One rhythm-sheet frame: beat grid, hook, rest, burst, shots.
+
+    A navy blueprint sheet: the beat grid runs across the middle
+    with bar starts taller and gold, the hook zone covers the
+    first 3 seconds in gold, the rest beat is a hollow circle one
+    beat before the burst diamond, and the shots sit below as
+    bars with their names. The playhead rides the grid and the
+    active shot is outlined in gold. A pure function of
+    ``(plan, t)`` -- the same ``t`` always draws the same frame.
+    """
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        raise ValueError("rhythm sheet plan must be an ok plan")
+    if not _scene_json_number(t) or not 0.0 <= float(t) \
+            <= plan["duration"]:
+        raise ValueError("t must be within the reel duration")
+    t = float(t)
+    width, height = plan["width"], plan["height"]
+    duration = plan["duration"]
+    frame = Image.new("RGBA", (width, height), (8, 14, 30, 255))
+    draw = ImageDraw.Draw(frame, "RGBA")
+    margin = max(18, round(width * 0.067))
+    span = width - 2 * margin
+    title_px = max(20, round(width * 0.045))
+    chip_px = max(16, round(width * 0.035))
+    gold = (255, 176, 92)
+    white = (235, 235, 225)
+    dim = (120, 120, 130)
+    navy_card = (20, 32, 60)
+    navy_active = (40, 54, 90)
+
+    def _x(seconds):
+        return margin + seconds / duration * span
+
+    title_font = _reading_font_for("RHYTHM SHEET", title_px,
+                                   bold=True)
+    draw.text((margin, margin), "RHYTHM SHEET",
+              font=title_font, fill=white)
+    meta = str(int(plan["bpm"])) + " BPM - " \
+        + str(plan["duration"]) + "s - " \
+        + str(plan["beat_count"]) + " beats"
+    meta_font = _reading_font_for(meta, chip_px, bold=True)
+    draw.text((margin, margin + title_px + 10), meta,
+              font=meta_font, fill=dim)
+    band_y0 = round(height * 0.30)
+    band_y1 = round(height * 0.52)
+    cy = (band_y0 + band_y1) // 2
+    draw.rounded_rectangle([margin, band_y0,
+                            width - margin, band_y1],
+                           radius=12, fill=(16, 26, 48, 255))
+    # Hook zone: the first 3 seconds, a gold wash. PIL's
+    # ImageDraw does not alpha-blend on an RGBA image, so the
+    # wash goes on its own layer and is composited in -- drawn
+    # straight on the frame it lands opaque and swallows the
+    # grid, the hook diamond and its label.
+    wash = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    wash_draw = ImageDraw.Draw(wash)
+    wash_draw.rectangle([_x(0.0), band_y0, _x(3.0), band_y1],
+                        fill=gold + (38,))
+    frame = Image.alpha_composite(frame, wash)
+    draw = ImageDraw.Draw(frame, "RGBA")
+    hook_font = _reading_font_for("HOOK", chip_px, bold=True)
+    draw.text((margin, band_y0 - chip_px - 16), "HOOK",
+              font=hook_font, fill=gold)
+    # Beat ticks: bar starts taller and gold, the rest plain.
+    for beat in plan["beats"]:
+        bx = _x(beat["t"])
+        if beat["bar_start"]:
+            draw.line([(bx, cy - 52), (bx, cy + 52)],
+                      fill=gold, width=3)
+        else:
+            draw.line([(bx, cy - 28), (bx, cy + 28)],
+                      fill=(200, 200, 210), width=2)
+    # Bar numbers under the bar starts, clamped inside the band.
+    bar_font = _reading_font_for("1", chip_px)
+    for bi, bar_t in enumerate(plan["bar_starts"]):
+        label = str(bi + 1)
+        lw = draw.textlength(label, font=bar_font)
+        lx = min(max(_x(bar_t) - lw / 2, margin + 4),
+                 width - margin - lw - 4)
+        draw.text((lx, cy + 62), label,
+                  font=bar_font, fill=dim)
+    # Rest beat: hollow circle one beat before the burst.
+    rest_x = _x(plan["rest_beat_s"])
+    draw.ellipse([rest_x - 11, cy - 11, rest_x + 11, cy + 11],
+                 outline=gold, width=3)
+    rest_font = _reading_font_for("REST", chip_px, bold=True)
+    rest_label = "REST 1 beat"
+    rest_w = draw.textlength(rest_label, font=rest_font)
+    draw.text((rest_x - rest_w / 2, band_y0 - chip_px - 16),
+              rest_label, font=rest_font, fill=gold)
+    # Burst: a gold diamond on its beat.
+    burst_x = _x(plan["burst_s"])
+    draw.polygon([(burst_x, cy - 16), (burst_x + 16, cy),
+                  (burst_x, cy + 16), (burst_x - 16, cy)],
+                 fill=gold)
+    burst_font = _reading_font_for("BURST", chip_px, bold=True)
+    burst_label = "BURST"
+    burst_w = draw.textlength(burst_label, font=burst_font)
+    draw.text((burst_x - burst_w / 2, band_y1 + 10),
+              burst_label, font=burst_font, fill=gold)
+    # Hook diamond on its beat.
+    hook_x = _x(plan["hook_s"])
+    draw.polygon([(hook_x, cy - 12), (hook_x + 12, cy),
+                  (hook_x, cy + 12), (hook_x - 12, cy)],
+                 outline=gold, width=3)
+    # Shot bars below the grid.
+    row_y = band_y1 + 56
+    row_h = 44
+    row_gap = 14
+    for si, shot in enumerate(plan["shots"]):
+        y0 = row_y + si * (row_h + row_gap)
+        active = shot["start"] <= t < shot["end"] \
+            or (t >= plan["duration"] and si == len(plan["shots"]) - 1)
+        fill = navy_active if active else navy_card
+        outline = gold if active else dim
+        draw.rounded_rectangle([_x(shot["start"]), y0,
+                                _x(shot["end"]), y0 + row_h],
+                               radius=8, fill=fill,
+                               outline=outline,
+                               width=3 if active else 1)
+        name_font = _reading_font_for(shot["name"], chip_px,
+                                      bold=True)
+        rtl = _reading_is_arabic(shot["name"])
+        draw.text((_x(shot["start"]) + 10, y0 + 10),
+                  shot["name"], font=name_font, fill=white)
+        span_label = str(shot["start"]) + "-" \
+            + str(shot["end"]) + "s"
+        span_font = _reading_font_for(span_label, chip_px - 2)
+        span_w = draw.textlength(span_label, font=span_font)
+        if _x(shot["end"]) - _x(shot["start"]) - 20 - span_w > 60:
+            draw.text((_x(shot["end"]) - span_w - 10, y0 + 12),
+                      span_label, font=span_font, fill=dim)
+    # Playhead rides the grid and the shot bars.
+    play_x = _x(t)
+    draw.line([(play_x, band_y0 - 8),
+               (play_x, row_y + len(plan["shots"]) * (row_h + row_gap))],
+              fill=gold, width=3)
+    draw.polygon([(play_x - 8, band_y0 - 8),
+                  (play_x + 8, band_y0 - 8),
+                  (play_x, band_y0 + 4)], fill=gold)
+    # Clock readout + progress bar.
+    beat_now = sum(1 for b in plan["beats"] if b["t"] <= t)
+    bar_now = (beat_now - 1) // plan["beats_per_bar"] + 1 \
+        if beat_now else 1
+    clock = "t=" + str(round(t, 2)) + "s / " \
+        + str(plan["duration"]) + "s - beat " \
+        + str(beat_now) + "/" + str(plan["beat_count"]) \
+        + " - bar " + str(bar_now)
+    clock_font = _reading_font_for(clock, chip_px)
+    draw.text((margin, height - 150), clock,
+              font=clock_font, fill=white)
+    bar_y = height - 90
+    draw.rectangle([margin, bar_y, width - margin, bar_y + 8],
+                   fill=(90, 95, 110))
+    fill_w = span * (t / duration)
+    if fill_w > 0:
+        draw.rectangle([margin, bar_y,
+                        margin + fill_w, bar_y + 8], fill=gold)
+    return frame.convert("RGB")
+
+
+def rhythm_frame_hash(plan, t):
+    """SHA-256 of one rhythm-sheet frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_rhythm_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_rhythm_reel(plan, out_dir,
+                       filename="rhythm_sheet.mp4",
+                       overwrite=False):
+    """Render a rhythm-sheet reel to MP4.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint.
+    Before encoding, the mid-time frame hash is computed twice
+    and compared, proving the render path is deterministic.
+    Frames stream to a local ffmpeg (libx264, yuv420p, 4 Mbps,
+    faststart, no audio). Returns a JSON-serialisable report.
+    Refuses to overwrite an existing MP4 unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["rhythm sheet plan must be a dict"]
+        raise ValueError("rhythm sheet plan not ok: "
+                         + "; ".join(errors))
+    expect_grid = beat_grid_plan(
+        plan["bpm"], plan["duration_s"], fps=plan["fps"],
+        beats_per_bar=plan["beats_per_bar"])
+    if not expect_grid["ok"] \
+            or expect_grid["fingerprint"] \
+            != plan["grid_fingerprint"]:
+        raise ValueError(
+            "rhythm sheet plan grid fingerprint mismatch: "
+            "the embedded beat grid does not match the plan")
+    expect = rhythm_sheet_plan(
+        expect_grid, shots=plan["shots"], hook_s=plan["hook_s"],
+        burst_s=plan["burst_s"], fps=plan["fps"],
+        width=plan["width"], height=plan["height"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "rhythm sheet plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["shots"] != plan["shots"]:
+        raise ValueError(
+            "rhythm sheet plan shots mismatch: "
+            "the embedded shot list does not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration"]
+    total_frames = int(round(duration * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(str(out_mp4) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_rhythm_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_rhythm_frame must return a uint8 "
+                "array of shape (" + str(height) + ", " + str(width)
+                + ", 3), got shape " + str(arr.shape)
+                + " dtype " + str(arr.dtype))
+        return arr
+
+    mid = duration / 2
+    # The hash helper is the determinism proof, as in every other
+    # renderer in this module: the same frame drawn twice must hash
+    # the same, so a drifting draw is caught here instead of in the
+    # encoded bytes.
+    deterministic = (rhythm_frame_hash(plan, mid)
+                     == rhythm_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", str(width) + "x" + str(height),
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p",
+           "-b:v", "4000k", "-maxrate", "8000k",
+           "-bufsize", "8000k",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame_i in range(total_frames):
+            t = frame_i / fps
+            proc.stdin.write(_draw(t).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read()
+        if proc.wait() != 0:
+            raise RuntimeError(
+                "ffmpeg failed: " + stderr.decode(
+                    "utf-8", "replace").strip()[-500:])
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "bpm": plan["bpm"],
+            "beat_count": plan["beat_count"],
+            "bar_starts": plan["bar_starts"],
+            "shot_count": plan["shot_count"],
+            "hook_s": plan["hook_s"],
+            "hook_beat": plan["hook_beat"],
+            "burst_s": plan["burst_s"],
+            "burst_beat": plan["burst_beat"],
+            "rest_beat_s": plan["rest_beat_s"],
             "deterministic": bool(deterministic),
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,

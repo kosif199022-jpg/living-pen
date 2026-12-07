@@ -38,7 +38,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from film_pipeline import (animatic_plan, causal_arc_plan,
+from film_pipeline import (animatic_plan, beat_grid_plan,
+                           causal_arc_plan,
                            check_word_alignment,
                            concept_contract_plan,
                            continuity_compare_plan,
@@ -59,6 +60,7 @@ from film_pipeline import (animatic_plan, causal_arc_plan,
                            render_lower_third, render_math_explainer, render_motion_ir,
                            render_paper_collage_scene, render_qc_plan,
                            render_reading_reel,
+                           render_rhythm_reel,
                            render_scene_graph, render_scene_json,
                            render_scrub_piece,
                            render_style_batch, render_style_piece,
@@ -70,6 +72,7 @@ from film_pipeline import (animatic_plan, causal_arc_plan,
                            render_workprint,
                            reading_reel_plan,
                            rig_calibration_plan,
+                           rhythm_sheet_plan,
                            run_pipeline, scene_graph_plan,
                            safe_area_contact_sheet_plan, scrub_timeline_plan,
                            story_grammar_plan, style_batch_plan,
@@ -1062,6 +1065,39 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(timeline_video, fh, indent=2, ensure_ascii=False)
 
+    # Rhythm sheet (alchaincyf/huashu-motion model, MIT --
+    # studied 2026-12-07): the sheet is written before any
+    # frame is drawn -- hook on beat 2 (1.0 s, inside 3 s),
+    # burst on beat 6 (3.0 s, middle third), one beat of rest
+    # at 2.5 s before it, every cut on a beat.
+    rhythm_grid = beat_grid_plan(120, 6.0, fps=24)
+    assert rhythm_grid["ok"], rhythm_grid["errors"]
+    rhythm_plan = rhythm_sheet_plan(
+        rhythm_grid,
+        shots=[{"name": "Hook", "start": 0.0, "end": 1.5},
+               {"name": "Body", "start": 1.5, "end": 3.0},
+               {"name": "Burst", "start": 3.0, "end": 6.0}],
+        hook_s=1.0, burst_s=3.0)
+    assert rhythm_plan["ok"], rhythm_plan["errors"]
+    rhythm_video = render_rhythm_reel(
+        rhythm_plan, os.path.join(OUT_DIR, "rhythm_sheet"),
+        overwrite=True)
+    rhythm_delivery = verify_delivery(
+        rhythm_video["out_mp4"],
+        {"duration_s": 6.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert rhythm_delivery["ok"], rhythm_delivery
+    rhythm_video["delivery"] = rhythm_delivery
+    print("rhythm_sheet:", rhythm_video["frames"], "frames,",
+          rhythm_video["beat_count"], "beats,",
+          rhythm_video["shot_count"], "shots, delivery ok:",
+          rhythm_delivery["ok"])
+    print("wrote", rhythm_video["out_mp4"],
+          rhythm_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "rhythm_sheet_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(rhythm_video, fh, indent=2, ensure_ascii=False)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -1092,6 +1128,7 @@ def main():
                    "turntable": turntable_video,
                    "reading_reel": reading_video,
                    "word_timeline": timeline_video,
+                   "rhythm_sheet": rhythm_video,
                    "delivery": delivery_video}, fh, indent=2)
     print("wrote", out)
     return 0
