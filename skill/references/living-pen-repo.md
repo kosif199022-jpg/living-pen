@@ -824,6 +824,75 @@
   DO-NOT-EMBED), markerless-mocap (LOW, MIT). Discovery log
   718 → 766 lines (verified).
 - **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+- **Uploaded this run:** skill.yaml `bc68a5b` (full
+  bc68a5b2f938d142aeb9d35412311d1f8b652a32, parent 4c549a8),
+  skill-refs `3016383` (full
+  3016383ec922e062eb59da82f687191caa8ea735, parent bc68a5b) and docs
+  `175fbaa` (full 175fbaa43dca56d17ea66e5de3f9ce88fa9f041b, parent
+  3016383, HEAD); ls-remote verified HEAD 175fbaa, **865 commits**;
+  commit pages confirm parents chain 4c549a8 → bc68a5b → 3016383 →
+  175fbaa; raw skill.yaml on main shows "615-lesson".
+
+## Verified state 2026-12-08 (lessons demo-repair run, this lessons rotation)
+
+- **Repo:** HEAD `175fbaa` (verified by read-only ls-remote 2026-12-08
+  00:08 +03; **865 commits**) — unchanged since the last run's upload;
+  HEAD held, no new commits before this run.
+- **Lesson-count audit re-run:** main **615 / 24,022 / 6,153**, combined
+  629 / 24,530 / 6,293, gap **0 / 0 / 0**; report
+  `hidden_files/lesson-count-audit-2026-12-07-2355.json`.
+- **Figures scan:** 405 local image refs in counted lessons; 404 resolve;
+  the 1 miss is prose in PROGRESS.md ("no `*.png` files beside the
+  lesson"), not a real figure reference.
+- **Demo sweep (new runner, executable):** all 217 `*demo*.py` in teach/
+  run end-to-end (new `hidden_files/run-all-demos.py`, 8-way parallel,
+  60 s timeout per demo). First run: 213 pass / 3 fail / 1 timeout —
+  every failure was environment, not a lesson bug: `maharat_al_dua_demo`
+  needs cv2 (skill venv), `arabic_shaping_demo` needs arabic-reshaper
+  (teach `.venv-demos`), `aubio_demo` needs aubio 0.4.9 (teach
+  `.venv-aubio` — `.venv-demos` fails it with a NumPy ABI error), and
+  `cairo_vector_demo` is pure PIL/NumPy but its per-pixel loops exceed
+  60 s under 8-way parallel load on 1.5 shared CPUs (passes in ~19 s
+  alone, 15/15). The two SyntaxWarnings in the sweep are deliberate
+  lesson probes (unknown-escape literal check; set-index TypeError
+  inside try/except) — left as-is.
+- **Fixes (2 stale docstrings, this run):** `teach/repos/aubio_demo.py`
+  — run line now `.venv-aubio/bin/python aubio_demo.py` (was `python3`,
+  which fails) and outputs now list the three real wavs
+  (`aubio_demo_clicks/drums/tone.wav`) + result JSON (was the
+  nonexistent `aubio_demo.wav`); `teach/external/arabic_shaping_demo.py`
+  — run line now `teach/.venv-demos/bin/python` (was the gone
+  `/tmp/arabic-venv`, /tmp is ephemeral). Proof re-runs: aubio demo PASS
+  (tempo 121.29 BPM vs 120 target, 7 onsets, 440.0 Hz pitch;
+  `aubio_demo_result.json`); arabic shaping PASS (reshaping + bidi,
+  PNG saved); maharat-al-dua demo 12/12 with the skill venv; cairo
+  demo 15/15.
+- **Runner now venv-aware:** interpreter map (maharat-al-dua → skill
+  venv, aubio → `.venv-aubio`), ModuleNotFoundError retry in
+  `.venv-demos`, per-file timeout (`cairo_vector_demo` 240 s). Full
+  re-run after the fixes: **217/217 pass, 0 fail, 0 timeout**
+  (report `hidden_files/demo-run-report-2026-12-08-0010.json`).
+- **Discovery sweep (subagent, (g)):** 7 repos STUDIED (all first-hand:
+  repo page + README + LICENSE raw + ls-remote): 2boysfromtown
+  anime-amv-maker (MIT, 0 stars, HEAD 987a3ed7 — HIGH; real name is
+  `anime-amv-maker-…-no-ai-images`, the short name does not exist),
+  claude-cuts (MIT, 0 stars, HEAD 51c0cd64 — HIGH), karaoke-video-maker
+  (MIT via raw LICENSE, GitHub says NOASSERTION, 0 stars, HEAD b5c6d1e5
+  — HIGH), code-drawn-anime (MIT, 1 star, HEAD 263023f6 — HIGH),
+  wyattblue/auto-editor (Unlicense, 6,352 stars, HEAD a1add51a — HIGH,
+  model only, Nim), gurungabit/programmatic-reel (NO LICENSE FILE —
+  STUDY-ONLY / DO-NOT-PORT), 2boysfromtown/thinking-radio-skill (MIT via
+  raw LICENSE, 0 stars, HEAD fdade09d — LOW). Top slices queued:
+  AMV beat-detector spec + hitEnv punch/flash formulas → beat_sync.py /
+  film_composite.py; karaoke forced-alignment + round-trip Whisper
+  check → beat_sync.py / caption module; auto-editor label/threshold/
+  margin cut model → film_audio.py; flash-rate/photosensitivity audit
+  REQUIRED in film_check.py v2 before any AMV impact-frame use.
+  Fresh sweep NEW queue: browser-use/video-use (HIGH, MIT, 32,019
+  stars, HEAD 43cfc566 — NEXT study). Discovery log 766 → 847 lines
+  (verified append-only, head intact).
+- **Uploaded this run:** (SHAs filled in after upload — see below.)
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
 
 ## Verified state 2026-12-03 (superseded by the 2026-12-04 state above)
 
