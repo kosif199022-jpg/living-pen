@@ -1618,6 +1618,107 @@ def test_reveal_plans_reject_bad():
         except ValueError: pass
 
 
+def _wireframe_elements():
+    return [
+        {"id": "header", "x": 40, "y": 60, "w": 460, "h": 90,
+         "label": "Chat", "fill": [232, 236, 244]},
+        {"id": "bubble", "x": 40, "y": 170, "w": 360, "h": 150,
+         "label": "Hello", "fill": [255, 176, 92]},
+        {"id": "input", "x": 40, "y": 700, "w": 340, "h": 80,
+         "label": "Type", "fill": [232, 236, 244]},
+        {"id": "send", "x": 400, "y": 700, "w": 100, "h": 80,
+         "label": "Send", "kind": "button", "fill": [120, 180, 220]},
+        {"id": "progress", "x": 40, "y": 820, "w": 460, "h": 30,
+         "kind": "progress", "fill": [150, 220, 170]},
+    ]
+
+def test_wireframe_reveal_renders_deterministic():
+    import os
+    import tempfile
+    from film_pipeline import (render_wireframe_reveal,
+                               verify_delivery,
+                               wireframe_reveal_plan)
+    plan = wireframe_reveal_plan(
+        _wireframe_elements(), fps=24, width=540, height=960,
+        draw_seconds=1.5, land_seconds=1.0, hold_seconds=1.5)
+    assert plan["total_seconds"] == 4.0 and plan["total_frames"] == 96
+    out = tempfile.mkdtemp()
+    first = render_wireframe_reveal(plan, out, overwrite=True)
+    second = render_wireframe_reveal(plan, out, overwrite=True)
+    assert first["sha256"] == second["sha256"]
+    assert first["deterministic"] and first["frames"] == 96
+    assert first["element_count"] == 5
+    delivery = verify_delivery(
+        first["out_mp4"],
+        {"duration_s": 4.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert delivery["ok"], delivery
+
+def test_wireframe_reveal_phases_draw_land_hold():
+    from film_pipeline import (draw_wireframe_reveal_frame,
+                               wireframe_reveal_frame_hash,
+                               wireframe_reveal_plan)
+    plan = wireframe_reveal_plan(
+        _wireframe_elements(), fps=24, width=540, height=960,
+        draw_seconds=1.5, land_seconds=1.0, hold_seconds=1.5)
+    assert wireframe_reveal_frame_hash(plan, 2.0) \
+        == wireframe_reveal_frame_hash(plan, 2.0)
+    assert wireframe_reveal_frame_hash(plan, 0.2) \
+        != wireframe_reveal_frame_hash(plan, 3.9)
+    # At t=0 nothing has drawn yet: the bubble centre is ground.
+    early = draw_wireframe_reveal_frame(plan, 0.0)
+    assert early.getpixel((270, 450)) == (14, 18, 26)
+    # At t=0.2 the header outline is halfway round its
+    # perimeter, so its top edge already carries the wire colour.
+    drawing = draw_wireframe_reveal_frame(plan, 0.2)
+    assert any(drawing.getpixel((x, 60)) == (200, 210, 225)
+               for x in range(60, 480, 10))
+    # In the hold every element is solid glass in its own fill;
+    # the bubble is sampled off-centre so its label cannot
+    # cover the pixel.
+    held = draw_wireframe_reveal_frame(plan, 3.9)
+    assert held.getpixel((60, 180)) == (255, 176, 92)
+    assert held.getpixel((60, 90)) == (232, 236, 244)
+
+def test_wireframe_reveal_refuses_tampered_plan():
+    import copy
+    import tempfile
+    from film_pipeline import (render_wireframe_reveal,
+                               wireframe_reveal_plan)
+    plan = wireframe_reveal_plan(
+        _wireframe_elements(), fps=24, width=540, height=960,
+        draw_seconds=1.5, land_seconds=1.0, hold_seconds=1.5)
+    out = tempfile.mkdtemp()
+    bad = copy.deepcopy(plan)
+    bad["elements"][0]["draw_end"] += 1.0
+    try:
+        render_wireframe_reveal(bad, out)
+        raise AssertionError("tampered element list rendered")
+    except ValueError:
+        pass
+    bad2 = copy.deepcopy(plan)
+    bad2["fingerprint"] = "0" * 64
+    try:
+        render_wireframe_reveal(bad2, out)
+        raise AssertionError("tampered fingerprint rendered")
+    except ValueError:
+        pass
+    for fn in (lambda: wireframe_reveal_plan(
+                   [{"id": "a", "x": 0, "y": 0, "w": 10, "h": 10,
+                     "kind": "spin"}]),
+               lambda: wireframe_reveal_plan(
+                   [{"id": "a", "x": 0, "y": 0, "w": 10, "h": 10,
+                     "fill": (300, 0, 0)}]),
+               lambda: wireframe_reveal_plan(
+                   [{"id": "a", "x": 0, "y": 0, "w": 10, "h": 10,
+                     "fill": "red"}])):
+        try:
+            fn()
+            raise AssertionError("bad reveal element accepted")
+        except ValueError:
+            pass
+
+
 def test_seek_scene_plan_frame_perfect():
     from film_pipeline import seek_scene_plan
     r=seek_scene_plan([

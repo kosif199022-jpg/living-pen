@@ -31,7 +31,9 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       render_budget/glow/lower_third.mp4
       + render_budget_report.json,
       delivery/instagram_reel.mp4 + delivery_report.json,
-      loudness/loudness_demo.mp4 + loudness_report.json.
+      loudness/loudness_demo.mp4 + loudness_report.json,
+      wireframe_reveal/wireframe_reveal.mp4
+      + wireframe_reveal_report.json.
 """
 import json
 import os
@@ -49,6 +51,7 @@ from film_pipeline import (animatic_plan, beat_grid_plan,
                            draw_flip_frame, draw_lower_third_frame,
                            draw_reading_frame,
                            draw_scene_graph_frame,
+                           draw_wireframe_reveal_frame,
                            dual_master_audio_plan,
                            flip_transition_plan, graph_countup_plan,
                            launch_film_structure_plan, launch_pack_plan,
@@ -69,7 +72,8 @@ from film_pipeline import (animatic_plan, beat_grid_plan,
                            render_taste_reel,
                            render_thread_video, render_turntable,
                            render_walkthrough,
-                           render_whiteboard_drawon, render_with_budget,
+                           render_whiteboard_drawon,
+                           render_wireframe_reveal, render_with_budget,
                            render_word_timeline_reel,
                            render_workprint,
                            reading_reel_plan,
@@ -83,6 +87,7 @@ from film_pipeline import (animatic_plan, beat_grid_plan,
                            total_duration,
                            upgrade_manifest_plan, validate_storyboard,
                            verify_delivery, vo_word_budget_plan,
+                           wireframe_reveal_plan,
                            word_timeline_reel_plan,
                            word_timeline_spine_plan)
 
@@ -1202,6 +1207,46 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(rhythm_video, fh, indent=2, ensure_ascii=False)
 
+    # Wireframe reveal: a chat panel draws itself, its glass
+    # pieces land, and the finished UI holds alive.
+    wire_elements = [
+        {"id": "header", "x": 40, "y": 60, "w": 460, "h": 90,
+         "label": "Chat", "fill": [232, 236, 244]},
+        {"id": "bubble", "x": 40, "y": 170, "w": 360, "h": 150,
+         "label": "Hello", "fill": [255, 176, 92]},
+        {"id": "input", "x": 40, "y": 700, "w": 340, "h": 80,
+         "label": "Type", "fill": [232, 236, 244]},
+        {"id": "send", "x": 400, "y": 700, "w": 100, "h": 80,
+         "label": "Send", "kind": "button", "fill": [120, 180, 220]},
+        {"id": "progress", "x": 40, "y": 820, "w": 460, "h": 30,
+         "kind": "progress", "fill": [150, 220, 170]},
+    ]
+    wire_plan = wireframe_reveal_plan(
+        wire_elements, fps=24, width=540, height=960,
+        draw_seconds=1.5, land_seconds=1.0, hold_seconds=1.5)
+    assert wire_plan["ok"], wire_plan
+    wire_video = render_wireframe_reveal(
+        wire_plan, os.path.join(OUT_DIR, "wireframe_reveal"),
+        overwrite=True)
+    wire_delivery = verify_delivery(
+        wire_video["out_mp4"],
+        {"duration_s": 4.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert wire_delivery["ok"], wire_delivery
+    wire_video["delivery"] = wire_delivery
+    print("wireframe_reveal:", wire_video["frames"], "frames,",
+          wire_video["element_count"], "elements, delivery ok:",
+          wire_delivery["ok"])
+    print("wrote", wire_video["out_mp4"],
+          wire_video["sha256"][:16])
+    for stamp, name in ((0.5, "wire_t05.png"), (2.0, "wire_t20.png"),
+                        (3.5, "wire_t35.png")):
+        still = draw_wireframe_reveal_frame(wire_plan, stamp)
+        still.save(os.path.join(OUT_DIR, "wireframe_reveal", name))
+    with open(os.path.join(OUT_DIR, "wireframe_reveal_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(wire_video, fh, indent=2, ensure_ascii=False)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -1233,6 +1278,7 @@ def main():
                    "reading_reel": reading_video,
                    "word_timeline": timeline_video,
                    "rhythm_sheet": rhythm_video,
+                   "wireframe_reveal": wire_video,
                    "delivery": delivery_video}, fh, indent=2)
     print("wrote", out)
     return 0
