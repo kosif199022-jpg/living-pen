@@ -15,11 +15,20 @@ applied to NumPy RGB frames.
   ``film_styles`` recipes (ink wash, watercolor, chalkboard, ukiyoe).
 - ``fade`` — fade to / from black (or any colour) for title cards and
   shot edges.
+- ``shadow_throw_plan`` / ``cast_shadow`` — a cast shadow thrown from
+  a silhouette by the light's elevation: the lower the sun, the
+  longer the shadow (pixelcore v0.2.0 shadow-throw-by-elevation
+  model, MIT — length = height / tan(elevation), direction from the
+  azimuth, edge softening grows with the throw). The shadow is
+  painted from a mask, never from the lit pixels, so the lit figure
+  itself is untouched.
 
 All functions are pure: same frame + same params = same frame out.
 """
 
 from __future__ import annotations
+
+import math
 
 import numpy as np
 from PIL import Image, ImageFilter
@@ -42,6 +51,12 @@ __all__ = [
     "value_layering",
     "low_sun",
     "night_lighting",
+    "GRADE_KNOBS",
+    "grade_knobs_plan",
+    "auto_grade_rounds_plan",
+    # Cast shadow by light elevation (pixelcore v0.2.0 study).
+    "shadow_throw_plan",
+    "cast_shadow",
 ]
 
 # (tint RGB multiplier, brightness add) per time of day.
@@ -273,3 +288,182 @@ def night_lighting(frame, strength=1.0):
     graded = graded * grad[:, None, None]
     out = arr * (1.0 - s) + np.clip(graded, 0, 255) * s
     return _clip_uint8(out)
+
+
+# Ten-knob grade + bounded auto-grade rounds (champ3oy/eddie study,
+# from-scratch model: log->Rec.709 first, then ten knobs; an auto
+# grader re-checks its own render for at most three rounds).
+GRADE_KNOBS = {
+    "exposure": (-3.0, 3.0), "contrast": (-100.0, 100.0),
+    "highlights": (-100.0, 100.0), "shadows": (-100.0, 100.0),
+    "whites": (-100.0, 100.0), "blacks": (-100.0, 100.0),
+    "temperature": (-100.0, 100.0), "tint": (-100.0, 100.0),
+    "vibrance": (-100.0, 100.0), "saturation": (-100.0, 100.0),
+}
+
+
+def grade_knobs_plan(knobs=None, log_profile=None, lut=None):
+    """Validate a ten-knob grade; unknown/out-of-range knobs error,
+    missing knobs default neutral 0 (never silently clamped). A log
+    profile needs a conversion LUT first (built-in only for
+    'd-log-m'); without one that is an error, not a guess."""
+    knobs = dict(knobs or {})
+    unknown = sorted(set(knobs) - set(GRADE_KNOBS))
+    if unknown:
+        raise ValueError(f"unknown grade knobs: {unknown}")
+    out = {}
+    for name, (lo, hi) in GRADE_KNOBS.items():
+        v = float(knobs.get(name, 0.0))
+        if not lo <= v <= hi:
+            raise ValueError(f"{name} {v} outside [{lo}, {hi}]")
+        out[name] = v
+    steps = []
+    if log_profile:
+        prof = str(log_profile).strip().lower().replace(" ", "-")
+        if prof == "d-log-m" and not lut:
+            steps.append("lut:built-in-d-log-m->rec709")
+        elif lut:
+            steps.append(f"lut:{lut}->rec709")
+        else:
+            raise ValueError(
+                f"log profile {log_profile!r} needs a .cube LUT")
+    steps.append("knobs:16-bit-float")
+    return {"knobs": out, "steps": steps,
+            "changed": sorted(k for k, v in out.items() if v != 0.0)}
+
+
+def auto_grade_rounds_plan(round_deltas, max_rounds=3, tolerance=0.5):
+    """Bounded self-check loop: each round's largest knob change is
+    recorded; stop early once a round moves <= tolerance (converged),
+    never run past max_rounds, and report unconverged honestly."""
+    if int(max_rounds) < 1:
+        raise ValueError("max_rounds must be >= 1")
+    deltas = [float(d) for d in round_deltas]
+    if any(d < 0 for d in deltas):
+        raise ValueError("round deltas must be >= 0")
+    used = deltas[:int(max_rounds)]
+    converged_at = next((i + 1 for i, d in enumerate(used)
+                         if d <= float(tolerance)), None)
+    rounds_run = converged_at if converged_at else len(used)
+    return {"rounds_run": rounds_run,
+            "deltas": used[:rounds_run],
+            "converged": converged_at is not None,
+            "capped": converged_at is None and len(deltas) > len(used)}
+
+
+# ---------------------------------------------------------------------------
+# Cast shadow by light elevation (pixelcore v0.2.0 study, MIT, model
+# only — no code copied): a shadow is thrown from an elevated object
+# and its throw is pure geometry. The lower the light, the longer the
+# shadow: length = height / tan(elevation). Overhead light (90 deg)
+# throws no shadow at all; the low sun in LOW_SUN (8 deg) throws one
+# ~7.1x the object's height. The shadow falls away from the light,
+# in the azimuth direction (0 deg = to the right, 90 deg = straight
+# down the frame, measured clockwise in screen coordinates), and its
+# edge softens as the throw grows — a long shadow is a soft shadow.
+# The shadow is painted from a silhouette mask, never from the lit
+# pixels, so the lit figure itself stays untouched.
+# ---------------------------------------------------------------------------
+
+def shadow_throw_plan(elevation_deg, azimuth_deg, height_px,
+                      opacity=0.45, softness_px=None):
+    """Validate a cast-shadow throw and compute its geometry.
+
+    *elevation_deg* in (0, 90]: the light's height above the horizon.
+    *azimuth_deg* in [0, 360): the direction the shadow falls,
+    clockwise from +x (right) in screen coordinates. *height_px* >= 0:
+    the object's height above the ground plane. *opacity* in (0, 1]:
+    how dark the shadow is at its core. *softness_px*: Gaussian blur
+    radius of the shadow edge; defaults to 1.0 + 0.06 * length, so a
+    long throw is a soft throw.
+
+    Returns the plan: elevation / azimuth / height / opacity /
+    ``length_px`` / ``dx_px`` / ``dy_px`` (floats, 3 decimals) /
+    ``blur_radius``. An elevation of 90 deg gives a zero throw.
+    """
+    elev = float(elevation_deg)
+    if not 0.0 < elev <= 90.0:
+        raise ValueError(
+            f"elevation {elev} outside (0, 90] degrees")
+    azim = float(azimuth_deg)
+    if not 0.0 <= azim < 360.0:
+        raise ValueError(f"azimuth {azim} outside [0, 360) degrees")
+    height = float(height_px)
+    if height < 0.0:
+        raise ValueError(f"height {height} must be >= 0")
+    op = float(opacity)
+    if not 0.0 < op <= 1.0:
+        raise ValueError(f"opacity {op} outside (0, 1]")
+    length = height / math.tan(math.radians(elev)) if height else 0.0
+    az = math.radians(azim)
+    dx = length * math.cos(az)
+    dy = length * math.sin(az)
+    if softness_px is None:
+        blur = 1.0 + 0.06 * length
+    else:
+        blur = float(softness_px)
+        if not 0.0 < blur <= 64.0:
+            raise ValueError(f"softness {blur} outside (0, 64]")
+    blur = max(0.5, min(24.0, blur))
+    return {"elevation_deg": elev, "azimuth_deg": azim,
+            "height_px": height, "opacity": op,
+            "length_px": round(length, 3),
+            "dx_px": round(dx, 3), "dy_px": round(dy, 3),
+            "blur_radius": round(blur, 3)}
+
+
+def _shift_mask(mask, dx, dy):
+    """Shift a 2D mask by integer (dx, dy) px; parts that leave the
+    frame are clipped, never wrapped."""
+    h, w = mask.shape
+    out = np.zeros_like(mask)
+    if dx >= 0:
+        sx0, sx1, dx0, dx1 = 0, max(w - dx, 0), dx, w
+    else:
+        sx0, sx1, dx0, dx1 = -dx, w, 0, max(w + dx, 0)
+    if dy >= 0:
+        sy0, sy1, dy0, dy1 = 0, max(h - dy, 0), dy, h
+    else:
+        sy0, sy1, dy0, dy1 = -dy, h, 0, max(h + dy, 0)
+    if sx1 > sx0 and sy1 > sy0:
+        out[dy0:dy1, dx0:dx1] = mask[sy0:sy1, sx0:sx1]
+    return out
+
+
+def cast_shadow(frame, mask, plan, strength=1.0,
+                shadow_colour=(0, 0, 0)):
+    """Paint a cast shadow onto *frame* from a silhouette *mask*.
+
+    *frame* is an HxWx3 or HxWx4 uint8 array. *mask* is an HxW array,
+    0..1 (float) or 0..255 (uint8), 1 where the object stands. *plan*
+    is a ``shadow_throw_plan`` dict: the mask is shifted by its
+    (dx, dy), blurred by its radius, and darkens the frame toward
+    *shadow_colour* at ``plan["opacity"] * strength``. *strength* in
+    [0, 1] blends from the untouched frame. The alpha channel of an
+    RGBA frame is preserved. Pure and deterministic.
+    """
+    s = max(0.0, min(1.0, float(strength)))
+    arr = _as_float(frame)
+    m = np.asarray(mask, dtype=np.float64)
+    if m.ndim != 2 or m.shape != arr.shape[:2]:
+        raise ValueError("mask must be HxW matching the frame")
+    if m.max() > 1.0:
+        m = m / 255.0
+    m = np.clip(m, 0.0, 1.0)
+    if s == 0.0 or not float(plan["opacity"]):
+        return _clip_uint8(arr)
+    dx = int(round(float(plan["dx_px"])))
+    dy = int(round(float(plan["dy_px"])))
+    shifted = _shift_mask(m, dx, dy)
+    blurred = np.asarray(
+        Image.fromarray((shifted * 255.0).astype(np.uint8)).filter(
+            ImageFilter.GaussianBlur(float(plan["blur_radius"]))),
+        dtype=np.float64) / 255.0
+    alpha = blurred * float(plan["opacity"]) * s
+    colour = np.asarray(shadow_colour, dtype=np.float64)
+    rgb = arr[..., :3]
+    shaded = rgb * (1.0 - alpha[..., None]) + colour * alpha[..., None]
+    if arr.shape[2] == 4:
+        return _clip_uint8(np.concatenate(
+            [shaded, arr[..., 3:4]], axis=2))
+    return _clip_uint8(shaded)
