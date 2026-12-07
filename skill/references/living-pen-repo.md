@@ -323,13 +323,67 @@
   mode, verify line count before and after every write.
 - **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
 
+## Verified state 2026-12-07 (lesson-audit format-L run, this lessons rotation)
+
+- **Repo:** HEAD `fd3f01f` (verified by read-only ls-remote 2026-12-07
+  ~22:46 +03; **856 commits**). This run uploads 2 commits: teach
+  `PENDING` (lesson-count-audit.py + PROGRESS.md) and skill-refs
+  `PENDING` (this file). SHAs recorded here after the upload.
+- **Lesson audit — Format L closes a real undercount:** the audit
+  tool (`teach/lesson-count-audit.py`) counted
+  `montage/american-cinematographer-manual.md` as 5 rules: format A
+  counts `### N.` headings, which in this file are subsection titles
+  (Exposure, Lenses, Movement, Lighting, Composition), not rules —
+  the real rules are 24 bold lines `**قاعدة N — …**` (1–24, verified
+  by reading the file). Format L fires only inside the A branch, only
+  when the bold numbers form the complete sequence 1..M with M > the
+  A count, so a stray bold cross-reference can never hijack a genuine
+  A file. Blast radius verified: exactly 2 files in teach/ carry bold
+  `**قاعدة N` lines — the cinematographer file (A 5 → 24) and
+  `directing-actors-weston.md` (format B, already 40 = 40,
+  unaffected). Full-audit re-run: the per_lesson diff is this file
+  only; 0 lessons with zero exercises; 0 duplicate rule numbers.
+- **PROGRESS.md now honest:** the claim is no longer a hardcoded
+  constant in the audit tool — it is read from PROGRESS.md's latest
+  totals line (fallback constants kept for an unparseable file).
+  Morpho table row corrected 10/8 → 28/16 (W10-70 completion, QA46
+  PASS — the completion was already counted; only the table was
+  stale); the six Scribd lessons subtotal corrected 212/59 →
+  230/67. New §539 records the correction. **Verified totals
+  (re-run, report
+  `hidden_files/lesson-count-audit-2026-12-07-2245.json`):** main
+  **615 lessons / 24,022 rules / 6,153 exercises** (was 615 /
+  24,003 / 6,153 before this run; combined with attachments **629 /
+  24,530 / 6,293**). Gap vs the §539 claim: **0 / 0 / 0** on both
+  main and combined — the first zero-gap audit since §538 went stale.
+- **Discovery:** bangtutorial/bang-motion STUDIED (MIT verified,
+  3,576 stars, HEAD c1aa65e — agent skill for browser motion
+  graphics, every deliverable ONE index.html; PORT CANDIDATE —
+  top slice: 8 mechanically checkable anti-PPT checks →
+  film_check.py v2); phantomtonyt/motion-design-skills STUDIED (MIT
+  verified, 33 stars, HEAD 1aba2ac — kinetic-typography + hand-drawn-
+  cartoon read in full; PORT CANDIDATE — top slice: first concrete
+  boil numbers, 3 displacement filters swapped every 2 frames →
+  film_character.py / film_composite.py); 2boysfromtown/
+  hyperframes-motion study DEFERRED (page fetch timed out, not
+  retried; HEAD 9cafc71 verified — stays queued LOW). New queue:
+  imMamdouhaboammar/motion-graphics-skills (81 stars, licence
+  unverified), echris6/motion-video-kit (LOW), LottieFiles/
+  motion-design-skill (LOW). Star updates: make-the-film 684,
+  video-shotcraft 25.1K. Discovery log 619 → 667 lines (append-only,
+  verified).
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
 ## Verified state 2026-12-07 (skill-audit run, this skill rotation)
 
 - **Repo:** HEAD `2fd7983` (verified by read-only ls-remote 2026-12-07
-  ~22:26 +03; **854 commits**). This run uploads docs `api-inventory.md`
-  (sync fix) + skill-refs `living-pen-repo.md` (this file) — SHAs recorded
-  after upload, same pattern as before. The HEAD line in the loopcheck
-  section below was corrected this run from f48de62/853 to 2fd7983/854.
+  ~22:26 +03; **854 commits**). This run uploaded docs `a4544d9` (full
+  a4544d9784c7a98047258ecb3f22875575b774e3 — api-inventory.md, +3/−1,
+  parent 2fd7983) + skill-refs `fd3f01f` (full
+  fd3f01f42529a11f961abc266f3ecdec196fd8ca — this file, +44/−5, parent
+  a4544d9, HEAD); ls-remote verified HEAD fd3f01f, **856 commits**.
+  The HEAD line in the loopcheck section below was corrected this run
+  from f48de62/853 to 2fd7983/854.
 - **Skill audit:** film suite **831/831** across the 18 test files re-run
   live in the skill copy AND the build copy (check-v2 76/76, export-v2
   21/21, pipeline-v2 426/426); unittest trio 86/86; director 67/67 +
