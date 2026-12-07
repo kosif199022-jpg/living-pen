@@ -8,7 +8,10 @@ brand_reveal) plus svg_document were dead code — nothing called them. The
 showcase demo (demo_graphics_v27.py) wires them into a real path; these
 tests pin the contract: every wrapper returns a real SVG fragment, renders
 deterministically, rejects bad input, and svg_document wraps fragments into
-a standalone document that parses as XML.
+a standalone document that parses as XML. The SMIL export tests pin the
+animated form: draw_on / shape_morph export to self-contained animated
+SVGs whose every value matches the module's own measured geometry, and
+certify_animated_svg refuses tampered values, scripts and external hrefs.
 """
 import os
 import sys
@@ -16,7 +19,8 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from graphics_v27 import (brand_reveal, data_viz, draw_on,
+from graphics_v27 import (animated_svg_export, brand_reveal,
+                          certify_animated_svg, data_viz, draw_on,
                           explainer_diagram, neon_glow, particles_svg,
                           retro_pixel, route_map, shape_morph, svg_document,
                           textures, ui_mock)
@@ -105,6 +109,121 @@ def test_svg_document_rejects_non_string_fragment():
 def test_svg_document_rejects_bad_canvas():
     _expect_value_error(lambda: svg_document("<rect/>", 0, 540))
     _expect_value_error(lambda: svg_document("<rect/>", 960, -5))
+
+
+# --- SMIL animated export (svg-animations study, 2026-12-07) ---------------
+
+def test_animated_export_draw_on_certifies():
+    doc = animated_svg_export("draw_on", {}, width=960, height=540)
+    root = ET.fromstring(doc)
+    assert root.tag.endswith("svg")
+    assert root.get("viewBox") == "0 0 960 540"
+    report = certify_animated_svg(doc, "draw_on", {}, width=960, height=540)
+    assert report["ok"], report["failures"]
+    assert report["animates"] == 2  # the default path has two subpaths
+    assert report["loop_seamless"] is None
+
+
+def test_animated_export_draw_on_values_match_measured_lengths():
+    doc = animated_svg_export("draw_on", {}, width=960, height=540)
+    root = ET.fromstring(doc)
+    parents = {c: p for p in root.iter() for c in p}
+    anims = [el for el in root.iter() if el.tag.endswith("animate")]
+    assert len(anims) == 2
+    first, second = anims
+    # The two subpath windows tile the 2 s duration with no gap or overlap.
+    assert second.get("begin") == first.get("dur")
+    total = float(first.get("dur")[:-1]) + float(second.get("dur")[:-1])
+    assert abs(total - 2.0) < 0.02  # begin/dur are _fmt-rounded to 2 decimals
+    # Every animate starts exactly at its path's measured length + 1 px
+    # (the dasharray padding) and ends fully drawn (offset 1).
+    for el in anims:
+        path = parents[el]
+        dash = path.get("stroke-dasharray").split()[0]
+        vals = el.get("values").split(";")
+        assert vals[0] == dash, f"first value {vals[0]} != measured {dash}"
+        assert vals[-1] == "1"
+        assert len(vals) == 9
+        assert el.get("keyTimes").split(";") == [
+            "0", "0.125", "0.25", "0.375", "0.5",
+            "0.625", "0.75", "0.875", "1"]
+
+
+def test_animated_export_draw_on_loop_refused():
+    _expect_value_error(lambda: animated_svg_export("draw_on", {}, loop=True))
+
+
+def test_animated_export_shape_morph_loop_seamless():
+    doc = animated_svg_export("shape_morph", {}, width=960, height=540, loop=True)
+    report = certify_animated_svg(doc, "shape_morph", {}, width=960, height=540)
+    assert report["ok"], report["failures"]
+    assert report["loop_seamless"] is True
+    root = ET.fromstring(doc)
+    anim = next(el for el in root.iter() if el.tag.endswith("animate"))
+    assert anim.get("repeatCount") == "indefinite"
+    vals = anim.get("values").split(";")
+    assert vals[0] == vals[-1]  # returns to the first shape
+    assert vals[0] != vals[1]
+
+
+def test_animated_export_shape_morph_one_shot_freezes():
+    doc = animated_svg_export("shape_morph", {}, width=960, height=540, loop=False)
+    report = certify_animated_svg(doc, "shape_morph", {}, width=960, height=540)
+    assert report["ok"], report["failures"]
+    root = ET.fromstring(doc)
+    anim = next(el for el in root.iter() if el.tag.endswith("animate"))
+    assert anim.get("repeatCount") is None
+    assert anim.get("fill") == "freeze"
+
+
+def test_animated_export_rejects_unsupported_op():
+    _expect_value_error(lambda: animated_svg_export("neon_glow", {}))
+    _expect_value_error(lambda: certify_animated_svg("<svg/>", "neon_glow", {}))
+
+
+def test_animated_export_is_deterministic():
+    for op, loop in (("draw_on", False), ("shape_morph", True)):
+        assert animated_svg_export(op, {}, width=960, height=540, loop=loop) == \
+            animated_svg_export(op, {}, width=960, height=540, loop=loop)
+
+
+def test_certify_rejects_tampered_draw_values():
+    doc = animated_svg_export("draw_on", {}, width=960, height=540)
+    root = ET.fromstring(doc)
+    anim = next(el for el in root.iter() if el.tag.endswith("animate"))
+    vals = anim.get("values").split(";")
+    tampered = doc.replace(f'values="{anim.get("values")}"',
+                           f'values="{vals[0]};99999;{";".join(vals[2:])}"', 1)
+    assert tampered != doc
+    report = certify_animated_svg(tampered, "draw_on", {}, width=960, height=540)
+    assert not report["ok"]
+    assert any("draw_on[0].values" in f for f in report["failures"])
+
+
+def test_certify_rejects_script_and_external_href():
+    doc = animated_svg_export("draw_on", {}, width=960, height=540)
+    with_script = doc.replace("</svg>", "<script>alert(1)</script></svg>")
+    report = certify_animated_svg(with_script)
+    assert not report["ok"]
+    assert any("no_script" in f for f in report["failures"])
+    with_href = doc.replace("</svg>", '<a href="https://example.com"><rect/></a></svg>')
+    report = certify_animated_svg(with_href)
+    assert not report["ok"]
+    assert any("no_external_href" in f for f in report["failures"])
+
+
+def test_certify_morph_command_mismatch():
+    doc = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+           '<path d="M0 0 L10 10 L20 0 Z" fill="#c8102e">'
+           '<animate attributeName="d" values="M0 0 L10 10 L20 0 Z;M0 0 L10 10 Z" '
+           'keyTimes="0;1" dur="2s" fill="freeze"/></path></svg>')
+    report = certify_animated_svg(doc)
+    assert not report["ok"]
+    assert any("morph_commands" in f for f in report["failures"])
+
+
+def test_certify_rejects_unparseable_svg():
+    _expect_value_error(lambda: certify_animated_svg("<svg><oops"))
 
 
 if __name__ == "__main__":

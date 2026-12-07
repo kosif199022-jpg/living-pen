@@ -23,6 +23,21 @@ bools-as-numbers, non-finite or out-of-range values) and returns
 Owner rules honoured here: texture/vignette/scanline overlays are OFF unless
 requested by name; neon glow is off unless ``glow`` is true and its strength is
 capped; the route map is schematic (graticule only, no map imagery).
+
+SMIL export (``animated_svg_export``): the fragments above stay SMIL-free so
+any frame can be rendered directly, but a self-contained animated file is
+what an ``<img>``, a CSS background or a README can actually play — that is
+the svg-animations skill's layer rule (SMIL for self-contained assets, CSS
+for inline SVG). The export samples the fragment's own motion into SMIL
+``<animate>`` values (draw_on stroke-dashoffset from the measured path
+lengths, shape_morph ``d`` from the resampled shapes), so the same geometry
+plays on its own. Marker jitter and fill fade are render-time effects and
+are NOT exported; the SMIL timeline is linear between 9 samples; SMIL is
+not stopped by ``prefers-reduced-motion`` (serve the static frame for
+reduced-motion users). ``certify_animated_svg`` verifies an exported file:
+well-formed XML, no script, no external hrefs, sane SMIL timing, morph
+command compatibility, and — when the op and params are given — that every
+animated value equals the value the module itself computes.
 """
 from __future__ import annotations
 
@@ -32,6 +47,7 @@ import inspect
 import json
 import math
 import random
+import xml.etree.ElementTree as ET
 
 MAX_PARAMS = 32
 MAX_CANVAS = 16384.0
@@ -2533,7 +2549,12 @@ def _check_params(params):
     return dict(params)
 
 
-def _render(op, params, t, width, height):
+def _cfg_for(op, params):
+    """Validate params for one feature op and return (cfg, pid).
+
+    Shared by the fragment renderer and the SMIL export so the two paths
+    can never disagree about what a valid call looks like.
+    """
     if not isinstance(op, str) or op not in _FEATURES:
         raise ValueError(f'op must be one of {sorted(_FEATURES)}')
     p = _check_params(params)
@@ -2542,12 +2563,16 @@ def _render(op, params, t, width, height):
             raise ValueError(f'{key} is passed as an argument, not inside params')
     given = p.pop('id_prefix', None)
     pid = _prefix(given, op, p)
-    t, width, height = _canvas(t, width, height)
-    cfg_fn, render_fn = _FEATURES[op][0], _FEATURES[op][1]
+    cfg_fn = _FEATURES[op][0]
     names = _cfg_names(cfg_fn)
     _no_extra([k for k in p if k not in names], allowed=names + ('id_prefix',))
-    cfg = cfg_fn(**p)
-    svg, meta = render_fn(cfg, t, width, height, pid)
+    return cfg_fn(**p), pid
+
+
+def _render(op, params, t, width, height):
+    cfg, pid = _cfg_for(op, params)
+    t, width, height = _canvas(t, width, height)
+    svg, meta = _FEATURES[op][1](cfg, t, width, height, pid)
     return svg, meta, pid
 
 
@@ -2621,6 +2646,343 @@ def svg_document(fragment, width, height, background=None):
         f'<rect x="0" y="0" width="{_fmt(width)}" height="{_fmt(height)}" fill="{_color(background, "background")}"/>'
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{_fmt(width)}" height="{_fmt(height)}" '
             f'viewBox="0 0 {_fmt(width)} {_fmt(height)}">{bg}{fragment}</svg>')
+
+
+# --------------------------------------------------------------------------- SMIL animated export
+#
+# Study 2026-12-07: supermemoryai/skills svg-animations (SKILL.md rev
+# 64e285d5, no licence detected by GitHub — model only, no code copied).
+# Its layer rule: SMIL for self-contained SVGs (usable as <img> or a CSS
+# background, where CSS/JS cannot reach), CSS keyframes for inline SVG.
+# The Pen's fragments stay SMIL-free (pure functions of t, seekable); this
+# export is the opt-in self-contained form: it samples the fragment's own
+# motion into SMIL <animate> values, so the same geometry can be dropped
+# into a page, a README or a slide as one animated file. Lengths are never
+# guessed — every dashoffset value comes from the module's own measured
+# path lengths, and every morph value comes from the module's own resampled
+# shapes, so the export reproduces the fragment's easing at 9 samples.
+# Honest limits: marker jitter and fill fade are render-time effects and
+# are NOT exported (the export draws the clean centreline); the SMIL
+# timeline is linear between the 9 samples; SMIL is not stopped by
+# prefers-reduced-motion (serve the static frame for reduced-motion users).
+
+_EXPORTABLE_OPS = ('draw_on', 'shape_morph')
+_EXPORT_SAMPLES = 8  # intervals -> 9 sampled values per <animate>
+
+
+def _smil_secs(seconds):
+    return f'{_fmt(seconds)}s'
+
+
+def _smil_num(v):
+    s = f'{v:.3f}'.rstrip('0').rstrip('.')
+    return s or '0'
+
+
+def _key_times(n):
+    return ';'.join(_smil_num(k / max(1, n - 1)) for k in range(n))
+
+
+def _smil_seconds(value):
+    """Parse a SMIL clock value ('2s', '500ms') to seconds, or None."""
+    if not isinstance(value, str):
+        return None
+    v = value.strip()
+    try:
+        if v.endswith('ms'):
+            return float(v[:-2]) / 1000.0
+        if v.endswith('s'):
+            return float(v[:-1])
+    except ValueError:
+        return None
+    return None
+
+
+def _is_number(s):
+    try:
+        float(s)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+def _local_name(tag):
+    return tag.rsplit('}', 1)[-1] if isinstance(tag, str) else ''
+
+
+def _path_commands(d):
+    """Command letters of a path string, in order (morph compatibility)."""
+    return [t for t in _tokenize_path(d, 'path') if isinstance(t, str)]
+
+
+def _eased_crossing_time(cfg, delay, duration, total, target):
+    """First time t in [delay, delay+duration] whose eased drawn length
+    reaches target (scan + bisection; works for any easing, including the
+    overshooting back_out). Used to find when one subpath starts drawing
+    and when the next one takes over — the fragment allocates drawn
+    length from the *eased* progress, so the windows are eased times,
+    not linear shares of the duration.
+    """
+    steps = 400
+    prev_t = delay
+    prev_v = 0.0
+    for i in range(1, steps + 1):
+        t = delay + duration * i / steps
+        v = _ease(cfg['easing'], _progress(t, delay, duration)) * total
+        if v >= target:
+            lo, hi = prev_t, t
+            for _ in range(40):
+                mid = (lo + hi) / 2
+                vm = _ease(cfg['easing'], _progress(mid, delay, duration)) * total
+                if vm >= target:
+                    hi = mid
+                else:
+                    lo = mid
+            return hi
+        prev_t, prev_v = t, v
+    return delay + duration
+
+
+def _draw_on_smil(cfg, width, height, duration):
+    """Per-subpath SMIL data for a draw_on export.
+
+    Subpaths draw one after another in document order, exactly like the
+    fragment: each subpath's window runs from the moment the eased drawn
+    length reaches the subpath's start to the moment it reaches its end,
+    and the 9 sampled dashoffset values follow the fragment's own easing
+    evaluated at the window's sample times — so the first sample of every
+    window is the full length (nothing drawn yet) and the last is fully
+    drawn. Returns (items, info); each item carries d, length, begin,
+    dur, values (dashoffset strings) and key_times.
+    """
+    subs = cfg['subs'] if cfg['subs'] is not None else _parse_path(_default_draw_path(width, height), 'path')
+    polys = [_flatten(s) for s in subs]
+    lens = [_poly_len(p) for p in polys]
+    total = sum(lens)
+    if total < 1e-9:
+        raise ValueError('path has zero length')
+    delay = cfg['delay']
+    items = []
+    offset = 0.0
+    for sub, poly, L in zip(subs, polys, lens):
+        before = offset
+        offset += L
+        begin = delay if before <= 0 else _eased_crossing_time(cfg, delay, duration, total, before)
+        end = _eased_crossing_time(cfg, delay, duration, total, offset)
+        if end <= begin:  # degenerate window (should not happen); linear fallback
+            begin = delay + duration * before / total
+            end = delay + duration * offset / total
+        share = end - begin
+        values = []
+        for k in range(_EXPORT_SAMPLES + 1):
+            tk = begin + share * k / _EXPORT_SAMPLES
+            e = _ease(cfg['easing'], _progress(tk, delay, duration))
+            drawn = _clamp(e * total - before, 0.0, L)
+            values.append(_fmt((L + 1.0) - drawn))
+        items.append({'d': _sub_d(sub), 'length': L, 'begin': begin, 'dur': share,
+                      'values': values, 'key_times': _key_times(_EXPORT_SAMPLES + 1)})
+    return items, {'total_length': total, 'duration': duration, 'delay': delay}
+
+
+def _morph_smil(cfg, width, height, pid, duration, loop):
+    """Sampled morph path data for a shape_morph export.
+
+    The three values are the fragment's own resampled shapes at the start,
+    the middle and the end of the morph, so the SMIL values carry the
+    fragment's easing. A looping export returns to the from-shape
+    (values d0; d1; d0) instead of freezing on the to-shape.
+    """
+    probe = dict(cfg)
+    probe['duration'] = duration
+    delay = cfg['delay']
+
+    def _d_at(t):
+        svg, _meta = _render_shape_morph(probe, t, width, height, pid)
+        return svg.split('<path d="', 1)[1].split('"', 1)[0]
+
+    d0 = _d_at(delay)
+    dm = _d_at(delay + duration / 2)
+    d1 = _d_at(delay + duration)
+    values = [d0, d1, d0] if loop else [d0, dm, d1]
+    return {'d0': d0, 'dm': dm, 'd1': d1, 'values': values,
+            'key_times': _key_times(3), 'dur': duration, 'begin': delay,
+            'fill': cfg['fill'], 'stroke': cfg['stroke'],
+            'stroke_width': cfg['stroke_width'], 'opacity': cfg['opacity']}
+
+
+def animated_svg_export(op, params=None, *, duration=None, width=960, height=540,
+                        loop=False, background=None):
+    """Export a draw_on / shape_morph feature as a self-contained animated SVG.
+
+    The result is a standalone <svg> document whose motion is SMIL
+    (<animate>), so it plays as an <img>, a CSS background or a README
+    asset — places the seekable fragment cannot reach. ``duration`` (when
+    given) overrides the feature's own duration; ``loop`` is allowed for
+    shape_morph only (the morph returns to its first shape; a draw_on loop
+    would desynchronise the staggered subpaths, so it is refused).
+    Marker jitter and fill fade are NOT exported: the export draws the
+    clean centreline. The SMIL timeline is linear between 9 samples of
+    the fragment's own easing.
+    """
+    if not isinstance(op, str) or op not in _EXPORTABLE_OPS:
+        raise ValueError(f'animated export supports {sorted(_EXPORTABLE_OPS)}, not {op!r}')
+    if loop and op == 'draw_on':
+        raise ValueError('draw_on export is a one-shot draw; looping would desynchronise the staggered subpaths')
+    cfg, pid = _cfg_for(op, params)
+    duration = cfg['duration'] if duration is None else _num(duration, 0.01, 3600, 'duration')
+    width = _num(width, 16, MAX_CANVAS, 'width')
+    height = _num(height, 16, MAX_CANVAS, 'height')
+    if op == 'draw_on':
+        items, _info = _draw_on_smil(cfg, width, height, duration)
+        parts = [f'<g id="{pid}-draw-smil" opacity="{_fo(cfg["opacity"])}" fill="none" '
+                 f'stroke-linecap="round" stroke-linejoin="round">']
+        for it in items:
+            parts.append(
+                f'<path d="{it["d"]}" stroke="{cfg["stroke"]}" stroke-width="{_fmt(cfg["stroke_width"])}" '
+                f'stroke-dasharray="{_fmt(it["length"] + 1)} {_fmt(it["length"] + 1)}" '
+                f'stroke-dashoffset="{it["values"][0]}">'
+                f'<animate attributeName="stroke-dashoffset" values="{";".join(it["values"])}" '
+                f'keyTimes="{it["key_times"]}" begin="{_smil_secs(it["begin"])}" '
+                f'dur="{_smil_secs(it["dur"])}" fill="freeze" calcMode="linear"/></path>')
+        parts.append('</g>')
+        fragment = ''.join(parts)
+    else:
+        m = _morph_smil(cfg, width, height, pid, duration, loop)
+        sw = f' stroke-width="{_fmt(m["stroke_width"])}" stroke-linejoin="round"' if m['stroke'] != 'none' else ''
+        repeat = ' repeatCount="indefinite"' if loop else ''
+        fragment = (
+            f'<g id="{pid}-morph-smil" opacity="{_fo(m["opacity"])}">'
+            f'<path d="{m["d0"]}" fill="{m["fill"]}" stroke="{m["stroke"]}"{sw}>'
+            f'<animate attributeName="d" values="{";".join(m["values"])}" '
+            f'keyTimes="{m["key_times"]}" begin="{_smil_secs(m["begin"])}" '
+            f'dur="{_smil_secs(m["dur"])}" fill="freeze" calcMode="linear"{repeat}/>'
+            f'</path></g>')
+    return svg_document(fragment, width, height, background=background)
+
+
+def certify_animated_svg(svg_text, op=None, params=None, *, duration=None, width=960, height=540):
+    """Certify a self-contained animated SVG (see animated_svg_export).
+
+    Structural checks always run: well-formed XML, SVG namespace root
+    with a viewBox, no <script>, no external hrefs, every SMIL element
+    with a positive dur and values/from-to, keyTimes matching the values
+    count and ascending 0..1, morph values sharing one command structure,
+    and a looping morph returning to its first shape. When op and params
+    are given, every animated value is also compared against the value
+    the module itself computes for that op. Returns a report dict;
+    raises ValueError only when the text is not a string or is not
+    well-formed XML.
+    """
+    if not isinstance(svg_text, str) or not svg_text.strip():
+        raise ValueError('svg_text must be a non-empty string')
+    try:
+        root = ET.fromstring(svg_text)
+    except ET.ParseError as exc:
+        raise ValueError(f'animated SVG is not well-formed XML: {exc}') from exc
+    checks, failures = [], []
+
+    def _ok(name, good, why=''):
+        if good:
+            checks.append(name)
+        else:
+            failures.append(f'{name}: {why}' if why else name)
+
+    _ok('root_svg', _local_name(root.tag) == 'svg'
+        and root.tag.startswith('{http://www.w3.org/2000/svg}'),
+        'root element is not an SVG namespaced <svg>')
+    _ok('viewbox', root.get('viewBox') is not None, 'no viewBox')
+    elements = list(root.iter())
+    _ok('no_script', all(_local_name(el.tag) != 'script' for el in elements),
+        'a <script> element is present')
+    bad_href = [el.attrib[k] for el in elements for k in el.attrib
+                if _local_name(k) == 'href'
+                and (el.attrib[k].startswith('http') or el.attrib[k].startswith('//'))]
+    _ok('no_external_href', not bad_href, f'external href(s): {bad_href[:2]}')
+    parents = {child: parent for parent in elements for child in parent}
+    anims = [el for el in elements
+             if _local_name(el.tag) in ('animate', 'animateTransform', 'animateMotion', 'set')]
+    _ok('has_animation', bool(anims), 'no SMIL animation element found')
+    loop_seamless, loop_restart = None, False
+    for idx, el in enumerate(anims):
+        kind = _local_name(el.tag)
+        dur = _smil_seconds(el.get('dur'))
+        _ok(f'animate[{idx}].dur', dur is not None and dur > 0,
+            f'{kind} has no positive dur')
+        if kind in ('animate', 'animateTransform', 'set'):
+            _ok(f'animate[{idx}].attribute', el.get('attributeName') is not None,
+                f'{kind} has no attributeName')
+        values = el.get('values')
+        if values is not None:
+            vals = values.split(';')
+            kt = el.get('keyTimes')
+            if kt is not None:
+                times = kt.split(';')
+                times_ok = (len(times) == len(vals) and all(_is_number(x) for x in times)
+                            and [float(x) for x in times] == sorted(float(x) for x in times)
+                            and abs(float(times[0])) < 1e-9 and abs(float(times[-1]) - 1) < 1e-9)
+                _ok(f'animate[{idx}].key_times', times_ok,
+                    'keyTimes must match the values count and ascend 0..1')
+            if el.get('attributeName') == 'd':
+                try:
+                    cmd_sets = [_path_commands(v) for v in vals]
+                    _ok(f'animate[{idx}].morph_commands',
+                        all(c == cmd_sets[0] for c in cmd_sets),
+                        'morph values do not share one command structure')
+                except ValueError as exc:
+                    failures.append(f'animate[{idx}].morph_commands: {exc}')
+            if el.get('repeatCount') == 'indefinite':
+                if el.get('attributeName') == 'd':
+                    seamless = vals[0] == vals[-1]
+                    loop_seamless = seamless
+                    _ok(f'animate[{idx}].loop_seamless', seamless,
+                        'looping morph does not return to its first shape')
+                else:
+                    loop_restart = True
+        elif el.get('from') is None and el.get('to') is None:
+            failures.append(f'animate[{idx}].values: neither values nor from/to given')
+    if op is not None:
+        if op not in _EXPORTABLE_OPS:
+            raise ValueError(f'certify supports {sorted(_EXPORTABLE_OPS)}, not {op!r}')
+        cfg, pid = _cfg_for(op, params)
+        dur = cfg['duration'] if duration is None else _num(duration, 0.01, 3600, 'duration')
+        if op == 'draw_on':
+            items, _info = _draw_on_smil(cfg, width, height, dur)
+            _ok('draw_on.animate_count', len(anims) == len(items),
+                f'{len(anims)} animates for {len(items)} subpaths')
+            for idx, (el, it) in enumerate(zip(anims, items)):
+                parent = parents.get(el)
+                _ok(f'draw_on[{idx}].values',
+                    el.get('values') == ';'.join(it['values']),
+                    'dashoffset values differ from the measured lengths')
+                _ok(f'draw_on[{idx}].begin', el.get('begin') == _smil_secs(it['begin']),
+                    f"begin is {el.get('begin')}, expected {_smil_secs(it['begin'])}")
+                _ok(f'draw_on[{idx}].dur', el.get('dur') == _smil_secs(it['dur']),
+                    f"dur is {el.get('dur')}, expected {_smil_secs(it['dur'])}")
+                _ok(f'draw_on[{idx}].path',
+                    parent is not None and parent.get('d') == it['d'],
+                    'animated path differs from the measured path')
+        else:
+            looping = bool(anims) and anims[0].get('repeatCount') == 'indefinite'
+            m = _morph_smil(cfg, width, height, pid, dur, looping)
+            _ok('shape_morph.animate_count', len(anims) == 1,
+                f'{len(anims)} animates, expected 1')
+            if anims:
+                el = anims[0]
+                parent = parents.get(el)
+                _ok('shape_morph.values',
+                    el.get('values') == ';'.join(m['values']),
+                    'morph values differ from the resampled shapes')
+                _ok('shape_morph.dur', el.get('dur') == _smil_secs(m['dur']),
+                    f"dur is {el.get('dur')}, expected {_smil_secs(m['dur'])}")
+                _ok('shape_morph.path',
+                    parent is not None and parent.get('d') == m['d0'],
+                    'animated path differs from the from-shape')
+    return {'ok': not failures, 'op': op, 'checks': checks, 'failures': failures,
+            'animates': len(anims), 'loop_seamless': loop_seamless,
+            'loop_restart': loop_restart,
+            'reduced_motion_note': ('SMIL is not stopped by prefers-reduced-motion; '
+                                    'serve the static frame for reduced-motion users')}
+
 
 
 def list_catalogue():

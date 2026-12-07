@@ -12,7 +12,9 @@ plus svg_document were dead code — nothing in the engine called them; the
 live paths are render_layer() (used by studio_v27) and run()/OPS. This demo
 wires them into a real production path: one standalone, previewable SVG per
 feature, each rendered twice to prove determinism, with a manifest carrying
-the sha256 of every file.
+the sha256 of every file. It also emits the SMIL animated exports
+(draw_on one-shot, shape_morph looping) — self-contained animated files
+an <img> or a README can play — each certified before it is written.
 """
 import hashlib
 import json
@@ -21,7 +23,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from graphics_v27 import (brand_reveal, data_viz, draw_on,
+from graphics_v27 import (animated_svg_export, brand_reveal,
+                          certify_animated_svg, data_viz, draw_on,
                           explainer_diagram, neon_glow, particles_svg,
                           retro_pixel, route_map, shape_morph, svg_document,
                           textures, ui_mock)
@@ -75,7 +78,30 @@ def main():
                         "bytes": len(doc.encode("utf-8")),
                         "sha256": digest, "deterministic": deterministic})
         print(f"{op}: {len(doc.encode('utf-8'))} bytes sha256 {digest[:12]}... deterministic")
-    manifest = {"showcase": entries, "count": len(entries),
+    # Animated SMIL exports (svg-animations study, 2026-12-07): the same two
+    # features as self-contained animated files, each certified before it
+    # is written. draw_on is a one-shot draw; shape_morph loops seamlessly.
+    animated = []
+    for op, loop in (("draw_on", False), ("shape_morph", True)):
+        doc = animated_svg_export(op, {}, width=WIDTH, height=HEIGHT, loop=loop)
+        second = animated_svg_export(op, {}, width=WIDTH, height=HEIGHT, loop=loop)
+        if doc != second:
+            raise AssertionError(f"{op}: animated export is not deterministic")
+        report = certify_animated_svg(doc, op, {}, width=WIDTH, height=HEIGHT)
+        if not report["ok"]:
+            raise AssertionError(f"{op}: certification failed: {report['failures']}")
+        path = os.path.join(OUT_DIR, f"{op}_animated.svg")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(doc)
+        with open(path, "rb") as fh:
+            digest = _sha256(fh.read())
+        animated.append({"op": op, "loop": loop, "file": f"{op}_animated.svg",
+                         "bytes": len(doc.encode("utf-8")), "sha256": digest,
+                         "certified": report["ok"], "animates": report["animates"],
+                         "loop_seamless": report["loop_seamless"],
+                         "checks": report["checks"]})
+        print(f"{op}_animated: {len(doc.encode('utf-8'))} bytes sha256 {digest[:12]}... certified")
+    manifest = {"showcase": entries, "animated": animated, "count": len(entries),
                 "width": WIDTH, "height": HEIGHT}
     manifest_path = os.path.join(OUT_DIR, "showcase_manifest.json")
     with open(manifest_path, "w", encoding="utf-8") as fh:
