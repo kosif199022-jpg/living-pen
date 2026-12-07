@@ -237,11 +237,46 @@
   debpalash/VoiceStudio (study only), awesome-claude-5-5-videos; see the
   discovery log.
 
+## Verified state 2026-12-07 (lesson-audit format-K run, this lessons rotation)
+
+- **Repo:** HEAD `8f99ab3` (verified by read-only ls-remote 2026-12-07
+  ~21:10 +03; 824 commits). The skill-audit section below still said
+  `66b1bc8` / 823 — corrected to `8f99ab3` / 824 in this run.
+- **Lesson audit — Format K closes a real undercount:** the audit tool
+  (`teach/lesson-count-audit.py`) missed `### قاعدة N` / `#### قاعدة N`
+  headings (H3/H4, no definite article — format F is H2 only, format B
+  needs «القاعدة»). Format K added, placed LAST after J, so no existing
+  count can move. Two fully-read lessons newly counted:
+  `scribd/perspective-and-depth-3dtotal.md` (44 rules, 10 exercises —
+  full text read, lines 0–7843 of 7906) and
+  `scribd/sketching-techniques-hillkurtz.md` (48 rules, 10 exercises —
+  full text, all lines 0–5880).
+- **Partial read caught, not counted:** `scribd/drawing-anime.md` (16
+  rules) declares in its own honesty notes that only pp. 1–11 of 162
+  were read (chapters 2–12 unread, resume point given). Per the
+  full-read rule it is NOT counted: renamed locally to
+  `drawing-anime.PARTIAL.md` (audit already skips `.PARTIAL` files; no
+  other file references it; demo dir + 6 figures untouched). The rename
+  still needs applying on main (upload `.PARTIAL.md` + delete the old
+  `.md`).
+- **Verified totals (re-run, report
+  `lesson-count-audit-2026-12-07-2110.json`):** main **630 lessons /
+  24,538 rules / 6,307 exercises** (was 628 / 24,446 / 6,287); combined
+  with attachments **644 / 25,046 / 6,447**. Diff vs the 2015 report:
+  per_lesson adds exactly the 2 K rows, nothing else changes;
+  no_rule_files 92 → 90; 0 lessons with zero exercises; 0 duplicate
+  rule numbers.
+- **Still open (coordinator-owned, untouched):** PROGRESS.md still
+  claims 622 / 24,771 / 6,309 — disk now holds +22 / +275 / +138 over
+  that claim; the two stale per-lesson claims from the 18:44 run
+  (morpho-anatomy-lauricella, american-cinematographer-manual).
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
 ## Verified state 2026-12-07 (skill-audit run, this skill rotation)
 
-- **Repo:** HEAD `66b1bc8` (verified by read-only ls-remote 2026-12-07
-  ~20:42 +03; 823 commits). This run uploads 1 file in the skill-refs
-  commit `PENDING` (SHA to be corrected next run):
+- **Repo:** HEAD `8f99ab3` (verified by read-only ls-remote 2026-12-07
+  ~20:55 +03; 824 commits). This run uploads 1 file in the skill-refs
+  commit `8f99ab3`:
   skill/references/living-pen-repo.md.
 - **Skill audit — all SKILL.md claims re-verified live in the skill
   copy this run:** film suite **812/812** across the 18 test files
