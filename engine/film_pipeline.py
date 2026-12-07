@@ -464,6 +464,14 @@ __all__ = [
     "draw_papercraft_frame",
     "papercraft_frame_hash",
     "render_papercraft_reel",
+    # Draws-itself hand-drawn timelapses
+    # (alexgreensh/anidoodle study, Apache-2.0 -- model only):
+    # one picture drawn mark by mark in the order an artist
+    # in the chosen style works, the last frame the still.
+    "doodle_draw_plan",
+    "draw_doodle_frame",
+    "doodle_frame_hash",
+    "render_doodle_reel",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -31010,6 +31018,1076 @@ def render_papercraft_reel(plan, out_dir,
             "shot_count": plan["shot_count"],
             "piece_count": plan["piece_count"],
             "hero_count": plan["hero_count"],
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+# Draws-itself hand-drawn timelapses (alexgreensh/anidoodle
+# study, Apache-2.0, HEAD 4ae27d2, 2,885 stars, created
+# 2026-09-22 -- README read in full 2026-12-07, model only,
+# no code copied): every style draws its picture mark by mark
+# in the order an artist in that medium works -- watercolour
+# lays pencil, then washes light to dark; a woodblock prints
+# the keyblock, then each colour block; pixel art blocks in
+# flat shapes, then shades clusters -- and the film's last
+# frame is the still, pixel for pixel. The subject is one
+# picture (an owl, after anidoodle's own "how to draw an owl"
+# lesson: two circles, construction, outline, eyes, shadows,
+# feathers); the subject changes shape in each hand.
+_DOODLE_STYLES = {
+    "pencil_watercolour": {
+        "paper": (250, 244, 230),
+        "steps": (("construction", ("construction",)),
+                  ("pencil outline", ("outline", "detail")),
+                  ("light wash", ("colour_light",)),
+                  ("dark wash", ("colour_dark",)))},
+    "woodblock": {
+        "paper": (238, 230, 210),
+        "steps": (("keyblock",
+                   ("construction", "outline", "detail")),
+                  ("first colour", ("colour_light",)),
+                  ("second colour", ("colour_dark",)))},
+    "pixel_art": {
+        "paper": (240, 240, 235),
+        "steps": (("flat shapes", ("construction", "outline")),
+                  ("shade", ("detail", "colour_light")),
+                  ("deep shade", ("colour_dark",)))},
+    "sumi_e": {
+        "paper": (245, 240, 225),
+        "steps": (("light ink", ("construction", "outline")),
+                  ("dark ink", ("detail", "colour_light")),
+                  ("seal", ("colour_dark",)))},
+    "stipple": {
+        "paper": (248, 246, 238),
+        "steps": (("outline", ("outline",)),
+                  ("light stipple",
+                   ("construction", "detail", "colour_light")),
+                  ("dense stipple", ("colour_dark",)))},
+    "ballpoint": {
+        "paper": (250, 250, 248),
+        "steps": (("contour", ("construction", "outline")),
+                  ("light hatch", ("detail", "colour_light")),
+                  ("dark hatch", ("colour_dark",)))},
+}
+_DOODLE_LINE_COLOUR = {
+    "pencil_watercolour": (60, 60, 60),
+    "woodblock": (24, 24, 24),
+    "pixel_art": (40, 40, 40),
+    "sumi_e": (28, 28, 28),
+    "stipple": (52, 52, 52),
+    "ballpoint": (30, 62, 168),
+}
+_DOODLE_SUBJECTS = ("owl",)
+# The owl, as strokes in canonical phases. A stroke is
+# {"kind", "phase", "colour", ...}: "ellipse" has a "box"
+# and "fill", "line" and "poly" have "pts" (a poly with
+# "fill" false is an outline), "arc" has a "box" plus
+# "start"/"end" degrees, "seal" has a "box" and is drawn
+# only for sumi-e. Coordinates are fractions of the frame;
+# colours are JSON lists, so a plan round-trips exactly.
+_DOODLE_OWL_STROKES = [
+    {"kind": "ellipse", "box": [0.30, 0.42, 0.70, 0.78],
+     "phase": "construction", "colour": [120, 120, 120],
+     "fill": False},
+    {"kind": "ellipse", "box": [0.34, 0.30, 0.66, 0.52],
+     "phase": "construction", "colour": [120, 120, 120],
+     "fill": False},
+    {"kind": "ellipse", "box": [0.30, 0.42, 0.70, 0.78],
+     "phase": "outline", "colour": [40, 40, 40], "fill": False},
+    {"kind": "poly",
+     "pts": [[0.31, 0.50], [0.40, 0.74], [0.31, 0.68]],
+     "phase": "outline", "colour": [40, 40, 40],
+     "fill": False},
+    {"kind": "poly",
+     "pts": [[0.69, 0.50], [0.60, 0.74], [0.69, 0.68]],
+     "phase": "outline", "colour": [40, 40, 40],
+     "fill": False},
+    {"kind": "poly",
+     "pts": [[0.465, 0.50], [0.535, 0.50], [0.50, 0.575]],
+     "phase": "outline", "colour": [40, 40, 40],
+     "fill": False},
+    {"kind": "line", "pts": [[0.36, 0.315], [0.33, 0.26]],
+     "phase": "outline", "colour": [40, 40, 40]},
+    {"kind": "line", "pts": [[0.64, 0.315], [0.67, 0.26]],
+     "phase": "outline", "colour": [40, 40, 40]},
+    {"kind": "line", "pts": [[0.44, 0.78], [0.44, 0.85]],
+     "phase": "outline", "colour": [40, 40, 40]},
+    {"kind": "line", "pts": [[0.56, 0.78], [0.56, 0.85]],
+     "phase": "outline", "colour": [40, 40, 40]},
+    {"kind": "ellipse", "box": [0.395, 0.355, 0.475, 0.435],
+     "phase": "detail", "colour": [40, 40, 40], "fill": False},
+    {"kind": "ellipse", "box": [0.525, 0.355, 0.605, 0.435],
+     "phase": "detail", "colour": [40, 40, 40], "fill": False},
+    {"kind": "ellipse", "box": [0.425, 0.385, 0.455, 0.415],
+     "phase": "detail", "colour": [30, 30, 30], "fill": True},
+    {"kind": "ellipse", "box": [0.545, 0.385, 0.575, 0.415],
+     "phase": "detail", "colour": [30, 30, 30], "fill": True},
+    {"kind": "arc", "box": [0.40, 0.58, 0.50, 0.66],
+     "start": 0, "end": 180,
+     "phase": "detail", "colour": [40, 40, 40]},
+    {"kind": "arc", "box": [0.50, 0.58, 0.60, 0.66],
+     "start": 0, "end": 180,
+     "phase": "detail", "colour": [40, 40, 40]},
+    {"kind": "arc", "box": [0.44, 0.66, 0.56, 0.74],
+     "start": 0, "end": 180,
+     "phase": "detail", "colour": [40, 40, 40]},
+    {"kind": "ellipse", "box": [0.38, 0.55, 0.62, 0.76],
+     "phase": "colour_light", "colour": [196, 158, 108],
+     "fill": True},
+    {"kind": "poly",
+     "pts": [[0.32, 0.52], [0.39, 0.72], [0.32, 0.66]],
+     "phase": "colour_light", "colour": [196, 158, 108],
+     "fill": True},
+    {"kind": "poly",
+     "pts": [[0.68, 0.52], [0.61, 0.72], [0.68, 0.66]],
+     "phase": "colour_light", "colour": [196, 158, 108],
+     "fill": True},
+    {"kind": "poly",
+     "pts": [[0.36, 0.66], [0.40, 0.74], [0.33, 0.70]],
+     "phase": "colour_dark", "colour": [96, 64, 36],
+     "fill": True},
+    {"kind": "poly",
+     "pts": [[0.64, 0.66], [0.60, 0.74], [0.67, 0.70]],
+     "phase": "colour_dark", "colour": [96, 64, 36],
+     "fill": True},
+    {"kind": "poly",
+     "pts": [[0.47, 0.505], [0.53, 0.505], [0.50, 0.565]],
+     "phase": "colour_dark", "colour": [190, 120, 40],
+     "fill": True},
+    {"kind": "seal", "box": [0.74, 0.24, 0.82, 0.32],
+     "phase": "colour_dark", "colour": [178, 44, 32]},
+]
+
+
+def _doodle_smoothstep(p):
+    p = max(0.0, min(1.0, float(p)))
+    return p * p * (3.0 - 2.0 * p)
+
+
+def _doodle_partial_pts(pts, progress):
+    """The first ``progress`` of a polyline, measured by length.
+
+    A stroke grows along its own length, so a line that is
+    half drawn ends mid-stroke instead of halfway across
+    the frame.
+    """
+    import math
+
+    if progress <= 0.0:
+        return []
+    if progress >= 1.0:
+        return [list(p) for p in pts]
+    total = 0.0
+    lengths = []
+    for a, b in zip(pts, pts[1:]):
+        d = math.hypot(b[0] - a[0], b[1] - a[1])
+        lengths.append(d)
+        total += d
+    if total <= 0.0:
+        return [list(pts[0])]
+    target = progress * total
+    out = [list(pts[0])]
+    acc = 0.0
+    for a, b, d in zip(pts, pts[1:], lengths):
+        if acc + d >= target:
+            f = (target - acc) / d if d else 0.0
+            out.append([a[0] + (b[0] - a[0]) * f,
+                        a[1] + (b[1] - a[1]) * f])
+            return out
+        out.append(list(b))
+        acc += d
+    return out
+
+
+def _doodle_scaled_box(box, s):
+    cx = (box[0] + box[2]) / 2.0
+    cy = (box[1] + box[3]) / 2.0
+    hw = (box[2] - box[0]) / 2.0 * s
+    hh = (box[3] - box[1]) / 2.0 * s
+    return [cx - hw, cy - hh, cx + hw, cy + hh]
+
+
+def _doodle_point_in_poly(x, y, pts):
+    """Ray casting: is (x, y) inside the polygon ``pts``?"""
+    inside = False
+    n = len(pts)
+    for i in range(n):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % n]
+        if (y1 > y) != (y2 > y):
+            x_at_y = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+            if x < x_at_y:
+                inside = not inside
+    return inside
+
+
+def _doodle_stipple_fill(img, shape, colour, progress, rng,
+                         width, height):
+    """Dots whose density is the tone, inside the shape.
+
+    ``rng`` is seeded per shot and re-seeded every frame, so
+    the first N dots of the sequence are the same in every
+    frame: the stipple only ever accumulates, it never
+    jumps. ``shape`` is ("ellipse", [x0, y0, x1, y1]) or
+    ("poly", [(x, y), ...]) in pixels.
+    """
+    import math
+
+    from PIL import ImageDraw
+
+    draw = ImageDraw.Draw(img)
+    if shape[0] == "ellipse":
+        x0, y0, x1, y1 = shape[1]
+        cx = (x0 + x1) / 2.0
+        cy = (y0 + y1) / 2.0
+        rx = (x1 - x0) / 2.0
+        ry = (y1 - y0) / 2.0
+        count = int(260 * progress)
+        for _ in range(count):
+            ang = rng.random() * 2.0 * math.pi
+            rr = math.sqrt(rng.random())
+            x = cx + rx * rr * math.cos(ang)
+            y = cy + ry * rr * math.sin(ang)
+            draw.ellipse([x - 1, y - 1, x + 1, y + 1],
+                         fill=colour)
+    else:
+        pts = [(p[0] / width, p[1] / height)
+               for p in shape[1]]
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        count = int(180 * progress)
+        for _ in range(count):
+            x = rng.uniform(min(xs), max(xs))
+            y = rng.uniform(min(ys), max(ys))
+            if _doodle_point_in_poly(x, y, pts):
+                draw.ellipse([x * width - 1, y * height - 1,
+                              x * width + 1, y * height + 1],
+                             fill=colour)
+
+
+def _doodle_hatch_fill(img, shape, colour, progress,
+                       width, height):
+    """Ballpoint hatching: diagonal lines clipped to the shape.
+
+    The hatch lives on its own layer and is pasted through a
+    mask of the shape, so no line escapes the outline.
+    """
+    from PIL import Image, ImageDraw
+
+    mask = Image.new("L", (width, height), 0)
+    mask_draw = ImageDraw.Draw(mask)
+    if shape[0] == "ellipse":
+        mask_draw.ellipse(shape[1], fill=255)
+        x0, y0, x1, y1 = shape[1]
+    else:
+        mask_draw.polygon(shape[1], fill=255)
+        x0 = min(p[0] for p in shape[1])
+        y0 = min(p[1] for p in shape[1])
+        x1 = max(p[0] for p in shape[1])
+        y1 = max(p[1] for p in shape[1])
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    layer_draw = ImageDraw.Draw(layer)
+    gap = 7
+    total = int((x1 - x0 + y1 - y0) / gap) + 1
+    shown = max(1, int(total * progress))
+    for i in range(shown):
+        d = i * gap
+        layer_draw.line([(x0 + d, y1), (x1, y0 + d)],
+                        fill=colour + (255,), width=1)
+    img.paste(layer, (0, 0), mask)
+
+
+def _doodle_draw_stroke(img, wash_img, stroke, progress,
+                        style, rng, width, height):
+    """Draw one owl stroke at ``progress`` (0..1 of its slice).
+
+    Line strokes grow along their length; outline ellipses
+    sweep around from the top; filled shapes grow out from
+    their centre, the way a wash spreads from where the
+    brush touched. The mark follows the style: pencil is a
+    thin grey line and a translucent wash, woodblock a thick
+    keyblock line and a flat colour block, pixel art a flat
+    block on the grid, sumi-e a tapered brush, stipple dots
+    whose density is the tone, ballpoint blue ink and
+    hatching. ``wash_img`` is the translucent overlay (None
+    in pixel mode, where every fill is flat). ``rng`` is
+    seeded per shot, so the dots never jitter between
+    frames.
+    """
+    import math
+
+    from PIL import ImageDraw
+
+    if progress <= 0.0:
+        return
+    draw = ImageDraw.Draw(img)
+    wash = None
+    if wash_img is not None:
+        wash = ImageDraw.Draw(wash_img)
+    kind = stroke["kind"]
+    phase = stroke["phase"]
+    colour = tuple(stroke["colour"])
+    ink = _DOODLE_LINE_COLOUR[style]
+    px = max(1, int(round(width / 540.0)))
+    line_w = {"pencil_watercolour": 2,
+              "woodblock": 4,
+              "pixel_art": 1,
+              "sumi_e": 5,
+              "stipple": 2,
+              "ballpoint": 2}[style] * px
+    if kind == "seal":
+        # A red seal stamp belongs to sumi-e alone.
+        if style != "sumi_e":
+            return
+        x0 = int(stroke["box"][0] * width)
+        y0 = int(stroke["box"][1] * height)
+        x1 = int(stroke["box"][2] * width)
+        y1 = int(stroke["box"][3] * height)
+        side = max(2, int(min(x1 - x0, y1 - y0)
+                          * (0.3 + 0.7 * progress)))
+        cx = (x0 + x1) // 2
+        cy = (y0 + y1) // 2
+        draw.rectangle([cx - side // 2, cy - side // 2,
+                        cx + side // 2, cy + side // 2],
+                       fill=colour)
+        inner = max(1, side // 3)
+        draw.rectangle([cx - inner, cy - inner,
+                        cx + inner, cy + inner],
+                       fill=(245, 240, 225))
+        return
+    if kind == "line":
+        pts = _doodle_partial_pts(stroke["pts"], progress)
+        if len(pts) < 2:
+            return
+        xy = [(p[0] * width, p[1] * height) for p in pts]
+        if style == "sumi_e":
+            for i, (x, y) in enumerate(xy):
+                r = max(1, int(line_w * (1.0 - i / len(xy))
+                               * 0.5))
+                draw.ellipse([x - r, y - r, x + r, y + r],
+                             fill=ink)
+        elif style == "stipple":
+            for x, y in xy:
+                if rng.random() < 0.75:
+                    draw.ellipse([x - 1, y - 1, x + 1, y + 1],
+                                 fill=ink)
+        else:
+            draw.line(xy, fill=ink, width=line_w, joint="curve")
+        return
+    if kind == "arc":
+        box = stroke["box"]
+        x0 = int(box[0] * width)
+        y0 = int(box[1] * height)
+        x1 = int(box[2] * width)
+        y1 = int(box[3] * height)
+        sweep = stroke["start"] + (stroke["end"]
+                                   - stroke["start"]) * progress
+        if style in ("sumi_e", "stipple"):
+            steps = max(2, int(24 * progress))
+            for i in range(steps + 1):
+                ang = math.radians(stroke["start"]
+                                   + (sweep - stroke["start"])
+                                   * i / steps)
+                cx = (x0 + x1) / 2.0 \
+                    + (x1 - x0) / 2.0 * math.cos(ang)
+                cy = (y0 + y1) / 2.0 \
+                    + (y1 - y0) / 2.0 * math.sin(ang)
+                if style == "sumi_e":
+                    r = max(1, int(line_w * 0.5
+                                   * (1.0 - i / (steps + 1))))
+                    draw.ellipse([cx - r, cy - r, cx + r, cy + r],
+                                 fill=ink)
+                elif rng.random() < 0.8:
+                    draw.ellipse([cx - 1, cy - 1, cx + 1, cy + 1],
+                                 fill=ink)
+        else:
+            draw.arc([x0, y0, x1, y1], stroke["start"], sweep,
+                     fill=ink, width=line_w)
+        return
+    # Ellipse and poly: a filled shape or an outline.
+    fill = bool(stroke.get("fill", False))
+    is_colour = phase in ("colour_light", "colour_dark")
+    if kind == "ellipse":
+        box = _doodle_scaled_box(
+            stroke["box"], 0.25 + 0.75 * progress)
+        x0 = int(box[0] * width)
+        y0 = int(box[1] * height)
+        x1 = int(box[2] * width)
+        y1 = int(box[3] * height)
+        shape = ("ellipse", [x0, y0, x1, y1])
+    else:
+        pts = stroke["pts"]
+        if not fill:
+            # An outline polygon closes: the last edge runs
+            # back to the first point, or a triangle draws as
+            # a bar with one diagonal.
+            pts = pts + [pts[0]]
+            pts = _doodle_partial_pts(pts, progress)
+            if len(pts) < 2:
+                return
+            xy = [(p[0] * width, p[1] * height) for p in pts]
+            if style == "sumi_e":
+                for i, (x, y) in enumerate(xy):
+                    r = max(1, int(line_w * (1.0 - i / len(xy))
+                                   * 0.5))
+                    draw.ellipse([x - r, y - r, x + r, y + r],
+                                 fill=ink)
+            elif style == "stipple":
+                for x, y in xy:
+                    if rng.random() < 0.75:
+                        draw.ellipse([x - 1, y - 1, x + 1, y + 1],
+                                     fill=ink)
+            else:
+                draw.line(xy, fill=ink, width=line_w,
+                          joint="curve")
+            return
+        s = 0.25 + 0.75 * progress
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        cx = (min(xs) + max(xs)) / 2.0
+        cy = (min(ys) + max(ys)) / 2.0
+        scaled = [[cx + (p[0] - cx) * s,
+                   cy + (p[1] - cy) * s] for p in pts]
+        xy = [(p[0] * width, p[1] * height) for p in scaled]
+        shape = ("poly", xy)
+    if not fill:
+        # An outline ellipse sweeps around from the top.
+        if style in ("sumi_e", "stipple"):
+            steps = max(2, int(32 * progress))
+            for i in range(steps + 1):
+                ang = math.radians(-90 + 360 * progress
+                                   * i / steps)
+                cx = (shape[1][0] + shape[1][2]) / 2.0 \
+                    + (shape[1][2] - shape[1][0]) / 2.0 \
+                    * math.cos(ang)
+                cy = (shape[1][1] + shape[1][3]) / 2.0 \
+                    + (shape[1][3] - shape[1][1]) / 2.0 \
+                    * math.sin(ang)
+                if style == "sumi_e":
+                    r = max(1, int(line_w * 0.5
+                                   * (1.0 - i / (steps + 1))))
+                    draw.ellipse([cx - r, cy - r, cx + r, cy + r],
+                                 fill=ink)
+                elif rng.random() < 0.8:
+                    draw.ellipse([cx - 1, cy - 1, cx + 1, cy + 1],
+                                 fill=ink)
+        else:
+            end = -90 + 360 * progress
+            draw.arc(shape[1], -90, end, fill=ink,
+                     width=line_w)
+        return
+    # A filled shape: the treatment depends on the style and
+    # on whether this is a colour step or a solid mark.
+    if not is_colour:
+        if shape[0] == "ellipse":
+            draw.ellipse(shape[1], fill=colour)
+        else:
+            draw.polygon(shape[1], fill=colour)
+        return
+    if style in ("pencil_watercolour", "sumi_e"):
+        alpha = 110 if phase == "colour_light" else 160
+        if wash is None:
+            if shape[0] == "ellipse":
+                draw.ellipse(shape[1], fill=colour)
+            else:
+                draw.polygon(shape[1], fill=colour)
+        elif shape[0] == "ellipse":
+            wash.ellipse(shape[1], fill=colour + (alpha,))
+        else:
+            wash.polygon(shape[1], fill=colour + (alpha,))
+    elif style == "stipple":
+        _doodle_stipple_fill(img, shape, colour, progress,
+                             rng, width, height)
+    elif style == "ballpoint":
+        _doodle_hatch_fill(img, shape, colour, progress,
+                           width, height)
+    else:
+        if shape[0] == "ellipse":
+            draw.ellipse(shape[1], fill=colour)
+        else:
+            draw.polygon(shape[1], fill=colour)
+
+def doodle_draw_plan(lines, style="pencil_watercolour",
+                     subject="owl", duration_s=None, fps=24,
+                     width=540, height=960, seed=7,
+                     min_pace_wps=1.5, max_pace_wps=5.0,
+                     max_lines=40):
+    """Plan a draws-itself hand-drawn timelapse for spoken lines.
+
+    The alexgreensh/anidoodle model (Apache-2.0 -- studied
+    2026-12-07, model only, no code copied): one spoken line
+    per drawing step, lines tile the story with hard cuts,
+    the voice is the clock (words run evenly at the line's
+    pace). Each style draws the same owl in its own working
+    order: pencil_watercolour in 4 steps (construction,
+    pencil outline, light wash, dark wash), woodblock in 3
+    (keyblock, first colour, second colour), pixel_art in 3
+    (flat shapes, shade, deep shade), sumi_e in 3 (light
+    ink, dark ink, seal), stipple in 3 (outline, light
+    stipple, dense stipple), ballpoint in 3 (contour, light
+    hatch, dark hatch). Within a step the strokes take equal
+    slices of the step, in list order. Captions sit on the
+    top paper margin (y 0.05..0.13), clear of the picture
+    and inside the Shorts safe zone. A line is ``{\"id\",
+    \"text\", \"t0\", \"t1\", \"caption\": {\"x\", \"y\"}}``.
+    Returns ``{\"ok\": True, \"fingerprint\": ...}`` or
+    ``{\"ok\": False, \"errors\": [...]}``.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    if not _scene_json_number(duration_s) \
+            or float(duration_s) <= 0:
+        errors.append("duration_s must be a positive number")
+        return plan
+    duration_s = float(duration_s)
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        errors.append("seed must be an integer")
+        return plan
+    if not _scene_json_number(min_pace_wps) \
+            or not 0.5 <= float(min_pace_wps) <= 10.0:
+        errors.append("min_pace_wps must be a number "
+                      "0.50..10.00")
+        return plan
+    if not _scene_json_number(max_pace_wps) \
+            or not float(min_pace_wps) <= float(max_pace_wps) \
+            <= 10.0:
+        errors.append("max_pace_wps must be a number "
+                      ">= min_pace_wps and <= 10.00")
+        return plan
+    min_pace_wps = float(min_pace_wps)
+    max_pace_wps = float(max_pace_wps)
+    if not isinstance(max_lines, int) \
+            or isinstance(max_lines, bool) \
+            or not 1 <= max_lines <= 100:
+        errors.append("max_lines must be an integer 1..100")
+        return plan
+    if style not in _DOODLE_STYLES:
+        errors.append("style " + repr(style) + " must be one of "
+                      + ", ".join(sorted(_DOODLE_STYLES)))
+        return plan
+    if subject not in _DOODLE_SUBJECTS:
+        errors.append("subject " + repr(subject)
+                      + " must be one of "
+                      + ", ".join(_DOODLE_SUBJECTS))
+        return plan
+    steps = _DOODLE_STYLES[style]["steps"]
+    if not isinstance(lines, (list, tuple)) or not lines:
+        errors.append("lines must be a non-empty list")
+        return plan
+    if len(lines) > max_lines:
+        errors.append(str(len(lines)) + " lines over max_lines "
+                      + str(max_lines))
+        return plan
+    if len(lines) != len(steps):
+        errors.append(style + " draws in " + str(len(steps))
+                      + " steps, got " + str(len(lines))
+                      + " lines -- one spoken line per step")
+        return plan
+    try:
+        lines_in = json.loads(json.dumps(lines))
+    except (TypeError, ValueError):
+        errors.append("lines must be JSON-serialisable")
+        return plan
+    computed = []
+    seen_ids = set()
+    cursor = 0.0
+    for li, line in enumerate(lines):
+        ltag = "line " + str(li)
+        if not isinstance(line, dict):
+            errors.append(ltag + " must be a dict")
+            return plan
+        lid = line.get("id")
+        if not isinstance(lid, str) or not lid.strip():
+            errors.append(ltag + " needs a non-empty id")
+            return plan
+        if lid in seen_ids:
+            errors.append("duplicate line id " + repr(lid))
+            return plan
+        seen_ids.add(lid)
+        text = line.get("text")
+        if not isinstance(text, str) or not text.strip():
+            errors.append(ltag + " " + repr(lid)
+                          + " needs non-empty spoken text")
+            return plan
+        t0 = line.get("t0")
+        t1 = line.get("t1")
+        if not _scene_json_number(t0) \
+                or not _scene_json_number(t1):
+            errors.append(ltag + " " + repr(lid)
+                          + " needs numeric t0/t1")
+            return plan
+        t0, t1 = float(t0), float(t1)
+        if not 0.0 <= t0 < t1 <= duration_s:
+            errors.append(ltag + " " + repr(lid)
+                          + " must satisfy 0 <= t0 < t1 "
+                          + "<= shot duration "
+                          + str(round(duration_s, 3)))
+            return plan
+        if abs(t0 - cursor) > 1e-9:
+            errors.append(ltag + " " + repr(lid)
+                          + " starts at " + str(t0)
+                          + " s but the previous line ends at "
+                          + str(round(cursor, 3))
+                          + " s -- lines must tile the shot "
+                          "with hard cuts, no gaps")
+            return plan
+        cursor = t1
+        words = text.split()
+        pace = len(words) / (t1 - t0)
+        if pace < min_pace_wps - 1e-9 \
+                or pace > max_pace_wps + 1e-9:
+            errors.append(ltag + " " + repr(lid)
+                          + " speaks at "
+                          + str(round(pace, 2))
+                          + " words/s, outside "
+                          + str(min_pace_wps) + ".."
+                          + str(max_pace_wps)
+                          + " -- a line is neither mumbled "
+                          + "nor rushed")
+            return plan
+        word_times = []
+        for wi, word in enumerate(words):
+            word_times.append(
+                {"word": word,
+                 "t0": round(t0 + wi / pace, 6),
+                 "t1": round(t0 + (wi + 1) / pace, 6)})
+        caption = line.get("caption")
+        if not isinstance(caption, dict):
+            errors.append(ltag + " " + repr(lid)
+                          + " needs a caption {\"x\", \"y\"}")
+            return plan
+        cap = {}
+        for key in ("x", "y"):
+            val = caption.get(key)
+            if not _scene_json_number(val):
+                errors.append(ltag + " " + repr(lid)
+                              + " caption needs a numeric "
+                              + key)
+                return plan
+            cap[key] = float(val)
+        if not 0.05 <= cap["x"] <= 0.84 \
+                or not _PAPER_CAPTION_Y0 <= cap["y"] \
+                <= _PAPER_CAPTION_Y1:
+            errors.append(ltag + " " + repr(lid)
+                          + " caption must sit on the top "
+                          "paper margin (x 0.05..0.84, y "
+                          "0.05..0.13), clear of the picture "
+                          "and inside the safe zone")
+            return plan
+        cap["x_px"] = int(round(cap["x"] * width))
+        cap["y_px"] = int(round(cap["y"] * height))
+        step_label, _phases = steps[li]
+        computed.append(
+            {"id": lid, "text": " ".join(words),
+             "t0": round(t0, 6), "t1": round(t1, 6),
+             "step": step_label.replace(" ", "_"),
+             "step_label": step_label, "step_index": li,
+             "step_count": len(steps),
+             "caption": cap, "words": word_times})
+    if abs(cursor - duration_s) > 1e-9:
+        errors.append("lines end at " + str(round(cursor, 3))
+                      + " s but the shot is "
+                      + str(round(duration_s, 3))
+                      + " s -- the last line must end at the "
+                      "duration")
+        return plan
+    # Resolve every stroke to its step in this style's order.
+    # The seal stamp belongs to sumi-e alone.
+    phase_to_step = {}
+    for si, (_label, phases) in enumerate(steps):
+        for ph in phases:
+            phase_to_step[ph] = si
+    strokes = []
+    for st in _DOODLE_OWL_STROKES:
+        if st["kind"] == "seal" and style != "sumi_e":
+            continue
+        resolved = dict(st)
+        resolved["step"] = phase_to_step[st["phase"]]
+        strokes.append(resolved)
+    total_frames = int(round(duration_s * fps))
+    fingerprint = hashlib.sha256(json.dumps(
+        {"lines_in": lines_in,
+         "params": {"style": style, "subject": subject,
+                    "fps": fps, "width": width,
+                    "height": height, "seed": seed,
+                    "min_pace_wps": min_pace_wps,
+                    "max_pace_wps": max_pace_wps,
+                    "max_lines": max_lines},
+         "shots": computed,
+         "strokes": strokes,
+         "duration_s": round(duration_s, 6),
+         "total_frames": total_frames},
+        sort_keys=True, ensure_ascii=False).encode(
+            "utf-8")).hexdigest()
+    return {"ok": True, "lines_in": lines_in,
+            "shots": computed, "style": style,
+            "subject": subject, "strokes": strokes,
+            "fps": fps, "width": width, "height": height,
+            "seed": seed, "min_pace_wps": min_pace_wps,
+            "max_pace_wps": max_pace_wps,
+            "max_lines": max_lines,
+            "duration_s": round(duration_s, 6),
+            "total_frames": total_frames,
+            "shot_count": len(computed),
+            "step_count": len(steps),
+            "stroke_count": len(strokes),
+            "fingerprint": fingerprint,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def draw_doodle_frame(plan, t):
+    """Draw one draws-itself frame at time ``t``.
+
+    The paper and its grain are drawn first, then the
+    strokes of every step whose time has come, each stroke
+    growing through its equal slice of its step. Pixel art
+    draws on a tenth-size grid and is upscaled nearest, so
+    its blocks stay crisp; every other style draws at full
+    size with its washes on a composited overlay. The last
+    stroke finishes one frame before the film ends, so the
+    film's last frame is the finished picture -- the still,
+    pixel for pixel. Captions appear word by word on the
+    top paper margin with the spoken word gold. Pure
+    function of (plan, t). Returns a uint8 NumPy array
+    (height, width, 3).
+    """
+    import random
+
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["doodle plan must be a dict"]
+        raise ValueError("doodle plan not ok: "
+                         + "; ".join(errors))
+    if not _scene_json_number(t):
+        raise ValueError("t must be a number")
+    width = plan["width"]
+    height = plan["height"]
+    duration = plan["duration_s"]
+    fps = plan["fps"]
+    t = max(0.0, min(float(t), duration - 1e-6))
+    shot = plan["shots"][-1]
+    for entry in plan["shots"]:
+        if entry["t0"] - 1e-9 <= t < entry["t1"] - 1e-9:
+            shot = entry
+            break
+    shot_index = plan["shots"].index(shot)
+    style = plan["style"]
+    step_count = plan["step_count"]
+    paper = _DOODLE_STYLES[style]["paper"]
+    by_step = {}
+    for st in plan["strokes"]:
+        by_step.setdefault(st["step"], []).append(st)
+    rng = random.Random(plan["seed"] * 7919
+                        + shot_index * 131 + 23)
+    if style == "pixel_art":
+        small_w, small_h = width // 10, height // 10
+        img = Image.new("RGBA", (small_w, small_h),
+                        paper + (255,))
+        for si, entry in enumerate(plan["shots"]):
+            strokes = by_step.get(si, [])
+            n = len(strokes)
+            for k, st in enumerate(strokes):
+                span = entry["t1"] - entry["t0"]
+                s0 = entry["t0"] + k * span / n
+                s1 = entry["t0"] + (k + 1) * span / n
+                prog = _doodle_smoothstep((t - s0) / (s1 - s0)) \
+                    if s1 > s0 else 1.0
+                if si == step_count - 1 and k == n - 1 \
+                        and t >= entry["t1"] - 1.0 / fps:
+                    prog = 1.0
+                _doodle_draw_stroke(img, None, st, prog,
+                                    style, rng, small_w, small_h)
+        img = img.resize((width, height),
+                         Image.NEAREST).convert("RGBA")
+    else:
+        img = Image.new("RGBA", (width, height),
+                        paper + (255,))
+        draw = ImageDraw.Draw(img)
+        # Paper grain on the sheet, seeded per shot.
+        for _ in range(140):
+            sx = rng.randrange(0, width)
+            sy = rng.randrange(0, height)
+            tone = _cel_shade(
+                paper, 0.88 if rng.random() < 0.5 else 1.12)
+            draw.ellipse([sx, sy, sx + 2, sy + 2],
+                         fill=tone + (255,))
+        # Washes live on their own overlay: PIL's ImageDraw
+        # replaces pixels instead of blending, so a
+        # translucent wash drawn straight onto the scene
+        # would flatten at full strength.
+        wash = Image.new("RGBA", (width, height),
+                         (0, 0, 0, 0))
+        for si, entry in enumerate(plan["shots"]):
+            strokes = by_step.get(si, [])
+            n = len(strokes)
+            for k, st in enumerate(strokes):
+                span = entry["t1"] - entry["t0"]
+                s0 = entry["t0"] + k * span / n
+                s1 = entry["t0"] + (k + 1) * span / n
+                prog = _doodle_smoothstep((t - s0) / (s1 - s0)) \
+                    if s1 > s0 else 1.0
+                if si == step_count - 1 and k == n - 1 \
+                        and t >= entry["t1"] - 1.0 / fps:
+                    prog = 1.0
+                _doodle_draw_stroke(img, wash, st, prog,
+                                    style, rng, width, height)
+        img = Image.alpha_composite(img, wash)
+    img = img.convert("RGB")
+    draw = ImageDraw.Draw(img)
+    # Captions appear word by word; the spoken word is gold.
+    words = shot["words"]
+    if words:
+        size = max(12, round(height * 0.030))
+        font = _cached_font_bold(size, bold=True)
+        total = sum(draw.textlength(w["word"] + " ", font=font)
+                    for w in words)
+        while total > width * 0.79 and size > 10:
+            size -= 1
+            font = _cached_font_bold(size, bold=True)
+            total = sum(draw.textlength(w["word"] + " ",
+                                        font=font)
+                        for w in words)
+        cx = shot["caption"]["x_px"]
+        cy = shot["caption"]["y_px"]
+        x = cx - total / 2
+        for entry in words:
+            if t < entry["t0"] - 1e-9:
+                break
+            colour = _CEL_CAPTION_WORD \
+                if entry["t0"] - 1e-9 <= t < entry["t1"] - 1e-9 \
+                else _CEL_CAPTION
+            draw.text((x, cy), entry["word"], font=font,
+                      fill=colour, stroke_width=2,
+                      stroke_fill=_CEL_INK)
+            x += draw.textlength(entry["word"] + " ", font=font)
+    # The Shorts safe-zone guide, dashed, and the step label.
+    m = int(round(width * 0.05))
+    zx1 = int(width * 0.84)
+    zy1 = int(height * 0.80)
+    dash, gap = 8, 6
+    for x0 in range(m, zx1, dash + gap):
+        draw.line([(x0, m),
+                   (min(x0 + dash, zx1), m)],
+                  fill=_CEL_SAFE, width=1)
+        draw.line([(x0, zy1),
+                   (min(x0 + dash, zx1), zy1)],
+                  fill=_CEL_SAFE, width=1)
+    for y0 in range(m, zy1, dash + gap):
+        draw.line([(m, y0), (m, min(y0 + dash, zy1))],
+                  fill=_CEL_SAFE, width=1)
+        draw.line([(zx1, y0), (zx1, min(y0 + dash, zy1))],
+                  fill=_CEL_SAFE, width=1)
+    label_font = _cached_font(max(11, round(height * 0.014)))
+    draw.text((m + 4, m + 4),
+              shot["id"] + " · " + plan["subject"] + " · "
+              + style + " · " + str(shot["step_index"] + 1)
+              + "/" + str(step_count) + " "
+              + shot["step_label"] + " · "
+              + str(round(t, 2)) + "s", font=label_font,
+              fill=_CEL_INK, stroke_width=2,
+              stroke_fill=(255, 255, 255))
+    return np.asarray(img)
+
+
+def doodle_frame_hash(plan, t):
+    """SHA-256 of one draws-itself frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_doodle_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_doodle_reel(plan, out_dir,
+                       filename="doodle.mp4",
+                       overwrite=False, t0=None, t1=None):
+    """Render the draws-itself timelapse to MP4 + JSON.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint
+    and shots. ``t0``/``t1`` render one window (the skill's own
+    workflow tests a short span before the full render) and
+    default to the whole story. Before encoding, the mid-window
+    frame hash is computed twice and compared, proving the
+    render path is deterministic. Frames stream to a local
+    ffmpeg (libx264, yuv444p, crf 8, one thread, faststart, no
+    audio). A ``doodle.json`` is written next to the MP4 with
+    every step, its strokes and words, for review without
+    playing the video. Returns a JSON-serialisable report.
+    Refuses to overwrite an existing MP4 unless
+    ``overwrite=True``.
+    """
+    import hashlib
+    import json
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["doodle plan must be a dict"]
+        raise ValueError("doodle plan not ok: "
+                         + "; ".join(errors))
+    expect = doodle_draw_plan(
+        plan["lines_in"], duration_s=plan["duration_s"],
+        style=plan["style"], subject=plan["subject"],
+        fps=plan["fps"], width=plan["width"],
+        height=plan["height"], seed=plan["seed"],
+        min_pace_wps=plan["min_pace_wps"],
+        max_pace_wps=plan["max_pace_wps"],
+        max_lines=plan["max_lines"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "doodle plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["shots"] != plan["shots"]:
+        raise ValueError(
+            "doodle plan shots mismatch: "
+            "the embedded shots do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration_s"]
+    t0 = 0.0 if t0 is None else t0
+    t1 = duration if t1 is None else t1
+    if not _scene_json_number(t0) or not _scene_json_number(t1) \
+            or not 0.0 <= float(t0) < float(t1) <= duration:
+        raise ValueError("render window must satisfy "
+                         "0 <= t0 < t1 <= duration ("
+                         + str(round(duration, 3)) + " s)")
+    t0, t1 = float(t0), float(t1)
+    window = t1 - t0
+    total_frames = int(round(window * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(str(out_mp4) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_doodle_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_doodle_frame must return "
+                "a uint8 array of shape (" + str(height) + ", "
+                + str(width) + ", 3), got shape " + str(arr.shape)
+                + " dtype " + str(arr.dtype))
+        return arr
+
+    mid = t0 + window / 2.0
+    deterministic = (doodle_frame_hash(plan, mid)
+                     == doodle_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", str(width) + "x" + str(height),
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv444p", "-crf", "8",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame_i in range(total_frames):
+            t = t0 + frame_i / fps
+            proc.stdin.write(_draw(t).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read()
+        if proc.wait() != 0:
+            raise RuntimeError(
+                "ffmpeg failed: " + stderr.decode(
+                    "utf-8", "replace").strip()[-500:])
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    doodle_json = os.path.join(out_dir, "doodle.json")
+    with open(doodle_json, "w", encoding="utf-8") as fh:
+        json.dump({"ok": True,
+                   "shots": plan["shots"],
+                   "strokes": plan["strokes"],
+                   "style": plan["style"],
+                   "subject": plan["subject"],
+                   "duration_s": plan["duration_s"],
+                   "total_frames": plan["total_frames"],
+                   "shot_count": plan["shot_count"],
+                   "step_count": plan["step_count"],
+                   "stroke_count": plan["stroke_count"],
+                   "fps": fps, "width": width, "height": height,
+                   "fingerprint": plan["fingerprint"],
+                   "local_only": True, "paid_routes": False,
+                   "network_routes": False},
+                  fh, indent=2, sort_keys=True,
+                  ensure_ascii=False)
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    json_digest = hashlib.sha256()
+    with open(doodle_json, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            json_digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(window),
+            "full_duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "t0": t0, "t1": t1,
+            "doodle_json": str(doodle_json),
+            "doodle_json_sha256": json_digest.hexdigest(),
+            "shot_count": plan["shot_count"],
+            "step_count": plan["step_count"],
+            "stroke_count": plan["stroke_count"],
+            "style": plan["style"],
+            "subject": plan["subject"],
             "deterministic": bool(deterministic),
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,

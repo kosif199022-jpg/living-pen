@@ -53,9 +53,13 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            delivery_approval_plan,
                            delivery_preset_plan, doubt_proof_plan,
                            cel_story_frame_hash,
+                           doodle_draw_plan,
+                           doodle_frame_hash,
+                           draw_doodle_frame,
                            draw_papercraft_frame,
                            papercraft_frame_hash,
                            papercraft_scene_plan,
+                           render_doodle_reel,
                            render_papercraft_reel,
                            cel_story_plan,
                            draw_cel_story_frame,
@@ -2006,6 +2010,58 @@ def main():
             OUT_DIR, "papercraft_report.json"),
             "w", encoding="utf-8") as fh:
         json.dump(_paper_video, fh, indent=2, ensure_ascii=False)
+    # Draws-itself timelapse: one owl, drawn mark by mark in
+    # pencil and watercolour -- two circles, pencil outline,
+    # light wash, dark wash -- and the last frame is the
+    # finished picture.
+    _doodle_lines = [
+        {"id": "circles",
+         "text": "Two circles, the body and the head",
+         "t0": 0.0, "t1": 1.75,
+         "caption": {"x": 0.5, "y": 0.10}},
+        {"id": "pencil",
+         "text": "Pencil finds the wings, the beak, the feet",
+         "t0": 1.75, "t1": 3.5,
+         "caption": {"x": 0.5, "y": 0.10}},
+        {"id": "wash",
+         "text": "A light wash warms the belly",
+         "t0": 3.5, "t1": 5.25,
+         "caption": {"x": 0.5, "y": 0.10}},
+        {"id": "dark",
+         "text": "Dark wash, and the owl wakes up",
+         "t0": 5.25, "t1": 7.0,
+         "caption": {"x": 0.5, "y": 0.10}},
+    ]
+    _doodle_plan = doodle_draw_plan(_doodle_lines,
+                                    duration_s=7.0)
+    assert _doodle_plan["ok"], _doodle_plan["errors"]
+    _doodle_video = render_doodle_reel(
+        _doodle_plan, os.path.join(OUT_DIR, "doodle"),
+        t0=0.0, t1=7.0, overwrite=True)
+    _doodle_delivery = verify_delivery(
+        _doodle_video["out_mp4"],
+        {"duration_s": 7.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert _doodle_delivery["ok"], _doodle_delivery
+    _doodle_video["delivery"] = _doodle_delivery
+    print("doodle:", _doodle_video["frames"],
+          "frames,", _doodle_video["step_count"],
+          "steps,", _doodle_video["stroke_count"],
+          "strokes, delivery ok:", _doodle_delivery["ok"])
+    print("wrote", _doodle_video["out_mp4"],
+          _doodle_video["sha256"][:16])
+    from PIL import Image as _DoodleImage
+
+    _doodle_still = draw_doodle_frame(_doodle_plan, 1.0)
+    _DoodleImage.fromarray(_doodle_still).save(os.path.join(
+        OUT_DIR, "doodle", "doodle_t10.png"))
+    _doodle_still = draw_doodle_frame(_doodle_plan, 5.5)
+    _DoodleImage.fromarray(_doodle_still).save(os.path.join(
+        OUT_DIR, "doodle", "doodle_t55.png"))
+    with open(os.path.join(
+            OUT_DIR, "doodle_report.json"),
+            "w", encoding="utf-8") as fh:
+        json.dump(_doodle_video, fh, indent=2, ensure_ascii=False)
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
     wire_elements = [

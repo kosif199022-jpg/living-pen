@@ -10732,6 +10732,236 @@ def test_papercraft_render_end_to_end():
         else:
             raise AssertionError("overwrite without flag rendered")
 
+def _doodle_lines():
+    return [
+        {"id": "circles",
+         "text": "Two circles, the body and the head",
+         "t0": 0.0, "t1": 1.75,
+         "caption": {"x": 0.5, "y": 0.10}},
+        {"id": "pencil",
+         "text": "Pencil finds the wings, the beak, the feet",
+         "t0": 1.75, "t1": 3.5,
+         "caption": {"x": 0.5, "y": 0.10}},
+        {"id": "wash",
+         "text": "A light wash warms the belly",
+         "t0": 3.5, "t1": 5.25,
+         "caption": {"x": 0.5, "y": 0.10}},
+        {"id": "dark",
+         "text": "Dark wash, and the owl wakes up",
+         "t0": 5.25, "t1": 7.0,
+         "caption": {"x": 0.5, "y": 0.10}},
+    ]
+
+
+def test_doodle_draw_plan_ok_and_fingerprint():
+    """A doodle plan draws one owl in four pencil steps.
+
+    Four lines over 7 s: construction, pencil outline, light
+    wash, dark wash; each step is one spoken line, the
+    strokes resolve to their step (23 strokes, the seal
+    stamp only for sumi-e). The same lines plan the same
+    fingerprint twice; a different seed plans a different
+    one; woodblock draws the same owl in 3 steps.
+    """
+    from film_pipeline import doodle_draw_plan
+
+    plan = doodle_draw_plan(_doodle_lines(), duration_s=7.0)
+    assert plan["ok"], plan["errors"]
+    assert plan["step_count"] == 4
+    assert plan["shot_count"] == 4
+    assert plan["stroke_count"] == 23
+    assert plan["shots"][0]["step_label"] == "construction"
+    assert plan["shots"][1]["step_label"] == "pencil outline"
+    assert plan["shots"][2]["step_label"] == "light wash"
+    assert plan["shots"][3]["step_label"] == "dark wash"
+    assert plan["shots"][0]["words"][0]["t0"] == 0.0
+    assert plan["shots"][0]["words"][-1]["t1"] == 1.75
+    assert plan["strokes"][0]["step"] == 0
+    assert plan["strokes"][-1]["step"] == 3
+    again = doodle_draw_plan(_doodle_lines(), duration_s=7.0)
+    assert again["fingerprint"] == plan["fingerprint"]
+    other = doodle_draw_plan(_doodle_lines(), duration_s=7.0,
+                             seed=8)
+    assert other["fingerprint"] != plan["fingerprint"]
+    wood = doodle_draw_plan(_doodle_lines()[:3],
+                            style="woodblock", duration_s=5.25)
+    assert wood["ok"], wood["errors"]
+    assert wood["step_count"] == 3
+    assert wood["shots"][0]["step_label"] == "keyblock"
+    sumi = doodle_draw_plan(_doodle_lines()[:3],
+                            style="sumi_e", duration_s=5.25)
+    assert sumi["ok"], sumi["errors"]
+    assert sumi["stroke_count"] == 24
+
+
+def test_doodle_draw_plan_refusals():
+    """A doodle plan refuses bad styles, steps and timing.
+
+    Nine cases: an unknown style, an unknown subject, three
+    lines for a four-step style, five lines for it, a gap
+    between the lines, a line speaking too fast, a caption
+    off the top paper margin, an empty lines list, and a
+    bad fps.
+    """
+    import copy
+
+    from film_pipeline import doodle_draw_plan
+
+    bad = doodle_draw_plan(_doodle_lines(), duration_s=7.0)
+    assert bad["ok"]
+    style = doodle_draw_plan(_doodle_lines(), style="oil",
+                             duration_s=7.0)
+    assert style["ok"] is False
+    assert "style" in "; ".join(style["errors"])
+    subject = doodle_draw_plan(_doodle_lines(), subject="cat",
+                               duration_s=7.0)
+    assert subject["ok"] is False
+    assert "subject" in "; ".join(subject["errors"])
+    short = doodle_draw_plan(_doodle_lines()[:3],
+                             duration_s=5.25)
+    assert short["ok"] is False
+    assert "4 steps" in "; ".join(short["errors"])
+    long = doodle_draw_plan(_doodle_lines()
+                            + [_doodle_lines()[0]],
+                            duration_s=8.75)
+    assert long["ok"] is False
+    assert "4 steps" in "; ".join(long["errors"])
+    gap = copy.deepcopy(_doodle_lines())
+    gap[1]["t0"] = 1.8
+    bad = doodle_draw_plan(gap, duration_s=7.0)
+    assert bad["ok"] is False
+    assert "no gaps" in "; ".join(bad["errors"])
+    fast = copy.deepcopy(_doodle_lines())
+    fast[0]["t1"] = 1.0
+    fast[1]["t0"] = 1.0
+    bad = doodle_draw_plan(fast, duration_s=7.0)
+    assert bad["ok"] is False
+    assert "words/s" in "; ".join(bad["errors"])
+    low_caption = copy.deepcopy(_doodle_lines())
+    low_caption[0]["caption"]["y"] = 0.50
+    bad = doodle_draw_plan(low_caption, duration_s=7.0)
+    assert bad["ok"] is False
+    assert "top paper margin" in "; ".join(bad["errors"])
+    empty = doodle_draw_plan([], duration_s=7.0)
+    assert empty["ok"] is False
+    assert "non-empty" in "; ".join(empty["errors"])
+    fps = doodle_draw_plan(_doodle_lines(), duration_s=7.0,
+                           fps=8)
+    assert fps["ok"] is False
+    assert "fps" in "; ".join(fps["errors"])
+
+
+def test_doodle_frame_deterministic_and_growing():
+    """A doodle frame is deterministic and the drawing grows.
+
+    The same instant draws the same pixels twice; the frame
+    at 0.2 s (construction circles only) differs from the
+    frame at 6.5 s (washes down). The pupil is still paper
+    at 0.5 s and solid dark ink at the end; the paper corner
+    reads the pencil-watercolour paper colour. The film's
+    last frame is the still: the picture crop at the duration
+    equals the crop one frame earlier, and differs one frame
+    before that. The frame is a 540x960 uint8 image.
+    """
+    import hashlib
+
+    from film_pipeline import (doodle_draw_plan,
+                               doodle_frame_hash,
+                               draw_doodle_frame)
+
+    plan = doodle_draw_plan(_doodle_lines(), duration_s=7.0)
+    assert plan["ok"], plan["errors"]
+    frame = draw_doodle_frame(plan, 2.0)
+    assert frame.shape == (960, 540, 3)
+    assert str(frame.dtype) == "uint8"
+    assert doodle_frame_hash(plan, 2.0) \
+        == doodle_frame_hash(plan, 2.0)
+    assert doodle_frame_hash(plan, 0.2) \
+        != doodle_frame_hash(plan, 6.5)
+    early = draw_doodle_frame(plan, 0.5)
+    assert all(c > 200 for c in early[384, 238])
+    assert tuple(early[5, 5]) == (250, 244, 230)
+    last = draw_doodle_frame(plan, 7.0)
+    assert tuple(last[384, 238]) == (30, 30, 30) \
+        or all(c < 110 for c in last[384, 238])
+    one_before = draw_doodle_frame(plan, 7.0 - 1 / 24)
+    two_before = draw_doodle_frame(plan, 7.0 - 2 / 24)
+    crop = lambda arr: hashlib.sha256(
+        arr[150:900].tobytes()).hexdigest()
+    assert crop(last) == crop(one_before)
+    assert crop(last) != crop(two_before)
+
+
+def test_doodle_render_end_to_end():
+    """A doodle reel renders, refuses tampering and overwrites.
+
+    The 7 s fixture renders 168 frames with a deterministic
+    mid-frame hash; the manifest carries the fingerprint, the
+    4 steps, the 23 strokes and the pencil_watercolour style;
+    a plan with a changed word is refused as a mismatch;
+    rendering again without overwrite is refused. A 2 s
+    window renders 48 frames first.
+    """
+    import copy
+    import hashlib
+    import json
+    import os
+    import tempfile
+
+    from film_pipeline import (doodle_draw_plan,
+                               render_doodle_reel)
+
+    plan = doodle_draw_plan(_doodle_lines(), duration_s=7.0)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "doodle")
+        window = render_doodle_reel(
+            plan, out_dir, filename="window.mp4",
+            t0=0.0, t1=2.0, overwrite=True)
+        assert window["frames"] == 48
+        assert window["duration"] == 2.0
+        rep = render_doodle_reel(plan, out_dir,
+                                 overwrite=True)
+        assert rep["ok"]
+        assert rep["frames"] == 168
+        assert rep["duration"] == 7.0
+        assert rep["deterministic"] is True
+        assert rep["shot_count"] == 4
+        assert rep["step_count"] == 4
+        assert rep["stroke_count"] == 23
+        assert rep["style"] == "pencil_watercolour"
+        assert os.path.exists(rep["out_mp4"])
+        with open(rep["doodle_json"], encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        assert manifest["fingerprint"] == plan["fingerprint"]
+        assert manifest["shots"] == json.loads(
+            json.dumps(plan["shots"]))
+        assert manifest["strokes"] == json.loads(
+            json.dumps(plan["strokes"]))
+        file_digest = hashlib.sha256()
+        with open(rep["doodle_json"], "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                file_digest.update(chunk)
+        assert rep["doodle_json_sha256"] \
+            == file_digest.hexdigest()
+        tampered = copy.deepcopy(plan)
+        tampered["shots"][0]["text"] = "Two squares, the body"
+        try:
+            render_doodle_reel(tampered, out_dir,
+                               overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered doodle rendered")
+        try:
+            render_doodle_reel(plan, out_dir,
+                               overwrite=False)
+        except ValueError as exc:
+            assert "exists" in str(exc)
+        else:
+            raise AssertionError("overwrite without flag rendered")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
