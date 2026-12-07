@@ -323,12 +323,77 @@
   mode, verify line count before and after every write.
 - **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
 
+## Verified state 2026-12-07 (audit/refactor run, 6th — this engine rotation)
+
+- **Repo:** HEAD `3f5e234` (verified by read-only ls-remote 2026-12-07
+  ~22:50 +03; **858 commits**). This run uploads 3 commits: engine
+  (`film_pipeline.py` + `test_film_pipeline_v2.py`), SKILL.md, and
+  skill-refs (`references/api-inventory.md` + this file). Commit SHAs
+  recorded in the local copy after the upload.
+- **Audit/refactor — smoothstep dedup (ONE real duplicate found):**
+  AST body-hash scan of all `film_*.py` (docstrings ignored) found
+  exactly one identical-body group — four byte-identical smoothstep
+  copies in `film_pipeline.py` (`_walkthrough_smoothstep`,
+  `_doodle_smoothstep`, `_ew_smoothstep`, `_pr_smoothstep`; the first
+  scan missed two because the parameter name differs, f/p/u, so the
+  scan was re-run name-normalised). Merged into one canonical
+  `_smoothstep` with all 11 call sites repointed (file 36,849 →
+  36,845 lines). `film_pipeline.py` is 36,849 lines / 532 top-level
+  defs / 18,776 docstring lines — oversized but alive: dead-code scan
+  of all 532 defs found 0 unreferenced (387 in `__all__`), 0
+  same-name `_plan` dups across film files (260 unique). Regression
+  test `test_smoothstep_single_canonical` added (values 0/0.5/1 +
+  clamping + the four old names gone).
+- **Tests:** film suite **832/832** across the 18 files (was 831/831;
+  +1, `test_film_pipeline_v2.py` 427/427), re-run in build + skill +
+  program copies; `demo_film_pipeline.py` re-run in build (twice) +
+  skill copy — the 120 deterministic outputs are byte-identical across
+  the merge in the build tree, and the tracked proof PNGs/MP4s are
+  byte-identical across trees; `*_report.json` differs across trees
+  only by embedded absolute output paths (verified: exactly 2 keys,
+  both paths) and `pipeline_plan.json` + `render_budget_report.json`
+  embed measured wall-clock seconds so they differ every run by design
+  (proven by a no-code-change re-run). One stale leftover,
+  `character_sheet.png` (not written by the current demo — the demo
+  writes 59 files in both trees), differs by 3 pixels of 294,000
+  between trees — pre-existing, unrelated to the merge. Director
+  67/67 + 19/19, unittest trio 86/86 (skill copy). Clojure probe note re-verified CLOSED
+  (`living_pen/workforce_b5_interpreters.py:47` loads
+  `(require 'clojure.string)` before `clojure.string/join`, 4 tests, 1
+  skipped). NumPy compat: 0 `np.trapz` uses left in the engine.
+  Engine film modules byte-identical build == skill == program
+  (`film_pipeline.py` sha256 `c8a65894…`,
+  `test_film_pipeline_v2.py` `ad873751…`). SKILL.md counts updated
+  831/831 → 832/832 + 427/427; `api-inventory.md` new entry, synced
+  build == skill.
+- **Discovery sweep (subagent, (g)):** imMamdouhaboammar/
+  motion-graphics-skills licence-verified PROPRIETARY (all rights
+  reserved — no copying/adapting/AI-training) — STUDY-ONLY,
+  DO-NOT-PORT, 82 stars, HEAD d436e19, 64 skills; 2boysfromtown/
+  hyperframes-motion STUDIED (MIT, 10 stars, HEAD 9cafc71 — 4
+  HTML+GSAP 9:16 templates + text-helper timings, PORT CANDIDATE
+  LOW); echris6/motion-video-kit STUDIED (MIT, 1,503 stars, HEAD
+  e4b1c00 — Gauntlet critic loop + 6-rule motion grammar from 28
+  launch films, PORT CANDIDATE); LottieFiles/motion-design-skill
+  STUDIED (MIT, 4,257 stars, HEAD d77a9fc — duration table, entrances
+  30–50% longer than exits, easing bezier table, PORT CANDIDATE).
+  NEW queue HIGH: agentfxhq/agentfx (Apache-2.0, 4 stars, HEAD
+  5acbb7a9 — native Rust renderer, Reel Script, caption safe-area
+  lint), 2boysfromtown/2bft-video-editor (MIT, 0 stars, HEAD
+  cc71fdd — Python/OpenCV/FFmpeg, face-tracked 9:16 reframe).
+  Discovery log 667 → 718 lines (verified).
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
 ## Verified state 2026-12-07 (lesson-audit format-L run, this lessons rotation)
 
-- **Repo:** HEAD `fd3f01f` (verified by read-only ls-remote 2026-12-07
-  ~22:46 +03; **856 commits**). This run uploads 2 commits: teach
-  `PENDING` (lesson-count-audit.py + PROGRESS.md) and skill-refs
-  `PENDING` (this file). SHAs recorded here after the upload.
+- **Repo:** HEAD `3f5e234` (verified by read-only ls-remote 2026-12-07
+  ~22:48 +03; **858 commits**). Before this run's upload, HEAD was
+  `fd3f01f` (856 commits). This run uploaded 2 commits: teach
+  `eb4064f` (full eb4064f305f8557d54f01b0fbb8a2976232774d9 —
+  lesson-count-audit.py + PROGRESS.md, parent fd3f01f) and skill-refs
+  `3f5e234` (full 3f5e23493d0fa63b5e883dfd2302203a787201ab — this file,
+  parent eb4064f, HEAD); ls-remote verified HEAD 3f5e234, **858
+  commits**.
 - **Lesson audit — Format L closes a real undercount:** the audit
   tool (`teach/lesson-count-audit.py`) counted
   `montage/american-cinematographer-manual.md` as 5 rules: format A
