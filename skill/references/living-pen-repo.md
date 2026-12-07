@@ -135,20 +135,67 @@
   >500; cinematic-skill is now EXECUTABLE (this run's slice) — removed from
   queue-next; see the discovery log.
 
+## Verified state 2026-12-07 (caption-dedup audit/refactor run, this skill rotation)
+
+- **Repo:** HEAD `a1d4ba4` (verified by read-only ls-remote this run
+  2026-12-07 ~20:00 +03; 815 commits; no new commits since the 19:25
+  painting-reveal upload). The painting-reveal section below now names
+  the post-upload HEAD (it was written pre-upload).
+- **Film pipeline:** `film_pipeline.py` 36,849 lines (was 36,942, -93
+  net) — audit/refactor run (6th of the cycle): the word-by-word caption
+  block was pasted into six reel draw functions in two families and is
+  now two shared helpers, `_draw_reel_captions_chip` (anatomy /
+  evidence-wall / painting-reveal; chip=None for anatomy) and
+  `_draw_reel_captions_single` (cel / papercraft / handdraw), with six
+  one-line call sites. CAUGHT + FIXED MID-EDIT: the file had no
+  module-level PIL import (81 function-local imports), so the chip
+  helper raised NameError — added module-level `from PIL import Image,
+  ImageDraw` (siblings already do this; Pillow>=10.2 declared). Tests
+  805/805 across the 18 film test files (incl.
+  test_film_pipeline_v2.py 426/426), re-run in the build, skill AND
+  program copies; demo re-render exit 0 in build + skill copies with
+  proofs byte-identical except the two timing-only JSONs (build 257/259,
+  skill 149/151; the 6 `palette_lab` PNGs were missed by the first
+  snapshot's whitespace splitting but their mtimes predate the refactor).
+  Cross-copy check: the skill copy's `review_sheet.json` differs from
+  the build copy's ONLY by the embedded absolute paths — no sync gap.
+- **Skill audit:** SKILL.md counts (805/805, 426/426, 86/86, 67/67,
+  19/19) re-verified true in the skill copy by actually running the
+  suites there; api-inventory build copy == skill copy (123 lines incl.
+  this run's caption-dedup entry).
+- **Teaching corpus:** unchanged — PROGRESS.md untouched; the 18:44
+  lesson count audit (642 lessons / 24,954 rules / 6,427 exercises)
+  still stands; teaching still stalled, zero active workers (the
+  coordinator owns it).
+- **Program tree:** `living-pen-program/skill/` docs are the frozen v1.2
+  snapshot (74/74-era counts, HEAD `25e8323`) — NOT synced; the v1.3
+  rebuild is still blocked on the owner's go-ahead. The program tree's
+  `engine/` files ARE current (synced by the dev runs), so the tree stays
+  mixed until v1.3 lands.
+- **Discovery:** line-art-animation (JDhruv14, MIT, 1,556 stars, HEAD
+  f9be468) — STUDIED, requirement + workflow model (gait solver is the
+  cleanest walk-cycle solver studied yet, direct input for
+  `film_character.py` gait; `palette(τ)` day/night model for
+  `film_lighting.py`); NEW: motiontemplates/all (~1,208–1,321 stars,
+  HTML template catalog, licence not recorded, low priority); next study:
+  xikhar/pixelcore (verify licence); see the discovery log (3,252 lines).
+
 ## Verified state 2026-12-07 (painting-reveal run, this skill rotation)
 
-- **Repo:** HEAD `05ff3e3` (verified by read-only ls-remote + commits-page
-  read 2026-12-07 ~19:20 +03; was `59072ad`/806 at the 18:44 check). Between
-  the checks, PR #16 landed on main: "Merge all remaining Living Pen
-  branches" (`05ff3e3`, on top of `739d1a7` "Integrate all remaining Living
-  Pen branches on December 7") — docs/WORKFORCE_VERIFICATION.md +
+- **Repo:** HEAD `a1d4ba4` (verified by read-only ls-remote this run
+  2026-12-07 ~19:30 +03 and by the 19:25 run's upload verification;
+  815 commits). Before this run's upload, HEAD was `05ff3e3` (verified
+  ~19:20 +03; was `59072ad`/806 at the 18:44 check). Between the checks,
+  PR #16 landed on main: "Merge all remaining Living Pen branches"
+  (`05ff3e3`, on top of `739d1a7` "Integrate all remaining Living Pen
+  branches on December 7") — docs/WORKFORCE_VERIFICATION.md +
   verification/20261206-linux + 20261207-linux, engine/living_pen
   workforce_dec6/dec7 modules + workforce_proof.py and their tests, and
   teach/motion lessons. It did NOT touch film_pipeline.py, the film tests,
   the demo, SKILL.md or api-inventory.md, so the painting-reveal upload
   below is based on a clean tree. The painting-reveal slice was uploaded
-  in 4 commits during this run: engine `PENDING`, docs `PENDING`, SKILL.md
-  `PENDING`, skill-refs `PENDING`.
+  in 4 commits during this run: engine `915b307`, docs `8a7a172`, SKILL.md
+  `578834b`, skill-refs `a1d4ba4`.
 - **Film pipeline:** `film_pipeline.py` 36,942 lines (was 35,834 — the
   painting-reveal slice added 1,108 lines: `painting_reveal_plan` +
   `draw_painting_reveal_frame` + `painting_reveal_frame_hash` +
