@@ -15,9 +15,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from film_export import (  # noqa: E402
     LOUDNORM_LRA, LOUDNORM_TP, MASTER_LUFS, NARRATION_LUFS,
     ONE_PIECE_MANY_FORMATS, QUIET_MIX_LUFS, YOUTUBE_H264, YOUTUBE_H265,
-    delivery_loudnorm_command, export_preset, frames_to_mp4,
-    loudnorm_apply_filter, loudnorm_measure_filter, reframe_plan,
-    youtube_export_command,
+    delivery_loudnorm_command, export_preset, ffprobe_info,
+    frames_to_mp4, loudnorm_apply_filter, loudnorm_measure_filter,
+    reframe_plan, youtube_export_command,
 )
 
 _MEASURED = {"measured_I": -18.5, "measured_TP": -3.2,
@@ -220,6 +220,51 @@ def test_frames_to_mp4_bytes_are_stable():
             frames_to_mp4(_stable_frames(), path, _stable_preset())
             hashes.append(_sha256(path))
         assert hashes[0] == hashes[1] == hashes[2] == hashes[3], hashes
+
+
+def test_ffprobe_info_reports_audio_layout_and_colour():
+    """ffprobe_info now measures colour + audio layout + stream times."""
+    import math
+    import struct
+    import wave
+
+    from film_export import ffprobe_info
+    with tempfile.TemporaryDirectory() as d:
+        wav = os.path.join(d, "tone.wav")
+        with wave.open(wav, "wb") as fh:
+            fh.setnchannels(2)
+            fh.setsampwidth(2)
+            fh.setframerate(48000)
+            frames = b"".join(
+                struct.pack("<hh", int(8000 * math.sin(
+                    2.0 * math.pi * 440.0 * i / 48000)),
+                    int(8000 * math.sin(
+                        2.0 * math.pi * 440.0 * i / 48000)))
+                for i in range(48000))
+            fh.writeframes(frames)
+        info = ffprobe_info(wav)
+        assert info["has_audio"] is True
+        assert info["audio_codec"] == "pcm_s16le"
+        assert info["sample_rate_hz"] == 48000
+        assert info["channels"] == 2
+        assert abs(info["duration_s"] - 1.0) < 0.02, info
+        assert abs((info["audio_duration_s"] or 0) - 1.0) < 0.02
+        assert info["stream_count"] == 1
+        mp4 = os.path.join(d, "clip.mp4")
+        frames_to_mp4(_stable_frames(), mp4, _stable_preset())
+        clip = ffprobe_info(mp4)
+        assert clip["has_audio"] is False
+        assert clip["video_codec"] == "h264"
+        assert clip["stream_count"] == 1
+        assert clip["video_duration_s"] is not None
+        assert "color_space" in clip and "bitrate_kbps" in clip
+        assert clip["size_bytes"] and clip["size_bytes"] > 0
+        try:
+            ffprobe_info(os.path.join(d, "missing.mp4"))
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("missing file probed without error")
 
 
 if __name__ == "__main__":

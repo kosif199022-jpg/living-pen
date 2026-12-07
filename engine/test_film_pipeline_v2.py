@@ -8536,6 +8536,192 @@ def test_split_talking_head_render_end_to_end():
             raise AssertionError("tampered split rendered")
 
 
+def _probe_sine_wav(path, seconds, rate=44100, channels=1,
+                    freq=440.0):
+    """Write a deterministic sine tone WAV (stdlib only)."""
+    import math
+    import struct
+    import wave
+
+    frames = int(round(seconds * rate))
+    with wave.open(path, "wb") as fh:
+        fh.setnchannels(channels)
+        fh.setsampwidth(2)
+        fh.setframerate(rate)
+        for i in range(frames):
+            sample = int(12000 * math.sin(
+                2.0 * math.pi * freq * i / rate))
+            fh.writeframes(struct.pack(
+                "<" + "h" * channels, *([sample] * channels)))
+
+
+def test_probe_media_measures_a_real_wav():
+    import tempfile
+
+    from film_pipeline import probe_media
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = os.path.join(tmp, "tone.wav")
+        _probe_sine_wav(wav, 3.5)
+        probe = probe_media(wav)
+        assert probe["ok"] and probe["path"] == wav
+        assert probe["has_audio"] is True
+        assert probe["has_video"] is False
+        assert abs(probe["duration_s"] - 3.5) < 0.02, probe
+        assert abs((probe["audio_duration_s"] or 0) - 3.5) < 0.02
+        assert probe["audio_codec"] == "pcm_s16le"
+        assert probe["sample_rate_hz"] == 44100
+        assert probe["channels"] == 1
+        assert len(probe["fingerprint"]) == 64
+        # Same file probed twice fingerprints identically.
+        assert probe_media(wav)["fingerprint"] \
+            == probe["fingerprint"]
+
+
+def test_probe_media_measures_a_rendered_workprint():
+    import tempfile
+
+    from film_pipeline import (probe_media, probe_media_matches,
+                               render_workprint)
+    arc = _workprint_arc()
+    doubt = _workprint_doubt(arc)
+    with tempfile.TemporaryDirectory() as tmp:
+        rep = render_workprint(arc, doubt, _workprint_draw,
+                               os.path.join(tmp, "workprint"),
+                               fps=24)
+        probe = probe_media(rep["out_mp4"])
+        assert probe["has_video"] is True
+        assert probe["has_audio"] is False
+        assert probe["width"] == 270 and probe["height"] == 480
+        assert abs(probe["fps"] - 24) < 0.5
+        assert probe["video_codec"] == "h264"
+        assert abs(probe["duration_s"] - 3.0) < 0.02, probe
+        assert "color_space" in probe
+        match = probe_media_matches(probe, {
+            "duration_s": 3.0, "width": 270, "height": 480,
+            "fps": 24, "has_audio": False})
+        assert match["ok"], match
+
+
+def test_probe_media_refuses_missing_and_non_media():
+    import tempfile
+
+    from film_pipeline import probe_media
+    try:
+        probe_media("")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("empty media path probed")
+    try:
+        probe_media("/tmp/definitely-not-here-12345.wav")
+    except ValueError as exc:
+        assert "not found" in str(exc)
+    else:
+        raise AssertionError("missing media probed")
+    with tempfile.TemporaryDirectory() as tmp:
+        text = os.path.join(tmp, "notes.txt")
+        with open(text, "w", encoding="utf-8") as fh:
+            fh.write("not media at all\n")
+        try:
+            probe_media(text)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("text file probed as media")
+
+
+def test_probe_media_matches_names_every_mismatch():
+    import tempfile
+
+    from film_pipeline import probe_media, probe_media_matches
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = os.path.join(tmp, "tone.wav")
+        _probe_sine_wav(wav, 3.5)
+        probe = probe_media(wav)
+        bad = probe_media_matches(probe, {
+            "duration_s": 9.9, "sample_rate_hz": 48000,
+            "channels": 2, "has_audio": False})
+        assert not bad["ok"]
+        joined = "; ".join(bad["mismatches"])
+        for key in ("duration_s", "sample_rate_hz", "channels",
+                    "has_audio"):
+            assert key in joined, joined
+        assert bad["checked"] == ["duration_s", "sample_rate_hz",
+                                  "channels", "has_audio"]
+        # A tampered probe is refused by its fingerprint.
+        tampered = dict(probe)
+        tampered["duration_s"] = 9.9
+        refused = probe_media_matches(tampered, {"duration_s": 9.9})
+        assert not refused["ok"]
+        assert "fingerprint mismatch" in "; ".join(
+            refused["mismatches"])
+
+
+def test_render_workprint_probes_audio_first():
+    import tempfile
+
+    from film_pipeline import (probe_media, render_workprint,
+                               verify_delivery)
+    arc = _workprint_arc()
+    doubt = _workprint_doubt(arc)
+    with tempfile.TemporaryDirectory() as tmp:
+        short = os.path.join(tmp, "short.wav")
+        _probe_sine_wav(short, 0.5)
+        try:
+            render_workprint(arc, doubt, _workprint_draw,
+                             os.path.join(tmp, "blocked-short"),
+                             fps=24, audio_path=short)
+        except ValueError as exc:
+            assert "shorter" in str(exc), exc
+        else:
+            raise AssertionError("short audio muxed silently")
+        # A video-only file as the audio track is refused.
+        silent = render_workprint(arc, doubt, _workprint_draw,
+                                  os.path.join(tmp, "silent"),
+                                  fps=24)
+        try:
+            render_workprint(arc, doubt, _workprint_draw,
+                             os.path.join(tmp, "blocked-noaudio"),
+                             fps=24, audio_path=silent["out_mp4"])
+        except ValueError as exc:
+            assert "no audio stream" in str(exc), exc
+        else:
+            raise AssertionError("video-only file muxed as audio")
+        # The output path must never be the probed input itself.
+        out_dir = os.path.join(tmp, "self")
+        os.makedirs(out_dir, exist_ok=True)
+        self_path = os.path.join(out_dir, "workprint.mp4")
+        _probe_sine_wav(self_path, 3.5)
+        try:
+            render_workprint(arc, doubt, _workprint_draw,
+                             out_dir, fps=24,
+                             audio_path=self_path)
+        except ValueError as exc:
+            assert "must not be the workprint output" in str(exc), exc
+        else:
+            raise AssertionError("output overwrote its own input")
+        # A track longer than the picture muxes, and the report
+        # carries the measured probe.
+        tone = os.path.join(tmp, "tone.wav")
+        _probe_sine_wav(tone, 3.5)
+        rep = render_workprint(arc, doubt, _workprint_draw,
+                               os.path.join(tmp, "with-audio"),
+                               fps=24, audio_path=tone)
+        assert rep["audio_present"] is True
+        assert rep["audio_probe"]["duration_s"] is not None
+        assert abs(rep["audio_probe"]["duration_s"] - 3.5) < 0.02
+        assert rep["audio_probe"]["sample_rate_hz"] == 44100
+        assert rep["audio_probe"]["channels"] == 1
+        assert rep["audio_probe"]["fingerprint"] \
+            == probe_media(tone)["fingerprint"]
+        check = verify_delivery(
+            rep["out_mp4"],
+            {"duration_s": 3.0, "width": 270, "height": 480,
+             "fps": 24, "expect_audio": True})
+        assert check["ok"], check
+        assert check["audio_heard"] is True
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

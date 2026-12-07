@@ -25,6 +25,7 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       + launch_pack_report.json,
       style_batch/ + style_batch_report.json,
       workprint/workprint.mp4 + workprint_report.json,
+      workprint_audio/workprint.mp4 + workprint_audio_report.json,
       flip_compare/flip_compare.mp4 + flip_compare_report.json,
       scene_graph/scene_graph.mp4 + scene_graph_report.json,
       lower_third/lower_third.mp4 + lower_third_report.json,
@@ -62,7 +63,8 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            launch_film_structure_plan, launch_pack_plan,
                            load_reel_manifest,
                            lower_third_plan, make_shot, make_storyboard,
-                           math_explainer_plan, qa_sheet_gate_plan,
+                           math_explainer_plan, probe_media,
+                           probe_media_matches, qa_sheet_gate_plan,
                            qc_rendered_video, render_animatic,
                            render_budget_plan, render_budget_report,
                            render_diary_page_reveal, render_delivery,
@@ -743,6 +745,54 @@ def main():
     with open(os.path.join(OUT_DIR, "workprint_report.json"),
               "w", encoding="utf-8") as fh:
         json.dump(workprint_video, fh, indent=2)
+
+    # Probe-first audio gate (ffmpeg-skill model): the same crane
+    # workprint re-rendered with a measured 3.5 s tone -- the probe
+    # decides from the file, not the name, and a short track would
+    # be refused before encoding.
+    import math
+    import struct
+    import wave
+
+    tone_path = os.path.join(OUT_DIR, "workprint_audio", "tone.wav")
+    os.makedirs(os.path.dirname(tone_path), exist_ok=True)
+    with wave.open(tone_path, "wb") as tone_fh:
+        tone_fh.setnchannels(1)
+        tone_fh.setsampwidth(2)
+        tone_fh.setframerate(44100)
+        for i in range(int(3.5 * 44100)):
+            tone_fh.writeframes(struct.pack(
+                "<h", int(12000 * math.sin(
+                    2.0 * math.pi * 440.0 * i / 44100))))
+    tone_probe = probe_media(tone_path)
+    assert tone_probe["ok"] and tone_probe["has_audio"]
+    assert abs(tone_probe["duration_s"] - 3.5) < 0.02, tone_probe
+    tone_match = probe_media_matches(tone_probe, {
+        "duration_s": 3.5, "sample_rate_hz": 44100,
+        "channels": 1, "has_audio": True})
+    assert tone_match["ok"], tone_match
+    workprint_audio = render_workprint(
+        workprint_arc, workprint_doubt, _crane_frame,
+        os.path.join(OUT_DIR, "workprint_audio"),
+        fps=24, audio_path=tone_path, overwrite=True)
+    assert workprint_audio["audio_probe"]["fingerprint"] \
+        == tone_probe["fingerprint"]
+    workprint_audio_delivery = verify_delivery(
+        workprint_audio["out_mp4"],
+        {"duration_s": 3.0, "width": 270, "height": 480,
+         "fps": 24, "expect_audio": True})
+    assert workprint_audio_delivery["ok"], workprint_audio_delivery
+    assert workprint_audio_delivery["audio_heard"] is True
+    workprint_audio["delivery"] = workprint_audio_delivery
+    print("workprint+audio:", workprint_audio["frames"], "frames,",
+          "probe duration:", tone_probe["duration_s"], "s,",
+          "delivery ok:", workprint_audio_delivery["ok"],
+          "audio heard:", workprint_audio_delivery["audio_heard"])
+    print("wrote", workprint_audio["out_mp4"],
+          workprint_audio["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "workprint_audio_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(workprint_audio, fh, indent=2)
 
     # UI continuity compare (continuity-craft model, wired in):
     # one card FLIPs from its grid cell to the hero card; the

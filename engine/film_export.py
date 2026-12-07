@@ -305,8 +305,16 @@ def ffprobe_info(path):
     """Read a media file's facts back with ffprobe (JSON).
 
     Returns ``{"width", "height", "fps", "duration_s", "video_codec",
-    "audio_codec", "has_audio", "size_bytes"}``. Raises
-    ``RuntimeError`` when ffprobe cannot read the file.
+    "audio_codec", "has_audio", "size_bytes", "color_space",
+    "color_primaries", "color_transfer", "sample_rate_hz",
+    "channels", "bitrate_kbps", "video_duration_s",
+    "audio_duration_s", "stream_count"}`` -- the probe-first facts
+    an edit must decide from (kajisho5/ffmpeg-skill model, MIT):
+    the measured duration, frame size and rate, colour, and the
+    audio layout (codec, sample rate, channels), plus each stream's
+    own duration so a short audio track cannot hide behind the
+    container duration. Raises ``RuntimeError`` when ffprobe cannot
+    read the file.
     """
     cmd = ["ffprobe", "-v", "quiet", "-print_format", "json",
            "-show_streams", "-show_format", str(path)]
@@ -319,13 +327,24 @@ def ffprobe_info(path):
     info = {"width": None, "height": None, "fps": None,
             "duration_s": None, "video_codec": None,
             "audio_codec": None, "has_audio": False,
-            "size_bytes": None}
+            "size_bytes": None, "color_space": None,
+            "color_primaries": None, "color_transfer": None,
+            "sample_rate_hz": None, "channels": None,
+            "bitrate_kbps": None, "video_duration_s": None,
+            "audio_duration_s": None, "stream_count": 0}
     fmt = data.get("format", {})
     if fmt.get("duration"):
         info["duration_s"] = float(fmt["duration"])
     if fmt.get("size"):
         info["size_bytes"] = int(fmt["size"])
-    for stream in data.get("streams", []):
+    if fmt.get("bit_rate"):
+        try:
+            info["bitrate_kbps"] = int(fmt["bit_rate"]) // 1000
+        except (TypeError, ValueError):
+            pass
+    streams = data.get("streams", [])
+    info["stream_count"] = len(streams)
+    for stream in streams:
         if stream.get("codec_type") == "video":
             info["width"] = int(stream["width"])
             info["height"] = int(stream["height"])
@@ -333,9 +352,20 @@ def ffprobe_info(path):
             num, den = stream.get("r_frame_rate", "0/1").split("/")
             if int(den):
                 info["fps"] = int(num) / int(den)
+            info["color_space"] = stream.get("color_space")
+            info["color_primaries"] = stream.get("color_primaries")
+            info["color_transfer"] = stream.get("color_transfer")
+            if stream.get("duration"):
+                info["video_duration_s"] = float(stream["duration"])
         elif stream.get("codec_type") == "audio":
             info["has_audio"] = True
             info["audio_codec"] = stream.get("codec_name")
+            if stream.get("sample_rate"):
+                info["sample_rate_hz"] = int(stream["sample_rate"])
+            if stream.get("channels"):
+                info["channels"] = int(stream["channels"])
+            if stream.get("duration"):
+                info["audio_duration_s"] = float(stream["duration"])
     return info
 
 

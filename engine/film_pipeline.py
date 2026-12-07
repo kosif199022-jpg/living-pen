@@ -292,6 +292,10 @@ __all__ = [
     "doubt_proof_plan",
     "render_workprint",
     "verify_delivery",
+    # Probe-first media gate (kajisho5/ffmpeg-skill study,
+    # MIT -- model only).
+    "probe_media",
+    "probe_media_matches",
     # Commercial launch packs (WoYun520/codefilm-studio study,
     # Apache-2.0 -- model only).
     "LAUNCH_PACKS",
@@ -16267,8 +16271,16 @@ def render_workprint(arc_plan, doubt_plan, draw_frame, out_dir,
     compared byte for byte, proving the render path is
     deterministic. ``audio_path``, when given, is muxed in (AAC,
     ``-shortest``) so picture and sound share one clock from
-    the first cut. Returns a JSON-serialisable report.
-    Refuses to overwrite an existing MP4 unless ``overwrite=True``.
+    the first cut -- but probed first (kajisho5/ffmpeg-skill
+    model, MIT): the track's measured duration, sample rate and
+    channels decide, not its name. A track with no audio stream,
+    or one shorter than the picture, is refused before encoding
+    (``-shortest`` would otherwise silently shorten the
+    workprint below its planned duration), and the output path
+    must never be the probed input itself. The measured probe
+    is carried in the report as ``audio_probe``. Returns a
+    JSON-serialisable report. Refuses to overwrite an existing
+    MP4 unless ``overwrite=True``.
     """
     import hashlib
     import os
@@ -16317,6 +16329,34 @@ def render_workprint(arc_plan, doubt_plan, draw_frame, out_dir,
     duration = arc_plan["duration"]
     total_frames = int(round(duration * fps))
     out_mp4 = os.path.join(out_dir, "workprint.mp4")
+    audio_probe = None
+    if audio_path is not None:
+        # Probe-first (ffmpeg-skill): decide from measured facts,
+        # not the file name. A track with no audio stream, or one
+        # shorter than the picture, is refused here -- with
+        # -shortest the encode would otherwise silently shorten
+        # the workprint below its planned duration. The output
+        # must never be the probed input itself, so this runs
+        # before the overwrite check.
+        try:
+            audio_probe = probe_media(audio_path)
+        except (ValueError, RuntimeError) as exc:
+            raise ValueError(
+                f"audio probe failed for {audio_path}: {exc}")
+        if not audio_probe["has_audio"]:
+            raise ValueError(
+                f"audio has no audio stream: {audio_path}")
+        audio_duration = audio_probe.get("audio_duration_s") \
+            or audio_probe.get("duration_s")
+        if audio_duration is None or audio_duration < duration \
+                - _WORKPRINT_DURATION_TOL_S:
+            raise ValueError(
+                f"audio is {audio_duration}s, shorter than the "
+                f"{duration}s workprint; -shortest would silently "
+                "shorten the picture")
+        if os.path.realpath(audio_path) == os.path.realpath(out_mp4):
+            raise ValueError(
+                "audio_path must not be the workprint output path")
     if os.path.exists(out_mp4) and not overwrite:
         raise ValueError(f"{out_mp4} exists; pass overwrite=True")
     os.makedirs(out_dir, exist_ok=True)
@@ -16374,11 +16414,133 @@ def render_workprint(arc_plan, doubt_plan, draw_frame, out_dir,
             "deterministic": bool(deterministic),
             "audio_present": audio_path is not None,
             "audio_path": str(audio_path) if audio_path else None,
+            "audio_probe": audio_probe,
             "arc_fingerprint": arc_plan["fingerprint"],
             "doubt_fingerprint": doubt_plan["fingerprint"],
             "subject": arc_plan["subject"],
             "local_only": True, "paid_routes": False,
             "network_routes": False}
+
+
+_PROBE_MEDIA_FIELDS = (
+    "duration_s", "width", "height", "fps", "video_codec",
+    "color_space", "color_primaries", "color_transfer",
+    "audio_codec", "sample_rate_hz", "channels", "bitrate_kbps",
+    "video_duration_s", "audio_duration_s", "has_video",
+    "has_audio", "size_bytes", "stream_count")
+
+
+def _probe_media_fingerprint(measured):
+    """Fingerprint of a probe's measured facts (path excluded)."""
+    import hashlib
+    import json
+
+    canonical = {key: measured.get(key)
+                 for key in _PROBE_MEDIA_FIELDS}
+    return hashlib.sha256(json.dumps(
+        canonical, sort_keys=True, default=str).encode(
+            "utf-8")).hexdigest()
+
+
+def probe_media(path):
+    """Probe one media file first and return its measured facts.
+
+    Model only (kajisho5/ffmpeg-skill study, MIT -- nothing
+    copied): every edit job starts with a probe -- the agent
+    decides from the measured duration, fps, resolution, colour
+    and audio layout, not from the file name. Returns a
+    JSON-serialisable dict with the measured spec (duration,
+    per-stream video/audio durations, size, fps, codecs, colour
+    space/primaries/transfer, sample rate, channels, bitrate,
+    has_video/has_audio) plus ``path`` and a ``fingerprint``
+    over the measured facts, so a tampered probe is caught by
+    :func:`probe_media_matches`. Raises ``ValueError`` when the
+    path is empty or the file is missing, ``RuntimeError`` when
+    ffprobe cannot read it or it holds no video or audio stream.
+    """
+    import os
+
+    if not isinstance(path, str) or not path.strip():
+        raise ValueError("media path must be a non-empty string")
+    if not os.path.exists(path):
+        raise ValueError(f"media not found: {path}")
+    from film_export import ffprobe_info
+
+    info = ffprobe_info(path)
+    measured = {key: info.get(key) for key in _PROBE_MEDIA_FIELDS
+                if key not in ("has_video",)}
+    measured["has_video"] = info.get("video_codec") is not None
+    measured["has_audio"] = bool(info.get("has_audio"))
+    if not measured["has_video"] and not measured["has_audio"]:
+        raise RuntimeError(
+            f"media holds no video or audio stream: {path}")
+    return {"ok": True, "path": str(path),
+            "fingerprint": _probe_media_fingerprint(measured),
+            "local_only": True, "paid_routes": False,
+            "network_routes": False, **measured}
+
+
+def probe_media_matches(probe, spec, duration_tolerance_s=0.1):
+    """Check measured probe facts against a declared spec.
+
+    ``spec`` keys are checked only when present: ``duration_s``
+    (within ``duration_tolerance_s``, default 0.1 s), ``width``,
+    ``height``, ``fps`` (within 0.5), ``video_codec``,
+    ``audio_codec``, ``sample_rate_hz``, ``channels``,
+    ``has_audio`` and ``color_space``. Returns ``{"ok": bool,
+    "mismatches": [...], "checked": [...]}`` where every
+    mismatch names the field, the measured value and the
+    expected value; a probe whose fingerprint does not
+    recompute from its own measured facts is refused as a
+    single ``probe fingerprint mismatch``. A probe that is
+    not ``ok`` or not a dict is refused the same way.
+    """
+    mismatches, checked = [], []
+    if not isinstance(probe, dict) or not probe.get("ok") \
+            or "fingerprint" not in probe:
+        return {"ok": False,
+                "mismatches": ["probe is not an ok probe_media result"],
+                "checked": checked}
+    if _probe_media_fingerprint(probe) != probe["fingerprint"]:
+        return {"ok": False,
+                "mismatches": ["probe fingerprint mismatch: the "
+                               "measured facts do not match the probe"],
+                "checked": checked}
+    if not isinstance(spec, dict):
+        return {"ok": False,
+                "mismatches": ["spec must be a dict"],
+                "checked": checked}
+    if not _workprint_number(duration_tolerance_s) \
+            or not 0.0 <= float(duration_tolerance_s) <= 60.0:
+        return {"ok": False,
+                "mismatches": ["duration_tolerance_s must be 0..60 s"],
+                "checked": checked}
+    duration_tolerance_s = float(duration_tolerance_s)
+    for key in ("duration_s", "width", "height", "fps",
+                "video_codec", "audio_codec", "sample_rate_hz",
+                "channels", "has_audio", "color_space"):
+        if key not in spec or spec[key] is None:
+            continue
+        checked.append(key)
+        measured = probe.get(key)
+        expected = spec[key]
+        if key == "duration_s":
+            if measured is None or abs(float(measured)
+                                      - float(expected)) \
+                    > duration_tolerance_s:
+                mismatches.append(
+                    f"duration_s measured {measured}, expected "
+                    f"{expected} (tolerance {duration_tolerance_s} s)")
+        elif key == "fps":
+            if measured is None or abs(float(measured)
+                                      - float(expected)) > 0.5:
+                mismatches.append(
+                    f"fps measured {measured}, expected {expected}")
+        elif measured != expected:
+            mismatches.append(
+                f"{key} measured {measured!r}, expected {expected!r}")
+    return {"ok": not mismatches, "mismatches": mismatches,
+            "checked": checked}
 
 
 def verify_delivery(path, expected=None, max_peak_dbfs=-1.0,
