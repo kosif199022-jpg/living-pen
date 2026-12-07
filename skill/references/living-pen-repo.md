@@ -237,13 +237,85 @@
   debpalash/VoiceStudio (study only), awesome-claude-5-5-videos; see the
   discovery log.
 
+## Verified state 2026-12-07 (honesty-note partial scan, this lessons rotation)
+
+- **Repo:** HEAD `b15aa40` (verified by read-only ls-remote 2026-12-07
+  ~21:35 +03 by the previous run; 834 commits). This run uploads the
+  honesty-scan slice: 15 lesson files renamed to `.PARTIAL.md` + this
+  file (SHAs recorded after the upload; local copy only until then).
+- **Honesty-note partial-read scan — 15 declared partials uncounted:**
+  a scanner (`hidden_files/lesson-honesty-partial-scan.py`, mirrors the
+  audit tool's skip rules) read the honesty-note section of all 734
+  counted files (469 carry one); 122 flagged, 63 after filtering
+  benign subjects (plates/images never viewed, ads, appendix/FAQ/
+  bibliography); the 21 strongest candidates were verified by reading
+  each full honesty note. 15 files declared a large unread body-text
+  portion and were renamed to `.PARTIAL.md` (drawing-anime precedent):
+  bridgman (90% unread, 30 rules), tom-fox (pp. 34–297, 35),
+  karumanchi (ch. 4–21, 26), wirth (~340 pp, 22), framed-perspective-
+  vol1 (most of 229 pp, 62), fundamentals-of-character-design (~48 of
+  306 pp, 58), dynamic-bible-peter-han (54 of 80 pp, 39),
+  sketching-from-the-imagination (~311 of 321 pp, 22),
+  realistic-portraits-colored-pencil-hull (Project 4 in full, 46),
+  morpho-muscled-bodies (lines 1935–2236, 429 stop, 12),
+  clean-code-principles-and-patterns (~2,800 of 51,749 lines, 68),
+  introduction-to-python-programming (~4,800 of 24,608 lines, 32),
+  hart-figure-it-out (Foreshortening/seated/exercises, 24),
+  how-to-draw-manga-vol1 (ch. 4–5, 26), classic-human-anatomy-winslow
+  (~280 of ~304 pp, 33). Demo scripts/figures beside them untouched.
+- **Verified totals (audit re-run, report
+  `hidden_files/lesson-count-audit-2026-12-07-2145.json`):** main
+  **615 / 24,003 / 6,153** (was 630 / 24,538 / 6,307; Δ −15 lessons,
+  −535 rules, −154 exercises); per_lesson diff = exactly those 15
+  rows, nothing else added or changed; attachments 14/508/140 and
+  segments 29/1,145 unchanged; combined 629/24,511/6,293; 0
+  zero-exercise lessons, 0 dup rule numbers. Full verdicts + flagged
+  borderline cases (taco — segments cover the rest, coordinator call;
+  sheppard — owner ACCEPT, untouched; manga-perspective-hayashi-vol4,
+  art-of-asking-chatgpt, clear-thinking-parrish, how-to-draw-clothing-
+  for-manga, BLOCKED-500 stale filename, summary-source thinking/*
+  lessons, external/* docs lessons): `hidden_files/
+  lesson-honesty-partial-scan-2026-12-07.md`.
+- **Open (coordinator-owned):** PROGRESS.md still claims 622 / 24,771 /
+  6,309 (disk now 615 / 24,003 / 6,153 — the gap widened by this honest
+  correction); the 2 stale per-lesson claims (morpho-anatomy,
+  american-cinematographer-manual) still stand.
+- **Discovery (subagent, 2026-12-07 ~21:35 +03):** gooseworks-ai/goose-skills
+  create-kinetic-typography STUDIED (MIT verified, 1,387 stars, HEAD
+  885edb5 — Python Pillow + ffmpeg kinetic-type renderer, punch /
+  typewriter / rise motions, fail-closed fonts; PORT CANDIDATE, the only
+  Python kinetic-typography renderer studied so far); nolangz/pixel2motion
+  STUDIED (MIT verified, 2,769 stars, HEAD e9faedb — raster logo to
+  animated SVG + motion QA; PORT CANDIDATE); latent-spaces/brag and
+  vincentsch/explainroo RE-VERIFIED already studied (MIT; brag 23,665
+  stars, HEAD 0637943; explainroo 1,603 stars, HEAD 5dbd3af) — the
+  21:25 sweep's queue pointer was stale, do not re-queue them;
+  JuneYaooo/rea-video, kaomei/stickman-video-director and
+  iart-ai/motion-skills correctly not re-studied (already studied Dec 5;
+  web-animation-skills is one of motion-skills' 19 pack repos).
+  Fresh sweep: Arekejoker/sprite-turntable NEW (MIT verified, 368 stars,
+  HEAD d1b9f28 — one character image to 72-frame 360° turntable PNGs +
+  offline viewer; PORT CANDIDATE, Python matte parts only; MiniMax/Qwen
+  generation steps excluded as paid/API). New queue: render-offer-ad,
+  scenario-kinetic-film; next study pointer JDhruv14/line-art-animation.
+  Star updates: hyperframes ~97K, video-shotcraft ~26K, motion-tools-
+  and-skills 30, transitions.dev 6,748, arc-library 1,456. Full record
+  in the discovery log. **Incident this run:** the (g) subagent
+  overwrote the 3,362-line discovery log with a 26-line write (missing
+  append mode); it was rebuilt the same run to 527 lines — head + tail
+  verbatim, middle condensed from the daily memory files with a
+  RECONSTRUCTION NOTICE at line 256; coverage complete, per-study
+  detail condensed. Lesson recorded in the log notice: always append
+  mode, verify line count before and after every write.
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
 ## Verified state 2026-12-07 (skill-audit run, this skill rotation)
 
 - **Repo:** HEAD `10aee1f` (verified by read-only ls-remote 2026-12-07
   ~21:35 +03; 831 commits). Before this run's upload, HEAD was
-  `10aee1f` (831 commits). This run uploads the skill-audit slice in 2
-  commits: SKILL.md `SHA`, skill-refs `SHA`
-  (HEAD, verified by ls-remote after the upload; N commits).
+  `10aee1f` (831 commits). This run uploads the skill-audit slice in 3
+  commits: SKILL.md `a94650f`, skill-refs `bf2ee74`, docs `b15aa40`
+  (HEAD `b15aa40`, verified by ls-remote after the upload; 834 commits).
   (Local copy only: the copy on main still says the SHAs are
   recorded after the upload.)
 - **Skill audit — all SKILL.md claims re-verified live in the skill
