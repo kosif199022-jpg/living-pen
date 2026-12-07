@@ -43,8 +43,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from film_pipeline import (animatic_plan, beat_grid_plan,
-                           causal_arc_plan,
+from film_pipeline import (animatic_plan, audiobook_timings_plan,
+                           beat_grid_plan,
+                           causal_arc_plan, check_audiobook_timings,
                            check_word_alignment,
                            concept_contract_plan,
                            continuity_compare_plan,
@@ -80,6 +81,7 @@ from film_pipeline import (animatic_plan, beat_grid_plan,
                            render_word_timeline_reel,
                            render_workprint,
                            reading_reel_plan,
+                           reading_reel_plan_from_text,
                            reel_manifest_fingerprint,
                            reel_manifest_mark_stage,
                            reel_manifest_plan,
@@ -1117,6 +1119,52 @@ def main():
     with open(os.path.join(OUT_DIR, "reading_reel_report.json"),
               "w", encoding="utf-8") as fh:
         json.dump(reading_video, fh, indent=2, ensure_ascii=False)
+
+    # Audiobook timings (mafateeh-al-tharwa model, no licence
+    # declared -- studied 2026-12-07, model only): the word
+    # timings are estimated from the raw chapter text and the
+    # narration duration, checked against the reader contract,
+    # and the reading reel is built straight from the text --
+    # no hand-written timings. The sentences are the Pen's own.
+    timings_text = ("القلم الحي يرسم الفكرة حرفا بعد حرف "
+                    "والكلمة تسبق الصورة والصورة تحفظ المعنى")
+    timings_plan = audiobook_timings_plan(timings_text, 8.0,
+                                          chapter=1)
+    assert timings_plan["ok"], timings_plan["errors"]
+    timings_doc = {"version": 2, "chapter": 1, "duration": 8.0,
+                   "wordCount": timings_plan["wordCount"],
+                   "words": timings_plan["timings"]}
+    timings_check = check_audiobook_timings(timings_doc)
+    assert timings_check["ok"], timings_check["errors"]
+    from_text_plan = reading_reel_plan_from_text(
+        1, "القلم الحي يرسم الفكرة", timings_text, 8.0,
+        ambience="desert-night")
+    assert from_text_plan["ok"], from_text_plan["errors"]
+    assert from_text_plan["timings_fingerprint"] \
+        == timings_plan["fingerprint"]
+    from_text_video = render_reading_reel(
+        from_text_plan, os.path.join(OUT_DIR, "audiobook_timings"),
+        overwrite=True)
+    from_text_delivery = verify_delivery(
+        from_text_video["out_mp4"],
+        {"duration_s": 8.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert from_text_delivery["ok"], from_text_delivery
+    from_text_video["delivery"] = from_text_delivery
+    from_text_video["timings_fingerprint"] = \
+        timings_plan["fingerprint"]
+    from_text_video["timings_check"] = timings_check
+    print("audiobook_timings:", from_text_video["frames"],
+          "frames,", from_text_video["word_count"], "words,",
+          "timings fingerprint",
+          timings_plan["fingerprint"][:16], "check ok:",
+          timings_check["ok"])
+    print("wrote", from_text_video["out_mp4"],
+          from_text_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR,
+                           "audiobook_timings_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(from_text_video, fh, indent=2, ensure_ascii=False)
 
     # Word-timeline reel (bobobo2026/explainer-video model, MIT --
     # studied 2026-12-07): the word-level timeline is the spine --

@@ -7163,6 +7163,147 @@ def test_render_reading_reel_deterministic():
             pass
 
 
+def test_audiobook_timings_plan_estimates_from_text():
+    """Word timings are estimated from text + duration, deterministically.
+
+    The estimate follows the studied reader script's shape:
+    a word weighs 0.75 + sqrt(letters) * 0.38, +1.15 when it
+    ends a sentence, so the sentence-final word speaks longer
+    than a short word; the first word starts at 0.12 s and the
+    last word always ends at least 0.5 s before the duration.
+    Bad text and too-short durations are refused by name.
+    """
+    from film_pipeline import audiobook_timings_plan
+
+    text = "القلم الحي يرسم الفكرة. والصورة تحفظ المعنى"
+    plan = audiobook_timings_plan(text, 8.0, chapter=1)
+    assert plan["ok"], plan["errors"]
+    assert plan["wordCount"] == 7
+    assert len(plan["words"]) == 7
+    assert len(plan["timings"]) == 7
+    assert plan["timings"][0][0] == 0.12
+    assert plan["timings"][-1][1] <= 7.5
+    for i in range(1, 7):
+        assert plan["timings"][i][0] >= plan["timings"][i - 1][1]
+        assert plan["timings"][i][0] < plan["timings"][i][1]
+    # The sentence-final word speaks longer than the first word.
+    first_span = plan["timings"][0][1] - plan["timings"][0][0]
+    final_span = plan["timings"][3][1] - plan["timings"][3][0]
+    assert final_span > first_span
+    again = audiobook_timings_plan(text, 8.0, chapter=1)
+    assert again["ok"]
+    assert again["fingerprint"] == plan["fingerprint"]
+    assert again["timings"] == plan["timings"]
+    changed = audiobook_timings_plan(text + " الآن", 8.0, chapter=1)
+    assert changed["ok"]
+    assert changed["fingerprint"] != plan["fingerprint"]
+
+    def _bad(text_arg, duration):
+        bad = audiobook_timings_plan(text_arg, duration, chapter=1)
+        assert not bad["ok"], (text_arg, duration)
+        assert bad["errors"]
+        return bad
+
+    _bad("", 8.0)
+    _bad("!!!", 8.0)
+    _bad(text, 1.0)
+    _bad("word " * 401, 600.0)
+    _bad("word " * 100, 2.0)
+    bad_chapter = audiobook_timings_plan(text, 8.0, chapter=0)
+    assert not bad_chapter["ok"]
+
+
+def test_check_audiobook_timings_contract():
+    """A timings document is checked against the reader contract.
+
+    A document built by the estimator passes; an overlap, a
+    word-count mismatch, a missing version and a last word
+    ending less than 0.5 s before the duration are all refused
+    with the broken word or field named -- including the shape
+    of the owner's shipped v1 chapter-01 file, whose last word
+    ends exactly at the duration.
+    """
+    from film_pipeline import audiobook_timings_plan, \
+        check_audiobook_timings
+
+    plan = audiobook_timings_plan(
+        "القلم الحي يرسم الفكرة. والصورة تحفظ المعنى",
+        8.0, chapter=1)
+    assert plan["ok"], plan["errors"]
+    doc = {"version": 2, "chapter": 1, "duration": 8.0,
+           "wordCount": plan["wordCount"],
+           "words": plan["timings"]}
+    good = check_audiobook_timings(doc)
+    assert good["ok"], good["errors"]
+    assert good["wordCount"] == 7
+    assert good["tail_s"] >= 0.5
+
+    def _bad_doc(**over):
+        bad_doc = dict(doc)
+        bad_doc.update(over)
+        bad = check_audiobook_timings(bad_doc)
+        assert not bad["ok"], over
+        assert bad["errors"], over
+        return bad
+
+    _bad_doc(version=0)
+    _bad_doc(chapter=100)
+    _bad_doc(duration=0)
+    _bad_doc(wordCount=6)
+    overlap = [list(pair) for pair in plan["timings"]]
+    overlap[1][0] = overlap[0][1] - 0.01
+    _bad_doc(words=overlap)
+    late = [list(pair) for pair in plan["timings"]]
+    late[-1][1] = 7.9
+    _bad_doc(words=late)
+    # The shipped v1 file's shape: last word ends at the
+    # duration, tail 0.0 -- honestly reported as failing.
+    shipped = {"version": 1, "chapter": 1, "duration": 377.77,
+               "wordCount": 2,
+               "words": [[2.08, 2.82], [377.55, 377.77]]}
+    assert not check_audiobook_timings(shipped)["ok"]
+    assert not check_audiobook_timings("nope")["ok"]
+
+
+def test_reading_reel_from_text_end_to_end():
+    """A reading reel renders from raw text, byte-identical twice.
+
+    Text + duration -> estimated timings -> reading plan ->
+    MP4, with the generated timings passing the reader
+    contract check; a text longer than 12 lines is refused.
+    """
+    import tempfile
+
+    from film_pipeline import audiobook_timings_plan, \
+        check_audiobook_timings, reading_reel_plan_from_text, \
+        render_reading_reel
+
+    text = ("القلم الحي يرسم الفكرة حرفا بعد حرف والكلمة تسبق "
+            "الصورة والصورة تحفظ المعنى")
+    plan = reading_reel_plan_from_text(
+        1, "القلم الحي يرسم الفكرة", text, 8.0)
+    assert plan["ok"], plan["errors"]
+    assert plan["timings_fingerprint"]
+    assert len(plan["words"]) == 13
+    doc = {"version": 2, "chapter": 1, "duration": 8.0,
+           "wordCount": 13, "words": plan["timings"]}
+    assert check_audiobook_timings(doc)["ok"]
+    with tempfile.TemporaryDirectory() as tmp:
+        first = render_reading_reel(
+            plan, os.path.join(tmp, "a"), overwrite=True)
+        second = render_reading_reel(
+            plan, os.path.join(tmp, "b"), overwrite=True)
+        assert first["ok"] and second["ok"]
+        assert second["frames"] == 192
+        assert second["sha256"] == first["sha256"]
+        assert second["word_count"] == 13
+    long_text = "كلمة " * 49
+    too_long = reading_reel_plan_from_text(
+        1, "Test", long_text, 60.0)
+    assert not too_long["ok"]
+    assert too_long["errors"]
+
+
 def test_determinism_proof_plan_valid_and_refusals():
     from film_pipeline import determinism_proof_plan
     plan = determinism_proof_plan("draw_lower_third_frame", 4.0, 24)

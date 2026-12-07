@@ -358,6 +358,13 @@ __all__ = [
     "draw_reading_frame",
     "reading_frame_hash",
     "render_reading_reel",
+    # Word timings from raw text (mafateeh-al-tharwa study, no
+    # licence declared -- model only; the estimate follows the
+    # studied generate-audio-timings shape, the check enforces
+    # the reader contract the reading reel already requires).
+    "audiobook_timings_plan",
+    "check_audiobook_timings",
+    "reading_reel_plan_from_text",
     # Beat grid + rhythm sheet (alchaincyf/huashu-motion
     # study, MIT -- model only; beat-grid shape also from the
     # kuhnhomeuk-cell/procedural-film study, MIT).
@@ -20847,6 +20854,255 @@ def reading_reel_plan(chapter, title, lines, timings, duration,
                  "line_px": line_px, "title_px": title_px,
                  "card_px": card_px, "chip_px": chip_px,
                  "counter_px": counter_px, "margin": margin})
+    return plan
+
+
+def audiobook_timings_plan(text, duration, chapter=1):
+    """Estimate word timings from raw text and a narration duration.
+
+    ``text`` is the chapter text (1..400 words); ``duration`` is
+    the narration length in seconds (2.0..600.0). The estimate
+    follows the shape of the owner's mafateeh-al-tharwa
+    ``generate-audio-timings`` script (no licence declared --
+    studied 2026-12-07, model only, no code copied): each word
+    weighs ``0.75 + sqrt(letters) * 0.38`` -- longer words take
+    longer -- plus 1.15 for a sentence-final word (``.`` ``!``
+    ``؟``) and 0.55 for a clause-final word (``،`` ``؛`` ``:``);
+    the words share the usable time in proportion to their
+    weights, and each word is spoken for 76% of its slot (at
+    least 0.05 s), the rest being the pause before the next
+    word. One deliberate difference from the studied script: it
+    trims only 0.3 s off the duration, so its last word can end
+    exactly at the duration -- the Pen reserves a 0.12 s lead
+    and a 0.60 s tail, so generated timings always satisfy the
+    reading-reel contract (last word at least 0.5 s before the
+    reel ends, no overlap). Returns ``{"ok": True,
+    "fingerprint": ...}`` with ``words``, ``timings`` (one
+    ``[start, end]`` pair per word, rounded to milliseconds),
+    ``wordCount`` and ``method`` -- the same shape as the
+    reader's chapter timings files -- or ``{"ok": False,
+    "errors": [...]}``.
+    """
+    import hashlib
+    import json
+    import math
+    import re
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(chapter, int) or isinstance(chapter, bool) \
+            or not 1 <= chapter <= 99:
+        errors.append("chapter must be an integer 1..99")
+        return plan
+    if not isinstance(text, str) or not text.strip():
+        errors.append("text must be a non-empty string")
+        return plan
+    tokens = []
+    for match in re.finditer(r"\S+", text):
+        token = match.group(0)
+        letters = sum(1 for ch in token if ch.isalnum())
+        if letters:
+            tokens.append(token)
+    if not tokens:
+        errors.append("text must contain at least one word")
+        return plan
+    if len(tokens) > 400:
+        errors.append(
+            f"text has {len(tokens)} words; at most 400 words "
+            "per timings plan")
+        return plan
+    if not _scene_json_number(duration) \
+            or not 2.0 <= float(duration) <= 600.0:
+        errors.append("duration must be 2.0..600.0 s")
+        return plan
+    duration = float(duration)
+    weights = []
+    for token in tokens:
+        letters = max(
+            1, sum(1 for ch in token if ch.isalnum()))
+        weight = 0.75 + math.sqrt(letters) * 0.38
+        if token[-1] in ".!؟":
+            weight += 1.15
+        elif token[-1] in "،؛:":
+            weight += 0.55
+        weights.append(weight)
+    # 0.12 s lead + 0.60 s tail: the last word always ends at
+    # least 0.5 s before the duration (the reading-reel rule).
+    lead_s = 0.12
+    tail_s = 0.60
+    usable = duration - lead_s - tail_s
+    min_slot = 0.05 / 0.76
+    if usable < len(tokens) * min_slot:
+        errors.append(
+            f"duration {duration} is too short for "
+            f"{len(tokens)} words; at least "
+            f"{round(lead_s + tail_s + len(tokens) * min_slot, 2)}"
+            " s is needed")
+        return plan
+    total_weight = sum(weights) or 1.0
+    timings = []
+    cursor = lead_s
+    for weight in weights:
+        slot = usable * weight / total_weight
+        start = cursor
+        end = start + max(0.05, slot * 0.76)
+        timings.append([round(start, 3), round(end, 3)])
+        cursor += slot
+    normalized = {"chapter": chapter, "words": tokens,
+                  "timings": timings, "duration": duration,
+                  "method": "estimated-from-text"}
+    fingerprint = hashlib.sha256(json.dumps(
+        normalized, sort_keys=True, ensure_ascii=False).encode(
+            "utf-8")).hexdigest()
+    plan.update({"ok": True, "fingerprint": fingerprint,
+                 "lead_s": lead_s, "tail_s": tail_s})
+    plan.update(normalized)
+    plan["wordCount"] = len(tokens)
+    return plan
+
+
+def check_audiobook_timings(doc):
+    """Validate a timings document in the reader's JSON shape.
+
+    ``doc`` is a dict like the reader's chapter timings files:
+    ``{"version": 1, "chapter": 1, "duration": 377.77,
+    "wordCount": 634, "words": [[start, end], ...]}``. Checks
+    the version, chapter, duration, the word count against the
+    list, every pair (``0 <= start < end <= duration``), no
+    overlap between consecutive words, and the reader contract
+    the Pen's reading reel enforces -- the last word must end
+    at least 0.5 s before the duration. Returns ``{"ok": ...,
+    "errors": [...], "wordCount": n, "duration": d,
+    "tail_s": ...}``; every refusal names the broken word or
+    field. Honest note: the owner's shipped v1 file
+    ``chapter-01.json`` fails this check -- its last word ends
+    exactly at the duration (tail 0.0 s) and at least one pair
+    overlaps -- so a shipped file is reported as failing, not
+    waved through.
+    """
+    errors = []
+    report = {"ok": False, "errors": errors, "wordCount": 0,
+              "duration": None, "tail_s": None, "max_gap_s": None}
+    if not isinstance(doc, dict):
+        errors.append("timings document must be a dict")
+        return report
+    version = doc.get("version")
+    if not isinstance(version, int) or isinstance(version, bool) \
+            or version < 1:
+        errors.append("version must be an integer >= 1")
+        return report
+    chapter = doc.get("chapter")
+    if not isinstance(chapter, int) or isinstance(chapter, bool) \
+            or not 1 <= chapter <= 99:
+        errors.append("chapter must be an integer 1..99")
+        return report
+    duration = doc.get("duration")
+    if not _scene_json_number(duration) or float(duration) <= 0:
+        errors.append("duration must be a positive number")
+        return report
+    duration = float(duration)
+    words = doc.get("words")
+    if not isinstance(words, list) or not words:
+        errors.append("words must be a non-empty list of "
+                      "[start, end] pairs")
+        return report
+    word_count = doc.get("wordCount")
+    if not isinstance(word_count, int) \
+            or isinstance(word_count, bool):
+        errors.append("wordCount must be an integer")
+        return report
+    if word_count != len(words):
+        errors.append(
+            f"wordCount {word_count} does not match "
+            f"{len(words)} timings")
+        return report
+    prev_end = 0.0
+    max_gap = 0.0
+    for i, pair in enumerate(words):
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2 \
+                or not _scene_json_number(pair[0]) \
+                or not _scene_json_number(pair[1]):
+            errors.append(
+                f"words[{i}] must be a [start, end] number pair")
+            return report
+        start, end = float(pair[0]), float(pair[1])
+        if not 0.0 <= start < end:
+            errors.append(
+                f"words[{i}] must satisfy 0 <= start < end")
+            return report
+        if end > duration:
+            errors.append(
+                f"words[{i}] ends at {end}, past the duration "
+                f"{duration}")
+            return report
+        if start < prev_end:
+            errors.append(
+                f"words[{i}] starts at {start} before word "
+                f"{i - 1} ends at {prev_end}; word timings must "
+                "not overlap")
+            return report
+        max_gap = max(max_gap, start - prev_end)
+        prev_end = end
+    tail = duration - prev_end
+    if tail < 0.5:
+        errors.append(
+            f"the last word ends at {prev_end}, leaving only "
+            f"{round(tail, 3)} s before the duration {duration}; "
+            "at least 0.5 s of tail is required")
+        return report
+    report.update({"ok": True, "wordCount": len(words),
+                   "duration": duration, "tail_s": round(tail, 3),
+                   "max_gap_s": round(max_gap, 3)})
+    return report
+
+
+def reading_reel_plan_from_text(chapter, title, text, duration,
+                                ambience="desert-night", fps=24,
+                                width=540, height=960,
+                                words_per_line=4):
+    """Build a reading-reel plan straight from raw chapter text.
+
+    The timings are estimated by ``audiobook_timings_plan``
+    (text + duration -> word timings), the words are laid out
+    into lines of ``words_per_line`` (1..8), and the result is
+    a normal ``reading_reel_plan`` -- so ``render_reading_reel``
+    renders it unchanged. A text longer than 12 lines of
+    ``words_per_line`` words is refused with the count named;
+    a failing timings or reading plan is returned unchanged.
+    The plan carries ``timings_fingerprint`` so the estimate
+    behind it can be checked.
+    """
+    if not isinstance(words_per_line, int) \
+            or isinstance(words_per_line, bool) \
+            or not 1 <= words_per_line <= 8:
+        return {"ok": False,
+                "errors": ["words_per_line must be an integer "
+                           "1..8"],
+                "local_only": True, "paid_routes": False,
+                "network_routes": False}
+    timings_plan = audiobook_timings_plan(text, duration, chapter)
+    if not timings_plan["ok"]:
+        return timings_plan
+    words = timings_plan["words"]
+    timings = timings_plan["timings"]
+    max_words = 12 * words_per_line
+    if len(words) > max_words:
+        return {"ok": False,
+                "errors": [f"text has {len(words)} words; at "
+                           f"most {max_words} fit in 12 lines of "
+                           f"{words_per_line}"],
+                "local_only": True, "paid_routes": False,
+                "network_routes": False}
+    lines = [words[i:i + words_per_line]
+             for i in range(0, len(words), words_per_line)]
+    plan = reading_reel_plan(
+        chapter, title, lines, timings, duration,
+        ambience=ambience, fps=fps, width=width, height=height)
+    if not plan["ok"]:
+        return plan
+    plan["timings_fingerprint"] = timings_plan["fingerprint"]
+    plan["timings_method"] = timings_plan["method"]
     return plan
 
 
