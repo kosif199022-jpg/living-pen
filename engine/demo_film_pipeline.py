@@ -55,6 +55,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            draw_flip_frame,
                            draw_green_screen_captions_frame,
                            draw_lower_third_frame,
+                           draw_read_timing_frame,
                            draw_reading_frame,
                            draw_scene_graph_frame,
                            draw_split_talking_head_frame,
@@ -79,6 +80,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            render_paper_collage_scene, render_qc_plan,
                            render_reading_reel,
                            render_reads_sheet_reel,
+                           render_read_timing_reel,
                            render_review_sheet,
                            render_rhythm_reel,
                            render_scene_graph, render_scene_json,
@@ -97,6 +99,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            render_workprint,
                            reading_reel_plan,
                            reading_reel_plan_from_text,
+                           read_timing_plan,
                            reads_sheet_plan,
                            reel_manifest_fingerprint,
                            reel_manifest_mark_stage,
@@ -1746,6 +1749,58 @@ def main():
             "w", encoding="utf-8") as fh:
         json.dump(_watch_report, fh, indent=2, ensure_ascii=False)
 
+    # Read timing: the ClaudeAnimationBase rule-4 model -- one
+    # shot's viewer reads, each with time to be found,
+    # understood and registered. The small bird is a hard read,
+    # so the look leads the eye to it first; the smile is a
+    # reaction that starts only after its cause (the bird
+    # landing) is seen; the bird is tight against its
+    # comfortable budget, so the plan flags it.
+    _timing_reads = [
+        {"label": "the pen wakes", "t0": 0.1, "t1": 1.1,
+         "importance": "important"},
+        {"label": "a look toward the river", "t0": 1.2,
+         "t1": 1.6, "importance": "minor", "kind": "lead"},
+        {"label": "a small bird lands", "t0": 1.7, "t1": 2.7,
+         "importance": "important", "findability": "small"},
+        {"label": "the pen smiles", "t0": 2.8, "t1": 3.6,
+         "importance": "important",
+         "after": "a small bird lands"},
+        {"label": "the bridge holds", "t0": 3.7, "t1": 4.9,
+         "importance": "important"},
+        {"label": "the pen rests", "t0": 5.0, "t1": 6.9,
+         "importance": "minor"},
+    ]
+    _timing_plan = read_timing_plan(_timing_reads, 7.0)
+    assert _timing_plan["ok"], _timing_plan["errors"]
+    assert _timing_plan["tight_reads"] == [
+        {"label": "a small bird lands", "frames": 24,
+         "comfortable_frames": 27}]
+    _timing_video = render_read_timing_reel(
+        _timing_plan, os.path.join(OUT_DIR, "read_timing"),
+        t0=0.0, t1=7.0, overwrite=True)
+    _timing_delivery = verify_delivery(
+        _timing_video["out_mp4"],
+        {"duration_s": 7.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert _timing_delivery["ok"], _timing_delivery
+    _timing_video["delivery"] = _timing_delivery
+    print("read_timing:", _timing_video["frames"],
+          "frames,", _timing_video["read_count"],
+          "reads,", len(_timing_video["tight_reads"]),
+          "tight, delivery ok:", _timing_delivery["ok"])
+    print("wrote", _timing_video["out_mp4"],
+          _timing_video["sha256"][:16])
+    from PIL import Image as _TimingImage
+
+    _timing_still = draw_read_timing_frame(_timing_plan, 2.0)
+    _TimingImage.fromarray(_timing_still).save(os.path.join(
+        OUT_DIR, "read_timing", "read_timing_t20.png"))
+    with open(os.path.join(
+            OUT_DIR, "read_timing_report.json"),
+            "w", encoding="utf-8") as fh:
+        json.dump(_timing_video, fh, indent=2, ensure_ascii=False)
+
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
     wire_elements = [
@@ -1909,6 +1964,7 @@ def main():
                    "reads_sheet": _reads_video,
                    "review_sheet": _review_report,
                    "watch_sheet": _watch_report,
+                   "read_timing": _timing_video,
                    "wireframe_reveal": wire_video,
                    "reel_manifest": manifest_video,
                    "delivery": delivery_video}, fh, indent=2)

@@ -436,6 +436,13 @@ __all__ = [
     # Adaptive watch plan (jordanrendric/claude-video-vision
     # study, MIT -- model only): question-driven extraction.
     "watch_plan",
+    # Viewer-read timing sheet (JohnHeibel/ClaudeAnimationBase
+    # study, MIT -- model only): rule-4 timing -- findability-
+    # scaled frame budgets, cause-before-reaction, lead cues.
+    "read_timing_plan",
+    "draw_read_timing_frame",
+    "read_timing_frame_hash",
+    "render_read_timing_reel",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -27129,5 +27136,661 @@ def watch_plan(video_path, question, max_frames=100):
             "end_sample": review["end_sample"],
             "review_plan": review,
             "fingerprint": fingerprint,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+READ_TIMING_PAPER = (243, 239, 229)
+READ_TIMING_INK = (18, 20, 26)
+READ_TIMING_COBALT = (29, 74, 165)
+READ_TIMING_LEAD = (178, 134, 20)
+READ_TIMING_CAUSE = (178, 58, 28)
+READ_TIMING_MINOR_FILL = (225, 221, 212)
+READ_TIMING_DEAD = (203, 196, 180)
+READ_TIMING_BEACON = (239, 104, 30)
+
+# How much longer a read needs to land, by how hard it is to
+# find (ClaudeAnimationBase rule 4: "Small, distant, fast or
+# subtle things take longer to find and understand than big,
+# central, obvious ones"). Multiplies the frame budget.
+_READ_TIMING_FINDABILITY = {
+    "obvious": 1.0,
+    "small": 1.5,
+    "distant": 1.5,
+    "fast": 1.5,
+    "subtle": 2.0,
+}
+
+
+def read_timing_plan(reads, duration_s, fps=24, width=540, height=960,
+                     min_important_frames=12, min_minor_frames=6,
+                     comfortable_mult=1.5, lead_window_s=1.0,
+                     dead_tail_s=1.2, max_reads=40):
+    """Plan a shot's viewer-read timing sheet.
+
+    The JohnHeibel/ClaudeAnimationBase model (MIT -- studied
+    2026-12-07, model only, no code copied): timing is the rule
+    models get wrong most often, so for every moment ask what
+    the viewer needs to understand and how long that takes.
+    Each read in a shot gets a start and an end, and the plan
+    checks the timing against rule 4:
+
+    - a read needs time to be found, understood and registered,
+      so its frame budget is scaled by how hard it is to find:
+      an important read needs at least ``min_important_frames``
+      frames (12 by default -- half a second at 24 fps) and a
+      minor read at least ``min_minor_frames`` (6), multiplied
+      by the findability factor (obvious 1.0, small / distant /
+      fast 1.5, subtle 2.0). An important read under the
+      comfortable budget (minimum times ``comfortable_mult``)
+      is kept but flagged tight.
+    - no two important reads may overlap: one read at a time,
+      or the viewer sees only one of them. (Shared with
+      ``reads_sheet_plan`` -- that plan checks the frame
+      budgets across shots; this one checks the timing inside
+      one shot, with findability, causes and leads.)
+    - a reaction starts only after its cause is seen: a read
+      with ``after`` naming another read must start at or
+      after that read's end.
+    - the eye must be led to a hard read before it starts: an
+      important read that is small, distant or subtle needs a
+      lead cue (``kind`` "lead", a minor cue such as a look or
+      a light) ending no more than ``lead_window_s`` before it.
+    - a tail of at least ``dead_tail_s`` after the last read is
+      flagged as a dead tail -- the shot has landed its reads
+      and should not be padded.
+
+    A read is ``{"label", "t0", "t1", "importance":
+    "important"|"minor", "findability":
+    "obvious"|"small"|"distant"|"fast"|"subtle", "kind":
+    "read"|"lead", "after": <label>|None}``; only ``label``,
+    ``t0`` and ``t1`` are required. A lead cue is always minor.
+    Returns ``{"ok": True, "fingerprint": ...}`` or
+    ``{"ok": False, "errors": [...]}``.
+    """
+    import hashlib
+    import json
+    import math
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    if not _scene_json_number(duration_s) \
+            or float(duration_s) <= 0:
+        errors.append("duration_s must be a positive number")
+        return plan
+    duration_s = float(duration_s)
+    if not isinstance(min_important_frames, int) \
+            or isinstance(min_important_frames, bool) \
+            or not 1 <= min_important_frames <= 60:
+        errors.append("min_important_frames must be an integer "
+                      "1..60")
+        return plan
+    if not isinstance(min_minor_frames, int) \
+            or isinstance(min_minor_frames, bool) \
+            or not 1 <= min_minor_frames <= 60:
+        errors.append("min_minor_frames must be an integer 1..60")
+        return plan
+    if not _scene_json_number(comfortable_mult) \
+            or not 1.0 <= float(comfortable_mult) <= 3.0:
+        errors.append("comfortable_mult must be a number "
+                      "1.00..3.00")
+        return plan
+    if not _scene_json_number(lead_window_s) \
+            or not 0.25 <= float(lead_window_s) <= 5.0:
+        errors.append("lead_window_s must be a number "
+                      "0.25..5.00")
+        return plan
+    if not _scene_json_number(dead_tail_s) \
+            or not 0.5 <= float(dead_tail_s) <= 5.0:
+        errors.append("dead_tail_s must be a number 0.50..5.00")
+        return plan
+    if not isinstance(max_reads, int) or isinstance(max_reads, bool) \
+            or not 1 <= max_reads <= 100:
+        errors.append("max_reads must be an integer 1..100")
+        return plan
+    if not isinstance(reads, (list, tuple)) or not reads:
+        errors.append("reads must be a non-empty list")
+        return plan
+    if len(reads) > max_reads:
+        errors.append(str(len(reads)) + " reads over max_reads "
+                      + str(max_reads))
+        return plan
+    try:
+        reads_in = json.loads(json.dumps(reads))
+    except (TypeError, ValueError):
+        errors.append("reads must be JSON-serialisable")
+        return plan
+    computed = []
+    labels = set()
+    prev_t0 = None
+    last_important_end = None
+    last_important_label = None
+    tight_reads = []
+    for ri, read in enumerate(reads):
+        rtag = "read " + str(ri)
+        if not isinstance(read, dict):
+            errors.append(rtag + " must be a dict")
+            return plan
+        label = read.get("label")
+        if not isinstance(label, str) or not label.strip():
+            errors.append(rtag + " needs a non-empty label")
+            return plan
+        if label in labels:
+            errors.append("duplicate read label " + repr(label))
+            return plan
+        labels.add(label)
+        t0 = read.get("t0")
+        t1 = read.get("t1")
+        if not _scene_json_number(t0) or not _scene_json_number(t1):
+            errors.append(rtag + " " + repr(label)
+                          + " needs numeric t0/t1")
+            return plan
+        t0, t1 = float(t0), float(t1)
+        if not 0.0 <= t0 < t1 <= duration_s:
+            errors.append(rtag + " " + repr(label)
+                          + " must satisfy 0 <= t0 < t1 "
+                          + "<= shot duration "
+                          + str(round(duration_s, 3)))
+            return plan
+        if prev_t0 is not None and t0 < prev_t0 - 1e-9:
+            errors.append(rtag + " " + repr(label)
+                          + " starts before the previous "
+                          + "read: reads must be in time order")
+            return plan
+        prev_t0 = t0
+        importance = read.get("importance", "minor")
+        if importance not in ("important", "minor"):
+            errors.append(rtag + " " + repr(label)
+                          + " importance must be "
+                          "'important' or 'minor'")
+            return plan
+        findability = read.get("findability", "obvious")
+        if findability not in _READ_TIMING_FINDABILITY:
+            errors.append(rtag + " " + repr(label)
+                          + " findability must be one of "
+                          + ", ".join(sorted(
+                              _READ_TIMING_FINDABILITY)))
+            return plan
+        kind = read.get("kind", "read")
+        if kind not in ("read", "lead"):
+            errors.append(rtag + " " + repr(label)
+                          + " kind must be 'read' or 'lead'")
+            return plan
+        if kind == "lead" and importance == "important":
+            errors.append(rtag + " " + repr(label)
+                          + " is a lead cue, so it must be "
+                          "minor -- a lead is a cue, not a read")
+            return plan
+        after = read.get("after")
+        if after is not None and not isinstance(after, str):
+            errors.append(rtag + " " + repr(label)
+                          + " after must be a read label or None")
+            return plan
+        mult = _READ_TIMING_FINDABILITY[findability]
+        base = min_important_frames if importance == "important" \
+            else min_minor_frames
+        frames = int(round((t1 - t0) * fps))
+        need = int(math.ceil(base * mult))
+        if frames < need:
+            errors.append(rtag + " " + repr(label)
+                          + " gets " + str(frames)
+                          + " frames, below the minimum "
+                          + str(need) + " for a "
+                          + importance + " "
+                          + findability + " read -- "
+                          + ("an " if findability == "obvious"
+                             else "a ") + findability
+                          + " read takes longer "
+                          + "to find and understand, so "
+                          + "lengthen the shot or cut the read")
+            return plan
+        if importance == "important" and kind == "read" \
+                and last_important_end is not None \
+                and t0 < last_important_end - 1e-9:
+            errors.append(rtag + " " + repr(label)
+                          + " overlaps important read "
+                          + repr(last_important_label)
+                          + " -- no two important reads "
+                          + "may overlap")
+            return plan
+        if importance == "important" and kind == "read":
+            last_important_end = t1
+            last_important_label = label
+        comfortable = int(math.ceil(
+            base * float(comfortable_mult) * mult))
+        tight = bool(importance == "important"
+                     and frames < comfortable)
+        computed.append({"label": label, "t0": round(t0, 6),
+                         "t1": round(t1, 6),
+                         "importance": importance,
+                         "findability": findability,
+                         "kind": kind, "after": after,
+                         "frames": frames,
+                         "required_frames": need,
+                         "comfortable_frames": comfortable,
+                         "tight": tight,
+                         "start_frame": int(round(t0 * fps)),
+                         "end_frame": int(round(t1 * fps))})
+        if tight:
+            tight_reads.append({"label": label,
+                                "frames": frames,
+                                "comfortable_frames": comfortable})
+    by_label = {entry["label"]: entry for entry in computed}
+    for entry in computed:
+        if entry["after"] is not None:
+            if entry["after"] == entry["label"]:
+                errors.append("read " + repr(entry["label"])
+                              + " cannot be after itself")
+                return plan
+            cause = by_label.get(entry["after"])
+            if cause is None:
+                errors.append("read " + repr(entry["label"])
+                              + " is after unknown read "
+                              + repr(entry["after"]))
+                return plan
+            if entry["t0"] < cause["t1"] - 1e-9:
+                errors.append("read " + repr(entry["label"])
+                              + " is a reaction to "
+                              + repr(entry["after"])
+                              + " but starts at "
+                              + str(entry["t0"]) + " s, before "
+                              + "its cause ends at "
+                              + str(cause["t1"]) + " s -- put "
+                              + "the cause and its reaction in "
+                              + "sequence, not on top of each "
+                              + "other")
+                return plan
+        if entry["importance"] == "important" \
+                and entry["kind"] == "read" \
+                and entry["findability"] in (
+                    "small", "distant", "subtle"):
+            led = False
+            for other in computed:
+                if other["kind"] != "lead":
+                    continue
+                if other["t1"] <= entry["t0"] + 1e-9 \
+                        and entry["t0"] - other["t1"] \
+                        <= float(lead_window_s) + 1e-9:
+                    led = True
+                    break
+            if not led:
+                errors.append("read " + repr(entry["label"])
+                              + " is important and "
+                              + entry["findability"]
+                              + ", so the eye must be led to "
+                              + "it first -- add a lead cue "
+                              + "(kind 'lead') ending no more "
+                              + "than " + str(lead_window_s)
+                              + " s before it starts")
+                return plan
+    dead_tail = None
+    tail = duration_s - computed[-1]["t1"]
+    if tail >= float(dead_tail_s) - 1e-9:
+        dead_tail = {"from": round(computed[-1]["t1"], 6),
+                     "to": round(duration_s, 6),
+                     "seconds": round(tail, 6)}
+    total_frames = int(round(duration_s * fps))
+    fingerprint = hashlib.sha256(json.dumps(
+        {"reads_in": reads_in,
+         "params": {"fps": fps, "width": width, "height": height,
+                    "min_important_frames": min_important_frames,
+                    "min_minor_frames": min_minor_frames,
+                    "comfortable_mult": float(comfortable_mult),
+                    "lead_window_s": float(lead_window_s),
+                    "dead_tail_s": float(dead_tail_s),
+                    "max_reads": max_reads},
+         "reads": computed,
+         "duration_s": round(duration_s, 6),
+         "total_frames": total_frames,
+         "dead_tail": dead_tail},
+        sort_keys=True, ensure_ascii=False).encode(
+            "utf-8")).hexdigest()
+    return {"ok": True, "reads_in": reads_in, "reads": computed,
+            "fps": fps, "width": width, "height": height,
+            "min_important_frames": min_important_frames,
+            "min_minor_frames": min_minor_frames,
+            "comfortable_mult": float(comfortable_mult),
+            "lead_window_s": float(lead_window_s),
+            "dead_tail_s": float(dead_tail_s),
+            "max_reads": max_reads,
+            "duration_s": round(duration_s, 6),
+            "total_frames": total_frames,
+            "read_count": len(computed),
+            "tight_reads": tight_reads,
+            "dead_tail": dead_tail,
+            "fingerprint": fingerprint,
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+def draw_read_timing_frame(plan, t):
+    """Draw one read-timing frame at time ``t``.
+
+    A paper timing diagram with one row per read on a single
+    film-wide timeline: important reads are cobalt blocks,
+    minor reads outlined, lead cues thin gold bars, tight reads
+    carry a red corner mark, and a cause-to-reaction arrow
+    joins a cause read's end to its reaction's start. The read
+    live at ``t`` is beacon, a dead tail is a grey band, and a
+    playhead line marks ``t`` over a 1 s ruler. Pure function
+    of (plan, t). Returns a uint8 NumPy array (height, width, 3).
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["read timing plan must be a dict"]
+        raise ValueError("read timing plan not ok: "
+                         + "; ".join(errors))
+    if not _scene_json_number(t):
+        raise ValueError("t must be a number")
+    width = plan["width"]
+    height = plan["height"]
+    duration = plan["duration_s"]
+    t = max(0.0, min(float(t), duration - 1e-6))
+    frame = np.zeros((height, width, 3), dtype=np.uint8)
+    frame[:, :] = READ_TIMING_PAPER
+    img = Image.fromarray(frame)
+    draw = ImageDraw.Draw(img)
+    margin = max(12, round(width * 0.044))
+    track_x0 = float(margin)
+    track_x1 = float(width - margin)
+    track_w = track_x1 - track_x0
+
+    def _x(abs_t):
+        return track_x0 + (abs_t / duration) * track_w
+
+    title_font = _cached_font_bold(max(14, round(height * 0.029)),
+                                   bold=True)
+    small_font = _cached_font(max(10, round(height * 0.0135)))
+    label_font = _cached_font(max(11, round(height * 0.016)))
+    label_font_bold = _cached_font_bold(
+        max(11, round(height * 0.016)), bold=True)
+    draw.text((margin, margin), "READ TIMING", font=title_font,
+              fill=READ_TIMING_INK)
+    meta = (str(round(duration, 1)) + "s · "
+            + str(plan["total_frames"]) + "f · "
+            + str(plan["read_count"]) + " reads")
+    draw.text((width - margin, margin + 4), meta, font=small_font,
+              fill=READ_TIMING_INK, anchor="ra")
+    rows_y0 = round(height * 0.115)
+    ruler_y = height - round(height * 0.055)
+    rows_h = ruler_y - rows_y0 - round(height * 0.02)
+    reads = plan["reads"]
+    row_h = rows_h / max(1, len(reads))
+    bar_h = max(10, round(row_h * 0.34))
+    lead_h = max(6, round(row_h * 0.18))
+    # Dead tail band first, behind the bars.
+    if plan.get("dead_tail"):
+        tail = plan["dead_tail"]
+        draw.rectangle([_x(tail["from"]), rows_y0,
+                        _x(tail["to"]), ruler_y - 6],
+                       fill=READ_TIMING_DEAD)
+        draw.text((_x(tail["from"]) + 4, rows_y0 + 2),
+                  "DEAD TAIL", font=small_font,
+                  fill=READ_TIMING_INK)
+    # Cause arrows first, so bars draw over their tails.
+    row_y = {}
+    for i, entry in enumerate(reads):
+        row_y[entry["label"]] = rows_y0 + i * row_h
+    for entry in reads:
+        if entry.get("after") is None:
+            continue
+        cause = None
+        for other in reads:
+            if other["label"] == entry["after"]:
+                cause = other
+                break
+        if cause is None:
+            continue
+        y0 = row_y[cause["label"]] + row_h * 0.52
+        y1 = row_y[entry["label"]] + row_h * 0.52
+        x0 = _x(cause["t1"])
+        x1 = _x(entry["t0"])
+        draw.line([(x0, y0), (x1, y1)], fill=READ_TIMING_CAUSE,
+                  width=2)
+        draw.polygon([(x1, y1), (x1 - 7, y1 - 4), (x1 - 7, y1 + 4)],
+                     fill=READ_TIMING_CAUSE)
+    for i, entry in enumerate(reads):
+        y = rows_y0 + i * row_h
+        label = entry["label"]
+        if entry["findability"] != "obvious":
+            label += " · " + entry["findability"]
+        if entry["kind"] == "lead":
+            label = "LEAD: " + label
+        font = label_font_bold if entry["importance"] == "important" \
+            else label_font
+        draw.text((margin, y + 2), label, font=font,
+                  fill=READ_TIMING_INK)
+        bx0 = _x(entry["t0"])
+        bx1 = _x(entry["t1"])
+        by = y + row_h * 0.52 - bar_h / 2
+        if entry["kind"] == "lead":
+            by = y + row_h * 0.52 - lead_h / 2
+            draw.rectangle([bx0, by, bx1, by + lead_h],
+                           fill=READ_TIMING_LEAD)
+        elif entry["importance"] == "important":
+            draw.rectangle([bx0, by, bx1, by + bar_h],
+                           fill=READ_TIMING_COBALT)
+        else:
+            draw.rectangle([bx0, by, bx1, by + bar_h],
+                           fill=READ_TIMING_MINOR_FILL,
+                           outline=READ_TIMING_INK, width=1)
+        if entry["tight"]:
+            draw.polygon([(bx1, by), (bx1, by + 9),
+                          (bx1 - 9, by)],
+                         fill=READ_TIMING_CAUSE)
+        if entry["t0"] - 1e-9 <= t < entry["t1"] - 1e-9:
+            draw.rectangle([bx0 - 2, by - 2, bx1 + 2,
+                            by + bar_h + 2],
+                           outline=READ_TIMING_BEACON, width=3)
+    # Time ruler: 1 s ticks.
+    draw.line([(track_x0, ruler_y), (track_x1, ruler_y)],
+              fill=READ_TIMING_INK, width=1)
+    whole = int(duration)
+    for sec in range(whole + 1):
+        x = _x(float(sec))
+        draw.line([(x, ruler_y), (x, ruler_y + 6)],
+                  fill=READ_TIMING_INK, width=1)
+        draw.text((x, ruler_y + 8), str(sec) + "s",
+                  font=small_font, fill=READ_TIMING_INK,
+                  anchor="ma")
+    # Playhead.
+    px = _x(t)
+    draw.line([(px, rows_y0), (px, ruler_y)],
+              fill=READ_TIMING_BEACON, width=2)
+    return np.asarray(img)
+
+
+def read_timing_frame_hash(plan, t):
+    """SHA-256 of one read-timing frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_read_timing_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_read_timing_reel(plan, out_dir,
+                            filename="read_timing.mp4",
+                            overwrite=False, t0=None, t1=None):
+    """Render the read timing with a sweeping playhead to MP4 + JSON.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint
+    and reads. ``t0``/``t1`` render one window (the skill's own
+    workflow tests a short span before the full render) and
+    default to the whole shot. Before encoding, the mid-window
+    frame hash is computed twice and compared, proving the
+    render path is deterministic. Frames stream to a local
+    ffmpeg (libx264, yuv444p, crf 8, one thread, faststart, no
+    audio). A ``read_timing.json`` is written next to the MP4
+    with every read, its cause and lead links, tight flags and
+    the dead tail, for review without playing the video.
+    Returns a JSON-serialisable report. Refuses to overwrite
+    an existing MP4 unless ``overwrite=True``.
+    """
+    import hashlib
+    import json
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["read timing plan must be a dict"]
+        raise ValueError("read timing plan not ok: "
+                         + "; ".join(errors))
+    expect = read_timing_plan(
+        plan["reads_in"], plan["duration_s"], fps=plan["fps"],
+        width=plan["width"], height=plan["height"],
+        min_important_frames=plan["min_important_frames"],
+        min_minor_frames=plan["min_minor_frames"],
+        comfortable_mult=plan["comfortable_mult"],
+        lead_window_s=plan["lead_window_s"],
+        dead_tail_s=plan["dead_tail_s"],
+        max_reads=plan["max_reads"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "read timing plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if expect["reads"] != plan["reads"]:
+        raise ValueError(
+            "read timing plan reads mismatch: "
+            "the embedded reads do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration_s"]
+    t0 = 0.0 if t0 is None else t0
+    t1 = duration if t1 is None else t1
+    if not _scene_json_number(t0) or not _scene_json_number(t1) \
+            or not 0.0 <= float(t0) < float(t1) <= duration:
+        raise ValueError("render window must satisfy "
+                         "0 <= t0 < t1 <= duration ("
+                         + str(round(duration, 3)) + " s)")
+    t0, t1 = float(t0), float(t1)
+    window = t1 - t0
+    total_frames = int(round(window * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(str(out_mp4) + " exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_read_timing_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_read_timing_frame must return "
+                "a uint8 array of shape (" + str(height) + ", "
+                + str(width) + ", 3), got shape " + str(arr.shape)
+                + " dtype " + str(arr.dtype))
+        return arr
+
+    mid = (t0 + t1) / 2
+    deterministic = (read_timing_frame_hash(plan, mid)
+                     == read_timing_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", str(width) + "x" + str(height),
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv444p", "-crf", "8",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame_i in range(total_frames):
+            t = t0 + frame_i / fps
+            proc.stdin.write(_draw(t).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read()
+        if proc.wait() != 0:
+            raise RuntimeError(
+                "ffmpeg failed: " + stderr.decode(
+                    "utf-8", "replace").strip()[-500:])
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    timing_json = os.path.join(out_dir, "read_timing.json")
+    with open(timing_json, "w", encoding="utf-8") as fh:
+        json.dump({"ok": True,
+                   "reads": plan["reads"],
+                   "duration_s": plan["duration_s"],
+                   "total_frames": plan["total_frames"],
+                   "read_count": plan["read_count"],
+                   "tight_reads": plan["tight_reads"],
+                   "dead_tail": plan["dead_tail"],
+                   "fps": fps, "width": width, "height": height,
+                   "fingerprint": plan["fingerprint"],
+                   "local_only": True, "paid_routes": False,
+                   "network_routes": False},
+                  fh, indent=2, sort_keys=True,
+                  ensure_ascii=False)
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    json_digest = hashlib.sha256()
+    with open(timing_json, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            json_digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(window),
+            "full_duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "t0": t0, "t1": t1,
+            "read_timing_json": str(timing_json),
+            "read_timing_json_sha256": json_digest.hexdigest(),
+            "read_count": plan["read_count"],
+            "tight_reads": plan["tight_reads"],
+            "dead_tail": plan["dead_tail"],
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,
             "network_routes": False}

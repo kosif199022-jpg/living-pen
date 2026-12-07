@@ -9797,6 +9797,218 @@ def test_watch_plan_render_end_to_end():
         else:
             raise AssertionError("overwrite without flag rendered")
 
+def _read_timing_reads():
+    return [
+        {"label": "the pen wakes", "t0": 0.1, "t1": 1.1,
+         "importance": "important"},
+        {"label": "a look toward the river", "t0": 1.2, "t1": 1.6,
+         "importance": "minor", "kind": "lead"},
+        {"label": "a small bird lands", "t0": 1.7, "t1": 2.7,
+         "importance": "important", "findability": "small"},
+        {"label": "the pen smiles", "t0": 2.8, "t1": 3.6,
+         "importance": "important",
+         "after": "a small bird lands"},
+        {"label": "the bridge holds", "t0": 3.7, "t1": 4.9,
+         "importance": "important"},
+        {"label": "the pen rests", "t0": 5.0, "t1": 6.9,
+         "importance": "minor"},
+    ]
+
+
+def test_read_timing_plan_budgets_and_fingerprint():
+    """A read-timing plan scales budgets by findability.
+
+    On a 7 s shot: the small important bird (1.0 s, 24 frames)
+    needs 18 frames (12 x 1.5) and is tight against its
+    comfortable 27; the look is its lead cue (ends 0.1 s
+    before the bird starts); the smile is a reaction that
+    starts only after its cause ends. The same reads plan the
+    same fingerprint twice; a different duration plans a
+    different one; no dead tail (the last read ends 0.1 s
+    before the shot).
+    """
+    from film_pipeline import read_timing_plan
+
+    plan = read_timing_plan(_read_timing_reads(), 7.0)
+    assert plan["ok"], plan["errors"]
+    assert plan["read_count"] == 6
+    bird = [r for r in plan["reads"]
+            if r["label"] == "a small bird lands"][0]
+    assert bird["required_frames"] == 18
+    assert bird["comfortable_frames"] == 27
+    assert bird["tight"] is True
+    assert plan["tight_reads"] == [
+        {"label": "a small bird lands", "frames": 24,
+         "comfortable_frames": 27}]
+    smile = [r for r in plan["reads"]
+             if r["label"] == "the pen smiles"][0]
+    assert smile["after"] == "a small bird lands"
+    assert plan["dead_tail"] is None
+    again = read_timing_plan(_read_timing_reads(), 7.0)
+    assert again["fingerprint"] == plan["fingerprint"]
+    other = read_timing_plan(_read_timing_reads(), 8.2)
+    assert other["ok"], other["errors"]
+    assert other["fingerprint"] != plan["fingerprint"]
+    assert other["dead_tail"] is not None
+    assert other["dead_tail"]["seconds"] == 1.3
+
+
+def test_read_timing_plan_refusals():
+    """A read-timing plan refuses bad timing, with named reasons.
+
+    A subtle important read of 0.4 s (10 frames) needs 24; two
+    important reads may not overlap; a reaction that starts
+    before its cause ends is refused (a minor reaction, so the
+    overlap rule does not fire first); a distant important read
+    with no lead cue is refused; an `after` naming an unknown
+    read is refused; a lead cue marked important is refused;
+    and the guide's own worked example is caught -- its payoff
+    read "it arrives" (7.9-8.35 s) gets 11 frames against the
+    12-frame minimum, exactly the too-fast moment the guide
+    warns about (its 0.15 s wind-up is motion, not a read, so
+    the fixture starts at 7.1 s).
+    """
+    from film_pipeline import read_timing_plan
+
+    subtle = read_timing_plan(
+        [{"label": "a whisper", "t0": 0.1, "t1": 0.5,
+          "importance": "important", "findability": "subtle"}],
+        2.0)
+    assert subtle["ok"] is False
+    assert "whisper" in "; ".join(subtle["errors"])
+    assert "24" in "; ".join(subtle["errors"])
+    overlap = read_timing_plan(
+        [{"label": "one", "t0": 0.1, "t1": 1.0,
+          "importance": "important"},
+         {"label": "two", "t0": 0.9, "t1": 1.8,
+          "importance": "important"}],
+        2.0)
+    assert overlap["ok"] is False
+    assert "overlaps" in "; ".join(overlap["errors"])
+    early = read_timing_plan(
+        [{"label": "cause", "t0": 0.1, "t1": 1.0,
+          "importance": "important"},
+         {"label": "reaction", "t0": 0.9, "t1": 1.8,
+          "importance": "minor", "after": "cause"}],
+        2.0)
+    assert early["ok"] is False
+    assert "before its cause ends" in "; ".join(early["errors"])
+    no_lead = read_timing_plan(
+        [{"label": "a far bird", "t0": 0.1, "t1": 1.1,
+          "importance": "important", "findability": "distant"}],
+        2.0)
+    assert no_lead["ok"] is False
+    assert "led to it first" in "; ".join(no_lead["errors"])
+    unknown = read_timing_plan(
+        [{"label": "reaction", "t0": 0.1, "t1": 1.0,
+          "importance": "minor", "after": "no such read"}],
+        2.0)
+    assert unknown["ok"] is False
+    assert "unknown read" in "; ".join(unknown["errors"])
+    big_lead = read_timing_plan(
+        [{"label": "a look", "t0": 0.1, "t1": 0.5,
+          "importance": "important", "kind": "lead"}],
+        2.0)
+    assert big_lead["ok"] is False
+    assert "must be minor" in "; ".join(big_lead["errors"])
+    guide = read_timing_plan(
+        [{"label": "the star flies home", "t0": 7.1, "t1": 7.9,
+          "importance": "important"},
+         {"label": "it arrives", "t0": 7.9, "t1": 8.35,
+          "importance": "important"}],
+        11.0)
+    assert guide["ok"] is False
+    assert "arrives" in "; ".join(guide["errors"])
+    assert "11 frames" in "; ".join(guide["errors"])
+
+
+def test_read_timing_frame_hash_deterministic():
+    """A read-timing frame is a pure function of (plan, t).
+
+    The same plan at t=2.0 hashes the same twice; t=5.0 hashes
+    differently (the playhead moves and a different read is
+    live); the drawn frame is a 540x960 uint8 array.
+    """
+    import numpy as np
+
+    from film_pipeline import (draw_read_timing_frame,
+                               read_timing_frame_hash,
+                               read_timing_plan)
+
+    plan = read_timing_plan(_read_timing_reads(), 7.0)
+    assert plan["ok"], plan["errors"]
+    assert read_timing_frame_hash(plan, 2.0) \
+        == read_timing_frame_hash(plan, 2.0)
+    assert read_timing_frame_hash(plan, 2.0) \
+        != read_timing_frame_hash(plan, 5.0)
+    arr = draw_read_timing_frame(plan, 2.0)
+    assert arr.shape == (960, 540, 3)
+    assert arr.dtype == np.uint8
+
+
+def test_read_timing_render_end_to_end():
+    """A read-timing reel renders, refuses tampering and overwrites.
+
+    The 7 s fixture renders 168 frames with a deterministic
+    mid-frame hash; the manifest carries the fingerprint, the
+    tight bird and no dead tail; a plan with a changed label
+    is refused as a fingerprint mismatch; rendering again
+    without overwrite is refused.
+    """
+    import copy
+    import json
+    import os
+    import tempfile
+
+    from film_pipeline import (read_timing_plan,
+                               render_read_timing_reel)
+
+    plan = read_timing_plan(_read_timing_reads(), 7.0)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "timing")
+        rep = render_read_timing_reel(plan, out_dir, overwrite=True)
+        assert rep["ok"]
+        assert rep["frames"] == 168
+        assert rep["duration"] == 7.0
+        assert rep["deterministic"] is True
+        assert rep["read_count"] == 6
+        assert rep["tight_reads"] == [
+            {"label": "a small bird lands", "frames": 24,
+             "comfortable_frames": 27}]
+        assert rep["dead_tail"] is None
+        assert os.path.exists(rep["out_mp4"])
+        with open(rep["read_timing_json"],
+                  encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        assert manifest["fingerprint"] == plan["fingerprint"]
+        assert manifest["reads"] == plan["reads"]
+        import hashlib
+
+        file_digest = hashlib.sha256()
+        with open(rep["read_timing_json"], "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                file_digest.update(chunk)
+        assert rep["read_timing_json_sha256"] \
+            == file_digest.hexdigest()
+        tampered = copy.deepcopy(plan)
+        tampered["reads"][0]["label"] = "the pen sleeps"
+        try:
+            render_read_timing_reel(tampered, out_dir,
+                                    overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered timing rendered")
+        try:
+            render_read_timing_reel(plan, out_dir,
+                                    overwrite=False)
+        except ValueError as exc:
+            assert "exists" in str(exc)
+        else:
+            raise AssertionError("overwrite without flag rendered")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
