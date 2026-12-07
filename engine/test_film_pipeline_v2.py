@@ -6520,6 +6520,128 @@ def test_render_lower_third_bytes_are_stable():
         assert second["sha256"] == first["sha256"]
 
 
+def test_reading_reel_plan_rejects_bad():
+    """A reading-reel plan refuses bad chapters, timings and text.
+
+    The timings are the contract with the reader: one [start, end]
+    pair per word, no overlap, the last word ending 0.5 s before
+    the reel ends. Each refusal names the broken input.
+    """
+    from film_pipeline import reading_reel_plan
+
+    good_lines = [["one", "two"], ["three", "four"]]
+    good_timings = [[1.9, 2.1], [2.15, 2.35],
+                    [2.4, 2.6], [2.65, 2.85]]
+    good = reading_reel_plan(
+        1, "Test", good_lines, good_timings, 3.5)
+    assert good["ok"], good["errors"]
+    assert len(good["words"]) == 4
+    assert len(good["pages"]) == 1
+
+    def _bad(**over):
+        kw = dict(chapter=1, title="Test", lines=good_lines,
+                  timings=good_timings, duration=3.5)
+        kw.update(over)
+        plan = reading_reel_plan(**kw)
+        assert not plan["ok"], kw
+        assert plan["errors"], kw
+        return plan
+
+    _bad(chapter=0)
+    _bad(chapter="1")
+    _bad(title="")
+    _bad(title="x" * 81)
+    _bad(lines=[])
+    _bad(lines=[["one"] * 9, ["two"]])
+    _bad(lines=[["one"], []])
+    _bad(timings=[[1.9, 2.1], [2.15, 2.35], [2.4, 2.6]])
+    _bad(timings=[[1.9, 2.1], [2.0, 2.35], [2.4, 2.6],
+                [2.65, 2.85]])
+    _bad(timings=[[1.9, 1.9], [2.15, 2.35], [2.4, 2.6],
+                [2.65, 2.85]])
+    _bad(timings=[[1.9, 2.1], [2.15, 2.35], [2.4, 2.6],
+                [2.65, 3.1]])
+    _bad(duration=1.5)
+    _bad(ambience="mars-sunset")
+    _bad(fps=11)
+
+
+def test_reading_frame_hash_word_boundaries():
+    """The frame hash follows the sounding word and the page.
+
+    A 5-line plan turns the page after word 7: the hash inside
+    word 0 differs from the hash inside word 1, the title card
+    differs from the reading page, and the second page differs
+    from the first -- while the same instant always hashes the
+    same, even inside a page crossfade.
+    """
+    from film_pipeline import reading_frame_hash, reading_reel_plan
+
+    lines = [["one", "two"], ["three", "four"], ["five", "six"],
+             ["seven", "eight"], ["nine", "ten"]]
+    timings = [[round(2.0 + i * 0.26, 2),
+                round(2.22 + i * 0.26, 2)] for i in range(10)]
+    plan = reading_reel_plan(1, "Test", lines, timings, 6.0)
+    assert plan["ok"], plan["errors"]
+    assert len(plan["pages"]) == 2
+    assert reading_frame_hash(plan, 2.05) \
+        == reading_frame_hash(plan, 2.05)
+    assert reading_frame_hash(plan, 2.05) \
+        != reading_frame_hash(plan, 2.35)
+    assert reading_frame_hash(plan, 0.5) \
+        != reading_frame_hash(plan, 2.05)
+    assert reading_frame_hash(plan, 2.05) \
+        != reading_frame_hash(plan, 4.5)
+    # Inside the page dip (page 2 starts at 4.08 s) the
+    # frame is still a pure function of t.
+    assert reading_frame_hash(plan, 4.2) \
+        == reading_frame_hash(plan, 4.2)
+
+
+def test_render_reading_reel_deterministic():
+    """A reading reel renders byte-identical twice.
+
+    The report carries the chapter, ambience, word count and
+    page count; a tampered fingerprint and a not-ok plan are
+    both refused before any frame is encoded.
+    """
+    import tempfile
+
+    from film_pipeline import reading_reel_plan, render_reading_reel
+
+    plan = reading_reel_plan(
+        1, "Test", [["one", "two"], ["three", "four"]],
+        [[1.9, 2.1], [2.15, 2.35], [2.4, 2.6], [2.65, 2.85]],
+        3.5)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        first = render_reading_reel(
+            plan, os.path.join(tmp, "a"), overwrite=True)
+        second = render_reading_reel(
+            plan, os.path.join(tmp, "b"), overwrite=True)
+        assert first["ok"] and second["ok"]
+        assert second["frames"] == 84
+        assert second["sha256"] == first["sha256"]
+        assert second["word_count"] == 4
+        assert second["pages"] == 1
+        assert second["ambience"] == "desert-night"
+        tampered = dict(plan)
+        tampered["duration"] = 4.0
+        try:
+            render_reading_reel(
+                tampered, os.path.join(tmp, "c"), overwrite=True)
+            raise AssertionError("tampered plan accepted")
+        except ValueError:
+            pass
+        try:
+            render_reading_reel(
+                {"ok": False, "errors": ["x"]},
+                os.path.join(tmp, "c"))
+            raise AssertionError("not-ok plan accepted")
+        except ValueError:
+            pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

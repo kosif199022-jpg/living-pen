@@ -43,6 +43,7 @@ from film_pipeline import (animatic_plan, causal_arc_plan,
                            continuity_compare_plan,
                            delivery_preset_plan, doubt_proof_plan,
                            draw_flip_frame, draw_lower_third_frame,
+                           draw_reading_frame,
                            draw_scene_graph_frame,
                            dual_master_audio_plan,
                            flip_transition_plan, graph_countup_plan,
@@ -56,6 +57,7 @@ from film_pipeline import (animatic_plan, causal_arc_plan,
                            render_launch_film, render_launch_pack_piece,
                            render_lower_third, render_math_explainer, render_motion_ir,
                            render_paper_collage_scene, render_qc_plan,
+                           render_reading_reel,
                            render_scene_graph, render_scene_json,
                            render_scrub_piece,
                            render_style_batch, render_style_piece,
@@ -64,6 +66,7 @@ from film_pipeline import (animatic_plan, causal_arc_plan,
                            render_walkthrough,
                            render_whiteboard_drawon, render_with_budget,
                            render_workprint,
+                           reading_reel_plan,
                            rig_calibration_plan,
                            run_pipeline, scene_graph_plan,
                            safe_area_contact_sheet_plan, scrub_timeline_plan,
@@ -956,6 +959,45 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(turntable_video, fh, indent=2)
 
+    # Reading reel (mafateeh-al-tharwa2 model, no licence --
+    # studied 2026-12-07): the owner's narrated-book reader
+    # drives a 9:16 reel from chapter word timings -- a title
+    # card, then the page with the sounding word highlighted
+    # gold over a desert-night ambience, turning the page on
+    # the timings. The lines are the Pen's own short sentences,
+    # not the book's text; the chapter title is the reader's
+    # own chapter-1 title.
+    reading_lines = [["الامتنان", "يفتح", "الباب"],
+                     ["والنية", "تهدي", "الخطى"],
+                     ["والعمل", "يبني", "الطريق"],
+                     ["يوم", "بعد", "يوم"],
+                     ["خطوة", "تقربنا"]]
+    reading_timings = [
+        [round(2.0 + i * 0.26, 2), round(2.22 + i * 0.26, 2)]
+        for i in range(14)]
+    reading_plan = reading_reel_plan(
+        1, "الامتنان: بداية الزيادة", reading_lines,
+        reading_timings, 7.0, ambience="desert-night")
+    assert reading_plan["ok"], reading_plan["errors"]
+    reading_video = render_reading_reel(
+        reading_plan, os.path.join(OUT_DIR, "reading_reel"),
+        overwrite=True)
+    reading_delivery = verify_delivery(
+        reading_video["out_mp4"],
+        {"duration_s": 7.0, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert reading_delivery["ok"], reading_delivery
+    reading_video["delivery"] = reading_delivery
+    print("reading_reel:", reading_video["frames"], "frames,",
+          reading_video["word_count"], "words,",
+          reading_video["pages"], "pages, delivery ok:",
+          reading_delivery["ok"])
+    print("wrote", reading_video["out_mp4"],
+          reading_video["sha256"][:16])
+    with open(os.path.join(OUT_DIR, "reading_reel_report.json"),
+              "w", encoding="utf-8") as fh:
+        json.dump(reading_video, fh, indent=2, ensure_ascii=False)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -984,6 +1026,7 @@ def main():
                    "lower_third": lower_third_video,
                    "render_budget": render_budget,
                    "turntable": turntable_video,
+                   "reading_reel": reading_video,
                    "delivery": delivery_video}, fh, indent=2)
     print("wrote", out)
     return 0

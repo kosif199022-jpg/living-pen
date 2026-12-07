@@ -332,6 +332,10 @@ __all__ = [
     "draw_turntable_frame",
     "turntable_frame_hash",
     "render_turntable",
+    "reading_reel_plan",
+    "draw_reading_frame",
+    "reading_frame_hash",
+    "render_reading_reel",
     # Early film plans (shot/plan helpers from the first film
     # slices; public and tested but never listed here -- added
     # in the 2026-12-07 audit).
@@ -18633,6 +18637,828 @@ def render_turntable(plan, out_dir, filename="turntable.mp4",
             "action": plan["action"],
             "turntable_dps": plan["turntable_dps"],
             "verification": verification,
+            "deterministic": bool(deterministic),
+            "fingerprint": plan["fingerprint"],
+            "local_only": True, "paid_routes": False,
+            "network_routes": False}
+
+
+# ---------------------------------------------------------------------------
+# Reading reel (mafateeh-al-tharwa2 model, no licence declared --
+# studied 2026-12-07, model only, no code copied): the owner's
+# narrated-book reader ("مفاتيح الثروة") ships one word-timings JSON
+# per chapter (``{"chapter", "duration", "wordCount", "words":
+# [[start, end], ...]}``) and a reader studio with layered ambience
+# backdrops (desert-night / forest-mist / ocean-dawn). The Pen takes
+# the same shape -- chapter title + lines of words + [start, end] word
+# timings + one of three ambience palettes -- and renders a 9:16
+# reading reel: a title card, then the page with the sounding word
+# highlighted gold while read words dim, pages turning on the timings.
+# The palettes are Pen-original gradients; only the ambience names and
+# the timings-file shape come from the studied repo. No book text is
+# reproduced here: demo lines are the Pen's own short sentences.
+# ---------------------------------------------------------------------------
+
+_READING_AMBIENCES = {
+    "desert-night": {
+        "stops": [(13, 17, 38), (52, 40, 70), (128, 96, 58)],
+        "glow": (255, 176, 92),
+        "stars": True,
+    },
+    "forest-mist": {
+        "stops": [(14, 30, 26), (36, 62, 50), (112, 130, 102)],
+        "glow": (190, 220, 170),
+        "stars": False,
+    },
+    "ocean-dawn": {
+        "stops": [(14, 28, 46), (48, 88, 116), (226, 164, 104)],
+        "glow": (255, 200, 140),
+        "stars": True,
+    },
+}
+_READING_FONT_REGULAR = \
+    "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf"
+_READING_FONT_BOLD = \
+    "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf"
+_READING_FONT_FALLBACK = \
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+_READING_FONT_FALLBACK_BOLD = \
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+_READING_LINES_PER_PAGE = 4
+_READING_MAX_WORDS_PER_LINE = 8
+_READING_MAX_LINES = 12
+_READING_TITLE_CARD_S = 1.2
+_READING_TITLE_FADE_S = 0.6
+_READING_PAGE_FADE_S = 0.35
+_READING_CMAPS = {}
+
+
+def _reading_font(size, bold=False):
+    """Load the Arabic reading font; fall back to DejaVu."""
+    from PIL import ImageFont
+
+    path = _READING_FONT_BOLD if bold else _READING_FONT_REGULAR
+    try:
+        return ImageFont.truetype(path, size)
+    except (OSError, IOError):
+        fallback = _READING_FONT_FALLBACK_BOLD if bold \
+            else _READING_FONT_FALLBACK
+        try:
+            return ImageFont.truetype(fallback, size)
+        except (OSError, IOError):
+            return ImageFont.load_default()
+
+
+def _reading_font_for(text, size, bold=False):
+    """Naskh for an Arabic line, DejaVu for a Latin one.
+
+    The reading font has no Latin letters, so a Latin line drawn
+    with it would come out as tofu boxes -- each line uses the
+    font that actually holds its script.
+    """
+    if _reading_is_arabic(text):
+        return _reading_font(size, bold=bold)
+    from PIL import ImageFont
+
+    path = _READING_FONT_FALLBACK_BOLD if bold \
+        else _READING_FONT_FALLBACK
+    try:
+        return ImageFont.truetype(path, size)
+    except (OSError, IOError):
+        return ImageFont.load_default()
+
+
+def _reading_font_path(bold=False):
+    """Path of the font :func:`_reading_font` would load."""
+    import os
+
+    path = _READING_FONT_BOLD if bold else _READING_FONT_REGULAR
+    if os.path.exists(path):
+        return path
+    return _READING_FONT_FALLBACK_BOLD if bold \
+        else _READING_FONT_FALLBACK
+
+
+def _reading_font_path_for(text, bold=False):
+    """Path of the font :func:`_reading_font_for` would load."""
+    import os
+
+    if _reading_is_arabic(text):
+        return _reading_font_path(bold=bold)
+    path = _READING_FONT_FALLBACK_BOLD if bold \
+        else _READING_FONT_FALLBACK
+    if os.path.exists(path):
+        return path
+    return _reading_font_path(bold=bold)
+
+
+def _reading_cmap(path):
+    """Best cmap of ``path`` via fontTools, or None if unavailable.
+
+    None means the glyph check is skipped (recorded in the plan) --
+    a missing glyph is never silently passed as present.
+    """
+    if path not in _READING_CMAPS:
+        try:
+            from fontTools.ttLib import TTFont
+
+            _READING_CMAPS[path] = TTFont(path).getBestCmap()
+        except Exception:
+            _READING_CMAPS[path] = False
+    return _READING_CMAPS[path] or None
+
+
+def _reading_is_arabic(text):
+    """True when ``text`` holds any Arabic-script character."""
+    return any(0x0600 <= ord(ch) <= 0x06FF
+               or 0x0750 <= ord(ch) <= 0x077F
+               or 0x08A0 <= ord(ch) <= 0x08FF
+               or 0xFB50 <= ord(ch) <= 0xFDFF
+               or 0xFE70 <= ord(ch) <= 0xFEFF
+               for ch in text)
+
+
+def _reading_line_layout(draw, words, font, cx):
+    """``(slots, rtl, total)`` for one line, centred on ``cx``.
+
+    Each slot is ``(word, x_left, width)``; RTL lines flow right to
+    left, LTR lines left to right. Words are laid out one by one so
+    the sounding word can be coloured on its own -- spaces break
+    Arabic shaping, so per-word drawing keeps every word joined
+    correctly.
+    """
+    rtl = _reading_is_arabic(" ".join(words))
+    direction = "rtl" if rtl else "ltr"
+    language = "ar" if rtl else None
+    widths = [draw.textlength(word, font=font, direction=direction,
+                              language=language) for word in words]
+    space_w = draw.textlength(" ", font=font)
+    total = sum(widths) + space_w * (len(words) - 1)
+    slots = []
+    if rtl:
+        cursor = cx + total / 2.0
+        for word, w in zip(words, widths):
+            slots.append((word, cursor - w, w))
+            cursor -= w + space_w
+    else:
+        cursor = cx - total / 2.0
+        for word, w in zip(words, widths):
+            slots.append((word, cursor, w))
+            cursor += w + space_w
+    return slots, rtl, total
+
+
+def _reading_position(plan, t):
+    """``(active word index or None, last fully-read word index)``."""
+    active = None
+    last_read = -1
+    for i, word in enumerate(plan["words"]):
+        if word["start"] <= t < word["end"]:
+            active = i
+        if word["end"] <= t:
+            last_read = i
+    return active, last_read
+
+
+def _reading_apply_alpha(layer, alpha):
+    """Scale a transparent layer's alpha channel by ``alpha``."""
+    if alpha >= 1.0:
+        return
+    if alpha <= 0.0:
+        layer.putalpha(0)
+        return
+    band = layer.split()[3]
+    layer.putalpha(band.point(lambda a: int(a * alpha)))
+
+
+def reading_reel_plan(chapter, title, lines, timings, duration,
+                      ambience="desert-night", fps=24, width=540,
+                      height=960):
+    """Plan a narrated-chapter reading reel.
+
+    ``chapter`` is 1..99, ``title`` the chapter title (at most 80
+    characters). ``lines`` is a list of 1..12 lines, each a list of
+    1..8 words. ``timings`` is one ``[start, end]`` pair per word in
+    reading order -- the shape of the studied reader's chapter
+    timings files -- with 0 <= start < end, no overlap between
+    consecutive words, and the last word ending at least 0.5 s
+    before ``duration`` (2.0..600.0 s). ``ambience`` is
+    ``desert-night``, ``forest-mist`` or ``ocean-dawn``. The words
+    are grouped into pages of four lines; every page records its
+    first/last word and its start/end times. A line wider than the
+    safe width at the real font size, or a character missing from
+    the reading font's cmap, is refused with the line or character
+    named. Returns ``{"ok": True, "fingerprint": ...}`` with the
+    resolved spec, or ``{"ok": False, "errors": [...]}``.
+    """
+    import hashlib
+    import json
+
+    from PIL import Image, ImageDraw
+
+    errors = []
+    plan = {"ok": False, "errors": errors, "local_only": True,
+            "paid_routes": False, "network_routes": False}
+    if not isinstance(chapter, int) or isinstance(chapter, bool) \
+            or not 1 <= chapter <= 99:
+        errors.append("chapter must be an integer 1..99")
+        return plan
+    if not isinstance(title, str) or not title.strip() \
+            or len(title.strip()) > 80:
+        errors.append("title must be a non-empty string of at most "
+                      "80 characters")
+        return plan
+    title = title.strip()
+    if not isinstance(lines, list) or not lines \
+            or len(lines) > _READING_MAX_LINES:
+        errors.append("lines must be a list of 1..12 lines")
+        return plan
+    clean_lines = []
+    for li, line in enumerate(lines):
+        if not isinstance(line, list) or not line \
+                or len(line) > _READING_MAX_WORDS_PER_LINE:
+            errors.append(
+                f"line {li} must be a list of 1..8 words")
+            return plan
+        clean_line = []
+        for word in line:
+            if not isinstance(word, str) or not word.strip() \
+                    or len(word.strip()) > 40:
+                errors.append(
+                    f"line {li} has a word that is not a non-empty "
+                    "string of at most 40 characters")
+                return plan
+            clean_line.append(word.strip())
+        clean_lines.append(clean_line)
+    word_count = sum(len(line) for line in clean_lines)
+    if word_count > 400:
+        errors.append("at most 400 words per reel")
+        return plan
+    if not isinstance(timings, list) or len(timings) != word_count:
+        errors.append(
+            "timings must list one [start, end] pair per word "
+            f"({word_count} words, got "
+            f"{len(timings) if isinstance(timings, list) else '?'})")
+        return plan
+    clean_timings = []
+    prev_end = 0.0
+    for i, pair in enumerate(timings):
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2 \
+                or not _scene_json_number(pair[0]) \
+                or not _scene_json_number(pair[1]):
+            errors.append(
+                f"timings[{i}] must be a [start, end] number pair")
+            return plan
+        start, end = float(pair[0]), float(pair[1])
+        if not 0.0 <= start < end:
+            errors.append(
+                f"timings[{i}] must satisfy 0 <= start < end")
+            return plan
+        if start < prev_end:
+            errors.append(
+                f"timings[{i}] starts at {start} before word "
+                f"{i - 1} ends at {prev_end}; word timings must "
+                "not overlap")
+            return plan
+        clean_timings.append([start, end])
+        prev_end = end
+    if not _scene_json_number(duration) \
+            or not 2.0 <= float(duration) <= 600.0:
+        errors.append("duration must be 2.0..600.0 s")
+        return plan
+    duration = float(duration)
+    if duration < clean_timings[-1][1] + 0.5:
+        errors.append(
+            f"duration {duration} leaves less than 0.5 s after "
+            f"the last word ends at {clean_timings[-1][1]}")
+        return plan
+    if ambience not in _READING_AMBIENCES:
+        errors.append(
+            "ambience must be one of "
+            + ", ".join(sorted(_READING_AMBIENCES)))
+        return plan
+    if not isinstance(fps, int) or isinstance(fps, bool) \
+            or not 12 <= fps <= 60:
+        errors.append("fps must be an integer 12..60")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or not 270 <= width <= 1080:
+        errors.append("width must be an integer 270..1080")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or not 480 <= height <= 1920:
+        errors.append("height must be an integer 480..1920")
+        return plan
+    # Sizes follow the frame width so a 1080p reel is the same
+    # layout, larger -- never hard-coded pixels.
+    line_px = max(20, round(width * 0.055))
+    title_px = max(26, round(width * 0.06))
+    card_px = title_px + 12
+    chip_px = max(18, round(width * 0.04))
+    counter_px = max(16, round(width * 0.033))
+    margin = max(18, round(width * 0.067))
+    # Typography preflight with the real fonts: a line wider than
+    # the safe width, or a character missing from the font cmap,
+    # is refused here -- not found in the finished MP4.
+    scratch = Image.new("RGB", (width, height), (0, 0, 0))
+    scratch_draw = ImageDraw.Draw(scratch)
+    title_font = _reading_font_for(title, title_px, bold=True)
+    card_font = _reading_font_for(title, card_px, bold=True)
+    title_cmap = _reading_cmap(_reading_font_path_for(title, True))
+    glyph_check = "ok"
+    if title_cmap is None:
+        glyph_check = "skipped (fontTools unavailable)"
+    else:
+        for ch in title:
+            if ord(ch) not in title_cmap and ord(ch) != 0x20:
+                errors.append(
+                    f"character {ch!r} in title is missing from "
+                    "the reading font cmap")
+                return plan
+    for li, line in enumerate(clean_lines):
+        line_cmap = _reading_cmap(
+            _reading_font_path_for(" ".join(line), False))
+        if line_cmap is None:
+            glyph_check = "skipped (fontTools unavailable)"
+        else:
+            for word in line:
+                for ch in word:
+                    if ord(ch) not in line_cmap \
+                            and ord(ch) != 0x20:
+                        errors.append(
+                            f"character {ch!r} in line {li} is "
+                            "missing from the reading font cmap")
+                        return plan
+    safe_width = width - 2 * margin
+    title_rtl = _reading_is_arabic(title)
+    title_dir = "rtl" if title_rtl else "ltr"
+    title_lang = "ar" if title_rtl else None
+    if scratch_draw.textlength(title, font=title_font,
+                               direction=title_dir,
+                               language=title_lang) > safe_width \
+            or scratch_draw.textlength(title, font=card_font,
+                                       direction=title_dir,
+                                       language=title_lang) \
+            > safe_width:
+        errors.append("title is wider than the safe width")
+        return plan
+    for li, line in enumerate(clean_lines):
+        line_font = _reading_font_for(" ".join(line), line_px)
+        _slots, _rtl, total = _reading_line_layout(
+            scratch_draw, line, line_font, width / 2.0)
+        if total > safe_width:
+            errors.append(
+                f"line {li} is wider than the safe width at "
+                f"{line_px} px")
+            return plan
+    words = []
+    line_first_word = []
+    n = 0
+    for li, line in enumerate(clean_lines):
+        line_first_word.append(n)
+        for wi, word in enumerate(line):
+            words.append({"line": li, "word": wi, "text": word,
+                          "start": clean_timings[n][0],
+                          "end": clean_timings[n][1]})
+            n += 1
+    pages = []
+    for start_line in range(0, len(clean_lines),
+                            _READING_LINES_PER_PAGE):
+        page_lines = list(range(
+            start_line,
+            min(start_line + _READING_LINES_PER_PAGE,
+                len(clean_lines))))
+        first_idx = next(
+            i for i, w in enumerate(words)
+            if w["line"] == page_lines[0])
+        last_idx = max(
+            i for i, w in enumerate(words)
+            if w["line"] == page_lines[-1])
+        pages.append({"lines": page_lines,
+                      "first_word": first_idx,
+                      "last_word": last_idx,
+                      "start": words[first_idx]["start"],
+                      "end": words[last_idx]["end"]})
+    normalized = {"chapter": chapter, "title": title,
+                  "lines": clean_lines, "timings": clean_timings,
+                  "duration": duration, "ambience": ambience,
+                  "fps": fps, "width": width, "height": height,
+                  "lines_per_page": _READING_LINES_PER_PAGE}
+    fingerprint = hashlib.sha256(json.dumps(
+        normalized, sort_keys=True).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "fingerprint": fingerprint,
+                 "glyph_check": glyph_check})
+    plan.update(normalized)
+    plan.update({"words": words, "pages": pages,
+                 "line_first_word": line_first_word,
+                 "line_px": line_px, "title_px": title_px,
+                 "card_px": card_px, "chip_px": chip_px,
+                 "counter_px": counter_px, "margin": margin})
+    return plan
+
+
+def _reading_backdrop(plan, t):
+    """Ambience backdrop: 3-stop gradient + stars + drifting glow.
+
+    A pure function of ``(plan, t)``: the stars are seeded from the
+    plan fingerprint (same every frame) and the glow drifts on a
+    slow sine of the reel duration, so the same ``t`` always draws
+    the same backdrop.
+    """
+    import math
+    import random
+
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    width, height = plan["width"], plan["height"]
+    stops = _READING_AMBIENCES[plan["ambience"]]["stops"]
+    top = np.array(stops[0], dtype=float)
+    mid = np.array(stops[1], dtype=float)
+    bottom = np.array(stops[2], dtype=float)
+    rows = np.arange(height, dtype=float) / max(height - 1, 1)
+    first = np.clip(rows / 0.45, 0.0, 1.0)
+    second = np.clip((rows - 0.45) / 0.55, 0.0, 1.0)
+    grad = top[None, :] * (1.0 - first)[:, None] \
+        + mid[None, :] * first[:, None]
+    grad = grad * (1.0 - second)[:, None] \
+        + bottom[None, :] * second[:, None]
+    img = Image.fromarray(
+        np.repeat(grad[:, None, :].astype(np.uint8), width,
+                  axis=1), "RGB").convert("RGBA")
+    if _READING_AMBIENCES[plan["ambience"]]["stars"]:
+        seed = int(plan["fingerprint"][:8], 16)
+        rng = random.Random(seed)
+        stars = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(stars)
+        for _ in range(48):
+            x = rng.randrange(width)
+            y = rng.randrange(int(height * 0.62))
+            a = rng.randrange(40, 120)
+            r = 1 if rng.random() < 0.7 else 2
+            draw.ellipse([x, y, x + r, y + r],
+                         fill=(255, 244, 214, a))
+        img.alpha_composite(stars)
+    glow_rgb = _READING_AMBIENCES[plan["ambience"]]["glow"]
+    glow_r = int(width * 0.42)
+    yy, xx = np.mgrid[0:2 * glow_r, 0:2 * glow_r]
+    dist = np.sqrt((xx - glow_r) ** 2 + (yy - glow_r) ** 2) / glow_r
+    fall = np.clip(1.0 - dist, 0.0, 1.0) ** 2 * 30.0
+    glow_arr = np.zeros((2 * glow_r, 2 * glow_r, 4), dtype=np.uint8)
+    glow_arr[..., 0] = glow_rgb[0]
+    glow_arr[..., 1] = glow_rgb[1]
+    glow_arr[..., 2] = glow_rgb[2]
+    glow_arr[..., 3] = fall.astype(np.uint8)
+    glow = Image.fromarray(glow_arr, "RGBA")
+    gx = int(width / 2.0 + width * 0.10
+             * math.sin(2 * math.pi * t / plan["duration"])
+             - glow_r)
+    gy = int(height * 0.28 + height * 0.04
+             * math.sin(math.pi * t / plan["duration"] + 1.0)
+             - glow_r)
+    glow_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    glow_layer.paste(glow, (gx, gy))
+    img.alpha_composite(glow_layer)
+    return img
+
+
+def _reading_page_layer(plan, page_index, active_word, last_read):
+    """Transparent layer: the card + one page's lines.
+
+    Words are coloured by state: the sounding word gold with a gold
+    underline, read words dim, upcoming words cream. Each line uses
+    the font that holds its script (Naskh for Arabic, DejaVu for
+    Latin), resolved the same way the plan measured it.
+    """
+    from PIL import Image, ImageDraw
+
+    width, height = plan["width"], plan["height"]
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    margin = plan["margin"]
+    band_top = int(height * 0.24)
+    band_bottom = int(height * 0.78)
+    draw.rounded_rectangle(
+        [margin - 14, band_top - 10, width - margin + 14,
+         band_bottom + 10], radius=18, fill=(0, 0, 0, 70))
+    page = plan["pages"][page_index]
+    line_px = plan["line_px"]
+    line_h = int(round(line_px * 1.8))
+    lines = page["lines"]
+    block_h = len(lines) * line_h
+    top = band_top + (band_bottom - band_top - block_h) // 2
+    for row, li in enumerate(lines):
+        y = top + row * line_h
+        line_words = plan["lines"][li]
+        line_font = _reading_font_for(" ".join(line_words), line_px)
+        slots, rtl, _total = _reading_line_layout(
+            draw, line_words, line_font, width / 2.0)
+        direction = "rtl" if rtl else "ltr"
+        language = "ar" if rtl else None
+        for j, (word, x, w) in enumerate(slots):
+            gi = plan["line_first_word"][li] + j
+            if gi == active_word:
+                fill = (255, 198, 66, 255)
+            elif gi <= last_read:
+                fill = (158, 152, 138, 255)
+            else:
+                fill = (242, 235, 218, 255)
+            draw.text((x, y), word, font=line_font, fill=fill,
+                      direction=direction, language=language)
+            if gi == active_word:
+                draw.rectangle(
+                    [x, y + line_px + 6, x + w, y + line_px + 9],
+                    fill=(255, 198, 66, 255))
+    return layer
+
+
+def _reading_chrome_layer(plan, t, active_word, last_read,
+                          page_index):
+    """Transparent layer: chapter chip + title + rule + progress."""
+    from PIL import Image, ImageDraw
+
+    width, height = plan["width"], plan["height"]
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    margin = plan["margin"]
+    chip_font = _reading_font(plan["chip_px"], bold=True)
+    title_font = _reading_font_for(plan["title"], plan["title_px"],
+                                   bold=True)
+    # HUD counters are Latin ("1/14", "page 1/2") -- the Arabic
+    # reading font has no Latin letters, so they use DejaVu.
+    counter_font = _thread_font(plan["counter_px"])
+    chip = f"الفصل {plan['chapter']}"
+    chip_w = draw.textlength(chip, font=chip_font,
+                             direction="rtl", language="ar")
+    draw.text((width - margin - chip_w, int(height * 0.045)),
+              chip, font=chip_font, fill=(255, 198, 66, 255),
+              direction="rtl", language="ar")
+    title_rtl = _reading_is_arabic(plan["title"])
+    draw.text((width / 2.0, int(height * 0.095)), plan["title"],
+              font=title_font, fill=(242, 235, 218, 255),
+              anchor="ma",
+              direction="rtl" if title_rtl else "ltr",
+              language="ar" if title_rtl else None)
+    draw.line([(margin, int(height * 0.155)),
+               (width - margin, int(height * 0.155))],
+              fill=(255, 198, 66, 110), width=2)
+    bar_y = height - 52
+    draw.rectangle([margin, bar_y, width - margin, bar_y + 4],
+                   fill=(255, 255, 255, 40))
+    frac = max(0.0, min(1.0, t / plan["duration"]))
+    fill_w = (width - 2 * margin) * frac
+    if fill_w > 0:
+        draw.rectangle([margin, bar_y, margin + fill_w, bar_y + 4],
+                       fill=(255, 198, 66, 255))
+    current = 0
+    if active_word is not None:
+        current = active_word + 1
+    elif last_read >= 0:
+        current = last_read + 1
+    counter = f"{current}/{len(plan['words'])}"
+    draw.text((margin, height - 44), counter, font=counter_font,
+              fill=(190, 184, 168, 255))
+    page_chip = f"page {page_index + 1}/{len(plan['pages'])}"
+    pw = draw.textlength(page_chip, font=counter_font)
+    draw.text((width - margin - pw, height - 44), page_chip,
+              font=counter_font, fill=(190, 184, 168, 255))
+    return layer
+
+
+def _reading_title_layer(plan):
+    """Transparent layer: the big chapter title card."""
+    from PIL import Image, ImageDraw
+
+    width, height = plan["width"], plan["height"]
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    chip_font = _reading_font(plan["chip_px"], bold=True)
+    card_font = _reading_font_for(plan["title"], plan["card_px"],
+                                  bold=True)
+    chip = f"الفصل {plan['chapter']}"
+    chip_w = draw.textlength(chip, font=chip_font,
+                             direction="rtl", language="ar")
+    draw.text(((width - chip_w) / 2.0, int(height * 0.40)),
+              chip, font=chip_font, fill=(255, 198, 66, 255),
+              direction="rtl", language="ar")
+    title_rtl = _reading_is_arabic(plan["title"])
+    draw.text((width / 2.0, int(height * 0.46)), plan["title"],
+              font=card_font, fill=(242, 235, 218, 255),
+              anchor="ma",
+              direction="rtl" if title_rtl else "ltr",
+              language="ar" if title_rtl else None)
+    draw.line([(width / 2.0 - 60, int(height * 0.56)),
+               (width / 2.0 + 60, int(height * 0.56))],
+              fill=(255, 198, 66, 200), width=3)
+    return layer
+
+
+def draw_reading_frame(plan, t):
+    """One reading-reel frame: backdrop + page + chrome + title.
+
+    The title card holds for 1.2 s and fades out over 0.6 s while
+    the reading page fades in; a page turn dips out and in over
+    0.35 s from its first word -- the old page fades out first,
+    then the new page fades in, so the two pages never overlap
+    in the same card. A pure function of ``(plan, t)`` -- the
+    same ``t`` always draws the same frame.
+    """
+    from PIL import Image
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        raise ValueError("reading reel plan must be an ok plan")
+    if not _scene_json_number(t) or not 0.0 <= float(t) \
+            <= plan["duration"]:
+        raise ValueError("t must be within the reel duration")
+    t = float(t)
+    width, height = plan["width"], plan["height"]
+    frame = _reading_backdrop(plan, t)
+    active, last_read = _reading_position(plan, t)
+    if active is not None:
+        page_index = next(
+            pi for pi, page in enumerate(plan["pages"])
+            if page["first_word"] <= active <= page["last_word"])
+    elif last_read >= 0:
+        page_index = next(
+            pi for pi, page in enumerate(plan["pages"])
+            if page["first_word"] <= last_read <= page["last_word"])
+    else:
+        page_index = 0
+    if t < _READING_TITLE_CARD_S:
+        title_alpha = 1.0
+        page_alpha = 0.0
+    elif t < _READING_TITLE_CARD_S + _READING_TITLE_FADE_S:
+        p = (t - _READING_TITLE_CARD_S) / _READING_TITLE_FADE_S
+        title_alpha = 1.0 - p
+        page_alpha = p
+    else:
+        title_alpha = 0.0
+        page_alpha = 1.0
+    chrome = _reading_chrome_layer(plan, t, active, last_read,
+                                   page_index)
+    _reading_apply_alpha(chrome, page_alpha)
+    frame.alpha_composite(chrome)
+    page = plan["pages"][page_index]
+    if page_index > 0 and page["start"] <= t < \
+            page["start"] + _READING_PAGE_FADE_S:
+        p = (t - page["start"]) / _READING_PAGE_FADE_S
+        if p < 0.5:
+            # First half: the old page fades out, the card empties.
+            old_layer = _reading_page_layer(
+                plan, page_index - 1, active, last_read)
+            _reading_apply_alpha(
+                old_layer, page_alpha * (1.0 - 2.0 * p))
+            frame.alpha_composite(old_layer)
+        else:
+            # Second half: the new page fades in on the empty card.
+            new_layer = _reading_page_layer(
+                plan, page_index, active, last_read)
+            _reading_apply_alpha(
+                new_layer, page_alpha * (2.0 * p - 1.0))
+            frame.alpha_composite(new_layer)
+    else:
+        layer = _reading_page_layer(
+            plan, page_index, active, last_read)
+        _reading_apply_alpha(layer, page_alpha)
+        frame.alpha_composite(layer)
+    if title_alpha > 0.0:
+        title_layer = _reading_title_layer(plan)
+        _reading_apply_alpha(title_layer, title_alpha)
+        frame.alpha_composite(title_layer)
+    return frame.convert("RGB")
+
+
+def reading_frame_hash(plan, t):
+    """SHA-256 of one reading-reel frame's raw pixels."""
+    import hashlib
+
+    return hashlib.sha256(
+        draw_reading_frame(plan, t).tobytes()).hexdigest()
+
+
+def render_reading_reel(plan, out_dir, filename="reading_reel.mp4",
+                        overwrite=False):
+    """Render a reading reel to MP4.
+
+    The render is refused unless the plan is ``ok`` and a fresh
+    recomputation from its inputs reproduces its fingerprint.
+    Before encoding, the mid-time frame hash is computed twice and
+    compared, proving the render path is deterministic. Frames
+    stream to a local ffmpeg (libx264, yuv420p, 4 Mbps, faststart,
+    no audio). Returns a JSON-serialisable report. Refuses to
+    overwrite an existing MP4 unless ``overwrite=True``.
+    """
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    if not isinstance(plan, dict) or not plan.get("ok") \
+            or "fingerprint" not in plan:
+        errors = plan.get("errors") \
+            if isinstance(plan, dict) \
+            else ["reading reel plan must be a dict"]
+        raise ValueError("reading reel plan not ok: "
+                         + "; ".join(errors))
+    expect = reading_reel_plan(
+        chapter=plan["chapter"], title=plan["title"],
+        lines=plan["lines"], timings=plan["timings"],
+        duration=plan["duration"], ambience=plan["ambience"],
+        fps=plan["fps"], width=plan["width"],
+        height=plan["height"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "reading reel plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise ValueError("out_dir must be a non-empty string")
+    if not isinstance(filename, str) or not filename.strip() \
+            or os.path.basename(filename) != filename \
+            or not filename.endswith(".mp4"):
+        raise ValueError(
+            "filename must be a plain .mp4 file name")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH")
+
+    width = plan["width"]
+    height = plan["height"]
+    fps = plan["fps"]
+    duration = plan["duration"]
+    total_frames = int(round(duration * fps))
+    out_mp4 = os.path.join(out_dir, filename)
+    if os.path.exists(out_mp4) and not overwrite:
+        raise ValueError(f"{out_mp4} exists; pass overwrite=True")
+    os.makedirs(out_dir, exist_ok=True)
+
+    def _draw(t):
+        arr = np.asarray(draw_reading_frame(plan, t))
+        if arr.shape != (height, width, 3) \
+                or arr.dtype != np.uint8:
+            raise ValueError(
+                "draw_reading_frame must return a uint8 "
+                f"array of shape (height, width, 3), got "
+                f"shape {arr.shape} dtype {arr.dtype}")
+        return arr
+
+    mid = duration / 2
+    # The hash helper is the determinism proof, as in every other
+    # renderer in this module: the same frame drawn twice must hash
+    # the same, so a drifting draw is caught here instead of in the
+    # encoded bytes.
+    deterministic = (reading_frame_hash(plan, mid)
+                     == reading_frame_hash(plan, mid))
+    # One encoder thread: libx264's threaded lookahead /
+    # rate-control decisions vary with thread scheduling on a
+    # shared-CPU machine, so a multi-threaded encode of the
+    # same frames can land on different bytes run to run.
+    # The Pen promises same input = same bytes, so every
+    # render in this module encodes single-threaded.
+    cmd = [ffmpeg, "-y", "-v", "error", "-f", "rawvideo",
+           "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
+           "-r", str(fps), "-i", "-", "-an",
+           "-threads", "1",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p",
+           "-b:v", "4000k", "-maxrate", "8000k",
+           "-bufsize", "8000k",
+           "-movflags", "+faststart", out_mp4]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    try:
+        for frame in range(total_frames):
+            proc.stdin.write(_draw(frame / fps).tobytes())
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(
+                f"ffmpeg failed: {stderr.strip()[-500:]}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if os.path.exists(out_mp4):
+            os.remove(out_mp4)
+        raise
+
+    digest = hashlib.sha256()
+    with open(out_mp4, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"ok": True, "out_mp4": str(out_mp4),
+            "sha256": digest.hexdigest(),
+            "bytes": os.path.getsize(out_mp4),
+            "frames": total_frames,
+            "duration": float(duration), "fps": fps,
+            "width": width, "height": height,
+            "chapter": plan["chapter"],
+            "title": plan["title"],
+            "ambience": plan["ambience"],
+            "word_count": len(plan["words"]),
+            "pages": len(plan["pages"]),
             "deterministic": bool(deterministic),
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,
