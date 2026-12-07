@@ -20,6 +20,8 @@ teach/, handling every rule/exercise format used across the waves:
       `**R<n> — <title>**` (e.g. Morpho Lauricella).
   Format I (scribd wave 2): rules as a Markdown table `| R<n> | **title** |
       application |` inside the rules section (e.g. Gheno anatomy guide).
+  Format J (deep-learning SEG3): rules as list items
+      `- **R<n> (§...)** ...` (numbered R1-R78, one per bullet).
   Section titles may carry Latin (a)/(b)/(c)/(d) or Arabic (أ)/(ب) markers,
   'الجزء الأول:' prefixes, or '1)'/'٢.' numbering — all stripped before
   matching the leading title word.
@@ -65,6 +67,7 @@ H2 = re.compile(r"^#{1,3}\s", re.M)
 FMT_F_RULE = re.compile(r"^##\s*قاعدة\s+\d+", re.M)
 FMT_H_RULE = re.compile(r"^\*\*R\d+\s*[—\-:]", re.M)
 FMT_I_RULE = re.compile(r"^\|\s*R\d+\s*\|", re.M)
+FMT_J_RULE = re.compile(r"^-\s*\*\*R\d+\s*[(\u2014\-:]", re.M)
 
 
 def count_in_rules_section(text, pat):
@@ -233,6 +236,17 @@ def count_file(path):
                                     rd = len(FMT_D_RULE.findall(text))
                                     if rd:
                                         fmt, rules, exercises = "D", rd, ex_total()
+                                    else:
+                                        # Format J LAST: it can only fire
+                                        # for files no earlier format
+                                        # matched, so existing counts
+                                        # cannot move (verified 2026-12-07:
+                                        # the pattern matches exactly one
+                                        # file in teach/, SEG3, 78 lines).
+                                        rj = len(FMT_J_RULE.findall(text))
+                                        if rj:
+                                            fmt, rules, exercises = (
+                                                "J", rj, ex_total())
     # Duplicate rule numbers inside the counted format (real double-count risk).
     dup = []
     if fmt == "B":
