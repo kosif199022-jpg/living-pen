@@ -133,17 +133,17 @@
 
 ## (ج) الكود — Code: بانِي برومبتات الصور بالبنية الثلاثية
 
-كود Python يعمل فعليًا (`demo.py` في مجلد الدرس `mastering-ai-image-prompts/` بجانب هذا الدرس). يبني البرومبت من أجزائه الثلاثة بالترتيب القانوني (القاعدة 1)، ويرفض الموضوع المجرد (القاعدة 2)، ويرفض قائمة الكلمات المفتاحية بلا جملة (القاعدة 6)، ويصنّف الطول في سلّم قصير/متوسط/طويل (القاعدة 7)، ويفحص ميزات المنصة (القاعدة 12: نسبة أبعاد صالحة في Midjourney، وبرومبت سلبي مفصول في Stable Diffusion، وسقف 500 توكن في Flux)، ويرفض مصطلحات الكاميرا التقنية في LetsEnhance (القاعدة 31)، ويختار المحسّن حسب نوع الصورة (القاعدة 27)، ويولّد الشكلين أدناه. شغّله بـ:
+كود Python يعمل فعليًا (`demo.py` في مجلد الدرس `mastering-ai-image-prompts-guide/` بجانب هذا الدرس). يبني البرومبت من أجزائه الثلاثة بالترتيب القانوني (القاعدة 1)، ويرفض الموضوع المجرد (القاعدة 2)، ويرفض قائمة الكلمات المفتاحية بلا جملة (القاعدة 6)، ويصنّف الطول في سلّم قصير/متوسط/طويل (القاعدة 7)، ويفحص ميزات المنصة (القاعدة 12: نسبة أبعاد صالحة في Midjourney، وبرومبت سلبي مفصول في Stable Diffusion، وسقف 500 توكن في Flux)، ويرفض مصطلحات الكاميرا التقنية في LetsEnhance (القاعدة 31)، ويختار المحسّن حسب نوع الصورة (القاعدة 27)، ويولّد الشكلين أدناه. شغّله بـ:
 
 ```bash
-~/workspace/living-pen-build/teach/.venv-demos/bin/python mastering-ai-image-prompts/demo.py
+~/workspace/living-pen-build/teach/.venv-demos/bin/python mastering-ai-image-prompts-guide/demo.py
 ```
 
 الشكلان المولّدان بالكود:
 
-![سلّم طول البرومبت: قصير ومتوسط وطويل](mastering-ai-image-prompts/prompt_length_ladder.png)
+![سلّم طول البرومبت: قصير ومتوسط وطويل](mastering-ai-image-prompts-guide/prompt_length_ladder.png)
 
-![خريطة توجيه المنصة: أي منصة لأي أسلوب برومبت](mastering-ai-image-prompts/platform_routing.png)
+![خريطة توجيه المنصة: أي منصة لأي أسلوب برومبت](mastering-ai-image-prompts-guide/platform_routing.png)
 
 ---
 
