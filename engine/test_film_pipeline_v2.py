@@ -11517,6 +11517,392 @@ def test_anatomy_render_end_to_end():
             raise AssertionError("overwrite without flag rendered")
 
 
+def _evidence_wall_lines():
+    return [
+        {"id": "brothers",
+         "text": "Two brothers built a flying machine",
+         "t0": 1.0, "t1": 3.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "hero": "flyer",
+         "marks": [{"word": "brothers", "kind": "circle",
+                    "item": "flyer"}]},
+        {"id": "twelve",
+         "text": "It stayed up twelve seconds in the air",
+         "t0": 3.0, "t1": 5.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "hero": "seconds",
+         "marks": [{"word": "twelve", "kind": "counter",
+                    "item": "seconds", "value": 12}]},
+        {"id": "never",
+         "text": "The world never looked back",
+         "t0": 5.0, "t1": 7.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "hero": "kitty",
+         "marks": [{"word": "never", "kind": "stamp",
+                    "item": "verified"}]},
+    ]
+
+
+def _evidence_wall_items():
+    return [
+        {"id": "flyer", "kind": "photo",
+         "x": 0.06, "y": 0.16, "w": 0.40, "h": 0.20,
+         "label": "The Flyer, 1903", "year": 1903, "rot": -2},
+        {"id": "headline", "kind": "clipping",
+         "x": 0.54, "y": 0.16, "w": 0.40, "h": 0.20,
+         "headline": "MEN FLY", "body": 3, "year": 1903,
+         "rot": 2},
+        {"id": "title", "kind": "title",
+         "x": 0.06, "y": 0.365, "w": 0.44, "h": 0.05,
+         "text": "TWELVE SECONDS", "year": 1903},
+        {"id": "letter", "kind": "document",
+         "x": 0.06, "y": 0.42, "w": 0.40, "h": 0.22,
+         "quote": "We have done it. The machine flew twelve "
+                  "seconds, and the world will never be the same.",
+         "source": "Telegram, Dec 17 1903", "year": 1903,
+         "rot": -1},
+        {"id": "seconds", "kind": "counter",
+         "x": 0.54, "y": 0.42, "w": 0.40, "h": 0.18,
+         "label": "SECONDS IN THE AIR", "year": 1903},
+        {"id": "kitty", "kind": "map",
+         "x": 0.06, "y": 0.66, "w": 0.40, "h": 0.18,
+         "region": "Kitty Hawk", "year": 1903,
+         "markers": [{"label": "Kill Devil Hill",
+                      "fx": 0.3, "fy": 0.7}]},
+        {"id": "verified", "kind": "stamp",
+         "x": 0.06, "y": 0.86, "w": 0.40, "h": 0.12,
+         "text": "VERIFIED", "year": 1903, "rot": 3},
+    ]
+
+
+def _evidence_wall_strings():
+    return [
+        {"a": "flyer", "b": "headline"},
+        {"a": "letter", "b": "seconds"},
+        {"a": "kitty", "b": "verified"},
+    ]
+
+
+def test_evidence_wall_plan_ok_and_fingerprint():
+    """An evidence-wall plan builds one wall, 7 items, 3 shots.
+
+    Three lines over 7.45 s (1 s cover + 3 x 2 s + 0.45 s
+    tail): the camera centres on the photo at (416, 640),
+    the counter at (1184, 1224) and the map at (416, 1760)
+    -- the map's centre is clamped so the window stays on
+    the wall. The counter rolls 0 -> 12 landing exactly on
+    "twelve" at 3.75 s; the stamp pops on "never" at 5.8 s;
+    the first shot's hero circle is skipped because a circle
+    mark already targets its hero. The same lines plan the
+    same fingerprint twice; a different seed plans a
+    different one; the night look plans the same 7 items
+    with a different fingerprint.
+    """
+    from film_pipeline import (_ew_counter_value,
+                               evidence_wall_plan)
+
+    plan = evidence_wall_plan(_evidence_wall_lines(),
+                              _evidence_wall_items(),
+                              _evidence_wall_strings(),
+                              duration_s=7.45)
+    assert plan["ok"], plan["errors"]
+    assert plan["shot_count"] == 3
+    assert plan["item_count"] == 7
+    assert plan["string_count"] == 3
+    assert plan["total_frames"] == 179
+    assert plan["shots"][0]["hero"] == "flyer"
+    assert plan["shots"][0]["camera"] == [416.0, 640.0]
+    assert plan["shots"][1]["hero"] == "seconds"
+    assert plan["shots"][1]["camera"] == [1184.0, 1224.0]
+    assert plan["shots"][2]["hero"] == "kitty"
+    assert plan["shots"][2]["camera"] == [416.0, 1760.0]
+    assert plan["shots"][0]["caption_lines"] == [[0, 4], [5, 5]]
+    assert plan["shots"][1]["caption_lines"] == [[0, 5], [6, 7]]
+    assert plan["shots"][2]["caption_lines"] == [[0, 4]]
+    assert plan["counter_rolls"] == [
+        {"item": "seconds", "land_t": 3.75,
+         "value_from": 0, "value_to": 12.0}]
+    assert plan["stamp_pops"] == [
+        {"item": "verified", "land_t": 5.8}]
+    assert plan["pen_circles"] == [
+        {"item": "flyer", "land_t": 1.333333,
+         "word_t1": 1.666667}]
+    assert plan["shots"][0]["hero_circle"]["skip"] is True
+    assert plan["shots"][1]["hero_circle"]["skip"] is False
+    assert plan["shots"][2]["hero_circle"]["skip"] is False
+    assert _ew_counter_value(plan["counter_rolls"],
+                             "seconds", 3.0) == 0
+    assert round(_ew_counter_value(plan["counter_rolls"],
+                                   "seconds", 3.5), 2) == 7.49
+    assert _ew_counter_value(plan["counter_rolls"],
+                             "seconds", 3.75) == 12.0
+    assert _ew_counter_value(plan["counter_rolls"],
+                             "seconds", 4.5) == 12.0
+    again = evidence_wall_plan(_evidence_wall_lines(),
+                               _evidence_wall_items(),
+                               _evidence_wall_strings(),
+                               duration_s=7.45)
+    assert again["fingerprint"] == plan["fingerprint"]
+    other = evidence_wall_plan(_evidence_wall_lines(),
+                               _evidence_wall_items(),
+                               _evidence_wall_strings(),
+                               duration_s=7.45, seed=8)
+    assert other["fingerprint"] != plan["fingerprint"]
+    night = evidence_wall_plan(_evidence_wall_lines(),
+                               _evidence_wall_items(),
+                               _evidence_wall_strings(),
+                               duration_s=7.45, look="night")
+    assert night["ok"], night["errors"]
+    assert night["item_count"] == 7
+    assert night["fingerprint"] != plan["fingerprint"]
+
+
+def test_evidence_wall_plan_refusals():
+    """An evidence-wall plan refuses bad walls and beats.
+
+    Twelve plan cases: an unknown look, a hero that is not
+    a pinned item, a string endpoint that is not a pinned
+    item, a hero year running backwards (the chronology
+    lint), a mark word that is not spoken, a counter mark on
+    a photo, a highlight mark on a photo, an item running
+    off the wall, a gap between the lines, a line speaking
+    too fast, a caption off the top paper margin, and a
+    duplicate item id.
+    """
+    import copy
+
+    from film_pipeline import evidence_wall_plan
+
+    look = evidence_wall_plan(_evidence_wall_lines(),
+                              _evidence_wall_items(),
+                              _evidence_wall_strings(),
+                              duration_s=7.45, look="sepia")
+    assert look["ok"] is False
+    assert "look" in "; ".join(look["errors"])
+    hero = copy.deepcopy(_evidence_wall_lines())
+    hero[0]["hero"] = "nope"
+    bad = evidence_wall_plan(hero, _evidence_wall_items(),
+                             _evidence_wall_strings(),
+                             duration_s=7.45)
+    assert bad["ok"] is False
+    assert "hero" in "; ".join(bad["errors"])
+    strings = [{"a": "flyer", "b": "nope"}]
+    bad = evidence_wall_plan(_evidence_wall_lines(),
+                             _evidence_wall_items(), strings,
+                             duration_s=7.45)
+    assert bad["ok"] is False
+    assert "endpoint" in "; ".join(bad["errors"])
+    years = copy.deepcopy(_evidence_wall_items())
+    for item in years:
+        if item["id"] == "kitty":
+            item["year"] = 1900
+    bad = evidence_wall_plan(_evidence_wall_lines(), years,
+                             _evidence_wall_strings(),
+                             duration_s=7.45)
+    assert bad["ok"] is False
+    assert "chronological" in "; ".join(bad["errors"])
+    word = copy.deepcopy(_evidence_wall_lines())
+    word[0]["marks"] = [{"word": "airplane", "kind": "circle",
+                        "item": "flyer"}]
+    bad = evidence_wall_plan(word, _evidence_wall_items(),
+                             _evidence_wall_strings(),
+                             duration_s=7.45)
+    assert bad["ok"] is False
+    assert "not spoken" in "; ".join(bad["errors"])
+    counter = copy.deepcopy(_evidence_wall_lines())
+    counter[1]["marks"] = [{"word": "twelve",
+                           "kind": "counter", "item": "flyer",
+                           "value": 12}]
+    bad = evidence_wall_plan(counter, _evidence_wall_items(),
+                             _evidence_wall_strings(),
+                             duration_s=7.45)
+    assert bad["ok"] is False
+    assert "counter" in "; ".join(bad["errors"])
+    highlight = copy.deepcopy(_evidence_wall_lines())
+    highlight[0]["marks"] = [{"word": "brothers",
+                             "kind": "highlight",
+                             "item": "flyer"}]
+    bad = evidence_wall_plan(highlight, _evidence_wall_items(),
+                             _evidence_wall_strings(),
+                             duration_s=7.45)
+    assert bad["ok"] is False
+    assert "highlight" in "; ".join(bad["errors"])
+    off = copy.deepcopy(_evidence_wall_items())
+    off[1]["x"] = 0.9
+    bad = evidence_wall_plan(_evidence_wall_lines(), off,
+                             _evidence_wall_strings(),
+                             duration_s=7.45)
+    assert bad["ok"] is False
+    assert "off the wall" in "; ".join(bad["errors"])
+    gap = copy.deepcopy(_evidence_wall_lines())
+    gap[1]["t0"] = 3.1
+    bad = evidence_wall_plan(gap, _evidence_wall_items(),
+                             _evidence_wall_strings(),
+                             duration_s=7.45)
+    assert bad["ok"] is False
+    assert "no gaps" in "; ".join(bad["errors"])
+    fast = [dict(_evidence_wall_lines()[0], t1=1.5),
+            dict(_evidence_wall_lines()[1], t0=1.5, t1=5.0),
+            dict(_evidence_wall_lines()[2], t0=5.0, t1=7.0)]
+    bad = evidence_wall_plan(fast, _evidence_wall_items(),
+                             _evidence_wall_strings(),
+                             duration_s=7.45)
+    assert bad["ok"] is False
+    assert "words/s" in "; ".join(bad["errors"])
+    low_caption = copy.deepcopy(_evidence_wall_lines())
+    low_caption[0]["caption"]["y"] = 0.50
+    bad = evidence_wall_plan(low_caption,
+                             _evidence_wall_items(),
+                             _evidence_wall_strings(),
+                             duration_s=7.45)
+    assert bad["ok"] is False
+    assert "top paper margin" in "; ".join(bad["errors"])
+    dup = copy.deepcopy(_evidence_wall_items())
+    dup.append(dict(dup[0]))
+    bad = evidence_wall_plan(_evidence_wall_lines(), dup,
+                             _evidence_wall_strings(),
+                             duration_s=7.45)
+    assert bad["ok"] is False
+    assert "duplicate" in "; ".join(bad["errors"])
+
+
+def test_evidence_wall_frame_deterministic_and_moving():
+    """An evidence-wall frame is deterministic and moves.
+
+    The same instant draws the same pixels twice; the frame
+    at 0.2 s (cover) differs from the frame at 6.9 s (the
+    third shot settled), and the settled second shot differs
+    from the settled third. The hero's sky reads at full
+    brightness (the spotlight is centred on it) while the
+    wall corner reads dimmed; the pen circle's top arc is
+    the pen red; at 4.0 s the counter shows gold "12"
+    (thousands of gold pixels in the counter's region); the
+    stamp is hidden before its word and popped after it.
+    The film's last frame is the still: the frame at the
+    duration equals the frame one frame earlier. The frame
+    is a 540x960 uint8 image.
+    """
+    import hashlib
+
+    import numpy as np
+
+    from film_pipeline import (_ew_stamp_pop,
+                               draw_evidence_wall_frame,
+                               evidence_wall_frame_hash,
+                               evidence_wall_plan)
+
+    plan = evidence_wall_plan(_evidence_wall_lines(),
+                              _evidence_wall_items(),
+                              _evidence_wall_strings(),
+                              duration_s=7.45)
+    assert plan["ok"], plan["errors"]
+    frame = draw_evidence_wall_frame(plan, 1.5)
+    assert frame.shape == (960, 540, 3)
+    assert str(frame.dtype) == "uint8"
+    assert evidence_wall_frame_hash(plan, 1.5) \
+        == evidence_wall_frame_hash(plan, 1.5)
+    assert evidence_wall_frame_hash(plan, 0.2) \
+        != evidence_wall_frame_hash(plan, 6.9)
+    assert evidence_wall_frame_hash(plan, 4.9) \
+        != evidence_wall_frame_hash(plan, 6.9)
+    assert tuple(frame[468, 270]) == (126, 146, 168)
+    assert tuple(frame[5, 5]) == (148, 117, 78)
+    assert tuple(frame[280, 270]) == (178, 52, 40)
+    counter = draw_evidence_wall_frame(plan, 4.0)
+    gold = np.array([176, 124, 20])
+    region = counter[330:630, 40:500]
+    assert int((region == gold).all(axis=2).sum()) > 1000
+    visible, pop = _ew_stamp_pop(plan, "verified", 5.7)
+    assert visible is False
+    assert pop == 1.0
+    visible, pop = _ew_stamp_pop(plan, "verified", 5.85)
+    assert visible is True
+    assert pop > 1.0
+    last = draw_evidence_wall_frame(plan, 7.45)
+    one_before = draw_evidence_wall_frame(plan, 7.45 - 1 / 24)
+    crop = lambda arr: hashlib.sha256(
+        arr[150:900].tobytes()).hexdigest()
+    assert crop(last) == crop(one_before)
+
+
+def test_evidence_wall_render_end_to_end():
+    """An evidence-wall reel renders, refuses tampering and overwrites.
+
+    The 7.45 s fixture renders 179 frames with a deterministic
+    mid-frame hash; the manifest carries the fingerprint, the
+    3 shots, the 7 items, the 3 strings and the counter roll;
+    a plan with a changed word is refused as a mismatch;
+    rendering again without overwrite is refused. A 2 s
+    window renders 48 frames first.
+    """
+    import copy
+    import hashlib
+    import json
+    import os
+    import tempfile
+
+    from film_pipeline import (evidence_wall_plan,
+                               render_evidence_wall_reel)
+
+    plan = evidence_wall_plan(_evidence_wall_lines(),
+                              _evidence_wall_items(),
+                              _evidence_wall_strings(),
+                              duration_s=7.45)
+    assert plan["ok"], plan["errors"]
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, "evidence_wall")
+        window = render_evidence_wall_reel(
+            plan, out_dir, filename="window.mp4",
+            t0=0.0, t1=2.0, overwrite=True)
+        assert window["frames"] == 48
+        assert window["duration"] == 2.0
+        rep = render_evidence_wall_reel(plan, out_dir,
+                                        overwrite=True)
+        assert rep["ok"]
+        assert rep["frames"] == 179
+        assert rep["duration"] == 7.45
+        assert rep["deterministic"] is True
+        assert rep["shot_count"] == 3
+        assert rep["item_count"] == 7
+        assert rep["string_count"] == 3
+        assert rep["look"] == "cork"
+        assert rep["title"] == "Twelve seconds"
+        assert os.path.exists(rep["out_mp4"])
+        with open(rep["evidence_wall_json"],
+                  encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        assert manifest["fingerprint"] == plan["fingerprint"]
+        assert manifest["shots"] == json.loads(
+            json.dumps(plan["shots"]))
+        assert manifest["items"] == json.loads(
+            json.dumps(plan["items"]))
+        assert manifest["counter_rolls"] == [
+            {"item": "seconds", "land_t": 3.75,
+             "value_from": 0, "value_to": 12.0}]
+        file_digest = hashlib.sha256()
+        with open(rep["evidence_wall_json"], "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                file_digest.update(chunk)
+        assert rep["evidence_wall_json_sha256"] \
+            == file_digest.hexdigest()
+        tampered = copy.deepcopy(plan)
+        tampered["shots"][0]["text"] = "Two sisters built a kite"
+        try:
+            render_evidence_wall_reel(tampered, out_dir,
+                                      overwrite=True)
+        except ValueError as exc:
+            assert "mismatch" in str(exc)
+        else:
+            raise AssertionError("tampered wall rendered")
+        try:
+            render_evidence_wall_reel(plan, out_dir,
+                                      overwrite=False)
+        except ValueError as exc:
+            assert "exists" in str(exc)
+        else:
+            raise AssertionError("overwrite without flag rendered")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

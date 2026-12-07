@@ -58,6 +58,7 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            doodle_frame_hash,
                            draw_anatomy_frame,
                            draw_doodle_frame,
+                           draw_evidence_wall_frame,
                            draw_handdraw_frame,
                            handdraw_narration_plan,
                            draw_papercraft_frame,
@@ -65,10 +66,13 @@ from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            papercraft_scene_plan,
                            render_anatomy_reel,
                            render_doodle_reel,
+                           render_evidence_wall_reel,
                            render_handdraw_reel,
                            render_papercraft_reel,
                            cel_story_plan,
                            draw_cel_story_frame,
+                           evidence_wall_frame_hash,
+                           evidence_wall_plan,
                            draw_flip_frame,
                            draw_green_screen_captions_frame,
                            draw_lower_third_frame,
@@ -2164,6 +2168,102 @@ def main():
             OUT_DIR, "anatomy_report.json"),
             "w", encoding="utf-8") as fh:
         json.dump(_anatomy_video, fh, indent=2, ensure_ascii=False)
+    # Evidence-wall documentary: one continuous camera move
+    # over a cork wall -- the Wright brothers' twelve
+    # seconds. The counter rolls to 12 landing on "twelve",
+    # the stamp pops on "never", red string links the prints,
+    # and a spotlight follows the camera with one hero per
+    # line; the beat table is chronology-linted.
+    _evidence_lines = [
+        {"id": "brothers",
+         "text": "Two brothers built a flying machine",
+         "t0": 1.0, "t1": 3.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "hero": "flyer",
+         "marks": [{"word": "brothers", "kind": "circle",
+                    "item": "flyer"}]},
+        {"id": "twelve",
+         "text": "It stayed up twelve seconds in the air",
+         "t0": 3.0, "t1": 5.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "hero": "seconds",
+         "marks": [{"word": "twelve", "kind": "counter",
+                    "item": "seconds", "value": 12}]},
+        {"id": "never",
+         "text": "The world never looked back",
+         "t0": 5.0, "t1": 7.0,
+         "caption": {"x": 0.5, "y": 0.10},
+         "hero": "kitty",
+         "marks": [{"word": "never", "kind": "stamp",
+                    "item": "verified"}]},
+    ]
+    _evidence_items = [
+        {"id": "flyer", "kind": "photo",
+         "x": 0.06, "y": 0.16, "w": 0.40, "h": 0.20,
+         "label": "The Flyer, 1903", "year": 1903, "rot": -2},
+        {"id": "headline", "kind": "clipping",
+         "x": 0.54, "y": 0.16, "w": 0.40, "h": 0.20,
+         "headline": "MEN FLY", "body": 3, "year": 1903,
+         "rot": 2},
+        {"id": "title", "kind": "title",
+         "x": 0.06, "y": 0.365, "w": 0.44, "h": 0.05,
+         "text": "TWELVE SECONDS", "year": 1903},
+        {"id": "letter", "kind": "document",
+         "x": 0.06, "y": 0.42, "w": 0.40, "h": 0.22,
+         "quote": "We have done it. The machine flew twelve "
+                  "seconds, and the world will never be the same.",
+         "source": "Telegram, Dec 17 1903", "year": 1903,
+         "rot": -1},
+        {"id": "seconds", "kind": "counter",
+         "x": 0.54, "y": 0.42, "w": 0.40, "h": 0.18,
+         "label": "SECONDS IN THE AIR", "year": 1903},
+        {"id": "kitty", "kind": "map",
+         "x": 0.06, "y": 0.66, "w": 0.40, "h": 0.18,
+         "region": "Kitty Hawk", "year": 1903,
+         "markers": [{"label": "Kill Devil Hill",
+                      "fx": 0.3, "fy": 0.7}]},
+        {"id": "verified", "kind": "stamp",
+         "x": 0.06, "y": 0.86, "w": 0.40, "h": 0.12,
+         "text": "VERIFIED", "year": 1903, "rot": 3},
+    ]
+    _evidence_strings = [
+        {"a": "flyer", "b": "headline"},
+        {"a": "letter", "b": "seconds"},
+        {"a": "kitty", "b": "verified"},
+    ]
+    _evidence_plan = evidence_wall_plan(
+        _evidence_lines, _evidence_items, _evidence_strings,
+        duration_s=7.45)
+    assert _evidence_plan["ok"], _evidence_plan["errors"]
+    _evidence_video = render_evidence_wall_reel(
+        _evidence_plan, os.path.join(OUT_DIR, "evidence_wall"),
+        t0=0.0, t1=7.45, overwrite=True)
+    _evidence_delivery = verify_delivery(
+        _evidence_video["out_mp4"],
+        {"duration_s": 7.45, "width": 540, "height": 960,
+         "fps": 24, "expect_audio": False})
+    assert _evidence_delivery["ok"], _evidence_delivery
+    _evidence_video["delivery"] = _evidence_delivery
+    print("evidence_wall:", _evidence_video["frames"],
+          "frames,", _evidence_video["item_count"],
+          "items, delivery ok:", _evidence_delivery["ok"])
+    print("wrote", _evidence_video["out_mp4"],
+          _evidence_video["sha256"][:16])
+    from PIL import Image as _EvidenceImage
+
+    _evidence_still = draw_evidence_wall_frame(_evidence_plan,
+                                               1.5)
+    _EvidenceImage.fromarray(_evidence_still).save(os.path.join(
+        OUT_DIR, "evidence_wall", "evidence_wall_t15.png"))
+    _evidence_still = draw_evidence_wall_frame(_evidence_plan,
+                                               4.0)
+    _EvidenceImage.fromarray(_evidence_still).save(os.path.join(
+        OUT_DIR, "evidence_wall", "evidence_wall_t40.png"))
+    with open(os.path.join(
+            OUT_DIR, "evidence_wall_report.json"),
+            "w", encoding="utf-8") as fh:
+        json.dump(_evidence_video, fh, indent=2,
+                  ensure_ascii=False)
     # Wireframe reveal: a chat panel draws itself, its glass
     # pieces land, and the finished UI holds alive.
     wire_elements = [
