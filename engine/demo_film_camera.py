@@ -34,8 +34,11 @@ def main():
         ("push-in", {"kind": "push-in", "zoom": 0.25}),
         ("pan", {"kind": "pan", "dx": 0.2, "dy": 0.05}),
         ("shake", {"kind": "shake", "amplitude": 4.0}),
+        ("wander", {"kind": "wander", "amplitude": 6.0, "hz": 0.5,
+                    "key": "shot-1"}),
+        ("settle-push", {"kind": "settle-push", "zoom": 0.12}),
     ]
-    sheet = Image.new("RGB", (360 * 4 + 30, 240), (255, 255, 255))
+    sheet = Image.new("RGB", (360 * 6 + 50, 240), (255, 255, 255))
     sheet.paste(Image.fromarray(base), (0, 0))
     for i, (name, move) in enumerate(moves):
         out = camera_transform(base, 1.5, 3.0, move)

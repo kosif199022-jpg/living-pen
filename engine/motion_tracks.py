@@ -26,7 +26,18 @@ Motion-language additions (from the film/animation repo studies):
   hold timings from the SaaS motion-design study (Okeha/tonydevs-skills,
   studied 2026-12-05) — numbers only, solver written from scratch, so a
   move is a pure function of its phase (frame-exact, seekable).
+- riso-windowseat motion kit (``cue_phase`` / ``hold_step`` /
+  ``hold_on_twos`` / ``ease_in_quad`` / ``ease_out_quad`` /
+  ``ease_out_cubic`` / ``ease_in_out_cubic`` / ``settle`` / ``wander`` /
+  ``loop_fade_life`` / ``loop_phase_in`` / ``mass_ease`` /
+  ``check_mass_variety``): deterministic time functions from the
+  sevenevesai/riso-windowseat study (MIT, 2026-12-08) — every frame a
+  pure function of time, easing as a claim about mass (stone lands
+  early, leaf drifts near-linear, iris area grows as its square),
+  loops that fade in/out instead of wrapping the picture. Model and
+  numbers only; all functions written from scratch here.
 """
+import hashlib
 import math
 
 __all__ = ["sample", "scalar", "spring_closed_form", "om_spring",
@@ -37,7 +48,12 @@ __all__ = ["sample", "scalar", "spring_closed_form", "om_spring",
            "EASING_PRESETS", "MOTION_DURATIONS", "bezier_ease",
            "preset_ease", "CLIP_CHANNELS", "CLIP_EASINGS",
            "clip_validate", "clip_inspect", "tween_plan",
-           "shape_hint_check", "retarget_pose", "actor_crossfade_plan"]
+           "shape_hint_check", "retarget_pose", "actor_crossfade_plan",
+           "cue_phase", "hold_step", "hold_on_twos",
+           "ease_in_quad", "ease_out_quad", "ease_out_cubic",
+           "ease_in_out_cubic", "settle", "wander",
+           "loop_fade_life", "loop_phase_in",
+           "MASS_EASINGS", "mass_ease", "check_mass_variety"]
 
 
 def _spring_params(stiffness, damping, mass):
@@ -1004,3 +1020,366 @@ def cel_loop_plan(loop_frames, actors):
         raise ValueError("no actors")
     return {"ok": all(e["closes"] for e in entries),
             "loop_frames": loop_frames, "entries": entries}
+
+
+# ---------------------------------------------------------------------------
+# Riso-windowseat motion kit (sevenevesai/riso-windowseat, MIT, studied
+# 2026-12-08 — model + measured numbers only, functions written here).
+# Every function is a pure function of time: same t -> same value, no
+# hidden state, no random calls, so any frame is inspectable exactly and
+# a render cannot drop or drift frames. Easing is a claim about mass:
+# a stone lands early and throws grit, a leaf drifts near-linear, an
+# iris opens with area growing as the square of its ease.
+# ---------------------------------------------------------------------------
+
+def cue_phase(t, t0, dur):
+    """Normalised progress of one cue: 0 before t0, 1 at/after t0+dur.
+
+    The cue window is [t0, t0 + dur). Outside it the value clamps, so
+    a cue never leaks into its neighbours on a shared clock.
+    """
+    t, t0, dur = float(t), float(t0), float(dur)
+    if not all(math.isfinite(v) for v in (t, t0, dur)):
+        raise ValueError("t/t0/dur must be finite")
+    if dur <= 0:
+        raise ValueError("dur must be positive")
+    if t <= t0:
+        return 0.0
+    if t >= t0 + dur:
+        return 1.0
+    return (t - t0) / dur
+
+
+def hold_step(t, step_s):
+    """Quantise time *t* down to the last *step_s* boundary (a hold).
+
+    Holds freeze a value between steps instead of interpolating it:
+    on-twos animation is hold_step(t, 2/fps). Pure function of t.
+    """
+    t, step_s = float(t), float(step_s)
+    if not all(math.isfinite(v) for v in (t, step_s)):
+        raise ValueError("t/step_s must be finite")
+    if step_s <= 0:
+        raise ValueError("step_s must be positive")
+    return math.floor(t / step_s) * step_s
+
+
+def hold_on_twos(t, fps=30.0):
+    """Hold time on twos: a new pose every 2 frames at *fps*."""
+    fps = float(fps)
+    if not math.isfinite(fps) or fps <= 0:
+        raise ValueError("fps must be positive and finite")
+    return hold_step(t, 2.0 / fps)
+
+
+def _clamp01(u):
+    u = float(u)
+    if not math.isfinite(u):
+        raise ValueError("phase must be finite")
+    return max(0.0, min(1.0, u))
+
+
+def ease_in_quad(u):
+    """Quadratic ease-in: u^2 — slow start, lands early (stone)."""
+    u = _clamp01(u)
+    return u * u
+
+
+def ease_out_quad(u):
+    """Quadratic ease-out: 1 - (1-u)^2 — fast start, soft landing."""
+    u = _clamp01(u)
+    return 1.0 - (1.0 - u) ** 2
+
+
+def ease_out_cubic(u):
+    """Cubic ease-out: 1 - (1-u)^3 — about two-thirds done in the
+    first third (1 - (2/3)^3 = 0.704 at u = 1/3)."""
+    u = _clamp01(u)
+    return 1.0 - (1.0 - u) ** 3
+
+
+def ease_in_out_cubic(u):
+    """Cubic ease-in-out: 4u^3 below halfway, 1 - (-2u+2)^3/2 above."""
+    u = _clamp01(u)
+    if u < 0.5:
+        return 4.0 * u ** 3
+    return 1.0 - (-2.0 * u + 2.0) ** 3 / 2.0
+
+
+def settle(u, bounces=2, damp=0.65):
+    """Damped settle: arrives with *bounces* decaying overshoots.
+
+    settle(u) = 1 - exp(-damp * 2*pi*bounces*u) * cos(2*pi*bounces*u).
+    At u = 0 it is exactly 0; at u = 1 the residual is below 3e-4 for
+    the defaults, so the move has landed. Between, it overshoots 1
+    (the first overshoot peaks near u = 1/(2*bounces)) and the
+    overshoots decay — a landing that throws grit, not a smooth stop.
+    """
+    u = _clamp01(u)
+    bounces = int(bounces)
+    damp = float(damp)
+    if bounces < 1:
+        raise ValueError("bounces must be >= 1")
+    if not math.isfinite(damp) or damp <= 0:
+        raise ValueError("damp must be positive and finite")
+    w = 2.0 * math.pi * bounces
+    return 1.0 - math.exp(-damp * w * u) * math.cos(w * u)
+
+
+def _wander_phases(key, harmonics):
+    """Deterministic per-harmonic phase offsets for *key*.
+
+    Derived from SHA-256 of the key (stable across runs and machines —
+    never the salted builtin hash), one 64-bit word per harmonic.
+    """
+    digest = hashlib.sha256(str(key).encode("utf-8")).digest()
+    phases = []
+    for k in range(harmonics):
+        # One 64-bit word per harmonic, counter-derived so harmonics
+        # never repeat a phase (no wrap at the digest length).
+        word = hashlib.sha256(
+            digest + b":" + str(k).encode("ascii")).digest()[:8]
+        phases.append(2.0 * math.pi * (int.from_bytes(word, "big")
+                                       / 18446744073709551616.0))
+    return phases
+
+
+def wander(key, t, hz=1.0, harmonics=3):
+    """Deterministic sine-stack wander in [-1, 1], periodic in 1/hz.
+
+    wander(key, t) = sum_k sin(2*pi*k*hz*t + phi_k) / k, normalised
+    by sum_k 1/k. The *key* seeds the phases, so two shots with
+    different keys drift differently while the same key always drifts
+    the same way; varying in *t* (never frame count) keeps the
+    texture still from frame to frame. Periodic: wander(key, t + 1/hz)
+    == wander(key, t), so the drift loops cleanly.
+    """
+    t, hz = float(t), float(hz)
+    harmonics = int(harmonics)
+    if not all(math.isfinite(v) for v in (t, hz)):
+        raise ValueError("t/hz must be finite")
+    if hz <= 0:
+        raise ValueError("hz must be positive")
+    if harmonics < 1:
+        raise ValueError("harmonics must be >= 1")
+    phases = _wander_phases(key, harmonics)
+    total = sum(1.0 / k for k in range(1, harmonics + 1))
+    value = 0.0
+    for k in range(1, harmonics + 1):
+        value += math.sin(2.0 * math.pi * k * hz * t
+                          + phases[k - 1]) / k
+    return value / total
+
+
+def _smooth01(x):
+    """Smoothstep clamped to [0, 1]: 0 below 0, 1 above 1."""
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    return x * x * (3.0 - 2.0 * x)
+
+
+def loop_fade_life(v, edge=0.1):
+    """Loop fade: life = smooth01(v/edge) * smooth01((1-v)/edge).
+
+    A ``fract`` wrap moves a number, not the picture — a looping
+    element must fade in and out at the seam instead of popping.
+    *v* is the loop position in [0, 1]; *edge* is the fade width.
+    Returns 0 at both ends, ~1 through the middle.
+    """
+    v, edge = float(v), float(edge)
+    if not all(math.isfinite(x) for x in (v, edge)):
+        raise ValueError("v/edge must be finite")
+    if not 0.0 <= v <= 1.0:
+        raise ValueError("v must be in [0, 1]")
+    if not 0.0 < edge <= 0.5:
+        raise ValueError("edge must be in (0, 0.5]")
+    return _smooth01(v / edge) * _smooth01((1.0 - v) / edge)
+
+
+def loop_phase_in(u, freq, tau, phase0=0.0):
+    """Phase-in angle for a loop that must not pop on at full speed.
+
+    theta = phi + 2*pi*f * (u - tau*(1 - exp(-u/tau))). The cycle
+    starts at rest (zero initial velocity: the lag term grows as
+    u^2/(2*tau)) and catches up to the steady clock — a loop that
+    eases itself in instead of starting with a jump.
+    """
+    u, freq, tau = float(u), float(freq), float(tau)
+    phase0 = float(phase0)
+    if not all(math.isfinite(x) for x in (u, freq, tau, phase0)):
+        raise ValueError("arguments must be finite")
+    if freq <= 0 or tau <= 0:
+        raise ValueError("freq and tau must be positive")
+    if u < 0:
+        raise ValueError("u must be >= 0")
+    return phase0 + 2.0 * math.pi * freq * (
+        u - tau * (1.0 - math.exp(-u / tau)))
+
+
+# Easing as a claim about mass (riso-windowseat motion.md).
+# stone: easeInQuad — lands early, throws grit.
+# leaf: near-linear drift — barely eases at all.
+# iris: easeInOutCubic, and the revealed AREA grows as its square.
+MASS_EASINGS = {
+    "stone": "ease_in_quad",
+    "leaf": "linear",
+    "iris": "ease_in_out_cubic_sq",
+}
+
+_MASS_FNS = {
+    "ease_in_quad": ease_in_quad,
+    "linear": lambda u: _clamp01(u),
+    "ease_in_out_cubic_sq": lambda u: ease_in_out_cubic(u) ** 2,
+}
+
+
+def mass_ease(mass, phase):
+    """Eased value for a move of a given *mass* at *phase* in [0, 1].
+
+    ``stone`` -> ease_in_quad, ``leaf`` -> near-linear, ``iris`` ->
+    ease_in_out_cubic squared (the iris area grows as the square of
+    its ease). Unknown mass raises ValueError.
+    """
+    if mass not in MASS_EASINGS:
+        raise ValueError("unknown mass %r; known: %s"
+                         % (mass, ", ".join(sorted(MASS_EASINGS))))
+    return _MASS_FNS[MASS_EASINGS[mass]](phase)
+
+
+def check_mass_variety(masses):
+    """Flag a shot whose every move uses the same easing (slideshow).
+
+    easeInOutCubic everywhere reads as a slideshow — a shot needs
+    mixed masses. Returns {"ok", "findings"}; ok is False when two or
+    more moves all resolve to one easing. Unknown masses raise.
+    """
+    masses = list(masses or [])
+    if not masses:
+        raise ValueError("masses must be non-empty")
+    easings = [MASS_EASINGS[m] if m in MASS_EASINGS else None
+               for m in masses]
+    unknown = [m for m, e in zip(masses, easings) if e is None]
+    if unknown:
+        raise ValueError("unknown mass(es): %s" % ", ".join(unknown))
+    findings = []
+    if len(masses) >= 2 and len(set(easings)) == 1:
+        findings.append(
+            "every move uses %s — reads as a slideshow; vary the mass"
+            % easings[0])
+    return {"ok": not findings, "findings": findings}
+
+
+def _riso_kit_demo(out_dir):
+    """Demo the riso motion kit on one cue sheet; write JSON + PNG.
+
+    Cue sheet (one clock, 0..4.4 s): stone drop, leaf drift, iris
+    reveal, settle landing, keyed wander drift. Proves determinism
+    (two runs hash-identical) and wander periodicity (t + 1/hz == t).
+    """
+    import hashlib as _hashlib
+    import json as _json
+    import os as _os
+
+    from PIL import Image as _Image, ImageDraw as _ImageDraw
+
+    _os.makedirs(out_dir, exist_ok=True)
+    cues = [
+        {"name": "stone-drop", "mass": "stone", "t0": 0.0, "dur": 0.8},
+        {"name": "leaf-drift", "mass": "leaf", "t0": 0.8, "dur": 1.6},
+        {"name": "iris-reveal", "mass": "iris", "t0": 2.4, "dur": 1.2},
+        {"name": "settle-landing", "mass": "stone", "t0": 3.6, "dur": 0.8},
+    ]
+    fps = 30.0
+    samples = []
+    for i in range(int(4.4 * fps) + 1):
+        # Round t first so the stored t IS the computed t: the
+        # determinism/periodicity re-checks below re-evaluate at the
+        # stored t and must agree with the stored (6-decimal) values.
+        t = round(i / fps, 4)
+        cue = next((c for c in cues if c["t0"] <= t < c["t0"] + c["dur"]),
+                   None)
+        u = cue_phase(t, cue["t0"], cue["dur"]) if cue else 1.0
+        samples.append({
+            "t": round(t, 4),
+            "cue": cue["name"] if cue else "idle",
+            "u": round(u, 4),
+            "eased": (round(mass_ease(cue["mass"], u), 6)
+                      if cue else None),
+            "hold_twos": round(hold_on_twos(t, fps), 4),
+            "wander": round(wander("window-seat", t, hz=0.5), 6),
+            "settle": round(settle(u), 6),
+        })
+    again = [wander("window-seat", s["t"], hz=0.5) for s in samples]
+    # Samples store wander rounded to 6 decimals, so 1e-6 covers the
+    # rounding (max 5e-7); the functions themselves agree to 1e-12.
+    periodic = all(abs(wander("window-seat", s["t"] + 2.0, hz=0.5)
+                       - s["wander"]) < 1e-6 for s in samples)
+    report = {
+        "kit": "riso-windowseat motion kit",
+        "source": "sevenevesai/riso-windowseat (MIT) — model + numbers",
+        "cues": cues,
+        "fps": fps,
+        "frames": len(samples),
+        "deterministic": all(
+            abs(a - b["wander"]) < 1e-6
+            for a, b in zip(again, samples)),
+        "wander_periodic_1_over_hz": periodic,
+        "slideshow_check": check_mass_variety(
+            [c["mass"] for c in cues]),
+        "samples": samples,
+    }
+    json_path = _os.path.join(out_dir, "riso_motion_kit_report.json")
+    with open(json_path, "w", encoding="utf-8") as fh:
+        _json.dump(report, fh, indent=2, sort_keys=True)
+    # Curve sheet: stone / leaf / iris / settle / wander / loop-fade.
+    width, height = 960, 540
+    img = _Image.new("RGB", (width, height), (250, 246, 238))
+    draw = _ImageDraw.Draw(img)
+    curves = [
+        ("stone u^2", (196, 60, 60), lambda u: ease_in_quad(u)),
+        ("leaf u", (60, 120, 60), lambda u: _clamp01(u)),
+        ("iris eio^2", (60, 60, 196), lambda u: mass_ease("iris", u)),
+        ("settle", (196, 120, 20), lambda u: settle(u)),
+        ("wander", (140, 40, 140),
+         lambda u: 0.5 + 0.5 * wander("window-seat", u * 2.0, hz=0.5)),
+        ("loop-fade", (40, 140, 140), lambda u: loop_fade_life(u)),
+    ]
+    margin, top = 40, 60
+    plot_w, plot_h = width - 2 * margin, height - top - margin
+    draw.line([(margin, top + plot_h / 2), (width - margin, top + plot_h / 2)],
+              fill=(200, 200, 200))
+    for name, color, fn in curves:
+        pts = []
+        for x in range(plot_w + 1):
+            u = x / plot_w
+            y = top + plot_h * (1.0 - max(0.0, min(1.0, fn(u))))
+            pts.append((margin + x, y))
+        draw.line(pts, fill=color, width=2)
+    for i, (name, color, _fn) in enumerate(curves):
+        x0 = margin + i * 150
+        draw.rectangle([x0, 16, x0 + 14, 30], fill=color)
+        draw.text((x0 + 20, 16), name, fill=(30, 30, 30))
+    draw.text((margin, height - 28),
+              "riso motion kit: pure functions of t (stone/leaf/iris/settle/wander/loop-fade)",
+              fill=(30, 30, 30))
+    png_path = _os.path.join(out_dir, "riso_motion_kit.png")
+    img.save(png_path)
+    with open(json_path, "rb") as fh:
+        digest = _hashlib.sha256(fh.read()).hexdigest()
+    with open(png_path, "rb") as fh:
+        png_digest = _hashlib.sha256(fh.read()).hexdigest()
+    print("wrote", json_path, digest)
+    print("wrote", png_path, png_digest)
+    print("deterministic:", report["deterministic"],
+          "wander periodic:", periodic)
+    return 0
+
+
+if __name__ == "__main__":
+    import os as _os
+    import sys as _sys
+    _out = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
+                         "motion_tracks_out")
+    raise SystemExit(_riso_kit_demo(_out))

@@ -29,6 +29,8 @@ import numpy as np
 from PIL import Image
 
 from motion_tracks import sample as _sample_track
+from motion_tracks import settle as _settle
+from motion_tracks import wander as _wander
 
 __all__ = [
     "camera_transform",
@@ -389,6 +391,14 @@ def camera_transform(frame, t, duration, move):
       back to 1.0.
     - ``{"kind": "shake", "amplitude": 3.0}`` — handheld micro-shake
       added on top of the identity view.
+    - ``{"kind": "wander", "amplitude": 6.0, "hz": 0.5, "key": "shot-1"}``
+      — slow keyed drift from the riso motion kit (``motion_tracks.wander``):
+      same key + same t always gives the same offset, different keys
+      drift differently, and the drift is periodic in 1/hz so it loops.
+    - ``{"kind": "settle-push", "zoom": 0.12, "bounces": 2, "damp": 0.65}``
+      — push-in that lands with a damped overshoot
+      (``motion_tracks.settle``) instead of a smooth stop: the scale
+      passes 1 + zoom briefly, then settles on it.
     - ``{"kind": "punch-in", "punchline": True}`` — 115% punch-in,
       punchline line only (``punchline`` false -> identity).
     - ``{"kind": "slow-push", "target": 1.05}`` — one extremely slow
@@ -428,6 +438,18 @@ def camera_transform(frame, t, duration, move):
     if kind == "shake":
         dx, dy = handheld_shake(t, float(move.get("amplitude", 3.0)))
         return pan(frame, dx / frame.shape[1], dy / frame.shape[0])
+    if kind == "wander":
+        key = str(move.get("key", "shot-1"))
+        hz = float(move.get("hz", 0.5))
+        amp = float(move.get("amplitude", 6.0))
+        dx = amp * _wander(key + ":x", t, hz=hz)
+        dy = 0.5 * amp * _wander(key + ":y", t, hz=hz)
+        return pan(frame, dx / frame.shape[1], dy / frame.shape[0])
+    if kind == "settle-push":
+        scale = 1.0 + float(move.get("zoom", 0.12)) * _settle(
+            phase, bounces=int(move.get("bounces", 2)),
+            damp=float(move.get("damp", 0.65)))
+        return zoom(frame, scale, move.get("cx"), move.get("cy"))
     if kind == "punch-in":
         scale = punch_in_scale(bool(move.get("punchline", False)))
         return zoom(frame, scale, move.get("cx"), move.get("cy"))

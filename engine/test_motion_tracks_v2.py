@@ -19,6 +19,10 @@ from motion_tracks import (
     retarget_pose, shape_hint_check, tween_plan,
     anim_group_phase, anim_group_plan,
     scene_layer_draws, scene_layer_plan,
+    cue_phase, hold_step, hold_on_twos,
+    ease_in_quad, ease_out_quad, ease_out_cubic, ease_in_out_cubic,
+    settle, wander, loop_fade_life, loop_phase_in,
+    MASS_EASINGS, mass_ease, check_mass_variety,
 )
 
 
@@ -492,6 +496,163 @@ def test_loop_checks_reject_bad():
         try:
             fn(); raise AssertionError("bad loop")
         except ValueError: pass
+
+
+def test_riso_cue_phase_edges():
+    assert cue_phase(-1.0, 2.0, 1.0) == 0.0
+    assert cue_phase(2.0, 2.0, 1.0) == 0.0
+    assert cue_phase(2.5, 2.0, 1.0) == 0.5
+    assert cue_phase(3.0, 2.0, 1.0) == 1.0
+    assert cue_phase(9.0, 2.0, 1.0) == 1.0
+    for bad in (lambda: cue_phase(0.5, 0.0, 0.0),
+                lambda: cue_phase(0.5, 0.0, -1.0)):
+        try:
+            bad(); raise AssertionError("bad cue")
+        except ValueError:
+            pass
+
+
+def test_riso_hold_step_on_twos():
+    # Step 0.5 s: every t in [1.0, 1.5) holds at 1.0.
+    assert hold_step(1.0, 0.5) == 1.0
+    assert hold_step(1.49, 0.5) == 1.0
+    assert hold_step(1.5, 0.5) == 1.5
+    # On twos at 30 fps the step is 2/30 s.
+    assert hold_on_twos(0.0) == 0.0
+    assert hold_on_twos(2.0 / 30.0) == 2.0 / 30.0
+    assert abs(hold_on_twos(0.09) - 2.0 / 30.0) < 1e-12
+    for bad in (lambda: hold_step(1.0, 0.0),
+                lambda: hold_on_twos(1.0, fps=0.0)):
+        try:
+            bad(); raise AssertionError("bad hold")
+        except ValueError:
+            pass
+
+
+def test_riso_quad_cubic_easings():
+    for fn in (ease_in_quad, ease_out_quad, ease_out_cubic,
+               ease_in_out_cubic):
+        assert fn(0.0) == 0.0
+        assert fn(1.0) == 1.0
+    assert ease_in_quad(0.5) == 0.25
+    assert ease_out_quad(0.5) == 0.75
+    # ease-out cubic is ~two-thirds done in the first third.
+    assert abs(ease_out_cubic(1.0 / 3.0) - 0.7037037) < 1e-6
+    assert ease_in_out_cubic(0.25) == 0.0625
+    assert ease_in_out_cubic(0.5) == 0.5
+    assert ease_in_out_cubic(0.75) == 0.9375
+    try:
+        ease_in_quad(float("nan")); raise AssertionError("nan phase")
+    except ValueError:
+        pass
+
+
+def test_riso_settle_lands_with_overshoot():
+    assert settle(0.0) == 0.0
+    assert abs(settle(1.0) - 1.0) < 3e-4
+    values = [settle(u / 100.0) for u in range(101)]
+    assert max(values) > 1.0  # overshoots before landing
+    assert values[-1] > 0.999
+    # One bounce settles differently from two.
+    assert abs(settle(0.25, bounces=1) - settle(0.25, bounces=2)) > 0.01
+    for bad in (lambda: settle(0.5, bounces=0),
+                lambda: settle(0.5, damp=0.0)):
+        try:
+            bad(); raise AssertionError("bad settle")
+        except ValueError:
+            pass
+
+
+def test_riso_wander_periodic_and_deterministic():
+    import math as _math
+    from motion_tracks import _wander_phases
+    assert wander("window-seat", 0.0) == wander("window-seat", 0.0)
+    # Periodic in 1/hz: hz=0.5 -> period 2 s.
+    for t in (0.0, 0.37, 1.0, 1.73):
+        assert abs(wander("window-seat", t + 2.0, hz=0.5)
+                   - wander("window-seat", t, hz=0.5)) < 1e-9
+    # One harmonic is exactly a single sine with the keyed phase.
+    phi0 = _wander_phases("k", 1)[0]
+    assert abs(wander("k", 0.25, hz=1.0, harmonics=1)
+               - _math.sin(2 * _math.pi * 0.25 + phi0)) < 1e-12
+    for bad in (lambda: wander("k", 0.0, hz=0.0),
+                lambda: wander("k", 0.0, harmonics=0)):
+        try:
+            bad(); raise AssertionError("bad wander")
+        except ValueError:
+            pass
+
+
+def test_riso_wander_key_and_range():
+    assert wander("a", 0.5) != wander("b", 0.5)
+    for key in ("window-seat", "roost", "held"):
+        for i in range(21):
+            v = wander(key, i * 0.13, hz=0.5)
+            assert -1.0 <= v <= 1.0
+    # Harmonics beyond 4 must not repeat phases (counter-derived).
+    assert abs(wander("k", 0.31, harmonics=6)
+               - wander("k", 0.31, harmonics=4)) > 1e-6
+
+
+def test_riso_loop_fade_life():
+    assert loop_fade_life(0.0) == 0.0
+    assert loop_fade_life(1.0) == 0.0
+    assert loop_fade_life(0.5) == 1.0
+    assert 0.0 < loop_fade_life(0.05) < 1.0
+    assert abs(loop_fade_life(0.05) - loop_fade_life(0.95)) < 1e-12
+    for bad in (lambda: loop_fade_life(1.5),
+                lambda: loop_fade_life(0.5, edge=0.0),
+                lambda: loop_fade_life(0.5, edge=0.6)):
+        try:
+            bad(); raise AssertionError("bad loop fade")
+        except ValueError:
+            pass
+
+
+def test_riso_loop_phase_in():
+    import math as _math
+    assert loop_phase_in(0.0, 1.0, 0.5) == 0.0
+    # Starts at rest: the lag term grows as u^2/(2*tau), so the first
+    # hundredth of a cycle advances far less than the steady clock.
+    assert loop_phase_in(0.01, 1.0, 0.5) < 2 * _math.pi * 0.01 * 0.1
+    # Always lags the unphased clock, and increases with u.
+    for u in (0.1, 0.5, 1.0, 2.0):
+        th = loop_phase_in(u, 1.0, 0.5)
+        assert 0.0 < th < 2 * _math.pi * u
+    assert loop_phase_in(1.0, 1.0, 0.5) > loop_phase_in(0.5, 1.0, 0.5)
+    for bad in (lambda: loop_phase_in(0.5, 0.0, 0.5),
+                lambda: loop_phase_in(-0.5, 1.0, 0.5)):
+        try:
+            bad(); raise AssertionError("bad loop phase-in")
+        except ValueError:
+            pass
+
+
+def test_riso_mass_ease_values():
+    assert set(MASS_EASINGS) == {"stone", "leaf", "iris"}
+    assert mass_ease("stone", 0.5) == 0.25
+    assert mass_ease("leaf", 0.5) == 0.5
+    # Iris area grows as the square of its ease: eio(0.5)^2 = 0.25.
+    assert mass_ease("iris", 0.5) == 0.25
+    assert mass_ease("stone", 0.0) == 0.0
+    assert mass_ease("iris", 1.0) == 1.0
+    try:
+        mass_ease("feather", 0.5); raise AssertionError("unknown mass")
+    except ValueError:
+        pass
+
+
+def test_riso_check_mass_variety():
+    r = check_mass_variety(["iris", "iris", "iris"])
+    assert not r["ok"] and "slideshow" in r["findings"][0]
+    assert check_mass_variety(["stone", "leaf", "iris"])["ok"]
+    assert check_mass_variety(["stone"])["ok"]
+    for bad in (lambda: check_mass_variety([]),
+                lambda: check_mass_variety(["stone", "feather"])):
+        try:
+            bad(); raise AssertionError("bad variety check")
+        except ValueError:
+            pass
 
 
 if __name__ == "__main__":

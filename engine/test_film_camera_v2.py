@@ -227,6 +227,48 @@ def test_control_bundle_plan_names_missing():
     assert full["ready"] and full["unknown"] == ["extra"]
 
 
+def test_camera_transform_wander_kind():
+    f = _frame()
+    a = camera_transform(f, 1.0, 4.0,
+                         {"kind": "wander", "amplitude": 6.0,
+                          "hz": 0.5, "key": "shot-1"})
+    b = camera_transform(f, 1.0, 4.0,
+                         {"kind": "wander", "amplitude": 6.0,
+                          "hz": 0.5, "key": "shot-1"})
+    assert np.array_equal(a, b)  # same key + same t -> same drift
+    c = camera_transform(f, 1.0, 4.0,
+                         {"kind": "wander", "amplitude": 6.0,
+                          "hz": 0.5, "key": "shot-2"})
+    assert not np.array_equal(a, c)  # different key drifts differently
+    assert not np.array_equal(a, f)  # drift moves the frame
+    assert a.shape == f.shape and a.dtype == f.dtype
+
+
+def test_camera_transform_wander_periodic():
+    f = _frame()
+    move = {"kind": "wander", "amplitude": 6.0, "hz": 0.5, "key": "loop"}
+    a = camera_transform(f, 1.0, 4.0, move)
+    b = camera_transform(f, 3.0, 4.0, move)  # +1/hz = +2 s
+    assert np.array_equal(a, b)
+
+
+def test_camera_transform_settle_push_kind():
+    from film_camera import zoom
+    from motion_tracks import settle
+    f = _frame()
+    move = {"kind": "settle-push", "zoom": 0.12}
+    at_start = camera_transform(f, 0.0, 2.0, move)
+    assert np.array_equal(at_start, f)  # settle(0) = 0 -> scale 1
+    at_end = camera_transform(f, 2.0, 2.0, move)
+    expect_end = zoom(f, 1.0 + 0.12 * settle(1.0))
+    assert np.array_equal(at_end, expect_end)
+    # Mid-move the scale overshoots 1 + zoom (damped landing).
+    mid = camera_transform(f, 0.5, 2.0, move)
+    expect_mid = zoom(f, 1.0 + 0.12 * settle(0.25))
+    assert np.array_equal(mid, expect_mid)
+    assert settle(0.25) > 1.0
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
