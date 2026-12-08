@@ -14,11 +14,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from film_styles import (  # noqa: E402
     BACKDROPS, CARD_FIDELITY_MIN, CARD_INPUT_TYPES, DRAWN_STYLES,
     GOLDEN_PRESET, DAY_PRESET, LOOK_SPECS, SEMANTIC_VOCABULARY,
-    TAXONOMY_CARD_COUNT, THEME_FRAMES, apply_registered_style,
-    backdrop_params, card_fidelity_ok, drawn_style_params, frame_image,
-    get_registered_style, list_registered_styles, look_preset,
-    look_spec, register_style, render_backdrop, taxonomy_index,
-    taxonomy_lookup, theme_frame,
+    STYLES, TAXONOMY_CARD_COUNT, THEME_FRAMES, apply_registered_style,
+    apply_style, backdrop_params, card_fidelity_ok, drawn_style_params,
+    frame_image, get_registered_style, list_registered_styles,
+    look_preset, look_spec, register_style, render_backdrop,
+    riso_check, riso_plan, riso_render, taxonomy_index,
+    taxonomy_lookup, theme_frame, _test_image,
 )
 
 
@@ -161,9 +162,10 @@ def test_seven_drawn_styles():
 
 def test_registry_seeded_with_image_parameter_backdrop():
     assert "ink_wash" in list_registered_styles("image")
+    assert "riso-print" in list_registered_styles("image")
     assert "pixel" in list_registered_styles("parameter")
     assert "backdrop:mesh-flow-dark" in list_registered_styles("backdrop")
-    assert len(list_registered_styles()) == 4 + 7 + 12
+    assert len(list_registered_styles()) == 5 + 7 + 12
 
 
 def test_registry_duplicate_rejected():
@@ -197,6 +199,100 @@ def test_get_registered_style_unknown_raises():
         return
     raise AssertionError("unknown registered style accepted")
 
+
+
+# --- Risograph press (riso-windowseat measured spec, MIT, model only) ---
+
+def test_riso_plan_defaults_match_measured_spec():
+    plan = riso_plan(size=(1080, 1080))
+    assert plan["inks"] == ("fluorescent-pink", "teal")
+    assert plan["angles_deg"] == (15.0, 75.0)  # each ink its own angle
+    assert plan["misregister_px"] == 2         # crescents 2-3 px
+    assert plan["pitch_px"] == 4.5             # halftone ~4-5 px at 1080
+    assert plan["paper"] == (242, 236, 222)    # warm cream
+    assert plan["seed"] == 7                    # t=0 -> seed 7
+
+
+def test_riso_plan_pitch_scales_with_width():
+    assert riso_plan(size=(540, 540))["pitch_px"] == 2.25
+    assert riso_plan(size=(2160, 2160))["pitch_px"] == 9.0
+
+
+def test_riso_plan_rejects_bad_input():
+    for bad in (lambda: riso_plan(inks=("no-such-ink",)),
+                lambda: riso_plan(inks=()),
+                lambda: riso_plan(inks=("teal", "blue", "riso-black")),
+                lambda: riso_plan(size=(0, 100)),
+                lambda: riso_plan(misregister_px=5),
+                lambda: riso_plan(halftone_px=1.5),
+                lambda: riso_plan(t=-1.0)):
+        try:
+            bad()
+        except (KeyError, ValueError):
+            continue
+        raise AssertionError("riso_plan accepted bad input: %r" % (bad,))
+
+
+def test_riso_render_deterministic_in_t_not_frame_count():
+    img = _test_image((270, 270))
+    a = np.asarray(riso_render(img, riso_plan(size=img.size, t=0.0)))
+    b = np.asarray(riso_render(img, riso_plan(size=img.size, t=0.0)))
+    c = np.asarray(riso_render(img, riso_plan(size=img.size, t=0.5)))
+    assert (a == b).all()          # same t -> identical pixels
+    assert (a != c).any()          # texture varies in t
+    assert a.shape == (270, 270, 3)
+
+
+def test_riso_render_no_pure_black_and_paper_shows():
+    img = _test_image((270, 270))
+    out = riso_render(img, riso_plan(size=img.size))
+    check = riso_check(out)
+    assert check["black_pixels"] == 0
+    assert check["darkest"] > 50  # overprint darks, never #000
+    assert check["paper_fraction"] > 0.02  # highlights stay paper
+    assert check["ok"] is True
+    black = Image.new("RGB", (50, 50), (0, 0, 0))
+    assert riso_check(black)["ok"] is False
+
+
+def test_riso_render_misregistration_and_pitch_change_pixels():
+    img = _test_image((270, 270))
+    base = np.asarray(riso_render(img, riso_plan(size=img.size,
+                                                 misregister_px=0)))
+    shifted = np.asarray(riso_render(img, riso_plan(size=img.size,
+                                                    misregister_px=3)))
+    coarse = np.asarray(riso_render(img, riso_plan(size=img.size,
+                                                   halftone_px=8.0)))
+    assert (base != shifted).any()  # 3 px misregistration moves plate 2
+    assert (base != coarse).any()   # coarser halftone changes the dots
+
+
+def test_riso_render_rejects_wrong_size_plan():
+    img = _test_image((270, 270))
+    plan = riso_plan(size=(1080, 1080))
+    try:
+        riso_render(img, plan)
+    except ValueError:
+        return
+    raise AssertionError("riso_render accepted a mismatched plan size")
+
+
+def test_apply_style_riso_print_wired_in():
+    assert "riso-print" in STYLES
+    img = _test_image((270, 270))
+    out = apply_style("riso-print", img)
+    assert out.size == img.size and out.mode == "RGB"
+    assert (np.asarray(out) != np.asarray(img)).any()
+    assert riso_check(out)["ok"] is True
+
+
+def test_drawn_style_riso_carries_measured_spec():
+    params = drawn_style_params("riso")
+    assert params["misregister_px"] == 2
+    assert params["halftone_px"] == 4.5
+    assert params["screen_angles_deg"] == (15.0, 75.0)
+    assert params["paper"] == "warm-cream"
+    assert params["no_pure_black"] is True
 
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())

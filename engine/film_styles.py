@@ -14,6 +14,10 @@ Styles:
 - ``chalkboard``  — Chalkboard: white chalk on deep green slate.
 - ``ukiyoe``      — Ukiyo-e: flat pigment blocks, misregistration,
                     bokashi sky, paper as the white.
+- ``riso-print``  — Risograph press: two inks, per-ink halftone
+                    screens at their own angles, multiply overprint,
+                    2 px misregistration, warm-cream paper — no pure
+                    black anywhere (riso-windowseat measured spec).
 
 Each function takes a PIL RGB image and returns a new PIL RGB image;
 ``apply_style(name, img)`` dispatches by name. Deterministic: pass a
@@ -174,11 +178,142 @@ def ukiyoe(img, seed=7, hues=6, misregister=2):
     return pil
 
 
+# Risograph press (sevenevesai/riso-windowseat, MIT — model + measured
+# numbers only, no code copied). Measured spec from the source's
+# quality-bar (Kevin Ngo recreation, 1080x1080, 30 fps): halftone pitch
+# ~4-5 px at 1080, each ink keeps its own screen angle, darks are
+# overprints (no #000 anywhere), misregistration crescents ~2-3 px,
+# starvation/mottling load-bearing (perfect solids look laser-printed),
+# paper warm cream, texture static across the film — it varies in t,
+# never in frame count.
+RISO_HALFTONE_PX = 4.5        # at 1080 px wide; scales with image width
+RISO_MISREGISTER_PX = 2       # crescents 2-3 px (matches DRAWN_STYLES)
+RISO_INKS = {
+    # Screen angles are the Pen's own standard riso choices (15/75/45/
+    # 105 deg): the source states each ink keeps its own angle without
+    # publishing degrees. "riso-black" is the real riso black ink
+    # (35, 31, 32) — never pure #000, per the no-black rule.
+    "fluorescent-pink": {"rgb": (255, 72, 176), "angle_deg": 15.0},
+    "teal": {"rgb": (0, 120, 140), "angle_deg": 75.0},
+    "blue": {"rgb": (0, 90, 170), "angle_deg": 45.0},
+    "riso-black": {"rgb": (35, 31, 32), "angle_deg": 105.0},
+}
+
+
+def riso_plan(inks=("fluorescent-pink", "teal"), size=(1080, 1080),
+              misregister_px=RISO_MISREGISTER_PX,
+              halftone_px=RISO_HALFTONE_PX, t=0.0, seed=None):
+    """A validated riso press plan. Raises KeyError for an unknown ink,
+    ValueError for a bad size / misregistration / halftone pitch / t.
+
+    The halftone pitch scales with width (4.5 px at 1080 wide); the
+    paper seed derives from *t* when *seed* is None, so the same *t*
+    always renders the same texture and the texture never depends on
+    a frame counter."""
+    for ink in inks:
+        if ink not in RISO_INKS:
+            raise KeyError("unknown riso ink %r; known: %s"
+                           % (ink, ", ".join(sorted(RISO_INKS))))
+    if len(inks) < 1 or len(inks) > 2:
+        raise ValueError("riso needs 1-2 inks, got %d" % len(inks))
+    if len(size) != 2 or min(size) <= 0:
+        raise ValueError("bad riso size %r" % (size,))
+    if not 0 <= misregister_px <= 4:
+        raise ValueError("misregister_px %r outside 0..4" % (misregister_px,))
+    if not 2.0 <= halftone_px <= 8.0:
+        raise ValueError("halftone_px %r outside 2..8" % (halftone_px,))
+    if t < 0:
+        raise ValueError("t %r must be >= 0" % (t,))
+    return {
+        "inks": tuple(inks),
+        "size": (int(size[0]), int(size[1])),
+        "misregister_px": misregister_px,
+        # pitch scales with width: 4.5 px at 1080 wide.
+        "pitch_px": float(halftone_px) * size[0] / 1080.0,
+        "angles_deg": tuple(RISO_INKS[i]["angle_deg"] for i in inks),
+        "paper": PAPER_WARM,
+        "seed": 7 + int(round(t * 1000)) if seed is None else int(seed),
+        "t": float(t),
+    }
+
+
+def _riso_screen(w, h, pitch, angle_deg, dx=0.0, dy=0.0):
+    """A rotated dot screen in [0, 1]: 0.5 + (cos u + cos v) / 4 over
+    coordinates rotated by *angle_deg*, offset by (*dx*, *dy*) for
+    misregistration. A dot prints where the ink density exceeds it."""
+    theta = math.radians(angle_deg)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    u = (xx + dx) * math.cos(theta) + (yy + dy) * math.sin(theta)
+    v = -(xx + dx) * math.sin(theta) + (yy + dy) * math.cos(theta)
+    return 0.5 + 0.25 * (np.cos(2 * math.pi * u / pitch)
+                         + np.cos(2 * math.pi * v / pitch))
+
+
+def riso_render(img, plan=None, t=0.0):
+    """Render *img* as a two-ink risograph print (PIL RGB, same size).
+
+    Plate 1 (first ink) carries the shadows, plate 2 the midtones;
+    highlights stay paper. Each plate is halftoned through its own
+    rotated dot screen; plate 2 is printed *misregister_px* out of
+    register; inks composite by multiply overprint, so the darkest
+    colour is paper x ink1 x ink2 — never pure black. Deterministic
+    in *t*: the same plan + t renders byte-identical pixels."""
+    img = img.convert("RGB")
+    plan = plan or riso_plan(size=img.size, t=t)
+    if plan["size"] != img.size:
+        raise ValueError("riso plan size %r != image size %r"
+                         % (plan["size"], img.size))
+    w, h = img.size
+    lum = np.asarray(img.convert("L"), dtype=np.float64) / 255.0
+    # tone split: shadows -> ink 1, midtones -> ink 2, highlights paper.
+    densities = [np.clip((0.66 - lum) / 0.66, 0, 1),
+                 np.clip(1 - np.abs(lum - 0.42) / 0.42, 0, 1)]
+    paper = np.asarray(_paper_texture((w, h), seed=plan["seed"]),
+                       dtype=np.float64)
+    out = paper
+    for i, ink in enumerate(plan["inks"]):
+        rgb = np.array(RISO_INKS[ink]["rgb"], dtype=np.float64)
+        dx = plan["misregister_px"] if i else 0.0
+        dy = plan["misregister_px"] if i else 0.0
+        screen = _riso_screen(w, h, plan["pitch_px"],
+                              plan["angles_deg"][i], dx, dy)
+        dots = screen < densities[i]
+        # multiply overprint: ink only where a dot prints.
+        out = np.where(dots[..., None], out * rgb / 255.0, out)
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+
+
+def riso_print(img, seed=7):
+    """STYLES-compatible riso recipe: the default two-ink press
+    (fluorescent pink + teal) with *seed* for the paper texture."""
+    return riso_render(img, riso_plan(size=img.convert("RGB").size,
+                                      seed=seed))
+
+
+def riso_check(img):
+    """Check a rendered riso print against the press rules. Returns
+    ``{"black_pixels", "darkest", "paper_fraction", "ok"}`` — ok means
+    no pure-black pixel and paper still shows through (highlights).
+    ``darkest`` is the smallest per-pixel channel sum (0..765): a
+    single ink channel may be 0 (teal has no red), but no printed
+    pixel is ever (0, 0, 0)."""
+    arr = np.asarray(img.convert("RGB"))
+    black = int(np.all(arr == 0, axis=2).sum())
+    darkest = int(arr.astype(int).sum(axis=2).min())
+    near_paper = np.all(np.abs(arr.astype(int)
+                               - np.array(PAPER_WARM)) <= 25, axis=2)
+    paper_fraction = float(near_paper.mean())
+    return {"black_pixels": black, "darkest": darkest,
+            "paper_fraction": round(paper_fraction, 4),
+            "ok": black == 0 and paper_fraction > 0.02}
+
+
 STYLES = {
     "ink_wash": ink_wash,
     "watercolor": watercolor,
     "chalkboard": chalkboard,
     "ukiyoe": ukiyoe,
+    "riso-print": riso_print,
 }
 
 
@@ -458,7 +593,12 @@ DRAWN_STYLES = {
     "crosshatch": {"line_spacing_px": 4, "angles_deg": (0, 45, 90, 135),
                    "ink": (25, 25, 30), "layers": 3},
     "riso": {"misregister_px": 2, "ink": "fluorescent",
-             "grain": 0.08, "layers": 2, "palette": "two-colour"},
+             "grain": 0.08, "layers": 2, "palette": "two-colour",
+             # measured riso-windowseat spec (see riso_plan): halftone
+             # 4.5 px at 1080 wide, per-ink screen angles, warm-cream
+             # paper, darks are overprints — never pure black.
+             "halftone_px": 4.5, "screen_angles_deg": (15.0, 75.0),
+             "paper": "warm-cream", "no_pure_black": True},
     "sketchbook": {"line_wobble_px": 1.5, "paper": "cream",
                    "pencil_grey": (90, 90, 95), "eraser_marks": True},
     "math": {"grid": True, "axis": True, "line": "precise",
