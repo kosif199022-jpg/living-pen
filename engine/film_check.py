@@ -1245,7 +1245,7 @@ def what_if_stills_check(board):
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
-                     promo=None):
+                     promo=None, mj_prompt=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -1266,8 +1266,10 @@ def check_storyboard(board, layers=(), shot_tests=None,
     drivers, cues, mechanism and motif, timeline tiles within half a
     frame). ``promo`` is a :func:`promo_writing.promo_post_plan`
     dict (or a raw post text string); when given, the promo-post
-    copywriting rules are checked too. Returns a list of
-    :class:`Finding`.
+    copywriting rules are checked too. ``mj_prompt`` is a
+    :func:`mj_prompt.mj_prompt_plan` dict (or a raw prompt text
+    string); when given, the Midjourney prompt-craft rules are
+    checked too. Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
     findings = []
@@ -1314,6 +1316,13 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "promo_post", finding["severity"], 0.0, 0.0, "",
                 "%s: %s" % (finding["rule"], finding["message"]),
                 finding["hint"]))
+    if mj_prompt is not None:
+        from mj_prompt import mj_prompt_check
+        for finding in mj_prompt_check(mj_prompt):
+            findings.append(Finding(
+                "mj_prompt", finding["severity"], 0.0, 0.0, "",
+                "%s: %s" % (finding["rule"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -1321,14 +1330,14 @@ def check_storyboard(board, layers=(), shot_tests=None,
 def check_report(board, layers=(), shot_tests=None,
                  frozen_signatures=None, fps=30, cinema_plans=None,
                  what_if=False, live_lyrics=None, lyric_gap_plan=None,
-                 promo=None) -> dict:
+                 promo=None, mj_prompt=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
                                 cinema_plans=cinema_plans, what_if=what_if,
                                 live_lyrics=live_lyrics,
                                 lyric_gap_plan=lyric_gap_plan,
-                                promo=promo)
+                                promo=promo, mj_prompt=mj_prompt)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

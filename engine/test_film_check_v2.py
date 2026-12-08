@@ -995,6 +995,35 @@ def test_promo_plan_wired_into_check_report():
     assert not [f for f in raw["findings"] if f["rule"] == "promo_post"]
 
 
+def test_mj_prompt_wired_into_check_report():
+    from mj_prompt import mj_prompt_plan
+    good_plan = mj_prompt_plan(
+        "a blacksmith at his forge",
+        attributes=["soot on his forearms"],
+        place="in a stone workshop at night",
+        lighting="orange firelight from the coals",
+        aspect_ratio="4:5", version="8.2", profiles=["8c4agcu"],
+        stylize=400)
+    assert good_plan["ok"] is True
+    board = _board([_clean_shot()], width=1080, height=1920)
+    good = check_report(board, mj_prompt=good_plan)
+    assert good["passed"] and good["errors"] == 0
+    assert not [f for f in good["findings"]
+                if f["rule"] == "mj_prompt"]
+    bad = check_report(
+        board,
+        mj_prompt="a lighthouse keeper, not photorealistic, use the "
+                  "reference photo for the jacket color --stylize 1500")
+    assert not bad["passed"] and bad["errors"] > 0
+    hits = [f for f in bad["findings"] if f["rule"] == "mj_prompt"]
+    assert hits
+    assert any("mj_ar_present" in f["message"] for f in hits)
+    assert any("mj_version_present" in f["message"] for f in hits)
+    assert any("mj_no_negation" in f["message"] for f in hits)
+    assert any("mj_no_procedural" in f["message"] for f in hits)
+    assert any("mj_stylize_range" in f["message"] for f in hits)
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
