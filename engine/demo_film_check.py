@@ -43,7 +43,10 @@ from film_check import (
 from film_export import VERTICAL_9_16, frames_to_mp4
 from film_pipeline import (make_shot, make_storyboard, rel_layout_check,
                            rel_layout_plan, rel_layout_report,
-                           rel_layout_text, state_replay_check,
+                           rel_layout_text, remake_workflow_check,
+                           remake_workflow_frame, remake_workflow_plan,
+                           remake_workflow_report, remake_workflow_text,
+                           state_replay_check,
                            state_replay_frame, state_replay_plan,
                            state_replay_report, state_replay_text)
 
@@ -457,6 +460,101 @@ def _draw_replay_sheet(good, bad):
     return sheet
 
 
+def _remake_reference():
+    return [{"id": "hook", "duration_s": 3.0, "action": "logo slams in"},
+            {"id": "demo", "duration_s": 5.0,
+             "action": "pen draws a rose"},
+            {"id": "cta", "duration_s": 2.0, "action": "follow card"}]
+
+
+def _remake_good_shots():
+    return [{"id": "r1", "ref_id": "hook", "duration_s": 3.0,
+             "action": "logo slams in", "replace": []},
+            {"id": "r2", "ref_id": "demo", "duration_s": 5.0,
+             "action": "pen draws a rose, brand red",
+             "replace": ["media", "caption"]},
+            {"id": "r3", "ref_id": "cta", "duration_s": 2.0,
+             "action": "follow card", "replace": ["story"]}]
+
+
+def _remake_bad_shots():
+    return [{"id": "r1", "ref_id": "hook", "duration_s": 4.0,
+             "action": "logo slams in", "replace": []},
+            {"id": "r2", "ref_id": "demo", "duration_s": 6.5,
+             "action": "pen draws a rose", "replace": []},
+            {"id": "r3", "ref_id": "cta", "duration_s": 2.0,
+             "action": "follow card, new line", "replace": []}]
+
+
+def good_remake():
+    """A remake that matches the reference cut for cut, 3 shots."""
+    return remake_workflow_plan(_remake_reference(),
+                                _remake_good_shots(),
+                                brand_kit={"ink": "#7A1F2B"})
+
+
+def bad_remake():
+    """The hook runs long, so the demo and the CTA drift off the
+    reference moments; the CTA changes its line without marking it."""
+    return remake_workflow_plan(_remake_reference(),
+                                _remake_bad_shots())
+
+
+def _draw_remake_sheet(good, bad):
+    """Reference bars over remake bars: drift shows as a red offset."""
+    panel_w, panel_h = 540, 480
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    for i, (plan, title) in enumerate(
+            ((good, "GOOD - cuts match at the same moment"),
+             (bad, "BAD - 2 errors, 2 warnings"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        result = remake_workflow_check(plan)
+        scale = max(plan["total_s"], plan["ref_total_s"])
+        x0 = ox + 24
+        w_px = 480.0 / scale
+        d.text((ox + 16, 40), "REFERENCE", fill=(90, 90, 90))
+        for row in plan["reference"]:
+            x = x0 + row["start_s"] * w_px
+            w = row["duration_s"] * w_px
+            d.rectangle([x, 56, x + w, 84], outline=(30, 30, 90),
+                        width=2)
+            d.text((x + 4, 62), row["id"][:10], fill=(20, 20, 20))
+        d.text((ox + 16, 96), "REMAKE", fill=(90, 90, 90))
+        for row in plan["remake"]:
+            x = x0 + row["start_s"] * w_px
+            w = row["duration_s"] * w_px
+            drifted = abs(row["start_delta_s"]) > 0.5
+            outline = (200, 40, 40) if drifted else (46, 160, 67)
+            d.rectangle([x, 112, x + w, 140], outline=outline, width=2)
+            d.text((x + 4, 118), row["id"][:10], fill=(20, 20, 20))
+            if drifted:
+                rx = x0 + row["ref_start_s"] * w_px
+                d.line([rx, 84, x, 112], fill=(200, 40, 40), width=2)
+        y = 160
+        for row in plan["compare"]:
+            replaced = ", ".join(row["replace"]) or "keep"
+            d.text((ox + 16, y),
+                   _replay_clip(
+                       f"{row['id']} <- {row['ref_id']}: "
+                       f"{row['start_delta_s']:+.2f} s start, "
+                       f"{row['duration_delta_s']:+.2f} s [{replaced}]"),
+                   fill=(40, 40, 40))
+            y += 16
+        y += 8
+        if result["findings"]:
+            for f in result["findings"]:
+                d.text((ox + 16, y), _replay_clip(f["message"], 72),
+                       fill=(190, 40, 40))
+                y += 16
+        else:
+            d.text((ox + 16, y),
+                   "No findings: every cut matches and every change "
+                   "is marked.", fill=(46, 160, 67))
+    return sheet
+
+
 def _draw_layout_sheet(good, bad):
     """Side-by-side render of the good and bad diagrams (12 px/unit)."""
     panel_w, panel_h = 540, 400
@@ -731,10 +829,65 @@ def main():
     replay_sheet = _draw_replay_sheet(replay_good, replay_bad)
     replay_sheet_path = os.path.join(OUT_DIR, "state_replay_sheet.png")
     replay_sheet.save(replay_sheet_path)
+
+    # 9) Reference-to-remake workflow: good matches the reference cut
+    #    for cut and marks every change; bad drifts the demo and the
+    #    CTA off their reference moments and changes the CTA line
+    #    without marking it; wired into the main QA path.
+    remake_good = good_remake()
+    remake_bad = bad_remake()
+    print(remake_workflow_text(remake_good))
+    print()
+    print(remake_workflow_text(remake_bad))
+    assert remake_workflow_check(remake_good)["ok"] is True
+    bad_remake_result = remake_workflow_check(remake_bad)
+    assert bad_remake_result["errors"] == 2
+    assert bad_remake_result["warnings"] == 2
+    assert {f["kind"] for f in bad_remake_result["findings"]} == \
+        {"cut-drift", "duration-drift", "no-change"}
+    first_pair = remake_workflow_frame(remake_good, 0.0)
+    assert first_pair["remake_shot"] == "r1"
+    assert first_pair["reference_shot"] == "hook"
+    mid_pair = remake_workflow_frame(remake_good, 4.0)
+    assert mid_pair["remake_shot"] == "r2"
+    assert mid_pair["moment_s"] == 1.0
+    assert mid_pair["replace"] == ["media", "caption"]
+    last_pair = remake_workflow_frame(
+        remake_good, remake_good["total_s"] + 5.0)
+    assert last_pair["remake_shot"] == "r3"
+    assert last_pair["reference_shot"] == "cta"
+    remake_wired = check_report(board, layers,
+                                remake_workflow=remake_good)
+    assert remake_wired["passed"] and remake_wired["errors"] == 0
+    remake_wired_bad = check_report(board, layers,
+                                    remake_workflow=remake_bad)
+    assert not remake_wired_bad["passed"] \
+        and remake_wired_bad["errors"] == 2
+    assert all(f["rule"] == "remake_workflow"
+               for f in remake_wired_bad["findings"])
+    remake_report = {
+        "good": remake_workflow_report(remake_good),
+        "bad": remake_workflow_report(remake_bad),
+        "frames": {
+            "first_pair": first_pair,
+            "mid_pair": mid_pair,
+            "last_pair": last_pair,
+        },
+    }
+    remake_report_path = os.path.join(OUT_DIR,
+                                      "remake_workflow_report.json")
+    with open(remake_report_path, "w", encoding="utf-8") as fh:
+        json.dump(remake_report, fh, indent=2, ensure_ascii=False)
+    print("remake report:", remake_report_path)
+    remake_sheet = _draw_remake_sheet(remake_good, remake_bad)
+    remake_sheet_path = os.path.join(OUT_DIR,
+                                     "remake_workflow_sheet.png")
+    remake_sheet.save(remake_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
-                 replay_report_path, replay_sheet_path):
+                 replay_report_path, replay_sheet_path,
+                 remake_report_path, remake_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

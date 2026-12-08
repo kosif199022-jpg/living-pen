@@ -1642,6 +1642,58 @@ def test_whiteboard_ops_wired_bad_blocks():
                for f in report["findings"])
 
 
+# --- Reference-to-remake workflow (openmotion model) ----------------
+
+def _remake_reference():
+    return [{"id": "hook", "duration_s": 3.0, "action": "logo slams in"},
+            {"id": "demo", "duration_s": 5.0,
+             "action": "pen draws a rose"},
+            {"id": "cta", "duration_s": 2.0, "action": "follow card"}]
+
+
+def _remake_good_shots():
+    return [{"id": "r1", "ref_id": "hook", "duration_s": 3.0,
+             "action": "logo slams in", "replace": []},
+            {"id": "r2", "ref_id": "demo", "duration_s": 5.0,
+             "action": "pen draws a rose, brand red",
+             "replace": ["media", "caption"]},
+            {"id": "r3", "ref_id": "cta", "duration_s": 2.0,
+             "action": "follow card", "replace": ["story"]}]
+
+
+def _remake_bad_shots():
+    return [{"id": "r1", "ref_id": "hook", "duration_s": 4.0,
+             "action": "logo slams in", "replace": []},
+            {"id": "r2", "ref_id": "demo", "duration_s": 6.5,
+             "action": "pen draws a rose", "replace": []},
+            {"id": "r3", "ref_id": "cta", "duration_s": 2.0,
+             "action": "follow card, new line", "replace": []}]
+
+
+def test_remake_workflow_wired_good_passes():
+    from film_pipeline import remake_workflow_plan
+    good = remake_workflow_plan(_remake_reference(),
+                                _remake_good_shots())
+    report = check_report(_rel_board(), remake_workflow=good)
+    assert report["passed"] is True
+    assert report["errors"] == 0
+
+
+def test_remake_workflow_wired_bad_blocks():
+    from film_pipeline import remake_workflow_plan
+    bad = remake_workflow_plan(_remake_reference(),
+                               _remake_bad_shots())
+    report = check_report(_rel_board(), remake_workflow=bad)
+    assert report["passed"] is False
+    assert report["errors"] == 2
+    assert all(f["rule"] == "remake_workflow"
+               for f in report["findings"])
+    assert any("cut-drift" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("shift shot")
+               for f in report["findings"])
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

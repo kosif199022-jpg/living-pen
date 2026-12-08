@@ -12998,6 +12998,178 @@ def test_state_replay_report_text():
     assert "not-full-picture" in bad["text"]
 
 
+# --- Reference-to-remake workflow with compare cuts (openmotion model) ---
+
+def _remake_reference():
+    return [{"id": "hook", "duration_s": 3.0, "action": "logo slams in"},
+            {"id": "demo", "duration_s": 5.0,
+             "action": "pen draws a rose"},
+            {"id": "cta", "duration_s": 2.0, "action": "follow card"}]
+
+
+def _remake_good():
+    return [{"id": "r1", "ref_id": "hook", "duration_s": 3.0,
+             "action": "logo slams in", "replace": []},
+            {"id": "r2", "ref_id": "demo", "duration_s": 5.0,
+             "action": "pen draws a rose, brand red",
+             "replace": ["media", "caption"]},
+            {"id": "r3", "ref_id": "cta", "duration_s": 2.0,
+             "action": "follow card", "replace": ["story"]}]
+
+
+def _remake_bad():
+    return [{"id": "r1", "ref_id": "hook", "duration_s": 4.0,
+             "action": "logo slams in", "replace": []},
+            {"id": "r2", "ref_id": "demo", "duration_s": 6.5,
+             "action": "pen draws a rose", "replace": []},
+            {"id": "r3", "ref_id": "cta", "duration_s": 2.0,
+             "action": "follow card, new line", "replace": []}]
+
+
+def _remake_refuses(needle, fn, *args, **kwargs):
+    try:
+        fn(*args, **kwargs)
+    except ValueError as err:
+        assert needle in str(err), (needle, str(err))
+    else:
+        raise AssertionError("expected ValueError with %r" % needle)
+
+
+def test_remake_workflow_plan_timelines():
+    from film_pipeline import (REMAKE_COMPARE_TOL_S,
+                               REMAKE_DURATION_WARN_S,
+                               REMAKE_EXPORT_KEEPS,
+                               REMAKE_REPLACE_KINDS, REMAKE_STEPS,
+                               remake_workflow_plan)
+    assert REMAKE_STEPS == ("breakdown", "rebuild", "compare", "export")
+    assert REMAKE_REPLACE_KINDS == ("story", "motion", "media", "image",
+                                    "sound", "caption")
+    assert REMAKE_COMPARE_TOL_S == 0.5
+    assert REMAKE_DURATION_WARN_S == 1.0
+    assert REMAKE_EXPORT_KEEPS == ("mp4", "html", "media", "motion.md")
+    plan = remake_workflow_plan(_remake_reference(), _remake_good(),
+                                brand_kit={"ink": "#7A1F2B"})
+    assert plan["kind"] == "remake_workflow"
+    assert plan["aspect"] == "9:16"
+    assert plan["brand_kit"] == {"ink": "#7A1F2B"}
+    assert [s["name"] for s in plan["steps"]] == list(REMAKE_STEPS)
+    assert plan["export"]["keeps"] == list(REMAKE_EXPORT_KEEPS)
+    assert plan["ref_total_s"] == 10.0 and plan["total_s"] == 10.0
+    starts = [row["start_s"] for row in plan["reference"]]
+    assert starts == [0.0, 3.0, 8.0]
+    assert [row["start_s"] for row in plan["remake"]] == [0.0, 3.0, 8.0]
+    assert [row["start_delta_s"] for row in plan["compare"]] == \
+        [0.0, 0.0, 0.0]
+    assert [row["duration_delta_s"] for row in plan["compare"]] == \
+        [0.0, 0.0, 0.0]
+    assert plan["breakdown"][0]["kept"] is True
+    assert plan["breakdown"][1]["replace"] == ("media", "caption")
+    assert plan["breakdown"][2]["replace"] == ("story",)
+
+
+def test_remake_workflow_rejects_structural():
+    from film_pipeline import remake_workflow_plan
+    _remake_refuses("unknown reference", remake_workflow_plan,
+                    _remake_reference(),
+                    [{"id": "x", "ref_id": "nope", "duration_s": 1.0,
+                      "action": "a"}])
+    _remake_refuses("no remake", remake_workflow_plan,
+                    _remake_reference(), _remake_good()[:2])
+    dup = _remake_good() + [dict(_remake_good()[0])]
+    _remake_refuses("duplicate remake", remake_workflow_plan,
+                    _remake_reference(), dup)
+    ref = _remake_reference()
+    ref.append({"id": "hook", "duration_s": 1.0, "action": "dup"})
+    _remake_refuses("duplicate reference", remake_workflow_plan,
+                    ref, _remake_good())
+    bad_kind = _remake_good()
+    bad_kind[1]["replace"] = ["portal"]
+    _remake_refuses("one of", remake_workflow_plan,
+                    _remake_reference(), bad_kind)
+    _remake_refuses("unknown aspect", remake_workflow_plan,
+                    _remake_reference(), _remake_good(), aspect="4:3")
+    bad_dur = _remake_good()
+    bad_dur[0]["duration_s"] = 0.0
+    _remake_refuses("must be positive", remake_workflow_plan,
+                    _remake_reference(), bad_dur)
+    _remake_refuses("at least one reference", remake_workflow_plan,
+                    [], _remake_good())
+    _remake_refuses("at least one remake", remake_workflow_plan,
+                    _remake_reference(), [])
+    _remake_refuses("brand kit tokens", remake_workflow_plan,
+                    _remake_reference(), _remake_good(),
+                    brand_kit={"ink": ""})
+
+
+def test_remake_workflow_check_drift_and_no_change():
+    from film_pipeline import (remake_workflow_check,
+                               remake_workflow_plan)
+    good = remake_workflow_check(
+        remake_workflow_plan(_remake_reference(), _remake_good()))
+    assert good["ok"] is True
+    assert good["errors"] == 0 and good["warnings"] == 0
+    bad = remake_workflow_check(
+        remake_workflow_plan(_remake_reference(), _remake_bad()))
+    assert bad["ok"] is False
+    assert bad["errors"] == 2
+    assert bad["warnings"] == 2
+    kinds = {f["kind"] for f in bad["findings"]}
+    assert kinds == {"cut-drift", "duration-drift", "no-change"}
+    drift = [f for f in bad["findings"] if f["kind"] == "cut-drift"]
+    assert {f["where"] for f in drift} == {"shot r2", "shot r3"}
+    assert drift[0]["ways"][0].startswith("shift shot")
+    assert all(f["message"].startswith("remake.reference:")
+               for f in bad["findings"])
+    assert bad["shots"] == 3 and bad["ref_shots"] == 3
+
+
+def test_remake_workflow_frame_samples():
+    from film_pipeline import (remake_workflow_frame,
+                               remake_workflow_plan)
+    plan = remake_workflow_plan(_remake_reference(), _remake_good())
+    first = remake_workflow_frame(plan, 0.0)
+    assert first["step"] == "compare"
+    assert first["remake_shot"] == "r1"
+    assert first["reference_shot"] == "hook"
+    assert first["moment_s"] == 0.0
+    mid = remake_workflow_frame(plan, 4.0)
+    assert mid["remake_shot"] == "r2"
+    assert mid["reference_shot"] == "demo"
+    assert mid["moment_s"] == 1.0
+    assert mid["replace"] == ["media", "caption"]
+    end = remake_workflow_frame(plan, plan["total_s"] + 5.0)
+    assert end["remake_shot"] == "r3"
+    assert end["reference_shot"] == "cta"
+    try:
+        remake_workflow_frame(plan, -1.0)
+    except ValueError as err:
+        assert "t >= 0" in str(err)
+    else:
+        raise AssertionError("negative t must be refused")
+
+
+def test_remake_workflow_report_text():
+    from film_pipeline import (remake_workflow_plan,
+                               remake_workflow_report,
+                               remake_workflow_text)
+    good = remake_workflow_plan(_remake_reference(), _remake_good())
+    report = remake_workflow_report(good)
+    assert report["passed"] is True
+    assert report["errors"] == 0 and report["warnings"] == 0
+    assert report["total_s"] == 10.0
+    assert report["ref_total_s"] == 10.0
+    assert report["compare"][1]["replace"] == ["media", "caption"]
+    assert report["export"]["keeps"] == ["mp4", "html", "media",
+                                         "motion.md"]
+    assert "No findings" in report["text"]
+    assert "No findings" in remake_workflow_text(good)
+    assert "compare cuts" in remake_workflow_text(good)
+    bad = remake_workflow_report(
+        remake_workflow_plan(_remake_reference(), _remake_bad()))
+    assert bad["passed"] is False and bad["errors"] == 2
+    assert "cut-drift" in bad["text"]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

@@ -2069,7 +2069,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
                      promo=None, mj_prompt=None, explainer_rubric=None,
                      studio_review=None, diagram_layout=None,
-                     state_replay=None, whiteboard_ops=None):
+                     state_replay=None, whiteboard_ops=None,
+                     remake_workflow=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2117,6 +2118,10 @@ def check_storyboard(board, layers=(), shot_tests=None,
     label must sit on the figure it names (within 20 px, warn to
     35 px, fail beyond), and every anchor/erase must name an id that
     exists.
+    ``remake_workflow`` is a :func:`film_pipeline.remake_workflow_plan`
+    dict; when given, the reference-to-remake rules gate shipping:
+    every remake shot must start within 0.5 s of its reference
+    moment, and every change must be marked in the breakdown.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2208,6 +2213,15 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 finding["message"],
                 finding["ways"][0] if finding["ways"] else
                 "fix the label anchor in whiteboard_doodle"))
+    if remake_workflow is not None:
+        from film_pipeline import remake_workflow_check
+        for finding in remake_workflow_check(
+                remake_workflow)["findings"]:
+            findings.append(Finding(
+                "remake_workflow", finding["severity"], 0.0, 0.0, "",
+                finding["message"],
+                finding["ways"][0] if finding["ways"] else
+                "fix the remake in film_pipeline"))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2218,7 +2232,7 @@ def check_report(board, layers=(), shot_tests=None,
                  promo=None, mj_prompt=None,
                  explainer_rubric=None, studio_review=None,
                  diagram_layout=None, state_replay=None,
-                 whiteboard_ops=None) -> dict:
+                 whiteboard_ops=None, remake_workflow=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2230,7 +2244,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 studio_review=studio_review,
                                 diagram_layout=diagram_layout,
                                 state_replay=state_replay,
-                                whiteboard_ops=whiteboard_ops)
+                                whiteboard_ops=whiteboard_ops,
+                                remake_workflow=remake_workflow)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

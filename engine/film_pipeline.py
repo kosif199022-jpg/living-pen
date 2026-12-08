@@ -563,6 +563,19 @@ __all__ = [
     "state_replay_frame",
     "state_replay_text",
     "state_replay_report",
+    # Reference-to-remake workflow with compare cuts (openmotion
+    # model, 2026-12-08).
+    "REMAKE_STEPS",
+    "REMAKE_REPLACE_KINDS",
+    "REMAKE_COMPARE_TOL_S",
+    "REMAKE_DURATION_WARN_S",
+    "REMAKE_EXPORT_KEEPS",
+    "REMAKE_FINDING_KINDS",
+    "remake_workflow_plan",
+    "remake_workflow_check",
+    "remake_workflow_frame",
+    "remake_workflow_text",
+    "remake_workflow_report",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -38369,3 +38382,342 @@ def state_replay_report(plan):
                       for ev in plan["events"]],
             "findings": result["findings"],
             "text": state_replay_text(plan)}
+
+
+# --- Reference-to-remake workflow with compare cuts (openmotion model,
+# 2026-12-08) -----------------------------------------------------------
+# A reference video (or social link) is remade as editable motion
+# graphics with the Pen's own brand kit, in four steps: (1) break the
+# reference down into a Motion.md shot list and mark what each shot
+# replaces; (2) rebuild the shots with the brand kit, copy and
+# visuals; (3) compare cuts -- the same moment, original vs remake --
+# and adjust timing, movement and sound until they match; (4) export
+# the MP4 and keep the HTML source, media and Motion.md with it.
+# Model + workflow only, no code copied; the numbers below are the
+# Pen's own compare-cut gates, not the study's.
+
+REMAKE_STEPS = ("breakdown", "rebuild", "compare", "export")
+REMAKE_REPLACE_KINDS = ("story", "motion", "media", "image", "sound",
+                        "caption")
+REMAKE_COMPARE_TOL_S = 0.5    # a remake shot must start within 0.5 s
+                              # of its reference moment, or the cut no
+                              # longer matches at the same moment
+REMAKE_DURATION_WARN_S = 1.0  # a shot running 1 s longer/shorter than
+                              # its reference beat is worth a look
+REMAKE_EXPORT_KEEPS = ("mp4", "html", "media", "motion.md")
+REMAKE_FINDING_KINDS = ("cut-drift", "duration-drift", "no-change")
+
+
+def remake_workflow_plan(reference, remake, brand_kit=None,
+                         aspect="9:16"):
+    """Build a validated reference-to-remake workflow plan.
+
+    ``reference`` is the reference video's shots in play order, each
+    ``{"id", "duration_s", "action"}``. ``remake`` is the remake's
+    shots, each ``{"id", "ref_id", "duration_s", "action",
+    "replace": [...]}`` -- ``ref_id`` names the reference shot it
+    remakes, ``replace`` lists what it changes (any of ``story`` /
+    ``motion`` / ``media`` / ``image`` / ``sound`` / ``caption``,
+    from the studio change-table: story/timeline, motion/captions,
+    media/sound, image revision). A remake shot with an empty
+    ``replace`` and the reference's action is a keep: the shot is
+    carried over unchanged. Rules: both lists non-empty; ids unique;
+    durations positive; every ``ref_id`` exists; every reference shot
+    is covered by at least one remake shot (the rebuild must cover
+    the whole reference, never silently drop a beat); ``replace``
+    kinds must be known; brand-kit tokens non-empty. The plan lays
+    both timelines contiguously from 0, marks the breakdown per
+    reference shot, compares every remake shot against its reference
+    moment (start and duration deltas), and records the export bundle
+    (MP4 + HTML source + media + Motion.md are all kept). Errors
+    raise ``ValueError`` and name what to write instead.
+    """
+    if aspect not in ("9:16", "16:9", "1:1"):
+        raise ValueError(f"remake_workflow: unknown aspect {aspect!r}")
+    kit = {}
+    for key, val in (brand_kit or {}).items():
+        if not str(key) or not str(val):
+            raise ValueError("remake_workflow: brand kit tokens need "
+                             "key and value")
+        kit[str(key)] = str(val)
+    if not isinstance(reference, list) or not reference:
+        raise ValueError("remake_workflow: write at least one "
+                         "reference shot {\"id\", \"duration_s\", "
+                         "\"action\"}")
+    if not isinstance(remake, list) or not remake:
+        raise ValueError("remake_workflow: write at least one remake "
+                         "shot {\"id\", \"ref_id\", \"duration_s\", "
+                         "\"action\", \"replace\"}")
+    ref_seen, ref_timeline, t = {}, [], 0.0
+    for sh in reference:
+        if not isinstance(sh, dict) or not sh.get("id"):
+            raise ValueError("remake_workflow: every reference shot "
+                             "needs an \"id\"")
+        sid = str(sh["id"])
+        if sid in ref_seen:
+            raise ValueError(
+                f"remake_workflow: duplicate reference shot {sid!r}")
+        dur = float(sh.get("duration_s", 0.0) or 0.0)
+        if dur <= 0:
+            raise ValueError(
+                f"remake_workflow: reference shot {sid!r} "
+                f"duration_s must be positive")
+        ref_seen[sid] = {"id": sid, "start_s": t, "end_s": t + dur,
+                         "duration_s": dur,
+                         "action": str(sh.get("action") or "")}
+        ref_timeline.append(ref_seen[sid])
+        t += dur
+    ref_total = t
+    seen, remake_timeline = set(), []
+    t = 0.0
+    for sh in remake:
+        if not isinstance(sh, dict) or not sh.get("id"):
+            raise ValueError("remake_workflow: every remake shot "
+                             "needs an \"id\"")
+        sid = str(sh["id"])
+        if sid in seen:
+            raise ValueError(
+                f"remake_workflow: duplicate remake shot {sid!r}")
+        ref_id = str(sh.get("ref_id") or "")
+        if ref_id not in ref_seen:
+            raise ValueError(
+                f"remake_workflow: remake shot {sid!r} remakes "
+                f"unknown reference shot {ref_id!r} -- write a "
+                f"reference id that exists")
+        dur = float(sh.get("duration_s", 0.0) or 0.0)
+        if dur <= 0:
+            raise ValueError(
+                f"remake_workflow: remake shot {sid!r} duration_s "
+                f"must be positive")
+        replace = sh.get("replace") or []
+        if not isinstance(replace, (list, tuple)):
+            raise ValueError(
+                f"remake_workflow: remake shot {sid!r} replace must "
+                f"be a list of {list(REMAKE_REPLACE_KINDS)}")
+        kinds = []
+        for kind in replace:
+            kind = str(kind).lower()
+            if kind not in REMAKE_REPLACE_KINDS:
+                raise ValueError(
+                    f"remake_workflow: remake shot {sid!r} replaces "
+                    f"{kind!r} -- write one of "
+                    f"{list(REMAKE_REPLACE_KINDS)}")
+            if kind not in kinds:
+                kinds.append(kind)
+        seen.add(sid)
+        ref = ref_seen[ref_id]
+        remake_timeline.append(
+            {"id": sid, "ref_id": ref_id, "start_s": t,
+             "end_s": t + dur, "duration_s": dur,
+             "action": str(sh.get("action") or ""),
+             "replace": tuple(kinds),
+             "ref_start_s": ref["start_s"], "ref_end_s": ref["end_s"],
+             "start_delta_s": round(t - ref["start_s"], 3),
+             "duration_delta_s": round(dur - ref["duration_s"], 3)})
+        t += dur
+    covered = {row["ref_id"] for row in remake_timeline}
+    for sid in ref_seen:
+        if sid not in covered:
+            raise ValueError(
+                f"remake_workflow: reference shot {sid!r} has no "
+                f"remake -- the rebuild must cover every reference "
+                f"shot, never silently drop a beat")
+    breakdown = []
+    for ref in ref_timeline:
+        kinds = []
+        for row in remake_timeline:
+            if row["ref_id"] == ref["id"]:
+                for kind in row["replace"]:
+                    if kind not in kinds:
+                        kinds.append(kind)
+        breakdown.append({"ref_id": ref["id"],
+                          "replace": tuple(kinds),
+                          "kept": not kinds})
+    steps = [
+        {"name": "breakdown",
+         "does": "reference broken into a Motion.md shot list; "
+                 "every shot marked keep or replace",
+         "shots": len(ref_timeline)},
+        {"name": "rebuild",
+         "does": "shots rebuilt with the brand kit, copy and "
+                 "visuals on an editable timeline",
+         "shots": len(remake_timeline)},
+        {"name": "compare",
+         "does": "same moment, original vs remake: timing, "
+                 "movement and sound adjusted until they match",
+         "pairs": len(remake_timeline)},
+        {"name": "export",
+         "does": "MP4 exported; HTML source, media and Motion.md "
+                 "kept with it",
+         "keeps": list(REMAKE_EXPORT_KEEPS)},
+    ]
+    return {"kind": "remake_workflow", "aspect": aspect,
+            "brand_kit": kit, "steps": steps,
+            "reference": ref_timeline, "remake": remake_timeline,
+            "breakdown": breakdown,
+            "compare": [dict(row) for row in remake_timeline],
+            "export": {"keeps": list(REMAKE_EXPORT_KEEPS)},
+            "total_s": t, "ref_total_s": ref_total,
+            "compare_tol_s": REMAKE_COMPARE_TOL_S,
+            "duration_warn_s": REMAKE_DURATION_WARN_S}
+
+
+def _remake_finding(plan, line, kind, severity, where, amount,
+                    message, ways):
+    return {"file": "remake.reference", "line": line, "kind": kind,
+            "severity": severity, "where": where,
+            "amount_units": amount,
+            "message": (f"remake.reference:{line}: {severity}"
+                        f"({kind}): {message}"),
+            "ways": tuple(ways)}
+
+
+def remake_workflow_check(plan):
+    """Check a remake workflow plan; findings never choose a fix.
+
+    Errors: a remake shot that starts more than 0.5 s from its
+    reference moment -- the compare cut no longer matches at the
+    same moment. Warnings: a shot running more than 1 s longer or
+    shorter than its reference beat; a rebuild that changed a shot's
+    action without marking what it replaced (the breakdown must mark
+    what to replace, or the shot is a keep). Structural problems
+    (unknown ref, uncovered reference shot, duplicate id, unknown
+    replace kind) already raise in :func:`remake_workflow_plan`.
+    """
+    if not isinstance(plan, dict) or plan.get("kind") != "remake_workflow":
+        raise ValueError("not a remake_workflow_plan dict")
+    findings = []
+    refs = {row["id"]: row for row in plan["reference"]}
+    for i, row in enumerate(plan["compare"], 1):
+        if abs(row["start_delta_s"]) > REMAKE_COMPARE_TOL_S:
+            findings.append(_remake_finding(
+                plan, i, "cut-drift", "error",
+                f"shot {row['id']}",
+                float(abs(row["start_delta_s"])),
+                f"remake shot {row['id']!r} starts "
+                f"{row['start_delta_s']:+.2f} s from its reference "
+                f"moment -- the compare cut must match at the same "
+                f"moment",
+                (f"shift shot {row['id']!r} by "
+                 f"{-row['start_delta_s']:+.2f} s",
+                 f"re-cut the reference so shot {row['ref_id']!r} "
+                 f"starts where the remake does")))
+        if abs(row["duration_delta_s"]) > REMAKE_DURATION_WARN_S:
+            findings.append(_remake_finding(
+                plan, i, "duration-drift", "warning",
+                f"shot {row['id']}",
+                float(abs(row["duration_delta_s"])),
+                f"remake shot {row['id']!r} runs "
+                f"{row['duration_delta_s']:+.2f} s against its "
+                f"reference beat -- a beat that long or short reads "
+                f"as a different cut",
+                (f"trim or hold shot {row['id']!r} to the "
+                 f"reference beat",
+                 f"mark the beat change in the breakdown")))
+        if (not row["replace"]
+                and row["action"] != refs[row["ref_id"]]["action"]):
+            findings.append(_remake_finding(
+                plan, i, "no-change", "warning",
+                f"shot {row['id']}",
+                None,
+                f"remake shot {row['id']!r} changed the action but "
+                f"marked nothing to replace -- mark what changed "
+                f"(story/motion/media/image/sound/caption) or keep "
+                f"the reference action",
+                (f"list what shot {row['id']!r} replaces",
+                 f"restore the reference action for shot "
+                 f"{row['id']!r}")))
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    return {"ok": errors == 0, "findings": findings,
+            "errors": errors,
+            "warnings": sum(1 for f in findings
+                            if f["severity"] == "warning"),
+            "shots": len(plan["remake"]),
+            "ref_shots": len(plan["reference"]),
+            "total_s": plan["total_s"],
+            "ref_total_s": plan["ref_total_s"]}
+
+
+def remake_workflow_frame(plan, t):
+    """Sample the compare cut at time ``t`` seconds: a pure function
+    of time.
+
+    At time ``t`` into the remake timeline, the compare cut shows the
+    same moment side by side: the remake shot playing now and the
+    reference shot it remakes, with their start and duration deltas
+    and what the rebuild replaced. Past the end the frame stays on
+    the last pair.
+    """
+    if not isinstance(plan, dict) or plan.get("kind") != "remake_workflow":
+        raise ValueError("not a remake_workflow_plan dict")
+    if t is None or float(t) < 0:
+        raise ValueError("remake_workflow_frame needs t >= 0 seconds")
+    t = float(t)
+    rows = plan["compare"]
+    row = rows[-1]
+    for candidate in rows:
+        if t < candidate["end_s"]:
+            row = candidate
+            break
+    return {"t": t, "step": "compare",
+            "remake_shot": row["id"],
+            "reference_shot": row["ref_id"],
+            "moment_s": round(t - row["start_s"], 3),
+            "start_delta_s": row["start_delta_s"],
+            "duration_delta_s": row["duration_delta_s"],
+            "replace": list(row["replace"])}
+
+
+def remake_workflow_text(plan):
+    """One-paragraph human summary of a remake workflow plan."""
+    if not isinstance(plan, dict) or plan.get("kind") != "remake_workflow":
+        raise ValueError("not a remake_workflow_plan dict")
+    result = remake_workflow_check(plan)
+    lines = [f"{len(plan['remake'])} remake shots from "
+             f"{len(plan['reference'])} reference shots, "
+             f"{plan['total_s']:.1f} s against "
+             f"{plan['ref_total_s']:.1f} s reference -- breakdown, "
+             f"rebuild, compare cuts, export with source kept."]
+    for row in plan["compare"]:
+        replaced = ", ".join(row["replace"]) or "keep"
+        lines.append(f"  {row['id']} <- {row['ref_id']}: "
+                     f"{row['start_delta_s']:+.2f} s start, "
+                     f"{row['duration_delta_s']:+.2f} s duration "
+                     f"[{replaced}]")
+    if result["findings"]:
+        lines.append(f"{result['errors']} errors, "
+                     f"{result['warnings']} warnings:")
+        for f in result["findings"]:
+            lines.append(f"  {f['message']}")
+    else:
+        lines.append("No findings: every cut matches at the same "
+                     "moment and every change is marked.")
+    return "\n".join(lines)
+
+
+def remake_workflow_report(plan):
+    """Full remake report: pass/fail, compare rows, findings."""
+    result = remake_workflow_check(plan)
+    return {"passed": result["ok"], "errors": result["errors"],
+            "warnings": result["warnings"],
+            "shots": len(plan["remake"]),
+            "ref_shots": len(plan["reference"]),
+            "total_s": plan["total_s"],
+            "ref_total_s": plan["ref_total_s"],
+            "aspect": plan["aspect"],
+            "brand_kit": plan["brand_kit"],
+            "steps": plan["steps"],
+            "breakdown": [{"ref_id": row["ref_id"],
+                           "replace": list(row["replace"]),
+                           "kept": row["kept"]}
+                          for row in plan["breakdown"]],
+            "compare": [{"id": row["id"], "ref_id": row["ref_id"],
+                         "ref_start_s": row["ref_start_s"],
+                         "start_s": row["start_s"],
+                         "start_delta_s": row["start_delta_s"],
+                         "duration_delta_s": row["duration_delta_s"],
+                         "replace": list(row["replace"])}
+                        for row in plan["compare"]],
+            "export": plan["export"],
+            "findings": result["findings"],
+            "text": remake_workflow_text(plan)}
