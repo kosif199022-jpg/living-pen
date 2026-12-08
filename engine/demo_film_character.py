@@ -18,6 +18,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_character import (apply_squash_stretch, bird_on_c_curve,
                             breathing_stretch, draw_bird, draw_walker,
+                            follow_through_plan, follow_through_report,
+                            follow_through_sample, follow_through_text,
                             live_face_plan, live_face_report,
                             live_face_sample, live_face_text,
                             walk_cycle_phase)
@@ -75,6 +77,51 @@ def live_face_sheet(plan, out_png, out_json):
     return report
 
 
+def follow_through_sheet(plan, out_png, out_json):
+    """Sample a follow-through loop; draw parent vs children; JSON."""
+    report = follow_through_report(plan)
+    dur = plan["duration_s"]
+    steps = 240
+    times = [dur * i / (steps - 1) for i in range(steps)]
+    parent = []
+    for t in times:
+        # Re-sample the parent track the same way the child reads it.
+        keys = plan["parent"]
+        if t <= keys[0]["t"]:
+            parent.append(keys[0]["value"])
+        elif t >= keys[-1]["t"]:
+            parent.append(keys[-1]["value"])
+        else:
+            for a, b in zip(keys, keys[1:]):
+                if a["t"] <= t <= b["t"]:
+                    u = (t - a["t"]) / (b["t"] - a["t"])
+                    parent.append(a["value"] + (b["value"] - a["value"]) * u)
+                    break
+    heads = [follow_through_sample(plan, t)["values"]["head"]
+             for t in times]
+    arms = [follow_through_sample(plan, t)["values"]["arm"] for t in times]
+    img = Image.new("RGB", (840, 460), (245, 240, 230))
+    draw = ImageDraw.Draw(img)
+    font = ImageFont.load_default()
+    draw.text((10, 8), follow_through_text(plan), fill=(40, 35, 30),
+              font=font)
+    _draw_track(draw, (60, 40, 820, 160), parent, -12.0, 12.0,
+                (60, 60, 150), "parent lean, deg (loop 2.0 s)", font)
+    _draw_track(draw, (60, 180, 820, 300), heads, -6.0, 6.0,
+                (30, 110, 110),
+                "head = own - 0.45 * lean(t - 110 ms): lags, inverted",
+                font)
+    _draw_track(draw, (60, 320, 820, 440), arms, -6.0, 6.0,
+                (150, 90, 30),
+                "arm = own - 0.60 * lean(t - 150 ms)", font)
+    for box_top in (40, 180, 320):
+        draw.text((8, box_top + 50), "0", fill=(60, 55, 50), font=font)
+    img.save(out_png)
+    with open(out_json, "w", encoding="utf-8") as fh:
+        json.dump(report, fh, indent=2, sort_keys=True)
+    return report
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     sheet = Image.new("RGBA", (200 * 4 + 40, 260 + 90), (245, 240, 230, 255))
@@ -106,7 +153,26 @@ def main():
     print(live_face_text(plan))
     print("wrote", os.path.join(OUT_DIR, "live_face_sheet.png"))
     print("wrote", os.path.join(OUT_DIR, "live_face_report.json"))
-    return 0 if report["passes"] else 1
+    # Follow-through: body lean ripples to head (110 ms, 0.45) and
+    # arm (150 ms, 0.60) on a 2 s loop; the seam must not pop.
+    ft_plan = follow_through_plan(
+        [{"t": 0.0, "value": 0.0}, {"t": 0.5, "value": 12.0},
+         {"t": 1.0, "value": -8.0}, {"t": 1.5, "value": 6.0},
+         {"t": 2.0, "value": 0.0}],
+        [{"name": "head", "own": 0.0},
+         {"name": "arm",
+          "own": [{"t": 0.0, "value": 0.0}, {"t": 1.0, "value": 4.0},
+                  {"t": 2.0, "value": 0.0}],
+          "delay_ms": 150, "strength": 0.6}],
+        duration_s=2.0, loop=True)
+    ft_report = follow_through_sheet(
+        ft_plan,
+        os.path.join(OUT_DIR, "follow_through_sheet.png"),
+        os.path.join(OUT_DIR, "follow_through_report.json"))
+    print(follow_through_text(ft_plan))
+    print("wrote", os.path.join(OUT_DIR, "follow_through_sheet.png"))
+    print("wrote", os.path.join(OUT_DIR, "follow_through_report.json"))
+    return 0 if (report["passes"] and ft_report["passes"]) else 1
 
 
 if __name__ == "__main__":

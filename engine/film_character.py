@@ -61,6 +61,13 @@ __all__ = [
     "live_face_sample",
     "live_face_report",
     "live_face_text",
+    # Follow-through by delay (rossark-motion-skill study, MIT — model).
+    "FOLLOW_THROUGH",
+    "follow_through_plan",
+    "follow_through_check",
+    "follow_through_sample",
+    "follow_through_report",
+    "follow_through_text",
     "weight_prune_plan",
     "bounded_profile_plan",
     "semantic_layer_plan",
@@ -1776,3 +1783,244 @@ def live_face_text(plan):
             "%s, feeling %s — %s"
             % (rep["loop_s"], rep["blink_count"], rep["gaze_targets"],
                talk, rep["feeling"], verdict))
+
+
+# Follow-through by delay (rossark-motion-skill study, MIT — model
+# only, no code copied): a child part reads its parent's motion
+# 60-150 ms earlier, at 0.3-0.6 strength, so motion ripples down
+# the body instead of the figure moving as one rigid block. The
+# study's head rule: head(t) = own(t) - 0.45 * lean(t - 110 ms).
+FOLLOW_THROUGH = {
+    "delay_ms": (60.0, 150.0),
+    "strength": (0.3, 0.6),
+    "default_delay_ms": 110.0,
+    "default_strength": 0.45,
+}
+
+
+def _seconds_track(track, duration_s, what):
+    """Validate a seconds-keyed track; return normalised keyframes.
+
+    *track* is a list of {"t": seconds, "value": number}, first key
+    at t=0, last at t=duration_s, times strictly increasing. Raises
+    ValueError on any violation.
+    """
+    if not isinstance(track, list) or len(track) < 2:
+        raise ValueError("%s needs >= 2 keyframes" % what)
+    keys = []
+    prev = None
+    for key in track:
+        if not isinstance(key, dict):
+            raise ValueError("%s keyframe must be an object" % what)
+        t, v = key.get("t"), key.get("value")
+        if not isinstance(t, (int, float)) or not isinstance(v, (int, float)):
+            raise ValueError("%s time and value must be numbers" % what)
+        if not (math.isfinite(float(t)) and math.isfinite(float(v))):
+            raise ValueError("%s time and value must be finite" % what)
+        t, v = float(t), float(v)
+        if not (0.0 <= t <= duration_s):
+            raise ValueError("%s time %.3f outside 0..%.3f"
+                             % (what, t, duration_s))
+        if prev is not None and t <= prev:
+            raise ValueError("%s times must strictly increase" % what)
+        keys.append({"t": round(t, 6), "value": round(v, 6)})
+        prev = t
+    if keys[0]["t"] != 0.0 or keys[-1]["t"] != duration_s:
+        raise ValueError("%s must start at t=0 and end at t=%.3f"
+                         % (what, duration_s))
+    return keys
+
+
+def _interp_seconds_track(keys, t):
+    """Linear interpolation of a validated seconds track; clamps."""
+    if t <= keys[0]["t"]:
+        return keys[0]["value"]
+    if t >= keys[-1]["t"]:
+        return keys[-1]["value"]
+    for left, right in zip(keys, keys[1:]):
+        if left["t"] <= t <= right["t"]:
+            span = right["t"] - left["t"]
+            u = (t - left["t"]) / span
+            return left["value"] + (right["value"] - left["value"]) * u
+    raise AssertionError("no segment")
+
+
+def follow_through_plan(parent, children, duration_s,
+                        delay_ms=None, strength=None, loop=False):
+    """Plan follow-through: children lag their parent by a delay.
+
+    *parent* is a seconds-keyed track (e.g. body lean in degrees)
+    covering [0, duration_s]. *children* is a list of dicts {name,
+    own}: ``own`` is the child's own motion — a constant number or
+    a seconds-keyed track over the same span — and each child may
+    override ``delay_ms`` / ``strength``. Defaults: delay 110 ms,
+    strength 0.45, the study's head numbers. Delay must be 60-150
+    ms and strength 0.3-0.6 (recipe range); anything outside raises
+    ValueError, as do bad tracks, duplicate child names, or a
+    non-positive duration.
+    """
+    if not isinstance(duration_s, (int, float)) or duration_s <= 0:
+        raise ValueError("duration_s must be positive")
+    duration_s = float(duration_s)
+    lo_d, hi_d = FOLLOW_THROUGH["delay_ms"]
+    lo_s, hi_s = FOLLOW_THROUGH["strength"]
+    delay = (FOLLOW_THROUGH["default_delay_ms"] if delay_ms is None
+             else float(delay_ms))
+    streng = (FOLLOW_THROUGH["default_strength"] if strength is None
+              else float(strength))
+    if not (lo_d <= delay <= hi_d):
+        raise ValueError("delay_ms must be %.0f..%.0f" % (lo_d, hi_d))
+    if not (lo_s <= streng <= hi_s):
+        raise ValueError("strength must be %.1f..%.1f" % (lo_s, hi_s))
+    parent_keys = _seconds_track(parent, duration_s, "parent track")
+    if not isinstance(children, list) or not children:
+        raise ValueError("children needs >= 1 child")
+    seen = set()
+    kids = []
+    for child in children:
+        if not isinstance(child, dict):
+            raise ValueError("child must be an object")
+        name = child.get("name")
+        if not isinstance(name, str) or not name:
+            raise ValueError("child needs a non-empty name")
+        if name in seen:
+            raise ValueError("duplicate child %r" % name)
+        seen.add(name)
+        c_delay = (delay if child.get("delay_ms") is None
+                   else float(child["delay_ms"]))
+        c_streng = (streng if child.get("strength") is None
+                    else float(child["strength"]))
+        if not (lo_d <= c_delay <= hi_d):
+            raise ValueError("child %r delay_ms must be %.0f..%.0f"
+                             % (name, lo_d, hi_d))
+        if not (lo_s <= c_streng <= hi_s):
+            raise ValueError("child %r strength must be %.1f..%.1f"
+                             % (name, lo_s, hi_s))
+        own = child.get("own")
+        if isinstance(own, (int, float)):
+            if not math.isfinite(float(own)):
+                raise ValueError("child %r own must be finite" % name)
+            own_norm = {"constant": round(float(own), 6)}
+        elif isinstance(own, list):
+            own_norm = {"track": _seconds_track(
+                own, duration_s, "child %r own track" % name)}
+        else:
+            raise ValueError("child %r own must be a number or a track"
+                             % name)
+        kids.append({"name": name, "own": own_norm,
+                     "delay_ms": round(c_delay, 3),
+                     "strength": round(c_streng, 3)})
+    return {"parent": parent_keys, "children": kids,
+            "duration_s": round(duration_s, 6),
+            "delay_ms": round(delay, 3),
+            "strength": round(streng, 3),
+            "loop": bool(loop)}
+
+
+def _follow_through_own(child, t):
+    own = child["own"]
+    if "constant" in own:
+        return own["constant"]
+    return _interp_seconds_track(own["track"], t)
+
+
+def follow_through_sample(plan, t):
+    """Sample a follow-through plan at time *t* (seconds).
+
+    Returns {"t": t, "values": {child: value}} with
+    value = own(t) - strength * parent(t - delay). Before the delay
+    has elapsed the child reads the parent's starting pose (the
+    parent track clamps to its first keyframe).
+    """
+    if not (0.0 <= t <= plan["duration_s"]):
+        raise ValueError("t must be in 0..%.3f" % plan["duration_s"])
+    values = {}
+    for child in plan["children"]:
+        delayed = t - child["delay_ms"] / 1000.0
+        if plan.get("loop"):
+            # A looping parent wraps: at t=0 the child reads the
+            # parent's pose just before the seam, so sample(0) ==
+            # sample(duration) and the loop has no pop.
+            delayed %= plan["duration_s"]
+        parent_v = _interp_seconds_track(plan["parent"], delayed)
+        values[child["name"]] = round(
+            _follow_through_own(child, t)
+            - child["strength"] * parent_v, 6)
+    return {"t": round(float(t), 6), "values": values}
+
+
+def follow_through_check(plan):
+    """Check a follow-through plan against the recipe; [] passes.
+
+    Delay 60-150 ms and strength 0.3-0.6 per child, a parent that
+    actually moves (a constant parent makes the delay dead), and —
+    for a looping plan — a clean seam: parent and every child own
+    track must end where they started, so sample(0) == sample(end).
+    """
+    issues = []
+    lo_d, hi_d = FOLLOW_THROUGH["delay_ms"]
+    lo_s, hi_s = FOLLOW_THROUGH["strength"]
+    for child in plan["children"]:
+        if not (lo_d <= child["delay_ms"] <= hi_d):
+            issues.append("child %r delay %.1f ms outside %.0f..%.0f"
+                          % (child["name"], child["delay_ms"], lo_d, hi_d))
+        if not (lo_s <= child["strength"] <= hi_s):
+            issues.append("child %r strength %.2f outside %.1f..%.1f"
+                          % (child["name"], child["strength"], lo_s, hi_s))
+    parent_vals = [k["value"] for k in plan["parent"]]
+    if max(parent_vals) - min(parent_vals) < 1e-9:
+        issues.append("dead delay: parent never moves, so the delay "
+                      "changes nothing")
+    if plan.get("loop"):
+        dur = plan["duration_s"]
+        if abs(parent_vals[0] - parent_vals[-1]) > 1e-9:
+            issues.append("loop seam: parent ends %.3f but starts %.3f"
+                          % (parent_vals[-1], parent_vals[0]))
+        for child in plan["children"]:
+            own = child["own"]
+            if "track" in own:
+                vals = [k["value"] for k in own["track"]]
+                if abs(vals[0] - vals[-1]) > 1e-9:
+                    issues.append("loop seam: child %r own ends %.3f "
+                                  "but starts %.3f"
+                                  % (child["name"], vals[-1], vals[0]))
+        s0 = follow_through_sample(plan, 0.0)["values"]
+        s1 = follow_through_sample(plan, dur)["values"]
+        for name in s0:
+            if abs(s0[name] - s1[name]) > 1e-6:
+                issues.append("loop seam: child %r samples %.3f at t=0 "
+                              "but %.3f at t=%.3f"
+                              % (name, s0[name], s1[name], dur))
+    return issues
+
+
+def follow_through_report(plan):
+    """Report for a follow-through plan: issues, pass/fail, reach."""
+    issues = follow_through_check(plan)
+    dur = plan["duration_s"]
+    steps = 40
+    max_dev = 0.0
+    for i in range(steps + 1):
+        t = dur * i / steps
+        got = follow_through_sample(plan, t)["values"]
+        for child in plan["children"]:
+            own = _follow_through_own(child, t)
+            max_dev = max(max_dev, abs(got[child["name"]] - own))
+    return {"plan": plan, "issues": issues, "passes": not issues,
+            "duration_s": float(dur),
+            "children": [c["name"] for c in plan["children"]],
+            "delay_ms": float(plan["delay_ms"]),
+            "strength": float(plan["strength"]),
+            "max_deviation": round(max_dev, 6)}
+
+
+def follow_through_text(plan):
+    """One-line summary of a follow-through plan."""
+    rep = follow_through_report(plan)
+    verdict = "passes" if rep["passes"] else \
+        "fails: " + "; ".join(rep["issues"])
+    return ("follow-through: %d child(ren) (%s), delay %.0f ms, "
+            "strength %.2f, max deviation %.2f — %s"
+            % (len(rep["children"]), ", ".join(rep["children"]),
+               rep["delay_ms"], rep["strength"],
+               rep["max_deviation"], verdict))

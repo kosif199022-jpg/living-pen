@@ -659,6 +659,113 @@ def test_live_face_report_and_text():
     assert "live face" in txt and "passes" in txt and "neutral" in txt
 
 
+def test_follow_through_plan_defaults():
+    from film_character import follow_through_check, follow_through_plan
+    parent = [{"t": 0.0, "value": 0.0}, {"t": 1.0, "value": 10.0},
+              {"t": 2.0, "value": 0.0}]
+    p = follow_through_plan(parent, [{"name": "head", "own": 0.0}],
+                            duration_s=2.0)
+    assert p["delay_ms"] == 110.0 and p["strength"] == 0.45
+    assert follow_through_check(p) == []
+
+
+def test_follow_through_rejects_bad_ranges():
+    from film_character import follow_through_plan
+    parent = [{"t": 0.0, "value": 0.0}, {"t": 1.0, "value": 5.0}]
+    kids = [{"name": "head", "own": 0.0}]
+    for fn in (lambda: follow_through_plan(parent, kids, 1.0, delay_ms=59),
+               lambda: follow_through_plan(parent, kids, 1.0, delay_ms=151),
+               lambda: follow_through_plan(parent, kids, 1.0, strength=0.29),
+               lambda: follow_through_plan(parent, kids, 1.0, strength=0.61),
+               lambda: follow_through_plan(
+                   parent, [{"name": "head", "own": 0.0,
+                             "delay_ms": 200}], 1.0),
+               lambda: follow_through_plan(
+                   parent, [{"name": "head", "own": 0.0},
+                            {"name": "head", "own": 1.0}], 1.0),
+               lambda: follow_through_plan(
+                   [{"t": 0.0, "value": 0.0},
+                    {"t": 0.5, "value": 5.0}], kids, 1.0),
+               lambda: follow_through_plan(parent, [], 1.0),
+               lambda: follow_through_plan(parent, kids, 0.0)):
+        try:
+            fn(); raise AssertionError("bad follow-through")
+        except ValueError: pass
+
+
+def test_follow_through_sample_math():
+    # Head rule from the study: head(t) = own(t) - 0.45*lean(t-0.11).
+    from film_character import follow_through_plan, follow_through_sample
+    parent = [{"t": 0.0, "value": 0.0}, {"t": 1.0, "value": 10.0},
+              {"t": 2.0, "value": 0.0}]
+    p = follow_through_plan(parent, [{"name": "head", "own": 0.0}],
+                            duration_s=2.0)
+    # t=1.0: lean(0.89) = 8.9 -> head = -0.45*8.9 = -4.005.
+    assert follow_through_sample(p, 1.0)["values"]["head"] == -4.005
+    # t=2.0: lean(1.89) = 1.1 -> head = -0.495.
+    assert follow_through_sample(p, 2.0)["values"]["head"] == -0.495
+
+
+def test_follow_through_clamps_before_delay():
+    from film_character import follow_through_plan, follow_through_sample
+    parent = [{"t": 0.0, "value": 5.0}, {"t": 1.0, "value": 15.0}]
+    p = follow_through_plan(parent, [{"name": "head", "own": 0.0}],
+                            duration_s=1.0)
+    # t=0.05 < 0.11 s delay: reads parent(0) = 5 -> -0.45*5 = -2.25.
+    assert follow_through_sample(p, 0.05)["values"]["head"] == -2.25
+
+
+def test_follow_through_child_override_and_track_own():
+    from film_character import follow_through_plan, follow_through_sample
+    parent = [{"t": 0.0, "value": 0.0}, {"t": 1.0, "value": 10.0}]
+    own = [{"t": 0.0, "value": 2.0}, {"t": 1.0, "value": 4.0}]
+    p = follow_through_plan(
+        parent, [{"name": "arm", "own": own, "delay_ms": 150,
+                  "strength": 0.6}], duration_s=1.0)
+    # t=1.0: own(1.0)=4, lean(0.85)=8.5 -> 4 - 0.6*8.5 = -1.1.
+    assert follow_through_sample(p, 1.0)["values"]["arm"] == -1.1
+
+
+def test_follow_through_check_dead_delay():
+    from film_character import (follow_through_check, follow_through_plan)
+    parent = [{"t": 0.0, "value": 3.0}, {"t": 1.0, "value": 3.0}]
+    p = follow_through_plan(parent, [{"name": "head", "own": 0.0}],
+                            duration_s=1.0)
+    issues = follow_through_check(p)
+    assert len(issues) == 1 and "dead delay" in issues[0]
+
+
+def test_follow_through_loop_seam():
+    from film_character import (follow_through_check, follow_through_plan,
+                                follow_through_sample)
+    good_parent = [{"t": 0.0, "value": 0.0}, {"t": 1.0, "value": 8.0},
+                   {"t": 2.0, "value": 0.0}]
+    good = follow_through_plan(good_parent, [{"name": "head", "own": 0.0}],
+                               duration_s=2.0, loop=True)
+    assert follow_through_check(good) == []
+    assert (follow_through_sample(good, 0.0)["values"]["head"] ==
+            follow_through_sample(good, 2.0)["values"]["head"])
+    bad_parent = [{"t": 0.0, "value": 0.0}, {"t": 1.0, "value": 8.0},
+                  {"t": 2.0, "value": 5.0}]
+    bad = follow_through_plan(bad_parent, [{"name": "head", "own": 0.0}],
+                              duration_s=2.0, loop=True)
+    assert any("loop seam" in i for i in follow_through_check(bad))
+
+
+def test_follow_through_report_and_text():
+    from film_character import (follow_through_plan, follow_through_report,
+                                follow_through_text)
+    parent = [{"t": 0.0, "value": 0.0}, {"t": 1.0, "value": 10.0},
+              {"t": 2.0, "value": 0.0}]
+    p = follow_through_plan(parent, [{"name": "head", "own": 0.0}],
+                            duration_s=2.0)
+    r = follow_through_report(p)
+    assert r["passes"] and r["issues"] == [] and r["children"] == ["head"]
+    assert r["max_deviation"] == 4.455  # grid t=1.10: lean(0.99)=9.9
+    txt = follow_through_text(p)
+    assert "follow-through" in txt and "110 ms" in txt and "passes" in txt
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
