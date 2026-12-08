@@ -36,6 +36,14 @@ from film_check import (
     explainer_rubric_report,
     explainer_rubric_text,
     EXPLAINER_RUBRIC_DIMENSIONS,
+    studio_review_check,
+    studio_review_fresh_level,
+    studio_review_plan,
+    studio_review_report,
+    studio_review_review_md,
+    studio_review_text,
+    STUDIO_REVIEW_CONTACT_SHEET,
+    STUDIO_REVIEW_FRESH_POINTS,
     beat_frame_plan,
     flash_audit,
     detect_pops,
@@ -1205,6 +1213,275 @@ def test_explainer_rubric_wired_into_check_report():
     assert any(f["message"].startswith("facts:") for f in hits)
     assert any(f["message"].startswith("cueing:") for f in hits)
     assert any("LUFS" in f["message"] for f in hits)
+
+
+# ------------------------------------------------------------ studio review
+def _review_checklist(**overrides):
+    checks = {k: "pass" for k, _, _ in STUDIO_REVIEW_CONTACT_SHEET}
+    checks.update(overrides)
+    return checks
+
+
+def _review_fresh(**overrides):
+    scores = {k: 4 for k, _, _ in STUDIO_REVIEW_FRESH_POINTS}
+    scores.update(overrides)
+    return scores
+
+
+def _good_review(**kwargs):
+    kw = dict(checklist=_review_checklist(),
+              fresh_scores=_review_fresh(),
+              loudness_lufs=-14.0, true_peak_db=-1.5)
+    kw.update(kwargs)
+    return studio_review_plan(8.0, **kw)
+
+
+def test_studio_review_plan_builds():
+    assert len(STUDIO_REVIEW_CONTACT_SHEET) == 20
+    assert len(STUDIO_REVIEW_FRESH_POINTS) == 8
+    plan = _good_review()
+    assert plan["kind"] == "living-pen-studio-review/1"
+    assert plan["duration_s"] == 8.0
+    assert len(plan["checklist"]) == 20
+    assert len(plan["fresh_scores"]) == 8
+    result = studio_review_check(plan)
+    assert result["ships"] is True
+    assert result["verdict"] == "ship"
+    assert result["blockers"] == []
+    assert result["vh_failures"] == []
+    assert result["decisions"] == {"fix": 0, "approve": 0, "re-render": 0}
+    assert result["loudness_ok"] is True
+    assert result["true_peak_ok"] is True
+    assert all(p["level"] == "reference"
+               for p in result["fresh"].values())
+
+
+def test_studio_review_plan_rejects_bad_inputs():
+    _raises(ValueError, "duration_s must be a positive",
+            studio_review_plan, 0.0, checklist=_review_checklist(),
+            fresh_scores=_review_fresh())
+    _raises(ValueError, "checklist is required",
+            studio_review_plan, 8.0, fresh_scores=_review_fresh())
+    _raises(ValueError, "fresh_scores is required",
+            studio_review_plan, 8.0, checklist=_review_checklist())
+    missing = _review_checklist()
+    del missing["hook_text_visible"]
+    _raises(ValueError, "missing contact-sheet checks",
+            studio_review_plan, 8.0, checklist=missing,
+            fresh_scores=_review_fresh())
+    _raises(ValueError, "unknown contact-sheet checks",
+            studio_review_plan, 8.0,
+            checklist=_review_checklist(pacing="pass"),
+            fresh_scores=_review_fresh())
+    _raises(ValueError, "must be pass/fail/na",
+            studio_review_plan, 8.0,
+            checklist=_review_checklist(motion_continuous="ok"),
+            fresh_scores=_review_fresh())
+    _raises(ValueError, "missing fresh-context points",
+            studio_review_plan, 8.0, checklist=_review_checklist(),
+            fresh_scores={k: 4 for k, _, _
+                          in STUDIO_REVIEW_FRESH_POINTS[:7]})
+    _raises(ValueError, "must be 0-5",
+            studio_review_plan, 8.0, checklist=_review_checklist(),
+            fresh_scores=_review_fresh(pacing=6))
+    _raises(ValueError, "note time_s.*outside the film",
+            studio_review_plan, 8.0, checklist=_review_checklist(),
+            fresh_scores=_review_fresh(),
+            notes=[{"time_s": 9.0, "text": "late note",
+                    "severity": "minor", "decision": "fix"}])
+    _raises(ValueError, "cannot be approved away",
+            studio_review_plan, 8.0, checklist=_review_checklist(),
+            fresh_scores=_review_fresh(),
+            notes=[{"time_s": 2.0, "text": "hook is wrong",
+                    "severity": "blocker", "decision": "approve"}])
+    _raises(ValueError, "severity must be one of",
+            studio_review_plan, 8.0, checklist=_review_checklist(),
+            fresh_scores=_review_fresh(),
+            notes=[{"time_s": 2.0, "text": "x",
+                    "severity": "huge", "decision": "fix"}])
+    _raises(ValueError, "decision must be one of",
+            studio_review_plan, 8.0, checklist=_review_checklist(),
+            fresh_scores=_review_fresh(),
+            notes=[{"time_s": 2.0, "text": "x",
+                    "severity": "minor", "decision": "ignore"}])
+    _raises(ValueError, "frozen span end.*after start",
+            studio_review_plan, 8.0, checklist=_review_checklist(),
+            fresh_scores=_review_fresh(), frozen_spans=[(3.0, 3.0)])
+    _raises(ValueError, "must be a #RRGGBB string",
+            studio_review_plan, 8.0, checklist=_review_checklist(),
+            fresh_scores=_review_fresh(),
+            colour_tags=[{"tag": "accent", "colour": "gold"}])
+
+
+def test_studio_review_plan_requires_notes_for_failures():
+    _raises(ValueError, "must name what to fix",
+            studio_review_plan, 8.0,
+            checklist=_review_checklist(hook_first_3s="fail"),
+            fresh_scores=_review_fresh())
+    _raises(ValueError, "must name what to fix",
+            studio_review_plan, 8.0, checklist=_review_checklist(),
+            fresh_scores=_review_fresh(pacing=1))
+    plan = studio_review_plan(
+        8.0, checklist=_review_checklist(hook_first_3s="fail"),
+        checklist_notes={"hook_first_3s": "the title appears at 4 s — "
+                                          "move it to 0.5 s"},
+        fresh_scores=_review_fresh(pacing=2),
+        fresh_notes={"pacing": "the middle shot drags for 2 s — cut it "
+                              "to 1 s"})
+    assert plan["checklist_notes"]["hook_first_3s"].startswith("the title")
+    assert plan["fresh_notes"]["pacing"].startswith("the middle shot")
+
+
+def test_studio_review_check_blocks_notes():
+    plan = _good_review(notes=[
+        {"time_s": 2.5, "shot": "s1", "text": "the label drifts off",
+         "severity": "major", "decision": "fix"}])
+    result = studio_review_check(plan)
+    assert result["ships"] is False
+    assert result["verdict"] == "fix"
+    assert len(result["blockers"]) == 1
+    assert result["blockers"][0]["kind"] == "note"
+    assert "2.5 s" in result["blockers"][0]["message"]
+    assert result["decisions"] == {"fix": 1, "approve": 0, "re-render": 0}
+    # An approved minor note does not block.
+    approved = _good_review(notes=[
+        {"time_s": 6.0, "shot": "s1", "text": "grain is a touch strong",
+         "severity": "minor", "decision": "approve"}])
+    assert studio_review_check(approved)["ships"] is True
+    assert studio_review_check(approved)["decisions"]["approve"] == 1
+
+
+def test_studio_review_check_verdict_rerender():
+    rerender = _good_review(notes=[
+        {"time_s": 1.0, "shot": "s1", "text": "the whole shot is wrong",
+         "severity": "blocker", "decision": "re-render"}])
+    result = studio_review_check(rerender)
+    assert result["verdict"] == "re-render"
+    assert result["ships"] is False
+    # A frozen frame alone forces re-render, even with no notes.
+    frozen = _good_review(frozen_spans=[(4.0, 5.5)])
+    frozen_result = studio_review_check(frozen)
+    assert frozen_result["verdict"] == "re-render"
+    assert len(frozen_result["vh_failures"]) == 1
+    assert frozen_result["vh_failures"][0]["kind"] == "frozen_frame"
+    assert "Re-render that span" in \
+        frozen_result["vh_failures"][0]["hint"]
+
+
+def test_studio_review_vh_subtitle():
+    # "short" is 5 chars: needs max(0.5, 5/15) = 0.5 s.
+    too_short = _good_review(subtitles=[
+        {"text": "short", "start_s": 1.0, "end_s": 1.4}])
+    result = studio_review_check(too_short)
+    assert result["ships"] is False
+    assert len(result["vh_failures"]) == 1
+    assert result["vh_failures"][0]["kind"] == "subtitle_too_short"
+    assert "0.40 s" in result["vh_failures"][0]["message"]
+    long_enough = _good_review(subtitles=[
+        {"text": "short", "start_s": 1.0, "end_s": 1.6}])
+    assert studio_review_check(long_enough)["vh_failures"] == []
+    # A long line needs its full reading time: 30 chars need 2.0 s.
+    long_line = _good_review(subtitles=[
+        {"text": "a" * 30, "start_s": 1.0, "end_s": 2.5}])
+    assert len(studio_review_check(long_line)["vh_failures"]) == 1
+
+
+def test_studio_review_vh_colour_tags_and_flash():
+    tagged = _good_review(
+        palette=["#7a1f2b", "#f5efe0"],
+        colour_tags=[{"tag": "accent", "colour": "#7A1F2B"},
+                     {"tag": "wrong", "colour": "#ff0000"}])
+    result = studio_review_check(tagged)
+    assert len(result["vh_failures"]) == 1
+    assert result["vh_failures"][0]["kind"] == "wrong_colour_tag"
+    assert "Re-tag it" in result["vh_failures"][0]["hint"]
+    flashed = _good_review(flashes=[3.0])
+    flash_result = studio_review_check(flashed)
+    assert flash_result["verdict"] == "fix"
+    assert flash_result["vh_failures"][0]["kind"] == "flash"
+    assert "crossfade" in flash_result["vh_failures"][0]["hint"]
+
+
+def test_studio_review_fresh_below_pass():
+    plan = _good_review(
+        fresh_scores=_review_fresh(pacing=1),
+        fresh_notes={"pacing": "the middle shot drags for 2 s"})
+    result = studio_review_check(plan)
+    assert result["ships"] is False
+    assert len(result["blockers"]) == 1
+    assert result["blockers"][0]["kind"] == "fresh"
+    assert result["fresh"]["pacing"]["level"] == "below pass"
+    assert "at least 3/5" in result["blockers"][0]["hint"]
+    assert studio_review_fresh_level(3) == "pass"
+    assert studio_review_fresh_level(4) == "reference"
+    assert studio_review_fresh_level(5) == "above reference"
+    at_pass = studio_review_check(
+        _good_review(fresh_scores=_review_fresh(pacing=3)))
+    assert at_pass["ships"] is True
+
+
+def test_studio_review_loudness_and_peak():
+    loud = studio_review_check(_good_review(loudness_lufs=-10.0))
+    assert loud["loudness_ok"] is False
+    assert loud["ships"] is False
+    assert any(b["kind"] == "sound" and "LUFS" in b["message"]
+               for b in loud["blockers"])
+    hot = studio_review_check(_good_review(true_peak_db=-1.0))
+    assert hot["true_peak_ok"] is False
+    assert hot["ships"] is False
+    unmeasured = studio_review_check(_good_review(loudness_lufs=None,
+                                                  true_peak_db=None))
+    assert unmeasured["loudness_ok"] is None
+    assert unmeasured["true_peak_ok"] is None
+    assert unmeasured["ships"] is True
+
+
+def test_studio_review_report_text_and_md():
+    good = studio_review_report(_good_review())
+    assert "SHIPS" in good["text"]
+    assert "20/20 pass" in good["text"]
+    assert good["review_md"].startswith("# REVIEW")
+    assert "Verdict: **SHIP**" in good["review_md"]
+    bad = studio_review_report(_good_review(notes=[
+        {"time_s": 2.5, "shot": "s1", "text": "the label drifts off",
+         "severity": "major", "decision": "re-render"}],
+        flashes=[3.0]))
+    assert "RE-RENDER" in bad["text"]
+    assert "Verdict: **RE-RENDER**" in bad["review_md"]
+    assert "the label drifts off" in bad["review_md"]
+    assert "Contact sheet" in bad["review_md"]
+    assert "Fresh-context" in bad["review_md"]
+    assert "Machine check" in bad["review_md"]
+    assert "flash at 3.0 s" in bad["review_md"]
+    assert studio_review_text(_good_review()).startswith(
+        "Studio review (20-point contact sheet")
+
+
+def test_studio_review_wired_into_check_report():
+    board = _board([_clean_shot()], width=1080, height=1920)
+    good = check_report(board, studio_review=_good_review())
+    assert good["passed"] and good["errors"] == 0
+    assert not [f for f in good["findings"]
+                if f["rule"] == "studio_review"]
+    bad_plan = studio_review_plan(
+        8.0,
+        notes=[{"time_s": 2.5, "shot": "s1",
+                "text": "the label drifts off",
+                "severity": "major", "decision": "fix"}],
+        checklist=_review_checklist(hook_first_3s="fail"),
+        checklist_notes={"hook_first_3s": "the title appears at 4 s"},
+        fresh_scores=_review_fresh(pacing=1),
+        fresh_notes={"pacing": "the middle shot drags"},
+        flashes=[3.0])
+    wired = check_report(board, studio_review=bad_plan)
+    assert not wired["passed"] and wired["errors"] == 4
+    hits = [f for f in wired["findings"] if f["rule"] == "studio_review"]
+    assert len(hits) == 4
+    assert all(f["severity"] == "error" for f in hits)
+    assert any("Review note" in f["message"] for f in hits)
+    assert any("Hook in 3 s" in f["message"] for f in hits)
+    assert any("Pacing" in f["message"] for f in hits)
+    assert any("Flash" in f["message"] for f in hits)
 
 
 if __name__ == "__main__":

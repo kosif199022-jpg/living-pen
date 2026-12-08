@@ -31,6 +31,13 @@ from film_check import (
     explainer_rubric_report,
     explainer_rubric_text,
     EXPLAINER_RUBRIC_DIMENSIONS,
+    studio_review_check,
+    studio_review_plan,
+    studio_review_report,
+    studio_review_review_md,
+    studio_review_text,
+    STUDIO_REVIEW_CONTACT_SHEET,
+    STUDIO_REVIEW_FRESH_POINTS,
     Layer,
 )
 from film_export import VERTICAL_9_16, frames_to_mp4
@@ -207,6 +214,87 @@ def _draw_rubric_sheet(good, bad):
     return sheet
 
 
+def good_review():
+    """A review that ships: clean contact sheet, fresh 4/5, no notes,
+    no machine-check failures, mix -14 LUFS."""
+    checklist = {k: "pass" for k, _, _ in STUDIO_REVIEW_CONTACT_SHEET}
+    fresh = {k: 4 for k, _, _ in STUDIO_REVIEW_FRESH_POINTS}
+    return studio_review_plan(
+        8.0, checklist=checklist, fresh_scores=fresh,
+        subtitles=[{"text": "the case file", "start_s": 1.0,
+                    "end_s": 2.0}],
+        colour_tags=[{"tag": "accent", "colour": "#7a1f2b"}],
+        palette=["#7a1f2b", "#f5efe0"],
+        loudness_lufs=-14.0, true_peak_db=-1.5)
+
+
+def bad_review():
+    """A review that forces a re-render: a frozen span, a flash, a
+    subtitle too short to read, a wrong colour tag, a failed hook
+    check, a dragging pace, and a blocker note decided re-render."""
+    checklist = {k: "pass" for k, _, _ in STUDIO_REVIEW_CONTACT_SHEET}
+    checklist["hook_first_3s"] = "fail"
+    fresh = {k: 4 for k, _, _ in STUDIO_REVIEW_FRESH_POINTS}
+    fresh["pacing"] = 1
+    return studio_review_plan(
+        8.0,
+        notes=[{"time_s": 2.5, "shot": "s1",
+                "text": "the label drifts off frame",
+                "severity": "blocker", "decision": "re-render"}],
+        checklist=checklist,
+        checklist_notes={"hook_first_3s": "the title appears at 4 s — "
+                                          "move it to 0.5 s"},
+        fresh_scores=fresh,
+        fresh_notes={"pacing": "the middle shot drags for 2 s — cut "
+                              "it to 1 s"},
+        frozen_spans=[(4.0, 5.5)],
+        flashes=[3.0],
+        subtitles=[{"text": "short", "start_s": 1.0, "end_s": 1.4}],
+        colour_tags=[{"tag": "accent", "colour": "#ff0000"}],
+        palette=["#7a1f2b", "#f5efe0"],
+        loudness_lufs=-14.0, true_peak_db=-1.5)
+
+
+def _review_row_color(result):
+    if result == "pass":
+        return (46, 160, 67)
+    if result == "na":
+        return (120, 120, 120)
+    return (190, 40, 40)
+
+
+def _draw_review_sheet(good, bad):
+    """One 540x960 sheet: the good review's contact sheet, then the
+    bad one's verdict and failures (ASCII hyphens only — the default
+    font drops the em-dash glyph)."""
+    sheet = Image.new("RGB", (W, H), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    y = 12
+    d.text((16, y), "Studio review - 20-point contact sheet",
+           fill=(20, 20, 20))
+    y += 30
+    for label, plan in (("GOOD - ships", good), ("BAD - re-render", bad)):
+        result = studio_review_check(plan)
+        d.text((16, y), label, fill=(20, 20, 20))
+        d.text((400, y), result["verdict"].upper(),
+               fill=(46, 160, 67) if result["ships"] else (190, 40, 40))
+        y += 28
+        for key, title, _ in STUDIO_REVIEW_CONTACT_SHEET:
+            value = result["checklist"][key]
+            d.text((16, y), title[:22], fill=(40, 40, 40))
+            d.rectangle([230, y + 4, 380, y + 16], outline=(120, 120, 120))
+            if value == "pass":
+                d.rectangle([230, y + 4, 380, y + 16],
+                            fill=_review_row_color(value))
+            d.text((390, y), value, fill=(40, 40, 40))
+            y += 20
+        y += 4
+    d.text((16, y), "Bad review: 1 frozen span, 1 flash, 1 short "
+                    "subtitle, 1 wrong tag",
+           fill=(40, 40, 40))
+    return sheet
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -304,8 +392,51 @@ def main():
     rubric_sheet_path = os.path.join(OUT_DIR,
                                      "explainer_rubric_sheet.png")
     rubric_sheet.save(rubric_sheet_path)
+
+    # 6) Studio review loop: good ships, bad forces a re-render with
+    #    every failure naming its way out; wired into the main QA path.
+    review_good = good_review()
+    review_bad = bad_review()
+    print(studio_review_text(review_good))
+    print()
+    print(studio_review_text(review_bad))
+    assert studio_review_check(review_good)["ships"] is True
+    assert studio_review_check(review_good)["verdict"] == "ship"
+    bad_result = studio_review_check(review_bad)
+    assert bad_result["ships"] is False
+    assert bad_result["verdict"] == "re-render"
+    assert len(bad_result["blockers"]) == 7  # note, checklist, fresh,
+    # frozen span, flash, subtitle, colour tag
+    assert len(bad_result["vh_failures"]) == 4
+    review_wired = check_report(board, layers,
+                                studio_review=review_good)
+    assert review_wired["passed"] and review_wired["errors"] == 0
+    review_wired_bad = check_report(board, layers,
+                                    studio_review=review_bad)
+    assert not review_wired_bad["passed"] \
+        and review_wired_bad["errors"] == 7
+    assert all(f["rule"] == "studio_review"
+               for f in review_wired_bad["findings"])
+    review_report = {
+        "good": studio_review_report(review_good),
+        "bad": studio_review_report(review_bad),
+    }
+    review_report_path = os.path.join(OUT_DIR,
+                                      "studio_review_report.json")
+    with open(review_report_path, "w", encoding="utf-8") as fh:
+        json.dump(review_report, fh, indent=2, ensure_ascii=False)
+    print("review report:", review_report_path)
+    review_md_path = os.path.join(OUT_DIR, "REVIEW.md")
+    with open(review_md_path, "w", encoding="utf-8") as fh:
+        fh.write(studio_review_review_md(review_bad))
+    print("review md:", review_md_path)
+    review_sheet = _draw_review_sheet(review_good, review_bad)
+    review_sheet_path = os.path.join(OUT_DIR,
+                                     "studio_review_sheet.png")
+    review_sheet.save(review_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
-                 rubric_sheet_path):
+                 rubric_sheet_path, review_report_path, review_md_path,
+                 review_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

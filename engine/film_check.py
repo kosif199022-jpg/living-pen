@@ -54,6 +54,12 @@ Rules (all pure Python, no rendering needed)
                       easy gate keyword, hashtags at the end, no
                       link/price in the body, no long text without
                       an image, no verbatim repost).
+``studio_review``     a Studio review blocker: a note decided
+                      fix/re-render, a failed 20-point contact-sheet
+                      check, a fresh-context point below 3/5, a vh
+                      failure (frozen frame, flash, subtitle too
+                      short, wrong colour tag), or a mix outside
+                      -16 to -14 LUFS.
 
 The cinema rules are a port of the cinema skill's house rules
 (2026-12-08): the skill itself is Blender + Higgsfield, neither of
@@ -146,6 +152,18 @@ __all__ = [
     "CINEMA_GRAIN_MAX",
     "CINEMA_DURATION_RANGES",
     "CINEMA_REVEAL_ACTIONS",
+    # studio review loop (2026-12-08).
+    "studio_review_plan",
+    "studio_review_check",
+    "studio_review_report",
+    "studio_review_text",
+    "studio_review_review_md",
+    "studio_review_fresh_level",
+    "STUDIO_REVIEW_CONTACT_SHEET",
+    "STUDIO_REVIEW_FRESH_POINTS",
+    "STUDIO_REVIEW_VH_CATALOGUE",
+    "STUDIO_REVIEW_PASS",
+    "STUDIO_REVIEW_MAX",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -176,6 +194,9 @@ RULES = {
     "cinema_bloom": ("warning", "flat/uniform glow instead of a thin edge"),
     "cinema_label_square": ("warning", "callout label not square to camera"),
     "cinema_duration": ("warning", "duration outside the shot kind's range"),
+    # Studio review loop (OpenVideoHarness model, 2026-12-08).
+    "studio_review": ("error", "studio review blocker: note, checklist, "
+                      "fresh-context point, vh failure or mix"),
 }
 
 SAFE_MARGIN = 0.05          # 5% of frame width/height
@@ -1428,10 +1449,626 @@ def explainer_rubric_report(plan):
     return result
 
 
+# --- studio review loop (OpenVideoHarness model, from scratch) -----------
+# ZLHad/OpenVideoHarness (MIT): the director reviews in a visual Studio —
+# look, point at a second or a shot, say what to change, decide on cards;
+# notes gather, then send together, and the words are copied into the
+# project's REVIEW.md. The self-check is a contact sheet against a
+# 20-point checklist, sound measured, a fresh-context reviewer scoring
+# 8 points; ``bin/vh check`` catches frozen frames, flashes, subtitles
+# too short to read and wrong colour tags, and names a way out of each.
+# The Pen's own checklist / fresh points below are the Pen's instrument,
+# built from its own house rules — the model supplies the loop, not the
+# wording. Nothing here copies the repo's code.
+STUDIO_REVIEW_PASS = 3       # fresh-context point pass threshold (0-5)
+STUDIO_REVIEW_MAX = 5
+STUDIO_REVIEW_NOTE_SEVERITIES = ("blocker", "major", "minor")
+STUDIO_REVIEW_DECISIONS = ("fix", "approve", "re-render")
+STUDIO_REVIEW_CHECKLIST_RESULTS = ("pass", "fail", "na")
+
+STUDIO_REVIEW_CONTACT_SHEET = (
+    ("subject_in_frame", "Subject in frame",
+     "the subject is fully inside the frame on every sheet"),
+    ("safe_margins", "Safe margins",
+     "no text or face inside the 5% action-safe margin"),
+    ("subject_big_enough", "Subject big enough",
+     "the subject fills at least 60% of the frame width"),
+    ("no_cropped_text", "No cropped text",
+     "no text is cut off at a frame edge"),
+    ("text_readable", "Text readable",
+     "on-screen text is readable at a glance (contrast, size)"),
+    ("subtitle_long_enough", "Subtitles long enough",
+     "every subtitle stays up long enough to read "
+     "(15 chars/s, minimum 0.5 s)"),
+    ("hook_text_visible", "Hook text visible",
+     "the opening text or title is on screen in the first second"),
+    ("no_text_clash", "No text clash",
+     "no two text layers overlap or fight on one frame"),
+    ("nothing_frozen", "Nothing frozen",
+     "no shot sits still with no motion"),
+    ("no_flash", "No flash",
+     "no hard luminance flash or strobe cut"),
+    ("motion_continuous", "Motion continuous",
+     "something moves in every shot; nothing ever stands still"),
+    ("mix_in_band", "Mix in band",
+     "the measured mix sits in -16 to -14 LUFS, "
+     "true peak at or below -1.5 dB"),
+    ("words_audible", "Words audible",
+     "the voice and words stay audible over the music"),
+    ("one_idea_per_shot", "One idea per shot",
+     "each shot reveals one idea at a time"),
+    ("hook_first_3s", "Hook in 3 s",
+     "the hook lands in the first 3 seconds"),
+    ("message_clear", "Message clear",
+     "a stranger gets the message without any context"),
+    ("ending_lands", "Ending lands",
+     "the end frame or call to action is clear and held"),
+    ("light_consistent", "Light consistent",
+     "light direction and warmth match across cuts"),
+    ("character_consistent", "Character consistent",
+     "the two characters look the same in every shot"),
+    ("palette_consistent", "Palette consistent",
+     "colours stay inside the approved palette"),
+)
+
+STUDIO_REVIEW_FRESH_POINTS = (
+    ("first_impression", "First impression",
+     "the opening grabs in 3 seconds"),
+    ("message_clear", "Message clear",
+     "understands the message without any context"),
+    ("pacing", "Pacing",
+     "never drags, never rushes"),
+    ("text_readable", "Text readable",
+     "all text readable at a glance"),
+    ("sound_clean", "Sound clean",
+     "voice clear, music ducked, no clipping"),
+    ("motion_alive", "Motion alive",
+     "the picture always moves"),
+    ("ending_memorable", "Ending memorable",
+     "the ending sticks after the film ends"),
+    ("would_share", "Would share",
+     "would send this to a friend"),
+)
+
+# The ``vh check`` failure catalogue: failure kind -> (title, what it
+# is, the way out). Frozen frames and flashes are measured by
+# detect_frozen_spans / flash_audit; subtitles too short to read use
+# the Pen's reading rule (15 chars/s, minimum 0.5 s); a wrong colour
+# tag is any colour outside the plan's approved palette.
+STUDIO_REVIEW_VH_CATALOGUE = {
+    "frozen_frame": (
+        "Frozen frame",
+        "a run of identical frames — dead picture",
+        "Re-render that span with motion, or cut it."),
+    "flash": (
+        "Flash",
+        "a hard luminance jump between frames",
+        "Soften the cut with a crossfade or lower the peak frame."),
+    "subtitle_too_short": (
+        "Subtitle too short",
+        "a subtitle on screen less than its reading time",
+        "Extend it to at least 0.5 s + 1 s per 15 characters."),
+    "wrong_colour_tag": (
+        "Wrong colour tag",
+        "a colour tag outside the approved palette",
+        "Re-tag it to the nearest approved palette colour."),
+}
+
+_STUDIO_CHECKLIST_KEYS = tuple(
+    k for k, _, _ in STUDIO_REVIEW_CONTACT_SHEET)
+_STUDIO_CHECKLIST_TITLES = {k: t for k, t, _ in
+                            STUDIO_REVIEW_CONTACT_SHEET}
+_STUDIO_FRESH_KEYS = tuple(
+    k for k, _, _ in STUDIO_REVIEW_FRESH_POINTS)
+_STUDIO_FRESH_TITLES = {k: t for k, t, _ in
+                        STUDIO_REVIEW_FRESH_POINTS}
+
+
+def studio_review_fresh_level(score):
+    """Level name for a fresh-context score: 0-2 below pass, 3 pass,
+    4 reference, 5 above reference."""
+    if score < STUDIO_REVIEW_PASS:
+        return "below pass"
+    if score == STUDIO_REVIEW_PASS:
+        return "pass"
+    if score == 4:
+        return "reference"
+    return "above reference"
+
+
+def _studio_review_time(value, duration, what):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("%s must be a number of seconds" % what)
+    value = float(value)
+    if not 0.0 <= value <= duration:
+        raise ValueError("%s %.3f s is outside the film (0-%.3f s)"
+                         % (what, value, duration))
+    return value
+
+
+def _studio_review_note(note, duration):
+    """Validate one point-at-a-second note dict."""
+    if not isinstance(note, dict):
+        raise ValueError("review notes must be dicts")
+    for key in ("time_s", "text", "severity", "decision"):
+        if key not in note:
+            raise ValueError("review note is missing %r" % key)
+    extra = sorted(set(note) - {"time_s", "shot", "text", "severity",
+                                "decision"})
+    if extra:
+        raise ValueError("unknown review note keys: %s"
+                         % ", ".join(extra))
+    time_s = _studio_review_time(note["time_s"], duration, "note time_s")
+    text = note["text"]
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("review note text must be a non-empty string")
+    severity = note["severity"]
+    if severity not in STUDIO_REVIEW_NOTE_SEVERITIES:
+        raise ValueError("review note severity must be one of %s, got %r"
+                         % (", ".join(STUDIO_REVIEW_NOTE_SEVERITIES),
+                            severity))
+    decision = note["decision"]
+    if decision not in STUDIO_REVIEW_DECISIONS:
+        raise ValueError("review note decision must be one of %s, got %r"
+                         % (", ".join(STUDIO_REVIEW_DECISIONS), decision))
+    if severity == "blocker" and decision == "approve":
+        raise ValueError(
+            "a blocker note at %.1f s cannot be approved away — "
+            "decide 'fix' or 're-render'" % time_s)
+    shot = note.get("shot", "")
+    if not isinstance(shot, str):
+        raise ValueError("review note shot must be a string")
+    return {"time_s": time_s, "shot": shot, "text": text.strip(),
+            "severity": severity, "decision": decision}
+
+
+def _studio_review_colour(value, what):
+    if not isinstance(value, str):
+        raise ValueError("%s must be a #RRGGBB string" % what)
+    try:
+        _parse_hex(value)
+    except (ValueError, TypeError):
+        raise ValueError("%s must be a #RRGGBB string, got %r"
+                         % (what, value))
+    return value.strip().lower()
+
+
+def studio_review_plan(duration_s, notes=(), checklist=None,
+                       checklist_notes=None, fresh_scores=None,
+                       fresh_notes=None, frozen_spans=(), flashes=(),
+                       subtitles=(), colour_tags=(), palette=(),
+                       loudness_lufs=None, true_peak_db=None):
+    """Build a validated studio review plan.
+
+    ``duration_s`` is the film length in seconds. ``notes`` are
+    point-at-a-second notes: dicts with ``time_s`` (0..duration),
+    ``text`` (what to change), ``severity`` (blocker/major/minor)
+    and ``decision`` (fix/approve/re-render, decided on cards and
+    sent together); a blocker note may not be approved away.
+    ``checklist`` maps every one of the 20 contact-sheet keys to
+    pass/fail/na — no extras, no missing keys, nothing guessed; a
+    failed check must carry a fix in ``checklist_notes``.
+    ``fresh_scores`` maps every one of the 8 fresh-context points to
+    an int 0-5; a point below 3 must carry a note in ``fresh_notes``.
+    ``frozen_spans`` are (start, end) seconds of dead picture,
+    ``flashes`` are times of hard luminance jumps, ``subtitles`` are
+    dicts with ``text``/``start_s``/``end_s``, ``colour_tags`` are
+    dicts with ``tag``/``colour`` checked against ``palette`` — the
+    ``vh check`` failure catalogue, each failure naming its way out.
+    ``loudness_lufs`` / ``true_peak_db`` record the measured mix.
+    Returns a ``living-pen-studio-review/1`` plan dict.
+    """
+    if isinstance(duration_s, bool) \
+            or not isinstance(duration_s, (int, float)) \
+            or duration_s <= 0:
+        raise ValueError("duration_s must be a positive number of "
+                         "seconds")
+    duration = float(duration_s)
+    clean_notes = [_studio_review_note(n, duration) for n in notes]
+    if checklist is None:
+        raise ValueError("checklist is required: all 20 contact-sheet "
+                         "checks must be answered")
+    if not isinstance(checklist, dict):
+        raise ValueError("checklist must be a dict of check -> "
+                         "pass/fail/na")
+    extra = sorted(set(checklist) - set(_STUDIO_CHECKLIST_KEYS))
+    if extra:
+        raise ValueError("unknown contact-sheet checks: %s"
+                         % ", ".join(extra))
+    missing = [k for k in _STUDIO_CHECKLIST_KEYS if k not in checklist]
+    if missing:
+        raise ValueError("missing contact-sheet checks: %s"
+                         % ", ".join(missing))
+    clean_checklist = {}
+    for key in _STUDIO_CHECKLIST_KEYS:
+        value = checklist[key]
+        if value not in STUDIO_REVIEW_CHECKLIST_RESULTS:
+            raise ValueError("contact-sheet check %r must be pass/fail/"
+                             "na, got %r" % (key, value))
+        clean_checklist[key] = value
+    clean_checklist_notes = {}
+    for key, note in (checklist_notes or {}).items():
+        if key not in _STUDIO_CHECKLIST_KEYS:
+            raise ValueError("unknown contact-sheet check in notes: %r"
+                             % key)
+        if not isinstance(note, str) or not note.strip():
+            raise ValueError("contact-sheet note for %r must be a "
+                             "non-empty string" % key)
+        clean_checklist_notes[key] = note.strip()
+    for key, value in clean_checklist.items():
+        if value == "fail" and key not in clean_checklist_notes:
+            raise ValueError(
+                "contact-sheet check %r failed: the review must name "
+                "what to fix" % key)
+    if fresh_scores is None:
+        raise ValueError("fresh_scores is required: all 8 fresh-context "
+                         "points must be scored")
+    if not isinstance(fresh_scores, dict):
+        raise ValueError("fresh_scores must be a dict of point -> int")
+    extra = sorted(set(fresh_scores) - set(_STUDIO_FRESH_KEYS))
+    if extra:
+        raise ValueError("unknown fresh-context points: %s"
+                         % ", ".join(extra))
+    missing = [k for k in _STUDIO_FRESH_KEYS if k not in fresh_scores]
+    if missing:
+        raise ValueError("missing fresh-context points: %s"
+                         % ", ".join(missing))
+    clean_fresh = {}
+    for key in _STUDIO_FRESH_KEYS:
+        value = fresh_scores[key]
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("fresh-context score for %r must be an "
+                             "int 0-%d" % (key, STUDIO_REVIEW_MAX))
+        if not 0 <= value <= STUDIO_REVIEW_MAX:
+            raise ValueError("fresh-context score for %r must be 0-%d, "
+                             "got %d" % (key, STUDIO_REVIEW_MAX, value))
+        clean_fresh[key] = value
+    clean_fresh_notes = {}
+    for key, note in (fresh_notes or {}).items():
+        if key not in _STUDIO_FRESH_KEYS:
+            raise ValueError("unknown fresh-context point in notes: %r"
+                             % key)
+        if not isinstance(note, str) or not note.strip():
+            raise ValueError("fresh-context note for %r must be a "
+                             "non-empty string" % key)
+        clean_fresh_notes[key] = note.strip()
+    for key, value in clean_fresh.items():
+        if value < STUDIO_REVIEW_PASS and key not in clean_fresh_notes:
+            raise ValueError(
+                "fresh-context point %r scored %d/5 (below pass %d): "
+                "the review must name what to fix"
+                % (key, value, STUDIO_REVIEW_PASS))
+    clean_spans = []
+    for span in frozen_spans:
+        if not isinstance(span, (tuple, list)) or len(span) != 2:
+            raise ValueError("frozen spans must be (start, end) pairs")
+        start = _studio_review_time(span[0], duration, "frozen start")
+        end = _studio_review_time(span[1], duration, "frozen end")
+        if end <= start:
+            raise ValueError("frozen span end %.3f must be after start "
+                             "%.3f" % (end, start))
+        clean_spans.append((start, end))
+    clean_flashes = [_studio_review_time(t, duration, "flash time")
+                     for t in flashes]
+    clean_subtitles = []
+    for sub in subtitles:
+        if not isinstance(sub, dict):
+            raise ValueError("subtitles must be dicts")
+        for key in ("text", "start_s", "end_s"):
+            if key not in sub:
+                raise ValueError("subtitle is missing %r" % key)
+        text = sub["text"]
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("subtitle text must be a non-empty string")
+        start = _studio_review_time(sub["start_s"], duration,
+                                    "subtitle start_s")
+        end = _studio_review_time(sub["end_s"], duration,
+                                  "subtitle end_s")
+        if end <= start:
+            raise ValueError("subtitle end %.3f must be after start "
+                             "%.3f" % (end, start))
+        clean_subtitles.append({"text": text.strip(), "start_s": start,
+                                "end_s": end})
+    clean_palette = [_studio_review_colour(c, "palette colour")
+                     for c in palette]
+    clean_tags = []
+    for tag in colour_tags:
+        if not isinstance(tag, dict):
+            raise ValueError("colour tags must be dicts")
+        for key in ("tag", "colour"):
+            if key not in tag:
+                raise ValueError("colour tag is missing %r" % key)
+        if not isinstance(tag["tag"], str) or not tag["tag"].strip():
+            raise ValueError("colour tag name must be a non-empty "
+                             "string")
+        clean_tags.append({"tag": tag["tag"].strip(),
+                           "colour": _studio_review_colour(
+                               tag["colour"], "colour tag colour")})
+    for label, value in (("loudness_lufs", loudness_lufs),
+                         ("true_peak_db", true_peak_db)):
+        if value is not None and (isinstance(value, bool)
+                                  or not isinstance(value, (int, float))):
+            raise ValueError("%s must be a number when given" % label)
+    return {
+        "kind": "living-pen-studio-review/1",
+        "duration_s": duration,
+        "notes": clean_notes,
+        "checklist": clean_checklist,
+        "checklist_notes": clean_checklist_notes,
+        "fresh_scores": clean_fresh,
+        "fresh_notes": clean_fresh_notes,
+        "frozen_spans": clean_spans,
+        "flashes": clean_flashes,
+        "subtitles": clean_subtitles,
+        "colour_tags": clean_tags,
+        "palette": clean_palette,
+        "loudness_lufs": (None if loudness_lufs is None
+                          else float(loudness_lufs)),
+        "true_peak_db": (None if true_peak_db is None
+                         else float(true_peak_db)),
+    }
+
+
+def studio_review_check(plan):
+    """Gate a studio review plan.
+
+    The film ships only when nothing blocks it: no note decided
+    fix/re-render, no failed contact-sheet check, every fresh-context
+    point at least 3/5, no ``vh check`` failure (frozen frame, flash,
+    subtitle too short to read, colour tag outside the palette) and
+    the measured mix (when given) in -16 to -14 LUFS with true peak
+    at or below -1.5 dB. The verdict is ``ship``, ``fix`` or
+    ``re-render`` — re-render when any note decision is re-render or
+    any frozen frame was found. Returns ``{"ships", "verdict",
+    "blockers", "decisions", "checklist", "fresh", "vh_failures",
+    "loudness_ok", "true_peak_ok", "notes"}``; ``blockers`` are
+    ``{"kind", "title", "time_s", "message", "hint"}`` dicts.
+    """
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "living-pen-studio-review/1":
+        raise ValueError("not a studio_review_plan dict")
+    duration = plan["duration_s"]
+    blockers = []
+
+    def add(kind, title, time_s, message, hint):
+        blockers.append({"kind": kind, "title": title,
+                         "time_s": float(time_s), "message": message,
+                         "hint": hint})
+
+    notes = plan["notes"]
+    decisions = {"fix": 0, "approve": 0, "re-render": 0}
+    for note in notes:
+        decisions[note["decision"]] += 1
+        if note["decision"] == "approve":
+            continue
+        add("note", "Review note", note["time_s"],
+            "%.1f s [%s] %s — decided %s"
+            % (note["time_s"], note["severity"], note["text"],
+               note["decision"]),
+            "Apply the note, then re-review that second.")
+    checklist = plan["checklist"]
+    checklist_notes = plan.get("checklist_notes", {})
+    for key in _STUDIO_CHECKLIST_KEYS:
+        if checklist[key] != "fail":
+            continue
+        add("checklist", _STUDIO_CHECKLIST_TITLES[key], 0.0,
+            "contact sheet: %s failed — %s"
+            % (_STUDIO_CHECKLIST_TITLES[key],
+               checklist_notes.get(key, "")),
+            "Fix it: %s" % checklist_notes.get(key, ""))
+    fresh = plan["fresh_scores"]
+    fresh_notes = plan.get("fresh_notes", {})
+    fresh_levels = {k: studio_review_fresh_level(v)
+                    for k, v in fresh.items()}
+    for key in _STUDIO_FRESH_KEYS:
+        if fresh[key] >= STUDIO_REVIEW_PASS:
+            continue
+        add("fresh", _STUDIO_FRESH_TITLES[key], 0.0,
+            "fresh context: %s scored %d/5 (%s) — %s"
+            % (_STUDIO_FRESH_TITLES[key], fresh[key],
+               fresh_levels[key], fresh_notes.get(key, "")),
+            "Raise %s to at least %d/5: %s"
+            % (_STUDIO_FRESH_TITLES[key], STUDIO_REVIEW_PASS,
+               fresh_notes.get(key, "")))
+    vh_failures = []
+    for start, end in plan["frozen_spans"]:
+        title, what, fix = STUDIO_REVIEW_VH_CATALOGUE["frozen_frame"]
+        failure = {"kind": "frozen_frame", "title": title,
+                   "time_s": start,
+                   "message": "frozen %.1f-%.1f s: %s"
+                              % (start, end, what),
+                   "hint": fix}
+        vh_failures.append(failure)
+        blockers.append({"kind": "vh", "title": title, "time_s": start,
+                         "message": failure["message"], "hint": fix})
+    for time_s in plan["flashes"]:
+        title, what, fix = STUDIO_REVIEW_VH_CATALOGUE["flash"]
+        failure = {"kind": "flash", "title": title, "time_s": time_s,
+                   "message": "flash at %.1f s: %s" % (time_s, what),
+                   "hint": fix}
+        vh_failures.append(failure)
+        blockers.append({"kind": "vh", "title": title, "time_s": time_s,
+                         "message": failure["message"], "hint": fix})
+    for sub in plan["subtitles"]:
+        shown = sub["end_s"] - sub["start_s"]
+        needed = max(MIN_SHOT_SECONDS,
+                     len(sub["text"]) / READ_CHARS_PER_SECOND)
+        if shown >= needed:
+            continue
+        title, what, fix = \
+            STUDIO_REVIEW_VH_CATALOGUE["subtitle_too_short"]
+        failure = {"kind": "subtitle_too_short", "title": title,
+                   "time_s": sub["start_s"],
+                   "message": "subtitle %r on screen %.2f s, needs "
+                              "%.2f s: %s"
+                              % (sub["text"], shown, needed, what),
+                   "hint": fix}
+        vh_failures.append(failure)
+        blockers.append({"kind": "vh", "title": title,
+                         "time_s": sub["start_s"],
+                         "message": failure["message"], "hint": fix})
+    palette = set(plan["palette"])
+    for tag in plan["colour_tags"]:
+        if tag["colour"] in palette:
+            continue
+        title, what, fix = \
+            STUDIO_REVIEW_VH_CATALOGUE["wrong_colour_tag"]
+        failure = {"kind": "wrong_colour_tag", "title": title,
+                   "time_s": 0.0,
+                   "message": "colour tag %r is %s: %s"
+                              % (tag["tag"], tag["colour"], what),
+                   "hint": fix}
+        vh_failures.append(failure)
+        blockers.append({"kind": "vh", "title": title, "time_s": 0.0,
+                         "message": failure["message"], "hint": fix})
+    loudness = plan.get("loudness_lufs")
+    loudness_ok = None
+    if loudness is not None:
+        low, high = EXPLAINER_RUBRIC_LOUDNESS
+        loudness_ok = low <= loudness <= high
+        if not loudness_ok:
+            add("sound", "Sound", 0.0,
+                "mix loudness %.1f LUFS is outside the %g to %g LUFS "
+                "pass band" % (loudness, low, high),
+                "Re-mix to -16 to -14 LUFS (target -14) and re-measure "
+                "with ebur128, not mean volume.")
+    true_peak = plan.get("true_peak_db")
+    true_peak_ok = None
+    if true_peak is not None:
+        true_peak_ok = true_peak <= EXPLAINER_RUBRIC_TRUE_PEAK_MAX_DB
+        if not true_peak_ok:
+            add("sound", "Sound", 0.0,
+                "true peak %.1f dB exceeds the %.1f dB ceiling"
+                % (true_peak, EXPLAINER_RUBRIC_TRUE_PEAK_MAX_DB),
+                "Bring the true peak to -1.5 dB or lower before "
+                "delivery.")
+    if decisions["re-render"] > 0 \
+            or any(f["kind"] == "frozen_frame" for f in vh_failures):
+        verdict = "re-render"
+    elif blockers:
+        verdict = "fix"
+    else:
+        verdict = "ship"
+    return {
+        "ships": verdict == "ship",
+        "verdict": verdict,
+        "blockers": blockers,
+        "decisions": decisions,
+        "checklist": dict(checklist),
+        "fresh": {k: {"score": fresh[k], "level": fresh_levels[k]}
+                  for k in _STUDIO_FRESH_KEYS},
+        "vh_failures": vh_failures,
+        "loudness_ok": loudness_ok,
+        "true_peak_ok": true_peak_ok,
+        "notes": list(notes),
+        "duration_s": duration,
+    }
+
+
+def studio_review_text(plan):
+    """One-paragraph text summary of a studio review plan."""
+    result = studio_review_check(plan)
+    passed = sum(1 for v in result["checklist"].values() if v == "pass")
+    failed = sum(1 for v in result["checklist"].values() if v == "fail")
+    fresh_avg = (sum(p["score"] for p in result["fresh"].values())
+                 / len(result["fresh"]))
+    lines = ["Studio review (20-point contact sheet, 8-point fresh "
+             "context): verdict %s"
+             % result["verdict"].upper()]
+    lines.append("  contact sheet: %d/20 pass, %d failed"
+                 % (passed, failed))
+    lines.append("  fresh context: %.1f/5 average (pass >= %d)"
+                 % (fresh_avg, STUDIO_REVIEW_PASS))
+    lines.append("  notes: %d fix, %d approve, %d re-render"
+                 % (result["decisions"]["fix"],
+                    result["decisions"]["approve"],
+                    result["decisions"]["re-render"]))
+    lines.append("  machine check: %d failure(s)"
+                 % len(result["vh_failures"]))
+    lines.append("SHIPS" if result["ships"] else
+                 "%s — %d blocker(s)"
+                 % (result["verdict"].upper(), len(result["blockers"])))
+    return "\n".join(lines)
+
+
+def studio_review_review_md(plan):
+    """The project's REVIEW.md: the batched review in one document —
+    verdict, contact sheet, fresh-context scores, point-at-a-second
+    notes, machine-check failures with their way out, and the batched
+    decisions. This is the file the Studio loop copies the words
+    into."""
+    result = studio_review_check(plan)
+    lines = ["# REVIEW", ""]
+    lines.append("Verdict: **%s**" % result["verdict"].upper())
+    lines.append("")
+    lines.append("## Contact sheet (20-point checklist)")
+    lines.append("")
+    lines.append("| Check | Result | Fix |")
+    lines.append("| --- | --- | --- |")
+    for key in _STUDIO_CHECKLIST_KEYS:
+        value = result["checklist"][key]
+        note = plan.get("checklist_notes", {}).get(key, "")
+        lines.append("| %s | %s | %s |"
+                     % (_STUDIO_CHECKLIST_TITLES[key], value, note))
+    lines.append("")
+    lines.append("## Fresh-context review (8 points, pass >= %d/5)"
+                 % STUDIO_REVIEW_PASS)
+    lines.append("")
+    lines.append("| Point | Score | Level | Fix |")
+    lines.append("| --- | --- | --- | --- |")
+    for key in _STUDIO_FRESH_KEYS:
+        point = result["fresh"][key]
+        note = plan.get("fresh_notes", {}).get(key, "")
+        lines.append("| %s | %d/5 | %s | %s |"
+                     % (_STUDIO_FRESH_TITLES[key], point["score"],
+                        point["level"], note))
+    lines.append("")
+    lines.append("## Notes (point at a second)")
+    lines.append("")
+    if result["notes"]:
+        lines.append("| Time | Shot | Severity | Decision | Note |")
+        lines.append("| --- | --- | --- | --- | --- |")
+        for note in result["notes"]:
+            lines.append("| %.1f s | %s | %s | %s | %s |"
+                         % (note["time_s"], note["shot"] or "-",
+                            note["severity"], note["decision"],
+                            note["text"]))
+    else:
+        lines.append("No notes.")
+    lines.append("")
+    lines.append("## Machine check (vh catalogue)")
+    lines.append("")
+    if result["vh_failures"]:
+        for failure in result["vh_failures"]:
+            lines.append("- %s: %s — %s"
+                         % (failure["title"], failure["message"],
+                            failure["hint"]))
+    else:
+        lines.append("No machine-check failures.")
+    lines.append("")
+    lines.append("## Decisions (batched)")
+    lines.append("")
+    lines.append("- fix: %d" % result["decisions"]["fix"])
+    lines.append("- approve: %d" % result["decisions"]["approve"])
+    lines.append("- re-render: %d" % result["decisions"]["re-render"])
+    lines.append("")
+    return "\n".join(lines)
+
+
+def studio_review_report(plan):
+    """Full studio review report: the check dict plus the text summary
+    and the REVIEW.md document."""
+    result = studio_review_check(plan)
+    result["text"] = studio_review_text(plan)
+    result["review_md"] = studio_review_review_md(plan)
+    return result
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
-                     promo=None, mj_prompt=None, explainer_rubric=None):
+                     promo=None, mj_prompt=None, explainer_rubric=None,
+                     studio_review=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -1459,6 +2096,11 @@ def check_storyboard(board, layers=(), shot_tests=None,
     :func:`explainer_rubric_plan` dict; when given, the 9-dimension
     explainer quality rubric gates shipping (any dimension below
     2/5, or a mix outside -16 to -14 LUFS, blocks the film).
+    ``studio_review`` is a :func:`studio_review_plan` dict; when
+    given, the Studio review loop gates shipping: every blocker
+    (a note decided fix/re-render, a failed contact-sheet check, a
+    fresh-context point below 3/5, a vh-catalogue failure, or a mix
+    outside -16 to -14 LUFS) becomes a finding.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -1519,6 +2161,13 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "explainer_rubric", "error", 0.0, 0.0, "",
                 "%s: %s" % (blocker["dimension"], blocker["message"]),
                 blocker["hint"]))
+    if studio_review is not None:
+        for blocker in studio_review_check(studio_review)["blockers"]:
+            findings.append(Finding(
+                "studio_review", "error",
+                blocker["time_s"], blocker["time_s"], "",
+                "%s: %s" % (blocker["title"], blocker["message"]),
+                blocker["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -1527,7 +2176,7 @@ def check_report(board, layers=(), shot_tests=None,
                  frozen_signatures=None, fps=30, cinema_plans=None,
                  what_if=False, live_lyrics=None, lyric_gap_plan=None,
                  promo=None, mj_prompt=None,
-                 explainer_rubric=None) -> dict:
+                 explainer_rubric=None, studio_review=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -1535,7 +2184,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 live_lyrics=live_lyrics,
                                 lyric_gap_plan=lyric_gap_plan,
                                 promo=promo, mj_prompt=mj_prompt,
-                                explainer_rubric=explainer_rubric)
+                                explainer_rubric=explainer_rubric,
+                                studio_review=studio_review)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
