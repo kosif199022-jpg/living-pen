@@ -10,6 +10,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_typography import (
     KARAOKE_HIGHLIGHT,
+    KASHIDA_ADVANCE_EM,
+    KASHIDA_CONTRAST,
+    KASHIDA_DOT_SHIFT,
+    KASHIDA_FREQUENCY,
     LYRICS_SCROLL_ACTIVE_Y_PX,
     LYRICS_SCROLL_TRAVEL_PX,
     caption_band_9_16,
@@ -19,11 +23,14 @@ from film_typography import (
     check_karaoke_timing,
     clean_caption,
     detect_even_split,
+    justify_arabic_check,
+    justify_arabic_line,
     karaoke_frame,
     kinetic_phrase_check,
     live_lyrics_check,
     live_lyrics_frame,
     live_lyrics_plan,
+    measure_arabic_width,
     min_type_px,
     page_words,
     plain_subtitle,
@@ -34,6 +41,7 @@ from film_typography import (
     validate_caption,
     wrap_caption,
 )
+from living_pen.calligraphy import TATWEEL, kashida_slots
 
 _LINES = ["Hold on", "Stay with me", "Through the night",
           "We will find", "The morning light", "Together"]
@@ -395,6 +403,138 @@ def test_live_lyrics_scales_with_frame_height():
     assert plan["active_y_px"] == 270.0 and plan["travel_px"] == 75.0
     f = live_lyrics_frame(plan, 0.0)
     assert f["rows"][0]["y"] == 270.0 and f["rows"][1]["y"] == 345.0
+
+
+def test_kashida_advance_is_the_measured_value():
+    # Pinned to the 2026-12-08 Amiri Bold + RAQM measurement (18.5 px
+    # per tatweel at 100 px em); a silent drift means the model no
+    # longer matches the font it was measured on.
+    assert 0.18 < KASHIDA_ADVANCE_EM < 0.19
+    assert KASHIDA_FREQUENCY == 6
+    assert KASHIDA_CONTRAST == 0.8
+    assert KASHIDA_DOT_SHIFT == 0.5
+
+
+def test_measure_arabic_width_tatweel_and_marks():
+    # Two tatweels add exactly two advances; a tashkeel mark rides
+    # its base letter and adds nothing.
+    base = measure_arabic_width("الدنيا", 64.0)
+    stretched = measure_arabic_width("الدنيا" + TATWEEL * 2, 64.0)
+    assert abs((stretched - base) - 2 * KASHIDA_ADVANCE_EM * 64.0) < 1e-9
+    assert measure_arabic_width("مَ", 64.0) == measure_arabic_width(
+        "م", 64.0)
+
+
+def test_justify_fills_deficit_evenly():
+    plan = justify_arabic_line("وحبك قد عنيا", 565, 64)
+    assert plan["justified"] is True
+    assert plan["width_px"] >= 565
+    assert plan["kashida_count"] == 11
+    assert plan["text"].replace(TATWEEL, "") == "وحبك قد عنيا"
+    assert justify_arabic_check(plan) == []
+    # Round-robin: the per-slot counts differ by at most one.
+    flat = [c for row in plan["slot_counts"] for c in row]
+    assert max(flat) - min(flat) <= 1
+    assert plan["dot_shift"] == KASHIDA_DOT_SHIFT
+    assert plan["requires_shaped_render"] is True
+
+
+def test_justify_already_wide_and_no_slots():
+    wide = justify_arabic_line("وحبك قد عنيا", 100, 64)
+    assert wide["justified"] is False
+    assert wide["reason"] == "already wide enough"
+    assert wide["text"] == "وحبك قد عنيا"
+    assert justify_arabic_check(wide) == []
+    # "ورد": و / ر / د never join forward — no valid join at all.
+    assert kashida_slots("ورد") == []
+    none = justify_arabic_line("ورد", 900, 64)
+    assert none["justified"] is False
+    assert none["reason"] == "no kashida slots"
+    assert none["kashida_count"] == 0
+    assert justify_arabic_check(none) == []
+
+
+def test_justify_per_join_cap():
+    # A 10x stretch cannot be reached: every join stops at 6.
+    plan = justify_arabic_line("وحبك قد عنيا", 5000, 64)
+    assert plan["justified"] is False
+    assert plan["reason"] == "per-join cap reached"
+    flat = [c for row in plan["slot_counts"] for c in row]
+    assert flat and max(flat) == KASHIDA_FREQUENCY
+    assert justify_arabic_check(plan) == []
+
+
+def test_justify_strips_existing_tatweels_first():
+    # Kashida goes last: re-justifying a stretched line gives the
+    # same result as justifying the clean line.
+    clean = justify_arabic_line("وحبك قد عنيا", 565, 64)
+    restretched = justify_arabic_line("وحــبك قد عنيا", 565, 64)
+    assert restretched["text"] == clean["text"]
+    assert restretched["kashida_count"] == clean["kashida_count"]
+
+
+def test_justify_latin_words_untouched():
+    plan = justify_arabic_line("الخط العربي 2026", 700, 64)
+    assert plan["justified"] is True
+    latin = plan["per_word"][-1]
+    assert latin["word"] == "2026"
+    assert latin["slots"] == 0 and latin["kashidas"] == 0
+    assert justify_arabic_check(plan) == []
+
+
+def test_justify_check_catches_over_cap_join():
+    # Hand-built plan: 7 tatweels at one join of "العربي".
+    line = "العربي"
+    slots = kashida_slots(line)
+    assert slots, "expected at least one valid join"
+    text = line[:slots[0]] + TATWEEL * 7 + line[slots[0]:]
+    width = measure_arabic_width(text, 64.0)
+    plan = {"line": line, "text": text, "target_width_px": width,
+            "font_px": 64.0,
+            "natural_width_px": measure_arabic_width(line, 64.0),
+            "width_px": width, "kashida_count": 7,
+            "per_word": [{"index": 0, "word": line, "kashidas": 7,
+                          "slots": len(slots)}],
+            "slot_counts": [[7] + [0] * (len(slots) - 1)],
+            "justified": True, "reason": None,
+            "dot_shift": KASHIDA_DOT_SHIFT,
+            "requires_shaped_render": True}
+    issues = justify_arabic_check(plan)
+    assert any("7 tatweels over the 6 cap" in i for i in issues)
+
+
+def test_justify_check_catches_tatweel_at_invalid_join():
+    # A tatweel after ر (non-joining) cannot come from any valid
+    # slot distribution, so the text cannot match the slot counts.
+    line = "ورد"
+    text = "ور" + TATWEEL + "د"
+    plan = {"line": line, "text": text, "target_width_px": 200.0,
+            "font_px": 64.0,
+            "natural_width_px": measure_arabic_width(line, 64.0),
+            "width_px": measure_arabic_width(text, 64.0),
+            "kashida_count": 1,
+            "per_word": [{"index": 0, "word": line, "kashidas": 1,
+                          "slots": 0}],
+            "slot_counts": [[]], "justified": True, "reason": None,
+            "dot_shift": KASHIDA_DOT_SHIFT,
+            "requires_shaped_render": True}
+    issues = justify_arabic_check(plan)
+    assert any("does not match the recorded slot counts" in i
+               for i in issues)
+
+
+def test_justify_check_catches_uneven_and_wrong_width():
+    plan = justify_arabic_line("من وجودك انت وبس", 745, 64)
+    assert justify_arabic_check(plan) == []
+    # Claim a width the text does not have.
+    wrong = dict(plan, width_px=plan["width_px"] + 50.0)
+    assert any("width_px does not match" in i
+               for i in justify_arabic_check(wrong))
+    # Claim justified while missing the target.
+    short = dict(plan, justified=True,
+                 target_width_px=plan["width_px"] + 500.0)
+    assert any("misses the target" in i
+               for i in justify_arabic_check(short))
 
 
 if __name__ == "__main__":

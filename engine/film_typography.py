@@ -29,6 +29,14 @@ subtitles, lemomo-opuscar readcheck, open-video-edit captions):
 - caption cleaning: clean, not verbatim (stutters, cut-off words,
   drawn-out fillers and self-corrections removed; grammar fixed,
   voice kept).
+- kashida justification (textsynth Kashida model, MIT — model +
+  numbers only): an Arabic caption line is stretched to a target
+  width with tatweel (U+0640) at the joins that allow it, never by
+  splitting a word and never by widening the spaces; the stretch is
+  spread round-robin across all valid joins, at most 6 tatweels at
+  any one join, and the merged-form dot shift (0.5) means the render
+  must be shaped (RAQM) — a bare tatweel draws the bar but does not
+  move the dots. Kashida is applied LAST, after wrapping.
 
 All functions are pure Python (no rendering). Arabic text is never
 split into letters: paging and wrapping work on whole words.
@@ -38,8 +46,10 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 
-from motion_tracks import ease_in_out_cubic  # power3.inOut == cubic in-out
+from living_pen.calligraphy import TATWEEL, kashida_slots
+from motion_tracks import ease_in_out_cubic, glyph_advance_px  # power3.inOut == cubic in-out
 
 __all__ = [
     "wrap_caption",
@@ -53,6 +63,9 @@ __all__ = [
     "live_lyrics_plan",
     "live_lyrics_frame",
     "live_lyrics_check",
+    "justify_arabic_line",
+    "justify_arabic_check",
+    "measure_arabic_width",
     "min_type_px",
     "subtitle_min_px",
     "caption_safe_box",
@@ -96,6 +109,10 @@ __all__ = [
     "LYRICS_WORD_FADE_S",
     "LYRICS_WORD_FADE_FROM",
     "LYRICS_BEAT_PULSE_S",
+    "KASHIDA_FREQUENCY",
+    "KASHIDA_CONTRAST",
+    "KASHIDA_DOT_SHIFT",
+    "KASHIDA_ADVANCE_EM",
     "LYRICS_HEART_COUNT",
     "LYRICS_HEART_MIN_PX",
     "LYRICS_HEART_MAX_PX",
@@ -153,6 +170,23 @@ LYRICS_HEART_MAX_PX = 66
 LYRICS_HEART_T_S = 5.05          # burst time (source)
 LYRICS_HEART_BURST_S = 1.2       # burst hold — Pen choice: one beat
 LYRICS_ACCENT = "#ff5b79"        # coral accent
+# Kashida justification (textsynth Kashida model, MIT — model +
+# numbers only; khatt kashida-justify rule). The Pen's reading of
+# the source numbers: frequency caps how many tatweels may stack at
+# one join; contrast bounds how uneven the stretch may be (longest
+# single-join run vs the mean run); dot_shift is the merged-form
+# shift — a bare tatweel draws the bar but does NOT move the dots,
+# so justified text must be rendered shaped (RAQM), never as raw
+# glyphs. Kashida is applied LAST, after wrapping (the source's
+# orthographic_variation step strips tatweels, so re-justifying a
+# line always starts from tatweel-free text).
+KASHIDA_FREQUENCY = 6       # max tatweels at any one join
+KASHIDA_CONTRAST = 0.8      # longest run <= (1 + contrast) * mean run
+KASHIDA_DOT_SHIFT = 0.5     # merged-form dot shift; needs shaped render
+# One tatweel's advance, measured 2026-12-08 on Amiri Bold + RAQM
+# at 100 px em: 18.5 px per tatweel (word "الدنيا" 151.7 -> 188.8
+# with two tatweels; "بنعيشا" 182.2 -> 237.9 with three).
+KASHIDA_ADVANCE_EM = 0.185
 
 
 # ------------------------------------------------------------------ wrap
@@ -829,3 +863,187 @@ def subtitle_format_loss_plan(features, target):
     lost = sorted(used - _FORMAT_FEATURES[target])
     return {"target": target, "kept": kept, "lost": lost,
             "lossless": not lost}
+
+
+# ------------------------------------------------------- kashida justify
+def measure_arabic_width(text, font_px):
+    """Model width of a line in px, at ``font_px`` em.
+
+    Same advance model as the arc warp (motion_tracks): Arabic
+    0.62 em, Latin 0.55 em, space 0.30 em — except a tatweel, which
+    advances KASHIDA_ADVANCE_EM (measured 0.185 em on Amiri Bold),
+    and combining marks, which ride on their base letter (0).
+    A planning measurement, not a font metric: the renderer (RAQM)
+    owns the true width.
+    """
+    em = float(font_px)
+    if em <= 0:
+        raise ValueError("font_px must be positive")
+    total = 0.0
+    for ch in str(text):
+        if ch == TATWEEL:
+            total += KASHIDA_ADVANCE_EM * em
+        elif unicodedata.category(ch) == "Mn":
+            continue
+        else:
+            total += glyph_advance_px(ch, em)
+    return total
+
+
+def justify_arabic_line(line, target_width_px, font_px):
+    """Stretch an Arabic caption line to ``target_width_px`` with kashida.
+
+    Tatweels (U+0640) are inserted only at the joins that allow them
+    (living_pen.calligraphy.kashida_slots: a joining letter plus its
+    marks, followed by a letter) — never after a non-joining letter,
+    never inside tashkeel, never by splitting a word, and never by
+    widening the spaces. The stretch is spread round-robin across
+    all valid joins, at most KASHIDA_FREQUENCY tatweels at any one
+    join, so no single join hogs the elongation. Existing tatweels
+    are stripped first: kashida goes LAST, after wrapping.
+
+    Returns a plan: the justified ``text``, model widths, per-word
+    and per-slot kashida counts, the dot-shift requirement, and
+    ``justified`` (False with a ``reason`` when the line is already
+    wide enough, has no valid join, or the per-join cap is hit
+    before the target is reached).
+    """
+    if not isinstance(line, str) or not line.strip():
+        raise ValueError("line must be a non-empty string")
+    target = float(target_width_px)
+    em = float(font_px)
+    if target <= 0 or em <= 0:
+        raise ValueError("target_width_px and font_px must be positive")
+    base = line.replace(TATWEEL, "")
+    natural = measure_arabic_width(base, em)
+    words = base.split(" ")
+    slots_per_word = [kashida_slots(w) for w in words]
+    plan = {"line": base, "text": base, "target_width_px": target,
+            "font_px": em, "natural_width_px": natural,
+            "width_px": natural, "kashida_count": 0,
+            "per_word": [{"index": i, "word": w, "kashidas": 0,
+                          "slots": len(slots_per_word[i])}
+                         for i, w in enumerate(words)],
+            "slot_counts": [[0] * len(s) for s in slots_per_word],
+            "justified": False, "reason": None,
+            "dot_shift": KASHIDA_DOT_SHIFT,
+            "requires_shaped_render": True}
+    if natural >= target:
+        plan["reason"] = "already wide enough"
+        return plan
+    total_slots = sum(len(s) for s in slots_per_word)
+    if total_slots == 0:
+        plan["reason"] = "no kashida slots"
+        return plan
+    deficit = target - natural
+    needed = math.ceil(deficit / (KASHIDA_ADVANCE_EM * em))
+    place = min(needed, total_slots * KASHIDA_FREQUENCY)
+    counts = [[0] * len(s) for s in slots_per_word]
+    placed = 0
+    while placed < place:
+        progressed = False
+        for wi, slots in enumerate(slots_per_word):
+            for si in range(len(slots)):
+                if placed >= place:
+                    break
+                if counts[wi][si] < KASHIDA_FREQUENCY:
+                    counts[wi][si] += 1
+                    placed += 1
+                    progressed = True
+            if placed >= place:
+                break
+        if not progressed:
+            break
+    out_words, per_word = [], []
+    for wi, word in enumerate(words):
+        w = word
+        for si in range(len(slots_per_word[wi]) - 1, -1, -1):
+            c = counts[wi][si]
+            if c:
+                j = slots_per_word[wi][si]
+                w = w[:j] + TATWEEL * c + w[j:]
+        out_words.append(w)
+        per_word.append({"index": wi, "word": word,
+                         "kashidas": sum(counts[wi]),
+                         "slots": len(slots_per_word[wi])})
+    text = " ".join(out_words)
+    width = measure_arabic_width(text, em)
+    plan.update({"text": text, "width_px": width,
+                 "kashida_count": placed, "per_word": per_word,
+                 "slot_counts": counts,
+                 "justified": width >= target - 1e-9})
+    if not plan["justified"]:
+        plan["reason"] = "per-join cap reached"
+    return plan
+
+
+def justify_arabic_check(plan, tolerance_px=1.0):
+    """Validate a kashida-justification plan; returns violations ([]) .
+
+    Re-derives the justified text from the plan's own slot counts
+    and checks: the words are unchanged (tatweels stripped), every
+    tatweel sits at a valid join, no join exceeds
+    KASHIDA_FREQUENCY, the stretch is even (longest run at most
+    (1 + KASHIDA_CONTRAST) x the mean run), the recorded counts and
+    width match the text, a justified plan reaches its target, and
+    an unjustified plan says why.
+    """
+    issues = []
+    line = str(plan.get("line", ""))
+    text = str(plan.get("text", ""))
+    target = float(plan.get("target_width_px", 0) or 0)
+    em = float(plan.get("font_px", 0) or 0)
+    if em <= 0 or target <= 0:
+        return ["plan needs a positive target_width_px and font_px"]
+    base = line.replace(TATWEEL, "")
+    if text.replace(TATWEEL, "") != base:
+        issues.append("justified text changes the words")
+    words = base.split(" ")
+    slots_per_word = [kashida_slots(w) for w in words]
+    counts = plan.get("slot_counts", [])
+    if len(counts) != len(words) or any(
+            len(counts[i]) != len(slots_per_word[i])
+            for i in range(len(words))):
+        issues.append("slot_counts do not match the line's valid joins")
+        return issues
+    rebuilt = []
+    for wi, word in enumerate(words):
+        w = word
+        for si in range(len(slots_per_word[wi]) - 1, -1, -1):
+            c = counts[wi][si]
+            if c:
+                j = slots_per_word[wi][si]
+                w = w[:j] + TATWEEL * c + w[j:]
+        rebuilt.append(w)
+    if " ".join(rebuilt) != text:
+        issues.append("text does not match the recorded slot counts")
+    flat = [c for row in counts for c in row]
+    total = sum(flat)
+    if total != plan.get("kashida_count"):
+        issues.append("kashida_count does not match the slot counts")
+    if total != text.count(TATWEEL):
+        issues.append("kashida_count does not match the tatweels in text")
+    if flat and max(flat) > KASHIDA_FREQUENCY:
+        issues.append(
+            f"a join carries {max(flat)} tatweels over the "
+            f"{KASHIDA_FREQUENCY} cap")
+    runs = [c for c in flat if c > 0]
+    if runs:
+        mean_run = sum(runs) / len(runs)
+        if max(runs) > (1.0 + KASHIDA_CONTRAST) * mean_run:
+            issues.append(
+                f"stretch is uneven: longest run {max(runs)} over "
+                f"{(1.0 + KASHIDA_CONTRAST):.1f}x the mean {mean_run:.2f}")
+    width = measure_arabic_width(text, em)
+    if abs(width - float(plan.get("width_px", width))) > tolerance_px:
+        issues.append("width_px does not match the text")
+    if plan.get("dot_shift") != KASHIDA_DOT_SHIFT:
+        issues.append("dot_shift is not the merged-form value")
+    if not plan.get("requires_shaped_render"):
+        issues.append("justified text must be rendered shaped (RAQM)")
+    if plan.get("justified"):
+        if width < target - tolerance_px:
+            issues.append("plan claims justified but misses the target")
+    elif not plan.get("reason"):
+        issues.append("unjustified plan gives no reason")
+    return issues

@@ -1305,12 +1305,14 @@ MIRROR_GAP_EM = 0.08          # gap between a line and its mirror echo
 MARGIN_EM = 0.45              # composition margin around curved text
 
 
-def _glyph_advance(ch, em_px):
+def glyph_advance_px(ch, em_px):
     """Advance width of one character, in px, for arc layout.
 
     A layout approximation only — real shaping belongs to the renderer
     (HarfBuzz in khatt). Arabic letters run a little wider than Latin
-    at the same em; a space is roughly half a letter.
+    at the same em; a space is roughly half a letter. Public so the
+    caption module can measure Arabic lines with the same model
+    (see film_typography.justify_arabic_line).
     """
     code = ord(ch)
     if ch == " ":
@@ -1319,6 +1321,11 @@ def _glyph_advance(ch, em_px):
             or 0xFB50 <= code <= 0xFEFF:
         return 0.62 * em_px
     return 0.55 * em_px
+
+
+# Back-compat alias: the arc-warp code and its tests used the private
+# name before it was promoted to the shared layout model.
+_glyph_advance = glyph_advance_px
 
 
 def _chord_sagitta(advance_px, radius_px):
@@ -1338,7 +1345,7 @@ def _place_glyphs(text, radius_px, em_px, center, start_angle_rad,
     radius) the advances are scaled uniformly (tracking) so the text
     exactly fills the span. Returns (glyphs, scale, advance_total_px).
     """
-    advances = [_glyph_advance(ch, em_px) for ch in text]
+    advances = [glyph_advance_px(ch, em_px) for ch in text]
     total = sum(advances)
     natural_span = total / radius_px
     scale = span_rad / natural_span if natural_span > 0 else 1.0
@@ -1383,7 +1390,7 @@ def arc_warp_plan(text, radius_px, em_px=64.0, center=(0.0, 0.0),
         raise ValueError("em_px must be > 0")
     if direction not in (1, -1):
         raise ValueError("direction must be 1 or -1")
-    advances = [_glyph_advance(ch, em_px) for ch in text]
+    advances = [glyph_advance_px(ch, em_px) for ch in text]
     natural_span = sum(advances) / radius_px
     requested = span_rad if span_rad is not None else natural_span
     span = max(ARC_SPAN_MIN_RAD, min(ARC_SPAN_MAX_RAD, requested))
@@ -1428,7 +1435,7 @@ def ring_text_plan(text, em_px=64.0, start_radius_px=None,
         raise ValueError("start_radius_px must be > 0")
     gap = RING_GAP_EM * em_px
     min_radius = RING_MIN_RADIUS_EM * em_px
-    advance_total = sum(_glyph_advance(ch, em_px) for ch in text)
+    advance_total = sum(glyph_advance_px(ch, em_px) for ch in text)
     rings = []
     while len(rings) < RING_MAX_REPEATS:
         circumference = 2.0 * math.pi * radius

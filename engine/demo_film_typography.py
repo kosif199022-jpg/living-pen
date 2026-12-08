@@ -1,11 +1,17 @@
-"""Demo: live-lyrics scroll (motionboard lyrics-animation recipe).
+"""Demo: live-lyrics scroll (motionboard lyrics-animation recipe) +
+kashida justification (textsynth Kashida model).
 
 Renders the scroll at nine sampled times as a 3x3 contact sheet
 (360x640 thumbnails of the 1080x1920 frame) plus a JSON report with
-the plan, the sampled frames and the check result.
+the plan, the sampled frames and the check result; and a kashida
+sheet with three Arabic lyric lines before/after justification
+(Amiri Bold, shaped via RAQM) plus a JSON report with the plans,
+the model-vs-real widths and the check results.
 
 Out:  film_demo_out/live_lyrics_scroll_sheet.png
        film_demo_out/live_lyrics_scroll_report.json
+       film_demo_out/kashida_justify_sheet.png
+       film_demo_out/kashida_justify_report.json
 """
 
 import hashlib
@@ -18,11 +24,29 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from film_typography import (
+    KASHIDA_DOT_SHIFT,
     LYRICS_ACCENT,
+    justify_arabic_check,
+    justify_arabic_line,
     live_lyrics_check,
     live_lyrics_frame,
     live_lyrics_plan,
+    measure_arabic_width,
 )
+from living_pen.calligraphy import find_font
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT_DIR = os.path.join(HERE, "film_demo_out")
+FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+BG = (23, 19, 31, 255)
+CORAL = (255, 91, 121, 255)
+GREY = (150, 150, 160, 255)
+
+KASHIDA_LINES = ["وحبك قد عنيا", "الخط العربي", "من وجودك انت وبس"]
+KASHIDA_TARGET_FACTOR = 1.3  # justify to 1.3x the natural model width
+KASHIDA_FONT_PX = 64
+SHEET_W, SHEET_H = 1080, 1920
+RIGHT_X = 1020  # shared right edge: justified lines extend left
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "film_demo_out")
@@ -139,7 +163,83 @@ def main():
     print(f"report: {report_path}")
     print(f"steps: {plan['step_times']} duration: {plan['duration_s']}s")
     print(f"check: {'OK' if not violations else violations}")
-    return 0 if not violations else 1
+
+    # ---- kashida justification sheet --------------------------------
+    amiri_path = find_font()
+    if amiri_path is None:
+        raise FileNotFoundError(
+            "no Arabic font for the kashida sheet: install fonts-hosny-amiri")
+    amiri = ImageFont.truetype(
+        amiri_path, KASHIDA_FONT_PX,
+        layout_engine=ImageFont.Layout.RAQM)
+    ksheet = Image.new("RGB", (SHEET_W, SHEET_H), (10, 8, 14))
+    kd = ImageDraw.Draw(ksheet)
+    kd.text((60, 36), "kashida justification · textsynth model",
+            font=_font(30), fill=(255, 255, 255, 255))
+    kd.text((60, 82),
+            "target = 1.3x natural model width · Amiri Bold 64 · "
+            "shaped (RAQM) · dot shift 0.5",
+            font=_font(22), fill=GREY)
+    kd.line([(60, 130), (RIGHT_X, 130)], fill=(255, 91, 121, 120),
+            width=2)
+    krows, kall_ok = [], True
+    for i, line in enumerate(KASHIDA_LINES):
+        natural = measure_arabic_width(line, KASHIDA_FONT_PX)
+        target = round(natural * KASHIDA_TARGET_FACTOR)
+        kplan = justify_arabic_line(line, target, KASHIDA_FONT_PX)
+        issues = justify_arabic_check(kplan)
+        real_before = amiri.getlength(line, direction="rtl")
+        real_after = amiri.getlength(kplan["text"], direction="rtl")
+        ok = kplan["justified"] and not issues
+        kall_ok = kall_ok and ok
+        y0 = 160 + i * 560
+        kd.text((60, y0),
+                f"line {i + 1} — {kplan['kashida_count']} tatweels · "
+                f"model {kplan['natural_width_px']:.1f} -> "
+                f"{kplan['width_px']:.1f} px (target {target})",
+                font=_font(24), fill=(255, 255, 255, 255))
+        kd.text((60, y0 + 52), "original", font=_font(22), fill=GREY)
+        kd.text((RIGHT_X, y0 + 84), line, font=amiri, anchor="ra",
+                direction="rtl", fill=(255, 255, 255, 255))
+        kd.text((60, y0 + 226), "justified", font=_font(22), fill=GREY)
+        kd.text((RIGHT_X, y0 + 258), kplan["text"], font=amiri,
+                anchor="ra", direction="rtl", fill=(255, 228, 94, 255))
+        kd.text((60, y0 + 400),
+                f"real Amiri {real_before:.1f} -> {real_after:.1f} px · "
+                f"check {'OK' if not issues else issues}",
+                font=_font(22), fill=GREY)
+        kd.line([(60, y0 + 500), (RIGHT_X, y0 + 500)],
+                fill=(120, 120, 130, 255), width=1)
+        krows.append({
+            "line": line, "target_width_px": target,
+            "font_px": KASHIDA_FONT_PX,
+            "natural_model_px": round(kplan["natural_width_px"], 1),
+            "justified_model_px": round(kplan["width_px"], 1),
+            "real_before_px": round(real_before, 1),
+            "real_after_px": round(real_after, 1),
+            "kashida_count": kplan["kashida_count"],
+            "per_word": kplan["per_word"],
+            "dot_shift": kplan["dot_shift"],
+            "justified": kplan["justified"],
+            "violations": issues,
+        })
+    ksheet_path = os.path.join(OUT_DIR, "kashida_justify_sheet.png")
+    ksheet.save(ksheet_path)
+    with open(ksheet_path, "rb") as fh:
+        ksheet_sha = hashlib.sha256(fh.read()).hexdigest()
+    kreport = {"font": amiri_path, "font_px": KASHIDA_FONT_PX,
+               "target_factor": KASHIDA_TARGET_FACTOR,
+               "dot_shift": KASHIDA_DOT_SHIFT,
+               "rows": krows, "ok": kall_ok,
+               "sheet": "kashida_justify_sheet.png",
+               "sheet_sha256": ksheet_sha}
+    kreport_path = os.path.join(OUT_DIR, "kashida_justify_report.json")
+    with open(kreport_path, "w", encoding="utf-8") as fh:
+        json.dump(kreport, fh, indent=2, ensure_ascii=False)
+    print(f"kashida sheet: {ksheet_path} sha256 {ksheet_sha[:8]}...")
+    print(f"kashida report: {kreport_path}")
+    print(f"kashida check: {'OK' if kall_ok else 'VIOLATIONS'}")
+    return 0 if (not violations and kall_ok) else 1
 
 
 if __name__ == "__main__":
