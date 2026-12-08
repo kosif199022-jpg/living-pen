@@ -2401,3 +2401,22 @@
   1,887 → 1,949 lines (verified append-only, head intact).
 - Still blocked: v1.3 program rebuild awaits the owner's
   go-ahead.
+
+- Upload SHAs for this run: engine **e7e3f21** (full
+  e7e3f21e5a14c4de35083c90445a502d38083db3, parent 0378f7d,
+  film_pipeline.py, +41/−120) + skill-refs **ffd2d92** (full
+  ffd2d929353a51b169aba746ed1bf7dcceb12292, parent e7e3f21,
+  living-pen-repo.md, +82/−0); repo HEAD ffd2d92, **957 commits**
+  (955 + 2). This file's own upload SHA is recorded here locally
+  and goes up in the next run's skill-refs commit.
+
+## Verified state 2026-12-08 (skill audit run, ~11:30 +03)
+
+- **Repo:** HEAD `ffd2d92` (957 commits, verified via repo page this run; was `0378f7d`/955 before the audit run's two commits). This run uploads docs only: SKILL.md (demo-count fix, root + skill/) + this file (this section, root references/ + skill/references/) — no engine change.
+- **Skill audit:** full suite re-run live in the skill copy — film suite **1046/1046** across 22 files (18 test_film_* 923/923, incl. test_film_pipeline_v2.py 438/438, test_film_check_v2.py 92/92, test_film_typography.py 67/67, test_film_export_v2.py 41/41; + pixel_fx 33/33 + what_if 25/25 + promo 33/33 + mj_prompt 32/32); Director 67/67 + 19/19; unittest trio 86/86; beat_sync demo 120 BPM 15/15 + 160 BPM 20/20, 100%; **13 demos exit 0** (12 demo_film_* + demo_pen_director). Log: goal hidden_files/test-skill-suite-2026-12-08-1115.log. (Runner note: the script's printed total "747" undercounts the "N/N passed" files — the true total recomputed from per-file lines is 1046; the runner tally is fixed for the next run.)
+- **Stale doc fixed:** SKILL.md said "10 demo_film_*.py" in two places (lines 55, 61) — three demos landed 2026-12-08 after that count was written (demo_film_gap_treatment.py, demo_promo_writing.py, demo_mj_prompt.py); now 12 demo_film_* + demo_pen_director = 13, all exit 0. The same fix goes to skill/SKILL.md on main, which was still at the 951/951-era text (9 demos) — re-synced with the same file this run.
+- **Sync:** full-tree hash check skill vs build: differ ONLY in test_living_pen_integration.py (intentional — PenCLIRegistrationTests needs rose.py, absent from the skill tree by design); 16 film modules byte-identical build == skill == program; api-inventory.md build == skill (153 lines). audio_descriptors_test.wav absent from the program tree only — it is a generated __main__ self-test fixture (make_test_wav), not a source fixture; not a gap.
+- **Teaching corpus:** unchanged — PROGRESS.md untouched since 2026-12-07 19:44; teaching still stalled, 0 new lessons (615 / 24,022 / 6,153 main, 629 / 24,530 / 6,293 combined per the 09:15 audit).
+- **Program tree:** skill/ docs still frozen v1.2 (74/74-era) — intentionally untouched; v1.3 rebuild still blocked on the owner's go-ahead.
+- **Discovery (g) sweep this run:** 6 queued repos STUDIED (richardsondx/headless-motion MIT verified ★0 HEAD 9b113708 — JSON-scene motion + SSIM/PSNR checker, 527 tests; letuandat131/whiteboard-animation-vi CC0-1.0 verified ★342 HEAD 7c750e62 — image → whiteboard, draw/hold 70/30, 50 FPS; moriwx/FA-Kara MIT verified ★76 HEAD 168ca5f0 — Japanese karaoke forced alignment; lattifai/lattifai-skills lai-karaoke MIT verified ★32 HEAD 8d4f2e0d — 540 style combos, hard language guard; harakah-si/harakah MIT verified ★1 HEAD ba7d1cc4 — 27 Arabic motion checks HZ01–HZ27; salmandev/arabic-skills-library MIT verified ★2 HEAD 8e94cd0d — 80+ Arabic SKILL.md files). Fresh finds: karaoke-studio/karaoke-studio (HIGH, GPL-3.0 MODEL ONLY, ★101), masihsultani/whiteboard-animator (HIGH, MIT, ★273), subroy13/handanim (HIGH, MIT, ★63), edenfunf/reelmimic (HIGH, MIT, ★2,082). Discovery log 1,949 → 2,022 lines (verified append-only, head intact). Next studies: the 4 fresh finds + enraidev/lyricsenrai (MEDIUM).
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
