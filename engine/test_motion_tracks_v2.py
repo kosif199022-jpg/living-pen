@@ -23,6 +23,11 @@ from motion_tracks import (
     ease_in_quad, ease_out_quad, ease_out_cubic, ease_in_out_cubic,
     settle, wander, loop_fade_life, loop_phase_in,
     MASS_EASINGS, mass_ease, check_mass_variety,
+    ARC_SPAN_MIN_RAD, ARC_SPAN_MAX_RAD, ARC_CHORD_TOLERANCE_PX,
+    RING_GAP_EM, RING_MAX_REPEATS, RING_MIN_RADIUS_EM,
+    STAR_INNER_RATIO, MIRROR_GAP_EM, MARGIN_EM,
+    arc_warp_plan, ring_text_plan, star_points, arc_warp_check,
+    _glyph_advance,
 )
 
 
@@ -653,6 +658,150 @@ def test_riso_check_mass_variety():
             bad(); raise AssertionError("bad variety check")
         except ValueError:
             pass
+
+
+def test_arc_warp_span_clamps_low():
+    # Short text on a wide arc: natural span < 1.8 rad clamps up.
+    plan = arc_warp_plan("ab", 1000.0, em_px=64.0)
+    assert plan["span_rad"] == ARC_SPAN_MIN_RAD
+    assert plan["span_clamped"] is True
+    assert plan["span_requested_rad"] < ARC_SPAN_MIN_RAD
+
+
+def test_arc_warp_span_clamps_high():
+    # Long text on a tight arc: natural span > 2.6 rad clamps down.
+    plan = arc_warp_plan("a" * 40, 100.0, em_px=64.0)
+    assert plan["span_rad"] == ARC_SPAN_MAX_RAD
+    assert plan["span_clamped"] is True
+
+
+def test_arc_warp_glyphs_on_circle_and_tangent():
+    import math
+    plan = arc_warp_plan("hello", 200.0, em_px=64.0,
+                         center=(100.0, 50.0))
+    assert len(plan["glyphs"]) == 5
+    for g in plan["glyphs"]:
+        dist = math.hypot(g["x"] - 100.0, g["y"] - 50.0)
+        assert abs(dist - 200.0) < 1e-6
+        assert abs(g["rotation_deg"]
+                   - (math.degrees(g["angle_rad"]) + 90.0)) < 1e-6
+
+
+def test_arc_warp_angles_monotonic_both_directions():
+    # 17 glyphs at r=400: clamped span 1.8 rad, sagitta ~0.56 px < 1.5.
+    cw = arc_warp_plan("hello world hello", 400.0, em_px=64.0,
+                       direction=1)
+    ccw = arc_warp_plan("hello world hello", 400.0, em_px=64.0,
+                        direction=-1)
+    angs = [g["angle_rad"] for g in cw["glyphs"]]
+    assert all(b > a for a, b in zip(angs, angs[1:]))
+    angs = [g["angle_rad"] for g in ccw["glyphs"]]
+    assert all(b < a for a, b in zip(angs, angs[1:]))
+    assert arc_warp_check(cw)["ok"]
+    assert arc_warp_check(ccw)["ok"]
+
+
+def test_arc_warp_check_flags_sagitta_and_span():
+    # One wide glyph on a tiny arc: chord sagitta ~11 px > 1.5 px.
+    plan = arc_warp_plan("a", 20.0, em_px=64.0)
+    assert not arc_warp_check(plan)["ok"]
+    assert any("sagitta" in f for f in arc_warp_check(plan)["findings"])
+    # Tampered span outside the clamp is flagged too.
+    good = arc_warp_plan("hello", 200.0, em_px=64.0)
+    good["span_rad"] = 3.0
+    findings = arc_warp_check(good)["findings"]
+    assert any("span" in f for f in findings)
+
+
+def test_arc_warp_bad_inputs_raise():
+    for bad in (lambda: arc_warp_plan("", 200.0),
+                lambda: arc_warp_plan("hi", 0.0),
+                lambda: arc_warp_plan("hi", 200.0, em_px=0.0),
+                lambda: arc_warp_plan("hi", 200.0, direction=0)):
+        try:
+            bad(); raise AssertionError("bad arc warp accepted")
+        except ValueError:
+            pass
+    try:
+        arc_warp_check({"kind": "mystery"}); raise AssertionError("bad kind")
+    except ValueError:
+        pass
+
+
+def test_glyph_advance_model():
+    # Space narrower than a letter; Arabic wider than Latin at same em.
+    assert _glyph_advance(" ", 64.0) < _glyph_advance("a", 64.0)
+    assert _glyph_advance("ب", 64.0) > _glyph_advance("a", 64.0)
+    assert _glyph_advance("a", 64.0) == 0.55 * 64.0
+
+
+def test_ring_text_repeats_until_min_radius():
+    # em 64: rings at 64, 92.8, 121.6 — final radius >= 1.7 em (108.8).
+    plan = ring_text_plan("ab", em_px=64.0)
+    assert plan["repeat_count"] == 3
+    assert plan["gap_px"] == RING_GAP_EM * 64.0
+    assert abs(plan["final_radius_px"] - 121.6) < 1e-9
+    assert plan["final_radius_px"] >= RING_MIN_RADIUS_EM * 64.0
+    radii = [r["radius_px"] for r in plan["rings"]]
+    assert len(radii) == 3
+    assert all(abs(a - b) < 1e-9
+               for a, b in zip(radii, [64.0, 92.8, 121.6]))
+    assert arc_warp_check(plan)["ok"]
+
+
+def test_ring_text_repeats_text_around_circle():
+    # "النور" (5 Arabic letters, em 120): ring 120 px has circumference
+    # 754 px vs 372 px of text, so the text repeats 2x per ring and one
+    # glyph stays near its natural advance instead of stretching 2x.
+    plan = ring_text_plan("النور", em_px=120.0)
+    assert plan["rings"][0]["repetitions"] == 2
+    assert len(plan["rings"][0]["glyphs"]) == 5 * 2
+    natural = 0.62 * 120.0
+    for ring in plan["rings"]:
+        for g in ring["glyphs"]:
+            assert 0.5 * natural < g["advance_px"] < 1.5 * natural
+    assert arc_warp_check(plan)["ok"]
+
+
+def test_ring_text_check_flags_rule_breaks():
+    plan = ring_text_plan("ab", em_px=64.0)
+    too_many = dict(plan)
+    too_many["repeat_count"] = RING_MAX_REPEATS + 1
+    assert any("repeats" in f
+               for f in arc_warp_check(too_many)["findings"])
+    short = dict(plan)
+    short["final_radius_px"] = 10.0
+    assert any("radius" in f
+               for f in arc_warp_check(short)["findings"])
+    wide_gap = dict(plan)
+    wide_gap["gap_px"] = 999.0
+    assert any("gap" in f for f in arc_warp_check(wide_gap)["findings"])
+
+
+def test_star_points_eight_point():
+    import math
+    star = star_points(100.0)
+    assert len(star["points"]) == 16
+    assert star["inner_radius_px"] == STAR_INNER_RATIO * 100.0
+    for i, (x, y) in enumerate(star["points"]):
+        dist = math.hypot(x, y)
+        want = 100.0 if i % 2 == 0 else 42.0
+        assert abs(dist - want) < 1e-6
+    # First outer point is at the top.
+    assert abs(star["points"][0][0]) < 1e-6
+    assert star["points"][0][1] == -100.0
+
+
+def test_khatt_constants_match_study():
+    assert ARC_SPAN_MIN_RAD == 1.8
+    assert ARC_SPAN_MAX_RAD == 2.6
+    assert ARC_CHORD_TOLERANCE_PX == 1.5
+    assert RING_GAP_EM == 0.45
+    assert RING_MAX_REPEATS == 8
+    assert RING_MIN_RADIUS_EM == 1.7
+    assert STAR_INNER_RATIO == 0.42
+    assert MIRROR_GAP_EM == 0.08
+    assert MARGIN_EM == 0.45
 
 
 if __name__ == "__main__":

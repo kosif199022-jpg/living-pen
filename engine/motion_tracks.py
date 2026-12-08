@@ -36,6 +36,14 @@ Motion-language additions (from the film/animation repo studies):
   early, leaf drifts near-linear, iris area grows as its square),
   loops that fade in/out instead of wrapping the picture. Model and
   numbers only; all functions written from scratch here.
+- khatt curved calligraphy (``arc_warp_plan`` / ``ring_text_plan`` /
+  ``star_points`` / ``arc_warp_check``): Arabic text laid point-by-point
+  along an arc from glyph advances, span clamped to [1.8, 2.6] rad,
+  chord error within 1.5 px; ring text repeats outward by 0.45 em, at
+  most 8 repeats, until the radius reaches 1.7 em; the 8-point star
+  centre is two squares at 45 degrees, inner radius 0.42 x outer.
+  From the M-Alkassem/khatt study (MIT, 2026-12-08) — model and
+  numbers only; all functions written from scratch here.
 """
 import hashlib
 import math
@@ -53,7 +61,12 @@ __all__ = ["sample", "scalar", "spring_closed_form", "om_spring",
            "ease_in_quad", "ease_out_quad", "ease_out_cubic",
            "ease_in_out_cubic", "settle", "wander",
            "loop_fade_life", "loop_phase_in",
-           "MASS_EASINGS", "mass_ease", "check_mass_variety"]
+           "MASS_EASINGS", "mass_ease", "check_mass_variety",
+           "ARC_SPAN_MIN_RAD", "ARC_SPAN_MAX_RAD",
+           "ARC_CHORD_TOLERANCE_PX", "RING_GAP_EM", "RING_MAX_REPEATS",
+           "RING_MIN_RADIUS_EM", "STAR_INNER_RATIO", "MIRROR_GAP_EM",
+           "MARGIN_EM", "arc_warp_plan", "ring_text_plan", "star_points",
+           "arc_warp_check"]
 
 
 def _spring_params(stiffness, damping, mass):
@@ -1271,6 +1284,281 @@ def check_mass_variety(masses):
     return {"ok": not findings, "findings": findings}
 
 
+# ---------------------------------------------------------------------------
+# Khatt curved calligraphy: arc warp + ring text (M-Alkassem/khatt study,
+# MIT, 2026-12-08). Model and numbers only; every function written here.
+#
+# Khatt lays Arabic calligraphy along curved paths with HarfBuzz shaping;
+# the Pen keeps the shaping to the renderer and owns the geometry: each
+# glyph is placed point-by-point along the arc from its advance width,
+# the arc span is clamped, and ring repeats grow outward until the ring
+# is wide enough. Numbers below are khatt's measured parameters.
+# ---------------------------------------------------------------------------
+ARC_SPAN_MIN_RAD = 1.8        # arc warp span clamp, lower bound
+ARC_SPAN_MAX_RAD = 2.6        # arc warp span clamp, upper bound
+ARC_CHORD_TOLERANCE_PX = 1.5  # point-by-point chord error tolerance
+RING_GAP_EM = 0.45            # gap between concentric ring repeats
+RING_MAX_REPEATS = 8          # ring text repeats, at most
+RING_MIN_RADIUS_EM = 1.7      # repeat rings until radius >= 1.7 * em
+STAR_INNER_RATIO = 0.42       # 8-point star: inner radius = 0.42 * r
+MIRROR_GAP_EM = 0.08          # gap between a line and its mirror echo
+MARGIN_EM = 0.45              # composition margin around curved text
+
+
+def _glyph_advance(ch, em_px):
+    """Advance width of one character, in px, for arc layout.
+
+    A layout approximation only — real shaping belongs to the renderer
+    (HarfBuzz in khatt). Arabic letters run a little wider than Latin
+    at the same em; a space is roughly half a letter.
+    """
+    code = ord(ch)
+    if ch == " ":
+        return 0.30 * em_px
+    if 0x0600 <= code <= 0x06FF or 0x0750 <= code <= 0x077F \
+            or 0xFB50 <= code <= 0xFEFF:
+        return 0.62 * em_px
+    return 0.55 * em_px
+
+
+def _chord_sagitta(advance_px, radius_px):
+    """Sagitta of a glyph cell on its arc — chord vs arc deviation, px."""
+    half = advance_px / 2.0
+    if half >= radius_px:
+        return radius_px
+    return radius_px - math.sqrt(radius_px * radius_px - half * half)
+
+
+def _place_glyphs(text, radius_px, em_px, center, start_angle_rad,
+                  direction, span_rad):
+    """Place every glyph of *text* along an arc of *span_rad*.
+
+    Glyphs are laid point-by-point from their advance widths; when the
+    requested span differs from the natural span (total advance /
+    radius) the advances are scaled uniformly (tracking) so the text
+    exactly fills the span. Returns (glyphs, scale, advance_total_px).
+    """
+    advances = [_glyph_advance(ch, em_px) for ch in text]
+    total = sum(advances)
+    natural_span = total / radius_px
+    scale = span_rad / natural_span if natural_span > 0 else 1.0
+    glyphs = []
+    travelled = 0.0
+    for ch, adv in zip(text, advances):
+        scaled = adv * scale
+        mid = travelled + scaled / 2.0
+        angle = start_angle_rad + direction * mid / radius_px
+        x = center[0] + radius_px * math.cos(angle)
+        y = center[1] + radius_px * math.sin(angle)
+        glyphs.append({
+            "char": ch,
+            "angle_rad": angle,
+            "x": x,
+            "y": y,
+            "rotation_deg": math.degrees(angle) + 90.0 * direction,
+            "advance_px": scaled,
+            "chord_sagitta_px": _chord_sagitta(scaled, radius_px),
+        })
+        travelled += scaled
+    return glyphs, scale, total
+
+
+def arc_warp_plan(text, radius_px, em_px=64.0, center=(0.0, 0.0),
+                  start_angle_rad=-math.pi / 2, direction=1,
+                  span_rad=None):
+    """Lay *text* along an open arc (khatt arc warp).
+
+    The natural span (total advance / radius) is clamped to
+    [1.8, 2.6] rad; glyphs are placed point-by-point from their
+    advance widths, each rotated tangent to the arc (rotation =
+    angle + 90 deg). ``direction`` 1 runs counter-clockwise from the
+    start angle, -1 clockwise. Returns the plan dict; ``span_clamped``
+    says whether the requested span was outside the clamp.
+    """
+    if not text:
+        raise ValueError("text must be non-empty")
+    if radius_px <= 0:
+        raise ValueError("radius_px must be > 0")
+    if em_px <= 0:
+        raise ValueError("em_px must be > 0")
+    if direction not in (1, -1):
+        raise ValueError("direction must be 1 or -1")
+    advances = [_glyph_advance(ch, em_px) for ch in text]
+    natural_span = sum(advances) / radius_px
+    requested = span_rad if span_rad is not None else natural_span
+    span = max(ARC_SPAN_MIN_RAD, min(ARC_SPAN_MAX_RAD, requested))
+    glyphs, scale, total = _place_glyphs(
+        text, radius_px, em_px, center, start_angle_rad, direction, span)
+    return {
+        "kind": "arc",
+        "text": text,
+        "radius_px": radius_px,
+        "em_px": em_px,
+        "center": [float(center[0]), float(center[1])],
+        "direction": direction,
+        "start_angle_rad": start_angle_rad,
+        "span_rad": span,
+        "span_requested_rad": requested,
+        "span_clamped": span != requested,
+        "tracking_scale": scale,
+        "advance_total_px": total,
+        "glyphs": glyphs,
+    }
+
+
+def ring_text_plan(text, em_px=64.0, start_radius_px=None,
+                   center=(0.0, 0.0), direction=1):
+    """Repeat *text* around concentric rings (khatt ring text).
+
+    Rings start at ``start_radius_px`` (default one em) and grow by
+    0.45 em per repeat until the radius reaches 1.7 em, at most 8
+    repeats. Each ring repeats the text around the full circle as
+    many times as fit — ``repetitions`` is the round of circumference
+    / advance so one glyph stays near its natural advance instead of
+    stretching to fill the ring alone. Returns the plan dict.
+    """
+    if not text:
+        raise ValueError("text must be non-empty")
+    if em_px <= 0:
+        raise ValueError("em_px must be > 0")
+    if direction not in (1, -1):
+        raise ValueError("direction must be 1 or -1")
+    radius = start_radius_px if start_radius_px is not None else em_px
+    if radius <= 0:
+        raise ValueError("start_radius_px must be > 0")
+    gap = RING_GAP_EM * em_px
+    min_radius = RING_MIN_RADIUS_EM * em_px
+    advance_total = sum(_glyph_advance(ch, em_px) for ch in text)
+    rings = []
+    while len(rings) < RING_MAX_REPEATS:
+        circumference = 2.0 * math.pi * radius
+        reps = max(1, round(circumference / advance_total))
+        glyphs, scale, _total = _place_glyphs(
+            text * reps, radius, em_px, center, -math.pi / 2, direction,
+            2.0 * math.pi)
+        rings.append({
+            "radius_px": radius,
+            "circumference_px": circumference,
+            "repetitions": reps,
+            "tracking_scale": scale,
+            "advance_total_px": advance_total,
+            "glyphs": glyphs,
+        })
+        if radius >= min_radius:
+            break
+        radius += gap
+    return {
+        "kind": "ring",
+        "text": text,
+        "em_px": em_px,
+        "center": [float(center[0]), float(center[1])],
+        "direction": direction,
+        "gap_px": gap,
+        "min_radius_px": min_radius,
+        "repeat_count": len(rings),
+        "final_radius_px": rings[-1]["radius_px"],
+        "rings": rings,
+    }
+
+
+def star_points(radius_px, inner_ratio=STAR_INNER_RATIO,
+                center=(0.0, 0.0)):
+    """Vertices of an 8-point star — the khatt ring centre ornament.
+
+    Two squares at 45 degrees to each other: 8 outer points at
+    *radius_px*, 8 inner points at ``inner_ratio * radius_px``
+    (0.42 by default), alternating, starting at the top. Returns
+    {"points", "radius_px", "inner_radius_px"} with 16 (x, y) pairs.
+    """
+    if radius_px <= 0:
+        raise ValueError("radius_px must be > 0")
+    if not 0.0 < inner_ratio < 1.0:
+        raise ValueError("inner_ratio must be between 0 and 1")
+    inner = radius_px * inner_ratio
+    points = []
+    for k in range(8):
+        outer_a = -math.pi / 2 + k * math.pi / 4
+        inner_a = outer_a + math.pi / 8
+        points.append((center[0] + radius_px * math.cos(outer_a),
+                       center[1] + radius_px * math.sin(outer_a)))
+        points.append((center[0] + inner * math.cos(inner_a),
+                       center[1] + inner * math.sin(inner_a)))
+    return {"points": points, "radius_px": radius_px,
+            "inner_radius_px": inner}
+
+
+def arc_warp_check(plan):
+    """Validate an arc-warp or ring-text plan; {"ok", "findings"}.
+
+    Arc: span inside [1.8, 2.6] rad, one glyph per character, angles
+    strictly monotonic in the plan direction, every chord sagitta
+    within 1.5 px, rotation tangent to the arc. Ring: at most 8
+    repeats, gap exactly 0.45 em, final radius at least 1.7 em, every
+    ring covering the full circle.
+    """
+    findings = []
+    kind = (plan or {}).get("kind")
+    if kind == "arc":
+        span = plan.get("span_rad")
+        if span is None or not ARC_SPAN_MIN_RAD - 1e-9 <= span \
+                <= ARC_SPAN_MAX_RAD + 1e-9:
+            findings.append(
+                "arc span %.3f rad outside [%.1f, %.1f]"
+                % (span if span is not None else float("nan"),
+                   ARC_SPAN_MIN_RAD, ARC_SPAN_MAX_RAD))
+        glyphs = plan.get("glyphs") or []
+        if len(glyphs) != len(plan.get("text") or ""):
+            findings.append("glyph count %d != text length %d"
+                            % (len(glyphs), len(plan.get("text") or "")))
+        direction = plan.get("direction", 1)
+        angles = [g["angle_rad"] for g in glyphs]
+        for a, b in zip(angles, angles[1:]):
+            if direction == 1 and not b > a:
+                findings.append("angles not strictly increasing")
+                break
+            if direction == -1 and not b < a:
+                findings.append("angles not strictly decreasing")
+                break
+        for i, g in enumerate(glyphs):
+            if g["chord_sagitta_px"] > ARC_CHORD_TOLERANCE_PX + 1e-9:
+                findings.append(
+                    "glyph %d chord sagitta %.2f px > %.1f px"
+                    % (i, g["chord_sagitta_px"], ARC_CHORD_TOLERANCE_PX))
+            want_rot = math.degrees(g["angle_rad"]) + 90.0 * direction
+            if abs(g["rotation_deg"] - want_rot) > 1e-6:
+                findings.append("glyph %d rotation not tangent to arc"
+                                % i)
+    elif kind == "ring":
+        if plan.get("repeat_count", 0) > RING_MAX_REPEATS:
+            findings.append("ring repeats %d > %d"
+                            % (plan["repeat_count"], RING_MAX_REPEATS))
+        em = plan.get("em_px") or 0
+        if abs(plan.get("gap_px", -1) - RING_GAP_EM * em) > 1e-6:
+            findings.append("ring gap %.2f px != %.2f em (%.2f px)"
+                            % (plan.get("gap_px", -1), RING_GAP_EM,
+                               RING_GAP_EM * em))
+        if plan.get("final_radius_px", 0) < RING_MIN_RADIUS_EM * em - 1e-9:
+            findings.append("final radius %.2f px < %.1f em (%.2f px)"
+                            % (plan.get("final_radius_px", 0),
+                               RING_MIN_RADIUS_EM,
+                               RING_MIN_RADIUS_EM * em))
+        for ri, ring in enumerate(plan.get("rings") or []):
+            glyphs = ring.get("glyphs") or []
+            if not glyphs:
+                findings.append("ring %d has no glyphs" % ri)
+                continue
+            extent = abs(glyphs[-1]["angle_rad"]
+                         - glyphs[0]["angle_rad"]) \
+                + (glyphs[-1]["advance_px"] / 2.0
+                   + glyphs[0]["advance_px"] / 2.0) / ring["radius_px"]
+            if abs(extent - 2.0 * math.pi) > 1e-6:
+                findings.append("ring %d covers %.3f rad, not a full "
+                                "circle" % (ri, extent))
+    else:
+        raise ValueError("unknown plan kind: %r" % (kind,))
+    return {"ok": not findings, "findings": findings}
+
+
 def _riso_kit_demo(out_dir):
     """Demo the riso motion kit on one cue sheet; write JSON + PNG.
 
@@ -1377,9 +1665,169 @@ def _riso_kit_demo(out_dir):
     return 0
 
 
+def _arc_warp_demo(out_dir):
+    """Demo the khatt arc warp + ring text on one 9:16 sheet.
+
+    Top: "الخط العربي" warped along an arc (natural span below the
+    1.8 rad clamp, so the plan clamps and stretches tracking) with
+    its mirror echo one mirror-gap below the arc. Bottom: "النور"
+    repeated around three concentric rings with the 8-point star at
+    the centre. Writes PNG + JSON; proves determinism (two runs
+    hash-identical) and that both checks pass.
+    """
+    from PIL import Image, ImageDraw, ImageFont
+    import hashlib as _hashlib
+    import json as _json
+    import os as _os
+    _os.makedirs(out_dir, exist_ok=True)
+    width, height = 1080, 1920
+    em_arc = 64.0
+    margin = int(MARGIN_EM * em_arc)
+    arc_center = (540.0, 430.0)
+    arc_radius = 300.0
+    arc = arc_warp_plan("الخط العربي", arc_radius, em_px=em_arc,
+                        center=arc_center)
+    arc_ok = arc_warp_check(arc)
+    max_sagitta = max(g["chord_sagitta_px"] for g in arc["glyphs"])
+
+    def _font(path, px):
+        try:
+            return ImageFont.truetype(path, px)
+        except Exception:  # noqa: BLE001
+            return ImageFont.load_default()
+
+    dejavu = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    noto = "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"
+    f_big = _font(noto, 44)
+    f_med = _font(dejavu, 22)
+    f_small = _font(dejavu, 18)
+
+    img = Image.new("RGB", (width, height), (250, 248, 240))
+    d = ImageDraw.Draw(img)
+    d.text((margin, margin), "khatt arc warp + ring text",
+           font=_font(dejavu, 30), fill=(30, 30, 30))
+    d.text((margin, margin + 44), "الخط العربي",
+           font=f_big, fill=(30, 30, 30))
+
+    def _cell(glyph, outline, label):
+        ang = math.radians(glyph["rotation_deg"])
+        ux, uy = math.cos(ang), math.sin(ang)
+        vx, vy = -uy, ux
+        hw, hh = glyph["advance_px"] / 2.0, em_arc / 2.0
+        cx, cy = glyph["x"], glyph["y"]
+        pts = [(cx + s1 * hw * ux + s2 * hh * vx,
+                cy + s1 * hw * uy + s2 * hh * vy)
+               for s1, s2 in ((1, 1), (1, -1), (-1, -1), (-1, 1))]
+        d.polygon(pts, outline=outline)
+        d.text((cx - 6, cy - 9), label, font=f_small, fill=outline)
+
+    # Arc path + glyph cells.
+    a0 = arc["start_angle_rad"]
+    a1 = a0 + arc["direction"] * arc["span_rad"]
+    steps = 64
+    d.line([(arc_center[0] + arc_radius * math.cos(a0 + (a1 - a0) * i / steps),
+             arc_center[1] + arc_radius * math.sin(a0 + (a1 - a0) * i / steps))
+            for i in range(steps + 1)], fill=(180, 60, 60), width=2)
+    for i, g in enumerate(arc["glyphs"]):
+        _cell(g, (180, 60, 60), str(i))
+    # Mirror echo: same cells reflected across the mirror line, then
+    # translated so the echo's top sits on the line (a raw reflection
+    # would scatter the cells across the whole arc height).
+    mirror_line = arc_center[1] + arc_radius + MIRROR_GAP_EM * em_arc
+    d.line([(margin, mirror_line), (width - margin, mirror_line)],
+           fill=(120, 120, 180), width=1)
+    max_y = max(g["y"] for g in arc["glyphs"])
+    for i, g in enumerate(arc["glyphs"]):
+        mirrored = dict(g)
+        # Echo top sits on the mirror line: shift down by half a cell
+        # so no mirrored cell straddles the line.
+        mirrored["y"] = mirror_line + em_arc / 2.0 + (max_y - g["y"])
+        mirrored["rotation_deg"] = -g["rotation_deg"]
+        _cell(mirrored, (120, 120, 180), str(i))
+    d.text((margin, 780),
+           "arc span %.2f rad (requested %.2f, clamped=%s)"
+           % (arc["span_rad"], arc["span_requested_rad"],
+              arc["span_clamped"]),
+           font=f_med, fill=(30, 30, 30))
+    d.text((margin, 812),
+           "max sagitta %.2f px  check: %s"
+           % (max_sagitta,
+              "PASS" if arc_ok["ok"] else arc_ok["findings"]),
+           font=f_med, fill=(30, 30, 30))
+    d.text((margin, 844), "mirror gap %.1f px below arc"
+           % (MIRROR_GAP_EM * em_arc), font=f_med, fill=(30, 30, 30))
+
+    # Ring text + star centre.
+    ring_center = (540.0, 1560.0)
+    ring = ring_text_plan("النور", em_px=120.0, center=ring_center)
+    star = star_points(40.0, center=ring_center)
+    ring_ok = arc_warp_check(ring)
+    d.text((margin, 1150), "ring text: %d repeats, gap %.0f px, final "
+           "radius %.0f px  check: %s"
+           % (ring["repeat_count"], ring["gap_px"],
+              ring["final_radius_px"],
+              "PASS" if ring_ok["ok"] else ring_ok["findings"]),
+           font=f_med, fill=(30, 30, 30))
+    d.text((margin, 1182),
+           "repetitions per ring: %s"
+           % ", ".join(str(r["repetitions"]) for r in ring["rings"]),
+           font=f_med, fill=(30, 30, 30))
+    d.text((margin, 1214), "النور", font=f_big, fill=(30, 30, 30))
+    for ri, r in enumerate(ring["rings"]):
+        rr = r["radius_px"]
+        d.ellipse([ring_center[0] - rr, ring_center[1] - rr,
+                   ring_center[0] + rr, ring_center[1] + rr],
+                  outline=(40, 120, 80))
+        for gi, g in enumerate(r["glyphs"]):
+            ang = math.radians(g["rotation_deg"])
+            ux, uy = math.cos(ang), math.sin(ang)
+            vx, vy = -uy, ux
+            hw, hh = g["advance_px"] / 2.0, ring["em_px"] / 2.0
+            pts = [(g["x"] + s1 * hw * ux + s2 * hh * vx,
+                    g["y"] + s1 * hw * uy + s2 * hh * vy)
+                   for s1, s2 in ((1, 1), (1, -1), (-1, -1), (-1, 1))]
+            d.polygon(pts, outline=(40, 120, 80))
+    d.polygon(star["points"], outline=(200, 140, 20))
+
+    png_path = _os.path.join(out_dir, "arc_warp_sheet.png")
+    img.save(png_path)
+    report = {
+        "arc": {"text": arc["text"], "span_rad": arc["span_rad"],
+                "span_requested_rad": arc["span_requested_rad"],
+                "span_clamped": arc["span_clamped"],
+                "max_sagitta_px": max_sagitta,
+                "check": arc_ok},
+        "ring": {"text": ring["text"],
+                 "repeat_count": ring["repeat_count"],
+                 "repetitions": [r["repetitions"] for r in ring["rings"]],
+                 "gap_px": ring["gap_px"],
+                 "final_radius_px": ring["final_radius_px"],
+                 "check": ring_ok},
+        "star_points": len(star["points"]),
+        "mirror_gap_px": MIRROR_GAP_EM * em_arc,
+        "margin_px": margin,
+    }
+    again = arc_warp_plan("الخط العربي", arc_radius, em_px=em_arc,
+                          center=arc_center)
+    report["deterministic"] = again == arc
+    json_path = _os.path.join(out_dir, "arc_warp_report.json")
+    with open(json_path, "w") as fh:
+        _json.dump(report, fh, indent=1, ensure_ascii=False)
+    with open(json_path, "rb") as fh:
+        digest = _hashlib.sha256(fh.read()).hexdigest()
+    with open(png_path, "rb") as fh:
+        png_digest = _hashlib.sha256(fh.read()).hexdigest()
+    print("wrote", json_path, digest)
+    print("wrote", png_path, png_digest)
+    print("deterministic:", report["deterministic"],
+          "arc check:", arc_ok["ok"], "ring check:", ring_ok["ok"])
+    return 0 if (report["deterministic"] and arc_ok["ok"]
+                 and ring_ok["ok"]) else 1
+
+
 if __name__ == "__main__":
     import os as _os
     import sys as _sys
     _out = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
                          "motion_tracks_out")
-    raise SystemExit(_riso_kit_demo(_out))
+    raise SystemExit(_riso_kit_demo(_out) or _arc_warp_demo(_out))
