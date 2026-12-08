@@ -241,6 +241,8 @@ __all__ = [
     "draw_lens_shot_frame",
     "render_launch_film",
     "vo_word_budget_plan",
+    "brief_claims_check",
+    "brief_manifest_plan",
     "upgrade_manifest_plan",
     "draw_animatic_frame",
     "render_animatic",
@@ -11472,6 +11474,305 @@ def vo_word_budget_plan(script, target_seconds, aspect="9:16", wpm=150,
         return plan
     plan["ok"] = True
     plan["headroom_words"] = budget - len(words)
+    return plan
+
+
+# ---------------------------------------------------------------------------
+# Brief manifest: brief.yaml -> direction.json + staged pipeline plan.
+#
+# Model only (aaitor/skill-video-studio study, MIT -- nothing copied;
+# original code): every video starts from a brief manifest (id, mode,
+# audience, message, CTA, duration target, brand, capture, beats with
+# at_seconds, approved_claims, outputs, audio). The manifest converts
+# into the Pen's direction.json shape (idea, mood, palette, style,
+# shots) and into a stage plan where every stage leaves a different
+# inspectable artifact, so a failed capture vs a broken composition vs
+# a mastering problem is diagnosable from the artifact alone. The
+# approved_claims gate is enforced here: every claim must be stated
+# somewhere (message or a beat), and every beat must state at least
+# one approved claim unless it is marked visual/transition. The
+# silent-track-first rule is encoded in the layers stage: even a
+# silent demo gets a silent.wav artifact so the composition's
+# audio-file dependency is always satisfied.
+# ---------------------------------------------------------------------------
+
+# The three brief modes from the study.
+BRIEF_MODES = ("silent-demo", "narrated-devrel", "promo")
+# Default output profile when the brief declares none: 1080x1920 master.
+BRIEF_DEFAULT_OUTPUT = {"name": "master", "width": 1080, "height": 1920,
+                        "fps": 30}
+# Default palette (3 hex colours) when the brand carries no tokens.
+BRIEF_DEFAULT_PALETTE = ["#0f172a", "#14b8a6", "#f8fafc"]
+# Default mood per mode.
+BRIEF_DEFAULT_MOOD = {"silent-demo": "clear, quiet walkthrough",
+                      "narrated-devrel": "friendly, expert walkthrough",
+                      "promo": "bold, energetic launch"}
+# The staged pipeline: (stage, artifact, produces) in run order.
+BRIEF_STAGES = (("brief", "brief.yaml", "direction.json"),
+                ("explore", "explore_snapshot.json", "explore_snapshot.json"),
+                ("brand", "brand_tokens.json", "brand_tokens.json"),
+                ("capture", "capture.mp4", "capture.mp4"),
+                ("compose", "composition.html", "composition.html"),
+                ("layers", "audio", "audio_mix.wav"),
+                ("render", "renders/out.mp4", "renders/out.mp4"),
+                ("qa", "contact_sheet.png", "qa_report.json"),
+                ("thumbnail", "thumbnail.jpg", "thumbnail.jpg"))
+
+
+def _brief_content_words(text):
+    """Content words of a label/claim: words longer than 3 chars,
+    lightly stemmed (a trailing ``s`` is dropped, so ``syncs`` and
+    ``sync`` match) so the claims gate is not defeated by plurals."""
+    words = []
+    for raw in str(text or "").split():
+        w = raw.strip(".,;:!?()\"'").casefold()
+        if len(w) > 3:
+            if len(w) > 4 and w.endswith("s") and not w.endswith("ss"):
+                w = w[:-1]
+            words.append(w)
+    return words
+
+
+def brief_claims_check(brief):
+    """Gate a brief's beats and message against its approved_claims.
+
+    Returns ``{"ok": bool, "findings": [...], "covered_claims": [...],
+    "uncovered_claims": [...], "uncovered_beats": [...]}``. A claim is
+    covered when the message or the beat labels share at least two of
+    its content words (one, when the claim has a single content word)
+    -- the brand name itself never counts, and a lone brand word is
+    not enough to claim coverage. A beat is covered when it shares
+    that many non-brand words with a single approved claim, or when
+    its kind is ``visual`` or ``transition`` (it states nothing, by
+    design).
+    """
+    claims = [str(c).strip() for c in (brief or {}).get("approved_claims", ())
+              if str(c).strip()]
+    message = str((brief or {}).get("message", "") or "")
+    beats = list((brief or {}).get("beats", ()) or ())
+    brand = (brief or {}).get("brand") or {}
+    brand_words = set(_brief_content_words(
+        brand.get("name", "") if isinstance(brand, dict) else ""))
+    findings = []
+    covered, uncovered = [], []
+    stated = _brief_content_words(message)
+    for b in beats:
+        stated += _brief_content_words(b.get("label", ""))
+    stated_set = set(w for w in stated if w not in brand_words)
+    for claim in claims:
+        words = [w for w in _brief_content_words(claim)
+                 if w not in brand_words]
+        need = 2 if len(words) >= 2 else len(words)
+        if not words or sum(1 for w in words if w in stated_set) >= need:
+            covered.append(claim)
+        else:
+            uncovered.append(claim)
+            findings.append(f"approved claim never stated: {claim!r}")
+    uncovered_beats = []
+    claim_word_sets = []
+    for claim in claims:
+        claim_word_sets.append(
+            [w for w in _brief_content_words(claim)
+             if w not in brand_words])
+    for b in beats:
+        kind = str(b.get("kind", "") or "").strip().casefold()
+        if kind in ("visual", "transition"):
+            continue
+        label = str(b.get("label", "") or "")
+        words = set(w for w in _brief_content_words(label)
+                    if w not in brand_words)
+        hit = False
+        for claim_words in claim_word_sets:
+            need = 2 if len(claim_words) >= 2 else len(claim_words)
+            if claim_words and len(words & set(claim_words)) >= need:
+                hit = True
+                break
+        if words and not hit:
+            uncovered_beats.append(label)
+            findings.append(
+                f"beat {label!r} states nothing from approved_claims "
+                "-- approve the claim or mark the beat visual")
+    return {"ok": not findings, "findings": findings,
+            "covered_claims": covered, "uncovered_claims": uncovered,
+            "uncovered_beats": uncovered_beats}
+
+
+def brief_manifest_plan(brief, fps=30):
+    """Convert a brief manifest into a direction + staged pipeline plan.
+
+    *brief* mirrors the study's brief.yaml schema: ``id`` (str),
+    ``mode`` (one of BRIEF_MODES), ``audience`` (str), ``message``
+    (str, the one-line idea), ``cta`` (``{"title", "url"}``, required
+    for promo), ``duration_target_seconds`` (2..600), ``brand``
+    (``{"name", "tokens"}``), ``capture`` (``{"url", "viewport"}``,
+    optional), ``beats`` (``[{"label", "at_seconds", "kind"}]``,
+    strictly increasing ``at_seconds`` inside the duration),
+    ``approved_claims`` (list of str), ``outputs`` (profiles,
+    default one 1080x1920 master), ``audio`` (``{"music",
+    "narration", "subtitles"}``; narration required for
+    narrated-devrel). Beats become shots: each shot starts at its
+    beat's ``at_seconds`` and runs until the next beat (the last runs
+    to the duration target). Returns ``{"ok": bool, "errors": [...],
+    "direction": {...}, "stages": [...], "claims": {...}}``; on any
+    structural error ``direction``/``stages`` are empty and the
+    errors name what to fix. Renders nothing.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "direction": {},
+            "stages": [], "claims": {}, "local_only": True,
+            "paid_routes": False}
+    brief = brief if isinstance(brief, dict) else {}
+    brief_id = str(brief.get("id", "") or "").strip()
+    if not brief_id:
+        errors.append("id must be a non-empty string")
+    mode = str(brief.get("mode", "") or "").strip()
+    if mode not in BRIEF_MODES:
+        errors.append(f"mode must be one of {', '.join(BRIEF_MODES)}")
+    audience = str(brief.get("audience", "") or "").strip()
+    if not audience:
+        errors.append("audience must be a non-empty string")
+    message = str(brief.get("message", "") or "").strip()
+    if not message:
+        errors.append("message must be a non-empty string")
+    target = brief.get("duration_target_seconds")
+    if not _scene_json_number(target) or not 2 <= float(target) <= 600:
+        errors.append("duration_target_seconds must be 2..600")
+        target = None
+    brand = brief.get("brand") or {}
+    brand_name = str(brand.get("name", "") or "").strip() \
+        if isinstance(brand, dict) else ""
+    if not brand_name:
+        errors.append("brand.name must be a non-empty string")
+    beats = brief.get("beats") or []
+    if not isinstance(beats, list) or not beats:
+        errors.append("beats must be a non-empty list")
+        beats = []
+    rows = []
+    prev = -1.0
+    for b in beats:
+        if not isinstance(b, dict):
+            errors.append("each beat must be a dict")
+            continue
+        label = str(b.get("label", "") or "").strip()
+        at = b.get("at_seconds")
+        if not label:
+            errors.append("each beat needs a non-empty label")
+        if not _scene_json_number(at) or float(at) < 0:
+            errors.append(f"beat {label!r} needs at_seconds >= 0")
+            continue
+        at = float(at)
+        if at <= prev:
+            errors.append(
+                f"beat {label!r} at_seconds must increase "
+                f"(got {at}, previous {prev})")
+        if target is not None and at >= float(target):
+            errors.append(
+                f"beat {label!r} at_seconds {at} must be inside "
+                f"duration_target_seconds {target}")
+        prev = at
+        rows.append({"label": label, "at_seconds": at,
+                     "kind": str(b.get("kind", "") or "").strip() or "claim"})
+    cta = brief.get("cta") or {}
+    cta_title = str(cta.get("title", "") or "").strip() \
+        if isinstance(cta, dict) else ""
+    cta_url = str(cta.get("url", "") or "").strip() \
+        if isinstance(cta, dict) else ""
+    if mode == "promo" and (not cta_title or not cta_url):
+        errors.append("promo mode needs cta.title and cta.url")
+    audio = brief.get("audio") or {}
+    if not isinstance(audio, dict):
+        errors.append("audio must be a dict")
+        audio = {}
+    if mode == "narrated-devrel" and not str(
+            audio.get("narration", "") or "").strip():
+        errors.append("narrated-devrel mode needs audio.narration")
+    outputs = brief.get("outputs") or [dict(BRIEF_DEFAULT_OUTPUT)]
+    if not isinstance(outputs, list) or not outputs:
+        errors.append("outputs must be a non-empty list")
+        outputs = [dict(BRIEF_DEFAULT_OUTPUT)]
+    out_rows = []
+    for o in outputs:
+        if not isinstance(o, dict) or not str(o.get("name", "")).strip():
+            errors.append("each output needs a name")
+            continue
+        w, h, f = int(o.get("width", 0) or 0), int(o.get("height", 0) or 0), \
+            int(o.get("fps", 0) or 0)
+        if w <= 0 or h <= 0 or f <= 0:
+            errors.append(
+                f"output {o.get('name')!r} needs width/height/fps > 0")
+            continue
+        out_rows.append({"name": str(o["name"]).strip(), "width": w,
+                         "height": h, "fps": f})
+    if errors:
+        return plan
+    fps = int(fps)
+    if fps <= 0:
+        errors.append("fps positive")
+        return plan
+    # Beats -> shots: each shot runs from its beat to the next beat
+    # (the last runs to the duration target).
+    shots = []
+    for i, r in enumerate(rows):
+        start = r["at_seconds"]
+        end = rows[i + 1]["at_seconds"] if i + 1 < len(rows) \
+            else float(target)
+        shots.append({"shot": f"s{i + 1:02d}", "description": r["label"],
+                      "start_seconds": round(start, 6),
+                      "duration_seconds": round(end - start, 6),
+                      "kind": r["kind"], "characters": [],
+                      "living": []})
+    tokens = brand.get("tokens") or {} if isinstance(brand, dict) else {}
+    palette = []
+    for key in ("primary", "accent", "paper"):
+        value = str(tokens.get(key, "") or "").strip()
+        if value:
+            palette.append(value)
+    if len(palette) < 3:
+        palette = (palette + BRIEF_DEFAULT_PALETTE)[:3]
+    claims = brief_claims_check(brief)
+    direction = {"id": brief_id, "mode": mode, "audience": audience,
+                 "message": message, "idea": message,
+                 "mood": str(brief.get("mood", "") or "").strip()
+                 or BRIEF_DEFAULT_MOOD[mode],
+                 "palette": palette,
+                 "style": str(brief.get("style", "") or "").strip()
+                 or "drawn",
+                 "cta": {"title": cta_title, "url": cta_url}
+                 if cta_title or cta_url else None,
+                 "duration_target_seconds": float(target),
+                 "brand": {"name": brand_name, "tokens": dict(tokens)},
+                 "capture": dict(brief.get("capture") or {}),
+                 "beats": [{"label": r["label"],
+                            "at_seconds": r["at_seconds"],
+                            "kind": r["kind"]} for r in rows],
+                 "shots": shots,
+                 "approved_claims": [str(c).strip() for c in
+                                     brief.get("approved_claims", ())
+                                     if str(c).strip()],
+                 "outputs": out_rows,
+                 "audio": {"music": str(audio.get("music", "") or ""),
+                           "narration": str(audio.get("narration", "")
+                                           or ""),
+                           "subtitles": [str(s) for s in
+                                         audio.get("subtitles", ()) or []]}}
+    # Stage plan: one inspectable artifact per stage; the layers stage
+    # always produces an audio artifact -- silent.wav for a silent
+    # demo (silent-track-first), audio_mix.wav otherwise.
+    stages = []
+    for i, (name, artifact, produces) in enumerate(BRIEF_STAGES):
+        if name == "layers":
+            artifact = "silent.wav" if mode == "silent-demo" \
+                else "audio_mix.wav"
+            produces = artifact
+        stages.append({"stage": name, "artifact": artifact,
+                       "produces": produces,
+                       "depends_on": [BRIEF_STAGES[i - 1][0]] if i else []})
+    plan["direction"] = direction
+    plan["stages"] = stages
+    plan["claims"] = claims
+    plan["ok"] = claims["ok"]
+    if not claims["ok"]:
+        errors.extend(claims["findings"])
     return plan
 
 

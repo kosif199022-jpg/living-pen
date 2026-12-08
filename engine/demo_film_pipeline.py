@@ -36,7 +36,8 @@ Out:  film_demo_out/pipeline_plan.json, whiteboard_input.png,
       wireframe_reveal/wireframe_reveal.mp4
       + wireframe_reveal_report.json,
       reel_manifest/reel_manifest.mp4
-      + reel_manifest.json + reel_manifest_report.json.
+      + reel_manifest.json + reel_manifest_report.json,
+      brief_direction.json + brief_report.json.
 """
 import json
 import os
@@ -47,6 +48,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from film_pipeline import (animatic_plan, audiobook_timings_plan,
                            anatomy_figure_plan,
                            beat_grid_plan,
+                           brief_manifest_plan,
                            causal_arc_plan, check_audiobook_timings,
                            check_word_alignment,
                            concept_contract_plan,
@@ -2476,6 +2478,57 @@ def main():
               "w", encoding="utf-8") as fh:
         json.dump(manifest_video, fh, indent=2, ensure_ascii=False)
 
+    # Brief manifest: a brief.yaml-style brief becomes a direction.json
+    # plus a staged plan with one inspectable artifact per stage
+    # (skill-video-studio model). The Acme walkthrough is the study's
+    # worked example: 24 s narrated-devrel, 4 beats, 3 approved claims.
+    acme_brief = {
+        "id": "acme-walkthrough", "mode": "narrated-devrel",
+        "audience": "developers",
+        "message": "Acme syncs your work in one click, even offline.",
+        "cta": {"title": "Try Acme free",
+                "url": "https://example.invalid/acme"},
+        "duration_target_seconds": 24,
+        "brand": {"name": "Acme",
+                  "tokens": {"primary": "#0f172a", "accent": "#14b8a6",
+                             "paper": "#f8fafc"}},
+        "capture": {"url": "https://example.invalid/acme",
+                    "viewport": "1280x720"},
+        "beats": [{"label": "Acme dashboard opens", "at_seconds": 0.0,
+                   "kind": "visual"},
+                  {"label": "Sync in one click", "at_seconds": 3.0},
+                  {"label": "Works offline", "at_seconds": 9.0},
+                  {"label": "Try Acme free", "at_seconds": 18.0}],
+        "approved_claims": ["Acme syncs in one click",
+                            "Acme works offline", "Try Acme free"],
+        "outputs": [{"name": "master", "width": 1080, "height": 1920,
+                     "fps": 30}],
+        "audio": {"music": "corporate", "narration": "leah",
+                  "subtitles": ["en", "es"]}}
+    brief_plan = brief_manifest_plan(acme_brief)
+    assert brief_plan["ok"], brief_plan["errors"]
+    assert len(brief_plan["direction"]["shots"]) == 4
+    assert len(brief_plan["stages"]) == 9
+    brief_direction_path = os.path.join(OUT_DIR, "brief_direction.json")
+    with open(brief_direction_path, "w", encoding="utf-8") as fh:
+        json.dump(brief_plan["direction"], fh, indent=2,
+                  ensure_ascii=False)
+    brief_report_path = os.path.join(OUT_DIR, "brief_report.json")
+    with open(brief_report_path, "w", encoding="utf-8") as fh:
+        json.dump({"id": brief_plan["direction"]["id"],
+                   "ok": brief_plan["ok"],
+                   "stages": brief_plan["stages"],
+                   "claims": brief_plan["claims"]}, fh, indent=2,
+                  ensure_ascii=False)
+    print("brief_manifest:", brief_plan["direction"]["id"],
+          len(brief_plan["direction"]["shots"]), "shots,",
+          len(brief_plan["stages"]), "stages,",
+          "claims covered:",
+          len(brief_plan["claims"]["covered_claims"]), "of",
+          len(acme_brief["approved_claims"]))
+    print("wrote", brief_direction_path)
+    print("wrote", brief_report_path)
+
     out = os.path.join(OUT_DIR, "pipeline_plan.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump({"board": {"title": board.title, "fps": board.fps,
@@ -2518,6 +2571,7 @@ def main():
                    "read_timing": _timing_video,
                    "wireframe_reveal": wire_video,
                    "reel_manifest": manifest_video,
+                   "brief_manifest": brief_plan,
                    "delivery": delivery_video}, fh, indent=2)
     print("wrote", out)
     return 0

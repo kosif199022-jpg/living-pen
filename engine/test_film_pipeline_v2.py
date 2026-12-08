@@ -10,7 +10,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_pipeline import (  # noqa: E402
     ACCEPTANCE_TESTS, AUDIO_FIRST_IMAGE_S, MAX_REVIEW_ROUNDS,
-    SAMPLE_SHOT_ID, SHOTBOOK_FACES, frame_zero_poster, image_windows,
+    SAMPLE_SHOT_ID, SHOTBOOK_FACES, BRIEF_MODES, brief_claims_check,
+    brief_manifest_plan, frame_zero_poster, image_windows,
     keep_flag, layout_rhythm_check, make_shot, make_shotbook,
     make_storyboard, never_put_back, one_hero_per_line,
     run_three_tests, sample_shot_gate, segmented_master_plan,
@@ -12253,6 +12254,128 @@ def test_smoothstep_single_canonical():
     for gone in ("_walkthrough_smoothstep", "_doodle_smoothstep",
                  "_ew_smoothstep", "_pr_smoothstep"):
         assert not hasattr(film_pipeline, gone), gone
+
+
+def _acme_brief(**overrides):
+    brief = {"id": "acme-walkthrough", "mode": "narrated-devrel",
+             "audience": "developers",
+             "message": "Acme syncs your work in one click, even offline.",
+             "cta": {"title": "Try Acme free",
+                     "url": "https://example.invalid/acme"},
+             "duration_target_seconds": 24,
+             "brand": {"name": "Acme",
+                       "tokens": {"primary": "#0f172a",
+                                  "accent": "#14b8a6",
+                                  "paper": "#f8fafc"}},
+             "capture": {"url": "https://example.invalid/acme",
+                         "viewport": "1280x720"},
+             "beats": [{"label": "Acme dashboard opens", "at_seconds": 0.0,
+                        "kind": "visual"},
+                       {"label": "Sync in one click", "at_seconds": 3.0},
+                       {"label": "Works offline", "at_seconds": 9.0},
+                       {"label": "Try Acme free", "at_seconds": 18.0}],
+             "approved_claims": ["Acme syncs in one click",
+                                 "Acme works offline", "Try Acme free"],
+             "outputs": [{"name": "master", "width": 1080,
+                          "height": 1920, "fps": 30}],
+             "audio": {"music": "corporate", "narration": "leah",
+                       "subtitles": ["en", "es"]}}
+    brief.update(overrides)
+    return brief
+
+
+def test_brief_manifest_plan_ok():
+    plan = brief_manifest_plan(_acme_brief())
+    assert plan["ok"] is True and plan["errors"] == []
+    direction = plan["direction"]
+    assert direction["id"] == "acme-walkthrough"
+    assert direction["mode"] == "narrated-devrel"
+    assert direction["idea"] == direction["message"]
+    assert direction["palette"] == ["#0f172a", "#14b8a6", "#f8fafc"]
+    assert [(s["shot"], s["start_seconds"], s["duration_seconds"])
+            for s in direction["shots"]] == [
+        ("s01", 0.0, 3.0), ("s02", 3.0, 6.0),
+        ("s03", 9.0, 9.0), ("s04", 18.0, 6.0)]
+    assert [s["stage"] for s in plan["stages"]] == [
+        "brief", "explore", "brand", "capture", "compose", "layers",
+        "render", "qa", "thumbnail"]
+    # One inspectable artifact per stage; narrated mode mixes audio.
+    assert plan["stages"][5]["artifact"] == "audio_mix.wav"
+    assert plan["claims"]["ok"] is True
+    assert plan["claims"]["covered_claims"] == [
+        "Acme syncs in one click", "Acme works offline", "Try Acme free"]
+
+
+def test_brief_manifest_plan_silent_track_first():
+    brief = _acme_brief(mode="silent-demo")
+    brief["audio"] = {"music": "", "narration": "", "subtitles": []}
+    plan = brief_manifest_plan(brief)
+    assert plan["ok"] is True
+    layers = [s for s in plan["stages"] if s["stage"] == "layers"][0]
+    assert layers["artifact"] == "silent.wav"
+    assert layers["produces"] == "silent.wav"
+
+
+def test_brief_manifest_plan_refusals():
+    base = _acme_brief()
+    cases = [
+        ("bad mode", {"mode": "live"}),
+        ("missing message", {"message": "  "}),
+        ("missing brand", {"brand": {}}),
+        ("no beats", {"beats": []}),
+        ("beat out of order",
+         {"beats": [{"label": "Sync in one click", "at_seconds": 3.0},
+                    {"label": "Acme dashboard opens", "at_seconds": 0.0}]}),
+        ("beat past duration",
+         {"beats": [{"label": "Acme dashboard opens", "at_seconds": 0.0},
+                    {"label": "Try Acme free", "at_seconds": 24.0}]}),
+        ("duration too short", {"duration_target_seconds": 1}),
+        ("promo without cta",
+         {"mode": "promo", "cta": {}}),
+        ("narrated without narration",
+         {"audio": {"music": "corporate", "narration": "",
+                    "subtitles": []}}),
+        ("empty id", {"id": ""}),
+    ]
+    for name, override in cases:
+        plan = brief_manifest_plan(_acme_brief(**override))
+        assert plan["ok"] is False, name
+        assert plan["errors"], name
+        assert plan["direction"] == {} and plan["stages"] == [], name
+
+
+def test_brief_claims_check_findings():
+    # Claim never stated anywhere + beat stating nothing approved.
+    brief = _acme_brief(
+        message="Acme syncs your work in one click.",
+        beats=[{"label": "The sky is blue", "at_seconds": 0.0},
+               {"label": "Sync in one click", "at_seconds": 3.0}],
+        approved_claims=["Acme syncs in one click",
+                         "Acme works offline"])
+    check = brief_claims_check(brief)
+    assert check["ok"] is False
+    assert check["uncovered_claims"] == ["Acme works offline"]
+    assert check["uncovered_beats"] == ["The sky is blue"]
+    assert len(check["findings"]) == 2
+    # A visual beat states nothing by design and is not flagged.
+    brief["beats"].append({"label": "Logo sting", "at_seconds": 9.0,
+                           "kind": "visual"})
+    check = brief_claims_check(brief)
+    assert check["uncovered_beats"] == ["The sky is blue"]
+    # The full plan carries the same findings as errors.
+    plan = brief_manifest_plan(brief)
+    assert plan["ok"] is False
+    assert any("never stated" in e for e in plan["errors"])
+    assert any("states nothing" in e for e in plan["errors"])
+
+
+def test_brief_manifest_plan_deterministic():
+    import json
+    first = brief_manifest_plan(_acme_brief())
+    second = brief_manifest_plan(_acme_brief())
+    assert json.dumps(first, sort_keys=True) == \
+        json.dumps(second, sort_keys=True)
+    assert BRIEF_MODES == ("silent-demo", "narrated-devrel", "promo")
 
 
 if __name__ == "__main__":
