@@ -1855,3 +1855,70 @@
   Discovery log 1,300 → 1,369 lines (verified append-only, head
   intact).
 - Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+- **Uploaded this run (2026-12-08 ~07:00 +03):** engine `079b5ca`
+  (full 079b5ca03e0a3147fddddf90370e063b376402db, parent 88454ac,
+  film_typography.py + film_check.py + test_film_typography.py +
+  test_film_check_v2.py + demo_film_typography.py, +623/−6) + SKILL.md
+  `d0bed74` (full d0bed744f7ae63d659743ad38215d3a6c6455b14, parent
+  079b5ca, +129/−25) + docs `9da11f9` (full
+  9da11f923e67f61e3b764b242262ccebf472cab1, parent d0bed74,
+  api-inventory.md, +2/−1) + skill-refs `adad55a` (full
+  adad55a25cd3699bbcc31944309e1e9f43e1cdf7, parent 9da11f9,
+  api-inventory.md + living-pen-repo.md, +107/−1); ls-remote verified
+  HEAD adad55a, **920 commits** (916 + 4); parent chain 88454ac →
+  079b5ca → d0bed74 → 9da11f9 → adad55a. This file's own upload SHA
+  (`adad55a`) is recorded here locally and goes up in the next run's
+  skill-refs commit.
+
+## Verified state 2026-12-08 (skill audit run, this skill rotation)
+
+- **Skill audit 2026-12-08 ~07:15 +03 (run live, skill copy):** film
+  suite **951/951** across 20 files (18 test_film_*: audio 10/10 +
+  30/30, camera 12/12 + 27/27, character 12/12 + 52/52, check 12/12
+  + 89/89, composite 11/11 + 45/45, export 8/8 + 41/41, lighting
+  11/11 + 20/20, pipeline 8/8 + 432/432, styles 27/27, typography
+  46/46; + pixel_fx 33/33 + what_if 25/25), director 67/67 + 19/19,
+  unittest trio 86/86, beat_sync demo OK (120 BPM 15/15 + 160 BPM
+  20/20, 100%), all 10 demos (9 demo_film_*.py + demo_pen_director.py)
+  exit 0. SKILL.md line-55 re-verification claim true again.
+- **NO STALE DOCS:** 951/951 appears 3 times (line 55, film-pipeline
+  bullet, live-lyrics bullet — all current); the 857/857, 866/866,
+  869/869, 927/927, 934/934, 939/939 occurrences are all dated history
+  bullets. skill.yaml still says the 615-lesson corpus.
+- **SYNC:** 13 film modules (film_pipeline, film_check,
+  film_typography, film_export, film_camera, film_styles, film_audio,
+  film_character, film_composite, film_lighting, motion_tracks,
+  beat_sync, pen_director) byte-identical build == skill == program;
+  api-inventory.md build == skill (149 lines). Program-tree
+  skill/references + SKILL.md still frozen v1.2 (v1.3 blocked) —
+  intentionally untouched.
+- **CAUGHT + FIXED MID-RUN (1, my own runner):** `python3 -m unittest
+  test_film_*` runs **0 tests** — these are plain-function runners,
+  not unittest TestCases — so the suite must be run as scripts
+  (`python3 test_film_*.py`); the first attempt reported 0/0 everywhere
+  and was re-run correctly (951/951). Recorded so future counters do
+  not repeat it.
+- **Discovery (g, this run):** M-Alkassem/khatt STUDIED (MIT verified
+  — raw LICENSE is the full MIT text, © 2026 Khatt contributors; the
+  repo-page Licence field shows Other/NOASSERTION, the LICENSE file
+  governs; fonts OFL 1.1 excluded — ★0, HEAD f82a36eb — PORT HIGH;
+  HarfBuzz animated Arabic calligraphy: EM = 100 units, lineHeight =
+  (ascender − descender + lineGap) × scale, visual-order glyphs
+  re-sorted by cluster for reading order, max 4 lines, arc warp span
+  clamp 1.8–2.6 rad point-by-point at tolerance 1.5, ring gap
+  EM×0.45 with text repeated ≤ 8× until radius ≥ EM×1.7, 8-point star
+  centre = two squares rotated 45° with inner squares at 0.42×r,
+  mirror gap EM×0.08, default margin 0.45×EM, stagger spread =
+  min(1.8 s, 0.14 s × (steps−1)) in RTL reading order, seek-deterministic
+  animation via `animation-delay: calc(var(--d) − var(--seek))` +
+  fill-mode both, ink trace 1.1 s + fill 0.7 s starting at stagger +
+  trace×0.8); fresh sweep NEW: DrEssam97/khatt (HIGH, MIT, ★8 —
+  Pillow/OpenCV/moviepy Arabic text, kashida-justify, word_captions
+  from Whisper timings), abdulmanan69/qalam-studio (HIGH, MIT, ★2 —
+  glyph body/dot/mark decomposition, keep-dots-with-letter lock),
+  hmzdot/textsynth (MEDIUM, MIT, ★0 — Perso-Arabic synthesis,
+  KashidaForms dot_shift 0.5, ink-distress params); NVIDIA MotionBricks
+  surfaced by search but NOT VERIFIED — recorded only, needs direct
+  repo-page verification before any use. Discovery log 1,369 → 1,409
+  lines (verified append-only, head intact).
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
