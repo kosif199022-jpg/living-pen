@@ -1606,6 +1606,42 @@ def test_state_replay_wired_bad_blocks():
                for f in report["findings"])
 
 
+# --- JSON-ops whiteboard protocol (whiteboard-ai-tutor model) -----------
+
+def _wb_ops_board_steps(label_point):
+    return [
+        {"title": "Supply meets demand", "say": "The curves cross at E.",
+         "ops": [
+             {"op": "line", "id": "supply", "from": [200, 700], "to": [1400, 200]},
+             {"op": "line", "id": "demand", "from": [200, 200], "to": [1400, 700]},
+             {"op": "write", "id": "label-e", "text": "E", "at": [812, 428], "size": 36,
+              "anchor": {"target": "supply", "point": label_point}},
+         ]},
+    ]
+
+
+def test_whiteboard_ops_wired_good_passes():
+    from whiteboard_doodle import wb_ops_parse
+    good = wb_ops_parse(_wb_ops_board_steps([800, 450]))
+    report = check_report(_rel_board(), whiteboard_ops=good)
+    assert report["passed"] is True
+    assert report["errors"] == 0
+
+
+def test_whiteboard_ops_wired_bad_blocks():
+    from whiteboard_doodle import wb_ops_parse
+    bad = wb_ops_parse(_wb_ops_board_steps([900, 550]))
+    report = check_report(_rel_board(), whiteboard_ops=bad)
+    assert report["passed"] is False
+    assert report["errors"] == 1
+    assert all(f["rule"] == "whiteboard_ops"
+               for f in report["findings"])
+    assert any("label-off-figure" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("move the anchor")
+               for f in report["findings"])
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

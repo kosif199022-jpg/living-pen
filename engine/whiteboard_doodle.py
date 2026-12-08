@@ -26,6 +26,24 @@ Design (from the skill's rules):
 
 No network, no fonts, no engine imports: numpy + Pillow only.
 Self-test: python3 whiteboard_doodle.py  (exit 0)
+
+JSON-ops whiteboard protocol (molly554/whiteboard-ai-tutor model, MIT —
+model + numbers only, no code copied): an LLM never touches a canvas, it
+streams JSON ops and a player renders them as handwriting. The Pen's
+contract is the same 6 ops (``write``, ``line``, ``rect``, ``ellipse``,
+``path``, ``erase``) on a 1600x900 board; one step = narration line + ops
+list; every object carries an id, a type, a bbox and its text, so a later
+step can erase or annotate by id (board state on interrupt). Ops draw at
+500 px/s of stroke (write: 0.06 s/char, min 0.5 s; erase: 0.3 s), and
+``wb_ops_frame(plan, t)`` is a pure function of time, like every Pen
+frame function.
+
+Figure-agrees-with-text gate (the tutor benchmark's #1 failure mode:
+12 of 20 failed boards had words right and pictures wrong): a ``write``
+op may anchor its label to a point on a figure (``anchor: {target, point}``)
+and ``wb_ops_check`` measures the point's distance to that figure —
+within 20 px passes, 20-35 px warns, beyond 35 px fails. A label that
+names a figure it does not sit on is the error this gate exists to catch.
 """
 from __future__ import annotations
 
@@ -33,9 +51,10 @@ import hashlib
 import json
 import math
 import os
+import zlib
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 BLACK = (20, 20, 20)
 RED = (200, 40, 40)
@@ -43,6 +62,18 @@ BLUE = (40, 90, 200)
 GREEN = (40, 160, 70)
 ACCENTS = {"red": RED, "blue": BLUE, "green": GREEN}
 WHITE = (255, 255, 255)
+
+# --- JSON-ops whiteboard protocol (whiteboard-ai-tutor model) -------------
+WB_BOARD_W = 1600
+WB_BOARD_H = 900
+WB_OPS = ("write", "line", "rect", "ellipse", "path", "erase")
+WB_STROKE_PX_PER_S = 500.0
+WB_WRITE_S_PER_CHAR = 0.06
+WB_WRITE_MIN_S = 0.5
+WB_ERASE_S = 0.3
+WB_LABEL_OK_PX = 20.0
+WB_LABEL_FAIL_PX = 35.0
+WB_OPS_FORMAT = "living-pen-wb-ops/1"
 
 
 def _wobble(points, seed, amp=1.6):
@@ -236,6 +267,410 @@ def render_board(scenes, path, width=1280, height=720):
     return ink, digest
 
 
+# --- JSON-ops whiteboard protocol ----------------------------------------
+# Ops (whiteboard-ai-tutor's 6-op vocabulary, same names and board):
+#   write:   {"op": "write", "id": "t1", "text": "E", "at": [x, y],
+#             "size": 28, "anchor": {"target": "l1", "point": [x, y]}}
+#            "at" is the top-left of the text box; "anchor" says the label
+#            marks that point on the target figure (see wb_ops_check).
+#   line:    {"op": "line", "id": "l1", "from": [x1, y1], "to": [x2, y2]}
+#   rect:    {"op": "rect", "id": "r1", "at": [x, y], "w": w, "h": h}
+#   ellipse: {"op": "ellipse", "id": "e1", "at": [cx, cy], "rx": rx, "ry": ry}
+#   path:    {"op": "path", "id": "p1", "points": [[x, y], ...]}
+#   erase:   {"op": "erase", "id": "x1", "target": "l1"}
+# A step is {"title": ..., "say": ..., "ops": [...]} — narration + ops.
+# "colour"/"accent" is optional on any drawing op (black default).
+
+
+def _wb_point(v, what):
+    if (not isinstance(v, (list, tuple)) or len(v) != 2
+            or not all(isinstance(c, (int, float)) and math.isfinite(c) for c in v)):
+        raise ValueError(f"{what} must be [x, y] numbers, got {v!r}")
+    x, y = float(v[0]), float(v[1])
+    if not (0 <= x <= WB_BOARD_W and 0 <= y <= WB_BOARD_H):
+        raise ValueError(f"{what} {v!r} is outside the {WB_BOARD_W}x{WB_BOARD_H} board")
+    return [x, y]
+
+
+def _wb_positive(v, what):
+    if not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0:
+        raise ValueError(f"{what} must be a positive number, got {v!r}")
+    return float(v)
+
+
+def _wb_op_bbox(op):
+    """[x0, y0, x1, y1] board bbox of one op (erase: its target's, else None)."""
+    kind = op["op"]
+    if kind == "write":
+        size = op.get("size", 28)
+        w = len(op["text"]) * size * 0.55
+        return [op["at"][0], op["at"][1], op["at"][0] + w, op["at"][1] + size]
+    if kind == "line":
+        return [min(op["from"][0], op["to"][0]), min(op["from"][1], op["to"][1]),
+                max(op["from"][0], op["to"][0]), max(op["from"][1], op["to"][1])]
+    if kind == "rect":
+        return [op["at"][0], op["at"][1], op["at"][0] + op["w"], op["at"][1] + op["h"]]
+    if kind == "ellipse":
+        return [op["at"][0] - op["rx"], op["at"][1] - op["ry"],
+                op["at"][0] + op["rx"], op["at"][1] + op["ry"]]
+    if kind == "path":
+        xs = [p[0] for p in op["points"]]
+        ys = [p[1] for p in op["points"]]
+        return [min(xs), min(ys), max(xs), max(ys)]
+    return None
+
+
+def _wb_op_length(op):
+    """Stroke length in px (write: characters drive time instead)."""
+    kind = op["op"]
+    if kind == "line":
+        return math.hypot(op["to"][0] - op["from"][0], op["to"][1] - op["from"][1])
+    if kind == "rect":
+        return 2.0 * (op["w"] + op["h"])
+    if kind == "ellipse":
+        a, b = op["rx"], op["ry"]
+        return math.pi * (3 * (a + b) - math.sqrt((3 * a + b) * (a + 3 * b)))
+    if kind == "path":
+        pts = op["points"]
+        return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts[:-1], pts[1:]))
+    return 0.0
+
+
+def _wb_op_duration(op):
+    """Seconds one op takes to draw (500 px/s; write 0.06 s/char, min 0.5 s)."""
+    if op["op"] == "write":
+        return max(WB_WRITE_MIN_S, WB_WRITE_S_PER_CHAR * len(op["text"]))
+    if op["op"] == "erase":
+        return WB_ERASE_S
+    return max(0.1, _wb_op_length(op) / WB_STROKE_PX_PER_S)
+
+
+def wb_ops_parse(steps):
+    """Validate JSON ops steps into a timed plan; raises ValueError on
+    malformed ops (unknown op, missing fields, bad numbers, out-of-board
+    coordinates, duplicate ids). Reference problems (an anchor or erase
+    naming an id that does not exist) are NOT raised here — they are
+    findings of :func:`wb_ops_check`, so the gate can report them.
+
+    Returns {"format", "board", "steps": [{title, say, ops, start_s,
+    duration_s}], "objects": {id: {type, bbox, text}}, "duration_s"}.
+    Op dicts are normalised with id, start_s and duration_s filled in."""
+    if not isinstance(steps, list) or not steps:
+        raise ValueError("wb_ops_parse needs a non-empty list of steps")
+    objects = {}
+    plan_steps = []
+    t = 0.0
+    for si, step in enumerate(steps):
+        if not isinstance(step, dict) or not isinstance(step.get("ops"), list):
+            raise ValueError(f"step {si} must be a dict with an 'ops' list")
+        title = step.get("title", "")
+        say = step.get("say", "")
+        if not isinstance(title, str) or not isinstance(say, str):
+            raise ValueError(f"step {si}: 'title' and 'say' must be strings")
+        ops = []
+        step_start = t
+        for oi, raw in enumerate(step["ops"]):
+            where = f"step {si} op {oi}"
+            if not isinstance(raw, dict) or raw.get("op") not in WB_OPS:
+                raise ValueError(f"{where}: unknown op {raw!r} (want one of {WB_OPS})")
+            op = dict(raw)
+            op.setdefault("id", f"op-{si}-{oi}")
+            if not isinstance(op["id"], str) or not op["id"]:
+                raise ValueError(f"{where}: 'id' must be a non-empty string")
+            if op["id"] in objects:
+                raise ValueError(f"{where}: duplicate op id {op['id']!r}")
+            kind = op["op"]
+            if kind == "write":
+                if not isinstance(op.get("text"), str):
+                    raise ValueError(f"{where}: write needs a 'text' string")
+                op["at"] = _wb_point(op.get("at"), f"{where} 'at'")
+                if "size" in op:
+                    op["size"] = _wb_positive(op["size"], f"{where} 'size'")
+                else:
+                    op["size"] = 28
+                if "anchor" in op:
+                    anchor = op["anchor"]
+                    if not isinstance(anchor, dict) or not isinstance(anchor.get("target"), str):
+                        raise ValueError(f"{where}: anchor needs a 'target' id string")
+                    if "point" in anchor:
+                        anchor["point"] = _wb_point(anchor["point"], f"{where} anchor 'point'")
+            elif kind == "line":
+                op["from"] = _wb_point(op.get("from"), f"{where} 'from'")
+                op["to"] = _wb_point(op.get("to"), f"{where} 'to'")
+            elif kind == "rect":
+                op["at"] = _wb_point(op.get("at"), f"{where} 'at'")
+                op["w"] = _wb_positive(op.get("w"), f"{where} 'w'")
+                op["h"] = _wb_positive(op.get("h"), f"{where} 'h'")
+            elif kind == "ellipse":
+                op["at"] = _wb_point(op.get("at"), f"{where} 'at'")
+                op["rx"] = _wb_positive(op.get("rx"), f"{where} 'rx'")
+                op["ry"] = _wb_positive(op.get("ry"), f"{where} 'ry'")
+            elif kind == "path":
+                pts = op.get("points")
+                if not isinstance(pts, list) or len(pts) < 2:
+                    raise ValueError(f"{where}: path needs at least 2 points")
+                op["points"] = [_wb_point(p, f"{where} path point") for p in pts]
+            elif kind == "erase":
+                if not isinstance(op.get("target"), str) or not op["target"]:
+                    raise ValueError(f"{where}: erase needs a 'target' id string")
+            op["start_s"] = t
+            op["duration_s"] = _wb_op_duration(op)
+            t += op["duration_s"]
+            op["bbox"] = _wb_op_bbox(op)
+            objects[op["id"]] = {"type": kind, "bbox": op["bbox"],
+                                 "text": op.get("text", "") if kind == "write" else ""}
+            ops.append(op)
+        plan_steps.append({"title": title, "say": say, "ops": ops,
+                           "start_s": step_start, "duration_s": t - step_start})
+    for op in (o for s in plan_steps for o in s["ops"]):
+        if op["op"] == "erase" and op["target"] in objects:
+            op["bbox"] = objects[op["target"]]["bbox"]
+            objects[op["id"]]["bbox"] = op["bbox"]
+    return {"format": WB_OPS_FORMAT, "board": [WB_BOARD_W, WB_BOARD_H],
+            "steps": plan_steps, "objects": objects, "duration_s": t}
+
+
+def _wb_seg_dist(px, py, ax, ay, bx, by):
+    """Distance from a point to a segment."""
+    dx, dy = bx - ax, by - ay
+    L2 = dx * dx + dy * dy
+    if L2 == 0:
+        return math.hypot(px - ax, py - ay)
+    u = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / L2))
+    return math.hypot(px - (ax + u * dx), py - (ay + u * dy))
+
+
+def _wb_dist_to_geom(op, x, y):
+    """Distance in px from a point to the op's drawn geometry (0 = on it)."""
+    kind = op["op"]
+    if kind == "line":
+        return _wb_seg_dist(x, y, op["from"][0], op["from"][1], op["to"][0], op["to"][1])
+    if kind == "rect":
+        x0, y0, x1, y1 = op["at"][0], op["at"][1], op["at"][0] + op["w"], op["at"][1] + op["h"]
+        if x0 <= x <= x1 and y0 <= y <= y1:
+            return min(x - x0, x1 - x, y - y0, y1 - y)
+        return min(_wb_seg_dist(x, y, x0, y0, x1, y0), _wb_seg_dist(x, y, x1, y0, x1, y1),
+                   _wb_seg_dist(x, y, x1, y1, x0, y1), _wb_seg_dist(x, y, x0, y1, x0, y0))
+    if kind == "ellipse":
+        dx, dy = (x - op["at"][0]) / op["rx"], (y - op["at"][1]) / op["ry"]
+        return abs(math.hypot(dx, dy) - 1.0) * min(op["rx"], op["ry"])
+    if kind == "path":
+        pts = op["points"]
+        return min(_wb_seg_dist(x, y, a[0], a[1], b[0], b[1])
+                   for a, b in zip(pts[:-1], pts[1:]))
+    if kind == "write":
+        x0, y0, x1, y1 = op["bbox"]
+        dx = max(x0 - x, 0.0, x - x1)
+        dy = max(y0 - y, 0.0, y - y1)
+        return math.hypot(dx, dy)
+    return None
+
+
+def wb_ops_check(plan):
+    """Figure-agrees-with-text gate over a parsed ops plan.
+
+    Every ``write`` op with an ``anchor`` must sit on the figure it names:
+    within 20 px passes, 20-35 px warns, beyond 35 px fails (the tutor
+    benchmark's strict band). An anchor naming an unknown id, an anchor
+    with no point, an erase naming an unknown id, and an anchor on an
+    erase op are errors; an empty write text is a warning. Returns
+    {"findings": [{severity, kind, step, op_id, message, distance_px,
+    ways}], "passed": bool}."""
+    findings = []
+    by_id = {}
+    for si, step in enumerate(plan["steps"]):
+        for op in step["ops"]:
+            by_id[op["id"]] = (si, op)
+    for si, step in enumerate(plan["steps"]):
+        for op in step["ops"]:
+            if op["op"] == "write" and not op["text"].strip():
+                findings.append({"severity": "warning", "kind": "write-empty",
+                                 "step": si, "op_id": op["id"],
+                                 "message": f"write op {op['id']!r} has empty text",
+                                 "distance_px": None,
+                                 "ways": ["give the write op its text, or drop the op"]})
+            if op["op"] == "erase" and op["target"] not in by_id:
+                findings.append({"severity": "error", "kind": "erase-unknown-target",
+                                 "step": si, "op_id": op["id"],
+                                 "message": f"erase op {op['id']!r} targets unknown id {op['target']!r}",
+                                 "distance_px": None,
+                                 "ways": ["erase an id drawn by an earlier op, or drop the erase"]})
+            anchor = op.get("anchor") if op["op"] == "write" else None
+            if anchor is None:
+                continue
+            target_id = anchor.get("target")
+            if target_id not in by_id:
+                findings.append({"severity": "error", "kind": "label-unknown-target",
+                                 "step": si, "op_id": op["id"],
+                                 "message": f"label {op['id']!r} anchors to unknown id {target_id!r}",
+                                 "distance_px": None,
+                                 "ways": ["anchor the label to an id drawn by an earlier op"]})
+                continue
+            tsi, target = by_id[target_id]
+            if target["op"] == "erase":
+                findings.append({"severity": "error", "kind": "label-target-not-drawable",
+                                 "step": si, "op_id": op["id"],
+                                 "message": f"label {op['id']!r} anchors to erase op {target_id!r}, which draws nothing",
+                                 "distance_px": None,
+                                 "ways": ["anchor the label to a line, rect, ellipse, path or write op"]})
+                continue
+            if "point" not in anchor:
+                findings.append({"severity": "error", "kind": "label-no-point",
+                                 "step": si, "op_id": op["id"],
+                                 "message": f"label {op['id']!r} anchors to {target_id!r} with no point",
+                                 "distance_px": None,
+                                 "ways": ["give the anchor its point: {'target': ..., 'point': [x, y]}"]})
+                continue
+            px, py = anchor["point"]
+            d = _wb_dist_to_geom(target, px, py)
+            if d <= WB_LABEL_OK_PX:
+                continue
+            level = "warning" if d <= WB_LABEL_FAIL_PX else "error"
+            findings.append({"severity": level, "kind": "label-off-figure",
+                             "step": si, "op_id": op["id"],
+                             "message": (f"label-off-figure: label {op['id']!r} marks "
+                                         f"({px:.0f}, {py:.0f}) "
+                                         f"{d:.1f} px off {target['op']} {target_id!r} "
+                                         f"(pass <= {WB_LABEL_OK_PX:.0f} px, fail > {WB_LABEL_FAIL_PX:.0f} px)"),
+                             "distance_px": round(d, 1),
+                             "ways": [f"move the anchor point onto {target_id!r}, or move {target_id!r} under the label"]})
+    return {"findings": findings, "passed": not any(f["severity"] == "error" for f in findings)}
+
+
+def wb_ops_frame(plan, t):
+    """Board state at time t — a pure function of time. Returns {"t",
+    "duration_s", "drawn": [{op_id, op, progress}], "visible": [ids],
+    "erased": [ids]}. An op is drawn once its start passes; an erase
+    hides its target once the erase completes."""
+    t = min(max(0.0, float(t)), plan["duration_s"])
+    drawn, erased = [], []
+    for step in plan["steps"]:
+        for op in step["ops"]:
+            if t <= op["start_s"]:
+                continue
+            if t >= op["start_s"] + op["duration_s"] - 1e-9:
+                progress = 1.0  # snap: float sums like 2.4 + 0.3 != 2.7
+            else:
+                progress = (t - op["start_s"]) / op["duration_s"]
+            drawn.append({"op_id": op["id"], "op": op, "progress": progress})
+            if op["op"] == "erase" and progress >= 1.0:
+                erased.append(op["target"])
+    visible = [d["op_id"] for d in drawn
+               if d["op"]["op"] != "erase" and d["op_id"] not in erased]
+    return {"t": t, "duration_s": plan["duration_s"], "drawn": drawn,
+            "visible": visible, "erased": erased}
+
+
+def wb_ops_text(plan):
+    """One line per step: title, narration, op count, seconds."""
+    lines = []
+    for i, step in enumerate(plan["steps"], 1):
+        lines.append(f"Step {i} {step['title']!r} — {len(step['ops'])} ops, "
+                     f"{step['duration_s']:.1f} s — says: {step['say']!r}")
+    return "\n".join(lines)
+
+
+def wb_ops_report(plan):
+    """JSON-able report: counts, timing, objects, and the gate result."""
+    check = wb_ops_check(plan)
+    return {"format": WB_OPS_FORMAT, "board": plan["board"],
+            "steps": len(plan["steps"]),
+            "ops": sum(len(s["ops"]) for s in plan["steps"]),
+            "duration_s": round(plan["duration_s"], 2),
+            "objects": plan["objects"], "check": check,
+            "passed": check["passed"]}
+
+
+def _wb_partial_polyline(points, progress):
+    """Prefix of a polyline by arc length (progress 0..1)."""
+    if progress >= 1.0:
+        return [tuple(p) for p in points]
+    total = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(points[:-1], points[1:]))
+    want = progress * total
+    out = [tuple(points[0])]
+    walked = 0.0
+    for a, b in zip(points[:-1], points[1:]):
+        seg = math.hypot(b[0] - a[0], b[1] - a[1])
+        if walked + seg <= want:
+            out.append(tuple(b))
+            walked += seg
+        else:
+            rest = want - walked
+            u = rest / seg if seg > 0 else 0.0
+            out.append((a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u))
+            break
+    return out
+
+
+def _wb_op_strokes(op, progress):
+    """Stroke polylines for one op at a draw progress (0..1)."""
+    kind = op["op"]
+    if kind == "line":
+        a, b = op["from"], op["to"]
+        end = (a[0] + (b[0] - a[0]) * progress, a[1] + (b[1] - a[1]) * progress)
+        return [[tuple(a), end]]
+    if kind == "rect":
+        x, y, w, h = op["at"][0], op["at"][1], op["w"], op["h"]
+        corners = [(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)]
+        return [_wb_partial_polyline(corners, progress)]
+    if kind == "ellipse":
+        cx, cy, rx, ry = op["at"][0], op["at"][1], op["rx"], op["ry"]
+        n = max(2, int(48 * progress))
+        pts = [(cx + rx * math.cos(-math.pi / 2 + 2 * math.pi * i / 48),
+                cy + ry * math.sin(-math.pi / 2 + 2 * math.pi * i / 48))
+               for i in range(n + 1)]
+        return [pts]
+    if kind == "path":
+        return [_wb_partial_polyline(op["points"], progress)]
+    return []
+
+
+def _wb_font(size):
+    try:
+        return ImageFont.load_default(size=int(size))
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def render_ops_board(plan, path, t=None, width=WB_BOARD_W, height=WB_BOARD_H):
+    """Render the ops board at time t (default: the end) with tapered
+    hand-drawn strokes; write ops reveal character by character, erase
+    ops white out their target once complete. Returns (ink_coverage,
+    sha256); same plan + t renders byte-identical."""
+    frame = wb_ops_frame(plan, plan["duration_s"] if t is None else t)
+    img = Image.new("RGB", (width, height), WHITE)
+    d = ImageDraw.Draw(img)
+    d.rectangle([8, 8, width - 8, height - 8], outline=BLACK, width=4)
+    erased = set(frame["erased"])
+    for item in frame["drawn"]:
+        op, progress = item["op"], item["progress"]
+        if op["id"] in erased or op["op"] == "erase":
+            continue
+        colour = ACCENTS.get(op.get("accent") or "", BLACK)
+        if op["op"] == "write":
+            shown = op["text"][:max(1, int(math.ceil(progress * len(op["text"]))))] \
+                if op["text"] else ""
+            if shown:
+                d.text(tuple(op["at"]), shown, fill=colour, font=_wb_font(op.get("size", 28)))
+            continue
+        for j, stroke in enumerate(_wb_op_strokes(op, progress)):
+            # stable seed: zlib.crc32, never hash() — string hashing is
+            # randomised per process and would break determinism.
+            seed = zlib.crc32(op["id"].encode("utf-8")) % 1000 + j
+            draw_tapered_stroke(d, _wobble(stroke, seed),
+                                colour, w_min=2, w_max=6, seed=seed)
+    for target_id in erased:
+        target = plan["objects"].get(target_id)
+        if target and target["bbox"]:
+            x0, y0, x1, y1 = target["bbox"]
+            d.rectangle([x0 - 4, y0 - 4, x1 + 4, y1 + 4], fill=WHITE)
+    arr = np.asarray(img)
+    ink = float((arr.mean(axis=2) < 200).mean())
+    img.save(path)
+    digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
+    return ink, digest
+
+
 def selftest():
     """Render the example board twice; assert determinism, ink in every doodle
     region, and the whitespace rule (ink coverage < 70%, > 1%). Also renders
@@ -325,6 +760,71 @@ def selftest():
              "taper_scenes_ink_coverage": round(tcov1, 4)}
     with open(os.path.join(out_dir, "taper_proof.json"), "w") as f:
         json.dump(proof, f, indent=2)
+    # JSON-ops proof: two crossing lines (supply meets demand at E) —
+    # the good board's label sits exactly on the intersection, the bad
+    # board's labels sit 25 px (warn) and ~131 px (error) off the line.
+    good_steps = [
+        {"title": "Supply meets demand", "say": "The curves cross at E.",
+         "ops": [
+             {"op": "line", "id": "supply", "from": [200, 700], "to": [1400, 200]},
+             {"op": "line", "id": "demand", "from": [200, 200], "to": [1400, 700]},
+             {"op": "write", "id": "label-e", "text": "E", "at": [812, 428], "size": 36,
+              "anchor": {"target": "supply", "point": [800, 450]}},
+         ]},
+    ]
+    bad_steps = [
+        {"title": "Supply meets demand", "say": "The curves cross at E.",
+         "ops": [
+             {"op": "line", "id": "supply", "from": [200, 700], "to": [1400, 200]},
+             {"op": "line", "id": "demand", "from": [200, 200], "to": [1400, 700]},
+             {"op": "write", "id": "label-near", "text": "E?", "at": [820, 450], "size": 36,
+              "anchor": {"target": "supply", "point": [810, 473]}},
+             {"op": "write", "id": "label-far", "text": "E!", "at": [912, 528], "size": 36,
+              "anchor": {"target": "supply", "point": [900, 550]}},
+         ]},
+    ]
+    good_plan = wb_ops_parse(good_steps)
+    bad_plan = wb_ops_parse(bad_steps)
+    good_check = wb_ops_check(good_plan)
+    bad_check = wb_ops_check(bad_plan)
+    checks.append(("ops: good board passes the figure gate", good_check["passed"]
+                   and good_check["findings"] == [], good_check["findings"]))
+    bad_kinds = [(f["severity"], f["kind"]) for f in bad_check["findings"]]
+    checks.append(("ops: bad board 1 error + 1 warning",
+                   bad_kinds == [("warning", "label-off-figure"), ("error", "label-off-figure")]
+                   or sorted(bad_kinds) == sorted([("warning", "label-off-figure"),
+                                                   ("error", "label-off-figure")]),
+                   bad_kinds))
+    far = [f for f in bad_check["findings"] if f["op_id"] == "label-far"][0]
+    checks.append(("ops: far label distance %.1f px > 35" % far["distance_px"],
+                   far["distance_px"] > WB_LABEL_FAIL_PX, far["distance_px"]))
+    frame0 = wb_ops_frame(good_plan, 0.0)
+    frame_end = wb_ops_frame(good_plan, good_plan["duration_s"])
+    checks.append(("ops: frame at t=0 draws nothing", frame0["drawn"] == [], len(frame0["drawn"])))
+    checks.append(("ops: frame at end draws all 3 ops",
+                   len(frame_end["drawn"]) == 3 and frame_end["visible"] == ["supply", "demand", "label-e"],
+                   frame_end["visible"]))
+    checks.append(("ops: frame is a pure function of t",
+                   wb_ops_frame(good_plan, 1.0) == wb_ops_frame(good_plan, 1.0), True))
+    good_png = os.path.join(out_dir, "ops_good.png")
+    bad_png = os.path.join(out_dir, "ops_bad.png")
+    gcov1, gh1 = render_ops_board(good_plan, good_png)
+    gcov2, gh2 = render_ops_board(good_plan, good_png)
+    bcov, bh = render_ops_board(bad_plan, bad_png)
+    checks.append(("ops: good board deterministic", gh1 == gh2, gh1[:12]))
+    checks.append(("ops: good board ink %.1f%% in (1%%, 70%%)" % (gcov1 * 100),
+                   0.01 < gcov1 < 0.70, round(gcov1, 4)))
+    checks.append(("ops: bad board renders (ink %.1f%%)" % (bcov * 100),
+                   0.01 < bcov < 0.70, round(bcov, 4)))
+    ops_report = {"format": WB_OPS_FORMAT,
+                  "good": {"duration_s": round(good_plan["duration_s"], 2),
+                           "check": good_check, "png": "ops_good.png",
+                           "png_sha256": gh1, "ink_coverage": round(gcov1, 4)},
+                  "bad": {"duration_s": round(bad_plan["duration_s"], 2),
+                          "check": bad_check, "png": "ops_bad.png",
+                          "png_sha256": bh, "ink_coverage": round(bcov, 4)}}
+    with open(os.path.join(out_dir, "ops_report.json"), "w") as f:
+        json.dump(ops_report, f, indent=2)
     failed = 0
     for name, ok, detail in checks:
         print(("  PASS " if ok else "  FAIL ") + name + " — " + str(detail))

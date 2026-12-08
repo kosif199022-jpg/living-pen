@@ -138,6 +138,166 @@ def test_doodle_kinds_still_raise():
         raise AssertionError("unknown kind did not raise")
 
 
+# --- JSON-ops whiteboard protocol + figure-agrees-with-text gate --------
+
+from whiteboard_doodle import (
+    WB_LABEL_FAIL_PX,
+    WB_LABEL_OK_PX,
+    render_ops_board,
+    wb_ops_check,
+    wb_ops_frame,
+    wb_ops_parse,
+    wb_ops_report,
+    wb_ops_text,
+)
+
+
+def _ops_good_steps():
+    return [
+        {"title": "Supply meets demand", "say": "The curves cross at E.",
+         "ops": [
+             {"op": "line", "id": "supply", "from": [200, 700], "to": [1400, 200]},
+             {"op": "line", "id": "demand", "from": [200, 200], "to": [1400, 700]},
+             {"op": "write", "id": "label-e", "text": "E", "at": [812, 428], "size": 36,
+              "anchor": {"target": "supply", "point": [800, 450]}},
+         ]},
+    ]
+
+
+def test_wb_ops_parse_rejects_unknown_op():
+    try:
+        wb_ops_parse([{"ops": [{"op": "scribble", "id": "s1"}]}])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown op did not raise")
+
+
+def test_wb_ops_parse_rejects_out_of_board():
+    try:
+        wb_ops_parse([{"ops": [{"op": "line", "id": "l1",
+                                "from": [0, 0], "to": [1700, 100]}]}])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("out-of-board point did not raise")
+
+
+def test_wb_ops_parse_rejects_duplicate_id_and_assigns_ids():
+    try:
+        wb_ops_parse([{"ops": [{"op": "line", "id": "l1", "from": [0, 0], "to": [10, 10]},
+                               {"op": "line", "id": "l1", "from": [0, 0], "to": [10, 10]}]}])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("duplicate id did not raise")
+    plan = wb_ops_parse([{"ops": [{"op": "line", "from": [0, 0], "to": [10, 10]}]}])
+    assert plan["steps"][0]["ops"][0]["id"] == "op-0-0"
+    assert "op-0-0" in plan["objects"]
+
+
+def test_wb_ops_erase_unknown_target_is_a_finding_not_a_raise():
+    plan = wb_ops_parse([{"ops": [{"op": "line", "id": "l1", "from": [0, 0], "to": [10, 10]},
+                                  {"op": "erase", "id": "x1", "target": "ghost"}]}])
+    check = wb_ops_check(plan)
+    assert check["passed"] is False
+    assert any(f["kind"] == "erase-unknown-target" and f["severity"] == "error"
+               for f in check["findings"])
+
+
+def test_wb_ops_timing_scales_with_length_and_text():
+    short = wb_ops_parse([{"ops": [{"op": "write", "id": "w", "text": "E", "at": [0, 0]}]}])
+    long = wb_ops_parse([{"ops": [{"op": "write", "id": "w", "text": "Supply and demand", "at": [0, 0]}]}])
+    assert long["duration_s"] > short["duration_s"]
+    assert short["steps"][0]["ops"][0]["duration_s"] == 0.5  # min write time
+    plan = wb_ops_parse(_ops_good_steps())
+    total = sum(s["duration_s"] for s in plan["steps"])
+    assert abs(plan["duration_s"] - total) < 1e-9
+
+
+def test_wb_ops_frame_is_pure_and_spans_the_plan():
+    plan = wb_ops_parse(_ops_good_steps())
+    assert wb_ops_frame(plan, 0.0)["drawn"] == []
+    end = wb_ops_frame(plan, plan["duration_s"])
+    assert end["visible"] == ["supply", "demand", "label-e"]
+    assert wb_ops_frame(plan, 1.0) == wb_ops_frame(plan, 1.0)
+    mid = wb_ops_frame(plan, plan["steps"][0]["ops"][0]["duration_s"] / 2)
+    assert len(mid["drawn"]) == 1 and 0 < mid["drawn"][0]["progress"] < 1
+
+
+def test_wb_ops_gate_label_on_figure_passes():
+    plan = wb_ops_parse(_ops_good_steps())
+    check = wb_ops_check(plan)
+    assert check["passed"] is True and check["findings"] == []
+
+
+def test_wb_ops_gate_warning_band():
+    # (810, 473) sits ~25 px off the supply line: warns, does not fail.
+    steps = [{"ops": [
+        {"op": "line", "id": "supply", "from": [200, 700], "to": [1400, 200]},
+        {"op": "write", "id": "lbl", "text": "E", "at": [820, 450], "size": 36,
+         "anchor": {"target": "supply", "point": [810, 473]}},
+    ]}]
+    check = wb_ops_check(wb_ops_parse(steps))
+    assert check["passed"] is True
+    assert len(check["findings"]) == 1
+    f = check["findings"][0]
+    assert f["severity"] == "warning" and f["kind"] == "label-off-figure"
+    assert WB_LABEL_OK_PX < f["distance_px"] <= WB_LABEL_FAIL_PX
+
+
+def test_wb_ops_gate_error_band():
+    # (900, 550) sits ~131 px off the supply line: fails.
+    steps = [{"ops": [
+        {"op": "line", "id": "supply", "from": [200, 700], "to": [1400, 200]},
+        {"op": "write", "id": "lbl", "text": "E", "at": [912, 528], "size": 36,
+         "anchor": {"target": "supply", "point": [900, 550]}},
+    ]}]
+    check = wb_ops_check(wb_ops_parse(steps))
+    assert check["passed"] is False
+    assert len(check["findings"]) == 1
+    f = check["findings"][0]
+    assert f["severity"] == "error" and f["kind"] == "label-off-figure"
+    assert f["distance_px"] > WB_LABEL_FAIL_PX
+
+
+def test_wb_ops_gate_unknown_anchor_target():
+    steps = [{"ops": [
+        {"op": "write", "id": "lbl", "text": "E", "at": [0, 0],
+         "anchor": {"target": "ghost", "point": [0, 0]}},
+    ]}]
+    check = wb_ops_check(wb_ops_parse(steps))
+    assert check["passed"] is False
+    assert any(f["kind"] == "label-unknown-target" for f in check["findings"])
+
+
+def test_wb_ops_erase_hides_target_in_frame_and_render(tmp_path="/tmp"):
+    steps = [{"ops": [
+        {"op": "line", "id": "l1", "from": [200, 450], "to": [1400, 450]},
+        {"op": "erase", "id": "x1", "target": "l1"},
+    ]}]
+    plan = wb_ops_parse(steps)
+    end = wb_ops_frame(plan, plan["duration_s"])
+    assert end["erased"] == ["l1"] and end["visible"] == []
+    before = wb_ops_frame(plan, plan["steps"][0]["ops"][0]["duration_s"])
+    assert before["visible"] == ["l1"]
+    _, h1 = render_ops_board(plan, os.path.join(tmp_path, "wb_ops_erase.png"))
+    _, h2 = render_ops_board(plan, os.path.join(tmp_path, "wb_ops_erase.png"))
+    assert h1 == h2
+    report = wb_ops_report(plan)
+    assert report["passed"] is True and report["ops"] == 2
+    assert "Supply" not in wb_ops_text(plan)  # no title set
+    assert wb_ops_text(plan).startswith("Step 1 ''")
+
+
+def test_wb_ops_report_counts_and_text():
+    plan = wb_ops_parse(_ops_good_steps())
+    report = wb_ops_report(plan)
+    assert report["steps"] == 1 and report["ops"] == 3
+    assert report["passed"] is True
+    assert "Supply meets demand" in wb_ops_text(plan)
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
