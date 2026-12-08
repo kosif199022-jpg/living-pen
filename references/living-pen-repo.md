@@ -2207,3 +2207,61 @@
   commit became two commits (engine 5 files + demo proofs 2 files)
   at the correct paths. This file's own upload SHAs are recorded
   here locally and go up in the next run's skill-refs commit.
+
+## Verified state 2026-12-08 (skill audit run, ~08:40 +03)
+
+- Skill (b): full audit re-run live, skill copy. Film suite **968/968**
+  across 20 files (18 test_film_* 910/910: audio 10/10 + 30/30,
+  camera 12/12 + 27/27, character 12/12 + 52/52, check 12/12 + 90/90,
+  composite 11/11 + 45/45, export 8/8 + 41/41, lighting 11/11 + 20/20,
+  pipeline 8/8 + 438/438, styles 27/27, typography 56/56; +
+  pixel_fx 33/33 + what_if 25/25), director 67/67 + 19/19, unittest
+  trio 86/86, beat_sync demo OK (120 BPM 15/15 + 160 BPM 20/20,
+  100%), all 11 demos (10 demo_film_* + demo_pen_director) exit 0.
+  SKILL.md line-55 claims true again (968/968, 10 demos, 615-lesson
+  corpus in skill.yaml).
+- Caught + fixed mid-run (2, my own tooling): (1) the first suite
+  counter's grep pattern `[0-9]+ tests? passed` missed the "N/N
+  passed" format on 5 files (audio_v2, check, check_v2, typography,
+  pixel_fx) — re-ran each individually and confirmed 30/30, 12/12,
+  90/90, 56/56, 33/33; (2) an earlier sync check compared empty
+  hashes (wrong program path `living_pen/` + wrong api-inventory
+  path) and falsely reported SYNC — re-ran with the correct paths
+  (`living-pen-program/engine/`, `living-pen-build/docs/`) and
+  confirmed real sync.
+- Sync: 14 film modules byte-identical build == skill == program;
+  api-inventory.md build == skill (151 lines). Program-tree
+  skill/references + SKILL.md still frozen v1.2 (v1.3 blocked) —
+  intentionally untouched.
+- Stale doc fixed this run: this file still recorded repo HEAD
+  3c0e3a2 / 938 commits — the skill-refs commit **60634ac** (full
+  60634acef31056b37c016084f9ef2dad1bdaeee2, parent 3c0e3a2,
+  references/api-inventory.md + references/living-pen-repo.md,
+  +2,360/−0) was missing from the file itself. Remote HEAD verified
+  live this run: 60634ac, **939 commits**. Full chain now recorded:
+  b8a296c → 632c372 → f74e3dc → 26bdf60 → 3c0e3a2 → 60634ac.
+- Discovery (g): mihaly-ma/karaoke-video-maker STUDIED (MIT verified,
+  ★2, HEAD cf1235ee — (value, source, locked) triples, ASS one-way
+  generation, two-layer clip colour sweep, ms-internal timing) +
+  holmesworcester/karaoke-is-all-you-need STUDIED (NO licence —
+  MODEL ONLY DO-NOT-EMBED, ★0, HEAD ee1494f3 — Arabic RTL word
+  sweep, wav2vec2 CTC on LRC soft anchors, 3 ms landmark
+  consistency) + nomadkaraoke/karaoke-gen STUDIED (MIT verified,
+  ★194, HEAD 55ad4055 — local CLI pipeline, style JSON, multi-output
+  ladder) + DavidHDev/react-bits STUDIED (MIT + Commons Clause
+  verified from raw LICENSE.md — MODEL ONLY DO-NOT-EMBED, ★53,731,
+  HEAD c58b18c2 — 33 text animations, 63 backgrounds, Texture Lab)
+  + shadyali-eg/tahrikit STUDIED (MIT verified, ★0, HEAD 5c088131
+  — 2,002 standalone motions, 215 kinetic-typography recipes) — all
+  browser-only, model + numbers only, no code copied. Fresh sweep
+  NEW: BilyHurington/MiliKara (HIGH, MIT, ★75 — NEXT study),
+  sudadom/arabic-motion-graphics-skill (HIGH, MIT, ★16 — NEXT study),
+  atmirrr/persian-motion-director (HIGH, MIT per README, ★155 —
+  NEXT study). Discovery log 1,699 → 1,764 lines (verified
+  append-only, head intact).
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+
+- Upload SHAs for this run: skill-refs **<this run's commit>** (this
+  file, +1 section); repo HEAD <this run's HEAD>, **940 commits**
+  (939 + 1). This file's own upload SHA is recorded here locally and
+  goes up in the next run's skill-refs commit.
