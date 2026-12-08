@@ -2127,3 +2127,296 @@
   1,636 → 1,673 lines (verified append-only, head intact).
 - Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
   Teaching still stalled, 0 new lessons.
+
+- Upload SHAs for this run: engine **b25d4c3** (full
+  b25d4c3b57b31748a3d302b3a2acf38ac426f7c9, parent 0a4ca7b) +
+  SKILL.md **af2c5f7** (full
+  af2c5f7c726a33c103b7e2e7cc4218b6086fed61, parent b25d4c3) +
+  docs **b04f6f5** (full
+  b04f6f548f4c95b8975498f9ccf948ecda184ae2, parent af2c5f7) +
+  skill-refs **b8a296c** (full
+  b8a296c155ff96302966aaeb37b3e2ae1b848345, parent b04f6f5); repo
+  HEAD b8a296c, **934 commits** (930 + 4). This file's own upload
+  SHAs are recorded here locally and go up in the next run's
+  skill-refs commit.
+
+## Verified state 2026-12-08 (engine + gap-treatments run, ~08:20 +03)
+
+- Engine (a): lyric-gap treatments (lyric-video-director gap table,
+  MIT, ★48, HEAD 9f5c9469ba7f3da8e8791f007d89e9ab50969402 — model +
+  numbers only, no code copied): `film_pipeline.py`
+  `classify_lyric_gap` / `gap_treatment_plan` /
+  `gap_treatment_check` — gaps classified by length: <1.5 s
+  finish-in-shot (7 techniques: tear/stamp/fold/blink/rebound/
+  collapse/clear, no new scene); 1.5–3 s compact-answer; 3–8 s
+  mini-shot in 5 phases (inherited-question → setup → development →
+  payoff → handoff); >8 s multi-shot + layout refresh; outro always
+  a measured closure (hold/resolve/fade). Long gaps must record
+  inherited question + audible drivers + cue times + visual
+  mechanism + motif reuse; the timeline must tile [0, duration]
+  with the lyric lines within half a frame (0.5/fps). Wired into
+  `film_check.py` `check_storyboard`/`check_report` via opt-in
+  `lyric_gap_plan` (same pattern as `live_lyrics`) and into new
+  `demo_film_gap_treatment.py` (40 s song, 6 lines, all 5 classes);
+  proofs `film_demo_out/gap_treatment_sheet.png` sha256
+  `ec824f2807a5e68d74ac9cb44104bcd48b16e96b4c40f9af33e2e8901b759242`
+  + `gap_treatment_report.json` sha256
+  `338f56d5738d2dd5ea777a5e9751d18698acc5a9f12e24d5dbad9ea78300ff30`,
+  byte-identical in build/skill/program (demo re-run in all three;
+  sheet visually checked: all 7 labels legible, no overlaps).
+  Tests: test_film_pipeline_v2.py 438/438 (was 432/432; 6 new) +
+  test_film_check_v2.py 90/90 (was 89/89; 1 wiring test) → film
+  suite **968/968 across 20 files** (18 test_film_* 910/910 +
+  pixel_fx 33/33 + what_if 25/25), re-run in build; skill + program
+  copies 7 new tests pass, demo exit 0, sheet sha identical.
+  Director 67/67 + 19/19, motion_tracks 74/74 (unchanged).
+- Caught + fixed mid-run (1, my own demo): the first gap sheet's
+  labels overlapped on narrow gaps — labels are now placed greedily
+  on two rows (first row whose last label they clear).
+- Sync: film_pipeline.py + film_check.py + test_film_pipeline_v2.py
+  + test_film_check_v2.py + demo_film_gap_treatment.py + 2 gap
+  proofs byte-identical build == skill == program; SKILL.md (968/968,
+  10 demos, gap bullet) + api-inventory.md (build == skill, 151
+  lines). Program-tree skill/references + SKILL.md still frozen v1.2
+  (v1.3 blocked) — intentionally untouched.
+- Discovery (g): sitiyou/python-kara-templater STUDIED (MIT verified,
+  ★0, HEAD 4e4998a7a44c0d1eec4ebd5def5c2846bf006bd0;
+  Document/Track/Scene 4-stage model, ASS \k + ruby readings,
+  WipeHighlight gold sweep) + reeleehq/muvid STUDIED (MIT verified,
+  ★2, HEAD c137059677aba4e1edee77030595e9ab73ef1419; lyricvid 4-seam
+  pipeline, −14 LUFS 2-pass, footage EDL 5-stage) — both browser-only,
+  model + numbers only, no code copied. Fresh sweep NEW:
+  mihaly-ma/karaoke-video-maker (HIGH, MIT, ★2 — NEXT study),
+  holmesworcester/karaoke-is-all-you-need (MEDIUM-HIGH, licence
+  unverified — Arabic RTL sweep), nomadkaraoke/karaoke-gen
+  (MEDIUM-HIGH, MIT, ★194), DavidHDev/react-bits (MEDIUM, MIT +
+  Commons Clause — model only). Discovery log 1,673 → 1,699 lines
+  (verified append-only, head intact).
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+
+- Upload SHAs for this run: engine **632c372** (full
+  632c372d0c6815ea660a284664a5588660cdd334, parent b8a296c) + demo
+  proofs **f74e3dc** (full
+  f74e3dce1b8d4c9678a5fafb28736d1ef0c89f8f, parent 632c372) +
+  SKILL.md **26bdf60** (full
+  26bdf60d487a497be2aadbe363846adfc52e5600, parent f74e3dc) + docs
+  **3c0e3a2** (full
+  3c0e3a25add610bf847a18ececda45080be5ea73, parent 26bdf60); repo
+  HEAD 3c0e3a2, **938 commits** (934 + 4). The web upload flow
+  puts one session into a single folder only, so the 7-file engine
+  commit became two commits (engine 5 files + demo proofs 2 files)
+  at the correct paths. This file's own upload SHAs are recorded
+  here locally and go up in the next run's skill-refs commit.
+
+## Verified state 2026-12-08 (skill audit run, ~08:40 +03)
+
+- Skill (b): full audit re-run live, skill copy. Film suite **968/968**
+  across 20 files (18 test_film_* 910/910: audio 10/10 + 30/30,
+  camera 12/12 + 27/27, character 12/12 + 52/52, check 12/12 + 90/90,
+  composite 11/11 + 45/45, export 8/8 + 41/41, lighting 11/11 + 20/20,
+  pipeline 8/8 + 438/438, styles 27/27, typography 56/56; +
+  pixel_fx 33/33 + what_if 25/25), director 67/67 + 19/19, unittest
+  trio 86/86, beat_sync demo OK (120 BPM 15/15 + 160 BPM 20/20,
+  100%), all 11 demos (10 demo_film_* + demo_pen_director) exit 0.
+  SKILL.md line-55 claims true again (968/968, 10 demos, 615-lesson
+  corpus in skill.yaml).
+- Caught + fixed mid-run (2, my own tooling): (1) the first suite
+  counter's grep pattern `[0-9]+ tests? passed` missed the "N/N
+  passed" format on 5 files (audio_v2, check, check_v2, typography,
+  pixel_fx) — re-ran each individually and confirmed 30/30, 12/12,
+  90/90, 56/56, 33/33; (2) an earlier sync check compared empty
+  hashes (wrong program path `living_pen/` + wrong api-inventory
+  path) and falsely reported SYNC — re-ran with the correct paths
+  (`living-pen-program/engine/`, `living-pen-build/docs/`) and
+  confirmed real sync.
+- Sync: 14 film modules byte-identical build == skill == program;
+  api-inventory.md build == skill (151 lines). Program-tree
+  skill/references + SKILL.md still frozen v1.2 (v1.3 blocked) —
+  intentionally untouched.
+- Stale doc fixed this run: this file still recorded repo HEAD
+  3c0e3a2 / 938 commits — the skill-refs commit **60634ac** (full
+  60634acef31056b37c016084f9ef2dad1bdaeee2, parent 3c0e3a2,
+  references/api-inventory.md + references/living-pen-repo.md,
+  +2,360/−0) was missing from the file itself. Remote HEAD verified
+  live this run: 60634ac, **939 commits**. Full chain now recorded:
+  b8a296c → 632c372 → f74e3dc → 26bdf60 → 3c0e3a2 → 60634ac.
+- Discovery (g): mihaly-ma/karaoke-video-maker STUDIED (MIT verified,
+  ★2, HEAD cf1235ee — (value, source, locked) triples, ASS one-way
+  generation, two-layer clip colour sweep, ms-internal timing) +
+  holmesworcester/karaoke-is-all-you-need STUDIED (NO licence —
+  MODEL ONLY DO-NOT-EMBED, ★0, HEAD ee1494f3 — Arabic RTL word
+  sweep, wav2vec2 CTC on LRC soft anchors, 3 ms landmark
+  consistency) + nomadkaraoke/karaoke-gen STUDIED (MIT verified,
+  ★194, HEAD 55ad4055 — local CLI pipeline, style JSON, multi-output
+  ladder) + DavidHDev/react-bits STUDIED (MIT + Commons Clause
+  verified from raw LICENSE.md — MODEL ONLY DO-NOT-EMBED, ★53,731,
+  HEAD c58b18c2 — 33 text animations, 63 backgrounds, Texture Lab)
+  + shadyali-eg/tahrikit STUDIED (MIT verified, ★0, HEAD 5c088131
+  — 2,002 standalone motions, 215 kinetic-typography recipes) — all
+  browser-only, model + numbers only, no code copied. Fresh sweep
+  NEW: BilyHurington/MiliKara (HIGH, MIT, ★75 — NEXT study),
+  sudadom/arabic-motion-graphics-skill (HIGH, MIT, ★16 — NEXT study),
+  atmirrr/persian-motion-director (HIGH, MIT per README, ★155 —
+  NEXT study). Discovery log 1,699 → 1,764 lines (verified
+  append-only, head intact).
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+
+- Upload SHAs for this run: skill-refs **73cb733** (full
+  73cb733bc1d68e999cd5db8e1461240d44264436, parent 60634ac, this file,
+  +58/−0); repo HEAD 73cb733, **940 commits** (939 + 1). This file's
+  own upload SHA is recorded here locally and goes up in the next
+  run's skill-refs commit.
+## Verified state 2026-12-08 (lessons + ASS-export run, ~09:35 +03)
+
+- Lessons (c): count audit re-run — main **615 / 24,022 / 6,153**,
+  combined 629 / 24,530 / 6,293, gap **0 / 0 / 0** (report
+  hidden_files/lesson-count-audit-2026-12-08-0915.json); demo sweep
+  re-run over all 689 teach/ scripts — **688 pass, 1 fail**, and the
+  failure was the lesson-demo runner itself: its docstring claimed
+  the system-python fallback covers repos/aubio_demo.py, but system
+  python has no aubio and .venv-demos segfaults on the NumPy-1.x
+  wheel. Fixed with a per-script interpreter mapping to
+  teach/.venv-aubio (same pattern as run-all-demos.py); verified:
+  the demo passes there (tempo 121.29 BPM, 7 onsets, 440.0 Hz).
+  Teaching still stalled, 0 new lessons.
+- Engine (a): ASS karaoke export lands in `film_typography.py` —
+  `karaoke_triples` / `ass_time_cs` / `ass_karaoke_line` /
+  `ass_karaoke_export` / `apply_karaoke_update` / `ass_export_check`
+  (mihaly-ma/karaoke-video-maker, MIT — model + numbers only):
+  (value, source, locked) triples, one-way .ass generation, integer
+  ms internally with cumulative-centisecond rounding (three 333 ms
+  words give \k 33+34+33 = 100 cs), gaps preserved, content-keyed
+  locks, orphaned locks listed. Wired into
+  `demo_film_typography.py`; proofs
+  `film_demo_out/karaoke_ass_export.ass` sha256 `bfebd1ad…` +
+  `karaoke_ass_report.json` sha256 `1bfe9cec…`, byte-identical in
+  build/skill/program (demo re-run in all three; max drift 0 ms).
+  Tests: test_film_typography.py **67/67** (was 56/56; 11 new) →
+  film suite **1046/1046** across 22 files (18 test_film_* 923/923
+  + pixel_fx 33/33 + what_if 25/25 + promo 33/33 + mj_prompt 32/32;
+  the mj_prompt module and the check_v2 92/92 count came from a
+  concurrent run and were verified live here before the totals were
+  written). Two real bugs caught while building: the check unpacked
+  a one-group findall as tuples; the check required \k sums to
+  equal the line length, false when words have gaps — it now
+  compares (k, word) pairs against the triples.
+- Sync: film_typography.py + test + demo + 2 proofs byte-identical
+  build == skill == program; api-inventory.md build == skill
+  (152 lines). Program-tree skill/references + SKILL.md still
+  frozen v1.2 (v1.3 blocked) — intentionally untouched.
+- Remote HEAD verified live this run: **1038166, 946 commits**
+  (73cb733 → 1038166: +6 commits, incl. the concurrent run's
+  promo/mj_prompt work).
+- Discovery (g): BilyHurington/MiliKara STUDIED (MIT verified,
+  ★75, HEAD 80c062ba — CTC-Viterbi soft anchors, mora time model,
+  singer colours) + sudadom/arabic-motion-graphics-skill STUDIED
+  (MIT verified, ★16, HEAD c437efea — Arabic-first pacing table,
+  RTL hard rules) + atmirrr/persian-motion-director STUDIED (MIT
+  verified, ★155, HEAD 5499640d — dots-last, kashida model, beat
+  grid) — all browser-only, model + numbers only, no code copied.
+  Fresh sweep NEW: moriwx/FA-Kara, lattifai/lattifai-skills
+  (lai-karaoke), Harakah Arabic Motion, salmandev/arabic-skills-
+  library, arabic-lint, dr-alaa-motion-studio. Discovery log
+  1,764 → 1,810 lines (verified append-only, head intact).
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+
+- Upload SHAs for this run: engine **587c68c** (full
+  587c68c93c5e9876d3a0cd04e62adc8f5fdf61b6, parent 1038166,
+  film_typography.py + test_film_typography.py +
+  demo_film_typography.py) + proofs **49a7f19** (full
+  49a7f1932b091a565b945f24dad90c6c11a0b9e0, parent 587c68c,
+  karaoke_ass_export.ass + karaoke_ass_report.json, both NEW) +
+  SKILL.md **1c6a089** (full
+  1c6a089fff47d17ef5636f203aac8b9584bd35b9, parent 49a7f19) + docs
+  **7690dc5** (full 7690dc58997d26045dc970d951320b065678a0fd, parent
+  1c6a089, api-inventory.md) + skill-refs **1523d47** (full
+  1523d47d6f89144e95eda04c50051c5c0e6a6c40, parent 7690dc5,
+  references/api-inventory.md + references/living-pen-repo.md);
+  repo HEAD 1523d47, **951 commits** (946 + 5). This file's own
+  upload SHA is recorded here locally and goes up in the next
+  run's skill-refs commit.
+
+## Verified state 2026-12-08 (audit/refactor run #6, this skill rotation)
+- **Repo:** HEAD `0378f7d` (955 commits, verified by the mj_prompt
+  upload browser task 2026-12-08 ~10:08; 1523d47 → 0378f7d: +4
+  commits, the MJ prompt-craft slice). Pre-upload HEAD for this
+  run's upload to be verified live by the upload task.
+- **Audit — film_pipeline.py dedup sync (this run):** the build
+  tree carried a `_frame_sha256` helper (one home for the
+  `hashlib.sha256(frame.tobytes())` idiom) with 30 `*_frame_hash`
+  wrappers converted to it, while the skill + program trees and
+  main still had the 30 inline copies. Verified the build copy is
+  the newer one (diff is exactly the dedup, 222 lines; the 4
+  remaining `sha256(...tobytes())` sites are sheet/array digests,
+  not frame-hash wrappers, correctly untouched) and synced it:
+  `film_pipeline.py` sha256 `5fe83d22…` byte-identical in build
+  == skill == program; py_compile OK in all three;
+  `test_film_pipeline_v2.py` 438/438 in build (plain-function
+  runner; the test file itself is byte-identical in all three
+  trees). Main's copy confirmed still inline (`_frame_sha256`
+  absent from the raw file, searched live) — this run uploads the
+  deduped file to main.
+- **Audit — no dead code in film_pipeline.py (this run):** 534
+  top-level defs; a single-pass identifier count over the whole
+  engine tree finds ZERO names occurring only at their own def
+  line — nothing provably dead to delete. (An earlier per-name
+  regex scan was killed after ~5 min for being too slow; the
+  single-pass count replaced it.) No duplicate def names inside
+  any engine file.
+- **Audit — Clojure probe bug CLOSED (this run):** the
+  `workforce_b5_interpreters.py` Clojure probe loads
+  `clojure.string` before using `clojure.string/join` (line 47)
+  in build == program, and the fix is confirmed ON main (raw
+  file, line 90). Regression test
+  `test_living_pen_workforce_b5_interpreters.py` passes locally
+  (4 tests, 1 skipped — pinned interpreters not supplied). The
+  state file's "known open bug" note is now stale.
+- **Audit — test_living_pen_integration.py NOT a gap (this run):**
+  build == program carry a `PenCLIRegistrationTests` class the
+  skill copy lacks, because it runs `rose.py pen <command>
+  --help` and the skill tree has no `rose.py` by design — the
+  skill copy is intentionally behind, left untouched.
+- **Audit — skill snapshot is curated, not a mirror (this run):**
+  the skill tree's `living_pen/` package holds only
+  `__init__.py` + `calligraphy.py` (2 of the build's 112
+  modules) because the skill's film engine imports only
+  `living_pen.calligraphy` (3 imports) — the missing modules
+  are not a sync gap. Full-tree hash audit: build vs skill
+  differ ONLY in `film_pipeline.py` (fixed this run) +
+  `test_living_pen_integration.py` (intentional, above); build
+  vs program differ ONLY in `film_pipeline.py` (fixed this run).
+- **Discovery (g):** ali-saad-khan/versereel STUDIED (MIT
+  verified, ★0, HEAD 1f4e3839 — deterministic ambient-bed synth)
+  + saqib-ahmed/arabic-text-animator STUDIED (MIT verified, ★2,
+  HEAD 9b7957a9 — Cairo+Pango shaped-write animation) +
+  Shree555web/Song-Edit STUDIED (licence NONE — record only) +
+  sigurdtho/musicvideo-pipeline-template STUDIED (MIT verified,
+  ★0, HEAD fe124583 — 11-stage local MV pipeline, song-gate
+  weights) + simon0302010/Lyriks STUDIED (GPL-3.0 verified —
+  MODEL ONLY DO-NOT-EMBED, lesson/install only). Fresh sweep
+  NEW: richardsondx/headless-motion (HIGH, MIT, ★0 — JSON-scene
+  motion + SSIM/PSNR checker, NEXT study) +
+  letuandat131/whiteboard-animation-vi (HIGH, CC0-1.0, ★342 —
+  image → whiteboard animation, NEXT study). Discovery log
+  1,887 → 1,949 lines (verified append-only, head intact).
+- Still blocked: v1.3 program rebuild awaits the owner's
+  go-ahead.
+
+- Upload SHAs for this run: engine **e7e3f21** (full
+  e7e3f21e5a14c4de35083c90445a502d38083db3, parent 0378f7d,
+  film_pipeline.py, +41/−120) + skill-refs **ffd2d92** (full
+  ffd2d929353a51b169aba746ed1bf7dcceb12292, parent e7e3f21,
+  living-pen-repo.md, +82/−0); repo HEAD ffd2d92, **957 commits**
+  (955 + 2). This file's own upload SHA is recorded here locally
+  and goes up in the next run's skill-refs commit.
+
+## Verified state 2026-12-08 (skill audit run, ~11:30 +03)
+
+- **Repo:** HEAD `ffd2d92` (957 commits, verified via repo page this run; was `0378f7d`/955 before the audit run's two commits). This run uploads docs only: SKILL.md (demo-count fix, root + skill/) + this file (this section, root references/ + skill/references/) — no engine change.
+- **Skill audit:** full suite re-run live in the skill copy — film suite **1046/1046** across 22 files (18 test_film_* 923/923, incl. test_film_pipeline_v2.py 438/438, test_film_check_v2.py 92/92, test_film_typography.py 67/67, test_film_export_v2.py 41/41; + pixel_fx 33/33 + what_if 25/25 + promo 33/33 + mj_prompt 32/32); Director 67/67 + 19/19; unittest trio 86/86; beat_sync demo 120 BPM 15/15 + 160 BPM 20/20, 100%; **13 demos exit 0** (12 demo_film_* + demo_pen_director). Log: goal hidden_files/test-skill-suite-2026-12-08-1115.log. (Runner note: the script's printed total "747" undercounts the "N/N passed" files — the true total recomputed from per-file lines is 1046; the runner tally is fixed for the next run.)
+- **Stale doc fixed:** SKILL.md said "10 demo_film_*.py" in two places (lines 55, 61) — three demos landed 2026-12-08 after that count was written (demo_film_gap_treatment.py, demo_promo_writing.py, demo_mj_prompt.py); now 12 demo_film_* + demo_pen_director = 13, all exit 0. The same fix goes to skill/SKILL.md on main, which was still at the 951/951-era text (9 demos) — re-synced with the same file this run.
+- **Sync:** full-tree hash check skill vs build: differ ONLY in test_living_pen_integration.py (intentional — PenCLIRegistrationTests needs rose.py, absent from the skill tree by design); 16 film modules byte-identical build == skill == program; api-inventory.md build == skill (153 lines). audio_descriptors_test.wav absent from the program tree only — it is a generated __main__ self-test fixture (make_test_wav), not a source fixture; not a gap.
+- **Teaching corpus:** unchanged — PROGRESS.md untouched since 2026-12-07 19:44; teaching still stalled, 0 new lessons (615 / 24,022 / 6,153 main, 629 / 24,530 / 6,293 combined per the 09:15 audit).
+- **Program tree:** skill/ docs still frozen v1.2 (74/74-era) — intentionally untouched; v1.3 rebuild still blocked on the owner's go-ahead.
+- **Discovery (g) sweep this run:** 6 queued repos STUDIED (richardsondx/headless-motion MIT verified ★0 HEAD 9b113708 — JSON-scene motion + SSIM/PSNR checker, 527 tests; letuandat131/whiteboard-animation-vi CC0-1.0 verified ★342 HEAD 7c750e62 — image → whiteboard, draw/hold 70/30, 50 FPS; moriwx/FA-Kara MIT verified ★76 HEAD 168ca5f0 — Japanese karaoke forced alignment; lattifai/lattifai-skills lai-karaoke MIT verified ★32 HEAD 8d4f2e0d — 540 style combos, hard language guard; harakah-si/harakah MIT verified ★1 HEAD ba7d1cc4 — 27 Arabic motion checks HZ01–HZ27; salmandev/arabic-skills-library MIT verified ★2 HEAD 8e94cd0d — 80+ Arabic SKILL.md files). Fresh finds: karaoke-studio/karaoke-studio (HIGH, GPL-3.0 MODEL ONLY, ★101), masihsultani/whiteboard-animator (HIGH, MIT, ★273), subroy13/handanim (HIGH, MIT, ★63), edenfunf/reelmimic (HIGH, MIT, ★2,082). Discovery log 1,949 → 2,022 lines (verified append-only, head intact). Next studies: the 4 fresh finds + enraidev/lyricsenrai (MEDIUM).
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
