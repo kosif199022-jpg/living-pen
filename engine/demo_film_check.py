@@ -52,6 +52,11 @@ from film_check import (
 )
 from beat_sync import (enhanced_lrc_check, enhanced_lrc_plan,
                        enhanced_lrc_report, enhanced_lrc_text)
+from whiteboard_doodle import (whiteboard_paint_check,
+                               whiteboard_paint_frame,
+                               whiteboard_paint_plan,
+                               whiteboard_paint_report,
+                               whiteboard_paint_text)
 from film_typography import (arabic_copy_check, arabic_copy_plan,
                              arabic_copy_report, arabic_copy_text)
 from film_export import VERTICAL_9_16, frames_to_mp4
@@ -758,6 +763,43 @@ def bad_enhanced_lrc():
         "[00:02.50]<00:02.50>نور <00:03.00>عيني <00:03.50>يا\n")
 
 
+def _paint_regions():
+    """One illustration in six regions: the two characters in reds
+    (one Lab cluster, ink-bounded), a blue book, sky and grass."""
+    return [
+        {"id": "face", "kind": "character", "color": (200, 60, 60),
+         "center": [400, 300], "area": 90000, "ink_boundary": True},
+        {"id": "scarf", "kind": "character", "color": (180, 50, 60),
+         "center": [1200, 300], "area": 60000, "ink_boundary": True},
+        {"id": "braid", "kind": "character", "color": (195, 55, 55),
+         "center": [450, 320], "area": 50000, "ink_boundary": True},
+        {"id": "book", "kind": "prop", "color": (40, 90, 200),
+         "center": [900, 300], "area": 40000, "ink_boundary": False},
+        {"id": "sky", "kind": "background", "color": (135, 206, 235),
+         "center": [300, 700], "area": 200000, "ink_boundary": False},
+        {"id": "grass", "kind": "background", "color": (90, 180, 90),
+         "center": [1100, 700], "area": 180000, "ink_boundary": False},
+    ]
+
+
+def good_whiteboard_paint():
+    """Characters first in one Lab group (face/braid/scarf), the
+    hand's route refined from a zigzag to the short walk (saves
+    ~746 px), background clusters left to right."""
+    return whiteboard_paint_plan(_paint_regions(), duration_s=10.0)
+
+
+def bad_whiteboard_paint():
+    """The same plan with the grass painted first, the braid's ink
+    side flipped inside the character group, and the background
+    clusters right-to-left: 2 errors, 1 warning."""
+    plan = json.loads(json.dumps(good_whiteboard_paint()))
+    plan["groups"] = [plan["groups"][3], plan["groups"][0],
+                      plan["groups"][1], plan["groups"][2]]
+    plan["groups"][1]["regions"][1]["ink_boundary"] = False
+    return plan
+
+
 def bad_arabic_copy():
     """4 errors, 4 warnings: a tatweel typed in the source, a line
     that leaves after 0.5 s, a pre-shaped glyph, 2 px letter-spacing
@@ -1072,6 +1114,61 @@ def _draw_enhanced_lrc_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: word times are real, the karaoke is true.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_whiteboard_paint_sheet(good, bad):
+    """Each group as a row of colour swatches in paint order, then
+    the travel totals and the findings. A flipped order shows the
+    grass first and the findings underneath."""
+    panel_w, panel_h = 540, 420
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    for i, (plan, title) in enumerate(
+            ((good, "GOOD - characters first, route refined"),
+             (bad, "BAD - grass first, ink split, bg reversed"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        y = 44
+        for g in plan["groups"]:
+            d.text((ox + 16, y),
+                   "%s %s - %d region(s), %.1f s" % (
+                       g["id"], g["kind"], len(g["regions"]),
+                       g["duration_s"]),
+                   fill=(40, 40, 40))
+            y += 22
+            x = ox + 16
+            for r in g["regions"]:
+                d.rectangle([x, y, x + 44, y + 24],
+                            fill=tuple(r["color"]), outline=(30, 30, 30))
+                d.text((x, y + 28), r["id"], fill=(40, 40, 40))
+                x += 90
+            y += 46
+        d.text((ox + 16, y),
+               "travel %.0f px (saved %.0f px) - draw %.1f s + hold %.1f s"
+               % (plan["travel_px"], plan["travel_saved_px"],
+                  plan["draw_s"], plan["hold_s"]),
+               fill=(40, 40, 40))
+        y += 20
+        result = whiteboard_paint_check(plan)
+        for f in result["findings"]:
+            colour = (190, 40, 40) if f["severity"] == "error" \
+                else (176, 124, 31)
+            d.text((ox + 16, y),
+                   _replay_clip("[%s] %s" % (f["code"], f["message"]), 72),
+                   fill=colour)
+            y += 20
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- BLOCKED"
+                   % (result["errors"], result["warnings"]),
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: characters first, one Lab group each, "
+                   "the short walk.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -1709,6 +1806,58 @@ def main():
     lrc_sheet = _draw_enhanced_lrc_sheet(lrc_good, lrc_bad)
     lrc_sheet_path = os.path.join(OUT_DIR, "enhanced_lrc_sheet.png")
     lrc_sheet.save(lrc_sheet_path)
+
+    # 16) Whiteboard painting order: characters paint first, one
+    #    Lab-space colour group at a time, ink lines split groups,
+    #    and the hand walks the shorter route.
+    paint_good = good_whiteboard_paint()
+    paint_bad = bad_whiteboard_paint()
+    print(whiteboard_paint_text(paint_good))
+    print()
+    print(whiteboard_paint_text(paint_bad))
+    assert whiteboard_paint_check(paint_good)["ok"] is True
+    bad_paint_result = whiteboard_paint_check(paint_bad)
+    assert bad_paint_result["errors"] == 2
+    assert bad_paint_result["warnings"] == 1
+    assert {f["code"] for f in bad_paint_result["findings"]} == \
+        {"paint-order", "ink-split", "background-order"}
+    assert paint_good["groups"][0]["kind"] == "character"
+    assert [g["kind"] for g in paint_good["groups"]] == \
+        ["character", "prop", "background", "background"]
+    assert paint_good["travel_saved_px"] > 100
+    assert [r["id"] for r in paint_good["groups"][0]["regions"]] == \
+        ["face", "braid", "scarf"]
+    mid_paint = whiteboard_paint_frame(paint_good, 3.5)
+    assert mid_paint["phase"] == "ink" and mid_paint["region"] == "sky"
+    assert mid_paint["painted"] == ["face", "braid", "scarf", "book"]
+    end_paint = whiteboard_paint_frame(paint_good,
+                                       paint_good["duration_s"])
+    assert end_paint["phase"] == "done"
+    assert end_paint["painted"] == paint_good["paint_order"]
+    assert whiteboard_paint_frame(paint_good, 3.5) == mid_paint
+    paint_wired = check_report(board, layers,
+                               whiteboard_paint=paint_good)
+    assert paint_wired["passed"] and paint_wired["errors"] == 0
+    paint_wired_bad = check_report(board, layers,
+                                   whiteboard_paint=paint_bad)
+    assert not paint_wired_bad["passed"] \
+        and paint_wired_bad["errors"] == 2
+    assert all(f["rule"] == "whiteboard_paint"
+               for f in paint_wired_bad["findings"])
+    paint_reports = {
+        "good": whiteboard_paint_report(paint_good),
+        "bad": whiteboard_paint_report(paint_bad),
+        "frames": {"mid": mid_paint, "end": end_paint},
+    }
+    paint_report_path = os.path.join(OUT_DIR,
+                                     "whiteboard_paint_report.json")
+    with open(paint_report_path, "w", encoding="utf-8") as fh:
+        json.dump(paint_reports, fh, indent=2, ensure_ascii=False)
+    print("whiteboard paint report:", paint_report_path)
+    paint_sheet = _draw_whiteboard_paint_sheet(paint_good, paint_bad)
+    paint_sheet_path = os.path.join(OUT_DIR,
+                                    "whiteboard_paint_sheet.png")
+    paint_sheet.save(paint_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -1719,7 +1868,8 @@ def main():
                  oracle_report_path, oracle_sheet_path,
                  kinetic_report_path, kinetic_sheet_path,
                  arabic_report_path, arabic_sheet_path,
-                 lrc_report_path, lrc_sheet_path):
+                 lrc_report_path, lrc_sheet_path,
+                 paint_report_path, paint_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

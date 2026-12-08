@@ -298,6 +298,147 @@ def test_wb_ops_report_counts_and_text():
     assert "Supply meets demand" in wb_ops_text(plan)
 
 
+# --- Whiteboard painting order (whiteboard-animation-vi model) -----------
+
+from whiteboard_doodle import (
+    whiteboard_paint_check,
+    whiteboard_paint_frame,
+    whiteboard_paint_plan,
+    whiteboard_paint_report,
+    whiteboard_paint_text,
+)
+
+
+def _paint_regions():
+    return [
+        {"id": "face", "kind": "character", "color": (200, 60, 60),
+         "center": [400, 300], "area": 90000, "ink_boundary": True},
+        {"id": "scarf", "kind": "character", "color": (180, 50, 60),
+         "center": [1200, 300], "area": 60000, "ink_boundary": True},
+        {"id": "braid", "kind": "character", "color": (195, 55, 55),
+         "center": [450, 320], "area": 50000, "ink_boundary": True},
+        {"id": "book", "kind": "prop", "color": (40, 90, 200),
+         "center": [900, 300], "area": 40000, "ink_boundary": False},
+        {"id": "sky", "kind": "background", "color": (135, 206, 235),
+         "center": [300, 700], "area": 200000, "ink_boundary": False},
+        {"id": "grass", "kind": "background", "color": (90, 180, 90),
+         "center": [1100, 700], "area": 180000, "ink_boundary": False},
+    ]
+
+
+def test_wb_paint_plan_groups_lab_and_ink():
+    plan = whiteboard_paint_plan(_paint_regions(), duration_s=10.0)
+    assert len(plan["groups"]) == 4
+    assert [g["kind"] for g in plan["groups"]] == \
+        ["character", "prop", "background", "background"]
+    # The three reds are one Lab cluster (delta-E 18).
+    assert [r["id"] for r in plan["groups"][0]["regions"]] == \
+        ["face", "braid", "scarf"]
+    # Same colour, different side of an ink line: two groups.
+    split = whiteboard_paint_plan([
+        {"id": "a", "kind": "prop", "color": (200, 60, 60),
+         "center": [200, 200], "area": 1000, "ink_boundary": True},
+        {"id": "b", "kind": "prop", "color": (200, 60, 60),
+         "center": [800, 200], "area": 1000, "ink_boundary": False},
+    ], duration_s=2.0)
+    assert len(split["groups"]) == 2
+
+
+def test_wb_paint_plan_character_first_background_left_to_right():
+    plan = whiteboard_paint_plan(_paint_regions(), duration_s=10.0)
+    assert plan["paint_order"] == \
+        ["face", "braid", "scarf", "book", "sky", "grass"]
+    bg_x = [g["centroid_x"] for g in plan["groups"]
+            if g["kind"] == "background"]
+    assert bg_x == sorted(bg_x)
+
+
+def test_wb_paint_plan_route_refinement_saves_travel():
+    plan = whiteboard_paint_plan(_paint_regions(), duration_s=10.0)
+    group = plan["groups"][0]
+    assert group["travel_px"] <= group["travel_unrefined_px"]
+    assert group["travel_saved_px"] > 100
+    assert plan["travel_saved_px"] > 100
+    # Greedy walk visits the near braid before the far scarf.
+    assert [r["id"] for r in group["regions"]] == \
+        ["face", "braid", "scarf"]
+
+
+def test_wb_paint_plan_timing_splits():
+    plan = whiteboard_paint_plan(_paint_regions(), duration_s=10.0)
+    assert plan["draw_s"] == 7.0 and plan["hold_s"] == 3.0
+    assert abs(sum(g["duration_s"] for g in plan["groups"])
+               - plan["draw_s"]) < 0.01
+    for g in plan["groups"]:
+        assert abs(g["ink_s"] + g["fill_s"] - g["duration_s"]) < 0.01
+        assert abs(g["ink_s"] / g["duration_s"] - 0.45) < 0.01
+
+
+def test_wb_paint_plan_rejects_bad_input():
+    good = _paint_regions()
+    bad_cases = [
+        ([], 10.0, {}),
+        ([dict(good[0], id="face"), dict(good[1], id="face")], 10.0, {}),
+        ([dict(good[0], kind="hero")], 10.0, {}),
+        ([dict(good[0], color=(300, 0, 0))], 10.0, {}),
+        ([dict(good[0], center=[2000, 100])], 10.0, {}),
+        ([dict(good[0], area=0)], 10.0, {}),
+        (good, 0.0, {}),
+        (good, 10.0, {"draw_percent": 1.5}),
+        (good, 10.0, {"delta_e": 0}),
+    ]
+    for regions, duration, kwargs in bad_cases:
+        try:
+            whiteboard_paint_plan(regions, duration, **kwargs)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(
+                f"no ValueError for {regions!r} {duration} {kwargs}")
+
+
+def test_wb_paint_check_good_passes_bad_fails():
+    import json
+    good = whiteboard_paint_plan(_paint_regions(), duration_s=10.0)
+    assert whiteboard_paint_check(good)["ok"] is True
+    assert whiteboard_paint_check(good)["findings"] == []
+    bad = json.loads(json.dumps(good))
+    bad["groups"] = [bad["groups"][3], bad["groups"][0],
+                     bad["groups"][1], bad["groups"][2]]
+    bad["groups"][1]["regions"][1]["ink_boundary"] = False
+    result = whiteboard_paint_check(bad)
+    assert result["errors"] == 2 and result["warnings"] == 1
+    assert {f["code"] for f in result["findings"]} == \
+        {"paint-order", "ink-split", "background-order"}
+    assert whiteboard_paint_check("not a plan")["errors"] == 1
+
+
+def test_wb_paint_frame_is_pure_and_tracks_hand():
+    plan = whiteboard_paint_plan(_paint_regions(), duration_s=10.0)
+    mid = whiteboard_paint_frame(plan, 3.5)
+    assert whiteboard_paint_frame(plan, 3.5) == mid
+    assert mid["phase"] == "ink" and mid["region"] == "sky"
+    assert mid["hand"] is not None
+    assert mid["painted"] == ["face", "braid", "scarf", "book"]
+    start = whiteboard_paint_frame(plan, 0.0)
+    assert start["phase"] == "ink" and start["region"] == "face"
+    hold = whiteboard_paint_frame(plan, 8.0)
+    assert hold["phase"] == "hold" and hold["hand"] is None
+    end = whiteboard_paint_frame(plan, 10.0)
+    assert end["phase"] == "done"
+    assert end["painted"] == plan["paint_order"]
+
+
+def test_wb_paint_report_counts_and_text():
+    plan = whiteboard_paint_plan(_paint_regions(), duration_s=10.0)
+    report = whiteboard_paint_report(plan)
+    assert report["regions"] == 6 and report["groups"] == 4
+    assert report["passed"] is True
+    assert report["travel_saved_px"] > 100
+    text = whiteboard_paint_text(plan)
+    assert "g0 character" in text and "draw 7.0 s + hold 3.0 s" in text
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

@@ -44,6 +44,15 @@ op may anchor its label to a point on a figure (``anchor: {target, point}``)
 and ``wb_ops_check`` measures the point's distance to that figure —
 within 20 px passes, 20-35 px warns, beyond 35 px fails. A label that
 names a figure it does not sit on is the error this gate exists to catch.
+
+Whiteboard painting order (whiteboard-animation-vi model, CC0-1.0 —
+model + numbers only, no code copied): an illustration is painted in
+a deliberate order — characters first, then props, then background
+clusters left to right — one Lab-space colour group at a time, with
+ink boundaries splitting connected regions, and the hand's route
+refined to the shorter of the input order and a greedy nearest-
+neighbour walk. Draw/hold split 70/30, ink/fill within the drawing
+45/55 (the model's defaults, tunable per plan).
 """
 from __future__ import annotations
 
@@ -669,6 +678,402 @@ def render_ops_board(plan, path, t=None, width=WB_BOARD_W, height=WB_BOARD_H):
     img.save(path)
     digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
     return ink, digest
+
+
+# --- Whiteboard painting order (whiteboard-animation-vi model) ---------
+# Model only, original code (letuandat131/whiteboard-animation-vi,
+# CC0-1.0 — EMBEDDABLE ADAPTER; the repo's own code is public domain,
+# its hand images / demo art / model weights are NOT covered and are
+# never used here): an illustration is painted character-first, one
+# Lab-space colour group at a time, ink boundaries splitting connected
+# regions, the hand's route refined to the shorter walk. Draw/hold
+# 70/30, ink/fill within the drawing 45/55.
+
+WB_PAINT_DRAW_PERCENT = 0.70
+WB_PAINT_INK_PERCENT = 0.45
+WB_PAINT_DELTA_E = 18.0
+WB_PAINT_KINDS = ("character", "prop", "background")
+WB_PAINT_FORMAT = "living-pen-wb-paint/1"
+WB_PAINT_ENTRY = (80.0, WB_BOARD_H / 2.0)
+
+
+def _wb_rgb_to_lab(rgb):
+    """sRGB (0-255) -> CIELAB (D65), pure Python, deterministic."""
+    def _lin(c):
+        c = c / 255.0
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (_lin(c) for c in rgb)
+    x = r * 0.4124 + g * 0.3576 + b * 0.1805
+    y = r * 0.2126 + g * 0.7152 + b * 0.0722
+    z = r * 0.0193 + g * 0.1192 + b * 0.9505
+    x, y, z = x / 0.95047, y / 1.0, z / 1.08883
+
+    def _f(t):
+        return t ** (1.0 / 3.0) if t > 0.008856 else 7.787 * t + 16.0 / 116.0
+    fx, fy, fz = _f(x), _f(y), _f(z)
+    return (116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz))
+
+
+def _wb_lab_dist(a, b):
+    """CIE76 delta-E: Euclidean distance in Lab space."""
+    return math.sqrt(sum((u - v) ** 2 for u, v in zip(a, b)))
+
+
+def _wb_paint_region(raw, index):
+    """Validate + normalise one paint region; raises ValueError."""
+    where = f"region {index}"
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where} must be a dict, got {raw!r}")
+    rid = raw.get("id")
+    if not isinstance(rid, str) or not rid.strip():
+        raise ValueError(f"{where}: 'id' must be a non-empty string")
+    kind = raw.get("kind")
+    if kind not in WB_PAINT_KINDS:
+        raise ValueError(f"{where}: 'kind' must be one of {WB_PAINT_KINDS}, got {kind!r}")
+    color = raw.get("color")
+    if (not isinstance(color, (list, tuple)) or len(color) != 3
+            or not all(isinstance(c, int) and 0 <= c <= 255 for c in color)):
+        raise ValueError(f"{where}: 'color' must be (r, g, b) ints 0..255, got {color!r}")
+    center = _wb_point(raw.get("center"), f"{where} 'center'")
+    area = raw.get("area")
+    if (not isinstance(area, (int, float)) or not math.isfinite(area)
+            or area <= 0):
+        raise ValueError(f"{where}: 'area' must be a positive number, got {area!r}")
+    lab = _wb_rgb_to_lab(tuple(color))
+    return {"id": rid, "kind": kind, "color": [int(c) for c in color],
+            "center": center, "area": float(area),
+            "ink_boundary": bool(raw.get("ink_boundary", False)),
+            "lab": [round(v, 3) for v in lab], "index": index}
+
+
+def whiteboard_paint_plan(regions, duration_s, draw_percent=WB_PAINT_DRAW_PERCENT,
+                         ink_percent=WB_PAINT_INK_PERCENT, delta_e=WB_PAINT_DELTA_E):
+    """Plan the painting order for an illustration's regions.
+
+    ``regions`` is a list of dicts {id, kind ("character"|"prop"|
+    "background"), color (r, g, b), center [x, y], area, ink_boundary
+    (True when the region is bounded by ink lines)}. Regions join one
+    colour group when their Lab distance is within ``delta_e`` AND
+    they share kind and ink_boundary — an ink line splits a group even
+    when the colour matches. Groups paint character-first, then props,
+    then background clusters left to right; inside a group the hand
+    walks the shorter of the input order and a greedy nearest-neighbour
+    route from the entry point (or the previous group's last region).
+    ``duration_s`` splits draw/hold (default 70/30) and, inside the
+    drawing, ink/fill (default 45/55); each group and region gets time
+    proportional to its area. Raises ValueError on bad input.
+    Returns the timed plan (groups, paint_order, travel in px)."""
+    if not isinstance(regions, list) or not regions:
+        raise ValueError("whiteboard_paint_plan needs a non-empty list of regions")
+    duration_s = float(duration_s)
+    if not math.isfinite(duration_s) or duration_s <= 0:
+        raise ValueError(f"duration_s must be positive, got {duration_s!r}")
+    for name, value in (("draw_percent", draw_percent),
+                        ("ink_percent", ink_percent)):
+        if not isinstance(value, (int, float)) or not math.isfinite(value) \
+                or not 0 < value < 1:
+            raise ValueError(f"{name} must be in (0, 1), got {value!r}")
+    if not isinstance(delta_e, (int, float)) or not math.isfinite(delta_e) \
+            or delta_e <= 0:
+        raise ValueError(f"delta_e must be positive, got {delta_e!r}")
+    norm, seen = [], set()
+    for i, raw in enumerate(regions):
+        reg = _wb_paint_region(raw, i)
+        if reg["id"] in seen:
+            raise ValueError(f"duplicate region id {reg['id']!r}")
+        seen.add(reg["id"])
+        norm.append(reg)
+    # Lab-space colour groups, split on kind and on ink boundaries.
+    groups = []
+    for reg in norm:
+        placed = None
+        for g in groups:
+            if g["kind"] != reg["kind"] \
+                    or g["ink_boundary"] != reg["ink_boundary"]:
+                continue
+            if _wb_lab_dist(reg["lab"], g["lab"]) <= delta_e:
+                placed = g
+                break
+        if placed is None:
+            groups.append({"kind": reg["kind"],
+                           "ink_boundary": reg["ink_boundary"],
+                           "lab": list(reg["lab"]), "regions": [reg],
+                           "first_seen": reg["index"]})
+        else:
+            placed["regions"].append(reg)
+            n = len(placed["regions"])
+            placed["lab"] = [round(sum(r["lab"][k] for r in placed["regions"]) / n, 3)
+                             for k in range(3)]
+    # Character-first, props next, background clusters left to right.
+    rank = {"character": 0, "prop": 1, "background": 2}
+
+    def _group_key(g):
+        cx = sum(r["center"][0] for r in g["regions"]) / len(g["regions"])
+        return (rank[g["kind"]],
+                cx if g["kind"] == "background" else g["first_seen"])
+    groups.sort(key=_group_key)
+    total_area = sum(r["area"] for r in norm)
+    draw_s = duration_s * draw_percent
+    hold_s = duration_s - draw_s
+    hand = list(WB_PAINT_ENTRY)
+    t = 0.0
+    travel_total = travel_unrefined_total = 0.0
+    out_groups, paint_order = [], []
+    for gi, g in enumerate(groups):
+        members = list(g["regions"])
+
+        def _route(order, start):
+            pts = [start] + [r["center"] for r in order]
+            return sum(math.hypot(b[0] - a[0], b[1] - a[1])
+                       for a, b in zip(pts[:-1], pts[1:]))
+        unrefined = _route(members, hand)
+        remaining, greedy, pos = list(members), [], list(hand)
+        while remaining:
+            nxt = min(remaining,
+                      key=lambda r: (math.hypot(r["center"][0] - pos[0],
+                                                r["center"][1] - pos[1]),
+                                     r["index"]))
+            greedy.append(nxt)
+            pos = nxt["center"]
+            remaining.remove(nxt)
+        refined = _route(greedy, hand)
+        order = greedy if refined <= unrefined else members
+        travel = min(refined, unrefined)
+        g_area = sum(r["area"] for r in members)
+        g_duration = draw_s * g_area / total_area
+        g_ink = g_duration * ink_percent
+        rt = t
+        out_regions = []
+        for r in order:
+            r_duration = g_duration * r["area"] / g_area
+            r_ink = r_duration * ink_percent
+            out_regions.append(
+                {k: v for k, v in r.items() if k != "index"} |
+                {"start_s": round(rt, 4), "duration_s": round(r_duration, 4),
+                 "ink_s": round(r_ink, 4),
+                 "fill_s": round(r_duration - r_ink, 4)})
+            paint_order.append(r["id"])
+            rt += r_duration
+        cx = sum(r["center"][0] for r in members) / len(members)
+        out_groups.append({"id": f"g{gi}", "kind": g["kind"],
+                           "lab": g["lab"],
+                           "ink_boundary": g["ink_boundary"],
+                           "regions": out_regions,
+                           "start_s": round(t, 4),
+                           "duration_s": round(g_duration, 4),
+                           "ink_s": round(g_ink, 4),
+                           "fill_s": round(g_duration - g_ink, 4),
+                           "centroid_x": round(cx, 1),
+                           "travel_px": round(travel, 1),
+                           "travel_unrefined_px": round(unrefined, 1),
+                           "travel_saved_px": round(unrefined - travel, 1)})
+        travel_total += travel
+        travel_unrefined_total += unrefined
+        t += g_duration
+        hand = list(order[-1]["center"])
+    return {"format": WB_PAINT_FORMAT, "board": [WB_BOARD_W, WB_BOARD_H],
+            "duration_s": round(duration_s, 4),
+            "draw_s": round(draw_s, 4), "hold_s": round(hold_s, 4),
+            "draw_percent": draw_percent, "ink_percent": ink_percent,
+            "delta_e": delta_e, "groups": out_groups,
+            "regions": len(norm), "paint_order": paint_order,
+            "travel_px": round(travel_total, 1),
+            "travel_unrefined_px": round(travel_unrefined_total, 1),
+            "travel_saved_px": round(travel_unrefined_total - travel_total, 1)}
+
+
+def whiteboard_paint_check(plan):
+    """Gate over a paint plan (built or hand-written).
+
+    Errors: a group painted before a group of an earlier kind
+    (background/prop before character), a group mixing ink-boundary
+    regions, a refined route longer than the input order, timing
+    splits that do not add up, a region painted twice or never.
+    Warnings: background groups not left-to-right, a group's colour
+    spread wider than delta_e. Returns {"findings", "errors",
+    "warnings", "ok"}; a finding is {"severity", "code", "message",
+    "hint"}."""
+    findings = []
+
+    def _add(severity, code, message, hint):
+        findings.append({"severity": severity, "code": code,
+                         "message": message, "hint": hint})
+    if not isinstance(plan, dict):
+        _add("error", "bad-plan", "paint plan must be a dict",
+             "build the plan with whiteboard_paint_plan")
+        return {"findings": findings, "errors": 1, "warnings": 0,
+                "ok": False}
+    groups = plan.get("groups")
+    if not isinstance(groups, list) or not groups:
+        _add("error", "no-groups", "paint plan has no groups",
+             "give the plan at least one region")
+        return {"findings": findings, "errors": 1, "warnings": 0,
+                "ok": False}
+    rank = {"character": 0, "prop": 1, "background": 2}
+    delta_e = plan.get("delta_e", WB_PAINT_DELTA_E)
+    prev_rank, order_reported = -1, False
+    seen_ids = []
+    for g in groups:
+        kind = g.get("kind")
+        if kind not in rank:
+            _add("error", "bad-kind",
+                 f"group {g.get('id')!r} has unknown kind {kind!r}",
+                 "kind must be character, prop or background")
+            continue
+        if rank[kind] < prev_rank and not order_reported:
+            _add("error", "paint-order",
+                 f"group {g.get('id')!r} ({kind}) is painted before an "
+                 "earlier-kind group",
+                 "paint characters first, then props, then background")
+            order_reported = True
+        prev_rank = max(prev_rank, rank[kind])
+        members = g.get("regions") or []
+        flags = {bool(r.get("ink_boundary")) for r in members}
+        if len(flags) > 1:
+            _add("error", "ink-split",
+                 f"group {g.get('id')!r} mixes ink-boundary and open regions",
+                 "split the group on its ink lines: one group per side of the ink")
+        if g.get("travel_px", 0) > g.get("travel_unrefined_px", 0) + 1e-9:
+            _add("error", "travel-not-refined",
+                 f"group {g.get('id')!r} refined route "
+                 f"({g.get('travel_px')} px) is longer than the input order "
+                 f"({g.get('travel_unrefined_px')} px)",
+                 "keep the shorter of the input order and the greedy walk")
+        if abs((g.get("ink_s", 0) + g.get("fill_s", 0))
+               - g.get("duration_s", 0)) > 0.01:
+            _add("error", "timing-split",
+                 f"group {g.get('id')!r} ink + fill does not equal its duration",
+                 "ink_s + fill_s must equal duration_s")
+        seen_ids.extend(r.get("id") for r in members)
+        centroid = g.get("lab")
+        if centroid:
+            spread = max((_wb_lab_dist(r.get("lab", centroid), centroid)
+                          for r in members if r.get("lab")), default=0.0)
+            if spread > delta_e + 1e-9:
+                _add("warning", "lab-spread",
+                     f"group {g.get('id')!r} spans {spread:.1f} Lab units, "
+                     f"wider than delta_e {delta_e}",
+                     "split the group: one Lab cluster per group")
+    bg = [g for g in groups if g.get("kind") == "background"]
+    xs = [g.get("centroid_x") for g in bg]
+    if xs != sorted(xs):
+        _add("warning", "background-order",
+             "background groups are not left-to-right",
+             "paint background clusters left to right")
+    if abs((plan.get("draw_s", 0) + plan.get("hold_s", 0))
+           - plan.get("duration_s", 0)) > 0.01:
+        _add("error", "timing-split",
+             "draw + hold does not equal the plan duration",
+             "draw_s + hold_s must equal duration_s")
+    order = plan.get("paint_order") or []
+    if sorted(order) != sorted(seen_ids) or len(order) != len(set(order)):
+        _add("error", "region-coverage",
+             "paint_order does not list every region exactly once",
+             "list each region id once, in paint order")
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"findings": findings, "errors": errors, "warnings": warnings,
+            "ok": errors == 0}
+
+
+def whiteboard_paint_frame(plan, t):
+    """Board state at time t — a pure function of time. Returns {"t",
+    "duration_s", "phase", "group", "region", "progress", "hand",
+    "painted"}. Phase is "ink" (outlines), "fill" (colour), "hold"
+    (hand lifted, board complete) or "done". During ink the hand
+    travels from the previous region's centre to the current one;
+    during fill it rests on the region."""
+    duration = float(plan.get("duration_s") or 0)
+    t = min(max(0.0, float(t)), duration)
+    groups = plan.get("groups") or []
+    painted = []
+    if t >= duration - 1e-9:
+        for g in groups:
+            painted.extend(r["id"] for r in g.get("regions") or [])
+        return {"t": t, "duration_s": duration, "phase": "done",
+                "group": None, "region": None, "progress": 1.0,
+                "hand": None, "painted": painted}
+    draw_s = float(plan.get("draw_s") or duration)
+    if t >= draw_s:
+        for g in groups:
+            painted.extend(r["id"] for r in g.get("regions") or [])
+        return {"t": t, "duration_s": duration, "phase": "hold",
+                "group": None, "region": None, "progress": 1.0,
+                "hand": None, "painted": painted}
+    prev_center = list(WB_PAINT_ENTRY)
+    for g in groups:
+        g_start = float(g.get("start_s") or 0)
+        g_end = g_start + float(g.get("duration_s") or 0)
+        members = g.get("regions") or []
+        if t >= g_end:
+            painted.extend(r["id"] for r in members)
+            if members:
+                prev_center = list(members[-1]["center"])
+            continue
+        if t < g_start:
+            break
+        for ri, r in enumerate(members):
+            r_start = float(r.get("start_s") or 0)
+            r_end = r_start + float(r.get("duration_s") or 0)
+            if t < r_start:
+                break
+            if t >= r_end:
+                painted.append(r["id"])
+                prev_center = list(r["center"])
+                continue
+            progress = (t - r_start) / float(r.get("duration_s") or 1)
+            ink_end = r_start + float(r.get("ink_s") or 0)
+            if t < ink_end:
+                phase = "ink"
+                p = (t - r_start) / float(r.get("ink_s") or 1)
+                start = members[ri - 1]["center"] if ri else prev_center
+                hand = [start[0] + (r["center"][0] - start[0]) * p,
+                        start[1] + (r["center"][1] - start[1]) * p]
+            else:
+                phase = "fill"
+                hand = list(r["center"])
+            return {"t": t, "duration_s": duration, "phase": phase,
+                    "group": g.get("id"), "region": r["id"],
+                    "progress": round(progress, 4),
+                    "hand": [round(hand[0], 1), round(hand[1], 1)],
+                    "painted": painted}
+        break
+    return {"t": t, "duration_s": duration, "phase": "hold",
+            "group": None, "region": None, "progress": 1.0,
+            "hand": None, "painted": painted}
+
+
+def whiteboard_paint_text(plan):
+    """One line per group: kind, regions, seconds, travel saved."""
+    lines = []
+    for g in plan["groups"]:
+        lines.append(f"{g['id']} {g['kind']} — {len(g['regions'])} region(s), "
+                     f"{g['duration_s']:.1f} s (ink {g['ink_s']:.1f} s, "
+                     f"fill {g['fill_s']:.1f} s), travel "
+                     f"{g['travel_px']:.0f} px "
+                     f"(saved {g['travel_saved_px']:.0f} px)")
+    lines.append(f"draw {plan['draw_s']:.1f} s + hold {plan['hold_s']:.1f} s = "
+                 f"{plan['duration_s']:.1f} s; travel "
+                 f"{plan['travel_px']:.0f} px "
+                 f"(saved {plan['travel_saved_px']:.0f} px)")
+    return "\n".join(lines)
+
+
+def whiteboard_paint_report(plan):
+    """JSON-able report: counts, timing, travel, and the gate result."""
+    check = whiteboard_paint_check(plan)
+    return {"format": plan.get("format", WB_PAINT_FORMAT),
+            "board": plan.get("board", [WB_BOARD_W, WB_BOARD_H]),
+            "regions": plan.get("regions", 0),
+            "groups": len(plan.get("groups") or []),
+            "duration_s": plan.get("duration_s"),
+            "draw_s": plan.get("draw_s"), "hold_s": plan.get("hold_s"),
+            "travel_px": plan.get("travel_px"),
+            "travel_unrefined_px": plan.get("travel_unrefined_px"),
+            "travel_saved_px": plan.get("travel_saved_px"),
+            "paint_order": plan.get("paint_order"),
+            "group_kinds": [g.get("kind") for g in plan.get("groups") or []],
+            "check": check, "passed": check["ok"]}
 
 
 def selftest():

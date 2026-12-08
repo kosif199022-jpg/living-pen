@@ -1652,6 +1652,52 @@ def test_whiteboard_ops_wired_bad_blocks():
                for f in report["findings"])
 
 
+# --- Whiteboard painting order (whiteboard-animation-vi model) -----------
+
+def _wb_paint_regions():
+    return [
+        {"id": "face", "kind": "character", "color": (200, 60, 60),
+         "center": [400, 300], "area": 90000, "ink_boundary": True},
+        {"id": "scarf", "kind": "character", "color": (180, 50, 60),
+         "center": [1200, 300], "area": 60000, "ink_boundary": True},
+        {"id": "braid", "kind": "character", "color": (195, 55, 55),
+         "center": [450, 320], "area": 50000, "ink_boundary": True},
+        {"id": "book", "kind": "prop", "color": (40, 90, 200),
+         "center": [900, 300], "area": 40000, "ink_boundary": False},
+        {"id": "sky", "kind": "background", "color": (135, 206, 235),
+         "center": [300, 700], "area": 200000, "ink_boundary": False},
+        {"id": "grass", "kind": "background", "color": (90, 180, 90),
+         "center": [1100, 700], "area": 180000, "ink_boundary": False},
+    ]
+
+
+def test_whiteboard_paint_wired_good_passes():
+    from whiteboard_doodle import whiteboard_paint_plan
+    good = whiteboard_paint_plan(_wb_paint_regions(), duration_s=10.0)
+    report = check_report(_rel_board(), whiteboard_paint=good)
+    assert report["passed"] is True
+    assert report["errors"] == 0
+
+
+def test_whiteboard_paint_wired_bad_blocks():
+    import json
+    from whiteboard_doodle import whiteboard_paint_plan
+    good = whiteboard_paint_plan(_wb_paint_regions(), duration_s=10.0)
+    bad = json.loads(json.dumps(good))
+    bad["groups"] = [bad["groups"][3], bad["groups"][0],
+                     bad["groups"][1], bad["groups"][2]]
+    bad["groups"][1]["regions"][1]["ink_boundary"] = False
+    report = check_report(_rel_board(), whiteboard_paint=bad)
+    assert report["passed"] is False
+    assert report["errors"] == 2
+    assert all(f["rule"] == "whiteboard_paint"
+               for f in report["findings"])
+    assert any("paint-order" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("paint characters first")
+               for f in report["findings"])
+
+
 # --- Reference-to-remake workflow (openmotion model) ----------------
 
 def _remake_reference():

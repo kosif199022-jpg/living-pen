@@ -2532,7 +2532,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      remake_workflow=None, director_beats=None,
                      critic=None, render_oracle=None,
                      kinetic_words=None, arabic_copy=None,
-                     enhanced_lrc=None):
+                     enhanced_lrc=None, whiteboard_paint=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2612,6 +2612,12 @@ def check_storyboard(board, layers=(), shot_tests=None,
     word-timed LRC rules gate shipping: word times come from the
     file (never an even split), every word lasts at least 0.10 s,
     and the final word has an end time.
+    ``whiteboard_paint`` is a
+    :func:`whiteboard_doodle.whiteboard_paint_plan` dict; when given,
+    the whiteboard painting-order rules gate shipping: characters
+    paint before props and background, one Lab-space colour group at
+    a time, ink lines split groups, and the hand's route is the
+    shorter walk.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2761,6 +2767,14 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "enhanced_lrc", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if whiteboard_paint is not None:
+        from whiteboard_doodle import whiteboard_paint_check
+        for finding in whiteboard_paint_check(
+                whiteboard_paint)["findings"]:
+            findings.append(Finding(
+                "whiteboard_paint", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2774,7 +2788,8 @@ def check_report(board, layers=(), shot_tests=None,
                  whiteboard_ops=None, remake_workflow=None,
                  director_beats=None, critic=None,
                  render_oracle=None, kinetic_words=None,
-                 arabic_copy=None, enhanced_lrc=None) -> dict:
+                 arabic_copy=None, enhanced_lrc=None,
+                 whiteboard_paint=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2793,7 +2808,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 render_oracle=render_oracle,
                                 kinetic_words=kinetic_words,
                                 arabic_copy=arabic_copy,
-                                enhanced_lrc=enhanced_lrc)
+                                enhanced_lrc=enhanced_lrc,
+                                whiteboard_paint=whiteboard_paint)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
