@@ -30,6 +30,10 @@
   مع خطة ملء المقدمة black/white/frozen). النموذج من دراسة
   karaoke-studio/karaoke-studio (GPL-3.0 — نموذج وأرقام فقط، بلا كود):
   نافذة المحاذاة ±6.0 ث، وملء المقدمة أسود/أبيض/أول-إطار-مجمّد.
+* ``plan_segment_durations`` (v5) — مدة كل مقطع: مع SRT تُستخدم أزمنة
+  SRT (in/out)، وبدونها تُقدَّر بسرعة قراءة 4.5 أحرف/ثانية، والمقطع
+  بلا نص وبلا SRT يُبلَّغ كمفقود ولا تُخمَّن له مدة أبدًا. النموذج من
+  دراسة eian-riso-broll (ترخيص غير تجاري — نموذج وأرقام فقط، بلا كود).
 """
 
 from __future__ import annotations
@@ -80,6 +84,12 @@ __all__ = [
     "shift_word_times",
     "lead_in_fill_plan",
     "align_lyrics_to_audio",
+    # v5: نموذج مدة المقطع (eian-riso-broll: SRT أولًا، وإلا 4.5 حرف/ث).
+    "count_readable_chars",
+    "estimate_line_duration",
+    "srt_line_duration",
+    "plan_segment_durations",
+    "RISO_CHARS_PER_SECOND",
     "ALIGN_MAX_LAG_S",
     "ALIGN_CORR_HIGH",
     "ALIGN_CORR_LOW",
@@ -1173,6 +1183,91 @@ def align_lyrics_to_audio(words, reference, target, sr, fps=30,
             "lead_in": lead_in, "verdict": verdict}
 
 
+# ------------------------------------------------------------------ v5
+# نموذج مدة المقطع (eian-riso-broll — نموذج وأرقام فقط، بلا كود):
+# مع SRT تُستخدم أزمنة SRT (in/out)؛ وبدونها تُقدَّر المدة بسرعة قراءة
+# 4.5 أحرف/ثانية؛ ولا يُخمَّن أبدًا — لا مدة افتراضية (لا 5 ث).
+RISO_CHARS_PER_SECOND = 4.5  # eian-riso-broll duration model
+
+
+def count_readable_chars(text):
+    """عدد الأحرف المقروءة في سطر: كل الأحرف عدا الفراغات."""
+    return len([ch for ch in str(text) if not ch.isspace()])
+
+
+def estimate_line_duration(text, chars_per_second=RISO_CHARS_PER_SECOND):
+    """قدّر مدة سطر من عدد أحرفه: ``chars / chars_per_second``.
+
+    نص فارغ -> 0.0. السرعة الافتراضية 4.5 حرف/ث (نموذج eian-riso-broll).
+    """
+    cps = float(chars_per_second)
+    if cps <= 0:
+        raise ValueError("chars_per_second must be > 0")
+    return round(count_readable_chars(text) / cps, 3)
+
+
+def srt_line_duration(line, chars_per_second=RISO_CHARS_PER_SECOND):
+    """مدة سطر واحد: SRT أولًا، والتقدير بديلًا، ولا تخمين أبدًا.
+
+    ``line`` = ``{text, start?, end?}`` — إن وُجد ``start`` و``end``
+    وكان ``end > start`` فالمدة من SRT (``source: "srt"``)؛ وإلا فمن
+    عدد الأحرف (``source: "estimate"``). سطر بلا نص وبلا أزمنة SRT
+    صالحة يرفع ``ValueError`` — لا مدة افتراضية.
+    """
+    text = line.get("text", "") if isinstance(line, dict) else ""
+    start = line.get("start") if isinstance(line, dict) else None
+    end = line.get("end") if isinstance(line, dict) else None
+    if start is not None and end is not None:
+        try:
+            start_f, end_f = float(start), float(end)
+        except (TypeError, ValueError):
+            start_f = end_f = None
+        if start_f is not None and end_f > start_f:
+            return {"text": text, "start": round(start_f, 3),
+                    "end": round(end_f, 3),
+                    "duration_s": round(end_f - start_f, 3),
+                    "source": "srt"}
+    if text:
+        return {"text": text, "start": None, "end": None,
+                "duration_s": estimate_line_duration(
+                    text, chars_per_second=chars_per_second),
+                "source": "estimate"}
+    raise ValueError("line has neither SRT times nor text: "
+                     "duration must never be guessed")
+
+
+def plan_segment_durations(segments,
+                           chars_per_second=RISO_CHARS_PER_SECOND):
+    """خطّط مدة كل مقطع في قائمة: SRT أو تقدير، والمفقود يُبلَّغ لا يُخمَّن.
+
+    ``segments`` = ``[{text, start?, end?}, ...]``. يعيد
+    ``{segments, total_s, srt, estimated, unplanned}`` حيث كل مقطع
+    مخطَّط يحمل ``duration_s`` و``source``، والمقطع بلا نص وبلا SRT
+    يظهر في ``unplanned`` مع السبب و``duration_s: None`` ولا يدخل
+    في ``total_s`` — ولا يُخمَّن له شيء.
+    """
+    planned = []
+    unplanned = []
+    total = 0.0
+    for seg in segments:
+        try:
+            item = srt_line_duration(seg,
+                                     chars_per_second=chars_per_second)
+        except ValueError as exc:
+            unplanned.append({"segment": seg, "reason": str(exc),
+                              "duration_s": None})
+            text = seg.get("text", "") if isinstance(seg, dict) else ""
+            planned.append({"text": text, "start": None, "end": None,
+                            "duration_s": None, "source": "missing"})
+            continue
+        planned.append(item)
+        total += item["duration_s"]
+    n_srt = sum(1 for p in planned if p["source"] == "srt")
+    n_est = sum(1 for p in planned if p["source"] == "estimate")
+    return {"segments": planned, "total_s": round(total, 3),
+            "srt": n_srt, "estimated": n_est, "unplanned": unplanned}
+
+
 # ---------------------------------------------------------------- ديمو
 if __name__ == "__main__":
     import sys
@@ -1241,4 +1336,19 @@ if __name__ == "__main__":
           f"corr={proof['alignment']['correlation']} "
           f"verdict={proof['verdict']} "
           f"lead_in={proof['lead_in']} -> {out_json}")
+    # v5: نموذج مدة المقطع (eian-riso-broll): SRT أولًا، وإلا 4.5 حرف/ث،
+    # والمقطع بلا نص وبلا SRT صالحة يُبلَّغ كمفقود ولا تُخمَّن له مدة.
+    segments = [
+        {"text": "وحبك قد عنيا", "start": 0.4, "end": 2.9},
+        {"text": "يا حبيبي يا"},
+        {"text": "من أولها", "start": 3.0, "end": 4.5},
+        {"start": 5.0, "end": 5.0},
+    ]
+    plan = plan_segment_durations(segments)
+    out_json = os.path.join(out_dir, "duration_proof.json")
+    with open(out_json, "w", encoding="utf-8") as fh:
+        json.dump(plan, fh, ensure_ascii=False, indent=1)
+    print(f"[duration] total={plan['total_s']}s srt={plan['srt']} "
+          f"estimated={plan['estimated']} "
+          f"unplanned={len(plan['unplanned'])} -> {out_json}")
     print("OK beat_sync demo ->", out_dir)

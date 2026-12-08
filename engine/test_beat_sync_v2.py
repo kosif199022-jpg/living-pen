@@ -21,16 +21,20 @@ from beat_sync import (
     detect_beats,
     flag_off_beat_cuts,
     generate_click_track,
+    count_readable_chars,
+    estimate_line_duration,
     lead_in_fill_plan,
     load_wav,
     onset_curves,
     pause_settings,
+    plan_segment_durations,
     scene_edges,
     sentence_beats,
     shorten_pause,
     shift_word_times,
     silence_map,
     split_air,
+    srt_line_duration,
     voice_clock_beat,
     word_edges,
 )
@@ -420,6 +424,76 @@ def test_align_lyrics_to_audio_end_to_end():
     assert out["lead_in"] == {"needed": True, "fill": "frozen",
                               "seconds": 2.5, "frames": 75}
 
+
+
+def test_count_readable_chars():
+    assert count_readable_chars("وحبك قد عنيا") == 10  # 12 حرفًا مع فراغين
+    assert count_readable_chars("abc def") == 6
+    assert count_readable_chars("") == 0
+    assert count_readable_chars("   ") == 0
+
+
+def test_estimate_line_duration():
+    assert estimate_line_duration("abcdefghij") == 2.222  # 10 / 4.5
+    assert estimate_line_duration("") == 0.0
+    assert estimate_line_duration("abcdefghij", chars_per_second=5.0) == 2.0
+    assert estimate_line_duration("وحبك قد عنيا") == 2.222  # 10 أحرف
+    try:
+        estimate_line_duration("abc", chars_per_second=0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("cps <= 0 must raise ValueError")
+
+
+def test_srt_line_duration_prefers_srt():
+    out = srt_line_duration({"text": "abcdefghij",
+                             "start": 0.4, "end": 2.9})
+    assert out == {"text": "abcdefghij", "start": 0.4, "end": 2.9,
+                   "duration_s": 2.5, "source": "srt"}
+
+
+def test_srt_line_duration_estimates_without_srt():
+    out = srt_line_duration({"text": "abcdefghij"})
+    assert out["duration_s"] == 2.222
+    assert out["source"] == "estimate"
+    assert out["start"] is None and out["end"] is None
+
+
+def test_srt_line_duration_invalid_srt_falls_back():
+    # end <= start ليست أزمنة SRT صالحة: يعود إلى التقدير.
+    out = srt_line_duration({"text": "abc", "start": 2.0, "end": 2.0})
+    assert out["duration_s"] == 0.667
+    assert out["source"] == "estimate"
+
+
+def test_srt_line_duration_missing_raises():
+    for bad in ({}, {"text": ""}, {"start": 5.0, "end": 5.0},
+                {"text": "", "start": 1.0, "end": 1.0}):
+        try:
+            srt_line_duration(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"must raise ValueError: {bad}")
+
+
+def test_plan_segment_durations_mixed():
+    plan = plan_segment_durations([
+        {"text": "وحبك قد عنيا", "start": 0.4, "end": 2.9},
+        {"text": "يا حبيبي يا"},
+        {"text": "من أولها", "start": 3.0, "end": 4.5},
+        {"start": 5.0, "end": 5.0},
+    ])
+    assert plan["total_s"] == 6.0  # 2.5 + 2.0 + 1.5
+    assert plan["srt"] == 2
+    assert plan["estimated"] == 1
+    assert len(plan["unplanned"]) == 1
+    assert plan["segments"][3] == {"text": "", "start": None, "end": None,
+                                   "duration_s": None, "source": "missing"}
+    # لا تخمين أبدًا: لا مدة افتراضية 5 ث في أي موضع.
+    assert all(s["duration_s"] != 5.0 for s in plan["segments"]
+               if s["duration_s"] is not None)
 
 
 if __name__ == "__main__":

@@ -41,7 +41,7 @@ def main():
     # v4: محاذاة الموجة ±6 ث (نموذج karaoke-studio) — مرجع دفعات ضجيج
     # في أزمنة غير دورية، ونسخة متأخرة 2.5 ث تحاكي صوت فيديو متأخر،
     # وكلمات عربية تُنقَل إلى خط زمن الهدف مع خطة ملء المقدمة.
-    from beat_sync import align_lyrics_to_audio
+    from beat_sync import align_lyrics_to_audio, plan_segment_durations
 
     rng = np.random.default_rng(7)
     burst_times = [0.4, 1.3, 2.1, 3.6, 4.4, 5.5]
@@ -66,6 +66,21 @@ def main():
     print("words:", proof["words"])
     print("lead_in:", proof["lead_in"], "verdict:", proof["verdict"])
     print("wrote", proof_path)
+    # v5: نموذج مدة المقطع (eian-riso-broll) — نفس خطة الديمو في beat_sync.
+    segments = [
+        {"text": "وحبك قد عنيا", "start": 0.4, "end": 2.9},
+        {"text": "يا حبيبي يا"},
+        {"text": "من أولها", "start": 3.0, "end": 4.5},
+        {"start": 5.0, "end": 5.0},
+    ]
+    plan = plan_segment_durations(segments)
+    plan_path = os.path.join(OUT_DIR, "duration_proof.json")
+    with open(plan_path, "w", encoding="utf-8") as fh:
+        json.dump(plan, fh, ensure_ascii=False, indent=1)
+    print("duration plan:", plan["total_s"], "s,",
+          plan["srt"], "srt,", plan["estimated"], "estimated,",
+          len(plan["unplanned"]), "unplanned")
+    print("wrote", plan_path)
     return 0
 
 
