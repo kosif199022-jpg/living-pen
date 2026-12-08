@@ -1,0 +1,2209 @@
+# Living Pen — public repo state (installed 2026-12-03)
+
+## Verified state 2026-12-04 (this skill rotation)
+
+- **Repo:** kosif199022-jpg/living-pen, branch `main`, public, licence MIT.
+- **Verified 2026-12-05 ~20:18 +03** (read-only ls-remote + api.github.com
+  commit list; the API rate-limited again minutes later, so the list below is
+  from the 20:18 read):
+  **HEAD `2682427`** (was `72b5633` at 04:18; since: Director-merge `5891537`
+  (merge all prompt rules, 11:07 +03) + three auto-push lesson batches
+  (11:28 / 11:36 / 17:20 +03, latest `2682427`)).
+  Current commit `2682427`.
+  demo_pen_director.py is also on main (raw GET 200, verified 2026-12-05
+  00:28) — it landed in an earlier upload, not in a827b09.
+- **Teaching corpus:** 610 lessons / 24,335 rules / 6,189 exercises per
+  PROGRESS.md totals (2026-12-05 17:21), + 16 free-repos lessons / 221 rules /
+  160 exercises counted separately (not yet in PROGRESS.md totals). Caveat: a
+  direct count on 2026-12-04 found only ~18–19k numbered rule lines vs
+  PROGRESS.md's 24,335; a full lesson-by-lesson audit is pending the owner's
+  decision. 872 lesson `.md` files on disk in the local `teach/` tree (rough
+  count, includes track indexes). Prompt-writing expansion batch 1 complete
+  (4/4, §535–538); batch 2 launching (#51, #61, #67, #73).
+- **Sync gap — CLOSED 2026-12-04 22:47:** main's `engine/living_pen/` package
+  was synced down from main (47 modules + 22 test files, read-only
+  raw.githubusercontent.com GETs; manifests in the goal's `hidden_files/` as
+  `sync-down-2026-12-04-2245.json` / `sync-down-tests-2026-12-04-2250.json`).
+  The stage 2–7 modules are now in the local build tree: calligraphy.py (294
+  lines, real typeset-Naskh code via PIL + libraqm), paper.py, media.py,
+  inverse.py, animate.py, plan.py, audio_sync.py, motion_measure.py, song/ +
+  cast/, and 28 of 30 `workforce_*.py` files. Caveat: the sync used main's
+  12:28 UTC tree listing; main may have newer files since — the next repo
+  rotation takes a FRESH listing and re-diffs. Synced tests pass (100 across
+  24 modules, 18 skipped, verified 2026-12-04 22:47). Per-file implementation
+  status of the stage 2–7 modules is still unverified — do not claim them as
+  built until each is read and its self-test run.
+- **Creative tool adapters — ON main, synced down 2026-12-05 00:48 (manifest
+  `sync-down-2026-12-05-0048.json`):** `engine/living_pen/creative_*.py` —
+  creative_audio, creative_blender, creative_manim, creative_pixelfx,
+  creative_rapier, creative_recipes, creative_tools + `workers/creative-rapier.cjs`
+  (+ package files) + 6 test files (`test_living_pen_creative_*.py`,
+  `test_creative_rapier.py`) — all SHA-256 verified vs tree blobs, py_compile
+  OK. Tests: 21 run under `teach/.venv-demos`, 14 pass, 7 skipped (optional
+  native deps), 0 failures (verified 2026-12-05 01:15). These are package
+  modules (relative imports from `frame_exchange` / `unified_scene` /
+  `language_workers`) — NOT flat-copied into this skill's `code/engine/`.
+  Also synced in the same run: 8 more flat test files
+  (`test_living_pen_workforce_batch6/7.py`, dec4 art/lang/regional/vector,
+  wake_cgal, wake_mypaint). Full build-engine suite after this sync:
+  **609 tests, 0 errors, 46 skipped** (2026-12-05 01:10).
+- **sample_salam.png — RESOLVED 2026-12-05 01:12:** the fixture was missing
+  both locally and on main; regenerated from `sample_salam.json` via
+  `render_spec` + `png_bytes` (lossless PNG round-trip exact, 15,284 B,
+  SHA-256 `0ff34eea…`) and uploaded to main (commit `8f54a85`, verified
+  byte-identical via raw GET). `test_living_pen_v74` is now 17/17 and the
+  "test_sample fails by design" note below is superseded.
+- **New modules — ON main (verified 2026-12-04 23:50, + 8 more files 2026-12-05
+  00:20):** the 9 free-repos merge modules, the 7 film-pipeline modules +
+  film_check.py, and the 17 owner-repos integration modules (all in this
+  skill's `code/engine/`) are all present in main's `engine/` (36 files
+  checked, all HTTP 200 via read-only raw GETs). They landed on main
+  2026-12-04 (commits incl. 31b6503 and 0b92ade). **Plus 2026-12-05 00:20
+  (commit a827b09, 8 files, SHA-256 verified):** beat_sync.py + the 7
+  demo_film_*.py — also copied into this skill's `code/engine/` and re-run
+  there 2026-12-05 00:28 (all exit 0). demo_pen_director.py is in the skill
+  copy too (exit 0) and is ALSO on main (raw GET 200, verified 2026-12-05
+  00:28 — landed in an earlier upload).
+  The 16 free-repos lessons ARE on main (commits 7a1ba5e, 90b1c11).
+- **Clojure fix landed on main:** `engine/living_pen/workforce_b5_interpreters.py`
+  — `(require 'clojure.string)` before `clojure.string/join` — commit dce9237,
+  regression test in 9016216. Local copy carries the same fix.
+- **Corrections to earlier notes:** aubio 0.4.9 IS installed — in
+  `teach/.venv-aubio` (NumPy 1.26.4 + SciPy 1.11.4), verified 2026-12-04 23:19:
+  `repos/aubio_demo.py` passes there (tempo 121.29 BPM, 7 onsets, 440 Hz).
+  The earlier "NOT installed anywhere" note (2026-12-04 22:06, system Python
+  only) is superseded — aubio is venv-only, NOT system-wide, because its wheel
+  needs NumPy < 2. librosa 1.0.1 lives only in `~/workspace/librosa-venv/`, not
+  system-wide; the skill's audio_descriptors.py uses SciPy, not librosa.
+- **Film pipeline (built 2026-12-04 ~22:05, on main since 2026-12-04):** 7 modules
+  + film_check.py QA module + 8 test files, 84 tests passing (re-verified in
+  this skill's `code/engine/` 2026-12-04 23:50); demo clip
+  `film_demo/final-film-demo.mp4` verified 1080×1920, 24 fps, 6.0 s, H.264 +
+  AAC. Honest ceiling: professional lyric/motion-graphics/explainer level by
+  code; literal Disney/Pixar feature quality NOT achievable by code alone.
+  FFmpeg 8.1.2 + OpenCV 4.9.0 confirmed. Bootstrap section for
+  AGENT_BOOTSTRAP.md NOT added — needs the owner's explicit go-ahead (security
+  flag on the read).
+- **Owner-repos integration (completed 2026-12-04 ~22:03, on main since
+  2026-12-04):** all 27 owner repos inventoried; 17 new engine modules
+  (6,689 lines, py_compile OK, demos exit 0); all 17 verified present on main
+  2026-12-04 23:50. Report: `teach/REPOS_INTEGRATION.md`.
+  Security: the `app` repo's git history contains a tracked `.env.local` with
+  API credentials — owner must rotate them and purge the file from history.
+- **Local trees:** `~/workspace/living-pen-build/` (authoritative local build) and
+  `~/workspace/living-pen-verify/` (the fresh clone used for verification).
+- **API push stays blocked** (Muse GitHub App installation does not include
+  living-pen); the repo was built by browser upload. Do not run more API probes
+  unless the owner reports a verified App change.
+
+## Verified state 2026-12-07 (evidence-wall run, this skill rotation)
+
+- **Repo:** HEAD `fd4e28d` (802 commits, verified by read-only ls-remote
+  2026-12-07 ~18:15 +03; was `5d309c1`/798 at the 18:06 check). The
+  evidence-wall slice was uploaded in 4 commits during this run: engine
+  `f803020`, docs `97f0295`, SKILL.md `974c86c`, skill-refs `fd4e28d`.
+- **Film pipeline:** `film_pipeline.py` 35,834 lines (was 34,231 — the
+  evidence-wall slice added 1,603 lines: `evidence_wall_plan` +
+  `draw_evidence_wall_frame` + `evidence_wall_frame_hash` +
+  `render_evidence_wall_reel`, from the Moh4696/cinematic-skill model, MIT,
+  1,493 stars; one continuous camera over a cork evidence wall, chronology
+  lint, marks landing on the spoken word, 4 looks). Tests 801/801 across
+  the 18 film test files (incl. test_film_pipeline_v2.py 422/422); demo
+  re-run exit 0 with proof `film_demo_out/evidence_wall/evidence_wall.mp4`
+  (540x960, 24 fps, 7.45 s, 179 frames, sha256 `c56e3d9d…`, fingerprint
+  `6ff01082…`); all 246 prior MP4/PNG/JSON proofs byte-identical except the
+  two timing-only JSON files. Visual QA fixed 3 real bugs (shot-label
+  `\u00b7`, hill clip, shadow-order). The audit dedup from the earlier
+  2026-12-07 run is still in place (shared `_validate_out_dir` +
+  `_validate_reel_output`); its AST scan found 0 duplicate top-level
+  function bodies across all 260 engine files.
+- **Skill audit:** SKILL.md counts (801/801, 422/422, 86/86 unittest, 67/67
+  Director, 19/19 Director v2) all re-verified true in the skill copy;
+  api-inventory build copy == skill copy (118 lines incl. this run's
+  evidence-wall entry).
+- **Teaching corpus:** unchanged — PROGRESS.md untouched since 2026-12-05
+  14:20; teaching still stalled, zero active workers (the coordinator owns
+  it).
+- **Program tree:** `living-pen-program/skill/` docs are the frozen v1.2
+  snapshot (74/74-era counts, HEAD `25e8323`) — NOT synced; the v1.3 rebuild
+  is still blocked on the owner's go-ahead. The program tree's `engine/`
+  files ARE current (synced by the dev runs), so the tree stays mixed until
+  v1.3 lands.
+- **Discovery:** NEW Splat Walkthrough (Apache 2.0, Dec 4, Gaussian-splat
+  walkthrough skill — queue); star updates: oil-motion 3,105,
+  lieflat-code-video 191, lumreels >500, codefilm-studio ~60, make-the-film
+  >500; cinematic-skill is now EXECUTABLE (this run's slice) — removed from
+  queue-next; see the discovery log.
+
+## Verified state 2026-12-07 (caption-dedup audit/refactor run, this skill rotation)
+
+- **Repo:** HEAD `a1d4ba4` (verified by read-only ls-remote this run
+  2026-12-07 ~20:00 +03; 815 commits; no new commits since the 19:25
+  painting-reveal upload). The painting-reveal section below now names
+  the post-upload HEAD (it was written pre-upload).
+- **Film pipeline:** `film_pipeline.py` 36,849 lines (was 36,942, -93
+  net) — audit/refactor run (6th of the cycle): the word-by-word caption
+  block was pasted into six reel draw functions in two families and is
+  now two shared helpers, `_draw_reel_captions_chip` (anatomy /
+  evidence-wall / painting-reveal; chip=None for anatomy) and
+  `_draw_reel_captions_single` (cel / papercraft / handdraw), with six
+  one-line call sites. CAUGHT + FIXED MID-EDIT: the file had no
+  module-level PIL import (81 function-local imports), so the chip
+  helper raised NameError — added module-level `from PIL import Image,
+  ImageDraw` (siblings already do this; Pillow>=10.2 declared). Tests
+  805/805 across the 18 film test files (incl.
+  test_film_pipeline_v2.py 426/426), re-run in the build, skill AND
+  program copies; demo re-render exit 0 in build + skill copies with
+  proofs byte-identical except the two timing-only JSONs (build 257/259,
+  skill 149/151; the 6 `palette_lab` PNGs were missed by the first
+  snapshot's whitespace splitting but their mtimes predate the refactor).
+  Cross-copy check: the skill copy's `review_sheet.json` differs from
+  the build copy's ONLY by the embedded absolute paths — no sync gap.
+- **Skill audit:** SKILL.md counts (805/805, 426/426, 86/86, 67/67,
+  19/19) re-verified true in the skill copy by actually running the
+  suites there; api-inventory build copy == skill copy (123 lines incl.
+  this run's caption-dedup entry).
+- **Teaching corpus:** unchanged — PROGRESS.md untouched; the 18:44
+  lesson count audit (642 lessons / 24,954 rules / 6,427 exercises)
+  still stands; teaching still stalled, zero active workers (the
+  coordinator owns it).
+- **Program tree:** `living-pen-program/skill/` docs are the frozen v1.2
+  snapshot (74/74-era counts, HEAD `25e8323`) — NOT synced; the v1.3
+  rebuild is still blocked on the owner's go-ahead. The program tree's
+  `engine/` files ARE current (synced by the dev runs), so the tree stays
+  mixed until v1.3 lands.
+- **Discovery:** line-art-animation (JDhruv14, MIT, 1,556 stars, HEAD
+  f9be468) — STUDIED, requirement + workflow model (gait solver is the
+  cleanest walk-cycle solver studied yet, direct input for
+  `film_character.py` gait; `palette(τ)` day/night model for
+  `film_lighting.py`); NEW: motiontemplates/all (~1,208–1,321 stars,
+  HTML template catalog, licence not recorded, low priority); next study:
+  xikhar/pixelcore (verify licence); see the discovery log (3,252 lines).
+
+## Verified state 2026-12-07 (painting-reveal run, this skill rotation)
+
+- **Repo:** HEAD `a1d4ba4` (verified by read-only ls-remote this run
+  2026-12-07 ~19:30 +03 and by the 19:25 run's upload verification;
+  815 commits). Before this run's upload, HEAD was `05ff3e3` (verified
+  ~19:20 +03; was `59072ad`/806 at the 18:44 check). Between the checks,
+  PR #16 landed on main: "Merge all remaining Living Pen branches"
+  (`05ff3e3`, on top of `739d1a7` "Integrate all remaining Living Pen
+  branches on December 7") — docs/WORKFORCE_VERIFICATION.md +
+  verification/20261206-linux + 20261207-linux, engine/living_pen
+  workforce_dec6/dec7 modules + workforce_proof.py and their tests, and
+  teach/motion lessons. It did NOT touch film_pipeline.py, the film tests,
+  the demo, SKILL.md or api-inventory.md, so the painting-reveal upload
+  below is based on a clean tree. The painting-reveal slice was uploaded
+  in 4 commits during this run: engine `915b307`, docs `8a7a172`, SKILL.md
+  `578834b`, skill-refs `a1d4ba4`.
+- **Film pipeline:** `film_pipeline.py` 36,942 lines (was 35,834 — the
+  painting-reveal slice added 1,108 lines: `painting_reveal_plan` +
+  `draw_painting_reveal_frame` + `painting_reveal_frame_hash` +
+  `render_painting_reveal_reel`, from the smwbev/framewright painting mode,
+  MIT, 27 stars, v1.4.0; pencil islands top-first, oil colour rising from
+  the bottom, lines dissolving, the painting coming alive with a camera
+  push-in, 3 looks). Tests 805/805 across the 18 film test files (incl.
+  test_film_pipeline_v2.py 426/426), re-run in the build, skill AND program
+  copies; demo re-run exit 0 with proof
+  `film_demo_out/painting_reveal/painting_reveal.mp4` (540x960, 24 fps,
+  7.45 s, 179 frames, sha256 `ea443002…`, fingerprint `8dfec318…`); all
+  prior MP4/PNG proofs byte-identical except the two timing-only JSON
+  files. Visual QA fixed 2 real bugs (living shapes pre-colouring the
+  pencil phase; wash mask stamping transparent black). The queued
+  `phone_walk_plan` slice is DONE under the name `walkthrough_plan` (already
+  in the engine with tests + demo — the queue entry was stale, no duplicate
+  written).
+- **Skill audit:** SKILL.md counts (805/805, 426/426) re-verified true in
+  the skill copy by actually running the suites there; api-inventory build
+  copy == skill copy (122 lines incl. this run's painting-reveal entry).
+- **Teaching corpus:** unchanged — PROGRESS.md untouched; the 18:44 lesson
+  count audit (642 lessons / 24,954 rules / 6,427 exercises, tool
+  teach/lesson-count-audit.py) still stands; teaching still stalled, zero
+  active workers (the coordinator owns it).
+- **Program tree:** `living-pen-program/skill/` docs are the frozen v1.2
+  snapshot (74/74-era counts, HEAD `25e8323`) — NOT synced; the v1.3 rebuild
+  is still blocked on the owner's go-ahead. The program tree's `engine/`
+  files ARE current (synced by the dev runs), so the tree stays mixed until
+  v1.3 lands.
+- **Discovery:** vox-director (Alisa0808, MIT, 3,464 stars) — RECORD ONLY,
+  paid Atlas Cloud API, violates the local-film rule; opengame (nexu-io,
+  Apache-2.0, 6,009 stars) — STUDIED, requirement + workflow model
+  (game-QA loop, Game-as-Code; hand-drawn-explainer is a recipe in
+  nexu-io/openmotion, paid generation only with consent); NEW candidates:
+  JDhruv14/line-art-animation (MIT — next study), xikhar/pixelcore,
+  Hao0321/Editkin, kajisho5/ffmpeg-skill (13,199 stars),
+  clipy-recorder/clipy, emilkowalski/skills (63.3K),
+  zhuyansen/awesome-claude-video-skills, wrong-nebula/forma,
+  debpalash/VoiceStudio (study only), awesome-claude-5-5-videos; see the
+  discovery log.
+
+## Verified state 2026-12-07 (honesty-note partial scan, this lessons rotation)
+
+- **Repo:** HEAD `013b576` (verified by the upload browser task on the
+  commit-history page 2026-12-07 ~22:03 +03; **851 commits**). Before
+  this run's upload, HEAD was `b15aa40` (834 commits). This run uploaded
+  the honesty-scan slice in 17 commits: teach `6f40c3c` (full
+  6f40c3c57d11778a264c7e19a9830f8eaa0c1fbf — 15 new `.PARTIAL.md` files,
+  +5,349 lines, parent b15aa40), 15 single-file deletes
+  (`b6c0585` bridgman, `8379e59` tom-fox, `253e21e` karumanchi,
+  `c63f47b` wirth, `4b1b83d` framed-perspective-vol1, `08035b1`
+  fundamentals-of-character-design, `6b61b80` dynamic-bible-peter-han,
+  `992806b` sketching-from-the-imagination, `903ea78`
+  realistic-portraits-colored-pencil-hull, `d4c8394`
+  morpho-muscled-bodies, `6e5c5c8` clean-code-principles-and-patterns,
+  `d88aad9` introduction-to-python-programming, `d8d6df3`
+  hart-figure-it-out, `72a9c0b` how-to-draw-manga-vol1, `e0b4cea`
+  classic-human-anatomy-winslow), and skill-refs `013b576` (full
+  013b576fab1f7f782b92d304e15c14dd4a65b626 — this file, +75/−3, HEAD).
+  The file on main lives at `skill/references/living-pen-repo.md`
+  (not `skill/living-pen/references/`). No 2SV encountered.
+- **Honesty-note partial-read scan — 15 declared partials uncounted:**
+  a scanner (`hidden_files/lesson-honesty-partial-scan.py`, mirrors the
+  audit tool's skip rules) read the honesty-note section of all 734
+  counted files (469 carry one); 122 flagged, 63 after filtering
+  benign subjects (plates/images never viewed, ads, appendix/FAQ/
+  bibliography); the 21 strongest candidates were verified by reading
+  each full honesty note. 15 files declared a large unread body-text
+  portion and were renamed to `.PARTIAL.md` (drawing-anime precedent):
+  bridgman (90% unread, 30 rules), tom-fox (pp. 34–297, 35),
+  karumanchi (ch. 4–21, 26), wirth (~340 pp, 22), framed-perspective-
+  vol1 (most of 229 pp, 62), fundamentals-of-character-design (~48 of
+  306 pp, 58), dynamic-bible-peter-han (54 of 80 pp, 39),
+  sketching-from-the-imagination (~311 of 321 pp, 22),
+  realistic-portraits-colored-pencil-hull (Project 4 in full, 46),
+  morpho-muscled-bodies (lines 1935–2236, 429 stop, 12),
+  clean-code-principles-and-patterns (~2,800 of 51,749 lines, 68),
+  introduction-to-python-programming (~4,800 of 24,608 lines, 32),
+  hart-figure-it-out (Foreshortening/seated/exercises, 24),
+  how-to-draw-manga-vol1 (ch. 4–5, 26), classic-human-anatomy-winslow
+  (~280 of ~304 pp, 33). Demo scripts/figures beside them untouched.
+- **Verified totals (audit re-run, report
+  `hidden_files/lesson-count-audit-2026-12-07-2145.json`):** main
+  **615 / 24,003 / 6,153** (was 630 / 24,538 / 6,307; Δ −15 lessons,
+  −535 rules, −154 exercises); per_lesson diff = exactly those 15
+  rows, nothing else added or changed; attachments 14/508/140 and
+  segments 29/1,145 unchanged; combined 629/24,511/6,293; 0
+  zero-exercise lessons, 0 dup rule numbers. Full verdicts + flagged
+  borderline cases (taco — segments cover the rest, coordinator call;
+  sheppard — owner ACCEPT, untouched; manga-perspective-hayashi-vol4,
+  art-of-asking-chatgpt, clear-thinking-parrish, how-to-draw-clothing-
+  for-manga, BLOCKED-500 stale filename, summary-source thinking/*
+  lessons, external/* docs lessons): `hidden_files/
+  lesson-honesty-partial-scan-2026-12-07.md`.
+- **Open (coordinator-owned):** PROGRESS.md still claims 622 / 24,771 /
+  6,309 (disk now 615 / 24,003 / 6,153 — the gap widened by this honest
+  correction); the 2 stale per-lesson claims (morpho-anatomy,
+  american-cinematographer-manual) still stand.
+- **Discovery (subagent, 2026-12-07 ~21:35 +03):** gooseworks-ai/goose-skills
+  create-kinetic-typography STUDIED (MIT verified, 1,387 stars, HEAD
+  885edb5 — Python Pillow + ffmpeg kinetic-type renderer, punch /
+  typewriter / rise motions, fail-closed fonts; PORT CANDIDATE, the only
+  Python kinetic-typography renderer studied so far); nolangz/pixel2motion
+  STUDIED (MIT verified, 2,769 stars, HEAD e9faedb — raster logo to
+  animated SVG + motion QA; PORT CANDIDATE); latent-spaces/brag and
+  vincentsch/explainroo RE-VERIFIED already studied (MIT; brag 23,665
+  stars, HEAD 0637943; explainroo 1,603 stars, HEAD 5dbd3af) — the
+  21:25 sweep's queue pointer was stale, do not re-queue them;
+  JuneYaooo/rea-video, kaomei/stickman-video-director and
+  iart-ai/motion-skills correctly not re-studied (already studied Dec 5;
+  web-animation-skills is one of motion-skills' 19 pack repos).
+  Fresh sweep: Arekejoker/sprite-turntable NEW (MIT verified, 368 stars,
+  HEAD d1b9f28 — one character image to 72-frame 360° turntable PNGs +
+  offline viewer; PORT CANDIDATE, Python matte parts only; MiniMax/Qwen
+  generation steps excluded as paid/API). New queue: render-offer-ad,
+  scenario-kinetic-film; next study pointer JDhruv14/line-art-animation.
+  Star updates: hyperframes ~97K, video-shotcraft ~26K, motion-tools-
+  and-skills 30, transitions.dev 6,748, arc-library 1,456. Full record
+  in the discovery log. **Incident this run:** the (g) subagent
+  overwrote the 3,362-line discovery log with a 26-line write (missing
+  append mode); it was rebuilt the same run to 527 lines — head + tail
+  verbatim, middle condensed from the daily memory files with a
+  RECONSTRUCTION NOTICE at line 256; coverage complete, per-study
+  detail condensed. Lesson recorded in the log notice: always append
+  mode, verify line count before and after every write.
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-07 (audit/refactor run, 6th — this engine rotation)
+
+- **Repo:** HEAD `3f5e234` (verified by read-only ls-remote 2026-12-07
+  ~22:50 +03; **858 commits**). Before this run's upload, HEAD was
+  `3f5e234` (858 commits). This run uploaded 4 commits: engine
+  `c3fee21` (full c3fee213dcc175409199219fd7da02793ceec73f —
+  film_pipeline.py + test_film_pipeline_v2.py, parent 3f5e234),
+  SKILL.md `fa9633a` (full fa9633afa0a59d208f53ef544f532d17aca806e2 —
+  1 file, parent c3fee21), skill-refs `26ac06b` (full
+  26ac06b934990f2ae1879d3fc0203b1168b5d592 — this file +
+  api-inventory.md, parent fa9633a) and docs `4c549a8` (full
+  4c549a8655ad23d88e09e6f72d9cbb9f4212a239 — docs/api-inventory.md,
+  parent 26ac06b, HEAD); ls-remote verified HEAD 4c549a8, **862
+  commits**.
+- **Audit/refactor — smoothstep dedup (ONE real duplicate found):**
+  AST body-hash scan of all `film_*.py` (docstrings ignored) found
+  exactly one identical-body group — four byte-identical smoothstep
+  copies in `film_pipeline.py` (`_walkthrough_smoothstep`,
+  `_doodle_smoothstep`, `_ew_smoothstep`, `_pr_smoothstep`; the first
+  scan missed two because the parameter name differs, f/p/u, so the
+  scan was re-run name-normalised). Merged into one canonical
+  `_smoothstep` with all 11 call sites repointed (file 36,849 →
+  36,845 lines). `film_pipeline.py` is 36,849 lines / 532 top-level
+  defs / 18,776 docstring lines — oversized but alive: dead-code scan
+  of all 532 defs found 0 unreferenced (387 in `__all__`), 0
+  same-name `_plan` dups across film files (260 unique). Regression
+  test `test_smoothstep_single_canonical` added (values 0/0.5/1 +
+  clamping + the four old names gone).
+- **Tests:** film suite **832/832** across the 18 files (was 831/831;
+  +1, `test_film_pipeline_v2.py` 427/427), re-run in build + skill +
+  program copies; `demo_film_pipeline.py` re-run in build (twice) +
+  skill copy — the 120 deterministic outputs are byte-identical across
+  the merge in the build tree, and the tracked proof PNGs/MP4s are
+  byte-identical across trees; `*_report.json` differs across trees
+  only by embedded absolute output paths (verified: exactly 2 keys,
+  both paths) and `pipeline_plan.json` + `render_budget_report.json`
+  embed measured wall-clock seconds so they differ every run by design
+  (proven by a no-code-change re-run). One stale leftover,
+  `character_sheet.png` (not written by the current demo — the demo
+  writes 59 files in both trees), differs by 3 pixels of 294,000
+  between trees — pre-existing, unrelated to the merge. Director
+  67/67 + 19/19, unittest trio 86/86 (skill copy). Clojure probe note re-verified CLOSED
+  (`living_pen/workforce_b5_interpreters.py:47` loads
+  `(require 'clojure.string)` before `clojure.string/join`, 4 tests, 1
+  skipped). NumPy compat: 0 `np.trapz` uses left in the engine.
+  Engine film modules byte-identical build == skill == program
+  (`film_pipeline.py` sha256 `c8a65894…`,
+  `test_film_pipeline_v2.py` `ad873751…`). SKILL.md counts updated
+  831/831 → 832/832 + 427/427; `api-inventory.md` new entry, synced
+  build == skill.
+- **Discovery sweep (subagent, (g)):** imMamdouhaboammar/
+  motion-graphics-skills licence-verified PROPRIETARY (all rights
+  reserved — no copying/adapting/AI-training) — STUDY-ONLY,
+  DO-NOT-PORT, 82 stars, HEAD d436e19, 64 skills; 2boysfromtown/
+  hyperframes-motion STUDIED (MIT, 10 stars, HEAD 9cafc71 — 4
+  HTML+GSAP 9:16 templates + text-helper timings, PORT CANDIDATE
+  LOW); echris6/motion-video-kit STUDIED (MIT, 1,503 stars, HEAD
+  e4b1c00 — Gauntlet critic loop + 6-rule motion grammar from 28
+  launch films, PORT CANDIDATE); LottieFiles/motion-design-skill
+  STUDIED (MIT, 4,257 stars, HEAD d77a9fc — duration table, entrances
+  30–50% longer than exits, easing bezier table, PORT CANDIDATE).
+  NEW queue HIGH: agentfxhq/agentfx (Apache-2.0, 4 stars, HEAD
+  5acbb7a9 — native Rust renderer, Reel Script, caption safe-area
+  lint), 2boysfromtown/2bft-video-editor (MIT, 0 stars, HEAD
+  cc71fdd — Python/OpenCV/FFmpeg, face-tracked 9:16 reframe).
+  Discovery log 667 → 718 lines (verified).
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-07 (lesson-audit format-L run, this lessons rotation)
+
+- **Repo:** HEAD `3f5e234` (verified by read-only ls-remote 2026-12-07
+  ~22:48 +03; **858 commits**). Before this run's upload, HEAD was
+  `fd3f01f` (856 commits). This run uploaded 2 commits: teach
+  `eb4064f` (full eb4064f305f8557d54f01b0fbb8a2976232774d9 —
+  lesson-count-audit.py + PROGRESS.md, parent fd3f01f) and skill-refs
+  `3f5e234` (full 3f5e23493d0fa63b5e883dfd2302203a787201ab — this file,
+  parent eb4064f, HEAD); ls-remote verified HEAD 3f5e234, **858
+  commits**.
+- **Lesson audit — Format L closes a real undercount:** the audit
+  tool (`teach/lesson-count-audit.py`) counted
+  `montage/american-cinematographer-manual.md` as 5 rules: format A
+  counts `### N.` headings, which in this file are subsection titles
+  (Exposure, Lenses, Movement, Lighting, Composition), not rules —
+  the real rules are 24 bold lines `**قاعدة N — …**` (1–24, verified
+  by reading the file). Format L fires only inside the A branch, only
+  when the bold numbers form the complete sequence 1..M with M > the
+  A count, so a stray bold cross-reference can never hijack a genuine
+  A file. Blast radius verified: exactly 2 files in teach/ carry bold
+  `**قاعدة N` lines — the cinematographer file (A 5 → 24) and
+  `directing-actors-weston.md` (format B, already 40 = 40,
+  unaffected). Full-audit re-run: the per_lesson diff is this file
+  only; 0 lessons with zero exercises; 0 duplicate rule numbers.
+- **PROGRESS.md now honest:** the claim is no longer a hardcoded
+  constant in the audit tool — it is read from PROGRESS.md's latest
+  totals line (fallback constants kept for an unparseable file).
+  Morpho table row corrected 10/8 → 28/16 (W10-70 completion, QA46
+  PASS — the completion was already counted; only the table was
+  stale); the six Scribd lessons subtotal corrected 212/59 →
+  230/67. New §539 records the correction. **Verified totals
+  (re-run, report
+  `hidden_files/lesson-count-audit-2026-12-07-2245.json`):** main
+  **615 lessons / 24,022 rules / 6,153 exercises** (was 615 /
+  24,003 / 6,153 before this run; combined with attachments **629 /
+  24,530 / 6,293**). Gap vs the §539 claim: **0 / 0 / 0** on both
+  main and combined — the first zero-gap audit since §538 went stale.
+- **Discovery:** bangtutorial/bang-motion STUDIED (MIT verified,
+  3,576 stars, HEAD c1aa65e — agent skill for browser motion
+  graphics, every deliverable ONE index.html; PORT CANDIDATE —
+  top slice: 8 mechanically checkable anti-PPT checks →
+  film_check.py v2); phantomtonyt/motion-design-skills STUDIED (MIT
+  verified, 33 stars, HEAD 1aba2ac — kinetic-typography + hand-drawn-
+  cartoon read in full; PORT CANDIDATE — top slice: first concrete
+  boil numbers, 3 displacement filters swapped every 2 frames →
+  film_character.py / film_composite.py); 2boysfromtown/
+  hyperframes-motion study DEFERRED (page fetch timed out, not
+  retried; HEAD 9cafc71 verified — stays queued LOW). New queue:
+  imMamdouhaboammar/motion-graphics-skills (81 stars, licence
+  unverified), echris6/motion-video-kit (LOW), LottieFiles/
+  motion-design-skill (LOW). Star updates: make-the-film 684,
+  video-shotcraft 25.1K. Discovery log 619 → 667 lines (append-only,
+  verified).
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-07 (skill-audit run, this skill rotation)
+
+- **Repo:** HEAD `2fd7983` (verified by read-only ls-remote 2026-12-07
+  ~22:26 +03; **854 commits**). This run uploaded docs `a4544d9` (full
+  a4544d9784c7a98047258ecb3f22875575b774e3 — api-inventory.md, +3/−1,
+  parent 2fd7983) + skill-refs `fd3f01f` (full
+  fd3f01f42529a11f961abc266f3ecdec196fd8ca — this file, +44/−5, parent
+  a4544d9, HEAD); ls-remote verified HEAD fd3f01f, **856 commits**.
+  The HEAD line in the loopcheck section below was corrected this run
+  from f48de62/853 to 2fd7983/854.
+- **Skill audit:** film suite **831/831** across the 18 test files re-run
+  live in the skill copy AND the build copy (check-v2 76/76, export-v2
+  21/21, pipeline-v2 426/426); unittest trio 86/86; director 67/67 +
+  19/19; all 7 demo_film_*.py + demo_pen_director.py exit 0 from the
+  skill copy; loop proof export_loop_demo.mp4 byte-identical sha256
+  `a15e4a94…`. SKILL.md claims (831/831 x4, 86/86, 67/67, 19/19) all
+  re-verified true.
+- **Sync gap fixed (1):** build docs/api-inventory.md was stale (68/68,
+  821/821, 127 lines, pre-loopcheck) — synced from the skill copy
+  (76/76, 831/831, 129 lines), now byte-identical build == skill
+  (sha256 `c88c9482…`). Engine film modules re-verified byte-identical
+  build == skill == program. Program-tree api-inventory.md + SKILL.md
+  remain the frozen v1.2 snapshot (v1.3 blocked) — intentionally
+  untouched. All remaining 812/812 / 821/821 mentions in the skill tree
+  sit inside dated historical sections — correct as history.
+- **Discovery (subagent, 2026-12-07 ~22:25 +03):** varghq/skills
+  kinetic-type-art STUDIED (MIT, 69 stars, HEAD a68e84b — 17 kinetic-type
+  templates, 54 presets, richest numbers set yet: frames-per-beat,
+  ≤20 chars/s, 9:16 safe zones; PORT CANDIDATE, TOP slice: beat-locked
+  absolute-time timing → beat_sync.py / caption module);
+  akais-alt/ai-motion-design-skills STUDIED (MIT, 1 star, HEAD 36f19a0 —
+  thin 53-line skill, PORT CANDIDATE LOW); metiutek/editorvideo-ai
+  STUDIED (MIT, 45 stars, HEAD 26c4843 — sub-skill, derivative of the
+  already-studied iart kinetic-typography; PORT CANDIDATE LOW). Fresh
+  sweep NEW: bangtutorial/bang-motion (MIT verified, 3,576 stars,
+  +1.5k/18d fast riser — QUEUED HIGH, next study),
+  phantomtonyt/motion-design-skills (MIT, 33 stars, QUEUED),
+  2boysfromtown/hyperframes-motion (MIT, 10 stars, QUEUED LOW).
+  Discovery log 585 → 619 lines (append-only, verified).
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-07 (loopcheck run, this engine rotation)
+
+- **Repo:** HEAD `2fd7983` (verified by read-only ls-remote 2026-12-07
+  ~22:26 +03; **854 commits**). Before this run's upload, HEAD was
+  `013b576` (851 commits). This run uploaded
+  the loopcheck slice in 3 commits: engine `8ac1bf2` (full
+  8ac1bf20b91ef5c58f0ac87b07d8450a9bc8f4e9 — 5 files in engine/,
+  +86/−12, parent 013b576), SKILL.md `f48de62` (full
+  f48de62f475339cc4e368dcc83cd8722469143c9 — skill/SKILL.md, +3/−2,
+  parent 8ac1bf2), and skill-refs `2fd7983` (full
+  2fd79837c92fe52448ed8f3c836357f871f7a043 — this file + api-inventory.md,
+  +82/−5, parent f48de62, HEAD). No 2SV encountered.
+- **Two loop kinds + loopcheck (motion-launch-videos model, MIT, 13
+  stars, HEAD 5092579; model only, no code copied):** `film_check.py`
+  `loop_plan` / `loopcheck` + `LOOP_KINDS` (`hold`, `cycle`) /
+  `LOOP_SEAM_FACTOR` 1.0. A *hold* loop ends on a still copy of frame 0:
+  the seam must match pixel-exactly, the step into the last frame must
+  be zero, and the last `hold_frames` frames must all equal frame 0. A
+  *cycle* loop never stops: every periodic motion runs a whole number
+  of cycles (each period in `periods_frames` must divide the loop
+  length evenly) and the seam must be as smooth as any other instant
+  (seam diff and velocity jump each within `seam_factor` x the
+  roughest ordinary step). `film_export.py` `verify_loop` +
+  `frames_to_mp4(..., loop=plan)` refuses to encode a loop that does
+  not close (ValueError, nothing written). Wired in
+  `demo_film_export.py`: 12-frame hold loop encoded to
+  `film_demo_out/export_loop_demo.mp4` sha256 `a15e4a94…` +
+  `export_loop_report.json` (hold seam 0.0 pixel-exact; cycle seam
+  0.196 = roughest step; ffprobe 270x480, 24 fps, 0.5 s verified).
+  Caught + fixed mid-run (1, my own test data): the first cycle test
+  used a sine whose steps vary 2.4x, so a median-based seam limit
+  failed a true cycle — the rule is now max-step based, `seam_factor`
+  default 1.0.
+- **Tests:** film suite **831/831** across the 18 test files (was
+  821/821; test_film_check_v2.py 76/76, test_film_export_v2.py 21/21),
+  re-run in build + skill + program copies; director 67/67 + 19/19;
+  demo proofs byte-identical in all three copies (sha256
+  a15e4a94f531232f11c7fa9ea72fe41e0970cd6ecb29bfe9e2f9d0388113ff3c).
+  SKILL.md now says 831/831 and carries the loopcheck bullet;
+  api-inventory.md carries the dated loopcheck entry (check-v2 68/68
+  corrected to 76/76).
+- **Discovery (subagent, 2026-12-07 ~22:05 +03):** Hao0321/Editkin
+  STUDIED (GPL-3.0 DO-NOT-EMBED, 1,273 stars, HEAD 51b1e31 — local-first
+  Tauri editor, EditGraph + plan discipline; requirement + workflow
+  model; source frozen at 0.15.0-preview, proprietary from 0.16.0);
+  kajisho5/ffmpeg-skill STUDIED (MIT, 14,966 stars, HEAD f282621 — 41
+  local FFmpeg tools + MCP + SPEC contract + probe→edit→verify + HTML
+  review page; PORT CANDIDATE, strongest Python/FFmpeg verification
+  model yet); gooseworks-ai/render-offer-ad STUDIED as a goose-skills
+  sub-skill (MIT, HEAD 885edb5, 1,387 stars — 4-beat kinetic-type offer
+  ad; PORT CANDIDATE; correction: no standalone repo exists);
+  scenario-labs/scenario-kinetic-film STUDIED as a scenario-labs/skills
+  sub-skill (MIT, parent HEAD 65cdc36, 4.9K stars — film-as-spec on a
+  beat grid, finish.py motion gates; PORT CANDIDATE; correction: no
+  standalone repo exists). Already studied, not re-studied:
+  JDhruv14/line-art-animation, xikhar/pixelcore,
+  Arekejoker/sprite-turntable (stale queue pointers removed). New queue:
+  varghq/skills kinetic-type-art (HIGH), akais-alt/ai-motion-design-skills
+  kinetic-typography, metiutek/editorvideo-ai kinetic-typography (LOW).
+  Discovery log 527 → 585 lines (append-only, verified).
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-07 (skill-audit run, this skill rotation)
+
+- **Repo:** HEAD `10aee1f` (verified by read-only ls-remote 2026-12-07
+  ~21:35 +03; 831 commits). Before this run's upload, HEAD was
+  `10aee1f` (831 commits). This run uploads the skill-audit slice in 3
+  commits: SKILL.md `a94650f`, skill-refs `bf2ee74`, docs `b15aa40`
+  (HEAD `b15aa40`, verified by ls-remote after the upload; 834 commits).
+  (Local copy only: the copy on main still says the SHAs are
+  recorded after the upload.)
+- **Skill audit — all SKILL.md claims re-verified live in the skill
+  copy this run:** film suite **821/821** across the 18 test files
+  (re-run; the 4 `N/N passed` runners counted by hand — 30 + 12 + 68
+  + 35 = 145 — plus 676 from the `N tests passed` runners = 821),
+  unittest trio 86/86, test_pen_director.py 67/67,
+  test_pen_director_v2.py 19/19; build-copy spot-check
+  test_film_composite_v2.py 45 + test_film_lighting_v2.py 20.
+- **Audit/refactor (6th run):** 259 `*_plan` defs in film_*.py, 0 dead
+  (every name referenced at least twice); 24 plans referenced only in
+  tests are documented public API in api-inventory.md + SKILL.md, NOT
+  dead code — kept; 785 defs across film_*.py, 0 same-name duplicates
+  across files. Nothing deleted: the audit verified the API surface
+  is real.
+- **Stale doc fixed (1):** SKILL.md's test paragraph still said
+  812/812 (twice) while the film-pipeline bullet said 821/821 —
+  corrected to 821/821.
+- **Sync gap fixed (1):** build docs/api-inventory.md lacked the
+  terrain entry (line 126) — synced from the skill copy, now
+  byte-identical build == skill. Engine film modules re-verified
+  byte-identical build == skill == program. Program-tree SKILL.md /
+  references still the frozen v1.2 snapshot (v1.3 rebuild blocked) —
+  intentionally untouched.
+- **Discovery:** Kimeur/motion-launch-videos STUDIED (MIT verified,
+  13 stars, HEAD 5092579 — 13 kinetic-type/motion skills, closed-form
+  springs, real motion blur, pixel-exact loopcheck, one-film-any-format
+  re-layout; PORT CANDIDATE, strongest loop/typography model studied
+  yet); arla6ka/design.how kinetic typography STUDIED (MIT verified,
+  666 stars, HEAD 1ce5304 — tile-grid wave model; PORT CANDIDATE);
+  Jakubantalik/transitions.dev custom licence — model only, NOT a port
+  candidate; kuratlielia/arc-library MIT (UI components, lowest
+  priority). New queue HIGH first: goose-skills
+  create-kinetic-typography, JuneYaooo/rea-video,
+  kaomei/stickman-video-director, latent-spaces/brag,
+  vincentsch/explainroo, nolangz/pixel2motion, iart-ai/motion-skills.
+  Star updates: hyperframes ~97K, video-shotcraft ~26K, openfilm
+  9,372, Graphite 28,029. Full record in the discovery log.
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-07 (terrain run, this engine rotation)
+
+- **Repo:** HEAD `b769086` (verified by read-only ls-remote 2026-12-07
+  ~21:10 +03; 828 commits). Before this run's upload, HEAD was
+  `b769086` (828 commits). This run uploads the terrain slice in 3
+  commits: engine `9f0bb1c`, SKILL.md `2744971`, skill-refs `10aee1f`
+  (HEAD, verified by ls-remote after the upload; 831 commits).
+  (Local copy only: the copy on main still says the SHAs are
+  recorded after the upload.)
+- **Procedural noise + terrain (glsl-studies model, MIT):**
+  `film_composite.py` gained `procedural_noise` (sine-free integer
+  lattice hash, smoothstep value noise, 4-octave fbm with weights
+  .54/.27/.13/.06 and 0.5 rad rotation per octave; seeded,
+  deterministic) + `terrain_height_plan` / `terrain_heightmap` /
+  `terrain_shaded_relief` (dune with a wind-warped wave phase through
+  the asymmetric stoss/lee profile — crest at .76, steep lee face to
+  0 at .90; terrace, crater, badlands; central-difference hillshade,
+  hypsometric tint; fingerprinted plans). Model only — no shader code
+  copied; the study is gokayfem/glsl-studies (MIT verified, 1,352
+  stars, HEAD 1191447, 547 studies). Tests 821/821 across the 18 film
+  test files (was 812/812; +9, all in test_film_composite_v2.py
+  45/45), re-run in the build copy; composite tests + demo re-run in
+  the skill and program copies with byte-identical proofs
+  (`film_demo_out/composite_terrain.png` sha256 `77e436c8…` — dune
+  ridges with sharp pale crests, terrace steps, crater rims, badlands
+  ridges; `composite_demo.png` byte-identical `cf7c4498…`).
+  test_pen_director.py 67/67, test_pen_director_v2.py 19/19,
+  test_beat_sync_v2.py 20/20. Caught + fixed mid-run (my own
+  code/tests): uint64 hash overflow warning (now inside
+  `np.errstate(over="ignore")`), the lattice test needed octaves=1
+  (rotated higher octaves leave the lattice), the first dune render
+  read as fbm blobs (phase is now a wind-warped wave), and a test
+  that passed `width` twice. Dedupe: the existing noise in
+  `living_pen/science/randomness.py` is Perlin gradient noise with no
+  terrain — the film-facing value-noise/fbm + terrain API is new.
+- **Stale doc fixed (2):** this file's format-K and skill-audit
+  sections still said HEAD `8f99ab3` / 824 — corrected to `b769086` /
+  828 in this run.
+- **Discovery:** Nyxera0x/blueprint STUDIED (MIT verified, 442 stars,
+  HEAD 2d3463e, created 2026-11-24, frozen since — sketch/plan to
+  3D house in Blender as code; WORKFLOW MODEL + PORT CANDIDATE:
+  build-up film mode, plan-to-scene numbers-first input, spiral-down
+  + focal-ramp camera move, reveal-event beat, event-timeline +
+  per-material landing SFX, resumable render, Khronos PBR Neutral
+  tone mapping; rented-RTX-5090 segment and ElevenLabs music plan
+  excluded by the local-only / nothing-paid rules);
+  CutWire-Studios/Drift licence-verified GPL-3.0 (2,578 stars, HEAD
+  26f4649) — DO-NOT-EMBED, free local finishing editor only (Qt 6 +
+  FFmpeg, Arabic UI, 9:16 auto-reframe, karaoke packs, beat-snapping,
+  on-device captions; voice cloning study-only). No genuinely new
+  candidates from the fresh sweep (Forward-Future/scarlet was already
+  STUDIED twice 2026-12-06). Star updates: hyperframes 96,070
+  (+4,052 in 7 days), pixelfx 7,674, motion-prompt 2,212, mg-styles-15
+  3,576 (vs 4.4K in the log — sources disagree), claude-animated-shorts
+  ~2,200; lemo-opuscar licence refined to mixed MIT code + CC BY-NC
+  4.0 guides/prompts. Full record in the discovery log.
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-07 (lesson-audit format-K run, this lessons rotation)
+
+- **Repo:** HEAD `b769086` (verified by read-only ls-remote 2026-12-07
+  ~21:10 +03; 828 commits). The skill-audit section below still said
+  `66b1bc8` / 823 — corrected to `b769086` / 828 in this run.
+- **Lesson audit — Format K closes a real undercount:** the audit tool
+  (`teach/lesson-count-audit.py`) missed `### قاعدة N` / `#### قاعدة N`
+  headings (H3/H4, no definite article — format F is H2 only, format B
+  needs «القاعدة»). Format K added, placed LAST after J, so no existing
+  count can move. Two fully-read lessons newly counted:
+  `scribd/perspective-and-depth-3dtotal.md` (44 rules, 10 exercises —
+  full text read, lines 0–7843 of 7906) and
+  `scribd/sketching-techniques-hillkurtz.md` (48 rules, 10 exercises —
+  full text, all lines 0–5880).
+- **Partial read caught, not counted:** `scribd/drawing-anime.md` (16
+  rules) declares in its own honesty notes that only pp. 1–11 of 162
+  were read (chapters 2–12 unread, resume point given). Per the
+  full-read rule it is NOT counted: renamed locally to
+  `drawing-anime.PARTIAL.md` (audit already skips `.PARTIAL` files; no
+  other file references it; demo dir + 6 figures untouched). The rename
+  still needs applying on main (upload `.PARTIAL.md` + delete the old
+  `.md`).
+- **Verified totals (re-run, report
+  `lesson-count-audit-2026-12-07-2110.json`):** main **630 lessons /
+  24,538 rules / 6,307 exercises** (was 628 / 24,446 / 6,287); combined
+  with attachments **644 / 25,046 / 6,447**. Diff vs the 2015 report:
+  per_lesson adds exactly the 2 K rows, nothing else changes;
+  no_rule_files 92 → 90; 0 lessons with zero exercises; 0 duplicate
+  rule numbers.
+- **Still open (coordinator-owned, untouched):** PROGRESS.md still
+  claims 622 / 24,771 / 6,309 — disk now holds +22 / +275 / +138 over
+  that claim; the two stale per-lesson claims from the 18:44 run
+  (morpho-anatomy-lauricella, american-cinematographer-manual).
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-07 (skill-audit run, this skill rotation)
+
+- **Repo:** HEAD `b769086` (verified by read-only ls-remote 2026-12-07
+  ~21:10 +03; 828 commits). This run uploads 1 file in the skill-refs
+  commit `b769086`:
+  skill/references/living-pen-repo.md.
+- **Skill audit — all SKILL.md claims re-verified live in the skill
+  copy this run:** film suite **812/812** across the 18 test files
+  (re-run; the 4 files whose runners print `N/N passed` were counted
+  by hand — 30 + 12 + 68 + 35 = 145 — plus 667 = 812), unittest
+  86/86, test_pen_director.py 67/67, test_pen_director_v2.py 19/19,
+  beat_sync.py demo OK, all 7 demo_film_*.py + demo_pen_director.py
+  exit 0. Proofs byte-identical to the shadow-throw run
+  (`film_demo_out/lighting_shadow_throw.png` sha256 `c797da31…`,
+  `lighting_grades.png` `c64b5d75…`).
+- **Sync — no gaps:** `film_lighting.py` + `test_film_lighting_v2.py`
+  byte-identical build == skill == program copies;
+  `api-inventory.md` identical build == skill; SKILL.md already
+  carries the 812/812 claim and the shadow-throw bullet, so no
+  SKILL.md change this run.
+- **Stale doc fixed (1):** this file's shadow-throw section HEAD line
+  said `854245f` / 822 commits — corrected to `66b1bc8` / 823 commits.
+- **Discovery:** gokayfem/glsl-studies STUDIED (MIT verified, 1,352
+  stars, HEAD 1191447, 547 studies — port candidate; first slice:
+  `procedural_noise` + `terrain_height_plan` → film_composite.py).
+  New finds: scrolltide/ai-studio-skill (740 stars, split licence —
+  skill MIT, assets © Scrolltide — study candidate, model only),
+  tt-a1i/archify (105,160 stars, Apache-2.0, low priority).
+  Moh4696/cinematic-skill now 1,502 stars. Full record in the
+  discovery log.
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-07 (shadow-throw run, this engine rotation)
+
+- **Repo:** HEAD `66b1bc8` (verified by read-only ls-remote 2026-12-07
+  ~20:42 +03; 823 commits). Before this run's upload, HEAD was
+  `f010f9c` (819 commits, verified ~20:20 +03). The shadow-throw slice
+  was uploaded in 4 commits during this run: engine `40c687c`, docs
+  `1200940`, SKILL.md `854245f`, and the skill-refs commit `66b1bc8`.
+- **Film lighting:** `film_lighting.py` gained `shadow_throw_plan` +
+  `cast_shadow` (xikhar/pixelcore v0.2.0 shadow-throw-by-elevation
+  model, MIT, 1,375 stars Dec 7, HEAD d6ed15e; model only, no code
+  copied): length = height / tan(elevation), direction from the
+  azimuth, edge softening grows with the throw (1.0 + 0.06 * length,
+  clamped [0.5, 24]); the shadow is painted from a silhouette mask, so
+  the lit figure stays untouched. Tests 812/812 across the 18 film
+  test files (was 805/805; +7, all in test_film_lighting_v2.py 20/20),
+  re-run in the build AND skill copies; demo re-run exit 0 in build,
+  skill and program copies with byte-identical proofs
+  (`film_demo_out/lighting_shadow_throw.png` sha256 `c797da31…` — low
+  sun 8° throws 142 px vs 20 px at 45°; `lighting_grades.png`
+  byte-identical `c64b5d75…`). Visual QA: the low-sun panel shows a
+  long soft throw, the high-sun panel a short stub — no visual bugs.
+  Caught + fixed mid-run (1, my own test): `np.array_equal` against a
+  scalar is always False (shape mismatch) — the RGBA alpha assertion
+  now uses `np.all(... == 255)`; the code was correct.
+- **Closed items:** (1) the Clojure probe "known open bug" was stale —
+  `workforce_b5_interpreters.py` already loads
+  `(require 'clojure.string)` before `clojure.string/join`, with the
+  regression test `test_clojure_probe_loads_clojure_string`; the test
+  file passes (4 tests, 1 skipped for the missing pinned profile).
+  (2) (e) VERIFIED by bare-clone merge-base check this run:
+  `ffb20be` (codex/workforce-20261204) IS an ancestor of main — the
+  branch is merged, nothing left to merge.
+- **Skill audit:** SKILL.md counts (812/812, 426/426, 20/20) re-verified
+  true in the skill copy by actually running the suites there;
+  api-inventory build copy == skill copy (125 lines incl. this run's
+  shadow-throw entry).
+- **Teaching corpus:** unchanged — PROGRESS.md untouched; the 18:44
+  lesson count audit (642 lessons / 24,954 rules / 6,427 exercises)
+  still stands; teaching still stalled, zero active workers (the
+  coordinator owns it).
+- **Program tree:** `living-pen-program/skill/` docs are the frozen v1.2
+  snapshot — NOT synced; the v1.3 rebuild is still blocked on the
+  owner's go-ahead. The program tree's `engine/` files ARE current
+  (synced by the dev runs), so the tree stays mixed until v1.3 lands.
+- **Discovery:** klad-app/klad STUDIED (licence split verified on the
+  repo page: app PolyForm Internal Use 1.0.0, MIT docs/format/CLI/skill/
+  client crate; 363 stars, HEAD df6caeb, v1.0.2 — WORKFLOW MODEL +
+  MIT-DOCS REFERENCE, not an embed: strokes-as-addressable-data,
+  every-editor-action-has-a-CLI-equivalent, plain-text git-friendly
+  drawing format, `klad check` pixel-art QA model);
+  gokayfem/glsl-studies VERIFIED MIT (1,352 stars, HEAD 1191447, now
+  547 studies — PORT CANDIDATE for procedural material/texture math);
+  no new study target from the fresh sweep; record-only AI-video finds
+  patch-gg/anymove, ersinkoc/AI-Video-Factory,
+  Lanqiao-Luca/ai-video-marker; star updates: hyperframes ~96.7K,
+  video-shotcraft 25.1K, lemo-opuscar 26.3K (Custom licence), fframes
+  3.1K, raea FSL-1.1-ALv2, papercraft ~3.6K. Next study:
+  gokayfem/glsl-studies port slice; see the discovery log.
+
+## Verified state 2026-12-07 (skill-audit run, this skill rotation)
+
+- **Repo:** HEAD `4c549a8` (verified by read-only ls-remote 2026-12-07
+  ~23:40 +03; **862 commits**) — unchanged since the last run's upload;
+  HEAD held, no new commits this run.
+- **Skill audit:** film suite **832/832** across the 18 test files re-run
+  live in the skill copy (679 from the plain runners + 30 + 12 + 76 + 35
+  from the four `N/N passed` runners — audio_v2 30, check 12, check_v2
+  76, typography 35; the four show `N/N passed` so a naive counter
+  misses them); director 67/67 + 19/19; unittest trio 86/86; all 7
+  `demo_film_*.py` + `demo_pen_director.py` exit 0 from the skill copy.
+  SKILL.md claims (832/832 x3, 427/427, 86/86, 67/67, 19/19) all true.
+- **Stale doc fixed (1):** `skill.yaml` still said "610-lesson teaching
+  corpus" — corrected to 615 lessons (PROGRESS.md main totals, audit
+  re-run this run: main **615 / 24,022 / 6,153**, combined
+  629 / 24,530 / 6,293, gap **0 / 0 / 0**; report
+  `hidden_files/lesson-count-audit-2026-12-07-2340.json`).
+- **Sync verified, no gaps:** all 10 film modules byte-identical
+  build == skill == program; `api-inventory.md` byte-identical build ==
+  skill. Program-tree `skill/references/` + `SKILL.md` still the frozen
+  v1.2 snapshot (v1.3 blocked) — intentionally untouched. The 610 /
+  24,335 / 6,189 corpus figures in SKILL.md line 15 and in the
+  2026-12-04 verified-state section above sit in dated historical
+  sections — correct as history, left alone.
+- **Open (lessons-rotation item, not resolved here):** MEMORY.md's
+  642 / 24,954 / 6,427 on-disk figure (628 main + 14 attachments) vs
+  the audit tool's 629 combined (615 main + 14) — a counting-scope
+  difference (the audit tool skips 105 no-rule files, mostly
+  `.BLOCKED.md`); PROGRESS.md and the audit tool agree at gap 0, so
+  the audit figure stays authoritative.
+- **Discovery sweep (subagent, (g)):** agentfxhq/agentfx STUDIED
+  (Apache-2.0 verified, 4 stars, HEAD 5acbb7a9 — native Rust renderer,
+  Reel Script, caption safe-area lint; PORT CANDIDATE HIGH);
+  2boysfromtown/2bft-video-editor STUDIED (MIT verified, 0 stars, HEAD
+  cc71fdd — Python/OpenCV/FFmpeg, face-tracked 9:16 reframe, reframe
+  smoothing chain; PORT CANDIDATE HIGHEST). Fresh sweep NEW queue:
+  2boysfromtown/anime-amv-maker (HIGH, MIT — NEXT study),
+  claude-cuts, karaoke-video-maker, code-drawn-anime,
+  thinking-radio-skill (LOW), gurungabit/programmatic-reel (NO LICENSE
+  FILE — verify at study), wyattblue/auto-editor (Unlicense, 6,352
+  stars), voyager-so/vork (LOW, source-available — study only,
+  DO-NOT-EMBED), markerless-mocap (LOW, MIT). Discovery log
+  718 → 766 lines (verified).
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+- **Uploaded this run:** skill.yaml `bc68a5b` (full
+  bc68a5b2f938d142aeb9d35412311d1f8b652a32, parent 4c549a8),
+  skill-refs `3016383` (full
+  3016383ec922e062eb59da82f687191caa8ea735, parent bc68a5b) and docs
+  `175fbaa` (full 175fbaa43dca56d17ea66e5de3f9ce88fa9f041b, parent
+  3016383, HEAD); ls-remote verified HEAD 175fbaa, **865 commits**;
+  commit pages confirm parents chain 4c549a8 → bc68a5b → 3016383 →
+  175fbaa; raw skill.yaml on main shows "615-lesson".
+
+## Verified state 2026-12-08 (lessons demo-repair run, this lessons rotation)
+
+- **Repo:** HEAD `175fbaa` (verified by read-only ls-remote 2026-12-08
+  00:08 +03; **865 commits**) — unchanged since the last run's upload;
+  HEAD held, no new commits before this run.
+- **Lesson-count audit re-run:** main **615 / 24,022 / 6,153**, combined
+  629 / 24,530 / 6,293, gap **0 / 0 / 0**; report
+  `hidden_files/lesson-count-audit-2026-12-07-2355.json`.
+- **Figures scan:** 405 local image refs in counted lessons; 404 resolve;
+  the 1 miss is prose in PROGRESS.md ("no `*.png` files beside the
+  lesson"), not a real figure reference.
+- **Demo sweep (new runner, executable):** all 217 `*demo*.py` in teach/
+  run end-to-end (new `hidden_files/run-all-demos.py`, 8-way parallel,
+  60 s timeout per demo). First run: 213 pass / 3 fail / 1 timeout —
+  every failure was environment, not a lesson bug: `maharat_al_dua_demo`
+  needs cv2 (skill venv), `arabic_shaping_demo` needs arabic-reshaper
+  (teach `.venv-demos`), `aubio_demo` needs aubio 0.4.9 (teach
+  `.venv-aubio` — `.venv-demos` fails it with a NumPy ABI error), and
+  `cairo_vector_demo` is pure PIL/NumPy but its per-pixel loops exceed
+  60 s under 8-way parallel load on 1.5 shared CPUs (passes in ~19 s
+  alone, 15/15). The two SyntaxWarnings in the sweep are deliberate
+  lesson probes (unknown-escape literal check; set-index TypeError
+  inside try/except) — left as-is.
+- **Fixes (2 stale docstrings, this run):** `teach/repos/aubio_demo.py`
+  — run line now `.venv-aubio/bin/python aubio_demo.py` (was `python3`,
+  which fails) and outputs now list the three real wavs
+  (`aubio_demo_clicks/drums/tone.wav`) + result JSON (was the
+  nonexistent `aubio_demo.wav`); `teach/external/arabic_shaping_demo.py`
+  — run line now `teach/.venv-demos/bin/python` (was the gone
+  `/tmp/arabic-venv`, /tmp is ephemeral). Proof re-runs: aubio demo PASS
+  (tempo 121.29 BPM vs 120 target, 7 onsets, 440.0 Hz pitch;
+  `aubio_demo_result.json`); arabic shaping PASS (reshaping + bidi,
+  PNG saved); maharat-al-dua demo 12/12 with the skill venv; cairo
+  demo 15/15.
+- **Runner now venv-aware:** interpreter map (maharat-al-dua → skill
+  venv, aubio → `.venv-aubio`), ModuleNotFoundError retry in
+  `.venv-demos`, per-file timeout (`cairo_vector_demo` 240 s). Full
+  re-run after the fixes: **217/217 pass, 0 fail, 0 timeout**
+  (report `hidden_files/demo-run-report-2026-12-08-0010.json`).
+- **Discovery sweep (subagent, (g)):** 7 repos STUDIED (all first-hand:
+  repo page + README + LICENSE raw + ls-remote): 2boysfromtown
+  anime-amv-maker (MIT, 0 stars, HEAD 987a3ed7 — HIGH; real name is
+  `anime-amv-maker-…-no-ai-images`, the short name does not exist),
+  claude-cuts (MIT, 0 stars, HEAD 51c0cd64 — HIGH), karaoke-video-maker
+  (MIT via raw LICENSE, GitHub says NOASSERTION, 0 stars, HEAD b5c6d1e5
+  — HIGH), code-drawn-anime (MIT, 1 star, HEAD 263023f6 — HIGH),
+  wyattblue/auto-editor (Unlicense, 6,352 stars, HEAD a1add51a — HIGH,
+  model only, Nim), gurungabit/programmatic-reel (NO LICENSE FILE —
+  STUDY-ONLY / DO-NOT-PORT), 2boysfromtown/thinking-radio-skill (MIT via
+  raw LICENSE, 0 stars, HEAD fdade09d — LOW). Top slices queued:
+  AMV beat-detector spec + hitEnv punch/flash formulas → beat_sync.py /
+  film_composite.py; karaoke forced-alignment + round-trip Whisper
+  check → beat_sync.py / caption module; auto-editor label/threshold/
+  margin cut model → film_audio.py; flash-rate/photosensitivity audit
+  REQUIRED in film_check.py v2 before any AMV impact-frame use.
+  Fresh sweep NEW queue: browser-use/video-use (HIGH, MIT, 32,019
+  stars, HEAD 43cfc566 — NEXT study). Discovery log 766 → 847 lines
+  (verified append-only, head intact).
+- **Uploaded this run:** teach/repos `9cb2180` (full
+  9cb218087674641addbdb57148bf9d0335986ed2, parent 175fbaa),
+  teach/external `7ea743d` (full
+  7ea743db448a985dbad820a594b250554721c963, parent 9cb2180) and
+  skill-refs `e82d0bc` (full
+  e82d0bc48524331c4abeb2225a33f98a59c32be2, parent 7ea743d, HEAD);
+  ls-remote verified HEAD e82d0bc, **868 commits** (up from 865);
+  commit pages confirm parents chain 175fbaa → 9cb2180 → 7ea743d →
+  e82d0bc; site spot-checks confirm the .venv-aubio run line, the
+  teach/.venv-demos run line, and the new 2026-12-08 section on main.
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-08 (AMV beat-detector run, this engine rotation)
+
+- **Repo:** HEAD `e82d0bc` (verified by read-only ls-remote 2026-12-08
+  00:13 +03; **868 commits**) — pre-check held, no new commits before
+  this run's upload.
+- **AMV 4-curve beat detector (anime-amv-maker model, MIT):**
+  `beat_sync.py` `onset_curves` (FFT 1024/hop 128; oAll/oLow/oKick/oMid),
+  `estimate_tempo_amv` (60–200 BPM, 0.25 steps), `pulse_train_fit`
+  (±3%, whole-BPM snap, −6 ms), `detect_sections` (intro/build/drop/outro),
+  `detect_downbeats`, `detect_hits` (kick/snare/impact) →
+  living-pen-beats/1 JSON via `detect_beats`/`detect_beats_wav`.
+  Tests `test_beat_sync_v2.py` **28/28** (was 20/20); demo: 120 BPM 15/15
+  + 160 BPM 20/20 beats matched, beats.json proofs sha256 `3a65c155…` /
+  `e146d698…`. Caught + fixed mid-run (2, my own code/test data): missing
+  `_detrend` helper (all 8 new tests failed NameError on the first run);
+  kick gate moved from leaky STFT oLow to oKick (60× separation).
+  Sync: `beat_sync.py` + test byte-identical build == skill == program.
+- **Discovery sweep (subagent, (g)):** browser-use/video-use STUDIED
+  (MIT, 32,019 stars, HEAD 43cfc566 — full SKILL.md + helpers/ read);
+  soumatheusgomes/editonny STUDIED (MIT, 859 stars, HEAD 49714f2).
+  Fresh sweep NEW queue: talsiach/take-one (HIGH, MIT, 535 stars,
+  HEAD 9ddc7e5 — NEXT study), mahmadmanzoor/reel-studio (HIGH, MIT,
+  1 star, HEAD a01f962). Discovery log 847 → 896 lines (verified
+  append-only, head intact).
+- **Uploaded this run:** engine `4e81d90` (full
+  4e81d908dd66dc5cdc406810993f7ce22722a162, parent e82d0bc),
+  SKILL.md `e902b0a` (full
+  e902b0a8bcf3c8958d172c90ff67b57f42ba32fd, parent 4e81d90) and docs
+  `3c3804e` (full 3c3804edf75ecfd1e6dc96435a30b7ee0a621514, parent
+  e902b0a, HEAD); ls-remote verified HEAD 3c3804e, **871 commits**
+  (up from 868); commit pages confirm parents chain e82d0bc →
+  4e81d90 → e902b0a → 3c3804e; skill-refs `82030e7` (full
+  82030e750b040a5881456a93ee3ee346110aef5d, parent 3c3804e, HEAD);
+  ls-remote verified HEAD 82030e7, **872 commits** (up from 868);
+  commit pages confirm parents chain e82d0bc → 4e81d90 → e902b0a →
+  3c3804e → 82030e7.
+- **Still blocked:** v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-08 (cinema merge run, owner order — this run)
+
+- **Repo:** HEAD `82030e7` (verified by read-only ls-remote 2026-12-08
+  00:36 +03; **872 commits**) — the AMV beat-detector run landed 4
+  commits after `e82d0bc`. **Uploaded 2026-12-08 ~00:42–00:49 +03 by
+  the dev-10min skill-audit run:** engine `79c87f1` (full
+  79c87f16252d5592942c18666604b4265ee5ed16, parent 82030e7;
+  `film_check.py` + `test_film_check_v2.py` + `demo_film_check.py`,
+  +870 −5 — note `demo_film_check.py` was NEW on main, not a
+  replacement), SKILL.md `417f70b` (full
+  417f70b83e922d5f739fc9f6fa4dfb091bd81571, parent 79c87f1, +4 −3),
+  docs `e1135ab` (full e1135aba774833b7de38c0ccb9c450766125b23f,
+  parent 417f70b, +3 −1), skill-refs cinema `af6c2da` (full
+  af6c2dab8a6fbd450e5c64c2b9b7fa643422d19c, parent e1135ab, 13 new
+  files, +2408) and skill-refs root `f678b0c` (full
+  f678b0cb8b02b86a8281976d7c8bb22e549ef127, parent af6c2da,
+  `api-inventory.md` + this file, +104 −4) — the web UI stages one
+  folder per upload, so the skill-refs files landed as two commits
+  with the same message; HEAD `f678b0c`, **877 commits** (872 + 5);
+  ls-remote verified.
+- **Cinema skill merged (owner order 2026-12-08 00:24 «ادمجها في القلم
+  الحي»):** the owner's `cinema-skill.zip` (12 Markdown files, 2,310
+  lines, no code) installed verbatim under
+  `references/cinema/` (+ `README.md` mapping every recipe to the
+  closest Living Pen capability; the last four recipe files are
+  honestly labelled as the source's untested extended library).
+- **Ported to code (executable slice):** `film_check.py`
+  `cinema_shot_plan` (validated Step-3 shot brief — Shot / Design /
+  Animation / Lighting / Finish / Assets / Output; 9:16 1080×1920 or
+  16:9, 30 fps; widget 3 s / cinematic 4–6 s / slow reveal 8 s) +
+  `cinema_brief_text` + `cinema_house_check` (10 house rules:
+  `cinema_camera_move`, `cinema_parallax`, `cinema_text_in_frame`
+  at start/middle/end probes, `cinema_one_idea`,
+  `cinema_light`, `cinema_light_haze`, `cinema_grain` ≤0.05,
+  `cinema_bloom` thin-edge, `cinema_label_square`,
+  `cinema_duration`) + `cinema_check_report`; wired into
+  `check_storyboard` / `check_report` via `cinema_plans={shot_id:
+  plan}`. No Blender, no Higgsfield, no paid service added — code
+  only, NumPy/Pillow/ffmpeg. Audio handling untouched (the skill's
+  shots are silent; the pipeline keeps its audio).
+- **Proof:** `demo_film_check.py` — good case-file desk shot 0
+  findings vs a deliberately bad shot firing all 10 rules; rendered
+  start/middle/end test-frame sheet
+  `film_demo_out/cinema_test_frame_sheet.png` (sha256 `1e0bf1cd…`)
+  + `cinema_test_frame.mp4` (540×960, 30 fps, 1.5 s, 45 frames,
+  sha256 `e9c54b2b…`) + `cinema_house_check_report.json`
+  (sha256 `aaaf6989…`). Demo re-run in build, skill and program
+  copies: byte-identical proofs in all three trees.
+- **Tests:** film suite **844/844** across 18 files (was 832/832;
+  `test_film_check_v2.py` 88/88, was 76/76; `test_film_check.py`
+  12/12). `film_check.py` / `test_film_check_v2.py` /
+  `demo_film_check.py` byte-identical across build / skill /
+  program copies (md5 `3b23999d…`, `8e987c8e…`, `b4b81724…`).
+- **Docs synced:** `SKILL.md` (844/844 + cinema bullet),
+  `references/api-inventory.md` (cinema functions listed),
+  this file. Lesson totals untouched — cinema docs are not lessons;
+  PROGRESS.md not modified.
+- **Queued for later dev-10min runs:** per-recipe plan ports in
+  priority order — documentary callout card → map route trace →
+  product turntable → archive photo parallax → miniature room →
+  domino chain (recorded in the dev-10min state file).
+- **Still blocked:** v1.3 program rebuild awaits the owner's
+  go-ahead. The old uploaded `SKILL.md` (el-ragel-wel-sit, 2
+  methods) was NOT installed anywhere — the installed skill is
+  newer (3 methods + teach/).
+
+## Verified state 2026-12-08 (skill-audit run, this skill rotation)
+
+- **Repo:** HEAD `82030e7` (verified by read-only ls-remote 2026-12-08
+  00:37 +03; **872 commits**) — pre-check held; the cinema merge
+  (above) is still local-only, upload pending this run.
+- **Skill audit — cinema port verified live:** film suite **844/844**
+  across the 18 test files in the skill copy (832/832 re-run minutes
+  before the cinema files landed, then `test_film_check_v2.py`
+  re-run **88/88** after; 844 = 832 − 76 + 88), director 67/67 +
+  19/19, unittest trio 86/86, `test_beat_sync_v2.py` 28/28, all 8
+  `demo_film_*.py` + `demo_pen_director.py` exit 0, `beat_sync.py`
+  demo OK (120 BPM 15/15 + 160 BPM 20/20, 100%). Cinema demo
+  re-run: `cinema_test_frame.mp4` byte-identical sha256
+  `e9c54b2b…` + `cinema_house_check_report.json` byte-identical.
+- **Stale docs fixed (3, all in SKILL.md):** re-verified line
+  2026-12-07 / 832/832 / 7 demos → 2026-12-08 / 844/844 / 8 demos;
+  film-pipeline bullet counts date 2026-12-07 → 2026-12-08; "the 7
+  demo_film_*.py" → 8 (8 files on disk, all exit 0). Zero "832/832"
+  left in SKILL.md. Sync: `film_check.py` +
+  `test_film_check_v2.py` + `demo_film_check.py` byte-identical
+  build == skill == program; `beat_sync.py` + test byte-identical
+  across all three; `api-inventory.md` byte-identical build ==
+  skill. Program-tree skill/references + SKILL.md still the frozen
+  v1.2 snapshot (v1.3 blocked) — intentionally untouched.
+- **Discovery sweep (subagent, (g)):** talsiach/take-one STUDIED
+  (MIT, 535 stars, HEAD 9ddc7e5 — PORT CANDIDATE HIGH);
+  mahmadmanzoor/reel-studio STUDIED (MIT, 1 star, HEAD a01f962 —
+  PORT CANDIDATE HIGH); voyager-so/vork STUDIED (source-available
+  Preview License — STUDY-ONLY / DO-NOT-EMBED, GPU-bound);
+  2boysfromtown/markerless-mocap STUDIED (MIT, 0 stars, HEAD
+  2d54f12e — STUDY-ONLY LOW, UE5 + GPU); VisualxIntelligence/
+  motion-tools-and-skills docs/techniques.md read (MIT, 30 stars,
+  HEAD 682eb5e5 — PORT CANDIDATE HIGH, Arabic typography rules);
+  charlie947/motion-graphics-skills STUDIED (MIT, 935 stars, HEAD
+  229022eb — PORT CANDIDATE MEDIUM-HIGH). Fresh sweep NEW queue:
+  CyberSealNull/kinetic-lyric-pv (HIGH, MIT, 3 stars, HEAD ae4e637e
+  — NEXT study), andyhuo520/vibe-knowledge (MEDIUM, MIT, 1,083
+  stars, HEAD c3a13a85), enraidev/lyricsenrai (MEDIUM, MIT, 65
+  stars, HEAD 329a8fd7). Discovery log 896 → 952 lines (verified
+  append-only, head intact).
+- **Uploaded this run:** engine `79c87f1`, SKILL.md `417f70b`, docs
+  `e1135ab`, skill-refs `af6c2da` + `f678b0c` (full SHAs + parent
+  chain in the cinema section above); ls-remote verified HEAD
+  `f678b0c`, **877 commits** (872 + 5). Phase B: this file itself
+  uploaded as `ca456b5` (full
+  ca456b5c90b7d31bc097961e79182164a80d76ef, parent f678b0c, +20 −3);
+  ls-remote verified HEAD `ca456b5`, **878 commits**.
+- **Still blocked:** v1.3 program rebuild awaits the owner's
+  go-ahead.
+
+## Verified state 2026-12-08 (tiktok-hd run, this engine rotation)
+
+- **Repo:** HEAD `9b2b4aa` (verified by read-only ls-remote 2026-12-08
+  ~03:05 +03; **879 commits**) — the repo-md Phase B SHA record
+  (`ca456b5` line) landed this run first, one commit, one file.
+- **TikTok HD two-master delivery — finishes the lyricsenrai slice
+  the 00:55 run implemented but never verified or uploaded:**
+  `film_export.py` `tiktok_hd_plan` /
+  `tiktok_hd_downsample_command` / `verify_tiktok_hd` +
+  `TIKTOK_HD_120` / `TIKTOK_HD_60` (enraidev/lyricsenrai TikTok HD
+  delivery table, MIT — model only, no code copied): 120 fps
+  1080×1920 archive master (CRF 14, AAC 320k) downsampled to a
+  60 fps delivery, 2:1 tmix shutter blend + micro-sharpen, H.264
+  High Level 4.2, preset slow, CRF 15, maxrate 15M / bufsize 24M,
+  GOP 120, bt709, AAC-LC 256k 48 kHz stereo, faststart, under the
+  72 MB wall; wired in `demo_film_export.py`, proof
+  `film_demo_out/tiktok_hd_120_master.mp4` sha256 `1b6e2bf9…` +
+  `tiktok_hd_60_delivery.mp4` sha256 `ca5e8f90…` (all 14
+  `verify_tiktok_hd` checks pass) + `tiktok_hd_report.json`,
+  byte-identical in build, skill and program trees.
+- **Caught + fixed this run (2, both in the unverified 00:55
+  slice):** (1) ffmpeg 8.1.2 drops `-color_primaries` /
+  `-color_trc` from x264's VUI (only `-colorspace` /
+  `-color_range` land in ffprobe) — colour now also written via
+  `-x264-params` (`colorprim` / `transfer` / `colormatrix`) in
+  `_ffmpeg_video_cmd` for libx264 presets with colour keys and in
+  `tiktok_hd_downsample_command`; (2) `verify_tiktok_hd` read
+  `info["color_trc"]` but `ffprobe_info` returns
+  `color_transfer` (KeyError). Tests: film suite **853/853**
+  across the 18 test files in the build tree
+  (`test_film_export_v2.py` **30/30**, was 21/21), re-run in the
+  skill copy (853/853) + program copy (export tests + demo);
+  `export_loop_demo.mp4` still sha256 `a15e4a94…` (unchanged).
+  Known follow-up: `youtube_export_command` builds its own
+  ffmpeg command and has the same latent colour-tag gap for its
+  H.264 preset — no test asserts it yet.
+- **Lessons (rotation (c), this run):** audit re-run — main
+  **615 / 24,022 / 6,153**, combined 629 / 24,530 / 6,293, gap
+  **0 / 0 / 0** (report `lesson-count-audit-2026-12-08-0255.json`);
+  no lesson `.md` changed since 2026-12-07 21:00 UTC — teaching
+  still stalled, 0 new lessons. Demo sweep re-run: **217/217
+  pass**, 0 fail, 0 timeout (report
+  `demo-run-report-2026-12-08-0255.json`).
+- **Discovery sweep (subagent, (g)):** EGSECDA/
+  vocaloid-style-mv-pipeline STUDIED (MIT, 334 stars, HEAD
+  1b13be4d — PORT CANDIDATE HIGH, hand-drawn tegaki lyric-MV
+  pipeline, JIZURA layer); archerzjp-dev/lyric-mv-kit STUDIED
+  (MIT code / CC BY 4.0 docs, 42 stars, HEAD 18f5e6e —
+  MEDIUM-HIGH, beatgrid + word-timing ladder);
+  adityaputrabramasta/vscode-lyric-studio STUDIED (MIT, 47 stars,
+  HEAD 8675055 — MEDIUM-HIGH, Quality Gate v2.2 linter + craft
+  quotas). Fresh sweep NEW queue: 852wa/JIZURA (HIGH, MIT, 2,399
+  stars — NEXT study), Tejashmakwana/motionmaxxing (HIGH,
+  Apache-2.0, 2,033 stars), scenario-labs/skills
+  scenario-kinetic-music-video (MEDIUM, licence to verify);
+  correction: OpenMontageInc/OpenMontage licence verified
+  AGPL-3.0 — DO-NOT-EMBED, study-only. Discovery log 992 → 1,029
+  lines (verified append-only, head intact). Note: the 00:55 run
+  studied kinetic-lyric-pv / vibe-knowledge / lyricsenrai and
+  wrote the audit report 00:52, but left no state-file entry —
+  this run recovered its queue position from the discovery log.
+- **Uploaded this run:** engine `620b3c4` (full
+  620b3c493fff9db0f1ddbe30e8013df53deb77be, parent 9b2b4aa, 3 files,
+  +437 −5), SKILL.md `95ae794` (full
+  95ae79477aea90b3a54a51d7224663dfa4bbcc71, parent 620b3c4, +5 −4),
+  docs `186c81f` (full 186c81f3c3f40cc3660499fbee938c3bbce0e153,
+  parent 95ae794, +1 −0), skill-refs `1a5855e` (full
+  1a5855eec907f350e52f7635ea38040381298752, parent 186c81f, +69 −0);
+  ls-remote verified HEAD `1a5855e`, **883 commits** (879 + 4).
+  File pages confirm `tiktok_hd_downsample_command` in
+  engine/film_export.py and 853/853 in SKILL.md. The three TikTok
+  HD proof files were NOT uploaded to main (web-UI file input
+  stages flat, no subfolder in one commit; verified precedent:
+  cinema_test_frame.mp4 404s on main — proofs stay in the local
+  build/skill/program trees only). This file's own upload SHA
+  (`1a5855e`) is recorded here locally and uploaded next run, per
+  the Phase B pattern.
+- **Still blocked:** v1.3 program rebuild awaits the owner's
+  go-ahead.
+
+## Verified state 2026-12-08 (youtube-colour run, this engine rotation)
+
+- **Repo:** HEAD `1a5855e` (verified by read-only ls-remote 2026-12-08
+  ~03:50 +03; **883 commits**) — the repo-md SHA record (`1a5855e`
+  line) from the TikTok run lands this run, per the Phase B pattern.
+- **YouTube export colour tags land — closes the TikTok-run
+  follow-up:** `film_export.py` `youtube_export_command` now writes
+  bt709 through the encoder params — new shared
+  `_encoder_colour_args(vcodec, preset)` returns `-x264-params
+  colorprim=bt709:transfer=bt709:colormatrix=bt709` for libx264 and
+  the `-x265-params` equivalent for libx265. Verified live: before
+  the fix both codecs landed with `color_primaries` /
+  `color_transfer` unset in ffprobe (only `color_space` bt709);
+  after the fix both report bt709 for all three. Wired in
+  `demo_film_export.py` (new YouTube step), proof
+  `film_demo_out/youtube_h264_delivery.mp4` sha256 `10f7f53e…` +
+  `youtube_report.json`, byte-identical in build, skill and program
+  trees (the report differs across trees only by embedded absolute
+  paths). Tests: film suite **857/857** across the 18 test files in
+  the build tree (`test_film_export_v2.py` **34/34**, was 33/33; 4
+  new), re-run in skill + program copies (export tests + demo);
+  TikTok master/delivery + loop proofs unchanged (`1b6e2bf9…` /
+  `ca5e8f90…` / `a15e4a94…`). Audit done in this same run (it was
+  the 6th — see the audit entry below): `_ffmpeg_video_cmd` and
+  `tiktok_hd_downsample_command` are now repointed at
+  `_encoder_colour_args`, proofs byte-identical.
+- **Discovery sweep (subagent, (g)):** 852wa/JIZURA STUDIED (MIT,
+  ~2,395 stars, HEAD 4c8278ce — PORT CANDIDATE HIGH, 1,715-part
+  lyric-motion engine, 27 styles, omakase re-roll, centre-free
+  two-band layout, text 0.2 s before voice); Tejashmakwana/
+  motionmaxxing STUDIED (Apache-2.0, 2,033 stars, HEAD 8c8ec0f2 —
+  PORT CANDIDATE HIGH, motion measured frame-by-frame from 53 pro
+  moments, median move 10 f, G0–G5 gates); scenario-labs/skills
+  scenario-kinetic-music-video STUDIED (MIT, parent HEAD 65cdc363
+  — PORT CANDIDATE MEDIUM, deterministic lyric-MV engine,
+  audio.json/lyrics.json model, av_sync + dynamism gates). Fresh
+  sweep NEW queue: SakiikaVR/JIZURA-AviUtl2 (LOW), Saqoosha/
+  jizura-sync (LOW). Discovery log 1,029 → 1,053 lines (verified
+  append-only, head intact). Note: the first (g) subagent this run
+  died in a daemon restart with no result and no log appends; the
+  work was re-dispatched and completed.
+- **Audit/refactor (this run WAS the 6th, cycle resets):** the
+  x264-params construction existed three times —
+  `_encoder_colour_args` (new this run), plus inline copies in
+  `_ffmpeg_video_cmd` and `tiktok_hd_downsample_command` — now
+  merged into the one helper (libx264 base params first, then the
+  colour parts, same order) and both call sites repointed at it.
+  Proof it changed nothing: full suite re-run (**857/857**) + demo
+  re-run in all three trees reproduce byte-identical proofs
+  (`1b6e2bf9…` / `ca5e8f90…` / `a15e4a94…` / `10f7f53e…`).
+  Regression test `test_encoder_colour_args_unifies_x264_params`
+  pins the helper output. Note: the run was counted as the 6th only
+  after the YouTube slice had already landed — the audit was caught
+  and done in the same run; the state file records the miscount.
+- **Uploaded this run:** engine `156ac03` (full
+  156ac032d02740bfc699bfae96b8d70be571d4c1, parent 1a5855e, 3 files,
+  +115 −3), SKILL.md `d7e26cc` (full
+  d7e26cc36b5bffc3deeeebeb3de8c1327f6e0757, parent 156ac03, +6 −5),
+  docs `afe8b8a` (full afe8b8aaaa4a66d9b3440ae02b72475e7ef4737d,
+  parent d7e26cc, +2 −0), skill-refs `86c7cd9` (full
+  86c7cd9bbb8f1702548e5fb893c662eb1e14a326, parent afe8b8a, +64 −4);
+  ls-remote verified HEAD `86c7cd9`, **887 commits** (883 + 4).
+  Commit pages confirm the parent chain 1a5855e → 156ac03 →
+  d7e26cc → afe8b8a → 86c7cd9. The three YouTube proof files were
+  NOT uploaded to main (web-UI file input stages flat, no
+  subfolder in one commit; proofs stay in the local build/skill/
+  program trees only). This file's own upload SHA (`86c7cd9`) is
+  recorded here locally and uploaded next run, per the Phase B
+  pattern. Round 2 (audit, same run): engine `5c5f850` (full
+  5c5f850b38bbe8eccaf5687746c201239f53ed08, parent 86c7cd9, 2 files,
+  +75 −25), SKILL.md `d88962a` (full
+  d88962abbefb61fb4ed44ef28e589ca341155969, parent 5c5f850, +7 −6),
+  docs `61dd8e1` (full 61dd8e15f370c2fed10172de9779ee9ec8c91988,
+  parent d88962a, +2 −0), skill-refs `f6df826` (full
+  f6df826b2639827e62931c208002bdd0608cd5da, parent 61dd8e1, +36 −8);
+  ls-remote verified HEAD `f6df826`, **891 commits** (887 + 4).
+  Commit pages confirm the parent chain 86c7cd9 → 5c5f850 →
+  d88962a → 61dd8e1 → f6df826. This file's own round-2 upload SHA
+  (`f6df826`) is recorded here locally and uploaded next run, per
+  the Phase B pattern.
+- **Still blocked:** v1.3 program rebuild awaits the owner's
+  go-ahead.
+
+## Verified state 2026-12-08 (skill-audit run, 04:20 +03)
+
+- **Repo:** HEAD `a11aaa7` (verified by read-only ls-remote 2026-12-08
+  ~04:19 +03; **893 commits**).
+- **Skill audit (live, this run — cycle 1/6):** film suite **857/857**
+  across the 18 test files in the skill copy (692 unittest-style +
+  165 N/N runners, 0 fail), director 67/67 + 19/19, unittest trio
+  86/86, beat_sync demo OK (120 BPM 15/15 + 160 BPM 20/20, 100%),
+  all 8 demo_film_*.py + demo_pen_director.py exit 0. SKILL.md
+  re-verification line (line 55) now true again for this run.
+  **Stale docs fixed (3, SKILL.md):** TikTok bullet "was 33/33" →
+  "30/30 at this step, was 21/21"; YouTube bullet "was 33/33" →
+  "33/33 at this step, was 30/30"; the "next audit run: repoint
+  _ffmpeg_video_cmd" note → done in the audit (both inline
+  x264-params blocks repointed at the shared helper). **Sync
+  verified, no gaps:** film_export.py / film_check.py / beat_sync.py
+  / film_pipeline.py / test_film_export_v2.py / demo_film_export.py
+  byte-identical build == skill == program; api-inventory.md
+  build == skill (141 lines); cinema refs 13 files; skill.yaml
+  615 lessons; zero "853/853" / "844/844" / "832/832" left in
+  SKILL.md. **Correction to the 03:46 entry above:** export was
+  30/30 before the YouTube step, not 33/33 — the "was 33/33"
+  figures are the ones fixed in SKILL.md this run.
+- **Discovery sweep (subagent, (g)):** 5 studies —
+  OpenSenseNova/SenseNova-6.8-Code2Video (NO LICENCE, study-only),
+  bishpls/animation-pipeline (NO LICENCE, study-only — most
+  Pen-shaped complete film pipeline found: beat clock + boil, riso
+  press model, variable-font kinetic type, SFX from the picture's
+  schedule), QingMu39-Gao/V-Synth-Studio (GPL-3.0 verified,
+  study-only), SakiikaVR/JIZURA-AviUtl2 (MIT, PORT CANDIDATE LOW;
+  URL now resolves to KinuX2/JIZURA-AviUtl2), Saqoosha/jizura-sync
+  (MIT, study-only LOW). Fresh sweep NEW queue HIGH: nexu-io/
+  html-video (Apache-2.0, ★4,997 — meta-layer + content-graph +
+  21 templates — NEXT study), sevenevesai/riso-windowseat (MIT,
+  ★329 — deterministic riso film kit, pure-function-of-t); MEDIUM:
+  lintsinghua/paint-mv-skills (MIT skills, unlicensed upstream
+  PDoomVideo engine — method study only). Discovery log 1,053 →
+  1,088 lines (verified append-only, head intact).
+- **Uploaded this run:** SKILL.md `7bcb5ee` (full
+  7bcb5eefaee1cf55d6899363670c7d0d77a6737f, parent f6df826),
+  skill-refs `a11aaa7` (full
+  a11aaa7c5ca7c1e4c78831f017f11b06d3291bbf, parent 7bcb5ee);
+  ls-remote verified HEAD `a11aaa7`, **893 commits** (891 + 2).
+  Commit pages confirm the parent chain f6df826 → 7bcb5ee →
+  a11aaa7; raw SKILL.md on main shows both corrected figures.
+  This file's own upload SHA (`a11aaa7`) is recorded here locally
+  and uploaded next run, per the Phase B pattern.
+- **Still blocked:** v1.3 program rebuild awaits the owner's
+  go-ahead.
+
+## Verified state 2026-12-08 (lessons + riso run, 04:20 +03)
+
+- **Repo:** HEAD `a11aaa7` (verified by read-only ls-remote this run,
+  **893 commits**) — pre-upload state for this run.
+- **Lessons (c, live this run — cycle 2/6):** count audit re-run:
+  main **615 / 24,022 / 6,153**, combined 629 / 24,530 / 6,293, gap
+  **0 / 0 / 0** (report
+  `hidden_files/lesson-count-audit-2026-12-08-0420.json`); demo sweep
+  re-run: **217/217 pass**, 0 fail, 0 timeout (report
+  `hidden_files/demo-run-report-2026-12-08-0420.json`); no lesson
+  `.md` changed since 2026-12-07 21:00 UTC — teaching still stalled,
+  0 new lessons. Figures scan: 405 local image refs, 404 resolve;
+  the 1 miss is PROGRESS.md prose ("no `*.png` files beside the
+  lesson"), not a real reference. Nothing to fix in lessons this run.
+- **Risograph press (this run — riso-windowseat model, MIT):**
+  `film_styles.py` `riso_plan` / `riso_render` / `riso_check` +
+  `riso-print` style (halftone 4.5 px at 1080 scaling with width,
+  per-ink screens 15°/75°, 2 px misregistration, multiply overprint,
+  warm-cream paper, no pure black; texture seeded from *t*). Extends
+  the existing `DRAWN_STYLES["riso"]` params instead of a second
+  riso; wired into `apply_style("riso-print")` + the `__main__` demo.
+  Proof `film_demo_out/riso_print_demo.png` 1080×1080 sha256
+  `3c38ff82…` (`riso_check` ok: 0 black pixels, darkest sum 101,
+  paper 41.8%) + `riso_print_report.json`, byte-identical in all
+  three trees. Tests: film suite **866/866** (was 857/857;
+  test_film_styles_v2.py **27/27**, was 18/18; 9 new).
+  **Caught + fixed mid-run (1, my own check):** `riso_check` first
+  reported `darkest` as the smallest single channel (0 — teal has no
+  red); it now reports the smallest per-pixel channel sum, the honest
+  no-#000 metric. SKILL.md (866/866, riso bullet) + api-inventory.md
+  (film_styles line) updated; program-tree SKILL.md/references still
+  frozen v1.2 (v1.3 blocked) — intentionally untouched.
+- **Discovery sweep (subagent, (g)):** 3 studies — nexu-io/html-video
+  (Apache-2.0, ★4,997, HEAD ae9a8cd3 — PORT CANDIDATE HIGH, NEXT
+  study was this run: content-graph IR + render adapter + 21
+  template manifests), sevenevesai/riso-windowseat (MIT, ★329, HEAD
+  76563096 — PORT CANDIDATE HIGH; this run's riso slice ports its
+  measured spec), lintsinghua/paint-mv-skills (MIT skills, ★110, HEAD
+  ca8f5f75 — PORT CANDIDATE MEDIUM, method + numbers; upstream
+  PDoomVideo engine unlicensed, study-only). Fresh sweep NEW queue:
+  cth9191/animate (HIGH, MIT, ★2,852 — NEXT study),
+  artemnovitckii/claude-animation-skills (HIGH, MIT, ★2,197),
+  limin112/paperX (MEDIUM, MIT-claimed, no LICENSE file — verify at
+  study), XiaoyeCodes/code-animation-prompts (MEDIUM, mixed licence),
+  sakuraoxo-clio/weiyu-vibevideo-skills (LOW, CC BY-NC-SA 4.0),
+  baidu/Unlimited-SVG (record only, MIT, ★3,861 — GPU-gated).
+  Discovery log 1,088 → 1,125 lines (verified append-only, head
+  intact). Queued next studies: cth9191/animate (NEXT),
+  artemnovitckii/claude-animation-skills, limin112/paperX, + the
+  standing queue in the log. Queued slices: html-video content-graph
+  IR → film_pipeline.py / direction.json (TOP); render adapter →
+  film_export.py; template manifest → film_styles.py / direction.json;
+  riso motion kit + easing-as-mass → motion_tracks.py (TOP); riso pop
+  scan + failure modes → film_check.py v2 (TOP); determinism contract
+  → film_pipeline.py / film_check.py v2 (TOP); paint-mv-skills
+  beat-grid-first → beat_sync.py (TOP); karaoke safe-zone numbers →
+  caption module (TOP); character-from-lyrics → film_character.py.
+- **Uploaded this run:** engine `8cda0b7` (full
+  8cda0b787d6ce4440a544aacd0e197f7162fd9dd, parent a11aaa7) + SKILL.md
+  `44e366e` (full 44e366e4c6560de7b3166f3dd958b0a18049aa8f, parent
+  8cda0b7) + docs `f038159` (full
+  f0381594257097d1a17841d09ad1a2fbe9917693, parent 44e366e) +
+  skill-refs `60df95b` (full
+  60df95bb3d5d60ee7b571733fbb516aeb6d4ef2e, parent f038159);
+  ls-remote verified HEAD `60df95b`, **897 commits** (893 + 4);
+  commit pages confirm the parent chain a11aaa7 → 8cda0b7 →
+  44e366e → f038159 → 60df95b. This file's own upload SHA
+  (`60df95b`) is recorded here locally and uploaded next run, per
+  the Phase B pattern.
+- **Uploaded this run (2026-12-08 ~04:48 +03, riso motion kit):**
+  engine `3ac9a71` (full
+  3ac9a715410a0d4e01a7b23d8b84d325b93fd1e2, parent 60df95b,
+  motion_tracks.py + film_camera.py + test_motion_tracks_v2.py +
+  test_film_camera_v2.py + demo_film_camera.py, +609/−2) + SKILL.md
+  `8e8e9f5` (full 8e8e9f53041537e93960a4634b79ab8b6f5909b1, parent
+  3ac9a71, +3/−2) + docs `8119374` (full
+  8119374aad21c57f75195efc9fb6537a6fc095cb, parent 8e8e9f5,
+  api-inventory.md, +1/−1) + skill-refs `e64c4b0` (full
+  e64c4b0a2592e9cdf2542fc43aefc133d47690c3, parent 8119374,
+  api-inventory.md + living-pen-repo.md, +13/−1); ls-remote
+  verified HEAD `e64c4b0`, **901 commits** (897 + 4); commit pages
+  confirm the parent chain 60df95b → 3ac9a71 → 8e8e9f5 → 8119374 →
+  e64c4b0. This file's own upload SHA (`e64c4b0`) is recorded here
+  locally and uploaded next run, per the Phase B pattern.
+- **Still blocked:** v1.3 program rebuild awaits the owner's
+  go-ahead.
+- **Skill audit 2026-12-08 ~05:04 +03 (this skill rotation, 4th of 6):**
+  film suite re-run live in the skill copy — **869/869** across 18
+  test files (incl. test_film_check_v2.py 88/88,
+  test_film_pipeline_v2.py 427/427, test_film_styles_v2.py 27/27,
+  test_film_export_v2.py 34/34, test_film_camera_v2.py 27/27),
+  director 67/67 + 19/19, unittest trio 86/86, beat_sync demo
+  OK (120 BPM 15/15 + 160 BPM 20/20, 100%), all 8 demo_film_*.py +
+  demo_pen_director.py exit 0. SKILL.md line-55 re-verification claim
+  true again for this run. **No stale docs found:** zero 844/844,
+  832/832 or 853/853 left in SKILL.md; the 857/857 (5) and 866/866
+  (1) hits are dated history bullets, not claims. **Sync verified:**
+  film_styles.py + motion_tracks.py byte-identical build == skill ==
+  program; api-inventory.md byte-identical build == skill.
+  Discovery sweep this run: what-if-animation (MIT, ★460, HIGH) +
+  claude-animation-skill (MIT, ★208, HIGH) studied as port
+  candidates; hand-drawn-storybook-animation-skill (no licence) +
+  code-animation-prompts (mixed licence) + weiyu-vibevideo-skills
+  (CC BY-NC-SA 4.0) study-only; new queue entry
+  0xS4N4TG/kinetograph (Apache-2.0, ★572, MEDIUM-HIGH). Discovery
+  log 1,155 → 1,191 lines, head intact. Correction 2026-12-08: this
+  file's own upload that run was `36958fb` (full
+  36958fb0edc10aa1cf96443ea4711541e74bec64, parent e64c4b0,
+  living-pen-repo.md, +37/−0; ls-remote verified HEAD `36958fb`,
+  **902 commits**), not `e64c4b0` as written above — the 04:53 run
+  recorded the parent instead of its own commit.
+
+## Verified state 2026-12-08 (lessons + what-if run, 05:27 +03)
+
+- **Repo:** HEAD `36958fb` (verified by read-only ls-remote this run,
+  **902 commits**) — pre-upload state for this run.
+- **Lessons (c, live this run — cycle 5/6):** count audit re-run:
+  main **615 / 24,022 / 6,153**, combined 629 / 24,530 / 6,293, gap
+  **0 / 0 / 0** (report
+  `hidden_files/lesson-count-audit-2026-12-08-0508.json`); demo sweep
+  re-run: **216/217 pass**, 0 fail, 1 timeout (report
+  `hidden_files/demo-run-report-2026-12-08-0508.json`) —
+  `external/skia_demo.py` timed out under 8-way parallel load only;
+  re-ran standalone in 8.4 s, exit 0 ("checks passed"), and its
+  timeout in `run-all-demos.py` was raised to 240 s like cairo. No
+  lesson `.md` changed since 2026-12-07 21:00 UTC — teaching still
+  stalled, 0 new lessons. Nothing to fix in lessons this run.
+- **What If episode formula (this run — what-if-animation model,
+  MIT):** `pen_director.py` `what_if_episode_plan` / `what_if_check`
+  / `what_if_title_text` + `film_check.py` `what_if_stills_check`
+  (kelano86/what-if-animation, ★460, HEAD 8092fb5e; README +
+  references/formula.md + references/look.md read in full, model +
+  numbers only, no code copied; ElevenLabs voice/SFX excluded, paid
+  key). One topic line in: seven-beat formula, 45–65 words at 2.7
+  words/s (15–25 s), title card WHAT IF YOU COULD + power in ≤4
+  words, science field (claim + working + source), shot list with
+  each demo split setup + payoff at the power word (cold open
+  ~46 cuts/min, cuts 2 frames before the cue word, sizes cycling
+  wide/macro/medium/close-up, angles eye/high/low). `what_if_check`
+  validates the plan; `what_if_stills_check` runs the 11-point
+  storyboard self-check (5 points from board data, 6 as an explicit
+  manual checklist), wired into `check_storyboard` / `check_report`
+  as opt-in `what_if=True` and into `demo_pen_director.py` (the
+  source's worked copy-paste episode: 63 words, 23.3 s, 10 shots,
+  0 findings, stills PASS, storyboard QA passed). Proofs
+  `film_demo_out/what_if_episode_plan.json` sha256 `1c39d7ae…` +
+  `what_if_report.json` sha256 `c8c032bf…` +
+  `what_if_title_card.png` 1080×1920 sha256 `b3f18912…`,
+  byte-identical in build/skill/program (demos re-run in all three).
+  Tests: test_what_if_v2.py **25/25** (new file); film suite
+  **927/927** across 19 files (per-file recount this run).
+  **CORRECTION:** the 869/869 figure used since the 04:06 run
+  undercounted — it missed test_pixel_fx_v2.py (33/33, in the suite
+  since Dec 6); the true total then was 902/902, now 927/927
+  (SKILL.md line 55 + film-pipeline bullet corrected, riso bullet
+  annotated). **Caught + fixed mid-run (3, my own tooling/checks):**
+  the suite counter only matched `N tests passed` lines and missed
+  the `N/N passed` files (fixed, per-file recount 927/927); the turn
+  check first required a digit, but the source's own fact says "over
+  ten minutes" spelled out (number words now count); the
+  sentence-length check first flagged the source's own one-word
+  punches ("Paste.", "Done.") and its 17-word fact sentence (now
+  fires only over 8 words outside the turn). SKILL.md (927/927,
+  what-if bullet) + api-inventory.md (build == skill, 145 lines)
+  updated; program-tree skill/references + SKILL.md still frozen
+  v1.2 (v1.3 blocked) — intentionally untouched.
+- **Discovery sweep (subagent, (g)):** 0xS4N4TG/kinetograph STUDIED
+  (Apache-2.0 verified, ★572, HEAD 521fe8f6 — PORT CANDIDATE
+  MEDIUM-HIGH; GPU renderer for Remotion/HyperFrames, no browser in
+  the render path, determinism shim; GPU-gated speed, CPU fallback
+  slow). Fresh sweep NEW queue: sannatkrdev-art/codefilm-skill (MIT,
+  ★7 — MEDIUM-HIGH), projectalphatech/alpha-video-skill (MIT, ★3 —
+  MEDIUM), PoBruno/mcp-blender-agent (MIT, ★47 — MEDIUM),
+  wcandillon/remotion-fireship (no licence, ★498 — LOW/record only).
+  Discovery log 1,191 → 1,216 lines (verified append-only, head
+  intact). Queued next studies: buildwithhanif/claude-animation-skill
+  (NEXT), hand-drawn-storybook-animation-skill,
+  code-animation-prompts, weiyu-vibevideo-skills, codefilm-skill,
+  alpha-video-skill, mcp-blender-agent, remotion-fireship, + the
+  standing queue in the log. Queued slices: what-if-animation —
+  rig-in-code character → film_character.py (TOP); 7-beat formula →
+  pen_director.py (DONE this run); 11-point stills self-check →
+  film_check.py v2 (DONE this run); shot list on words ~27 cuts/min
+  → beat_sync.py / film_pipeline.py; SFX per action + −14 LUFS
+  master → film_audio.py; kinetograph — determinism shim →
+  film_pipeline.py / film_export.py (TOP); strip+lint workflow →
+  film_check.py v2 (TOP); GPU render route → film_export.py
+  (record); MCP pattern + `--json` → film_pipeline.py tooling;
+  worker concurrency + memory accounting → film_pipeline.py;
+  frame-equality reuse → film_export.py / film_composite.py;
+  offline Web Audio render → film_audio.py; `--strict` →
+  film_check.py v2; + the standing slice queue (animate,
+  claude-animation-skills, paperX, html-video, riso-windowseat,
+  paint-mv-skills, SenseNova, animation-pipeline, JIZURA,
+  motionmaxxing, vocaloid/lyric-mv-kit/vscode-lyric-studio,
+  take-one, reel-studio, motion-tools-and-skills,
+  motion-graphics-skills slices still queued).
+- **Uploaded this run:** engine `ae033e8` (full
+  ae033e8128340a3d8f9bea31bda1f56674fe359b, parent 36958fb,
+  pen_director.py + film_check.py + test_what_if_v2.py +
+  demo_pen_director.py) + SKILL.md `5b8a144` (full
+  5b8a144060946affa911be746f0bc985ebfb7f40, parent ae033e8) + docs
+  `94a7494` (full 94a749424f0e04cec24ec604c9c744a0a9e87596, parent
+  5b8a144, api-inventory.md) + skill-refs `15303d6` (full
+  15303d6042224dd4a7231696bdcca9f221f3e0cf, parent 94a7494,
+  api-inventory.md + living-pen-repo.md); ls-remote verified HEAD
+  `15303d6`, **906 commits** (902 + 4); commit pages confirm the
+  parent chain 36958fb → ae033e8 → 5b8a144 → 94a7494 → 15303d6. This
+  file's own upload SHA (`15303d6`) is recorded here locally and
+  uploaded next run, per the Phase B pattern.
+- **Still blocked:** v1.3 program rebuild awaits the owner's
+  go-ahead.
+
+## Verified state 2026-12-03 (superseded by the 2026-12-04 state above)
+
+- **Verified 2026-12-03 ~00:47** (fresh `git clone` + full-tree diff against
+  `~/workspace/living-pen-build/`): **189 commits / 831 files at HEAD `25e8323`**
+  ("living-pen teaching: montage lessons"). Zero files missing from the remote;
+  the only content diffs are blank lines in 7 known files (6 decade files +
+  `kosif-montage-motion.md`) — cosmetic.
+
+## What the repo holds
+
+- `engine/` — the Stage 1 deterministic engine (212 files) + 5 ported modules
+  (`risk_gate.py`, `cove.py`, `delivery.py`, `anatomy.py`, `deterministic.py`)
+  + 6 Mitch Leeuwe modules (`gesture.py`, `squash_stretch.py`, `painting.py`,
+  `perspective.py`, `colour.py`, `character_build.py`) + tests.
+- `docs/` — the docs snapshot (159 files in batches 01–11).
+- `deep/` — the deep analysis (140 files): ~187 skills read deeply, 3 books
+  rebuilt from scratch (`deep/books/01-thinking-patterns.md`,
+  `02-montage-editing.md`, `03-programming-patterns.md`), `CAPABILITIES_REPORT.md`
+  is local-only (not pushed).
+- `teach/` — the teaching corpus: **557 lessons / 22,431 rules / 5,659 exercises**
+  per PROGRESS.md totals (2026-12-05 02:55), + 16 free-repos lessons / 221 rules /
+  160 exercises counted separately (not yet in PROGRESS.md totals). The 2026-12-03
+  breakdown (220 lessons / 8,750 rules / 2,242 exercises, wave 8 closed
+  2026-12-02 23:20) is superseded. Caveat: a direct count on 2026-12-04 found
+  only ~18–19k numbered rule lines vs PROGRESS.md's 22,431; a full
+  lesson-by-lesson audit is pending the owner's decision. Full-read rule: a
+  lesson counts only when its book was read in full; partial reads are queued,
+  never counted.
+
+## This skill's copy of the new engine
+
+- `code/engine/` holds the modules copied from the build engine (68 `.py` files,
+  73 entries incl. the wav fixture + `beat_sync_out/` + `film_demo_out/` +
+  `whiteboard_doodle_board.png` + `__pycache__/`: 11 original + 3 tests, 11 free-repos merge modules,
+  16 owner-repos integration modules (the coordinator's "17" count includes
+  `studio_pixel.py`, which is also listed in the merge set — 27 distinct new
+  modules across merge + repos), 7 film-pipeline modules + film_check.py + 8
+  film tests, beat_sync.py, 8 demo scripts, test_pen_director.py,
+  whiteboard_doodle.py (whiteboard-animation-prompt skill engine adapter,
+  self-test 14/14)).
+- Verified from this folder 2026-12-05 04:18 +03 (same bytes as the build
+  engine): `PYTHONPATH=code/engine python3 -m unittest test_mitch_leeuwe
+  test_living_pen_integration test_toon_timeline` → **85/85 OK**;
+  `python3 test_pen_director.py` → **13/13**; `python3 test_film_*.py` →
+  **84/84** (10+12+12+12+11+8+11+8); `python3 beat_sync.py` demo OK;
+  `python3 whiteboard_doodle.py` self-test → **14/14**; every module `__main__` self-test/demo (9 merge modules + 17
+  repos demos) exits 0. Original 2026-12-03 baseline: 74/74 for the first two
+  test files.
+- The base V74 engine still runs from `../red-rose/code/red-rose` (see SKILL.md);
+  the new modules are standalone additions, not a replacement.
+- The skill's `code/engine/` copy is a snapshot: if the repo gains new engine
+  modules, copy them here and re-run the tests before claiming the skill has them.
+  As of this run the copy is in sync with main for the merge/film/repos modules
+  (all on main, verified 2026-12-04 23:50; whiteboard_doodle.py verified
+  byte-identical to main 2026-12-05 04:18, SHA-256 effa5c41…). The stage 2–7 modules synced down
+  from main (calligraphy.py et al., 2026-12-04 22:47) live in the build tree's
+  `engine/living_pen/` package, not yet in this skill snapshot.
+
+## Honest limits (updated 2026-12-04)
+
+- Stages 2–7 are spec-only **at adoption** (Arabic calligraphy shaping,
+  ink/paper physics, inverse painting, mesh animation, audio sync). The files
+  now exist on main and were synced into the local build tree on 2026-12-04
+  22:47 (calligraphy.py, paper.py, media.py, inverse.py, animate.py, plan.py,
+  audio_sync.py, motion_measure.py) — per-file implementation status is still
+  unverified, so do not claim them from this skill until each is read and its
+  self-test run.
+- `test_sample` previously failed by design (fixture `sample_salam.png` kept
+  out) — RESOLVED 2026-12-05 01:12: the fixture was regenerated and uploaded
+  to main (commit `8f54a85`); `test_living_pen_v74` is now 17/17.
+- Style packs must not be republished; the five book schools need a rights
+  review before publication; copyleft atlas material stays do-not-embed.
+- aubio 0.4.9 lives only in `teach/.venv-aubio` (NumPy < 2) — do not claim it
+  system-wide. librosa lives only in `~/workspace/librosa-venv/`.
+
+## Development from main — 2026-12-03
+
+- **Upstream state:** main HEAD verified still `5fa3e39` (merged 2026-12-01
+  19:50 UTC) — no new commits since the Dec 2–3 adoption/install. Full
+  upstream tree fetched via the GitHub connector: **753 files under
+  `red-rose/` (138 under `living_pen/`)**, 46 directories — this also closed
+  the adoption report's open item: the previously unlisted nested dirs
+  (`evals/decoder`, `evals/journey`, `evals/routing`,
+  `questions/owner_1400`, `characters/el-ragel-wel-sit`) are now listed.
+- **Diff result:** every file present in both local copies was byte-identical
+  to upstream (0 SHA differences). The `living_pen/` package was already
+  complete locally (138/138 files in the skill; 137/138 in the build — the
+  build lacked only `living_pen/sample_salam.png`, since regenerated and
+  uploaded to main 2026-12-05 01:12, commit `8f54a85`). The development gap was upstream content the adoption had
+  deliberately left out, not new commits.
+- **Integrated 2026-12-03 (all fetched files verified byte-identical to
+  upstream by blob SHA, installed into both
+  `~/workspace/custom-skills/red-rose/code/red-rose/` and
+  `~/workspace/living-pen-build/engine/`):**
+  - 53 upstream pen test files: `test_pen_*` (35), `test_five_books_*` (5),
+    `test_animation_academy`, `test_cartoon_school`, `test_disney_acting`,
+    `test_disney_study`, `test_japanese_art`, `test_language_lab`,
+    `test_magic_ink`, `test_reference_reconstruction_v3`,
+    `test_story_commands`, `test_story_painter`, `test_story_workflow`,
+    `test_unified_scene`, `test_video_repaint`.
+  - 2 CLI adapters: `rose_pen_math_v75.py` (V75 `pen-math selftest`, 9
+    measured numerics guarantees) and `rose_pen_science_v77.py` (V77
+    `pen-science selftest|lessons|lesson|find`, 39 lessons). Both were
+    already listed in `rose_ext.py` EXT_MODULES, so `pen-math` previously
+    crashed with `ModuleNotFoundError` and `pen-science` was unavailable;
+    both commands now work.
+  - 2 support modules needed by the tests: `rose_run.py` (needed by
+    `test_five_books_registry`) and `rose_io.py` (needed by `rose_run`;
+    stdlib-only, closes the chain).
+  - 7 pen docs: `V74_INTEGRATION_LEDGER.md`, `V74_LIVING_PEN_SPEC.md`,
+    `V77_PEN_ACADEMY_GUIDE.md`, `V77_PEN_READING_SYLLABUS.md`,
+    `V77_PEN_TEACHER_STUDENT.md`, `V77_PEN_TRAINING_CURRICULUM.md`,
+    `V78_GLOBAL_PEN_FUSION.md` — in this skill's `references/pen-docs/`
+    and in the build's `docs/pen/`.
+- **Test results 2026-12-03 (Python 3.12, NumPy 1.26.4, Pillow 10.2.0):**
+  - New pen suite (53 modules, 350 tests): **350 run / 0 errors / 0
+    failures / 12 skips, identical in both trees** — re-verified after
+    OpenCV was installed (see below). Before the install it was 344 pass /
+    6 errors / 12 skips, the 6 errors all `ModuleNotFoundError: cv2`
+    (trace/centerline schools import OpenCV). 12 skips: optional
+    runtimes/tools missing here by design (Ruby, Go, Nadesiko, Tonyu,
+    reference-reconstruction deps ×5, video tools, repaint packages,
+    media tools).
+  - `test_mitch_leeuwe` + `test_living_pen_integration`: **74/74 OK** in
+    both engine folders (unchanged).
+  - `test_living_pen_scene` + `test_living_pen_v74`: 19/20 in the skill
+    tree (1 known `test_sample` golden-drift failure, unchanged) and 19/20
+    in the build tree (1 known `test_sample` error: fixture missing by
+    owner decision, unchanged).
+  - `rose.py pen-math selftest`: exit 0, `all_ok: true` (both trees).
+    `rose.py pen-science selftest`: exit 0, `all_ok: true` (both trees,
+    after the patch below); `pen-science lessons` lists 39 lessons.
+  - `rose.py capabilities`: 78 total, 13 pen.\*, 12 ready,
+    `pen.video_repaint` still not ready — unchanged (its tests skip here
+    on missing optional media tools).
+- **The one local code patch:** `living_pen/science/optics.py:118` uses
+  `np.trapezoid` (NumPy >= 2.0); this machine has NumPy 1.26.4. Both local
+  copies carry the same 4-line compat patch (`getattr(np, "trapezoid",
+  np.trapz)` — the identical trapezoidal rule), marked in the code. It is
+  the ONLY divergence from upstream in either tree (verified by diff
+  against the upstream blob; the two trees still share 269 files with zero
+  differences). Without it `pen-science selftest` fails; with it the GGX
+  projected integral is 1.00000019 and `all_ok` is true.
+- **OpenCV — installed 2026-12-03 by owner decision:** `opencv-python-headless`
+  4.9.0.80 (pinned — the latest OpenCV needs NumPy ≥ 2.0, this machine has
+  Debian's NumPy 1.26.4 which pip cannot replace; installed with
+  `--break-system-packages`). `cv2` 4.9.0 imports cleanly; the 6
+  trace/centerline tests now pass in both trees. Nothing else needs a
+  decision from this item.
+- **Still not integrated (deliberate, out of Living Pen scope):** the other
+  ~450 upstream files the adoption left out (other `rose_*` extension
+  modules, the full upstream test suite, `questions/`, `evals/`,
+  `references/OPS_CATALOG.json`, the dua scripts — the dua scripts already
+  run from `~/workspace/red-rose-dua/`). The V78 fusion doc is a candidate,
+  not built code: PR #78 has a failed regression and incompatible Stroke
+  types; do not claim the fused pipeline as working.
+
+## Development — 2026-12-04 (skill rotation, 10-min dev job)
+
+- **Main HEAD 0b92ade (431 commits).** Clojure fix landed (dce9237 +
+  regression test 9016216). Branch codex/workforce-20261204 already in main
+  via merged PR #8 — nothing to merge.
+- **Copied into this skill's `code/engine/` this run (from the build engine,
+  all py_compile OK, all verified in a scratch copy of the same bytes):**
+  - 11 free-repos merge modules + `test_toon_timeline.py` + `test_pen_director.py`
+    + `audio_descriptors_test.wav`: film_styles, manim_style, pixel_fx,
+    studio_pixel, audio_descriptors, shotcraft, rapier_physics, toon_timeline,
+    blender_bridge, pen_director, motion_tracks (dependency of manim_style).
+  - 17 owner-repos integration modules: superskills_forge, omni_council,
+    atlas_router, think_framework, moon_themes, see_review, one_motion,
+    tool_motion_styles, render_lab, fastify_motion, audit_governance,
+    whatsapp_queue, rose_quality, style_atlas_index, reel_tools, toolbox.
+  - 7 film-pipeline modules + 7 film tests: film_pipeline, film_character,
+    film_camera, film_lighting, film_composite, film_audio, film_export.
+  - Results: unittest 85/85 (74 original + 11 toon_timeline);
+    test_pen_director 13/13; film tests 84/84 (72 original + 12 film_check);
+    9 merge-module self-tests pass; 17 repos demos exit 0.
+- **All landed on main 2026-12-04 (verified present 23:50):** the 11 merge
+  modules, the 17 repos modules, the 7 film modules + film_check.py and their
+  tests (commits incl. 31b6503 and 0b92ade). Nothing left queued from this set.
+- **Sync-down DONE 2026-12-04 22:47:** stage 2–7 modules from main
+  (calligraphy.py, paper.py, media.py, inverse.py, animate.py, plan.py,
+  audio_sync.py, motion_measure.py + song/ + cast/), 28 workforce files,
+  test_living_pen_workforce_proof.py — all now in the build tree's
+  `engine/living_pen/` package; 100 tests across 24 synced modules pass.
+  Caveat: the sync used main's 12:28 UTC listing; re-diff with a FRESH
+  listing next repo rotation. Still unverified file-by-file on main:
+  test_creative_rapier.py, test_living_pen_media.py, test_living_pen_song.py.
+- **rose.py repoint FIXED 2026-12-04 22:50 (this skill rotation):** `rose.py`
+  lines 173, 308–309 now import `reel_tools` / `toolbox` (was the nonexistent
+  `reel_tools_v32` / `toolbox_v33`) in the build engine, the live Red Rose
+  tree (`custom-skills/red-rose/code/red-rose/`, where `reel_tools.py` +
+  `toolbox.py` were also copied in — they were missing there) and
+  `living-pen-program/engine/`; all three `rose.py` copies are byte-identical.
+  Verified live from the Red Rose tree: `toolbox --fonts` ok, `color-stats`
+  L34.1/a7.0/b1.5, `flat-check` runs on the film demo clip. Left untouched:
+  `living-pen-verify/engine/rose.py` and the `red-rose-skill-complete-staging`
+  copy (verify/staging snapshots, no modules alongside).
+- **Discovery sweep 2026-12-04 22:09 +03 (this run):** see
+  `~/workspace/goals/red-rose-and-living-pen-adoption-and-development/hidden_files/dev-10min-discovered.md`.
+  New candidates logged (not yet studied): CineCode (MIT, code-driven cinematic
+  video — top study priority), ESCAPEMENT (MIT, a finished 36 s car film made
+  with Blender Python only), Motion Canvas, Pencil2D, Friction, Theatre.js,
+  SVG.js, Effekseer, FreeMoCap, OpenVDB, Glaxnimate, Tahoma2D, enve, Howler.js,
+  Rive. Already covered (do not re-study): Remotion, Tone.js, Manim, Godot,
+  Krita, OpenToonz, Synfig, Natron, Blender, librosa, aubio, Essentia,
+  cannon-es, Rapier, pixelfx, Lemo-Opuscar, video-shotcraft, Blender MCP.
+
+## Verified state 2026-12-08 (audit/refactor + render-time run, 05:32 +03)
+
+- **Repo:** HEAD `15303d6` (verified by ls-remote in the 05:31 run,
+  **906 commits**) — pre-upload state for this run.
+- **Audit (a, this run — cycle 6/6, audit/refactor run):** 0 exact-duplicate
+  function bodies across the engine (AST-hash scan of every .py file);
+  51 "defined but never referenced" names all false positives (dunders,
+  unittest setUp/tearDown, framework-dispatched ast visitors and
+  HTMLParser handlers, `__all__` public API, string-dispatched ops) —
+  no provably-dead code to delete. The Clojure probe in
+  `living_pen/workforce_b5_interpreters.py` already carries
+  `(require 'clojure.string)` — the known open bug is closed (interpreter
+  tests 4 tests, 1 skipped: pinned interpreters not supplied).
+  `rose.py` imports `reel_tools`/`toolbox` verified working
+  (`toolbox.summary('montage')` returns 10 items, 3 ready). All 13 film
+  modules byte-identical build == skill == program before this run.
+  Suite file-count correction: "927/927 across 19 files" undercounted
+  files — the suite is 18 test_film_* (869) + test_pixel_fx_v2.py (33) +
+  test_what_if_v2.py (25) = 927 across 20 files.
+- **Render-time estimate (this run — codefilm-skill model, MIT):**
+  `film_export.py` `RENDER_TIME_TABLE` / `render_time_estimate` /
+  `calibrate_render_time` (sannatkrdev-art/codefilm-skill, ★7, HEAD
+  cc485599 — model + measured numbers only, no code copied): pen-code
+  1.6 s/frame (Pen measured 2026-12-04, this VM), three.js 0.4–0.7,
+  EEVEE ~30, Cycles 50–160 (codefilm, Apple M4, 1080x1920); per-frame
+  cost scales with pixel count, 30 fps costs 25% more than 24 fps for
+  the same duration; `calibrate_render_time` measures this machine's
+  encode cost through the real `frames_to_mp4` path (calibrate at
+  540x960 — tiny frames inflate the pixel-scale extrapolation with
+  fixed overhead). Wired into `demo_film_export.py`; proof
+  `film_demo_out/render_time_report.json` — 15 s @ 30 fps: pen-code
+  720 s, three.js 180–315 s; calibration 0.0262 s/frame at 540x960,
+  0.1048 scaled to 1080x1920 (directly measured 0.135 there). The
+  report's numbers differ per run by design (they embed measured
+  timings); the code is byte-identical in all three trees. Tests:
+  test_film_export_v2.py 41/41 (was 34/34; 7 new) → film suite
+  934/934 across 20 files (re-run in build, skill and program trees).
+- **Discovery (g, this run):** codefilm-skill, alpha-video-skill,
+  mcp-blender-agent studied (all MIT, port candidates);
+  remotion-fireship study-only (no licence). New queue:
+  aaitor/skill-video-studio (MIT, ★411 — NEXT). Discovery log 1,216 →
+  1,254 lines (verified append-only, head intact).
+- **Uploaded this run (2026-12-08 ~05:45 +03):** engine `1fd50f6` (full
+  1fd50f6f2274691f3d6ee6e4bd1234454dba29ff, parent 15303d6,
+  film_export.py + test_film_export_v2.py + demo_film_export.py) +
+  SKILL.md `18d8069` (full 18d8069e07180bcde9fe0f812cf96b20c948b57f,
+  parent 1fd50f6, +3/−2) + docs `9c5dcad` (full
+  9c5dcad0d39ed12ebe885ced4a7273aec57267c8, parent 18d8069, +1/−1);
+  ls-remote verified HEAD 9c5dcad, **909 commits** (906 + 3); parent
+  chain 15303d6 → 1fd50f6 → 18d8069 → 9c5dcad. Skill-refs commit
+  `6235752` (full 623575266b84379d23f736e7f7e30c158dbe3453, parent
+  9c5dcad, api-inventory.md + living-pen-repo.md, +67/−1); ls-remote
+  verified HEAD 6235752, **910 commits** (906 + 4). This file's own
+  upload SHA (`6235752`) is recorded here locally and goes up in the
+  next run's skill-refs commit.
+- **Skill audit 2026-12-08 ~06:00 (dev-10min run, 1st of a new audit cycle):** all SKILL.md claims re-verified live in the skill copy — film suite 934/934 across 20 files (18 test_film_* 876/876 + pixel_fx 33/33 + what_if 25/25), pen_director 67/67 + 19/19, unittest trio 86/86, beat_sync demo OK (120 BPM 15/15 + 160 BPM 20/20, 100%), all 8 demo_film_*.py + demo_pen_director.py exit 0; 15 film files byte-identical build == skill == program; api-inventory.md build == skill; skill.yaml 615 lessons; no stale figures (857/857, 866/866, 869/869, 927/927 are dated history bullets). No code or SKILL.md change needed this run.
+- **Discovery (g, this run):** aaitor/skill-video-studio STUDIED (MIT verified, ★411, HEAD d53f9299 — PORT HIGH; brief.yaml manifest → direction.json, stage separation → film_pipeline.py, narration-driven retime → film_pipeline.py / beat_sync.py / film_audio.py, local synth BGM + −16 LUFS master → film_audio.py, render-QA gate chain → film_check.py v2); fresh sweep NEW: krisyangdev/motionboard (MIT verified, ★79, HEAD c9bbe624 — MEDIUM-HIGH, 120 shot recipes — NEXT study) + aviz85/ai-music-video-maker (no licence — LOW / study-only, RTL karaoke model). Discovery log 1,254 → 1,274 lines (verified append-only, head intact).
+- **Uploaded this run (2026-12-08 ~06:05 +03):** docs `5f15c68` (full 5f15c68dd4d60491e2f6106c433de0d3881c8a39, parent 6235752, docs/api-inventory.md, +1/−0) + skill-refs `b2e5b49` (full b2e5b49bf710014aca4b00a2a963750cdb425f99, parent 5f15c68, skill/references/api-inventory.md + skill/references/living-pen-repo.md, +9/−2); ls-remote verified HEAD b2e5b49, **912 commits** (910 + 2); parent chain 6235752 → 5f15c68 → b2e5b49. This file's own upload SHA (`b2e5b49`) is recorded here locally and goes up in the next run's skill-refs commit.
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-08 (lessons + brief-manifest run, 06:05 +03)
+
+- **Repo:** HEAD `b2e5b49` (verified by ls-remote in this run, **912
+  commits**) — pre-upload state for this run.
+- **Lessons (c, this run):** count audit re-run — main 615 / 24,022 /
+  6,153, combined 629 / 24,530 / 6,293, gap 0 / 0 / 0 (report
+  hidden_files/lesson-count-audit-2026-12-08-0605.json); demo sweep
+  re-run 217/217 pass, 0 fail, 0 timeout (report
+  hidden_files/demo-run-report-2026-12-08-0605.json); no lesson .md
+  changed since 2026-12-07 21:00 UTC — teaching still stalled, 0 new
+  lessons.
+- **Brief manifest (this run — skill-video-studio model, MIT):**
+  `film_pipeline.py` `brief_manifest_plan` / `brief_claims_check`
+  (aaitor/skill-video-studio, ★411, HEAD d53f9299 — model + numbers
+  only, no code copied): brief.yaml-style manifest (id, mode
+  silent-demo/narrated-devrel/promo, audience, message, CTA, duration
+  target, brand, capture, beats with at_seconds, approved_claims,
+  outputs, audio) → Pen direction.json (idea, mood, palette, style,
+  shots — one per beat, durations derived) + 9-stage plan with one
+  inspectable artifact per stage; approved_claims gate needs ≥2 shared
+  non-brand content words (brand name never counts; light stemming so
+  syncs/sync match); every claim must be stated somewhere, every beat
+  must state a claim unless kind visual/transition; silent-track-first
+  encoded (silent-demo gets silent.wav). Wired into
+  `demo_film_pipeline.py` (Acme walkthrough, 24 s, 4 shots, 3/3
+  claims); proofs `film_demo_out/brief_direction.json` sha256
+  `57dd0f0a…` + `brief_report.json` sha256 `a540de40…`, byte-identical
+  in build/skill/program (demos re-run in all three). Tests:
+  test_film_pipeline_v2.py 432/432 (was 427/427; 5 new) → film suite
+  939/939 across 20 files (18 test_film_* 881/881 + test_pixel_fx_v2.py
+  33/33 + test_what_if_v2.py 25/25), re-run in build, skill and program
+  trees. Two real gate bugs caught by the new tests while building: a
+  lone brand word counted as claim coverage, and exact-word matching was
+  defeated by plurals — both fixed (brand words excluded, trailing-s
+  stemming).
+- **Discovery (g, this run):** motionboard STUDIED (MIT verified, ★79,
+  HEAD c9bbe624 — PORT HIGH; 120-recipe taxonomy + measured
+  lyrics-scroll/line-boil/match-cut/iris/earth-zoom numbers); fresh
+  sweep NEW: alfaris/full-production-studio (HIGH, MIT, ★3 — Arabic
+  motion typography, NEXT study), 0xpratzyy/subtle (MEDIUM-HIGH, MIT,
+  ★177 — karaoke + smart highlights), openmontage (MEDIUM, AGPL-3.0 —
+  DO-NOT-EMBED, model only); immamdouhaboammar/motion-graphics-skills
+  PROPRIETARY (all rights reserved) — do-not-use, recorded only.
+  Discovery log 1,274 → 1,300 lines (verified append-only, head
+  intact).
+- **Uploaded this run (2026-12-08 ~06:42 +03):** engine `e84a947`
+  (full e84a9472434ae6a72a39a7259fc8b55d2964cae7, parent b2e5b49,
+  film_pipeline.py + test_film_pipeline_v2.py + demo_film_pipeline.py,
+  +480/−2) + SKILL.md `808a340` (full
+  808a3403296c9d81ada4783a2d4478ff626a31cb, parent e84a947, +3/−2) +
+  docs `7996a79` (full 7996a795b0685bc3c575f8979b75334ce0047fc3, parent
+  808a340, api-inventory.md, +2/−0) + skill-refs `88454ac` (full
+  88454ac182d0715b7e8e6ca6c2f575afa1bda56d, parent 7996a79,
+  api-inventory.md + living-pen-repo.md, +2/0); ls-remote verified HEAD
+  88454ac, **916 commits** (912 + 4); parent chain b2e5b49 → e84a947 →
+  808a340 → 7996a79 → 88454ac. This file's own upload SHA (`88454ac`)
+  is recorded here locally and goes up in the next run's skill-refs
+  commit.
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-08 (live-lyrics scroll run, this engine rotation)
+
+- **Repo:** HEAD `88454ac` (verified by ls-remote in this run, **916
+  commits**) — pre-upload state for this run.
+- **Live-lyrics scroll (this run — motionboard model, MIT):**
+  `film_typography.py` `live_lyrics_plan` / `live_lyrics_frame` /
+  `live_lyrics_check` (krisyangdev/motionboard lyrics-animation
+  recipe, ★79, HEAD c9bbe624 — model + numbers only, no code
+  copied): lines step every 1.2 s from 1.6 s, 0.5 s power3.inOut
+  slide over 150 px, active line pinned at y=540 px (1080x1920),
+  inactive lines 0.88 scale fading 35/22/12/7/4% with 1.6–6 px blur
+  by distance, active-line words 45% → 100% over 0.22 s starting
+  0.34 s after each step, beat pulse every 1.2 s, 18 hearts 36–66 px
+  bursting at 5.05 s in coral #ff5b79. Wired into `film_check.py`
+  `check_storyboard`/`check_report` via opt-in `live_lyrics` (same
+  pattern as `what_if`) and into new `demo_film_typography.py` (9
+  sampled times, 3x3 contact sheet); proofs
+  `film_demo_out/live_lyrics_scroll_sheet.png` sha256 `1f1658d1…` +
+  `live_lyrics_scroll_report.json` sha256 `79deefb3…`, byte-identical
+  in build/skill/program (demo re-run in all three). Tests:
+  test_film_typography.py 46/46 (was 35/35; 11 new) +
+  test_film_check_v2.py 89/89 (was 88/88; 1 wiring test) → film suite
+  951/951 across 20 files (18 test_film_* 893/893 +
+  test_pixel_fx_v2.py 33/33 + test_what_if_v2.py 25/25), re-run in
+  build, skill and program trees; director 67/67 + 19/19,
+  motion_tracks 62/62, beat_sync 28/28. One real demo bug caught
+  while building: beat_phase read 1.00 at t=2.8 s from float noise —
+  now wraps to 0.0.
+- **Discovery (g, this run):** alfaris/full-production-studio STUDIED
+  (MIT verified, ★3, HEAD 3f3840df — PORT HIGH; word-level-only
+  Arabic animation, RTL + bidi isolation, word reveal spring 14/160,
+  4-frame stagger, 40px rise + 6px blur, Arabic speech 2–2.3 w/s,
+  sound gate −14 LUFS) + 0xpratzyy/subtle STUDIED (MIT verified,
+  ★177, HEAD f7cdcf9a — PORT HIGH; 39 karaoke styles, dim 0.66,
+  wordIn 3f, 20–140 frames/page, legibility WCAG 4.5:1 calm → 10.5:1
+  busy); fresh sweep NEW: M-Alkassem/khatt (HIGH, MIT, ★0 — HarfBuzz
+  animated Arabic calligraphy, NEXT study),
+  jubyuhanna-create/arabic-ready (MEDIUM-HIGH, MIT, ★14),
+  wish-motion/skills music-mv (MEDIUM-HIGH, MIT, ★232),
+  blendi-remade/dioramas (MEDIUM, MIT, ★993);
+  Realjustawall/Perfect-AI record only (licence unverified).
+  Discovery log 1,300 → 1,369 lines (verified append-only, head
+  intact).
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+- **Uploaded this run (2026-12-08 ~07:00 +03):** engine `079b5ca`
+  (full 079b5ca03e0a3147fddddf90370e063b376402db, parent 88454ac,
+  film_typography.py + film_check.py + test_film_typography.py +
+  test_film_check_v2.py + demo_film_typography.py, +623/−6) + SKILL.md
+  `d0bed74` (full d0bed744f7ae63d659743ad38215d3a6c6455b14, parent
+  079b5ca, +129/−25) + docs `9da11f9` (full
+  9da11f923e67f61e3b764b242262ccebf472cab1, parent d0bed74,
+  api-inventory.md, +2/−1) + skill-refs `adad55a` (full
+  adad55a25cd3699bbcc31944309e1e9f43e1cdf7, parent 9da11f9,
+  api-inventory.md + living-pen-repo.md, +107/−1); ls-remote verified
+  HEAD adad55a, **920 commits** (916 + 4); parent chain 88454ac →
+  079b5ca → d0bed74 → 9da11f9 → adad55a. This file's own upload SHA
+  (`adad55a`) is recorded here locally and goes up in the next run's
+  skill-refs commit.
+
+## Verified state 2026-12-08 (skill audit run, this skill rotation)
+
+- **Skill audit 2026-12-08 ~07:15 +03 (run live, skill copy):** film
+  suite **951/951** across 20 files (18 test_film_*: audio 10/10 +
+  30/30, camera 12/12 + 27/27, character 12/12 + 52/52, check 12/12
+  + 89/89, composite 11/11 + 45/45, export 8/8 + 41/41, lighting
+  11/11 + 20/20, pipeline 8/8 + 432/432, styles 27/27, typography
+  46/46; + pixel_fx 33/33 + what_if 25/25), director 67/67 + 19/19,
+  unittest trio 86/86, beat_sync demo OK (120 BPM 15/15 + 160 BPM
+  20/20, 100%), all 10 demos (9 demo_film_*.py + demo_pen_director.py)
+  exit 0. SKILL.md line-55 re-verification claim true again.
+- **NO STALE DOCS:** 951/951 appears 3 times (line 55, film-pipeline
+  bullet, live-lyrics bullet — all current); the 857/857, 866/866,
+  869/869, 927/927, 934/934, 939/939 occurrences are all dated history
+  bullets. skill.yaml still says the 615-lesson corpus.
+- **SYNC:** 13 film modules (film_pipeline, film_check,
+  film_typography, film_export, film_camera, film_styles, film_audio,
+  film_character, film_composite, film_lighting, motion_tracks,
+  beat_sync, pen_director) byte-identical build == skill == program;
+  api-inventory.md build == skill (149 lines). Program-tree
+  skill/references + SKILL.md still frozen v1.2 (v1.3 blocked) —
+  intentionally untouched.
+- **CAUGHT + FIXED MID-RUN (1, my own runner):** `python3 -m unittest
+  test_film_*` runs **0 tests** — these are plain-function runners,
+  not unittest TestCases — so the suite must be run as scripts
+  (`python3 test_film_*.py`); the first attempt reported 0/0 everywhere
+  and was re-run correctly (951/951). Recorded so future counters do
+  not repeat it.
+- **Discovery (g, this run):** M-Alkassem/khatt STUDIED (MIT verified
+  — raw LICENSE is the full MIT text, © 2026 Khatt contributors; the
+  repo-page Licence field shows Other/NOASSERTION, the LICENSE file
+  governs; fonts OFL 1.1 excluded — ★0, HEAD f82a36eb — PORT HIGH;
+  HarfBuzz animated Arabic calligraphy: EM = 100 units, lineHeight =
+  (ascender − descender + lineGap) × scale, visual-order glyphs
+  re-sorted by cluster for reading order, max 4 lines, arc warp span
+  clamp 1.8–2.6 rad point-by-point at tolerance 1.5, ring gap
+  EM×0.45 with text repeated ≤ 8× until radius ≥ EM×1.7, 8-point star
+  centre = two squares rotated 45° with inner squares at 0.42×r,
+  mirror gap EM×0.08, default margin 0.45×EM, stagger spread =
+  min(1.8 s, 0.14 s × (steps−1)) in RTL reading order, seek-deterministic
+  animation via `animation-delay: calc(var(--d) − var(--seek))` +
+  fill-mode both, ink trace 1.1 s + fill 0.7 s starting at stagger +
+  trace×0.8); fresh sweep NEW: DrEssam97/khatt (HIGH, MIT, ★8 —
+  Pillow/OpenCV/moviepy Arabic text, kashida-justify, word_captions
+  from Whisper timings), abdulmanan69/qalam-studio (HIGH, MIT, ★2 —
+  glyph body/dot/mark decomposition, keep-dots-with-letter lock),
+  hmzdot/textsynth (MEDIUM, MIT, ★0 — Perso-Arabic synthesis,
+  KashidaForms dot_shift 0.5, ink-distress params); NVIDIA MotionBricks
+  surfaced by search but NOT VERIFIED — recorded only, needs direct
+  repo-page verification before any use. Discovery log 1,369 → 1,409
+  lines (verified append-only, head intact).
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+- **Uploaded this run (2026-12-08 ~07:13 +03):** skill-refs `c602872`
+  (full c6028720b3f17bcfc8d5a5a43e62c907f3ef1255, parent adad55a,
+  living-pen-repo.md, +67/−0); repo HEAD c602872, **921 commits**
+  (920 + 1); parent chain adad55a → c602872. This file's own upload
+  SHA (`c602872`) is recorded here locally and goes up in the next
+  run's skill-refs commit.
+
+## Verified state 2026-12-08 (arc-warp run, ~07:21 +03)
+
+- Engine slice: `motion_tracks.py` `arc_warp_plan` / `ring_text_plan` /
+  `star_points` / `arc_warp_check` (khatt curved-calligraphy model, MIT —
+  model + numbers only, no code copied) + `test_motion_tracks_v2.py`
+  74/74 (was 62/62; 12 new); demo `motion_tracks.py __main__` re-run in
+  all three trees, proofs `motion_tracks_out/arc_warp_sheet.png`
+  sha256 `b35d8b47…` + `arc_warp_report.json` sha256 `8cd7e1d5…`,
+  byte-identical build == skill == program.
+- Lessons (c): count audit gap 0 (615 / 24,022 / 6,153 main,
+  629 / 24,530 / 6,293 combined); demo sweep 217/217 pass. Teaching
+  still stalled, 0 new lessons.
+- Docs: SKILL.md (new arc-warp bullet, 132 lines) + api-inventory.md
+  (150 lines, build == skill) updated; this file's section added.
+- Discovery (g): DrEssam97/khatt + abdulmanan69/qalam-studio STUDIED
+  (both MIT verified via raw LICENSE); log 1,409 → 1,499 lines.
+- Upload SHAs for this run: engine **c28707e** (full
+  c28707e9a463c02bcb03763dc9bc3386b1eab04c, parent c602872,
+  motion_tracks.py + test_motion_tracks_v2.py, +599/−2) + SKILL.md
+  **e30677c** (full e30677cddd92a64828e8bf733aa4665f17e2aecf, parent
+  c28707e, +4/−2) + docs **823bf7f** (full
+  823bf7fb43c615236ef2a649350c3ac2150e9652, parent e30677c,
+  api-inventory.md, +2/−1) + skill-refs **051462b** (full
+  051462b8bc00b21cf924003da8faa3d702ffcb01, parent 823bf7f,
+  api-inventory.md + living-pen-repo.md, +26/−1); repo HEAD 051462b,
+  **925 commits** (921 + 4); parent chain c602872 → c28707e →
+  e30677c → 823bf7f → 051462b. This file's own upload SHA (`051462b`)
+  is recorded here locally and goes up in the next run's skill-refs
+  commit.
+
+## Verified state 2026-12-08 (audit/refactor run, ~07:30 +03)
+
+- Engine audit (6th run of the cycle): AST scan of the whole engine
+  (412 files, 5,907 top-level defs) — 117 exact-duplicate hash groups,
+  all triaged as false positives or intentional patterns: 1–2 statement
+  private validators repeated per versioned module (`_clamp`, `_int`,
+  `_no_extra`, `_pack`, `_sha256`, `run` dispatchers), same-shape
+  registry lookups over different tables (`backdrop_params` /
+  `look_preset` / `look_spec` — different constants), `any` vs `all`
+  (`pass_at_k` vs `pass_pow_k`), different bands (`subtitle_zone`
+  80–95% vs `caption_band_9_16` 55–70%), and the 25
+  `*_frame_hash` + 4 easing helpers (live public API, not dead code).
+  One genuinely dead function found and fixed (see below). A scan bug
+  was caught and fixed mid-run: the first scan normalised AST nodes
+  in place, destroying the names the reference pass needed
+  (4,271 false "unreferenced"); after a deepcopy fix the true count
+  is 1,359, of which all but one in the maintained film surface are
+  unittest-dispatched test functions (expected false positives).
+- Dead code wired in: `blender_bridge.py` `build_viewport_code()` had
+  no caller anywhere in the workspace (defined in all three trees,
+  never called). Now wired in as `BlenderBridge.viewport_snapshot()`,
+  which returns the MCP `execute_blender_code` payload carrying that
+  snippet — the plain-bpy fallback for the addon's
+  `get_viewport_screenshot` command, mirroring `create_cube` /
+  `animate_object`. New `test_blender_bridge.py` 10/10; self-test
+  extended and passing in build + skill + program (byte-identical,
+  blender_bridge.py md5 53fd98b95f7b, test md5 077936916557).
+- Suite re-verified live (build tree): film suite 951/951 across 20
+  files (18 test_film_* 893/893 + pixel_fx 33/33 + what_if 25/25),
+  motion_tracks 74/74, director 67/67 + 19/19, blender_bridge 10/10 —
+  1,121 passed, 0 failed. SKILL.md line-55 claims still true.
+- Also verified: `rose.py toolbox --domain montage` works (10 items,
+  3 ready); the MEMORY note about lines 173/308–309 importing
+  `reel_tools_v32`/`toolbox_v33` is stale — the imports are plain
+  `reel_tools` / `toolbox` and work.
+- Docs: SKILL.md (blender_bridge bullet + viewport_snapshot/tests
+  note) + api-inventory.md (build == skill, 150 lines) updated.
+- Discovery (g): hmzdot/textsynth + jubyuhanna-create/arabic-ready +
+  wish-motion/skills music-mv + blendi-remade/dioramas + misraj-ai/qalam
+  (GPL-3.0 DO-NOT-EMBED) STUDIED, all licences verified via raw
+  LICENSE; fresh sweep added obie/slopcore, create-blender-story-video,
+  Molecular_Animation, SheenFigure, harfrust; log 1,499 → 1,625 lines.
+- Upload SHAs for this run: engine **798d6e2** (full
+  798d6e24a7c1f826a39a0457343e33812062792d, parent 051462b,
+  blender_bridge.py + test_blender_bridge.py, +130/−0) + SKILL.md
+  **89de86a** (full 89de86aa0835796a973861eebaf9e93d76cdbbe8, parent
+  798d6e2, +1/−1) + docs **dd54866** (full
+  dd548660101b76c471dc17262212b21930827d9a, parent 89de86a,
+  api-inventory.md, +1/−1) + skill-refs **720b204** (full
+  720b204d89de04f02f995d9a44950e9392f930eb, parent dd54866,
+  api-inventory.md + living-pen-repo.md, +59/−2); repo HEAD 720b204,
+  **929 commits** (925 + 4); parent chain 051462b → 798d6e2 →
+  89de86a → dd54866 → 720b204. This file's own upload SHA (`720b204`)
+  is recorded here locally and goes up in the next run's skill-refs
+  commit.
+
+## Verified state 2026-12-08 (skill audit run, ~07:52 +03)
+
+- Skill audit (1st run of the new cycle, this skill rotation): film
+  suite re-run live in the skill copy — **951/951 across 20 files**
+  (audio 10/10 + 30/30, camera 12/12 + 27/27, character 12/12 +
+  52/52, check 12/12 + 89/89, composite 11/11 + 45/45, export 8/8 +
+  41/41, lighting 11/11 + 20/20, pipeline 8/8 + 432/432, styles
+  27/27, typography 46/46, pixel_fx 33/33, what_if 25/25); director
+  67/67 + 19/19; unittest trio 86/86; beat_sync demo OK (120 BPM
+  15/15 + 160 BPM 20/20, 100%); all 10 demos (9 demo_film_* +
+  demo_pen_director.py) exit 0. SKILL.md line-55 claims still true.
+- Caught + fixed mid-run (1, my own counter): the first suite
+  counter's grep pattern `[0-9]+ passed` missed the "N tests passed"
+  format on the v1 test files (it needs "tests" between the number
+  and "passed") — re-ran with the corrected pattern and confirmed
+  every file's count individually; all rc=0 throughout.
+- No stale docs: the 610 lessons / 24,335 rules / 6,189 exercises
+  figures in SKILL.md are a dated 2026-12-05 17:21 install snapshot;
+  the current totals (615 / 24,022 / 6,153 main, 629 / 24,530 / 6,293
+  combined) appear in the later dated run bullets and skill.yaml
+  says 615. No SKILL.md change needed this run.
+- Sync: 14 film modules byte-identical build == skill == program
+  (film_pipeline, film_audio, film_camera, film_character, film_check,
+  film_composite, film_export, film_lighting, film_styles,
+  film_typography, motion_tracks, beat_sync, pen_director,
+  blender_bridge); api-inventory.md build == skill (150 lines).
+- Discovery (g): obie/slopcore (MIT, ★16, HEAD d48db08c — PORT HIGH;
+  11-phase approval gates, cut-on-the-one downbeat check, lyric-on-a-
+  surface, chapter-parallel drawing) + yoruuuchan/create-blender-
+  story-video (MIT, ★96, HEAD ac5a9d56 — PORT MEDIUM-HIGH; frame-
+  number contract, render supervisor, 4K delivery defaults) +
+  AmadeusBio-ai/Molecular_Animation (Apache-2.0, ★9, HEAD 14bf9e49 —
+  PORT MEDIUM, GPU-gated; pipeline.py stage model, one-clock +
+  evidence levels, label-pass-as-data) + Tehreer/SheenFigure
+  (Apache-2.0, ★34, HEAD 687ddb49 — record; feature-mask joining,
+  rclt/calt guard) + harfbuzz/harfrust (MIT, ★344, HEAD ea89de19 —
+  record; UnitsPerEm scaling, malformed-font fail-closed) STUDIED,
+  all licences verified via repo page / raw LICENSE, browser-only,
+  model + numbers only, no code copied. Fresh sweep NEW queue:
+  mrchhan/ShadowLyrics (custom licence verified — brand-mark clause,
+  MODEL ONLY, DO-NOT-EMBED, NEXT study), ShadoW-Shinigami/lyric-
+  video-director (MIT, ★47), ali-saad-khan/versereel,
+  saqib-ahmed/arabic-text-animator, Shree555web/Song-Edit (licence
+  unverified — record only). Discovery log 1,625 → 1,636 lines.
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+  Teaching still stalled, 0 new lessons.
+- Upload SHA for this run: skill-refs **0a4ca7b** (full
+  0a4ca7b0be7c4ed664e9347e5b9f7943984e80a6, parent 720b204, this file
+  only, +64/−2); repo HEAD 0a4ca7b, **930 commits** (929 + 1). This
+  file's own upload SHA (`0a4ca7b`) is recorded here locally and goes
+  up in the next run's skill-refs commit.
+
+## Verified state 2026-12-08 (lessons + kashida run, ~08:00 +03)
+
+- Lessons (c): count audit re-run — main **615 / 24,022 / 6,153**,
+  combined 629 / 24,530 / 6,293, gap **0 / 0 / 0** (report
+  hidden_files/lesson-count-audit-2026-12-08-0800.json); demo sweep
+  re-run **217/217 pass**, 0 fail, 0 timeout (report
+  hidden_files/demo-run-report-2026-12-08-0800.json); no lesson .md
+  changed since 2026-12-07 21:00 UTC — teaching still stalled, 0 new
+  lessons.
+- Kashida justification (textsynth Kashida model, MIT, HEAD f18e4c25
+  — model + numbers only): `film_typography.py`
+  `justify_arabic_line` / `justify_arabic_check` /
+  `measure_arabic_width` — Arabic caption lines stretched to a
+  target width with tatweel only at valid joins (reuses
+  `living_pen.calligraphy.kashida_slots`), round-robin spread, max 6
+  per join, longest run ≤ 1.8x mean run, dot shift 0.5 (shaped render
+  required); one tatweel = 0.185 em measured on Amiri Bold + RAQM.
+  `motion_tracks._glyph_advance` promoted to public
+  `glyph_advance_px` (alias kept). Wired into
+  `demo_film_typography.py`; proofs
+  `film_demo_out/kashida_justify_sheet.png` sha256
+  `4c260ea8b1f013d924b964e308cf4bdd50f92b4caa003aa9200e9c54668034c7`
+  + `kashida_justify_report.json` sha256
+  `c83ac7bfbb094a3c23a95c4ca28cc7ccecc8967117bdfc992810c9c41bdc4024`,
+  byte-identical in build/skill/program (demo re-run in all three;
+  sheet visually checked). Tests: test_film_typography.py 56/56 (was
+  46/46; 10 new) → film suite **961/961 across 20 files** (18
+  test_film_* 903/903 + pixel_fx 33/33 + what_if 25/25), re-run in
+  build; skill + program copies 56/56 + 74/74, demo exit 0, sheet
+  sha identical. Director 67/67 + 19/19, motion_tracks 74/74.
+- Caught + fixed mid-run (1, my own code): the check falsely
+  flagged the «no slots» plan — early-return plans carried empty
+  slot_counts; plans now carry uniform per-word/slot counts on every
+  path.
+- Sync: film_typography.py + motion_tracks.py +
+  test_film_typography.py + demo_film_typography.py + 2 kashida
+  proofs byte-identical build == skill == program;
+  living_pen/__init__.py + calligraphy.py added to the skill tree
+  (were already in build + program; the skill snapshot had lacked
+  the package); api-inventory.md build == skill (150 lines).
+- Discovery (g): mrchhan/ShadowLyrics STUDIED (custom licence
+  verified — brand-mark clause, MODEL ONLY DO-NOT-EMBED, ★0, HEAD
+  52a5fd5e439230be396d19d3d5196efa238c3172; LRCLIB/Whisper/paste
+  lyric timing, two-language RTL stack, 5 text animations,
+  beat-reactive scenes, rights.json) +
+  ShadoW-Shinigami/lyric-video-director STUDIED (MIT verified, ★48,
+  HEAD 9f5c9469ba7f3da8e8791f007d89e9ab50969402; coverage-complete
+  timeline, gap classification table, three-layer text model, 5-point
+  OCR sampling, stable reading window) — both browser-only, model +
+  numbers only, no code copied. Fresh sweep NEW: sitiyou/
+  python-kara-templater (HIGH, MIT, ★0 — NEXT study),
+  reeleehq/muvid (HIGH, MIT, ★2), shadyali-eg/tahrikit
+  (MEDIUM-HIGH, MIT, ★0), sigurdtho/musicvideo-pipeline-template
+  (MEDIUM, MIT, ★0), simon0302010/Lyriks (LOW-MEDIUM, GPL-3.0
+  DO-NOT-EMBED, ★5), shengshu-ai/Vidu-S3 (RECORD ONLY, custom
+  licence — AI video, excluded); saqib-ahmed/arabic-text-animator is
+  MIT per PyPI (repo-page verification still pending). Discovery log
+  1,636 → 1,673 lines (verified append-only, head intact).
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+  Teaching still stalled, 0 new lessons.
+
+- Upload SHAs for this run: engine **b25d4c3** (full
+  b25d4c3b57b31748a3d302b3a2acf38ac426f7c9, parent 0a4ca7b) +
+  SKILL.md **af2c5f7** (full
+  af2c5f7c726a33c103b7e2e7cc4218b6086fed61, parent b25d4c3) +
+  docs **b04f6f5** (full
+  b04f6f548f4c95b8975498f9ccf948ecda184ae2, parent af2c5f7) +
+  skill-refs **b8a296c** (full
+  b8a296c155ff96302966aaeb37b3e2ae1b848345, parent b04f6f5); repo
+  HEAD b8a296c, **934 commits** (930 + 4). This file's own upload
+  SHAs are recorded here locally and go up in the next run's
+  skill-refs commit.
+
+## Verified state 2026-12-08 (engine + gap-treatments run, ~08:20 +03)
+
+- Engine (a): lyric-gap treatments (lyric-video-director gap table,
+  MIT, ★48, HEAD 9f5c9469ba7f3da8e8791f007d89e9ab50969402 — model +
+  numbers only, no code copied): `film_pipeline.py`
+  `classify_lyric_gap` / `gap_treatment_plan` /
+  `gap_treatment_check` — gaps classified by length: <1.5 s
+  finish-in-shot (7 techniques: tear/stamp/fold/blink/rebound/
+  collapse/clear, no new scene); 1.5–3 s compact-answer; 3–8 s
+  mini-shot in 5 phases (inherited-question → setup → development →
+  payoff → handoff); >8 s multi-shot + layout refresh; outro always
+  a measured closure (hold/resolve/fade). Long gaps must record
+  inherited question + audible drivers + cue times + visual
+  mechanism + motif reuse; the timeline must tile [0, duration]
+  with the lyric lines within half a frame (0.5/fps). Wired into
+  `film_check.py` `check_storyboard`/`check_report` via opt-in
+  `lyric_gap_plan` (same pattern as `live_lyrics`) and into new
+  `demo_film_gap_treatment.py` (40 s song, 6 lines, all 5 classes);
+  proofs `film_demo_out/gap_treatment_sheet.png` sha256
+  `ec824f2807a5e68d74ac9cb44104bcd48b16e96b4c40f9af33e2e8901b759242`
+  + `gap_treatment_report.json` sha256
+  `338f56d5738d2dd5ea777a5e9751d18698acc5a9f12e24d5dbad9ea78300ff30`,
+  byte-identical in build/skill/program (demo re-run in all three;
+  sheet visually checked: all 7 labels legible, no overlaps).
+  Tests: test_film_pipeline_v2.py 438/438 (was 432/432; 6 new) +
+  test_film_check_v2.py 90/90 (was 89/89; 1 wiring test) → film
+  suite **968/968 across 20 files** (18 test_film_* 910/910 +
+  pixel_fx 33/33 + what_if 25/25), re-run in build; skill + program
+  copies 7 new tests pass, demo exit 0, sheet sha identical.
+  Director 67/67 + 19/19, motion_tracks 74/74 (unchanged).
+- Caught + fixed mid-run (1, my own demo): the first gap sheet's
+  labels overlapped on narrow gaps — labels are now placed greedily
+  on two rows (first row whose last label they clear).
+- Sync: film_pipeline.py + film_check.py + test_film_pipeline_v2.py
+  + test_film_check_v2.py + demo_film_gap_treatment.py + 2 gap
+  proofs byte-identical build == skill == program; SKILL.md (968/968,
+  10 demos, gap bullet) + api-inventory.md (build == skill, 151
+  lines). Program-tree skill/references + SKILL.md still frozen v1.2
+  (v1.3 blocked) — intentionally untouched.
+- Discovery (g): sitiyou/python-kara-templater STUDIED (MIT verified,
+  ★0, HEAD 4e4998a7a44c0d1eec4ebd5def5c2846bf006bd0;
+  Document/Track/Scene 4-stage model, ASS \k + ruby readings,
+  WipeHighlight gold sweep) + reeleehq/muvid STUDIED (MIT verified,
+  ★2, HEAD c137059677aba4e1edee77030595e9ab73ef1419; lyricvid 4-seam
+  pipeline, −14 LUFS 2-pass, footage EDL 5-stage) — both browser-only,
+  model + numbers only, no code copied. Fresh sweep NEW:
+  mihaly-ma/karaoke-video-maker (HIGH, MIT, ★2 — NEXT study),
+  holmesworcester/karaoke-is-all-you-need (MEDIUM-HIGH, licence
+  unverified — Arabic RTL sweep), nomadkaraoke/karaoke-gen
+  (MEDIUM-HIGH, MIT, ★194), DavidHDev/react-bits (MEDIUM, MIT +
+  Commons Clause — model only). Discovery log 1,673 → 1,699 lines
+  (verified append-only, head intact).
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+
+- Upload SHAs for this run: engine **632c372** (full
+  632c372d0c6815ea660a284664a5588660cdd334, parent b8a296c) + demo
+  proofs **f74e3dc** (full
+  f74e3dce1b8d4c9678a5fafb28736d1ef0c89f8f, parent 632c372) +
+  SKILL.md **26bdf60** (full
+  26bdf60d487a497be2aadbe363846adfc52e5600, parent f74e3dc) + docs
+  **3c0e3a2** (full
+  3c0e3a25add610bf847a18ececda45080be5ea73, parent 26bdf60); repo
+  HEAD 3c0e3a2, **938 commits** (934 + 4). The web upload flow
+  puts one session into a single folder only, so the 7-file engine
+  commit became two commits (engine 5 files + demo proofs 2 files)
+  at the correct paths. This file's own upload SHAs are recorded
+  here locally and go up in the next run's skill-refs commit.
