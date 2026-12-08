@@ -1101,8 +1101,144 @@ def check_film_gate(fast_motion_fraction, empty_seconds,
     return out
 
 
+# --- What If storyboard self-check (kelano86/what-if-animation, MIT) ---
+# Model + numbers only, no code copied. The source's step 5: look at
+# the storyboard, open every still at full size, fix anything that
+# fails. Points 1, 2, 5, 9 and 10 are checkable from the board data;
+# points 3, 4, 6, 7, 8 and 11 need human eyes on the stills, so they
+# come back as an explicit manual checklist, never silently skipped.
+WHAT_IF_STILLS_MANUAL = (
+    "3. Light from a source: every shot has a visible practical or "
+    "sunlight, and the subject sits in or against a pool of it; "
+    "mid-tones are dark, nothing is evenly lit.",
+    "4. The character pops: the face is the brightest, sharpest "
+    "thing in its area; the rim light is on the lit side; no dark "
+    "limb on a dark wall.",
+    "6. The world is full: wides show 20 or more designed objects; "
+    "no empty wall, no floating furniture; everything that stands "
+    "has legs and a contact shadow.",
+    "7. Perspective holds: objects sit on their surfaces, at the "
+    "right scale for the character, toward the room's vanishing "
+    "point.",
+    "8. Acting matches the line: the expression and pose say the "
+    "line without the voice; the hand that moves is the near one.",
+    "11. Ours: nothing resembles a famous character, a channel's "
+    "hero or a brand.",
+)
+
+
+def _what_if_cam(shot, key, default=None):
+    cam = getattr(shot, "camera", None) or {}
+    return cam.get(key, default)
+
+
+def what_if_stills_check(board):
+    """The 11-point What If storyboard self-check, on board data.
+
+    ``board`` is a :class:`film_pipeline.Storyboard` whose shots carry
+    ``camera`` size/angle/set/costume/foreground/title_card (as built
+    by :func:`pen_director.what_if_episode_plan`). Returns
+    ``{"passed", "checks", "manual"}``: ``checks`` are
+    ``{"point", "level", "message", "hint", "shot_id"}`` for the five
+    data-checkable points (1 one read, 2 sizes change, 5 depth,
+    9 continuity, 10 only title/readouts as text); ``manual`` lists
+    the six points that need eyes on the stills. ``passed`` is True
+    when no check is an error.
+    """
+    shots = list(getattr(board, "shots", ()))
+    checks = []
+
+    def _add(point, level, message, hint, shot_id=""):
+        checks.append({"point": point, "level": level, "message": message,
+                       "hint": hint, "shot_id": shot_id})
+
+    for shot in shots:
+        desc = (getattr(shot, "description", "") or "").strip()
+        if not desc:
+            _add(1, "error", "shot %s has no description: one read in "
+                 "a second is impossible" % shot.shot_id,
+                 "Write the subject and the action in one short line.",
+                 shot.shot_id)
+        elif len(desc.split()) > 15:
+            _add(1, "warning", "shot %s description is %d words: the "
+                 "subject and action should read in a second"
+                 % (shot.shot_id, len(desc.split())),
+                 "Shorten the description to subject + action.",
+                 shot.shot_id)
+    missing = [s for s in shots
+               if _what_if_cam(s, "size") is None
+               or _what_if_cam(s, "angle") is None]
+    if shots and missing:
+        _add(2, "warning", "%d of %d shots record no size/angle: "
+             "sizes-change cannot be verified"
+             % (len(missing), len(shots)),
+             "Record size (wide/macro/medium/close-up) and angle "
+             "(eye/high/low) on every shot.", missing[0].shot_id)
+    for a, b in zip(shots, shots[1:]):
+        size_a = _what_if_cam(a, "size")
+        if size_a is not None \
+                and (size_a, _what_if_cam(a, "angle")) == \
+                (_what_if_cam(b, "size"), _what_if_cam(b, "angle")):
+            _add(2, "error", "neighbouring shots %s and %s share size "
+                 "%s and angle %s" % (a.shot_id, b.shot_id, size_a,
+                                     _what_if_cam(a, "angle")),
+                 "Change the shot size, not the motion: wide, then a "
+                 "macro insert, then a medium, then a close-up.",
+                 a.shot_id)
+    if shots:
+        sizes = {_what_if_cam(s, "size") for s in shots} - {None}
+        angles = {_what_if_cam(s, "angle") for s in shots} - {None}
+        if len(sizes) < 3:
+            _add(2, "warning", "board uses only %d shot size(s): the "
+                 "board needs wides, inserts, mediums and close-ups"
+                 % len(sizes),
+                 "Vary the shot sizes across the board.", "")
+        if not ({"high", "low"} & angles):
+            _add(2, "warning", "board has no high or low angle",
+                 "Add at least one high or low angle shot.", "")
+        fg = [s for s in shots
+              if _what_if_cam(s, "foreground")
+              or "foreground" in (getattr(s, "notes", "") or "")]
+        if fg and len(fg) * 3 < len(shots):
+            _add(5, "warning", "only %d of %d shots carry a blurred "
+                 "dark foreground (target about a third)"
+                 % (len(fg), len(shots)),
+                 "Add a blurred dark foreground to about a third of "
+                 "the shots.", "")
+        elif not fg:
+            _add(5, "warning", "no shot carries a blurred dark "
+                 "foreground",
+                 "Put a blurred dark foreground in about a third of "
+                 "the shots.", "")
+        by_set = {}
+        for shot in shots:
+            set_name = _what_if_cam(shot, "set")
+            if set_name:
+                by_set.setdefault(set_name, []).append(shot)
+        for set_name, group in by_set.items():
+            costumes = {_what_if_cam(s, "costume") for s in group} \
+                - {None}
+            if len(costumes) > 1:
+                _add(9, "error", "set %r changes costume across shots: "
+                     "%s" % (set_name, ", ".join(sorted(costumes))),
+                     "One rig, one costume per set: the same function "
+                     "draws the character in every shot.", group[0].shot_id)
+        for shot in shots:
+            notes = getattr(shot, "notes", "") or ""
+            if "text:" in notes and not _what_if_cam(shot, "title_card"):
+                _add(10, "error", "shot %s carries on-screen text "
+                     "outside the title card" % shot.shot_id,
+                     "Only the title card and small UI readouts may "
+                     "carry text; no speech bubbles, no captions of "
+                     "the voice.", shot.shot_id)
+    passed = not any(c["level"] == "error" for c in checks)
+    return {"passed": passed, "checks": checks,
+            "manual": list(WHAT_IF_STILLS_MANUAL)}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
-                     frozen_signatures=None, fps=30, cinema_plans=None):
+                     frozen_signatures=None, fps=30, cinema_plans=None,
+                     what_if=False):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -1113,7 +1249,9 @@ def check_storyboard(board, layers=(), shot_tests=None,
     ``fps`` converts frozen frames to seconds. ``cinema_plans`` maps
     shot_id to a :func:`cinema_shot_plan` dict; when given, the
     cinema house rules are checked for that shot alongside the other
-    rules. Returns a list of :class:`Finding`.
+    rules. ``what_if`` runs the 11-point What If storyboard
+    self-check (:func:`what_if_stills_check`) as well. Returns a list
+    of :class:`Finding`.
     """
     times = _shot_times(board)
     findings = []
@@ -1128,16 +1266,27 @@ def check_storyboard(board, layers=(), shot_tests=None,
                            if _cinema_get(ly, "shot_id") == shot.shot_id]
             findings.extend(cinema_house_check(
                 cinema_plans[shot.shot_id], shot_layers))
+    if what_if:
+        result = what_if_stills_check(board)
+        first = times[board.shots[0].shot_id] if board.shots else (0.0, 0.0)
+        for check in result["checks"]:
+            node = check["shot_id"]
+            span = times.get(node, first) if node else first
+            findings.append(Finding(
+                "what_if_stills", check["level"], span[0], span[1], node,
+                "point %d: %s" % (check["point"], check["message"]),
+                check["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
 
 def check_report(board, layers=(), shot_tests=None,
-                 frozen_signatures=None, fps=30, cinema_plans=None) -> dict:
+                 frozen_signatures=None, fps=30, cinema_plans=None,
+                 what_if=False) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
-                                cinema_plans=cinema_plans)
+                                cinema_plans=cinema_plans, what_if=what_if)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

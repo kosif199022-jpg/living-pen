@@ -5466,6 +5466,359 @@ def select_hook(topic, kind="history"):
     raise ValueError("hook kind must be 'history' or 'character'")
 
 
+# --- What If episode formula (kelano86/what-if-animation, MIT) ----------
+# Model + numbers only, no code copied. Decoded 2026-10-21 from five
+# scripts across four breakout channels; the skill makes a 15-25 s
+# episode, which is the cold open of a full 7-10 min episode: beats 1-4
+# in full, 5-7 folded into the last line. One topic line in, a finished
+# episode plan out: script beats, title card, shot list on the words,
+# science field. ElevenLabs voice/SFX are EXCLUDED (paid key): the Pen
+# uses its own recording + faster-whisper timing instead.
+WHAT_IF_BEATS = (
+    {"beat": 1, "name": "cold open",
+     "role": "three quick demos of the power",
+     "short_shape": "0-11 s"},
+    {"beat": 2, "name": "premise",
+     "role": "the premise as a title card, plus one rule",
+     "short_shape": "11-15 s"},
+    {"beat": 3, "name": "fun",
+     "role": "one line, one more escalation",
+     "short_shape": "1-2 s"},
+    {"beat": 4, "name": "not-so-fun",
+     "role": "the cost, one real checked fact with a number",
+     "short_shape": "folded into the turn"},
+    {"beat": 5, "name": "someone powerful notices",
+     "role": "a man in a suit, robbers, a government",
+     "short_shape": "folded into the turn"},
+    {"beat": 6, "name": "moral choice",
+     "role": "a choice with family at stake, usually a little sister",
+     "short_shape": "folded into the turn"},
+    {"beat": 7, "name": "cliffhanger",
+     "role": "Part 1 of 2, a question for the comments",
+     "short_shape": "last line"},
+)
+
+# Words per second after the voice pass tightens the pauses.
+WHAT_IF_WPS = 2.7
+# 45-65 words lands at 15-25 s.
+WHAT_IF_WORD_MIN = 45
+WHAT_IF_WORD_MAX = 65
+# Opening pace: about 27 cuts a minute; the cold open can run 40-70
+# with reversals. Cut lands 2 frames before its cue word.
+WHAT_IF_CUTS_PER_MIN = 27
+WHAT_IF_CUT_LEAD_FRAMES = 2
+# Long holds: up to ~12 s, always with action inside; nothing static
+# over ~3 s in the short cut.
+WHAT_IF_MAX_COLD_OPEN_SHOT_S = 3.0
+WHAT_IF_SHOT_SIZES = ("wide", "macro", "medium", "close-up")
+WHAT_IF_ANGLES = ("eye", "high", "low")
+# Threat markers for the closing line (question or threat, never a
+# resolution).
+WHAT_IF_THREAT_MARKERS = ("ruin your life", "coming for", "watch out",
+                          "too late", "is watching", "knows")
+# Number words count as a number in the turn (the source's own fact
+# says "over ten minutes", spelled out, with no digit).
+WHAT_IF_NUMBER_WORDS = (
+    "one", "two", "three", "four", "five", "six", "seven", "eight",
+    "nine", "ten", "eleven", "twelve", "twenty", "thirty", "forty",
+    "fifty", "hundred", "thousand", "million", "billion", "trillion",
+    "percent", "half", "twice", "dozen")
+
+
+def _what_if_words(text):
+    return len(str(text).split())
+
+
+def _what_if_title_power(topic, title_power=None):
+    """Title-card line 2 from the topic: the power in <= 4 words + "?".
+
+    ``topic`` like "What if you could copy and paste anything?" gives
+    "COPY AND PASTE ANYTHING?". An explicit *title_power* overrides
+    the derivation. Raises ValueError when the power is not 1-4 words.
+    """
+    if title_power is not None:
+        power = str(title_power).strip()
+    else:
+        low = str(topic).strip()
+        for prefix in ("what if you could ", "what if "):
+            if low.casefold().startswith(prefix):
+                low = low[len(prefix):]
+                break
+        power = low.rstrip("?").strip()
+    words = power.split()
+    if not 1 <= len(words) <= 4:
+        raise ValueError("title power must be 1-4 words, got %d: %r"
+                         % (len(words), power))
+    return power.upper() + "?"
+
+
+def what_if_episode_plan(topic, power_word, demos, turn, *,
+                         fact=None, source=None, fun_line="Sounds amazing.",
+                         closing="So where are yours coming from?",
+                         title_power=None, fps=30):
+    """Plan a 15-25 s What If episode from one topic line.
+
+    ``topic`` is the premise ("What if you could ...?").
+    ``power_word`` is the power's word, said in every demo ("Copy",
+    "Rewind"). ``demos`` is exactly three lines — small and selfish,
+    then useful, then a little uncanny — each containing the power
+    word. ``turn`` is the cost line: one real fact with a number
+    followed by "That's real.". ``fact`` is the science dict
+    ``{"claim", "working", "source"}`` (or ``source`` alone for a
+    one-line source); ``fun_line`` is the beat-3 escalation line;
+    ``closing`` is the last line (a question or a threat).
+    ``title_power`` overrides the title-card power phrase derived
+    from the topic.
+
+    Returns a plan dict: ``topic``, ``power_word``, ``title_card``
+    (two lines), ``script`` (``[{beat, text}]``), ``words``,
+    ``duration_s`` (words / 2.7), ``shots`` (one shot per script line,
+    each demo split into setup + payoff at the power word so the cold
+    open cuts at the genre's pace; sizes cycle wide/macro/medium/
+    close-up and angles eye/high/low so no two neighbours share a
+    size and angle; ``cut_s`` is 2 frames before the cue word),
+    ``science``. Shot dicts carry exactly the fields of a
+    :class:`film_pipeline.Shot` plus ``cut_s`` and ``beat``; the
+    ``camera`` dict carries ``size``, ``angle``, ``set``, ``costume``
+    and ``foreground`` for :func:`film_check.what_if_stills_check`.
+    Raises ValueError on bad inputs.
+    """
+    topic = str(topic).strip()
+    power_word = str(power_word).strip()
+    if not topic:
+        raise ValueError("topic is required")
+    if not power_word:
+        raise ValueError("power_word is required")
+    demos = [str(d).strip() for d in demos]
+    if len(demos) != 3 or not all(demos):
+        raise ValueError("demos must be exactly three non-empty lines")
+    turn = str(turn).strip()
+    if not turn:
+        raise ValueError("turn is required")
+    fun_line = str(fun_line).strip()
+    closing = str(closing).strip()
+    if not fun_line or not closing:
+        raise ValueError("fun_line and closing are required")
+    fps = float(fps)
+    if fps <= 0:
+        raise ValueError("fps must be > 0")
+
+    title_card = ["WHAT IF YOU COULD",
+                  _what_if_title_power(topic, title_power)]
+    script = [
+        {"beat": "1 cold open, demo 1 (small and selfish)",
+         "text": demos[0]},
+        {"beat": "1 cold open, demo 2 (useful)", "text": demos[1]},
+        {"beat": "1 cold open, demo 3 (a little uncanny)",
+         "text": demos[2]},
+        {"beat": "2 the premise (title card)", "text": topic},
+        {"beat": "3 the fun", "text": fun_line},
+        {"beat": "4 the turn: the cost, one real fact", "text": turn},
+        {"beat": "5-7 folded into a question", "text": closing},
+    ]
+    words = sum(_what_if_words(line["text"]) for line in script)
+    duration_s = words / WHAT_IF_WPS
+
+    science = None
+    if fact is not None:
+        science = {"claim": str(fact.get("claim", "")).strip(),
+                   "working": str(fact.get("working", "")).strip(),
+                   "source": str(fact.get("source", "") or source or "")
+                   .strip()}
+    elif source:
+        science = {"claim": "", "working": "",
+                   "source": str(source).strip()}
+
+    # Shot list: each demo splits at the power word into a setup shot
+    # and a payoff shot (the cut lands 2 frames before the cue word,
+    # which is the power word starting the payoff). The title card is
+    # its own wide establishing shot; the turn is a schematic.
+    shots = []
+    t = 0.0
+    size_i = 0
+    angle_i = 0
+
+    def _next_shot(shot_id, beat, text, kind, set_name, title=False,
+                    description=None):
+        nonlocal t, size_i, angle_i
+        dur = _what_if_words(text) / WHAT_IF_WPS
+        size = WHAT_IF_SHOT_SIZES[size_i % len(WHAT_IF_SHOT_SIZES)]
+        angle = WHAT_IF_ANGLES[angle_i % len(WHAT_IF_ANGLES)]
+        size_i += 1
+        angle_i += 1
+        shot = {
+            "shot_id": shot_id,
+            "description": description or text,
+            "duration": round(dur, 3),
+            "transition": "cut",
+            "camera": {"kind": kind, "size": size, "angle": angle,
+                       "set": set_name, "costume": "pip-everyday",
+                       "foreground": len(shots) % 3 == 0,
+                       "title_card": bool(title)},
+            "notes": ("text: %s / %s" % tuple(title_card)
+                      if title else ""),
+            "poster": bool(title),
+            "cut_s": (round(max(0.0, t - WHAT_IF_CUT_LEAD_FRAMES / fps), 3)
+                      if shots else None),
+            "beat": beat,
+        }
+        shots.append(shot)
+        t += dur
+        return shot
+
+    for i, demo in enumerate(demos):
+        # Each demo splits at its first sentence boundary: the setup
+        # shot shows the problem, the payoff shot starts on the power
+        # word ("Paste.") — the cut lands 2 frames before that cue.
+        parts = re.split(r"(?<=[.!?])\s+", demo, maxsplit=1)
+        setup = parts[0].strip()
+        payoff = parts[1].strip() if len(parts) > 1 else ""
+        _next_shot("demo%d-setup" % (i + 1), "1 cold open",
+                   setup or demo, "wide", "home")
+        if payoff:
+            _next_shot("demo%d-payoff" % (i + 1), "1 cold open",
+                       payoff, "macro", "home")
+    _next_shot("title-card", "2 the premise", topic, "wide", "home",
+               title=True)
+    _next_shot("fun", "3 the fun", fun_line, "medium", "home")
+    # The turn shot is a schematic: its picture is the fact drawn as
+    # a dark grid with labels and counting numbers, not the spoken
+    # line, so it carries its own short description.
+    _next_shot("turn", "4 the turn", turn, "schematic", "schematic",
+               description="Schematic: the fact as a dark grid, line "
+                           "icons, labels, numbers counting.")
+    _next_shot("closing", "5-7 folded", closing, "close-up", "home")
+    return {"topic": topic, "power_word": power_word,
+            "title_card": title_card, "script": script, "words": words,
+            "duration_s": round(duration_s, 3), "shots": shots,
+            "science": science}
+
+
+def what_if_title_text(plan):
+    """The title-card lines of a What If plan (line 1, line 2)."""
+    lines = list(plan["title_card"])
+    return lines[0], lines[1]
+
+
+def what_if_check(plan):
+    """Validate a What If episode plan against the seven-beat formula.
+
+    Returns a list of findings ``{"rule", "level", "message"}`` with
+    level "error" or "warning"; an empty list means the plan passes.
+    Checks: 45-65 words; the power word in every demo; three demos;
+    title card (line 1 "WHAT IF YOU COULD", line 2 <= 4 words + "?");
+    the turn carries a number and "That's real."; the closing line is
+    a question or a threat; the science field has claim + working +
+    source; cold-open pace (>= 27 cuts/min, median shot 0.7-3 s);
+    no two neighbouring shots share a size and angle; no cold-open
+    shot over 3 s; every script sentence 3-8 words (short punches and
+    the beat-4 turn excepted, as in the source's own example).
+    """
+    findings = []
+
+    def _add(rule, level, message):
+        findings.append({"rule": rule, "level": level, "message": message})
+
+    power = str(plan.get("power_word", ""))
+    script = list(plan.get("script", []))
+    shots = list(plan.get("shots", []))
+    words = int(plan.get("words", 0))
+    if not WHAT_IF_WORD_MIN <= words <= WHAT_IF_WORD_MAX:
+        _add("word_count", "error",
+             "%d words, need %d-%d for a 15-25 s episode"
+             % (words, WHAT_IF_WORD_MIN, WHAT_IF_WORD_MAX))
+    demos = [line for line in script
+             if line.get("beat", "").startswith("1 cold open")]
+    if len(demos) != 3:
+        _add("demos", "error",
+             "%d cold-open demos, need exactly 3" % len(demos))
+    for line in demos:
+        if power.casefold() not in line.get("text", "").casefold():
+            _add("power_word", "error",
+                 "demo %r never says the power word %r"
+                 % (line.get("text", ""), power))
+    title = list(plan.get("title_card", []))
+    if len(title) != 2 or title[0] != "WHAT IF YOU COULD":
+        _add("title_card", "error",
+             "title line 1 must be WHAT IF YOU COULD")
+    elif len(title[1].split()) > 4 or not title[1].endswith("?"):
+        _add("title_card", "error",
+             "title line 2 must be <= 4 words + '?', got %r"
+             % title[1])
+    turn_lines = [line for line in script
+                  if line.get("beat", "").startswith("4 the turn")]
+    if not turn_lines:
+        _add("turn", "error", "no beat-4 turn line in the script")
+    else:
+        turn = turn_lines[0].get("text", "")
+        low_turn = turn.casefold()
+        has_number = any(ch.isdigit() for ch in turn) or any(
+            re.search(r"\b%s\b" % w, low_turn)
+            for w in WHAT_IF_NUMBER_WORDS)
+        if not has_number:
+            _add("turn", "error",
+                 "turn has no number: one real fact with a number is "
+                 "required")
+        if "That's real." not in turn:
+            _add("turn", "error",
+                 "turn must say \"That's real.\" straight after the fact")
+    if script:
+        closing = script[-1].get("text", "")
+        if not (closing.rstrip().endswith("?")
+                or any(m in closing.casefold()
+                       for m in WHAT_IF_THREAT_MARKERS)):
+            _add("closing", "error",
+                 "closing must end on a question or a threat, never a "
+                 "resolution")
+    science = plan.get("science") or {}
+    if not science.get("claim") or not science.get("working") \
+            or not science.get("source"):
+        _add("science", "error",
+             "science field needs claim + working + source before the "
+             "fact is voiced")
+    for line in script:
+        # The source's own example runs one- and two-word punches
+        # ("Paste.", "Done.", "Sounds amazing.") and a 17-word fact
+        # sentence in the turn, so the length rule only fires on
+        # sentences over 8 words outside the turn: a line that long
+        # cannot be read in one shot.
+        if line.get("beat", "").startswith("4 the turn"):
+            continue
+        for sentence in re.split(r"(?<=[.!?])\s+", line.get("text", "")):
+            n = _what_if_words(sentence)
+            if sentence and n > 8:
+                _add("sentence_length", "warning",
+                     "sentence %r is %d words (write 3-8)"
+                     % (sentence, n))
+    cold = [s for s in shots if s.get("beat") == "1 cold open"]
+    if cold:
+        total = sum(float(s["duration"]) for s in cold)
+        cuts = (len(cold) - 1) + 1  # internal cuts + cut into the premise
+        cpm = 60.0 * cuts / total if total > 0 else 0.0
+        if cpm < WHAT_IF_CUTS_PER_MIN:
+            _add("pace", "error",
+                 "cold open cuts at %.1f/min, need >= %d"
+                 % (cpm, WHAT_IF_CUTS_PER_MIN))
+        median = sorted(float(s["duration"]) for s in cold)[len(cold) // 2]
+        if not 0.7 <= median <= 3.0:
+            _add("pace", "warning",
+                 "median cold-open shot %.2f s, target 0.7-3 s" % median)
+        for shot in cold:
+            if float(shot["duration"]) > WHAT_IF_MAX_COLD_OPEN_SHOT_S:
+                _add("long_hold", "warning",
+                     "cold-open shot %s is %.2f s with no action inside"
+                     % (shot["shot_id"], float(shot["duration"])))
+    for a, b in zip(shots, shots[1:]):
+        if (a["camera"].get("size"), a["camera"].get("angle")) == \
+                (b["camera"].get("size"), b["camera"].get("angle")):
+            _add("shot_variety", "error",
+                 "neighbouring shots %s and %s share size %s and angle "
+                 "%s" % (a["shot_id"], b["shot_id"],
+                         a["camera"].get("size"),
+                         a["camera"].get("angle")))
+    return findings
+
+
 def semantic_annotate(sentence):
     """Annotate one script sentence with the 26-word closed vocabulary.
 
