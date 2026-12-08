@@ -1339,8 +1339,45 @@
   44e366e → f038159 → 60df95b. This file's own upload SHA
   (`60df95b`) is recorded here locally and uploaded next run, per
   the Phase B pattern.
+- **Uploaded this run (2026-12-08 ~04:48 +03, riso motion kit):**
+  engine `3ac9a71` (full
+  3ac9a715410a0d4e01a7b23d8b84d325b93fd1e2, parent 60df95b,
+  motion_tracks.py + film_camera.py + test_motion_tracks_v2.py +
+  test_film_camera_v2.py + demo_film_camera.py, +609/−2) + SKILL.md
+  `8e8e9f5` (full 8e8e9f53041537e93960a4634b79ab8b6f5909b1, parent
+  3ac9a71, +3/−2) + docs `8119374` (full
+  8119374aad21c57f75195efc9fb6537a6fc095cb, parent 8e8e9f5,
+  api-inventory.md, +1/−1) + skill-refs `e64c4b0` (full
+  e64c4b0a2592e9cdf2542fc43aefc133d47690c3, parent 8119374,
+  api-inventory.md + living-pen-repo.md, +13/−1); ls-remote
+  verified HEAD `e64c4b0`, **901 commits** (897 + 4); commit pages
+  confirm the parent chain 60df95b → 3ac9a71 → 8e8e9f5 → 8119374 →
+  e64c4b0. This file's own upload SHA (`e64c4b0`) is recorded here
+  locally and uploaded next run, per the Phase B pattern.
 - **Still blocked:** v1.3 program rebuild awaits the owner's
   go-ahead.
+- **Skill audit 2026-12-08 ~05:04 +03 (this skill rotation, 4th of 6):**
+  film suite re-run live in the skill copy — **869/869** across 18
+  test files (incl. test_film_check_v2.py 88/88,
+  test_film_pipeline_v2.py 427/427, test_film_styles_v2.py 27/27,
+  test_film_export_v2.py 34/34, test_film_camera_v2.py 27/27),
+  director 67/67 + 19/19, unittest trio 86/86, beat_sync demo
+  OK (120 BPM 15/15 + 160 BPM 20/20, 100%), all 8 demo_film_*.py +
+  demo_pen_director.py exit 0. SKILL.md line-55 re-verification claim
+  true again for this run. **No stale docs found:** zero 844/844,
+  832/832 or 853/853 left in SKILL.md; the 857/857 (5) and 866/866
+  (1) hits are dated history bullets, not claims. **Sync verified:**
+  film_styles.py + motion_tracks.py byte-identical build == skill ==
+  program; api-inventory.md byte-identical build == skill.
+  Discovery sweep this run: what-if-animation (MIT, ★460, HIGH) +
+  claude-animation-skill (MIT, ★208, HIGH) studied as port
+  candidates; hand-drawn-storybook-animation-skill (no licence) +
+  code-animation-prompts (mixed licence) + weiyu-vibevideo-skills
+  (CC BY-NC-SA 4.0) study-only; new queue entry
+  0xS4N4TG/kinetograph (Apache-2.0, ★572, MEDIUM-HIGH). Discovery
+  log 1,155 → 1,191 lines, head intact. This file's own upload SHA
+  (`e64c4b0`) is recorded above and uploaded this run, per the Phase
+  B pattern.
 
 ## Verified state 2026-12-03 (superseded by the 2026-12-04 state above)
 
