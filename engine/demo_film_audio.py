@@ -4,6 +4,9 @@ Run:  python3 demo_film_audio.py
 Out:  film_demo_out/audio_demo.wav (6 s, 44.1 kHz mono)
      + film_demo_out/align_proof.json (waveform alignment ±6 s,
        word times shifted onto the delayed track, lead-in plan).
+     + film_demo_out/song_score.wav (song-as-code: 2-bar loop,
+       4.8 s) + film_demo_out/song_score_proof.json (score, check,
+       beats, drum-hit times, seam jump).
 """
 import os
 import sys
@@ -127,6 +130,42 @@ def main():
           "beats, backend", ref["backend"], "| missing file ->",
           missing["backend"], missing["bpm"], "BPM")
     print("wrote", ref_path)
+    # v8: أغنية ككود (نموذج walzer) — نص قصير -> JSON score -> WAV،
+    # مع طبقات شدة تتبع المشهد (مقدمة بالباد فقط، ثم يدخل الكل).
+    from beat_sync import score_beats, score_hit_times
+    from film_audio import (parse_song_text, song_score_check,
+                           song_score_intensity, song_score_plan,
+                           song_score_render, song_score_report,
+                           song_score_text)
+    song_text = ("bpm 100\nbars 2\n"
+                 "note \"c3 e3 g3 b3\" fast 2 layer melody\n"
+                 "sound \"bd*4 sn\" layer drums\n"
+                 "chord \"<Cm7 Abmaj7>\" layer pad intensity 0.6 duck\n")
+    score = song_score_plan(song_text, seed=3)
+    report = song_score_report(score)
+    scored = song_score_intensity(score, [
+        {"t": 0.0, "layers": {"melody": 0.0, "drums": 0.0, "pad": 1.0}},
+        {"t": 2.4, "layers": {"melody": 1.0, "drums": 1.0, "pad": 0.8}},
+    ])
+    y = song_score_render(scored, sr=sr, seed=3)
+    song_wav = os.path.join(OUT_DIR, "song_score.wav")
+    write_wav(song_wav, y, sr)
+    beats = score_beats(score)
+    hits = score_hit_times(score)
+    proof = {"song_text": song_text, "score": scored,
+             "report": report, "beats": beats, "hit_times": hits,
+             "wav": os.path.basename(song_wav),
+             "peak": float(np.max(np.abs(y))), "samples": len(y),
+             "seam_jump": float(abs(y[-1] - y[0]))}
+    song_path = os.path.join(OUT_DIR, "song_score_proof.json")
+    with open(song_path, "w", encoding="utf-8") as fh:
+        json.dump(proof, fh, ensure_ascii=False, indent=1)
+    print(song_score_text(score))
+    print("score check:", "passed" if report["passed"]
+          else report["findings"])
+    print("intensity: pad only 0-2.4 s, full after; beats:", len(beats),
+          "hits:", len(hits), "seam jump:", proof["seam_jump"])
+    print("wrote", song_wav, "and", song_path)
     return 0
 
 

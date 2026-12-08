@@ -593,6 +593,43 @@ def bgm_section_alignment(bpm, section_starts, bar_start=0.0,
             for t in section_starts]
 
 
+def score_beats(score):
+    """Beat times of a compiled song score (``film_audio``).
+
+    The score's own grid — ``bpm`` over ``loop_seconds`` — so cuts
+    and lyric lines can be scheduled on the song instead of on a
+    detected recording. Raises ``ValueError`` when the score has no
+    usable bpm / loop length.
+    """
+    bpm = float(score.get("bpm") or 0.0)
+    loop_s = float(score.get("loop_seconds") or 0.0)
+    if bpm <= 0 or loop_s <= 0:
+        raise ValueError("score_beats: score needs bpm and "
+                         "loop_seconds")
+    period = 60.0 / bpm
+    times = []
+    t = 0.0
+    while t < loop_s:
+        times.append(round(t, 6))
+        t += period
+    return times
+
+
+def score_hit_times(score, kinds=("sound",)):
+    """Sorted event start times of a score's tracks of given kinds.
+
+    Default is the drum tracks (``kind == "sound"``) — the hit times
+    a cut or a lyric line lands on. ``kinds=("note", "chord")``
+    returns the melodic event times instead.
+    """
+    kinds = tuple(kinds)
+    times = sorted({round(float(ev["t"]), 6)
+                    for tr in score.get("tracks", [])
+                    if tr.get("kind") in kinds
+                    for ev in tr.get("events", [])})
+    return times
+
+
 # ---------------------------------------------------------------- v3
 # كاشف AMV بأربع منحنيات + مخطط beats.json.
 # النموذج من دراسة anime-amv-maker (MIT، beats.mjs): FFT ‏1024‏/hop ‏128‏،

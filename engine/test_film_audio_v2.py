@@ -22,14 +22,25 @@ from film_audio import (
     cuts_json,
     db_to_gain,
     diagnose_muffled,
+    euclid_pattern,
     loudnorm_apply_command,
     loudnorm_measure_command,
     muffled_eq_recipe,
+    note_freq,
+    parse_chord_symbol,
+    parse_note_name,
+    parse_song_text,
     scratch_voice_plan,
     sfx_cue_table,
     sfx_level_for_voice,
     snap_to_frame,
     snap_to_subdivision,
+    song_score_check,
+    song_score_intensity,
+    song_score_plan,
+    song_score_render,
+    song_score_report,
+    song_score_text,
     subdivision_grid,
     voice_normalise_command,
     voice_normalise_params,
@@ -372,6 +383,232 @@ def test_analyse_reference_missing_file_falls_back():
     assert result == {"bpm": 100.0,
                       "beats": beat_grid(100.0, 10.0),
                       "backend": "fallback"}
+
+
+# --- song-as-code (v3, walzer model) -------------------------------------
+_SONG_DEMO = """bpm 100
+bars 2
+note "c3 e3 g3 b3" fast 2 layer melody
+sound "bd*4 sn" layer drums
+chord "<Cm7 Abmaj7>" layer pad intensity 0.6 duck
+"""
+
+
+def test_parse_note_name_values():
+    assert parse_note_name("c4") == 60
+    assert parse_note_name("a4") == 69
+    assert parse_note_name("c#4") == 61
+    assert parse_note_name("bb3") == 58
+    assert parse_note_name("C5") == 72
+    assert abs(note_freq(69) - 440.0) < 1e-9
+    assert abs(note_freq(60) - 261.6256) < 1e-3
+
+
+def test_parse_note_name_rejects_bad():
+    for bad in ("h4", "c", "c9x", "r4"):
+        try:
+            parse_note_name(bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"bad note accepted: {bad!r}")
+
+
+def test_euclid_pattern_known():
+    assert euclid_pattern(3, 8) == [1, 0, 0, 1, 0, 0, 1, 0]
+    assert euclid_pattern(2, 5) == [1, 0, 1, 0, 0]
+    assert euclid_pattern(0, 4) == [0, 0, 0, 0]
+    assert euclid_pattern(4, 4) == [1, 1, 1, 1]
+    try:
+        euclid_pattern(5, 4)
+    except ValueError:
+        return
+    raise AssertionError("euclid hits > steps accepted")
+
+
+def test_parse_chord_symbol_values():
+    assert parse_chord_symbol("C") == [60, 64, 67]
+    assert parse_chord_symbol("Cm7") == [60, 63, 67, 70]
+    assert parse_chord_symbol("Abmaj7") == [68, 72, 75, 79]
+    assert parse_chord_symbol("G7") == [67, 71, 74, 77]
+    try:
+        parse_chord_symbol("Cxyz")
+    except ValueError:
+        return
+    raise AssertionError("unknown chord quality accepted")
+
+
+def test_parse_song_text_demo():
+    src = parse_song_text(_SONG_DEMO)
+    assert src["bpm"] == 100.0 and src["bars"] == 2
+    assert len(src["tracks"]) == 3
+    note, sound, chord = src["tracks"]
+    assert note["kind"] == "note" and note["fast"] == 2
+    assert note["layer"] == "melody" and note["line"] == 3
+    assert sound["kind"] == "sound" and sound["layer"] == "drums"
+    assert chord["kind"] == "chord" and chord["intensity"] == 0.6
+    assert chord["duck"] is True
+
+
+def test_parse_song_text_bad_line_raises():
+    for bad in ("note c4 d4\n",  # pattern must be quoted
+                "note \"c4\" wobble 3\n",
+                "flute \"c4\"\n"):
+        try:
+            parse_song_text(bad)
+        except ValueError as exc:
+            assert "line" in str(exc)
+            continue
+        raise AssertionError(f"bad song text accepted: {bad!r}")
+
+
+def test_song_score_plan_timing_and_notes():
+    score = song_score_plan("bpm 120\nbars 1\nnote \"c4 d4\"\n", seed=1)
+    assert score["loop_seconds"] == 2.0
+    assert score["schema"] == "living-pen-song-score/1"
+    events = score["tracks"][0]["events"]
+    assert len(events) == 16  # 2-note pattern tiles the 16-step loop
+    assert events[0] == {"t": 0.0, "dur": 0.125, "note": "c4",
+                         "midi": 60, "freq": 261.6256, "velocity": 1.0,
+                         "gain": 1.0}
+    assert events[1]["note"] == "d4" and events[1]["t"] == 0.125
+    assert events[-1]["t"] == 1.875
+    assert all(e["gain"] == 1.0 for e in events)
+
+
+def test_song_score_plan_chord_alternation():
+    score = song_score_plan("bpm 120\nbars 2\n"
+                            "chord \"<Cm7 Abmaj7>\"\n", seed=1)
+    events = score["tracks"][0]["events"]
+    assert len(events) == 8  # 2 chords x 4 tones
+    assert [e["midi"] for e in events[:4]] == [60, 63, 67, 70]
+    assert [e["midi"] for e in events[4:]] == [68, 72, 75, 79]
+    assert events[4]["t"] == 2.0  # second bar starts at 2.0 s
+    assert events[0]["dur"] == 2.0  # one bar long
+
+
+def test_song_score_plan_sound_euclid_and_repeat():
+    score = song_score_plan("bpm 100\nbars 1\nsound \"x(3,8)\"\n",
+                            seed=1)
+    events = score["tracks"][0]["events"]
+    assert len(events) == 6  # 3 hits per 8 steps, tiled twice
+    assert [e["t"] for e in events] == [0.0, 0.45, 0.9, 1.2, 1.65, 2.1]
+    assert all(e["sound"] == "bd" for e in events)
+    score2 = song_score_plan("bpm 100\nbars 1\nsound \"bd*4 sn\"\n",
+                             seed=1)
+    ev2 = score2["tracks"][0]["events"]
+    assert [e["sound"] for e in ev2[:5]] == ["bd", "bd", "bd", "bd", "sn"]
+    assert ev2[4]["t"] == 0.6
+
+
+def test_song_score_plan_rejects_bad():
+    for bad in ("bpm 20\nnote \"c4\"\n",          # bpm too low
+                "bars 9\nnote \"c4\"\n",          # too many bars
+                "note \"c4\" intensity 1.5\n",     # intensity out of range
+                "note \"h4\"\n",                  # bad note
+                "sound \"boom\"\n",               # unknown sound
+                "note \"c4\" fast 9\n"):          # fast out of range
+        try:
+            song_score_plan(bad, seed=1)
+        except ValueError:
+            continue
+        raise AssertionError(f"bad song accepted: {bad!r}")
+
+
+def test_song_score_check_and_report():
+    score = song_score_plan(_SONG_DEMO, seed=3)
+    assert song_score_check(score) == []
+    report = song_score_report(score)
+    assert report["passed"] is True
+    assert report["events"] == 64 + 32 + 8
+    assert report["layers"] == ["melody", "drums", "pad"]
+    assert report["loop_seconds"] == 4.8
+    bad = {"bpm": 100.0, "bars": 1, "loop_seconds": 2.4, "tracks": [
+        {"kind": "note", "layer": "empty", "intensity": 1.0,
+         "events": []},
+        {"kind": "note", "layer": "high", "intensity": 1.0, "events": [
+            {"t": 0.0, "dur": 0.1, "note": "c9", "midi": 120,
+             "freq": 8372.0, "velocity": 1.0, "gain": 1.0}]},
+    ]}
+    findings = song_score_check(bad)
+    assert any(f["level"] == "error" and "no events" in f["message"]
+               for f in findings)
+    assert any(f["level"] == "error" and "outside 21..108" in f["message"]
+               for f in findings)
+    assert song_score_report(bad)["passed"] is False
+
+
+def test_song_score_intensity_curve():
+    score = song_score_plan(_SONG_DEMO, seed=3)
+    curved = song_score_intensity(score, [
+        {"t": 0.0, "layers": {"melody": 0.0, "drums": 0.0, "pad": 1.0}},
+        {"t": 2.4, "layers": {"melody": 1.0, "drums": 1.0, "pad": 0.8}},
+    ])
+    # The input score is untouched.
+    assert score["tracks"][0]["events"][0]["gain"] == 1.0
+    melody = curved["tracks"][0]["events"]
+    drums = curved["tracks"][1]["events"]
+    pad = curved["tracks"][2]["events"]
+    assert melody[0]["gain"] == 0.0      # silent in the intro
+    assert drums[0]["gain"] == 0.0
+    assert pad[0]["gain"] == 0.6         # pad intensity 0.6 x curve 1.0
+    late = [e for e in melody if e["t"] >= 2.4][0]
+    assert late["gain"] == 1.0           # full after the breakpoint
+    mid = [e for e in melody if abs(e["t"] - 1.2) < 1e-9][0]
+    assert abs(mid["gain"] - 0.5) < 1e-6  # halfway up the ramp
+    try:
+        song_score_intensity(score, [{"t": 0.0, "layers": {"pad": 2.0}}])
+    except ValueError:
+        return
+    raise AssertionError("intensity curve > 1 accepted")
+
+
+def test_song_score_render_deterministic_and_sized():
+    score = song_score_plan(_SONG_DEMO, seed=3)
+    sr = 8000
+    a = song_score_render(score, sr=sr, seed=3)
+    b = song_score_render(score, sr=sr, seed=3)
+    assert len(a) == int(4.8 * sr)
+    assert np.array_equal(a, b)  # same seed, same samples
+    assert np.max(np.abs(a)) <= 1.0 + 1e-9
+    assert np.max(np.abs(a)) > 0.05  # actually sounds
+    # Seamless loop: the tail is folded into the head, so the last
+    # sample flows into the first with no jump at the wrap.
+    assert abs(a[-1] - a[0]) < 0.05 * np.max(np.abs(a))
+    c = song_score_render(score, sr=sr, seed=4)
+    assert not np.array_equal(a, c)  # a different seed differs
+
+
+def test_song_score_render_duck_quieter():
+    # One quiet drum track (bd at 0.2) + one single-note track at
+    # 0.5: the plain mix peaks below 1.0, so no normalisation can
+    # hide the duck. Drums hit every 0.15 s, so the -6 dB duck dips
+    # the melody almost continuously in the first half-second.
+    plain = song_score_plan("bpm 100\nbars 1\n"
+                            "sound \"bd*4 sn\" intensity 0.2\n"
+                            "note \"c4\" layer melody intensity 0.5\n",
+                            seed=1)
+    ducked = song_score_plan("bpm 100\nbars 1\n"
+                             "sound \"bd*4 sn\" intensity 0.2\n"
+                             "note \"c4\" layer melody intensity 0.5 duck\n",
+                             seed=1)
+    sr = 8000
+    y_plain = song_score_render(plain, sr=sr, seed=1)
+    y_duck = song_score_render(ducked, sr=sr, seed=1)
+    assert np.max(np.abs(y_plain)) <= 1.0  # no normalisation happened
+
+    def rms(y, t0, t1):
+        seg = y[int(t0 * sr):int(t1 * sr)]
+        return float(np.sqrt(np.mean(seg ** 2)))
+
+    assert rms(y_duck, 0.0, 0.5) < 0.8 * rms(y_plain, 0.0, 0.5)
+
+
+def test_song_score_text_mentions_layers():
+    score = song_score_plan(_SONG_DEMO, seed=3)
+    text = song_score_text(score)
+    assert "100.0 BPM" in text and "4.8 s" in text
+    assert "melody" in text and "drums" in text and "pad" in text
+    assert "duck" in text  # the pad's effect is listed
 
 
 if __name__ == "__main__":

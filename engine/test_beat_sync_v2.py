@@ -32,6 +32,8 @@ from beat_sync import (
     plan_segment_durations,
     resolve_musical_label,
     scene_edges,
+    score_beats,
+    score_hit_times,
     sentence_beats,
     shorten_pause,
     shift_word_times,
@@ -710,6 +712,26 @@ def test_timing_map_from_real_detector():
         assert resolve_musical_label("L1", tmap) == 0.4
         assert resolve_musical_label("bar:2", tmap) == tmap["bars"][1]["start_s"]
         assert resolve_musical_label("end", tmap) == tmap["duration_s"]
+
+
+def test_score_beats_and_hit_times():
+    # A score compiled by film_audio: the beats are the score's own
+    # grid, the hits are the drum-track event times (cut points).
+    from film_audio import song_score_plan
+    score = song_score_plan("bpm 120\nbars 1\n"
+                            "note \"c4 e4\"\n"
+                            "sound \"bd*4 sn\"\n", seed=1)
+    assert score_beats(score) == [0.0, 0.5, 1.0, 1.5]
+    hits = score_hit_times(score)
+    assert hits == [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875,
+                    1.0, 1.125, 1.25, 1.375, 1.5, 1.625, 1.75, 1.875]
+    melody = score_hit_times(score, kinds=("note",))
+    assert melody[0] == 0.0 and len(melody) == 16
+    try:
+        score_beats({"bpm": 0.0, "loop_seconds": 2.0})
+    except ValueError:
+        return
+    raise AssertionError("score_beats accepted bpm 0")
 
 
 if __name__ == "__main__":

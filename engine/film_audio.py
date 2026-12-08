@@ -25,13 +25,27 @@ v2 (measurement / verification follow-ups from the studied film skills):
   two-pass loudnorm with the -14 LUFS master (the -15 LUFS talkcraft
   variant is a named constant, not the default).
 
+v3 (song-as-code, walzer model, MIT — model + numbers only):
+- a few-line song (mini-notation: note / sound / chord tracks,
+  ``*n`` repeats, ``x(k,n)`` Euclid rhythms, ``<...>`` chord
+  alternation, ``.fast`` / ``.lpf`` / ``.room`` / ``.duck`` effects)
+  compiles to a portable JSON score — one loop of notes, sounds and
+  effects, no code left — that an agent can read and check; mistakes
+  fail fast with a plain message + line number.
+- intensity layers (0-1) fade tracks in/out over the scene, so the
+  music follows the picture; the render is deterministic (seeded)
+  and folds its tail back into the head so the loop repeats
+  seamlessly, carrying the reverb tail across the wrap.
+
 All audio is float64 mono in [-1, 1] at the given sample rate until
 it is written out.
 """
 
 from __future__ import annotations
 
+import copy
 import math
+import re
 
 import numpy as np
 from scipy.io import wavfile
@@ -88,6 +102,26 @@ __all__ = [
     "LONG_PAUSE_KEEP_S",
     "TRIM_HEAD_S",
     "TRIM_TAIL_S",
+    "SFX_RECIPES",
+    "sfx_recipe_plan",
+    "sfx_master_plan",
+    # v3: song-as-code (walzer model).
+    "parse_note_name",
+    "note_freq",
+    "euclid_pattern",
+    "parse_chord_symbol",
+    "parse_song_text",
+    "song_score_plan",
+    "song_score_check",
+    "song_score_report",
+    "song_score_text",
+    "song_score_intensity",
+    "song_score_render",
+    "SCORE_STEPS_PER_BEAT",
+    "SCORE_MAX_BARS",
+    "SCORE_SOUNDS",
+    "SCORE_SOUND_VELOCITY",
+    "SCORE_CHORD_QUALITIES",
 ]
 
 # --- v2 numbers -----------------------------------------------------------
@@ -737,3 +771,697 @@ def ffmpeg_mux_command(video_path, audio_path, output_path,
         cmd.append("-shortest")
     cmd.append(str(output_path))
     return cmd
+
+
+# --- procedural SFX recipes / master (model: code-synthesised SFX) ---
+# Every effect is built from noise, sines, filters and envelopes: no
+# sample library, no third-party licence, identical on every run for
+# a given seed. Stylised work (animation, explainer, UI) is the fit;
+# photoreal foley still wants a recording.
+SFX_RECIPES = {
+    "click": "impact", "clack": "impact", "crash": "impact",
+    "thump": "impact", "step": "impact", "creak": "impact",
+    "whoosh": "motion", "ding": "ui", "pop": "ui", "beep": "ui",
+}
+
+
+def sfx_recipe_plan(name, variants=3, seed=0):
+    """Plan deterministic variants of one procedural SFX recipe.
+
+    Variants differ only by seed (seed, seed+1, ...), so an audition
+    set renders identically on every run and the chosen variant can
+    be re-rendered exactly. ``checks`` are the by-the-numbers gates
+    each rendered variant must pass before it is placed: no clipping,
+    a finite duration, and silence at both ends (no click on entry
+    or exit). Unknown recipes and empty variant sets raise.
+    """
+    if name not in SFX_RECIPES:
+        raise ValueError(f"sfx_recipe_plan: unknown recipe {name!r}")
+    if int(variants) < 1:
+        raise ValueError("sfx_recipe_plan: variants must be >= 1")
+    return {
+        "recipe": name,
+        "category": SFX_RECIPES[name],
+        "source": "procedural",  # synthesised; no sample licence
+        "variants": [{"variant": i, "seed": int(seed) + i}
+                     for i in range(int(variants))],
+        "checks": ("peak<=1.0", "finite_duration",
+                   "silent_head", "silent_tail"),
+    }
+
+
+def sfx_master_plan(events, voice_windows=(), measured_lufs=None,
+                    measured_true_peak_db=None, target_lufs=MASTER_LUFS,
+                    true_peak_db=-1.0, fps=30, duck_db=-12.0):
+    """Place SFX frame-accurately, duck under voice, master by gain.
+
+    Each event ``{name, at_s, level_db}`` is snapped to the frame
+    grid (``snap_to_frame``) so sound and picture stay in sync. An
+    event overlapping a voice window is ducked by ``duck_db`` and
+    flagged ``masking_risk`` when its unducked level would sit above
+    the voice (level_db > 0 relative to voice): ducking is planned,
+    never silent. Mastering is ONE linear gain -- target minus
+    measured loudness, capped so the true peak cannot pass
+    ``true_peak_db`` -- never dynamic compression, so transients
+    survive. Without measurements the gain is None (measure first).
+    """
+    if fps <= 0:
+        raise ValueError("sfx_master_plan: fps must be positive")
+    windows = [(float(a), float(b)) for a, b in voice_windows]
+    placed = []
+    for ev in events:
+        at = snap_to_frame(float(ev["at_s"]), fps=fps)
+        level = float(ev.get("level_db", SFX_UNDER_VOICE_DB))
+        under_voice = any(a <= at < b for a, b in windows)
+        placed.append({
+            "name": ev["name"], "at_s": at,
+            "frame": int(round(at * fps)),
+            "level_db": level + (duck_db if under_voice else 0.0),
+            "ducked": under_voice,
+            "masking_risk": bool(under_voice and level > 0.0),
+        })
+    placed.sort(key=lambda e: e["frame"])
+    gain = None
+    if measured_lufs is not None:
+        gain = float(target_lufs) - float(measured_lufs)
+        if measured_true_peak_db is not None:
+            gain = min(gain, float(true_peak_db)
+                       - float(measured_true_peak_db))
+    return {"events": placed, "master_gain_db": gain,
+            "target_lufs": float(target_lufs),
+            "true_peak_db": float(true_peak_db),
+            "linear_only": True}
+
+
+# --- song-as-code (v3, walzer model, MIT — model + numbers only) --------
+# A few-line song compiles to a portable JSON score: one loop of
+# notes / sounds / effects, no code left, that an agent can read and
+# check. Mini-notation, Strudel-style:
+#   note "c3 e3 g3" fast 2        — note names, one per 16th step
+#   sound "bd*4 sn"              — drum sounds, *n repeats, . = rest
+#   chord "<Cm7 Abmaj7>"         — one chord per bar, cycling
+#   x(3,8)                       — Euclid rhythm: 3 hits over 8 steps
+# Effects: fast N (play the pattern N times faster), lpf HZ (lowpass),
+# room 0..1 (a short feedback-delay room), duck (dip under drum hits).
+# Intensity layers (0-1) fade tracks in/out over the scene.
+SCORE_STEPS_PER_BEAT = 4
+SCORE_MAX_BARS = 8
+SCORE_MAX_BPM = 240
+SCORE_MIN_BPM = 40
+SCORE_MAX_FAST = 8
+SCORE_SOUNDS = ("bd", "sn", "hh", "cp", "oh")
+SCORE_SOUND_VELOCITY = {"bd": 1.0, "sn": 0.9, "hh": 0.6, "cp": 0.8,
+                        "oh": 0.7}
+SCORE_CHORD_QUALITIES = {
+    "": (0, 4, 7), "maj": (0, 4, 7), "m": (0, 3, 7), "min": (0, 3, 7),
+    "7": (0, 4, 7, 10), "maj7": (0, 4, 7, 11), "m7": (0, 3, 7, 10),
+    "min7": (0, 3, 7, 10), "dim": (0, 3, 6), "dim7": (0, 3, 6, 9),
+    "sus4": (0, 5, 7), "aug": (0, 4, 8), "6": (0, 4, 7, 9),
+    "m6": (0, 3, 7, 9),
+}
+_NOTE_SEMITONES = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9,
+                   "b": 11}
+_NOTE_NAMES_SHARP = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#",
+                     "A", "A#", "B")
+
+
+def parse_note_name(name):
+    """Note name (``c4``, ``f#3``, ``bb2``) to a MIDI number.
+
+    C4 (middle C) is 60, A4 is 69. Raises ``ValueError`` naming the
+    bad token — the compile step wraps it with the song line number.
+    """
+    m = re.fullmatch(r"([A-Ga-g])([#b]?)(-?\d+)", str(name).strip())
+    if not m:
+        raise ValueError(f"parse_note_name: bad note {name!r} "
+                         "(want like c4, f#3, bb2)")
+    letter, acc, octave = m.group(1).lower(), m.group(2), int(m.group(3))
+    semi = _NOTE_SEMITONES[letter]
+    semi += 1 if acc == "#" else -1 if acc == "b" else 0
+    midi = 12 * (octave + 1) + semi
+    if not 0 <= midi <= 127:
+        raise ValueError(f"parse_note_name: note {name!r} out of range")
+    return midi
+
+
+def note_freq(midi):
+    """MIDI number to Hz (A4 = 440)."""
+    return 440.0 * (2.0 ** ((int(midi) - 69) / 12.0))
+
+
+def _midi_name(midi):
+    midi = int(midi)
+    return f"{_NOTE_NAMES_SHARP[midi % 12]}{midi // 12 - 1}"
+
+
+def euclid_pattern(hits, steps):
+    """Bjorklund Euclidean rhythm: *hits* ones spread over *steps*.
+
+    ``euclid_pattern(3, 8)`` is ``[1, 0, 0, 1, 0, 0, 1, 0]`` — the
+    rotation that starts on a hit. Raises on out-of-range input.
+    """
+    hits = int(hits)
+    steps = int(steps)
+    if steps < 1:
+        raise ValueError("euclid_pattern: steps must be >= 1")
+    if hits < 0 or hits > steps:
+        raise ValueError("euclid_pattern: hits must be 0..steps")
+    if hits == 0:
+        return [0] * steps
+    if hits == steps:
+        return [1] * steps
+    counts = []
+    remainders = [hits]
+    divisor = steps - hits
+    level = 0
+    while True:
+        counts.append(divisor // remainders[level])
+        remainders.append(divisor % remainders[level])
+        divisor = remainders[level]
+        level += 1
+        if remainders[level] <= 1:
+            break
+    counts.append(divisor)
+
+    def build(lv):
+        if lv == -1:
+            return [0]
+        if lv == -2:
+            return [1]
+        out = []
+        for _ in range(counts[lv]):
+            out += build(lv - 1)
+        if remainders[lv]:
+            out += build(lv - 2)
+        return out
+
+    pattern = build(level)
+    while pattern and pattern[0] == 0:
+        pattern = pattern[1:] + pattern[:1]
+    return pattern
+
+
+def parse_chord_symbol(sym):
+    """Chord symbol (``Cm7``, ``Abmaj7``, ``G``) to MIDI note numbers.
+
+    Root in octave 4 (C4 = 60). Raises ``ValueError`` on an unknown
+    root or quality.
+    """
+    m = re.fullmatch(r"([A-Ga-g])([#b]?)(.*)", str(sym).strip())
+    if not m:
+        raise ValueError(f"parse_chord_symbol: bad chord {sym!r}")
+    root = parse_note_name(m.group(1) + m.group(2) + "4")
+    quality = m.group(3).lower()
+    if quality not in SCORE_CHORD_QUALITIES:
+        raise ValueError(f"parse_chord_symbol: unknown quality "
+                         f"{quality!r} in chord {sym!r}")
+    return [root + iv for iv in SCORE_CHORD_QUALITIES[quality]]
+
+
+def _expand_pattern_tokens(pattern):
+    """Split a pattern string; expand ``tok*n`` and ``x(k,n)``.
+
+    ``x(k,n)`` becomes ``k`` hits (``x``) and ``n-k`` rests (``.``)
+    on the Euclid grid; a plain token is one step.
+    """
+    tokens = []
+    for raw in str(pattern).split():
+        m = re.fullmatch(r"(.+)\*(\d+)", raw)
+        if m:
+            tokens.extend([m.group(1)] * int(m.group(2)))
+            continue
+        m = re.fullmatch(r"x\((\d+),\s*(\d+)\)", raw)
+        if m:
+            tokens.extend("x" if v else "."
+                          for v in euclid_pattern(int(m.group(1)),
+                                                  int(m.group(2))))
+            continue
+        tokens.append(raw)
+    return tokens
+
+
+def parse_song_text(text):
+    """Parse a few-line song into a source dict.
+
+    Lines: ``bpm 100``, ``bars 2``, then one track per line —
+    ``note "c3 e3 g3" fast 2 layer melody``,
+    ``sound "bd*4 sn" layer drums``,
+    ``chord "<Cm7 Abmaj7>" layer pad intensity 0.6``.
+    Modifiers after the quoted pattern: ``fast N``, ``layer NAME``,
+    ``intensity 0..1``, ``lpf HZ``, ``room 0..1``, ``duck`` (a flag).
+    ``#`` starts a comment line. Unknown lines or modifiers raise
+    ``ValueError`` with the line number — fail fast, plainly.
+    """
+    source = {"bpm": 100.0, "bars": 1, "tracks": []}
+    for ln, raw in enumerate(str(text).splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.fullmatch(r"bpm\s+([\d.]+)", line)
+        if m:
+            source["bpm"] = float(m.group(1))
+            continue
+        m = re.fullmatch(r"bars\s+(\d+)", line)
+        if m:
+            source["bars"] = int(m.group(1))
+            continue
+        m = re.fullmatch(r"(note|sound|chord)\s+\"([^\"]*)\"(.*)", line)
+        if not m:
+            raise ValueError(f"song line {ln}: cannot parse {line!r} "
+                             "(want bpm N, bars N, or "
+                             "note|sound|chord \"pattern\" ...)")
+        kind, pattern, rest = m.group(1), m.group(2), m.group(3)
+        track = {"kind": kind, "pattern": pattern, "line": ln}
+        toks = rest.split()
+        i = 0
+        while i < len(toks):
+            key = toks[i]
+            if key == "duck":
+                track["duck"] = True
+                i += 1
+                continue
+            if key in ("fast", "layer", "intensity", "lpf", "room"):
+                if i + 1 >= len(toks):
+                    raise ValueError(f"song line {ln}: modifier {key!r} "
+                                     "needs a value")
+                val = toks[i + 1]
+                if key == "fast":
+                    track["fast"] = int(val)
+                elif key == "layer":
+                    track["layer"] = val
+                elif key == "intensity":
+                    track["intensity"] = float(val)
+                elif key == "lpf":
+                    track["lpf"] = float(val)
+                elif key == "room":
+                    track["room"] = float(val)
+                i += 2
+                continue
+            raise ValueError(f"song line {ln}: unknown modifier "
+                             f"{key!r}")
+        source["tracks"].append(track)
+    return source
+
+
+def _compile_track_events(kind, pattern, step_s, loop_s, total_steps,
+                          fast, line):
+    """Compile one track's pattern into timed events.
+
+    The pattern tiles across the loop on the 16th-note grid; ``fast``
+    plays it N times faster (each step ``step_s / fast``, the pattern
+    still tiling the same loop). Every event carries ``t``, ``dur``,
+    ``velocity`` and ``gain`` so the render needs no re-derivation.
+    """
+    where = f"song line {line}: " if line else ""
+    step = float(step_s) / int(fast)
+    if kind == "note":
+        tokens = _expand_pattern_tokens(pattern)
+        if not tokens:
+            raise ValueError(where + "empty note pattern")
+        events = []
+        i = 0
+        while True:
+            t = round(i * step, 6)
+            if t >= loop_s:
+                break
+            tok = tokens[i % len(tokens)]
+            try:
+                midi = parse_note_name(tok)
+            except ValueError as exc:
+                raise ValueError(where + str(exc)) from exc
+            events.append({"t": t, "dur": round(step, 6), "note": tok,
+                           "midi": midi, "freq": round(note_freq(midi), 4),
+                           "velocity": 1.0})
+            i += 1
+        return events
+    if kind == "sound":
+        tokens = _expand_pattern_tokens(pattern)
+        if not tokens:
+            raise ValueError(where + "empty sound pattern")
+        events = []
+        current = "bd"
+        i = 0
+        while True:
+            t = round(i * step, 6)
+            if t >= loop_s:
+                break
+            tok = tokens[i % len(tokens)]
+            if tok == ".":
+                i += 1
+                continue
+            if tok == "x":
+                sound = current
+            elif tok in SCORE_SOUNDS:
+                current = tok
+                sound = tok
+            else:
+                raise ValueError(where + f"unknown sound {tok!r} "
+                                 f"(want one of {list(SCORE_SOUNDS)})")
+            events.append({"t": t, "dur": round(step, 6), "sound": sound,
+                           "velocity": SCORE_SOUND_VELOCITY[sound]})
+            i += 1
+        return events
+    if kind == "chord":
+        text = str(pattern).strip()
+        if not text:
+            raise ValueError(where + "empty chord pattern")
+        if text.startswith("<") and text.endswith(">"):
+            symbols = text[1:-1].split()
+        else:
+            symbols = [text]
+        if not symbols:
+            raise ValueError(where + "empty chord alternation <>")
+        chords = []
+        for sym in symbols:
+            try:
+                chords.append(parse_chord_symbol(sym))
+            except ValueError as exc:
+                raise ValueError(where + str(exc)) from exc
+        return chords
+    raise ValueError(where + f"unknown track kind {kind!r}")
+
+
+def song_score_plan(source, seed=0):
+    """Compile a song source (dict or text) into a JSON score.
+
+    The score is one loop — ``bpm``, ``bars``, ``loop_seconds`` and
+    per-track ``events`` (notes, sounds, chord tones) with effects
+    (``fast``, ``lpf``, ``room``, ``duck``) and per-track
+    ``intensity``. Deterministic for fixed input; mistakes raise
+    ``ValueError`` with the song line number.
+    """
+    if isinstance(source, str):
+        source = parse_song_text(source)
+    bpm = float(source.get("bpm", 100.0))
+    if not SCORE_MIN_BPM <= bpm <= SCORE_MAX_BPM:
+        raise ValueError(f"song_score_plan: bpm {bpm} outside "
+                         f"{SCORE_MIN_BPM}..{SCORE_MAX_BPM}")
+    bars = int(source.get("bars", 1))
+    if not 1 <= bars <= SCORE_MAX_BARS:
+        raise ValueError(f"song_score_plan: bars {bars} outside "
+                         f"1..{SCORE_MAX_BARS}")
+    beats_per_bar = int(source.get("beats_per_bar", 4))
+    steps_per_beat = int(source.get("steps_per_beat",
+                                    SCORE_STEPS_PER_BEAT))
+    if beats_per_bar < 1 or steps_per_beat < 1:
+        raise ValueError("song_score_plan: beats/steps per bar must "
+                         "be >= 1")
+    beat_s = 60.0 / bpm
+    bar_s = beat_s * beats_per_bar
+    loop_s = round(bar_s * bars, 6)
+    step_s = beat_s / steps_per_beat
+    total_steps = bars * beats_per_bar * steps_per_beat
+    tracks = []
+    for tr in source.get("tracks", []):
+        kind = tr.get("kind")
+        line = tr.get("line")
+        where = f"song line {line}: " if line else ""
+        if kind not in ("note", "sound", "chord"):
+            raise ValueError(where + f"unknown track kind {kind!r}")
+        intensity = float(tr.get("intensity", 1.0))
+        if not 0.0 <= intensity <= 1.0:
+            raise ValueError(where + f"intensity {intensity} "
+                             "outside 0..1")
+        fast = int(tr.get("fast", 1))
+        if not 1 <= fast <= SCORE_MAX_FAST:
+            raise ValueError(where + f"fast {fast} outside "
+                             f"1..{SCORE_MAX_FAST}")
+        room = float(tr.get("room", 0.0))
+        if not 0.0 <= room <= 1.0:
+            raise ValueError(where + f"room {room} outside 0..1")
+        lpf = tr.get("lpf")
+        if lpf is not None and float(lpf) <= 0:
+            raise ValueError(where + f"lpf {lpf} must be positive")
+        if kind == "chord":
+            chords = _compile_track_events(kind, tr.get("pattern", ""),
+                                           step_s, loop_s, total_steps,
+                                           fast, line)
+            events = []
+            for bar in range(bars):
+                tones = chords[bar % len(chords)]
+                for midi in tones:
+                    events.append({"t": round(bar * bar_s, 6),
+                                   "dur": round(bar_s, 6),
+                                   "note": _midi_name(midi), "midi": midi,
+                                   "freq": round(note_freq(midi), 4),
+                                   "velocity": 0.7})
+        else:
+            events = _compile_track_events(kind, tr.get("pattern", ""),
+                                           step_s, loop_s, total_steps,
+                                           fast, line)
+        for ev in events:
+            ev["gain"] = intensity
+        tracks.append({
+            "kind": kind, "layer": str(tr.get("layer", kind)),
+            "intensity": intensity, "line": line,
+            "effects": {"fast": fast,
+                        "lpf": (float(lpf) if lpf is not None else None),
+                        "room": room, "duck": bool(tr.get("duck", False))},
+            "events": events,
+        })
+    return {"schema": "living-pen-song-score/1", "bpm": bpm, "bars": bars,
+            "beats_per_bar": beats_per_bar,
+            "steps_per_beat": steps_per_beat,
+            "loop_seconds": loop_s, "seed": int(seed), "tracks": tracks}
+
+
+def song_score_check(score):
+    """Check a compiled score; returns findings (empty = clean).
+
+    Errors: no tracks, a track with no events, a note outside the
+    piano range (MIDI 21-108), an unknown drum sound, an intensity
+    outside 0..1. Warnings: a sound track of only rests.
+    """
+    findings = []
+    tracks = score.get("tracks") or []
+    if not tracks:
+        findings.append({"level": "error",
+                         "message": "score has no tracks"})
+    for tr in tracks:
+        layer = tr.get("layer", tr.get("kind", "?"))
+        events = tr.get("events") or []
+        if not events:
+            findings.append({"level": "error",
+                             "message": f"track {layer!r} "
+                             f"({tr.get('kind')}): no events"})
+        for ev in events:
+            if "midi" in ev and not 21 <= int(ev["midi"]) <= 108:
+                findings.append({"level": "error",
+                                 "message": f"track {layer!r}: note "
+                                 f"{ev.get('note')} (MIDI "
+                                 f"{ev['midi']}) outside 21..108"})
+            if "sound" in ev and ev["sound"] not in SCORE_SOUNDS:
+                findings.append({"level": "error",
+                                 "message": f"track {layer!r}: unknown "
+                                 f"sound {ev['sound']!r}"})
+        if not 0.0 <= float(tr.get("intensity", 1.0)) <= 1.0:
+            findings.append({"level": "error",
+                             "message": f"track {layer!r}: intensity "
+                             f"{tr.get('intensity')} outside 0..1"})
+        if tr.get("kind") == "sound" and events and all(
+                ev.get("sound") is None for ev in events):
+            findings.append({"level": "warning",
+                             "message": f"track {layer!r}: all rests"})
+    return findings
+
+
+def song_score_report(score):
+    """A checkable summary of a score: pass/fail, counts, layers."""
+    findings = song_score_check(score)
+    return {"passed": not any(f["level"] == "error" for f in findings),
+            "findings": findings,
+            "bpm": score.get("bpm"),
+            "bars": score.get("bars"),
+            "loop_seconds": score.get("loop_seconds"),
+            "events": sum(len(tr.get("events", []))
+                          for tr in score.get("tracks", [])),
+            "layers": [tr.get("layer") for tr in score.get("tracks", [])]}
+
+
+def song_score_text(score):
+    """The score as readable text — one line per track."""
+    lines = [f"song {score.get('bpm')} BPM, {score.get('bars')} bar(s), "
+             f"loop {score.get('loop_seconds')} s"]
+    for tr in score.get("tracks", []):
+        fx = tr.get("effects", {})
+        fx_bits = []
+        if fx.get("fast", 1) != 1:
+            fx_bits.append(f"fast {fx['fast']}")
+        if fx.get("lpf"):
+            fx_bits.append(f"lpf {fx['lpf']}")
+        if fx.get("room"):
+            fx_bits.append(f"room {fx['room']}")
+        if fx.get("duck"):
+            fx_bits.append("duck")
+        fx_s = (" [" + ", ".join(fx_bits) + "]") if fx_bits else ""
+        lines.append(f"  {tr.get('kind')} [{tr.get('layer')}] "
+                     f"intensity {tr.get('intensity')}: "
+                     f"{len(tr.get('events', []))} events{fx_s}")
+    return "\n".join(lines)
+
+
+def song_score_intensity(score, points):
+    """Apply an intensity curve: the music follows the scene.
+
+    ``points``: ``[{"t": seconds, "layers": {layer: 0..1}}]`` — at
+    each breakpoint the named layers take that intensity; between
+    breakpoints the gain interpolates linearly; before the first
+    point the first value holds, after the last the last value
+    holds; layers a point does not name keep gain 1.0. Returns a
+    NEW score (the input is untouched); each event's ``gain`` is
+    its track intensity times the curve gain at its start time.
+    """
+    pts = []
+    for p in points:
+        layers = {str(k): float(v)
+                  for k, v in (p.get("layers") or {}).items()}
+        for layer, v in layers.items():
+            if not 0.0 <= v <= 1.0:
+                raise ValueError("song_score_intensity: layer "
+                                 f"{layer!r} intensity {v} outside 0..1")
+        pts.append({"t": float(p["t"]), "layers": layers})
+    pts.sort(key=lambda p: p["t"])
+
+    def gain_at(layer, t):
+        vals = [(p["t"], p["layers"][layer]) for p in pts
+                if layer in p["layers"]]
+        if not vals:
+            return 1.0
+        if t <= vals[0][0]:
+            return vals[0][1]
+        if t >= vals[-1][0]:
+            return vals[-1][1]
+        for (t0, v0), (t1, v1) in zip(vals, vals[1:]):
+            if t0 <= t <= t1:
+                f = 0.0 if t1 <= t0 else (t - t0) / (t1 - t0)
+                return v0 + f * (v1 - v0)
+        return vals[-1][1]
+
+    new = copy.deepcopy(score)
+    for tr in new.get("tracks", []):
+        for ev in tr.get("events", []):
+            ev["gain"] = round(float(ev.get("gain", 1.0))
+                               * gain_at(tr.get("layer"), ev["t"]), 6)
+    return new
+
+
+def _drum_hit(sound, n, sr, seed):
+    """One procedural drum hit (no samples): kick / snare / hats / clap.
+
+    Every hit starts from silence (a 2 ms attack ramp): the kick's
+    phase starts at ``2*pi*f/sr``, not 0, and the noise hits start
+    on a random sample, so without the ramp each hit would enter
+    with a one-sample step — a click at every hit, and a step at
+    the loop seam when a hit lands on the boundary.
+    """
+    rng = np.random.default_rng(int(seed))
+    t = np.arange(n, dtype=np.float64) / sr
+    nyq = sr / 2.0
+    if sound == "bd":
+        freq = 150.0 * np.exp(-t * 30.0) + 50.0
+        phase = 2 * np.pi * np.cumsum(freq) / sr
+        sig = np.sin(phase) * np.exp(-t * 18.0)
+    elif sound == "sn":
+        noise = rng.standard_normal(n)
+        hi = min(6000.0, 0.45 * sr)
+        b, a = butter(2, [1200.0 / nyq, hi / nyq], btype="band")
+        noise = lfilter(b, a, noise)
+        tone = np.sin(2 * np.pi * 190.0 * t) * np.exp(-t * 25.0)
+        sig = noise * np.exp(-t * 22.0) * 0.7 + tone * 0.5
+    elif sound in ("hh", "oh"):
+        noise = rng.standard_normal(n)
+        fc = min(7000.0, 0.45 * sr)
+        b, a = butter(2, fc / nyq, btype="high")
+        noise = lfilter(b, a, noise)
+        decay = 60.0 if sound == "hh" else 12.0
+        sig = noise * np.exp(-t * decay) * 0.5
+    elif sound == "cp":
+        noise = rng.standard_normal(n)
+        hi = min(5000.0, 0.45 * sr)
+        b, a = butter(2, [1000.0 / nyq, hi / nyq], btype="band")
+        noise = lfilter(b, a, noise)
+        env = sum(np.exp(-np.maximum(0.0, t - d) * 40.0)
+                  for d in (0.0, 0.012, 0.024))
+        sig = noise * env * 0.6
+    else:
+        raise ValueError(f"_drum_hit: unknown sound {sound!r}")
+    return sig * np.minimum(1.0, t * 500.0)
+
+
+def song_score_render(score, sr=44100, seed=0, tail_s=0.3):
+    """Render a compiled score to a float64 mono array.
+
+    Notes/chords use the ``_pluck`` synth, drums are procedural
+    (``_drum_hit``); per-track effects apply — ``lpf`` lowpass,
+    ``room`` feedback-delay room, ``duck`` dips the track -6 dB for
+    0.15 s after each drum hit (sidechain). Deterministic for fixed
+    (score, sr, seed): the same seed renders the same samples. Every
+    voice gets a 5 ms release fade, so no note ends in a step; the
+    render runs ``tail_s`` past the loop and folds the tail back
+    into the head, so the loop repeats seamlessly, carrying the
+    reverb tail across the wrap. Peak-normalised only if it would
+    clip (peak > 1.0).
+    """
+    sr = int(sr)
+    loop_s = float(score["loop_seconds"])
+    n = int(round(loop_s * sr))
+    tail_n = int(round(float(tail_s) * sr))
+    total = n + tail_n
+    mix = np.zeros(total, dtype=np.float64)
+    drum_times = [float(ev["t"]) for tr in score.get("tracks", [])
+                  for ev in tr.get("events", [])
+                  if tr.get("kind") == "sound"
+                  and ev.get("sound") in ("bd", "sn")]
+    for ti, tr in enumerate(score.get("tracks", [])):
+        track_y = np.zeros(total, dtype=np.float64)
+        for ev in tr.get("events", []):
+            start = int(round(float(ev["t"]) * sr))
+            if start >= total:
+                continue
+            dur_n = max(1, int(round(float(ev["dur"]) * sr)))
+            seg = min(dur_n, total - start)
+            gain = float(ev.get("velocity", 1.0)) * float(ev.get("gain", 1.0))
+            if "midi" in ev:
+                sig = _pluck(note_freq(ev["midi"]), seg, sr)
+            else:
+                sig = _drum_hit(ev["sound"], seg, sr,
+                                seed=int(seed) + ti * 97
+                                + int(float(ev["t"]) * 1000))
+            # Release fade: every voice ends at zero, so a note cut
+            # by its duration (or by the loop boundary) never leaves
+            # a step in the waveform — the seam can only carry the
+            # smooth room tail, which the fold below handles.
+            fade_n = min(int(0.005 * sr), seg)
+            if fade_n > 1:
+                sig[-fade_n:] *= np.linspace(1.0, 0.0, fade_n)
+            track_y[start:start + seg] += sig * gain
+        fx = tr.get("effects", {})
+        lpf = fx.get("lpf")
+        if lpf:
+            fc = min(float(lpf), 0.45 * sr)
+            b, a = butter(2, fc / (sr / 2.0), btype="low")
+            track_y = lfilter(b, a, track_y)
+        room = float(fx.get("room", 0.0))
+        if room > 0:
+            delay = int(0.09 * sr)
+            wet = np.zeros_like(track_y)
+            wet[delay:] = track_y[:-delay] * 0.35 * room
+            wet[delay * 2:] += track_y[:-delay * 2] * 0.12 * room
+            track_y = track_y + wet
+        if fx.get("duck") and drum_times:
+            env = np.ones(total, dtype=np.float64)
+            dip = 10.0 ** (-6.0 / 20.0)
+            dip_n = int(0.15 * sr)
+            for dt in drum_times:
+                s0 = int(round(dt * sr))
+                s1 = min(total, s0 + dip_n)
+                env[s0:s1] *= dip
+            track_y = track_y * env
+        mix += track_y
+    if tail_n:
+        mix[:tail_n] += mix[n:n + tail_n]
+        mix = mix[:n]
+    peak = float(np.max(np.abs(mix))) if n else 0.0
+    if peak > 1.0:
+        mix = mix / peak
+    return mix
