@@ -1375,9 +1375,100 @@
   code-animation-prompts (mixed licence) + weiyu-vibevideo-skills
   (CC BY-NC-SA 4.0) study-only; new queue entry
   0xS4N4TG/kinetograph (Apache-2.0, ★572, MEDIUM-HIGH). Discovery
-  log 1,155 → 1,191 lines, head intact. This file's own upload SHA
-  (`e64c4b0`) is recorded above and uploaded this run, per the Phase
-  B pattern.
+  log 1,155 → 1,191 lines, head intact. Correction 2026-12-08: this
+  file's own upload that run was `36958fb` (full
+  36958fb0edc10aa1cf96443ea4711541e74bec64, parent e64c4b0,
+  living-pen-repo.md, +37/−0; ls-remote verified HEAD `36958fb`,
+  **902 commits**), not `e64c4b0` as written above — the 04:53 run
+  recorded the parent instead of its own commit.
+
+## Verified state 2026-12-08 (lessons + what-if run, 05:27 +03)
+
+- **Repo:** HEAD `36958fb` (verified by read-only ls-remote this run,
+  **902 commits**) — pre-upload state for this run.
+- **Lessons (c, live this run — cycle 5/6):** count audit re-run:
+  main **615 / 24,022 / 6,153**, combined 629 / 24,530 / 6,293, gap
+  **0 / 0 / 0** (report
+  `hidden_files/lesson-count-audit-2026-12-08-0508.json`); demo sweep
+  re-run: **216/217 pass**, 0 fail, 1 timeout (report
+  `hidden_files/demo-run-report-2026-12-08-0508.json`) —
+  `external/skia_demo.py` timed out under 8-way parallel load only;
+  re-ran standalone in 8.4 s, exit 0 ("checks passed"), and its
+  timeout in `run-all-demos.py` was raised to 240 s like cairo. No
+  lesson `.md` changed since 2026-12-07 21:00 UTC — teaching still
+  stalled, 0 new lessons. Nothing to fix in lessons this run.
+- **What If episode formula (this run — what-if-animation model,
+  MIT):** `pen_director.py` `what_if_episode_plan` / `what_if_check`
+  / `what_if_title_text` + `film_check.py` `what_if_stills_check`
+  (kelano86/what-if-animation, ★460, HEAD 8092fb5e; README +
+  references/formula.md + references/look.md read in full, model +
+  numbers only, no code copied; ElevenLabs voice/SFX excluded, paid
+  key). One topic line in: seven-beat formula, 45–65 words at 2.7
+  words/s (15–25 s), title card WHAT IF YOU COULD + power in ≤4
+  words, science field (claim + working + source), shot list with
+  each demo split setup + payoff at the power word (cold open
+  ~46 cuts/min, cuts 2 frames before the cue word, sizes cycling
+  wide/macro/medium/close-up, angles eye/high/low). `what_if_check`
+  validates the plan; `what_if_stills_check` runs the 11-point
+  storyboard self-check (5 points from board data, 6 as an explicit
+  manual checklist), wired into `check_storyboard` / `check_report`
+  as opt-in `what_if=True` and into `demo_pen_director.py` (the
+  source's worked copy-paste episode: 63 words, 23.3 s, 10 shots,
+  0 findings, stills PASS, storyboard QA passed). Proofs
+  `film_demo_out/what_if_episode_plan.json` sha256 `1c39d7ae…` +
+  `what_if_report.json` sha256 `c8c032bf…` +
+  `what_if_title_card.png` 1080×1920 sha256 `b3f18912…`,
+  byte-identical in build/skill/program (demos re-run in all three).
+  Tests: test_what_if_v2.py **25/25** (new file); film suite
+  **927/927** across 19 files (per-file recount this run).
+  **CORRECTION:** the 869/869 figure used since the 04:06 run
+  undercounted — it missed test_pixel_fx_v2.py (33/33, in the suite
+  since Dec 6); the true total then was 902/902, now 927/927
+  (SKILL.md line 55 + film-pipeline bullet corrected, riso bullet
+  annotated). **Caught + fixed mid-run (3, my own tooling/checks):**
+  the suite counter only matched `N tests passed` lines and missed
+  the `N/N passed` files (fixed, per-file recount 927/927); the turn
+  check first required a digit, but the source's own fact says "over
+  ten minutes" spelled out (number words now count); the
+  sentence-length check first flagged the source's own one-word
+  punches ("Paste.", "Done.") and its 17-word fact sentence (now
+  fires only over 8 words outside the turn). SKILL.md (927/927,
+  what-if bullet) + api-inventory.md (build == skill, 145 lines)
+  updated; program-tree skill/references + SKILL.md still frozen
+  v1.2 (v1.3 blocked) — intentionally untouched.
+- **Discovery sweep (subagent, (g)):** 0xS4N4TG/kinetograph STUDIED
+  (Apache-2.0 verified, ★572, HEAD 521fe8f6 — PORT CANDIDATE
+  MEDIUM-HIGH; GPU renderer for Remotion/HyperFrames, no browser in
+  the render path, determinism shim; GPU-gated speed, CPU fallback
+  slow). Fresh sweep NEW queue: sannatkrdev-art/codefilm-skill (MIT,
+  ★7 — MEDIUM-HIGH), projectalphatech/alpha-video-skill (MIT, ★3 —
+  MEDIUM), PoBruno/mcp-blender-agent (MIT, ★47 — MEDIUM),
+  wcandillon/remotion-fireship (no licence, ★498 — LOW/record only).
+  Discovery log 1,191 → 1,216 lines (verified append-only, head
+  intact). Queued next studies: buildwithhanif/claude-animation-skill
+  (NEXT), hand-drawn-storybook-animation-skill,
+  code-animation-prompts, weiyu-vibevideo-skills, codefilm-skill,
+  alpha-video-skill, mcp-blender-agent, remotion-fireship, + the
+  standing queue in the log. Queued slices: what-if-animation —
+  rig-in-code character → film_character.py (TOP); 7-beat formula →
+  pen_director.py (DONE this run); 11-point stills self-check →
+  film_check.py v2 (DONE this run); shot list on words ~27 cuts/min
+  → beat_sync.py / film_pipeline.py; SFX per action + −14 LUFS
+  master → film_audio.py; kinetograph — determinism shim →
+  film_pipeline.py / film_export.py (TOP); strip+lint workflow →
+  film_check.py v2 (TOP); GPU render route → film_export.py
+  (record); MCP pattern + `--json` → film_pipeline.py tooling;
+  worker concurrency + memory accounting → film_pipeline.py;
+  frame-equality reuse → film_export.py / film_composite.py;
+  offline Web Audio render → film_audio.py; `--strict` →
+  film_check.py v2; + the standing slice queue (animate,
+  claude-animation-skills, paperX, html-video, riso-windowseat,
+  paint-mv-skills, SenseNova, animation-pipeline, JIZURA,
+  motionmaxxing, vocaloid/lyric-mv-kit/vscode-lyric-studio,
+  take-one, reel-studio, motion-tools-and-skills,
+  motion-graphics-skills slices still queued).
+- **Still blocked:** v1.3 program rebuild awaits the owner's
+  go-ahead.
 
 ## Verified state 2026-12-03 (superseded by the 2026-12-04 state above)
 
