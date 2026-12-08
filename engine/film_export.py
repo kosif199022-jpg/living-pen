@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -64,6 +66,17 @@ __all__ = [
     "RENDER_TIME_TABLE",
     "render_time_estimate",
     "calibrate_render_time",
+    # Export doctor (kajisho5/ffmpeg-skill study): which export tools
+    # can actually run on this machine, and why not when they cannot.
+    "EXPORT_DOCTOR_ENCODERS",
+    "EXPORT_DOCTOR_FILTERS",
+    "EXPORT_DOCTOR_APPS",
+    "EXPORT_DOCTOR_TOOLS",
+    "export_doctor_plan",
+    "export_doctor_probe",
+    "export_doctor_check",
+    "export_doctor_report",
+    "export_doctor_text",
 ]
 
 VERTICAL_9_16 = {"width": 1080, "height": 1920, "fps": 24,
@@ -776,3 +789,321 @@ def calibrate_render_time(frames=8, width=270, height=480, fps=24):
             "at_1080x1920_s_per_frame": per_frame * scale,
             "ffprobe": info,
             "note": "encode only, not frame rendering"}
+
+
+# ---------------------------------------------------------------------------
+# Export doctor (kajisho5/ffmpeg-skill study, MIT — model + discipline
+# only, no code copied): which of the Pen's own film-export tools can
+# actually run on this machine, and why not when they cannot.
+#
+# ffmpeg-skill's doctor reads ``ffmpeg -encoders/-decoders/-filters``
+# and reports which components each tool needs. Two of its rules are
+# kept here: (1) overall ``ok`` and per-tool ``usable`` are different
+# signals — one broken tool does not hide the working ones; (2)
+# unknown is not missing — when ffmpeg itself is absent, whether
+# libx264 or loudnorm exists cannot be probed, so those components
+# report ``unknown`` (None), never ``missing`` (False). A missing
+# binary on PATH is knowable and reports False; a component list that
+# could not be read reports None.
+# ---------------------------------------------------------------------------
+
+# Encoders and filters the export path actually shells to.
+EXPORT_DOCTOR_ENCODERS = ("libx264", "libx265", "aac")
+EXPORT_DOCTOR_FILTERS = ("loudnorm", "tmix", "select", "unsharp")
+# Local film apps the standing orders name for the Hollywood track.
+# Informational only: no export tool needs them, so they never gate
+# ``ok`` — they say which local app is installed for a human to use.
+EXPORT_DOCTOR_APPS = ("blender", "natron", "opentoonz", "synfig",
+                      "krita", "manim")
+
+# Each Pen export capability and what it needs, as groups of
+# alternatives: a group is met when any member is present. A member
+# is a binary ("ffmpeg"/"ffprobe"), an encoder, or a filter — the
+# probe decides which list it comes from. Grounded in the commands
+# this module actually builds: _ffmpeg_video_cmd (libx264),
+# youtube_export_command (libx264/libx265 + aac),
+# delivery_loudnorm_command (loudnorm + aac),
+# tiktok_hd_downsample_command (libx264 + tmix + select + unsharp),
+# ffmpeg_mux_command in film_audio (aac), ffprobe_info (ffprobe).
+EXPORT_DOCTOR_TOOLS = {
+    "frames_to_mp4": (("ffmpeg",), ("libx264",)),
+    "youtube_export": (("ffmpeg",), ("libx264", "libx265"), ("aac",)),
+    "delivery_loudnorm": (("ffmpeg",), ("loudnorm",), ("aac",)),
+    "tiktok_hd": (("ffmpeg",), ("libx264",), ("tmix",),
+                  ("select",), ("unsharp",), ("aac",)),
+    "mux_audio": (("ffmpeg",), ("aac",)),
+    "verify_output": (("ffprobe",),),
+    "ffprobe_info": (("ffprobe",),),
+    "calibrate_render_time": (("ffmpeg",), ("libx264",), ("ffprobe",)),
+}
+
+_EXPORT_DOCTOR_PROBE_TIMEOUT_S = 15
+_ENCODER_LINE_RE = re.compile(r"^\s*[A-Z.]{6}\s+([A-Za-z][A-Za-z0-9_]*)")
+_FILTER_LINE_RE = re.compile(r"^\s+[A-Z.]{2,3}\s+([a-z][a-z0-9_]*)")
+_VERSION_RE = re.compile(r"^(?:ffmpeg|ffprobe) version (\S+)")
+
+
+def export_doctor_plan(tools=None, include_apps=True):
+    """Plan: which Pen export capabilities to check, and what each needs.
+
+    ``tools`` is a subset of :data:`EXPORT_DOCTOR_TOOLS` keys (default
+    all). Returns ``{"tools", "encoders", "filters", "apps"}`` — the
+    encoders/filters/apps lists are the union of what the chosen
+    tools need (apps only when ``include_apps``). Raises
+    ``ValueError`` on an unknown tool name.
+    """
+    names = (list(EXPORT_DOCTOR_TOOLS) if tools is None
+             else list(tools))
+    unknown = [t for t in names if t not in EXPORT_DOCTOR_TOOLS]
+    if unknown:
+        raise ValueError("unknown export tool: %r" % (unknown[0],))
+    encoders = sorted({m for t in names for g in EXPORT_DOCTOR_TOOLS[t]
+                       for m in g if m in EXPORT_DOCTOR_ENCODERS})
+    filters = sorted({m for t in names for g in EXPORT_DOCTOR_TOOLS[t]
+                      for m in g if m in EXPORT_DOCTOR_FILTERS})
+    apps = list(EXPORT_DOCTOR_APPS) if include_apps else []
+    return {"tools": names, "encoders": encoders, "filters": filters,
+            "apps": apps}
+
+
+def _doctor_run(cmd, timeout_s=_EXPORT_DOCTOR_PROBE_TIMEOUT_S):
+    """Run one probe command; return ``(ok, stdout, error_note)``.
+
+    Never raises for a missing binary or a failed probe — a probe
+    failure is data (the component is ``unknown``), not a crash.
+    """
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, timeout=timeout_s)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, "", str(exc)
+    if proc.returncode != 0:
+        note = proc.stderr.decode("utf-8", "replace").strip()
+        return False, "", note or "exit %d" % proc.returncode
+    return True, proc.stdout.decode("utf-8", "replace"), ""
+
+
+def _doctor_version(cmd):
+    """First-line ``<tool> version X`` or None when it cannot be read."""
+    ok, out, _note = _doctor_run([cmd, "-version"])
+    if not ok:
+        return None
+    for line in out.splitlines():
+        match = _VERSION_RE.match(line.strip())
+        if match:
+            return match.group(1)
+    return None
+
+
+def _doctor_list(cmd, flag, line_re, want_arrow=False):
+    """Parse an ``ffmpeg -encoders`` / ``-filters`` listing.
+
+    Returns a ``set`` of names, or None when the listing could not be
+    read at all (ffmpeg absent or the command failed) — unknown, not
+    an empty set. Header/legend lines never match the regexes: an
+    encoder line is six flag characters then a name, a filter line
+    is two or three flag characters then a name, and a filter entry
+    always carries ``->``.
+    """
+    ok, out, _note = _doctor_run([cmd, flag])
+    if not ok:
+        return None
+    names = set()
+    for line in out.splitlines():
+        if want_arrow and "->" not in line:
+            continue
+        match = line_re.match(line)
+        if match:
+            names.add(match.group(1))
+    return names
+
+
+def export_doctor_probe(plan, timeout_s=_EXPORT_DOCTOR_PROBE_TIMEOUT_S):
+    """Probe this machine for the doctor plan (runs subprocesses).
+
+    Returns ``{"ffmpeg", "ffprobe", "encoders", "filters", "apps",
+    "notes"}``: versions are strings or None; encoder/filter values
+    are True/False when ffmpeg answered the listing, None
+    (``unknown``) when it could not — e.g. ffmpeg absent, so the
+    lists were never read. ``apps`` are plain booleans (on PATH or
+    not). ``notes`` records every probe failure in plain words.
+    """
+    notes = []
+    ffmpeg_version = _doctor_version("ffmpeg")
+    ffprobe_version = _doctor_version("ffprobe")
+    if ffmpeg_version is None and shutil.which("ffmpeg") is None:
+        notes.append("ffmpeg not found on PATH")
+    elif ffmpeg_version is None:
+        notes.append("ffmpeg -version could not be read")
+    if ffprobe_version is None and shutil.which("ffprobe") is None:
+        notes.append("ffprobe not found on PATH")
+    elif ffprobe_version is None:
+        notes.append("ffprobe -version could not be read")
+    encoders = {}
+    filters = {}
+    if ffmpeg_version is not None:
+        found = _doctor_list("ffmpeg", "-encoders", _ENCODER_LINE_RE)
+        if found is None:
+            notes.append("ffmpeg -encoders could not be read")
+        else:
+            encoders = {name: name in found
+                        for name in plan["encoders"]}
+        found = _doctor_list("ffmpeg", "-filters", _FILTER_LINE_RE,
+                             want_arrow=True)
+        if found is None:
+            notes.append("ffmpeg -filters could not be read")
+        else:
+            filters = {name: name in found
+                       for name in plan["filters"]}
+    else:
+        encoders = {name: None for name in plan["encoders"]}
+        filters = {name: None for name in plan["filters"]}
+    apps = {name: shutil.which(name) is not None
+            for name in plan["apps"]}
+    return {"ffmpeg": ffmpeg_version, "ffprobe": ffprobe_version,
+            "encoders": encoders, "filters": filters, "apps": apps,
+            "notes": notes}
+
+
+def _doctor_component_state(name, probe):
+    """True/False/None for one component name in a probe.
+
+    Binaries are knowable (on PATH or not); encoder/filter entries
+    come from the probe, and a name the probe never listed is
+    ``unknown`` rather than invented.
+    """
+    if name == "ffmpeg":
+        return probe.get("ffmpeg") is not None
+    if name == "ffprobe":
+        return probe.get("ffprobe") is not None
+    if name in probe.get("encoders", {}):
+        return probe["encoders"][name]
+    if name in probe.get("filters", {}):
+        return probe["filters"][name]
+    return None
+
+
+def export_doctor_check(plan, probe=None):
+    """Evaluate a plan against a probe (``probe=None`` runs the real one).
+
+    Returns ``{"ok", "tools", "findings", "probe"}``. Each tool gets
+    ``{"usable": True/False/"unknown", "missing": [...],
+    "unknown": [...]}``: ``True`` when every need group has a present
+    member, ``False`` when some group has only missing members,
+    ``"unknown"`` when no group is missing but some member could not
+    be probed. ``ok`` is True only when every tool is usable — it is
+    a different signal from any one tool's ``usable``. Findings are
+    one per unusable/unknown tool: ``tool-unusable`` (error) names
+    the missing components, ``tool-unknown`` (warning) names the
+    unprobed ones.
+    """
+    if probe is None:
+        probe = export_doctor_probe(plan)
+    tools = {}
+    findings = []
+    for name in plan["tools"]:
+        missing = []
+        unknown = []
+        for group in EXPORT_DOCTOR_TOOLS[name]:
+            states = [_doctor_component_state(m, probe) for m in group]
+            if any(s is True for s in states):
+                continue
+            if any(s is None for s in states):
+                unknown.extend(m for m, s in zip(group, states)
+                               if s is None)
+            else:
+                missing.extend(m for m, s in zip(group, states)
+                               if s is False)
+        if missing:
+            usable = False
+        elif unknown:
+            usable = "unknown"
+        else:
+            usable = True
+        tools[name] = {"usable": usable,
+                       "missing": sorted(set(missing)),
+                       "unknown": sorted(set(unknown))}
+        if usable is False:
+            findings.append({
+                "kind": "tool-unusable", "severity": "error",
+                "tool": name,
+                "message": "%s cannot run: missing %s"
+                           % (name, ", ".join(sorted(set(missing))))})
+        elif usable == "unknown":
+            findings.append({
+                "kind": "tool-unknown", "severity": "warning",
+                "tool": name,
+                "message": "%s may not run: could not probe %s"
+                           % (name, ", ".join(sorted(set(unknown))))})
+    ok = all(t["usable"] is True for t in tools.values())
+    return {"ok": ok, "tools": tools, "findings": findings,
+            "probe": probe}
+
+
+def export_doctor_report(plan, check):
+    """Report dict for a doctor plan + check (JSON-serialisable).
+
+    ``{"ok", "tools", "components", "apps", "findings", "notes",
+    "summary"}`` — ``components`` carries the ffmpeg/ffprobe
+    versions and the encoder/filter states, ``apps`` the local film
+    apps found, ``summary`` one plain sentence.
+    """
+    probe = check["probe"]
+    usable = sum(1 for t in check["tools"].values()
+                 if t["usable"] is True)
+    unknown = sum(1 for t in check["tools"].values()
+                  if t["usable"] == "unknown")
+    total = len(check["tools"])
+    summary = ("%d/%d export tools usable"
+               % (usable, total))
+    if unknown:
+        summary += ", %d unknown" % unknown
+    if total - usable - unknown:
+        summary += ", %d unusable" % (total - usable - unknown)
+    summary += " (ffmpeg %s, ffprobe %s)" % (
+        probe.get("ffmpeg") or "missing",
+        probe.get("ffprobe") or "missing")
+    return {"ok": check["ok"], "tools": check["tools"],
+            "components": {"ffmpeg": probe.get("ffmpeg"),
+                           "ffprobe": probe.get("ffprobe"),
+                           "encoders": probe.get("encoders", {}),
+                           "filters": probe.get("filters", {})},
+            "apps": probe.get("apps", {}),
+            "findings": check["findings"],
+            "notes": probe.get("notes", []),
+            "summary": summary}
+
+
+def export_doctor_text(report):
+    """One-label human text for a doctor report (ffmpeg-skill rule).
+
+    First line is ``Done: ...`` when every tool is usable, else
+    ``Failed: ...``; then one line per tool and one line naming the
+    local film apps found (or that none were found). The label is
+    the verdict; the lines after it are the evidence.
+    """
+    if report["ok"]:
+        lines = ["Done: " + report["summary"] + "."]
+    else:
+        lines = ["Failed: " + report["summary"] + "."]
+    for name in sorted(report["tools"]):
+        tool = report["tools"][name]
+        if tool["usable"] is True:
+            lines.append("  %s: usable" % name)
+        elif tool["usable"] == "unknown":
+            lines.append("  %s: UNKNOWN (could not probe %s)"
+                         % (name, ", ".join(tool["unknown"])))
+        else:
+            lines.append("  %s: UNUSABLE (missing %s)"
+                         % (name, ", ".join(tool["missing"])))
+    present = sorted(a for a, ok in report["apps"].items() if ok)
+    if present:
+        lines.append("  local film apps present: " + ", ".join(present))
+    else:
+        lines.append("  local film apps present: none")
+    for finding in report["findings"]:
+        lines.append("  %s: %s" % (finding["severity"],
+                                   finding["message"]))
+    for note in report["notes"]:
+        lines.append("  note: " + note)
+    return "\n".join(lines)

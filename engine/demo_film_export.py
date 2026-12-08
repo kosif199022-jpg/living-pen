@@ -12,7 +12,10 @@ Out:  film_demo_out/export_demo.mp4 (12 frames, small preset) + report,
       with the bt709 colour tags ffprobe reads back,
       film_demo_out/render_time_report.json (codefilm render-time
       table + this machine's encode calibration + 15 s @ 30 fps
-      estimates for pen-code and three.js).
+      estimates for pen-code and three.js),
+      film_demo_out/export_doctor_report.json (the export doctor:
+      which export tools can run on this machine, per-tool usable
+      vs overall ok, unknown-is-not-missing).
 """
 import hashlib
 import json
@@ -229,6 +232,24 @@ def main():
                   fh, indent=2, sort_keys=True)
     print("wrote", mux_out, mux_sha)
     print("wrote", mux_report_path)
+
+    # --- Export doctor: which export tools can run here ---------------
+    # The doctor probes this machine (ffmpeg/ffprobe versions, the
+    # encoders and filters the export path actually shells to, the
+    # local film apps) and reports per-tool usable vs overall ok.
+    # On this machine every tool must be usable — ffmpeg 8.1.2 with
+    # libx264/libx265/aac + loudnorm/tmix/select/unsharp.
+    from film_export import (export_doctor_check, export_doctor_plan,
+                             export_doctor_report, export_doctor_text)
+    doctor_plan = export_doctor_plan()
+    doctor_check = export_doctor_check(doctor_plan)
+    doctor_report = export_doctor_report(doctor_plan, doctor_check)
+    print(export_doctor_text(doctor_report))
+    assert doctor_report["ok"], doctor_report
+    doctor_report_path = os.path.join(OUT_DIR, "export_doctor_report.json")
+    with open(doctor_report_path, "w", encoding="utf-8") as fh:
+        json.dump(doctor_report, fh, indent=2, sort_keys=True)
+    print("wrote", doctor_report_path)
     return 0
 
 

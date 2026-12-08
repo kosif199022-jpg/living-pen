@@ -13,10 +13,14 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_export import (  # noqa: E402
-    LOUDNORM_LRA, LOUDNORM_TP, MASTER_LUFS, NARRATION_LUFS,
-    ONE_PIECE_MANY_FORMATS, QUIET_MIX_LUFS, RENDER_TIME_TABLE,
-    TIKTOK_HD_60, TIKTOK_HD_120, TIKTOK_HD_MAX_SIZE_BYTES, YOUTUBE_H264,
-    YOUTUBE_H265, calibrate_render_time, delivery_loudnorm_command,
+    EXPORT_DOCTOR_APPS, EXPORT_DOCTOR_ENCODERS, EXPORT_DOCTOR_FILTERS,
+    EXPORT_DOCTOR_TOOLS, LOUDNORM_LRA, LOUDNORM_TP, MASTER_LUFS,
+    NARRATION_LUFS, ONE_PIECE_MANY_FORMATS, QUIET_MIX_LUFS,
+    RENDER_TIME_TABLE, TIKTOK_HD_60, TIKTOK_HD_120,
+    TIKTOK_HD_MAX_SIZE_BYTES, YOUTUBE_H264, YOUTUBE_H265,
+    calibrate_render_time, delivery_loudnorm_command,
+    export_doctor_check, export_doctor_plan, export_doctor_probe,
+    export_doctor_report, export_doctor_text,
     export_preset, ffprobe_info, frames_to_mp4,
     loudnorm_apply_filter, loudnorm_measure_filter, reframe_plan,
     render_time_estimate, tiktok_hd_downsample_command, tiktok_hd_plan,
@@ -616,6 +620,182 @@ def test_mux_audio_end_to_end():
         assert info["has_audio"] is True
         assert info["audio_codec"] == "aac"
         assert abs(info["duration_s"] - before["duration_s"]) < 0.05
+
+
+# --- Export doctor (kajisho5/ffmpeg-skill study) -------------------------
+
+def _fake_probe(ffmpeg="8.1.2", ffprobe="8.1.2", encoders=None,
+                filters=None, apps=None):
+    """A probe dict as export_doctor_probe returns it, fully present
+    unless a part is overridden (None = the tool/list could not be
+    probed; False = probed and absent)."""
+    return {"ffmpeg": ffmpeg, "ffprobe": ffprobe,
+            "encoders": (encoders if encoders is not None
+                         else {e: True for e in EXPORT_DOCTOR_ENCODERS}),
+            "filters": (filters if filters is not None
+                        else {f: True for f in EXPORT_DOCTOR_FILTERS}),
+            "apps": (apps if apps is not None
+                     else {a: False for a in EXPORT_DOCTOR_APPS}),
+            "notes": []}
+
+
+def test_export_doctor_plan_defaults_and_unknown_tool():
+    plan = export_doctor_plan()
+    assert set(plan["tools"]) == set(EXPORT_DOCTOR_TOOLS)
+    assert set(plan["encoders"]) == set(EXPORT_DOCTOR_ENCODERS)
+    assert set(plan["filters"]) == set(EXPORT_DOCTOR_FILTERS)
+    assert plan["apps"] == list(EXPORT_DOCTOR_APPS)
+    small = export_doctor_plan(tools=["mux_audio"], include_apps=False)
+    assert small["tools"] == ["mux_audio"]
+    assert small["encoders"] == ["aac"]
+    assert small["filters"] == []
+    assert small["apps"] == []
+    try:
+        export_doctor_plan(tools=["nope"])
+    except ValueError as exc:
+        assert "nope" in str(exc)
+    else:
+        raise AssertionError("expected ValueError for unknown tool")
+
+
+def test_export_doctor_all_present_is_ok():
+    plan = export_doctor_plan()
+    check = export_doctor_check(plan, _fake_probe())
+    assert check["ok"] is True
+    assert check["findings"] == []
+    for name, tool in check["tools"].items():
+        assert tool["usable"] is True, name
+        assert tool["missing"] == [] and tool["unknown"] == []
+    report = export_doctor_report(plan, check)
+    assert report["ok"] is True
+    assert report["components"]["ffmpeg"] == "8.1.2"
+    assert report["components"]["encoders"]["libx264"] is True
+    assert report["summary"].startswith("8/8 export tools usable")
+    assert export_doctor_text(report).startswith("Done: ")
+    import json as _json
+    _json.dumps(report)  # the report must be JSON-serialisable
+
+
+def test_export_doctor_ffmpeg_missing_is_unknown_not_missing():
+    # ffmpeg absent: the binary itself is knowable missing, so a
+    # tool that needs it is unusable — but the encoder/filter lists
+    # were never read, so those components are unknown (None), not
+    # missing (False): the ffmpeg-skill rule. ffprobe is still
+    # present, so its tools stay usable.
+    probe = _fake_probe(ffmpeg=None,
+                        encoders={e: None for e in EXPORT_DOCTOR_ENCODERS},
+                        filters={f: None for f in EXPORT_DOCTOR_FILTERS})
+    plan = export_doctor_plan()
+    check = export_doctor_check(plan, probe)
+    assert check["ok"] is False
+    assert check["tools"]["frames_to_mp4"]["usable"] is False
+    assert check["tools"]["frames_to_mp4"]["missing"] == ["ffmpeg"]
+    assert check["tools"]["frames_to_mp4"]["unknown"] == ["libx264"]
+    assert check["tools"]["verify_output"]["usable"] is True
+    assert check["tools"]["ffprobe_info"]["usable"] is True
+    kinds = {f["tool"]: f["kind"] for f in check["findings"]}
+    assert kinds["frames_to_mp4"] == "tool-unusable"
+    assert "verify_output" not in kinds
+    # Pure unknown: ffmpeg answers, but the encoder listing could
+    # not be read — then nothing is missing, the tool is unknown,
+    # and the finding is a warning, not an error.
+    probe2 = _fake_probe(
+        encoders={e: None for e in EXPORT_DOCTOR_ENCODERS})
+    check2 = export_doctor_check(plan, probe2)
+    assert check2["tools"]["frames_to_mp4"]["usable"] == "unknown"
+    assert check2["tools"]["frames_to_mp4"]["missing"] == []
+    assert check2["tools"]["frames_to_mp4"]["unknown"] == ["libx264"]
+    assert check2["tools"]["youtube_export"]["usable"] == "unknown"
+    kinds2 = {f["tool"]: (f["kind"], f["severity"])
+              for f in check2["findings"]}
+    assert kinds2["frames_to_mp4"] == ("tool-unknown", "warning")
+    text2 = export_doctor_text(export_doctor_report(plan, check2))
+    assert text2.startswith("Failed: ")
+    assert "frames_to_mp4: UNKNOWN (could not probe libx264)" in text2
+
+
+def test_export_doctor_libx264_missing_blocks_only_its_tools():
+    encoders = {e: True for e in EXPORT_DOCTOR_ENCODERS}
+    encoders["libx264"] = False
+    plan = export_doctor_plan()
+    check = export_doctor_check(plan, _fake_probe(encoders=encoders))
+    assert check["ok"] is False
+    assert check["tools"]["frames_to_mp4"]["usable"] is False
+    assert check["tools"]["frames_to_mp4"]["missing"] == ["libx264"]
+    # youtube_export falls back to the libx265 alternative.
+    assert check["tools"]["youtube_export"]["usable"] is True
+    # tiktok_hd has no alternative for libx264.
+    assert check["tools"]["tiktok_hd"]["usable"] is False
+    # loudnorm and mux need only the loudnorm filter / aac.
+    assert check["tools"]["delivery_loudnorm"]["usable"] is True
+    assert check["tools"]["mux_audio"]["usable"] is True
+    kinds = {f["tool"]: (f["kind"], f["severity"])
+             for f in check["findings"]}
+    assert kinds["frames_to_mp4"] == ("tool-unusable", "error")
+    text = export_doctor_text(export_doctor_report(plan, check))
+    assert "frames_to_mp4: UNUSABLE (missing libx264)" in text
+
+
+def test_export_doctor_loudnorm_filter_missing():
+    filters = {f: True for f in EXPORT_DOCTOR_FILTERS}
+    filters["loudnorm"] = False
+    plan = export_doctor_plan()
+    check = export_doctor_check(plan, _fake_probe(filters=filters))
+    assert check["tools"]["delivery_loudnorm"]["usable"] is False
+    assert check["tools"]["delivery_loudnorm"]["missing"] == ["loudnorm"]
+    assert check["tools"]["frames_to_mp4"]["usable"] is True
+    assert check["tools"]["tiktok_hd"]["usable"] is True
+
+
+def test_export_doctor_ffprobe_missing_blocks_only_probe_tools():
+    plan = export_doctor_plan()
+    check = export_doctor_check(plan, _fake_probe(ffprobe=None))
+    assert check["tools"]["verify_output"]["usable"] is False
+    assert check["tools"]["ffprobe_info"]["usable"] is False
+    assert check["tools"]["calibrate_render_time"]["usable"] is False
+    assert check["tools"]["frames_to_mp4"]["usable"] is True
+    assert check["tools"]["mux_audio"]["usable"] is True
+
+
+def test_export_doctor_text_names_apps_and_findings():
+    probe = _fake_probe(apps={"blender": True, "natron": False,
+                              "opentoonz": False, "synfig": False,
+                              "krita": True, "manim": False})
+    plan = export_doctor_plan()
+    text = export_doctor_text(export_doctor_report(
+        plan, export_doctor_check(plan, probe)))
+    assert "local film apps present: blender, krita" in text
+    bad = _fake_probe(ffmpeg=None,
+                      encoders={e: None for e in EXPORT_DOCTOR_ENCODERS},
+                      filters={f: None for f in EXPORT_DOCTOR_FILTERS})
+    bad["notes"] = ["ffmpeg not found on PATH"]
+    bad_text = export_doctor_text(export_doctor_report(
+        plan, export_doctor_check(plan, bad)))
+    assert "note: ffmpeg not found on PATH" in bad_text
+    assert "local film apps present: none" in bad_text
+
+
+def test_export_doctor_live_probe_on_this_machine():
+    # The real probe on this VM: ffmpeg/ffprobe 8.1.2 with every
+    # encoder and filter the export path needs, so the live report
+    # must be ok — and the probe must never report a component as
+    # unknown once ffmpeg has answered.
+    plan = export_doctor_plan()
+    probe = export_doctor_probe(plan)
+    assert probe["ffmpeg"] is not None, probe
+    assert probe["ffprobe"] is not None, probe
+    assert probe["encoders"]["libx264"] is True, probe
+    assert probe["encoders"]["libx265"] is True, probe
+    assert probe["encoders"]["aac"] is True, probe
+    assert probe["filters"]["loudnorm"] is True, probe
+    assert probe["filters"]["tmix"] is True, probe
+    assert probe["filters"]["select"] is True, probe
+    assert probe["filters"]["unsharp"] is True, probe
+    assert all(v is not None for v in probe["encoders"].values())
+    assert all(v is not None for v in probe["filters"].values())
+    check = export_doctor_check(plan, probe)
+    assert check["ok"] is True, check
+    assert check["findings"] == []
 
 
 if __name__ == "__main__":
