@@ -3,6 +3,7 @@
 Run: python3 -m pytest test_film_styles_v2.py
 or: python3 test_film_styles_v2.py
 """
+import copy
 import os
 import sys
 
@@ -15,8 +16,10 @@ from film_styles import (  # noqa: E402
     BACKDROPS, CARD_FIDELITY_MIN, CARD_INPUT_TYPES, DRAWN_STYLES,
     GOLDEN_PRESET, DAY_PRESET, LOOK_SPECS, SEMANTIC_VOCABULARY,
     STYLES, TAXONOMY_CARD_COUNT, THEME_FRAMES, apply_registered_style,
-    apply_style, backdrop_params, card_fidelity_ok, drawn_style_params,
-    frame_image, get_registered_style, list_registered_styles,
+    apply_style, backdrop_params, build_guidance_spec,
+    card_fidelity_ok, demo_guidance_spec, drawn_style_params,
+    frame_image, get_registered_style, guidance_spec_check,
+    guidance_spec_report, guidance_spec_text, list_registered_styles,
     look_preset, look_spec, register_style, render_backdrop,
     riso_check, riso_plan, riso_render, taxonomy_index,
     taxonomy_lookup, theme_frame, _test_image,
@@ -293,6 +296,188 @@ def test_drawn_style_riso_carries_measured_spec():
     assert params["screen_angles_deg"] == (15.0, 75.0)
     assert params["paper"] == "warm-cream"
     assert params["no_pure_black"] is True
+
+
+# --- GUIDANCE-SPEC (lumreels 12-section format, MIT, model only) ---
+
+def _mutated(mutate):
+    spec = copy.deepcopy(demo_guidance_spec())
+    mutate(spec)
+    return spec
+
+
+def _assert_invalid(spec):
+    check = guidance_spec_check(spec)
+    assert check["ok"] is False
+    assert check["errors"]
+    try:
+        build_guidance_spec(spec)
+    except ValueError:
+        return check
+    raise AssertionError("build_guidance_spec accepted an invalid spec")
+
+
+def test_guidance_spec_demo_valid():
+    spec = demo_guidance_spec()
+    check = guidance_spec_check(spec)
+    assert check["ok"] is True
+    assert check["errors"] == [] and check["warnings"] == []
+    assert check["sections"] == 12
+    assert check["duration_s"] == 8.0
+    assert check["hook_s"] == 0.0
+    assert check["climax_s"] == 4.0
+    assert check["end_frame_s"] == 7.0
+    assert 80 <= check["line_count"] <= 160
+
+
+def test_guidance_spec_text_deterministic_and_complete():
+    a = guidance_spec_text(demo_guidance_spec())
+    b = guidance_spec_text(demo_guidance_spec())
+    assert a == b
+    assert a.startswith("---\nid: gold-amiri-title\n")
+    for n, name in enumerate(
+            ("One line", "Fits which content", "Content slots",
+             "Visual style", "Layout", "Timeline", "Motion rules",
+             "How to build in code", "Sound",
+             "When content runs longer than 8 s", "Don'ts",
+             "Self-check"), start=1):
+        assert "## %d. %s" % (n, name) in a
+    assert "Amiri Bold" in a and "#C9A227" in a
+    assert a.count("?") >= 6  # the six self-check questions
+
+
+def test_guidance_spec_report_ok():
+    report = guidance_spec_report(demo_guidance_spec())
+    assert report["ok"] is True
+    assert report["markdown"] == guidance_spec_text(
+        demo_guidance_spec())
+    assert report["line_count"] == 107
+    bad = guidance_spec_report({})
+    assert bad["ok"] is False
+    assert bad["markdown"] is None
+    assert bad["errors"]
+
+
+def test_guidance_spec_rejects_bad_frontmatter():
+    cases = [
+        lambda s: s["frontmatter"].update(category="nope"),
+        lambda s: s["frontmatter"].update(technique="video-model"),
+        lambda s: s["frontmatter"].update(difficulty=0),
+        lambda s: s["frontmatter"].update(difficulty=6),
+        lambda s: s["frontmatter"].update(difficulty=True),
+        lambda s: s["frontmatter"].update(aspect="9x16"),
+        lambda s: s["frontmatter"].update(aspect="0:16"),
+        lambda s: s["frontmatter"].update(duration_s=0),
+        lambda s: s["frontmatter"].update(id=""),
+        lambda s: s["frontmatter"].update(id="Gold Title"),
+        lambda s: s["frontmatter"].update(narration="yes"),
+        lambda s: s.pop("frontmatter"),
+    ]
+    for mutate in cases:
+        _assert_invalid(_mutated(mutate))
+
+
+def test_guidance_spec_rejects_bad_slots_and_visual():
+    cases = [
+        lambda s: s.update(fits=s["fits"][:2]),
+        lambda s: s.update(doesnt_fit=[]),
+        lambda s: s["slots"][0].pop("example"),
+        lambda s: s["slots"][0].update(required="yes"),
+        lambda s: s.update(slots=[]),
+        lambda s: s["visual"]["palette"][0].update(hex="#GGGGGG"),
+        lambda s: s["visual"].update(
+            palette=s["visual"]["palette"][:1]),
+        lambda s: s["visual"].update(grain=1.5),
+        lambda s: s["visual"].update(font=""),
+    ]
+    for mutate in cases:
+        _assert_invalid(_mutated(mutate))
+
+
+def test_guidance_spec_rejects_bad_layout():
+    cases = [
+        lambda s: s["layout"]["zones"][0].update(x_pct=90, w_pct=20),
+        lambda s: s["layout"]["zones"][0].update(y_pct=95, h_pct=10),
+        lambda s: s["layout"]["zones"][0].update(w_pct=0),
+        lambda s: s["layout"].update(
+            safe_margins={"top": 60, "bottom": 50, "left": 5,
+                          "right": 5}),
+        lambda s: s["layout"].update(zones=[]),
+    ]
+    for mutate in cases:
+        _assert_invalid(_mutated(mutate))
+
+
+def test_guidance_spec_rejects_bad_timeline():
+    cases = [
+        # no hook in the first second
+        lambda s: s["timeline"][0].update(hook=False),
+        # no climax
+        lambda s: s["timeline"][2].update(climax=False),
+        # no end frame
+        lambda s: s["timeline"][3].update(end_frame=False),
+        # end frame is not the last row
+        lambda s: (s["timeline"][2].update(end_frame=True),
+                   s["timeline"][3].update(end_frame=False)),
+        # timeline does not cover the duration
+        lambda s: s["timeline"][3].update(length_s=0.5),
+        # rows out of order
+        lambda s: s["timeline"].reverse(),
+        # first row does not start at 0.0
+        lambda s: s["timeline"][0].update(second=0.5),
+        # gap between rows exceeds new_element_every_s (3.0)
+        lambda s: s["motion"].update(new_element_every_s=1.0),
+    ]
+    for mutate in cases:
+        _assert_invalid(_mutated(mutate))
+
+
+def test_guidance_spec_rejects_bad_counts_and_words():
+    cases = [
+        lambda s: s.update(donts=s["donts"][:2]),
+        lambda s: s.update(donts=s["donts"] + ["one more", "and one",
+                                               "and another"]),
+        lambda s: s.update(self_check=s["self_check"][:4]),
+        lambda s: s["self_check"].__setitem__(
+            0, "Does the keyword appear in the first 1 s"),
+        lambda s: s.update(
+            one_line="A beautiful title card for the reel."),
+        lambda s: s["donts"].__setitem__(
+            0, "never make it look modern"),
+        lambda s: s["motion"].update(
+            camera="a nice slow pan"),
+    ]
+    for mutate in cases:
+        _assert_invalid(_mutated(mutate))
+
+
+def test_guidance_spec_check_reports_without_raising():
+    check = guidance_spec_check({})
+    assert check["ok"] is False
+    assert len(check["errors"]) >= 12  # one per missing section
+    assert check["line_count"] is None
+    assert check["hook_s"] is None
+    check = guidance_spec_check("not a dict")
+    assert check["ok"] is False
+    try:
+        build_guidance_spec({})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("build accepted an empty spec")
+
+
+def test_guidance_spec_long_content_rule():
+    spec = _mutated(
+        lambda s: (s["frontmatter"].update(duration_s=12.0),
+                   s["timeline"][3].update(length_s=5.0)))
+    check = guidance_spec_check(spec)
+    assert check["ok"] is False
+    assert any("repeat_scenes" in e for e in check["errors"])
+    spec["long_content"]["repeat_scenes"] = ["title card"]
+    assert guidance_spec_check(spec)["ok"] is True
+    assert build_guidance_spec(spec)["frontmatter"]["duration_s"] == 12.0
+
 
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())

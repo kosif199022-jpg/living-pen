@@ -23,13 +23,25 @@ Each function takes a PIL RGB image and returns a new PIL RGB image;
 ``apply_style(name, img)`` dispatches by name. Deterministic: pass a
 ``seed`` for the grain.
 
+The module also carries the GUIDANCE-SPEC format (lumreels model, MIT
+— model only, no code copied): a film style written as a 12-section
+text spec (frontmatter + one line + fits + slots + visual style +
+layout + timeline + motion rules + build notes + sound + long-content
+plan + don'ts + self-check). ``build_guidance_spec`` validates a spec
+dict, ``guidance_spec_check`` returns the verdicts without raising,
+``guidance_spec_text`` renders it as GUIDANCE-SPEC.md markdown.
+
 Run:  PYTHONPATH=engine python3 engine/film_styles.py
 Output: engine/film_style_demo_*.png (one per style) + a report line.
 """
 from __future__ import annotations
 
+import copy
+import hashlib
+import json
 import math
 import os
+import re
 import sys
 
 import numpy as np
@@ -683,6 +695,712 @@ def apply_style(name, img, **kw):
     return STYLES[name](img, **kw)
 
 
+# ---------------------------------------------------------------------------
+# GUIDANCE-SPEC: a style as a 12-section text spec (lumreels model, MIT —
+# model only, no code copied). A spec is a plain dict: frontmatter + the
+# 12 sections below. `build_guidance_spec` validates it (never guesses:
+# a missing or out-of-range field raises ValueError naming the
+# section); `guidance_spec_check` returns the same verdicts without
+# raising; `guidance_spec_text` renders it as GUIDANCE-SPEC.md
+# markdown; `guidance_spec_report` is the one-call verdict + render.
+# ---------------------------------------------------------------------------
+
+GUIDANCE_SPEC_CATEGORIES = ("faceless", "ads", "multi-style")
+GUIDANCE_SPEC_TECHNIQUES = ("svg", "dom", "canvas2d", "webgl-shader",
+                            "three")
+GUIDANCE_SPEC_SECTIONS = (
+    "One line",
+    "Fits which content",
+    "Content slots",
+    "Visual style",
+    "Layout",
+    "Timeline",
+    "Motion rules",
+    "How to build in code",
+    "Sound",
+    "When content runs longer than 8 s",
+    "Don'ts",
+    "Self-check",
+)
+# Words the format forbids in descriptive prose: every rule must be
+# checkable on a frame ("title 2 lines, line 2 has 1 gold phrase"),
+# never a vague adjective.
+GUIDANCE_SPEC_VAGUE_WORDS = ("beautiful", "modern", "nice", "amazing",
+                             "stunning", "gorgeous")
+GUIDANCE_SPEC_LINE_MIN = 80
+GUIDANCE_SPEC_LINE_MAX = 160
+
+
+def _gs_number(value):
+    """True for a real number (bools are not numbers here)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _gs_str_list(value):
+    """True for a list of non-empty strings."""
+    return (isinstance(value, list) and
+            all(isinstance(v, str) and v.strip() for v in value))
+
+
+def _gs_vague_word(text):
+    """The first forbidden vague word in *text*, or None."""
+    for word in GUIDANCE_SPEC_VAGUE_WORDS:
+        if re.search(r"\b%s\b" % re.escape(word), text, re.IGNORECASE):
+            return word
+    return None
+
+
+def _gs_check_vague(errors, where, text):
+    word = _gs_vague_word(text)
+    if word is not None:
+        errors.append("%s uses vague word %r — say what is seen with "
+                      "measurements instead" % (where, word))
+
+
+def guidance_spec_check(spec):
+    """Validate a guidance-spec dict without raising.
+
+    Returns {"ok", "errors", "warnings", "line_count", "sections",
+    "hook_s", "climax_s", "end_frame_s", "duration_s"}. Hard rules
+    come from the studied format: 12 sections present, frontmatter
+    enums/ranges, fits 3–5 / doesn't-fit 1–2, slots with required flag
+    + limits + neutral example, palette hexes, layout zones inside the
+    frame, timeline from 0.0 covering the duration with a hook in 0–1 s
+    a climax and an end frame, a new element at least every
+    ``new_element_every_s``, don'ts 3–6, self-check 5–8 yes/no
+    questions, no vague adjectives. The 80–160 rendered-line rule is
+    a warning, not an error.
+    """
+    errors = []
+    warnings = []
+    hook_s = climax_s = end_frame_s = None
+    duration_s = None
+    if not isinstance(spec, dict):
+        return {"ok": False, "errors": ["guidance spec must be a dict"],
+                "warnings": [], "line_count": None, "sections": 0,
+                "hook_s": None, "climax_s": None, "end_frame_s": None,
+                "duration_s": None}
+    for key in ("frontmatter", "one_line", "fits", "doesnt_fit", "slots",
+                "visual", "layout", "timeline", "motion", "build",
+                "sound", "long_content", "donts", "self_check"):
+        if key not in spec:
+            errors.append("missing section %r" % key)
+
+    fm = spec.get("frontmatter")
+    if isinstance(fm, dict):
+        if not (isinstance(fm.get("id"), str) and
+                re.match(r"^[a-z0-9][a-z0-9-]*$", fm["id"] or "")):
+            errors.append("frontmatter.id must be a non-empty slug "
+                          "(lowercase letters, digits, dashes)")
+        if not (isinstance(fm.get("title"), str) and fm["title"].strip()):
+            errors.append("frontmatter.title must be a non-empty string")
+        if fm.get("category") not in GUIDANCE_SPEC_CATEGORIES:
+            errors.append("frontmatter.category must be one of %s"
+                          % (", ".join(GUIDANCE_SPEC_CATEGORIES),))
+        if not (isinstance(fm.get("genre"), str) and fm["genre"].strip()):
+            errors.append("frontmatter.genre must be a non-empty string")
+        if fm.get("technique") not in GUIDANCE_SPEC_TECHNIQUES:
+            errors.append("frontmatter.technique must be one of %s"
+                          % (", ".join(GUIDANCE_SPEC_TECHNIQUES),))
+        diff = fm.get("difficulty")
+        if type(diff) is not int or not 1 <= diff <= 5:
+            errors.append("frontmatter.difficulty must be an integer "
+                          "1–5")
+        aspect = fm.get("aspect")
+        if not (isinstance(aspect, str) and
+                re.match(r"^([1-9][0-9]*):([1-9][0-9]*)$",
+                         aspect or "")):
+            errors.append("frontmatter.aspect must be 'W:H' with "
+                          "positive integers (e.g. '9:16')")
+        duration_s = fm.get("duration_s")
+        if not _gs_number(duration_s) or duration_s <= 0:
+            errors.append("frontmatter.duration_s must be a number > 0")
+            duration_s = None
+        if not isinstance(fm.get("narration"), bool):
+            errors.append("frontmatter.narration must be true/false")
+    elif "frontmatter" in spec:
+        errors.append("frontmatter must be a dict")
+
+    one_line = spec.get("one_line")
+    if not (isinstance(one_line, str) and one_line.strip()):
+        errors.append("section 1 (one line) must be a non-empty string")
+    elif one_line is not None:
+        _gs_check_vague(errors, "section 1 (one line)", one_line)
+
+    for key, lo, hi, label in (("fits", 3, 5, "section 2 (fits)"),
+                               ("doesnt_fit", 1, 2,
+                                "section 2 (doesn't fit)")):
+        value = spec.get(key)
+        if not _gs_str_list(value):
+            errors.append("%s must be a list of non-empty strings"
+                          % label)
+        elif not lo <= len(value) <= hi:
+            errors.append("%s must have %d–%d entries, got %d"
+                          % (label, lo, hi, len(value)))
+
+    slots = spec.get("slots")
+    if not isinstance(slots, list) or not slots:
+        errors.append("section 3 (slots) must be a non-empty list")
+    else:
+        for i, slot in enumerate(slots):
+            where = "section 3 slot %d" % i
+            if not isinstance(slot, dict):
+                errors.append("%s must be a dict" % where)
+                continue
+            for field in ("name", "limits", "type", "example"):
+                if not (isinstance(slot.get(field), str) and
+                        slot[field].strip()):
+                    errors.append("%s needs a non-empty %r"
+                                  % (where, field))
+            if not isinstance(slot.get("required"), bool):
+                errors.append("%s needs required true/false" % where)
+
+    visual = spec.get("visual")
+    if isinstance(visual, dict):
+        palette = visual.get("palette")
+        if not isinstance(palette, list) or len(palette) < 2:
+            errors.append("section 4 (visual) palette needs at least "
+                          "2 entries")
+        else:
+            for i, ink in enumerate(palette):
+                where = "section 4 palette %d" % i
+                if not isinstance(ink, dict):
+                    errors.append("%s must be a dict" % where)
+                    continue
+                if not (isinstance(ink.get("hex"), str) and
+                        re.match(r"^#[0-9A-Fa-f]{6}$",
+                                 ink["hex"] or "")):
+                    errors.append("%s needs a #RRGGBB hex" % where)
+                if not (isinstance(ink.get("role"), str) and
+                        ink["role"].strip()):
+                    errors.append("%s needs a non-empty role" % where)
+        if not (isinstance(visual.get("font"), str) and
+                visual["font"].strip()):
+            errors.append("section 4 (visual) font must be a "
+                          "non-empty string")
+        for field in ("texture", "line", "light", "depth"):
+            value = visual.get(field)
+            if not (isinstance(value, str) and value.strip()):
+                errors.append("section 4 (visual) %s must be a "
+                              "non-empty string" % field)
+            elif value is not None:
+                _gs_check_vague(errors, "section 4 (visual) %s" % field,
+                                value)
+        grain = visual.get("grain")
+        if not _gs_number(grain) or not 0 <= grain <= 1:
+            errors.append("section 4 (visual) grain must be a number "
+                          "0–1")
+    elif "visual" in spec:
+        errors.append("visual must be a dict")
+
+    layout = spec.get("layout")
+    if isinstance(layout, dict):
+        zones = layout.get("zones")
+        if not isinstance(zones, list) or not zones:
+            errors.append("section 5 (layout) zones must be a "
+                          "non-empty list")
+        else:
+            for i, zone in enumerate(zones):
+                where = "section 5 zone %d" % i
+                if not isinstance(zone, dict):
+                    errors.append("%s must be a dict" % where)
+                    continue
+                if not (isinstance(zone.get("name"), str) and
+                        zone["name"].strip()):
+                    errors.append("%s needs a non-empty name" % where)
+                nums = {k: zone.get(k) for k in
+                        ("x_pct", "y_pct", "w_pct", "h_pct")}
+                if not all(_gs_number(v) for v in nums.values()):
+                    errors.append("%s needs numeric x/y/w/h "
+                                  "percentages" % where)
+                    continue
+                if not (0 <= nums["x_pct"] and 0 <= nums["y_pct"] and
+                        nums["w_pct"] > 0 and nums["h_pct"] > 0):
+                    errors.append("%s needs x/y >= 0 and w/h > 0"
+                                  % where)
+                elif (nums["x_pct"] + nums["w_pct"] > 100 or
+                        nums["y_pct"] + nums["h_pct"] > 100):
+                    errors.append("%s leaves the 100%% x 100%% frame"
+                                  % where)
+        margins = layout.get("safe_margins")
+        if not isinstance(margins, dict):
+            errors.append("section 5 (layout) safe_margins must be a "
+                          "dict")
+        else:
+            vals = {}
+            for side in ("top", "bottom", "left", "right"):
+                value = margins.get(side)
+                if not _gs_number(value) or not 0 <= value <= 50:
+                    errors.append("section 5 safe_margins.%s must be "
+                                  "a number 0–50" % side)
+                else:
+                    vals[side] = value
+            if len(vals) == 4:
+                if vals["top"] + vals["bottom"] >= 100:
+                    errors.append("section 5 safe margins top+bottom "
+                                  "must be < 100")
+                if vals["left"] + vals["right"] >= 100:
+                    errors.append("section 5 safe margins left+right "
+                                  "must be < 100")
+    elif "layout" in spec:
+        errors.append("layout must be a dict")
+
+    motion = spec.get("motion")
+    every_s = None
+    if isinstance(motion, dict):
+        every_s = motion.get("new_element_every_s")
+        if not _gs_number(every_s) or every_s <= 0:
+            errors.append("section 7 (motion) new_element_every_s "
+                          "must be a number > 0")
+            every_s = None
+        for field in ("signature_easing", "background_motion", "camera",
+                      "never_stands_still"):
+            value = motion.get(field)
+            if not (isinstance(value, str) and value.strip()):
+                errors.append("section 7 (motion) %s must be a "
+                              "non-empty string" % field)
+            elif value is not None:
+                _gs_check_vague(errors, "section 7 (motion) %s" % field,
+                                value)
+    elif "motion" in spec:
+        errors.append("motion must be a dict")
+
+    timeline = spec.get("timeline")
+    if not isinstance(timeline, list) or not timeline:
+        errors.append("section 6 (timeline) must be a non-empty list")
+    else:
+        seconds = []
+        for i, row in enumerate(timeline):
+            where = "section 6 row %d" % i
+            if not isinstance(row, dict):
+                errors.append("%s must be a dict" % where)
+                continue
+            second = row.get("second")
+            if not _gs_number(second) or second < 0:
+                errors.append("%s needs second >= 0" % where)
+                continue
+            seconds.append(second)
+            for field in ("what", "element_in", "element_out", "easing"):
+                if not (isinstance(row.get(field), str) and
+                        row[field].strip()):
+                    errors.append("%s needs a non-empty %r"
+                                  % (where, field))
+            length = row.get("length_s")
+            if not _gs_number(length) or length <= 0:
+                errors.append("%s needs length_s > 0" % where)
+            for flag in ("hook", "climax", "end_frame"):
+                if flag in row and not isinstance(row[flag], bool):
+                    errors.append("%s flag %r must be true/false"
+                                  % (where, flag))
+            if row.get("hook") is True and second <= 1.0:
+                hook_s = second
+            if row.get("climax") is True and climax_s is None:
+                climax_s = second
+            if row.get("end_frame") is True and end_frame_s is None:
+                end_frame_s = second
+        if seconds:
+            if seconds != sorted(seconds):
+                errors.append("section 6 rows must be in ascending "
+                              "second order")
+            if seconds[0] != 0.0:
+                errors.append("section 6 must start at 0.0 s")
+            if hook_s is None:
+                errors.append("section 6 needs a hook row in 0–1 s")
+            if climax_s is None:
+                errors.append("section 6 needs a climax row")
+            if end_frame_s is None:
+                errors.append("section 6 needs an end-frame row")
+            else:
+                last = timeline[-1]
+                if not (isinstance(last, dict) and
+                        last.get("end_frame") is True):
+                    errors.append("section 6 end-frame row must be "
+                                  "the last row")
+            if duration_s is not None:
+                last = timeline[-1]
+                if (isinstance(last, dict) and
+                        _gs_number(last.get("second")) and
+                        _gs_number(last.get("length_s")) and
+                        last["second"] + last["length_s"] <
+                        duration_s - 1e-9):
+                    errors.append("section 6 ends at %.2f s but the "
+                                  "spec lasts %.2f s"
+                                  % (last["second"] + last["length_s"],
+                                     duration_s))
+            if every_s is not None and len(seconds) > 1:
+                for a, b in zip(seconds, seconds[1:]):
+                    if b - a > every_s + 1e-9:
+                        errors.append("section 6 gap %.2f s between "
+                                      "%.2f s and %.2f s exceeds "
+                                      "new_element_every_s %.2f s"
+                                      % (b - a, a, b, every_s))
+                        break
+
+    build = spec.get("build")
+    if isinstance(build, dict):
+        parts = build.get("parts")
+        if not isinstance(parts, dict) or not parts:
+            errors.append("section 8 (build) parts must be a non-empty "
+                          "dict")
+        else:
+            for part, technique in parts.items():
+                if not (isinstance(part, str) and part.strip()):
+                    errors.append("section 8 (build) part names must "
+                                  "be non-empty strings")
+                if technique not in GUIDANCE_SPEC_TECHNIQUES:
+                    errors.append("section 8 part %r technique must "
+                                  "be one of %s"
+                                  % (part, ", ".join(
+                                      GUIDANCE_SPEC_TECHNIQUES)))
+        for key in ("procedural", "formulas"):
+            if not _gs_str_list(build.get(key)):
+                errors.append("section 8 (build) %s must be a "
+                              "non-empty list of strings" % key)
+    elif "build" in spec:
+        errors.append("build must be a dict")
+
+    sound = spec.get("sound")
+    if isinstance(sound, dict):
+        for field in ("music", "voice"):
+            if not (isinstance(sound.get(field), str) and
+                    sound[field].strip()):
+                errors.append("section 9 (sound) %s must be a "
+                              "non-empty string" % field)
+        if not isinstance(sound.get("sfx"), list) or not all(
+                isinstance(v, str) for v in sound["sfx"]):
+            errors.append("section 9 (sound) sfx must be a list of "
+                          "strings")
+    elif "sound" in spec:
+        errors.append("sound must be a dict")
+
+    long_content = spec.get("long_content")
+    if isinstance(long_content, dict):
+        for key in ("repeat_scenes", "stays", "transitions"):
+            if not isinstance(long_content.get(key), list) or not all(
+                    isinstance(v, str) and v.strip()
+                    for v in long_content[key]):
+                errors.append("section 10 (long content) %s must be a "
+                              "list of non-empty strings" % key)
+        if (duration_s is not None and duration_s > 8 and
+                not long_content.get("repeat_scenes")):
+            errors.append("section 10 needs repeat_scenes when the "
+                          "spec runs longer than 8 s")
+    elif "long_content" in spec:
+        errors.append("long_content must be a dict")
+
+    donts = spec.get("donts")
+    if not _gs_str_list(donts):
+        errors.append("section 11 (don'ts) must be a list of non-empty "
+                      "strings")
+    elif not 3 <= len(donts) <= 6:
+        errors.append("section 11 (don'ts) must have 3–6 entries, got "
+                      "%d" % len(donts))
+    else:
+        for item in donts:
+            _gs_check_vague(errors, "section 11 (don'ts)", item)
+
+    self_check = spec.get("self_check")
+    if not _gs_str_list(self_check):
+        errors.append("section 12 (self-check) must be a list of "
+                      "non-empty strings")
+    elif not 5 <= len(self_check) <= 8:
+        errors.append("section 12 (self-check) must have 5–8 entries, "
+                      "got %d" % len(self_check))
+    else:
+        for item in self_check:
+            if not item.rstrip().endswith("?"):
+                errors.append("section 12 (self-check) %r is not a "
+                              "yes/no question (must end with '?')"
+                              % item)
+            _gs_check_vague(errors, "section 12 (self-check)", item)
+
+    line_count = None
+    if not errors:
+        line_count = len(_render_guidance_spec_text(spec).splitlines())
+        if not GUIDANCE_SPEC_LINE_MIN <= line_count <= \
+                GUIDANCE_SPEC_LINE_MAX:
+            warnings.append("rendered spec is %d lines (format: "
+                            "%d–%d)" % (line_count,
+                                        GUIDANCE_SPEC_LINE_MIN,
+                                        GUIDANCE_SPEC_LINE_MAX))
+    return {"ok": not errors, "errors": errors, "warnings": warnings,
+            "line_count": line_count, "sections": len(
+                GUIDANCE_SPEC_SECTIONS),
+            "hook_s": hook_s, "climax_s": climax_s,
+            "end_frame_s": end_frame_s, "duration_s": duration_s}
+
+
+def build_guidance_spec(spec):
+    """Validate a guidance-spec dict and return a copy of it.
+
+    Raises ValueError naming the first violation — nothing is guessed
+    or defaulted: every required field must be present and in range.
+    """
+    check = guidance_spec_check(spec)
+    if not check["ok"]:
+        raise ValueError("invalid guidance spec: " +
+                         "; ".join(check["errors"]))
+    return copy.deepcopy(spec)
+
+
+def _render_guidance_spec_text(spec):
+    """Render a validated spec as GUIDANCE-SPEC.md markdown."""
+    fm = spec["frontmatter"]
+    lines = ["---",
+             "id: %s" % fm["id"],
+             "title: %s" % fm["title"],
+             "category: %s" % fm["category"],
+             "genre: %s" % fm["genre"],
+             "technique: %s" % fm["technique"],
+             "difficulty: %d" % fm["difficulty"],
+             "aspect: %s" % fm["aspect"],
+             "duration_s: %s" % fm["duration_s"],
+             "narration: %s" % ("true" if fm["narration"] else "false"),
+             "---", "",
+             "# %s" % fm["title"], "",
+             "## 1. One line",
+             spec["one_line"], "",
+             "## 2. Fits which content",
+             "Fits:"]
+    lines += ["- %s" % item for item in spec["fits"]]
+    lines.append("Does not fit:")
+    lines += ["- %s" % item for item in spec["doesnt_fit"]]
+    lines += ["",
+              "## 3. Content slots",
+              "| name | required | limits | type | example |",
+              "| --- | --- | --- | --- | --- |"]
+    for slot in spec["slots"]:
+        lines.append("| %s | %s | %s | %s | %s |"
+                     % (slot["name"],
+                        "yes" if slot["required"] else "no",
+                        slot["limits"], slot["type"], slot["example"]))
+    visual = spec["visual"]
+    lines += ["",
+              "## 4. Visual style",
+              "Palette:"]
+    lines += ["- `%s` — %s" % (ink["hex"], ink["role"])
+              for ink in visual["palette"]]
+    lines += ["Font: %s" % visual["font"],
+              "Texture: %s" % visual["texture"],
+              "Line: %s" % visual["line"],
+              "Light: %s" % visual["light"],
+              "Grain: %s" % visual["grain"],
+              "Depth: %s" % visual["depth"], "",
+              "## 5. Layout",
+              "| zone | x% | y% | w% | h% |",
+              "| --- | --- | --- | --- | --- |"]
+    for zone in spec["layout"]["zones"]:
+        lines.append("| %s | %s | %s | %s | %s |"
+                     % (zone["name"], zone["x_pct"], zone["y_pct"],
+                        zone["w_pct"], zone["h_pct"]))
+    margins = spec["layout"]["safe_margins"]
+    lines.append("Safe margins: top %s%%, bottom %s%%, left %s%%, "
+                 "right %s%%" % (margins["top"], margins["bottom"],
+                                 margins["left"], margins["right"]))
+    lines += ["",
+              "## 6. Timeline",
+              "| second | what happens | element in | element out | "
+              "easing | length_s | flags |",
+              "| --- | --- | --- | --- | --- | --- | --- |"]
+    for row in spec["timeline"]:
+        flags = ", ".join(flag for flag in ("hook", "climax",
+                                            "end_frame")
+                          if row.get(flag))
+        lines.append("| %s | %s | %s | %s | %s | %s | %s |"
+                     % (row["second"], row["what"], row["element_in"],
+                        row["element_out"], row["easing"],
+                        row["length_s"], flags or "—"))
+    motion = spec["motion"]
+    lines += ["",
+              "## 7. Motion rules",
+              "- A new element arrives at least every %s s."
+              % motion["new_element_every_s"],
+              "- Signature easing: %s." % motion["signature_easing"],
+              "- Background motion: %s." % motion["background_motion"],
+              "- Camera: %s." % motion["camera"],
+              "- Never stands still: %s."
+              % motion["never_stands_still"], "",
+              "## 8. How to build in code",
+              "Parts:"]
+    lines += ["- %s: %s" % (part, technique)
+              for part, technique in spec["build"]["parts"].items()]
+    lines.append("Procedural texture tricks:")
+    lines += ["- %s" % item for item in spec["build"]["procedural"]]
+    lines.append("Formulas:")
+    lines += ["- %s" % item for item in spec["build"]["formulas"]]
+    sound = spec["sound"]
+    lines += ["",
+              "## 9. Sound",
+              "Music: %s" % sound["music"],
+              "SFX:"]
+    lines += ["- %s" % item for item in sound["sfx"]]
+    lines += ["Voice: %s" % sound["voice"], "",
+              "## 10. When content runs longer than 8 s"]
+
+    def _list_or_none(label, items):
+        lines.append("%s:" % label)
+        if items:
+            lines.extend("- %s" % item for item in items)
+        else:
+            lines.append("- (none — not needed at %s s)"
+                         % fm["duration_s"])
+
+    _list_or_none("Repeat scenes",
+                  spec["long_content"]["repeat_scenes"])
+    _list_or_none("Stays", spec["long_content"]["stays"])
+    _list_or_none("Transitions", spec["long_content"]["transitions"])
+    lines += ["",
+              "## 11. Don'ts"]
+    lines += ["- %s" % item for item in spec["donts"]]
+    lines += ["",
+              "## 12. Self-check"]
+    lines += ["%d. %s" % (i + 1, item)
+              for i, item in enumerate(spec["self_check"])]
+    return "\n".join(lines) + "\n"
+
+
+def guidance_spec_text(spec):
+    """Render a guidance spec as GUIDANCE-SPEC.md markdown.
+
+    Raises ValueError on an invalid spec (see
+    ``build_guidance_spec``). Deterministic: the same spec renders
+    the same text.
+    """
+    return _render_guidance_spec_text(build_guidance_spec(spec))
+
+
+def guidance_spec_report(spec):
+    """One-call verdict + render: {"ok", "errors", "warnings",
+    "line_count", "sections", "hook_s", "climax_s", "end_frame_s",
+    "duration_s", "markdown"}. ``markdown`` is None when the spec is
+    invalid."""
+    check = guidance_spec_check(spec)
+    report = dict(check)
+    report["markdown"] = (_render_guidance_spec_text(spec)
+                          if check["ok"] else None)
+    return report
+
+
+def demo_guidance_spec():
+    """The demo spec: a gold-Amiri title-card style for lyric/dua
+    reels (9:16, 8 s, DOM) — the Pen's own production look, written
+    as a guidance spec."""
+    return {
+        "frontmatter": {
+            "id": "gold-amiri-title",
+            "title": "Gold Amiri Title",
+            "category": "faceless",
+            "genre": "lyric-video",
+            "technique": "dom",
+            "difficulty": 2,
+            "aspect": "9:16",
+            "duration_s": 8.0,
+            "narration": False,
+        },
+        "one_line": "Gold Amiri title card: one gold keyword blooms "
+                    "inside a cream title over 8 seconds.",
+        "fits": ["dua reels with one short line",
+                 "lyric videos with a single keyword per line",
+                 "title cards over a plain paper background"],
+        "doesnt_fit": ["talking-head footage with a moving face"],
+        "slots": [
+            {"name": "title", "required": True,
+             "limits": "≤ 2 lines, ≤ 24 chars/line", "type": "text",
+             "example": "يا رب"},
+            {"name": "subtitle", "required": False,
+             "limits": "≤ 40 chars", "type": "text",
+             "example": "دعاء الصباح"},
+            {"name": "keyword", "required": True,
+             "limits": "1 word", "type": "text",
+             "example": "النور"},
+        ],
+        "visual": {
+            "palette": [
+                {"hex": "#C9A227", "role": "gold (keyword)"},
+                {"hex": "#F5EBD7", "role": "cream (paper)"},
+                {"hex": "#1A1A1A", "role": "ink (title)"},
+            ],
+            "font": "Amiri Bold",
+            "texture": "paper grain at 2% opacity",
+            "line": "2 px gold rule under the keyword",
+            "light": "soft top light, no hard shadow",
+            "grain": 0.02,
+            "depth": "title floats 8 px over the paper",
+        },
+        "layout": {
+            "zones": [
+                {"name": "title", "x_pct": 8, "y_pct": 10,
+                 "w_pct": 84, "h_pct": 25},
+                {"name": "subtitle", "x_pct": 12, "y_pct": 38,
+                 "w_pct": 76, "h_pct": 8},
+                {"name": "keyword", "x_pct": 30, "y_pct": 55,
+                 "w_pct": 40, "h_pct": 12},
+            ],
+            "safe_margins": {"top": 5, "bottom": 5, "left": 5,
+                             "right": 5},
+        },
+        "timeline": [
+            {"second": 0.0, "what": "title scales in from 96%",
+             "element_in": "title", "element_out": "—",
+             "easing": "ease-out cubic", "length_s": 1.0,
+             "hook": True},
+            {"second": 1.0, "what": "subtitle fades in",
+             "element_in": "subtitle", "element_out": "—",
+             "easing": "ease-out", "length_s": 1.0},
+            {"second": 4.0, "what": "keyword turns gold and pulses",
+             "element_in": "keyword", "element_out": "—",
+             "easing": "ease-in-out", "length_s": 1.0,
+             "climax": True},
+            {"second": 7.0, "what": "full title held for the end",
+             "element_in": "—", "element_out": "—",
+             "easing": "linear", "length_s": 1.0,
+             "end_frame": True},
+        ],
+        "motion": {
+            "new_element_every_s": 3.0,
+            "signature_easing": "ease-out cubic",
+            "background_motion": "paper grain drifts slowly",
+            "camera": "static 9:16, no pan",
+            "never_stands_still": "grain and keyword shimmer move "
+                                   "on every frame",
+        },
+        "build": {
+            "parts": {"title": "dom", "keyword": "dom",
+                      "grain": "canvas2d"},
+            "procedural": ["paper grain: seeded value noise at 2% "
+                           "opacity",
+                           "gold shimmer: sine pulse on keyword "
+                           "opacity"],
+            "formulas": ["keyword scale = 1 + 0.06 * sin(2π t / 2)",
+                         "title y = 10% + 2% * ease_out(t)"],
+        },
+        "sound": {
+            "music": "soft oud pad, −20 LUFS bed",
+            "sfx": ["paper rustle at 0.0 s",
+                    "soft chime at 4.0 s"],
+            "voice": "none — on-screen text only",
+        },
+        "long_content": {
+            "repeat_scenes": [],
+            "stays": ["title + keyword"],
+            "transitions": ["crossfade 0.3 s"],
+        },
+        "donts": ["never put the keyword in a second colour",
+                  "never let the title exceed 2 lines",
+                  "never freeze the grain — a still frame is a "
+                  "broken frame",
+                  "never use a font without Arabic glyphs"],
+        "self_check": [
+            "Does the gold keyword appear in the first 1 s?",
+            "Is the title 2 lines or fewer?",
+            "Does the grain move on every frame?",
+            "Is the keyword the only gold element?",
+            "Does the end frame hold the full title?",
+            "Is every letter inside the 5% safe margins?",
+        ],
+    }
+
+
 def _test_image(size=(480, 270)):
     """A synthetic test picture: sky gradient, sun, mountains, water."""
     w, h = size
@@ -717,6 +1435,26 @@ def main():
         print("unknown style correctly rejected:", e)
     else:
         raise AssertionError("unknown style was not rejected")
+    # guidance-spec demo: validate, render, keep the proof files
+    spec = demo_guidance_spec()
+    check = guidance_spec_check(spec)
+    assert check["ok"], check["errors"]
+    text = guidance_spec_text(spec)
+    out_dir = os.path.join(here, "film_styles_out")
+    os.makedirs(out_dir, exist_ok=True)
+    md_path = os.path.join(out_dir, "guidance_spec_proof.md")
+    with open(md_path, "w", encoding="utf-8") as f:
+        f.write(text)
+    proof = {"spec": spec, "check": check,
+             "markdown_sha256": hashlib.sha256(
+                 text.encode("utf-8")).hexdigest()}
+    json_path = os.path.join(out_dir, "guidance_spec_proof.json")
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(proof, f, indent=2, sort_keys=True,
+                  ensure_ascii=False)
+        f.write("\n")
+    print("wrote", md_path, "(%d lines)" % check["line_count"])
+    print("wrote", json_path, proof["markdown_sha256"][:8])
     return 0
 
 
