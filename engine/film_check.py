@@ -1239,7 +1239,7 @@ def what_if_stills_check(board):
 
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
-                     what_if=False, live_lyrics=None):
+                     what_if=False, live_lyrics=None, lyric_gap_plan=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -1254,7 +1254,11 @@ def check_storyboard(board, layers=(), shot_tests=None,
     self-check (:func:`what_if_stills_check`) as well.
     ``live_lyrics`` is a :func:`film_typography.live_lyrics_plan`
     dict; when given, the live-lyrics scroll rules are checked too.
-    Returns a list of :class:`Finding`.
+    ``lyric_gap_plan`` is a :func:`film_pipeline.gap_treatment_plan`
+    dict; when given, every instrumental gap's treatment is checked
+    (class matches length, long gaps record their inherited question,
+    drivers, cues, mechanism and motif, timeline tiles within half a
+    frame). Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
     findings = []
@@ -1285,18 +1289,28 @@ def check_storyboard(board, layers=(), shot_tests=None,
             findings.append(Finding(
                 "live_lyrics_scroll", "error", 0.0, duration, "",
                 message, "fix the scroll plan in film_typography"))
+    if lyric_gap_plan is not None:
+        from film_pipeline import gap_treatment_check
+        for violation in gap_treatment_check(lyric_gap_plan):
+            findings.append(Finding(
+                "lyric_gap_treatment", "error",
+                violation["start_seconds"], violation["end_seconds"], "",
+                "gap %d: %s" % (violation["gap_index"],
+                                violation["message"]),
+                "fix the gap treatment plan in film_pipeline"))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
 
 def check_report(board, layers=(), shot_tests=None,
                  frozen_signatures=None, fps=30, cinema_plans=None,
-                 what_if=False, live_lyrics=None) -> dict:
+                 what_if=False, live_lyrics=None, lyric_gap_plan=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
                                 cinema_plans=cinema_plans, what_if=what_if,
-                                live_lyrics=live_lyrics)
+                                live_lyrics=live_lyrics,
+                                lyric_gap_plan=lyric_gap_plan)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

@@ -156,6 +156,16 @@ __all__ = [
     "motion_card_beat_plan",
     "thumbnail_ab_plan",
     "lyric_gap_coverage_plan",
+    "GAP_FINISH_MAX_S",
+    "GAP_COMPACT_MAX_S",
+    "GAP_MINI_MAX_S",
+    "GAP_FINISH_TECHNIQUES",
+    "GAP_MINI_PHASES",
+    "GAP_CLOSURE_PHASES",
+    "GAP_LONG_REQUIRED_FIELDS",
+    "classify_lyric_gap",
+    "gap_treatment_check",
+    "gap_treatment_plan",
     "lyric_text_safety_plan",
     "lyric_scene_anchor_plan",
     "chunked_render_stream_plan",
@@ -5512,6 +5522,274 @@ def lyric_gap_coverage_plan(lines, duration_seconds):
             "coverage": round((lyric_time + gap_time) / dur, 4),
             "master_song_untouched": True, "local_only": True,
             "paid_routes": False}
+
+
+# Gap-treatment table (lyric-video-director model, MIT; model + numbers
+# only, no code copied). A gap is classified by its length: under 1.5 s
+# the outgoing choreography is finished inside the lyric shot; 1.5-3 s
+# gets a compact visual answer plus a causal setup; 3-8 s is one
+# complete wordless mini-shot; over 8 s is a multi-shot narrative with
+# a full layout refresh. An outro is always a measured closure.
+GAP_FINISH_MAX_S = 1.5
+GAP_COMPACT_MAX_S = 3.0
+GAP_MINI_MAX_S = 8.0
+GAP_FINISH_TECHNIQUES = ("tear", "stamp", "fold", "blink", "rebound",
+                         "collapse", "clear")
+GAP_MINI_PHASES = ("inherited-question", "setup", "development",
+                   "payoff", "handoff")
+GAP_CLOSURE_PHASES = ("hold", "resolve", "fade")
+GAP_LONG_REQUIRED_FIELDS = ("inherited_question", "audible_drivers",
+                            "cue_times", "visual_mechanism", "motif_reuse")
+
+
+def classify_lyric_gap(duration_s, kind="interlude"):
+    """Classify one instrumental gap by the lyric-video-director table.
+
+    Model only, original code: ``kind`` is one of "intro", "interlude",
+    "outro" (the kinds :func:`lyric_gap_coverage_plan` emits). An
+    outro is always a measured closure; every other gap is classified
+    by length: under 1.5 s finish the outgoing choreography inside the
+    lyric shot (no new scene, one of the seven finish techniques);
+    1.5-3 s a compact visual answer plus a causal setup; 3-8 s one
+    complete wordless mini-shot in five phases; over 8 s a multi-shot
+    narrative with the same five phases plus a full layout refresh.
+    Long gaps (mini-shot / multi-shot) must record an inherited
+    dramatic question, the audible drivers, their cue times, the
+    visual mechanism and the motif reuse -- see
+    ``GAP_LONG_REQUIRED_FIELDS``. Returns the class plus its spec;
+    renders nothing.
+    """
+    duration = float(duration_s)
+    if duration < 0:
+        raise ValueError("gap duration must not be negative")
+    if kind not in ("intro", "interlude", "outro"):
+        raise ValueError("gap kind must be intro, interlude or outro")
+    if kind == "outro":
+        return {"class": "closure", "kind": kind,
+                "duration_seconds": round(duration, 3),
+                "new_scene": False, "phases": GAP_CLOSURE_PHASES,
+                "techniques": (), "required_fields": ()}
+    if duration < GAP_FINISH_MAX_S:
+        return {"class": "finish-in-shot", "kind": kind,
+                "duration_seconds": round(duration, 3),
+                "new_scene": False, "phases": (),
+                "techniques": GAP_FINISH_TECHNIQUES,
+                "required_fields": ()}
+    if duration < GAP_COMPACT_MAX_S:
+        return {"class": "compact-answer", "kind": kind,
+                "duration_seconds": round(duration, 3),
+                "new_scene": False,
+                "phases": ("compact-answer", "causal-setup"),
+                "techniques": (), "required_fields": ()}
+    if duration <= GAP_MINI_MAX_S:
+        return {"class": "mini-shot", "kind": kind,
+                "duration_seconds": round(duration, 3),
+                "new_scene": True, "phases": GAP_MINI_PHASES,
+                "techniques": (),
+                "required_fields": GAP_LONG_REQUIRED_FIELDS}
+    return {"class": "multi-shot", "kind": kind,
+            "duration_seconds": round(duration, 3),
+            "new_scene": True,
+            "phases": GAP_MINI_PHASES + ("layout-refresh",),
+            "techniques": (),
+            "required_fields": GAP_LONG_REQUIRED_FIELDS}
+
+
+def gap_treatment_check(plan):
+    """Validate a :func:`gap_treatment_plan` dict; list of violations.
+
+    Each violation is a dict with ``gap_index``, ``start_seconds``,
+    ``end_seconds`` and ``message``. An empty list means the plan is
+    sound: every gap's class matches its length and kind, every long
+    gap records its inherited question, audible drivers, cue times,
+    visual mechanism and motif reuse, and the gaps tile the song with
+    the lyric lines -- the first span starts at 0, the last ends at
+    the exact duration, neighbours meet within half a frame, no
+    positive hole and no accidental overlap. When the plan carries an
+    ``ok`` flag it must agree with the violations found. Returns []
+    when the plan passes.
+    """
+    violations = []
+
+    def _bad(index, start, end, message):
+        violations.append({"gap_index": int(index),
+                           "start_seconds": round(float(start), 3),
+                           "end_seconds": round(float(end), 3),
+                           "message": str(message)})
+
+    if not isinstance(plan, dict):
+        return [{"gap_index": -1, "start_seconds": 0.0, "end_seconds": 0.0,
+                 "message": "gap treatment plan must be a dict"}]
+    fps = plan.get("fps")
+    duration = plan.get("duration_seconds")
+    treatments = plan.get("treatments")
+    lines = plan.get("lines")
+    if not isinstance(fps, (int, float)) or float(fps) <= 0:
+        _bad(-1, 0.0, 0.0, "plan fps must be positive")
+        return violations
+    if not isinstance(duration, (int, float)) or float(duration) <= 0:
+        _bad(-1, 0.0, 0.0, "plan duration_seconds must be positive")
+        return violations
+    if not isinstance(treatments, list):
+        _bad(-1, 0.0, float(duration), "plan treatments must be a list")
+        return violations
+    fps = float(fps)
+    duration = float(duration)
+    tol = 0.5 / fps
+    for i, treatment in enumerate(treatments):
+        if not isinstance(treatment, dict):
+            _bad(i, 0.0, 0.0, "gap treatment must be a dict")
+            continue
+        start = treatment.get("start_seconds")
+        end = treatment.get("end_seconds")
+        dur = treatment.get("duration_seconds")
+        kind = treatment.get("kind", "interlude")
+        if not all(isinstance(v, (int, float))
+                   for v in (start, end, dur)):
+            _bad(i, 0.0, 0.0, "gap needs start/end/duration seconds")
+            continue
+        start, end, dur = float(start), float(end), float(dur)
+        if abs(dur - (end - start)) > 0.001:
+            _bad(i, start, end,
+                 "gap duration_seconds %.3f does not match end-start %.3f"
+                 % (dur, end - start))
+        try:
+            expected = classify_lyric_gap(dur, kind)
+        except ValueError as exc:
+            _bad(i, start, end, str(exc))
+            continue
+        if treatment.get("class") != expected["class"]:
+            _bad(i, start, end,
+                 "gap class %r does not match duration %.3f s and kind %r "
+                 "(expected %r)"
+                 % (treatment.get("class"), dur, kind,
+                    expected["class"]))
+        if tuple(treatment.get("phases") or ()) != expected["phases"]:
+            _bad(i, start, end,
+                 "gap phases %r do not match class %r (expected %r)"
+                 % (treatment.get("phases"), expected["class"],
+                    expected["phases"]))
+        for field in expected["required_fields"]:
+            value = treatment.get(field)
+            if value is None or value == "" or value == []:
+                _bad(i, start, end,
+                     "gap is missing required field %r for class %r"
+                     % (field, expected["class"]))
+        cues = treatment.get("cue_times")
+        if cues is not None:
+            if not isinstance(cues, (list, tuple)):
+                _bad(i, start, end, "cue_times must be a list")
+            else:
+                for cue in cues:
+                    if (not isinstance(cue, (int, float))
+                            or not start - 1e-9 <= float(cue) <= end + 1e-9):
+                        _bad(i, start, end,
+                             "cue time %r is outside gap %.3f-%.3f s"
+                             % (cue, start, end))
+    spans = []
+    for line in lines or []:
+        if isinstance(line, dict):
+            spans.append((float(line.get("start_seconds", 0.0)),
+                          float(line.get("end_seconds", 0.0)), "line"))
+    for i, treatment in enumerate(treatments):
+        if isinstance(treatment, dict):
+            spans.append((float(treatment.get("start_seconds", 0.0)),
+                          float(treatment.get("end_seconds", 0.0)),
+                          "gap %d" % i))
+    spans.sort(key=lambda s: s[0])
+    if spans:
+        if abs(spans[0][0]) > tol:
+            _bad(-1, 0.0, spans[0][0],
+                 "timeline starts at %.3f s, not 0" % spans[0][0])
+        if abs(spans[-1][1] - duration) > tol:
+            _bad(-1, spans[-1][1], duration,
+                 "timeline ends at %.3f s, not %.3f s"
+                 % (spans[-1][1], duration))
+        for (prev_end, _label), (next_start, _end, next_label) in zip(
+                ((s[1], s[2]) for s in spans),
+                ((s[0], s[1], s[2]) for s in spans[1:])):
+            hole = next_start - prev_end
+            if hole > tol:
+                _bad(-1, prev_end, next_start,
+                     "timeline hole of %.3f s between %s and %s"
+                     % (hole, _label, next_label))
+            elif hole < -tol:
+                _bad(-1, next_start, prev_end,
+                     "timeline overlap of %.3f s between %s and %s"
+                     % (-hole, _label, next_label))
+    ok = plan.get("ok")
+    if ok is not None:
+        if bool(ok) and violations:
+            _bad(-1, 0.0, duration,
+                 "plan claims ok but has %d violation(s)" % len(violations))
+        elif not bool(ok) and not violations:
+            _bad(-1, 0.0, duration,
+                 "plan claims not ok but no violation was found")
+    return violations
+
+
+def gap_treatment_plan(coverage_plan, fps=30, treatments=None):
+    """Attach a treatment to every gap of a lyric-gap coverage plan.
+
+    Model only, original code: ``coverage_plan`` is the output of
+    :func:`lyric_gap_coverage_plan` (lyric lines plus the gaps that
+    tile the song with them). ``treatments`` is an optional list,
+    parallel to the plan's gaps, of dicts carrying the long-gap
+    fields (inherited question, audible drivers, cue times, visual
+    mechanism, motif reuse); the same fields may also sit on the gap
+    dict itself, and the explicit list wins. Each gap is classified
+    by :func:`classify_lyric_gap` and the whole plan is checked by
+    :func:`gap_treatment_check`; the returned plan carries the
+    treatments, the lines, and any violations. ``ok`` is True only
+    when the timeline tiles exactly (within half a frame) and every
+    long gap records its required fields. Plan only; renders nothing.
+    """
+    if not isinstance(coverage_plan, dict):
+        raise ValueError("coverage_plan must be a lyric_gap_coverage_plan dict")
+    for key in ("lines", "gaps", "duration_seconds"):
+        if key not in coverage_plan:
+            raise ValueError("coverage_plan is missing %r" % key)
+    fps = float(fps)
+    if fps <= 0:
+        raise ValueError("fps must be positive")
+    gaps = coverage_plan["gaps"]
+    if treatments is not None:
+        if len(treatments) != len(gaps):
+            raise ValueError("treatments must be parallel to the gaps")
+        for entry in treatments:
+            if entry is not None and not isinstance(entry, dict):
+                raise ValueError("each treatment must be a dict or None")
+    built = []
+    for i, gap in enumerate(gaps):
+        duration = float(gap["end_seconds"]) - float(gap["start_seconds"])
+        spec = classify_lyric_gap(duration, gap.get("kind", "interlude"))
+        entry = {"gap_index": i, "kind": gap.get("kind", "interlude"),
+                 "start_seconds": round(float(gap["start_seconds"]), 3),
+                 "end_seconds": round(float(gap["end_seconds"]), 3),
+                 "duration_seconds": round(duration, 3),
+                 "class": spec["class"], "new_scene": spec["new_scene"],
+                 "phases": spec["phases"],
+                 "techniques": spec["techniques"],
+                 "required_fields": spec["required_fields"]}
+        for field in GAP_LONG_REQUIRED_FIELDS:
+            if field in gap:
+                entry[field] = gap[field]
+        if treatments is not None and treatments[i]:
+            entry.update(treatments[i])
+        built.append(entry)
+    plan = {"ok": None, "fps": fps,
+            "half_frame_seconds": round(0.5 / fps, 4),
+            "duration_seconds": round(float(coverage_plan["duration_seconds"]), 3),
+            "line_count": len(coverage_plan["lines"]),
+            "gap_count": len(gaps),
+            "lines": coverage_plan["lines"],
+            "treatments": built,
+            "coverage": coverage_plan.get("coverage", 1.0),
+            "master_song_untouched": True, "local_only": True,
+            "paid_routes": False}
+    plan["violations"] = gap_treatment_check(plan)
+    plan["ok"] = not plan["violations"]
+    return plan
 
 
 def lyric_text_safety_plan(source_lines, rendered_lines):

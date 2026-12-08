@@ -2087,6 +2087,152 @@ def test_lyric_plans_reject_bad():
         except ValueError: pass
 
 
+def _gap_song_lines():
+    return [
+        {"text": "وحبك قد عنيا", "start_seconds": 2.0, "end_seconds": 5.0},
+        {"text": "حتى أكتر منها شوية", "start_seconds": 5.8,
+         "end_seconds": 8.8},
+        {"text": "واسألها انت وحلفها", "start_seconds": 10.8,
+         "end_seconds": 13.8},
+        {"text": "على طول هتقولك هي", "start_seconds": 23.8,
+         "end_seconds": 26.8},
+        {"text": "انت وبس اللي حبيبي", "start_seconds": 29.8,
+         "end_seconds": 32.8},
+        {"text": "من وجودك", "start_seconds": 35.8, "end_seconds": 38.8},
+    ]
+
+
+def _gap_song_long_fields():
+    return [None, None, None,
+            {"inherited_question": "هل تصدقها حين تحلف؟",
+             "audible_drivers": ["عود", "إيقاع خفيف"],
+             "cue_times": [15.0, 18.5, 21.0],
+             "visual_mechanism": "غرفة مصغرة تتبدل إضاءتها مع كل إيقاع",
+             "motif_reuse": "الوردة الحمراء تعود في كل مشهد"},
+            {"inherited_question": "من هو حبيبها الوحيد؟",
+             "audible_drivers": ["صوت المغني وحده"],
+             "cue_times": [28.0],
+             "visual_mechanism": "اقتراب بطيء من الوجهين",
+             "motif_reuse": "الوشاح القرمزي"},
+            {"inherited_question": "هل يبقى معها؟",
+             "audible_drivers": ["وتر أخير"],
+             "cue_times": [34.0],
+             "visual_mechanism": "الكاميرا تدور حولهما",
+             "motif_reuse": "الوشاح القرمزي"},
+            None]
+
+
+def _gap_song_plan():
+    from film_pipeline import gap_treatment_plan, lyric_gap_coverage_plan
+    coverage = lyric_gap_coverage_plan(_gap_song_lines(), 40)
+    return gap_treatment_plan(coverage,
+                              treatments=_gap_song_long_fields())
+
+
+def test_classify_lyric_gap_boundaries():
+    from film_pipeline import (GAP_FINISH_TECHNIQUES,
+                               GAP_LONG_REQUIRED_FIELDS, GAP_MINI_PHASES,
+                               classify_lyric_gap)
+    assert classify_lyric_gap(0.8)["class"] == "finish-in-shot"
+    assert classify_lyric_gap(1.49)["class"] == "finish-in-shot"
+    assert classify_lyric_gap(1.5)["class"] == "compact-answer"
+    assert classify_lyric_gap(2.99)["class"] == "compact-answer"
+    assert classify_lyric_gap(3.0)["class"] == "mini-shot"
+    assert classify_lyric_gap(8.0)["class"] == "mini-shot"
+    assert classify_lyric_gap(8.01)["class"] == "multi-shot"
+    assert classify_lyric_gap(12.0, "outro")["class"] == "closure"
+    assert classify_lyric_gap(0.4, "outro")["class"] == "closure"
+    assert classify_lyric_gap(2.0, "intro")["class"] == "compact-answer"
+    assert classify_lyric_gap(1.0)["techniques"] == GAP_FINISH_TECHNIQUES
+    assert classify_lyric_gap(1.0)["new_scene"] is False
+    assert classify_lyric_gap(5.0)["phases"] == GAP_MINI_PHASES
+    assert classify_lyric_gap(9.0)["phases"] == \
+        GAP_MINI_PHASES + ("layout-refresh",)
+    assert classify_lyric_gap(5.0)["new_scene"] is True
+    assert classify_lyric_gap(5.0)["required_fields"] == \
+        GAP_LONG_REQUIRED_FIELDS
+    assert classify_lyric_gap(1.0)["required_fields"] == ()
+    for fn in (lambda: classify_lyric_gap(-1),
+               lambda: classify_lyric_gap(1, "bridge")):
+        try:
+            fn(); raise AssertionError("bad lyric gap")
+        except ValueError:
+            pass
+
+
+def test_gap_treatment_plan_happy():
+    from film_pipeline import gap_treatment_check
+    plan = _gap_song_plan()
+    assert plan["ok"] is True and plan["violations"] == []
+    assert [t["class"] for t in plan["treatments"]] == [
+        "compact-answer", "finish-in-shot", "compact-answer", "multi-shot",
+        "mini-shot", "mini-shot", "closure"]
+    assert plan["coverage"] == 1.0 and plan["gap_count"] == 7
+    assert gap_treatment_check(plan) == []
+
+
+def test_gap_treatment_plan_missing_long_fields():
+    from film_pipeline import gap_treatment_check, gap_treatment_plan, \
+        lyric_gap_coverage_plan
+    coverage = lyric_gap_coverage_plan(_gap_song_lines(), 40)
+    plan = gap_treatment_plan(coverage)
+    assert plan["ok"] is False
+    missing = [v for v in plan["violations"]
+               if "motif_reuse" in v["message"]]
+    assert len(missing) == 3
+    assert sorted(v["gap_index"] for v in missing) == [3, 4, 5]
+    assert len(plan["violations"]) == 15
+    assert gap_treatment_check(plan)
+
+
+def test_gap_treatment_plan_rejects_bad_inputs():
+    from film_pipeline import gap_treatment_plan, lyric_gap_coverage_plan
+    coverage = lyric_gap_coverage_plan(_gap_song_lines(), 40)
+    for fn in (lambda: gap_treatment_plan({}),
+               lambda: gap_treatment_plan(coverage, fps=0),
+               lambda: gap_treatment_plan(coverage, treatments=[None]),
+               lambda: gap_treatment_plan(coverage, treatments=["x"] * 7)):
+        try:
+            fn(); raise AssertionError("bad gap treatment plan")
+        except ValueError:
+            pass
+
+
+def test_gap_treatment_check_cue_times_and_class():
+    import copy
+    from film_pipeline import gap_treatment_check
+    plan = _gap_song_plan()
+    bad = copy.deepcopy(plan)
+    bad["treatments"][3]["cue_times"] = [25.0]
+    violations = gap_treatment_check(bad)
+    assert any("cue time" in v["message"] for v in violations)
+    bad = copy.deepcopy(plan)
+    bad["treatments"][3]["class"] = "mini-shot"
+    violations = gap_treatment_check(bad)
+    assert any("does not match duration" in v["message"]
+               for v in violations)
+
+
+def test_gap_treatment_check_tiling_half_frame():
+    import copy
+    from film_pipeline import gap_treatment_check
+    plan = _gap_song_plan()
+    # A 0.01 s hole is inside the half-frame tolerance at 30 fps.
+    small = copy.deepcopy(plan)
+    small["treatments"][2]["end_seconds"] = 10.79
+    small["treatments"][2]["duration_seconds"] = 1.99
+    small["lines"][2]["start_seconds"] = 10.8
+    assert not [v for v in gap_treatment_check(small)
+                if "hole" in v["message"]]
+    # A 0.1 s hole is outside it.
+    big = copy.deepcopy(plan)
+    big["treatments"][2]["end_seconds"] = 10.7
+    big["treatments"][2]["duration_seconds"] = 1.9
+    violations = gap_treatment_check(big)
+    assert any("hole" in v["message"] for v in violations)
+    assert any(v["gap_index"] == -1 for v in violations)
+
+
 def test_lyric_scene_anchor_plan():
     from film_pipeline import lyric_scene_anchor_plan
     words=[{"text":"light","start_seconds":0.5},

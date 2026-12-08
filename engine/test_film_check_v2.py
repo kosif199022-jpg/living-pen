@@ -911,6 +911,46 @@ def test_live_lyrics_wired_into_check_report():
     assert any("43 chars" in f["message"] for f in wired["findings"])
 
 
+def test_lyric_gap_plan_wired_into_check_report():
+    from film_pipeline import (gap_treatment_plan,
+                               lyric_gap_coverage_plan)
+    lines = [
+        {"text": "وحبك قد عنيا", "start_seconds": 2.0, "end_seconds": 5.0},
+        {"text": "حتى أكتر منها شوية", "start_seconds": 5.8,
+         "end_seconds": 8.8},
+        {"text": "واسألها انت وحلفها", "start_seconds": 10.8,
+         "end_seconds": 13.8},
+        {"text": "على طول هتقولك هي", "start_seconds": 23.8,
+         "end_seconds": 26.8},
+    ]
+    coverage = lyric_gap_coverage_plan(lines, 40)
+    long_fields = [None, None, None,
+                   {"inherited_question": "هل تصدقها حين تحلف؟",
+                    "audible_drivers": ["عود"],
+                    "cue_times": [15.0, 18.5, 21.0],
+                    "visual_mechanism": "غرفة مصغرة",
+                    "motif_reuse": "الوردة الحمراء"},
+                   None]
+    good_plan = gap_treatment_plan(coverage, treatments=long_fields)
+    assert good_plan["ok"] is True
+    board = _board([_clean_shot()], width=1080, height=1920)
+    good = check_report(board, lyric_gap_plan=good_plan)
+    assert good["passed"] and good["errors"] == 0
+    assert not [f for f in good["findings"]
+                if f["rule"] == "lyric_gap_treatment"]
+    bad_plan = gap_treatment_plan(coverage)
+    assert bad_plan["ok"] is False
+    wired = check_report(board, lyric_gap_plan=bad_plan)
+    assert not wired["passed"] and wired["errors"] > 0
+    hits = [f for f in wired["findings"]
+            if f["rule"] == "lyric_gap_treatment"]
+    assert hits
+    assert all(f["severity"] == "error" for f in hits)
+    assert any(f["start_s"] == 13.8 and f["end_s"] == 23.8
+               for f in hits)
+    assert any("motif_reuse" in f["message"] for f in hits)
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
