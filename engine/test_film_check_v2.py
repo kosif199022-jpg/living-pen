@@ -51,6 +51,7 @@ from film_check import (
     Layer,
 )
 from film_pipeline import make_shot, make_storyboard
+from film_typography import live_lyrics_plan
 
 
 def _board(shots, width=1080, height=1920):
@@ -895,6 +896,19 @@ def test_cinema_wired_into_check_report():
     assert not wired["passed"] and wired["errors"] > 0
     assert any(f["rule"].startswith("cinema_")
                for f in wired["findings"])
+
+
+def test_live_lyrics_wired_into_check_report():
+    board = _board([_clean_shot()], width=1080, height=1920)
+    good_plan = live_lyrics_plan(["Hold on", "Stay with me"])
+    good = check_report(board, live_lyrics=good_plan)
+    assert good["passed"] and good["errors"] == 0
+    bad_plan = live_lyrics_plan(["Hold on", "x" * 43])
+    wired = check_report(board, live_lyrics=bad_plan)
+    assert not wired["passed"] and wired["errors"] > 0
+    assert any(f["rule"] == "live_lyrics_scroll"
+               for f in wired["findings"])
+    assert any("43 chars" in f["message"] for f in wired["findings"])
 
 
 if __name__ == "__main__":

@@ -72,7 +72,8 @@ import numpy as np
 # Single source of truth for the caption safe box (audit 2026-12-07):
 # the geometry lives in film_typography; film_check re-exports it so
 # the QA check and the renderer can never drift apart again.
-from film_typography import SAFE_BOX_W, SAFE_BOX_H, caption_safe_box
+from film_typography import (SAFE_BOX_W, SAFE_BOX_H, caption_safe_box,
+                             live_lyrics_check)
 
 __all__ = [
     "Finding",
@@ -1238,7 +1239,7 @@ def what_if_stills_check(board):
 
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
-                     what_if=False):
+                     what_if=False, live_lyrics=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -1250,8 +1251,10 @@ def check_storyboard(board, layers=(), shot_tests=None,
     shot_id to a :func:`cinema_shot_plan` dict; when given, the
     cinema house rules are checked for that shot alongside the other
     rules. ``what_if`` runs the 11-point What If storyboard
-    self-check (:func:`what_if_stills_check`) as well. Returns a list
-    of :class:`Finding`.
+    self-check (:func:`what_if_stills_check`) as well.
+    ``live_lyrics`` is a :func:`film_typography.live_lyrics_plan`
+    dict; when given, the live-lyrics scroll rules are checked too.
+    Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
     findings = []
@@ -1276,17 +1279,24 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "what_if_stills", check["level"], span[0], span[1], node,
                 "point %d: %s" % (check["point"], check["message"]),
                 check["hint"]))
+    if live_lyrics is not None:
+        duration = float(live_lyrics.get("duration_s", 0.0))
+        for message in live_lyrics_check(live_lyrics):
+            findings.append(Finding(
+                "live_lyrics_scroll", "error", 0.0, duration, "",
+                message, "fix the scroll plan in film_typography"))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
 
 def check_report(board, layers=(), shot_tests=None,
                  frozen_signatures=None, fps=30, cinema_plans=None,
-                 what_if=False) -> dict:
+                 what_if=False, live_lyrics=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
-                                cinema_plans=cinema_plans, what_if=what_if)
+                                cinema_plans=cinema_plans, what_if=what_if,
+                                live_lyrics=live_lyrics)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

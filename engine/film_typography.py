@@ -19,6 +19,13 @@ subtitles, lemomo-opuscar readcheck, open-video-edit captions):
 - word-level karaoke: word timings from the transcript, never an
   even split; per-word pop spring (damping 12, mass 0.6, stiffness
   200), scale 0.6 -> 1 with overshoot, active word #FFE45E;
+- live-lyrics scroll (motionboard lyrics-animation recipe, MIT —
+  model + numbers only): lines step every 1.2 s from 1.6 s, 0.5 s
+  power3.inOut slide over 150 px, active line pinned at y=540 px,
+  inactive lines 0.88 scale fading 35/22/12/7/4% with 1.6-6 px blur
+  by distance, active-line words 45% -> 100% over 0.22 s starting
+  0.34 s after each step, beat pulse every 1.2 s, 18 hearts 36-66 px
+  bursting at 5.05 s in coral #ff5b79.
 - caption cleaning: clean, not verbatim (stutters, cut-off words,
   drawn-out fillers and self-corrections removed; grammar fixed,
   voice kept).
@@ -32,6 +39,8 @@ from __future__ import annotations
 import math
 import re
 
+from motion_tracks import ease_in_out_cubic  # power3.inOut == cubic in-out
+
 __all__ = [
     "wrap_caption",
     "clean_caption",
@@ -41,6 +50,9 @@ __all__ = [
     "check_karaoke_timing",
     "pop_scale",
     "karaoke_frame",
+    "live_lyrics_plan",
+    "live_lyrics_frame",
+    "live_lyrics_check",
     "min_type_px",
     "subtitle_min_px",
     "caption_safe_box",
@@ -71,6 +83,25 @@ __all__ = [
     "POP_START_SCALE",
     "KARAOKE_MAX_WORDS_PER_PAGE",
     "KARAOKE_PAGE_GAP_S",
+    "LYRICS_SCROLL_STEP_S",
+    "LYRICS_SCROLL_FIRST_STEP_S",
+    "LYRICS_SCROLL_TRANSITION_S",
+    "LYRICS_SCROLL_TRAVEL_PX",
+    "LYRICS_SCROLL_ACTIVE_Y_PX",
+    "LYRICS_SCROLL_INACTIVE_SCALE",
+    "LYRICS_SCROLL_INACTIVE_OPACITIES",
+    "LYRICS_SCROLL_BLUR_MIN_PX",
+    "LYRICS_SCROLL_BLUR_MAX_PX",
+    "LYRICS_WORD_FADE_DELAY_S",
+    "LYRICS_WORD_FADE_S",
+    "LYRICS_WORD_FADE_FROM",
+    "LYRICS_BEAT_PULSE_S",
+    "LYRICS_HEART_COUNT",
+    "LYRICS_HEART_MIN_PX",
+    "LYRICS_HEART_MAX_PX",
+    "LYRICS_HEART_T_S",
+    "LYRICS_HEART_BURST_S",
+    "LYRICS_ACCENT",
 ]
 
 MAX_CHARS_PER_LINE = 42
@@ -98,6 +129,30 @@ POP_STIFFNESS = 200.0
 POP_START_SCALE = 0.6
 KARAOKE_MAX_WORDS_PER_PAGE = 4  # 1-4 word pages
 KARAOKE_PAGE_GAP_S = 0.5        # new page at a gap >= 0.5 s
+# Live-lyrics scroll (motionboard lyrics-animation recipe, MIT —
+# model + numbers only, at the 1080x1920 reference frame). The source
+# pins the integer-distance values; the Pen interpolates linearly
+# between them while a line slides (see live_lyrics_frame).
+LYRICS_SCROLL_STEP_S = 1.2        # one line per beat
+LYRICS_SCROLL_FIRST_STEP_S = 1.6  # first advance at 1.6 s
+LYRICS_SCROLL_TRANSITION_S = 0.5  # power3.inOut slide
+LYRICS_SCROLL_TRAVEL_PX = 150.0   # line pitch / travel per step
+LYRICS_SCROLL_ACTIVE_Y_PX = 540.0  # active line pinned here
+LYRICS_SCROLL_INACTIVE_SCALE = 0.88
+# Inactive-line opacity by distance from the active line (1..5+).
+LYRICS_SCROLL_INACTIVE_OPACITIES = (0.35, 0.22, 0.12, 0.07, 0.04)
+LYRICS_SCROLL_BLUR_MIN_PX = 1.6   # blur at distance 1
+LYRICS_SCROLL_BLUR_MAX_PX = 6.0   # blur at distance 5+
+LYRICS_WORD_FADE_DELAY_S = 0.34  # words start fading this long
+LYRICS_WORD_FADE_S = 0.22        # ... after their line's step, over
+LYRICS_WORD_FADE_FROM = 0.45     # 45% -> 100%, power1.out (linear)
+LYRICS_BEAT_PULSE_S = 1.2        # beat pulse, same grid as the steps
+LYRICS_HEART_COUNT = 18          # hearts in the burst
+LYRICS_HEART_MIN_PX = 36
+LYRICS_HEART_MAX_PX = 66
+LYRICS_HEART_T_S = 5.05          # burst time (source)
+LYRICS_HEART_BURST_S = 1.2       # burst hold — Pen choice: one beat
+LYRICS_ACCENT = "#ff5b79"        # coral accent
 
 
 # ------------------------------------------------------------------ wrap
@@ -289,6 +344,264 @@ def karaoke_frame(word_times, t):
                     "scale": pop_scale(float(t) - float(start)),
                     "highlight": KARAOKE_HIGHLIGHT}
     return None
+
+
+# --------------------------------------------------- live-lyrics scroll
+def _heart_size(i):
+    """Deterministic heart size in [36, 66] px (golden-ratio spread,
+    no random state — the same index always draws the same heart)."""
+    frac = (i * 0.618033988749895) % 1.0
+    return round(LYRICS_HEART_MIN_PX
+                 + (LYRICS_HEART_MAX_PX - LYRICS_HEART_MIN_PX) * frac, 1)
+
+
+def live_lyrics_plan(lines, step_times=None, frame_width=1080,
+                     frame_height=1920):
+    """Build a live-lyrics scroll plan (motionboard recipe numbers).
+
+    ``lines`` is the lyric lines in order (whole words, never split —
+    Arabic included). Each step advances the active line by one:
+    by default the first step is at 1.6 s and steps follow every
+    1.2 s, so ``len(step_times) == len(lines) - 1``. The active line
+    is pinned at y=540 px (at 1080x1920) and lines sit 150 px apart;
+    all vertical px values scale with ``frame_height / 1920``.
+    The plan holds the last line for one beat, so ``duration_s`` is
+    the last step + 1.2 s. Beats coincide with steps (same 1.2 s
+    grid). Raises ValueError on fewer than 2 lines, a step-count
+    mismatch, or non-increasing step times.
+    """
+    lines = [str(x) for x in lines]
+    if len(lines) < 2:
+        raise ValueError("live-lyrics scroll needs at least 2 lines")
+    if step_times is None:
+        step_times = [round(LYRICS_SCROLL_FIRST_STEP_S
+                            + i * LYRICS_SCROLL_STEP_S, 3)
+                      for i in range(len(lines) - 1)]
+    step_times = [round(float(t), 3) for t in step_times]
+    if len(step_times) != len(lines) - 1:
+        raise ValueError(
+            f"{len(step_times)} step times for {len(lines)} lines — "
+            "need one step per line after the first")
+    if any(b <= a for a, b in zip(step_times, step_times[1:])):
+        raise ValueError("step times must be strictly increasing")
+    sy = float(frame_height) / 1920.0
+    return {
+        "lines": lines,
+        "step_times": step_times,
+        "duration_s": round(step_times[-1] + LYRICS_SCROLL_STEP_S, 3),
+        "frame_width": float(frame_width),
+        "frame_height": float(frame_height),
+        "scale": sy,
+        "step_s": LYRICS_SCROLL_STEP_S,
+        "transition_s": LYRICS_SCROLL_TRANSITION_S,
+        "travel_px": LYRICS_SCROLL_TRAVEL_PX * sy,
+        "active_y_px": LYRICS_SCROLL_ACTIVE_Y_PX * sy,
+        "beat_times": list(step_times),
+        "beat_pulse_s": LYRICS_BEAT_PULSE_S,
+        "hearts": {"count": LYRICS_HEART_COUNT,
+                   "at_s": LYRICS_HEART_T_S,
+                   "burst_s": LYRICS_HEART_BURST_S,
+                   "sizes_px": [_heart_size(i)
+                                for i in range(LYRICS_HEART_COUNT)],
+                   "accent": LYRICS_ACCENT},
+    }
+
+
+def _scroll_opacity(dist):
+    """Inactive-line opacity at float distance ``dist`` from the
+    active line: 1.0 at 0, the recipe buckets 35/22/12/7/4% at
+    distances 1..5, interpolated while sliding, 4% beyond 5."""
+    pts = [(0.0, 1.0)] + [(float(i + 1), op) for i, op
+                          in enumerate(LYRICS_SCROLL_INACTIVE_OPACITIES)]
+    if dist <= 0.0:
+        return 1.0
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if dist <= x1:
+            return y0 + (y1 - y0) * (dist - x0) / (x1 - x0)
+    return LYRICS_SCROLL_INACTIVE_OPACITIES[-1]
+
+
+def _scroll_blur(dist, scale):
+    """Blur px at float distance ``dist``: 0 on the active line,
+    1.6 px at distance 1 rising linearly to 6 px at distance 5+."""
+    if dist <= 0.0:
+        return 0.0
+    d = min(dist, 5.0)
+    return (LYRICS_SCROLL_BLUR_MIN_PX
+            + (LYRICS_SCROLL_BLUR_MAX_PX - LYRICS_SCROLL_BLUR_MIN_PX)
+            * (d - 1.0) / 4.0) * scale
+
+
+def _word_fade_factor(plan, line_index, t):
+    """Word-brightness factor for one line: its words sit at 45%
+    until 0.34 s after the line's own step, then ramp linearly to
+    100% over 0.22 s (power1.out). Line 0 activates at t=0."""
+    step = 0.0 if line_index == 0 else plan["step_times"][line_index - 1]
+    start = step + LYRICS_WORD_FADE_DELAY_S
+    if t < start:
+        return LYRICS_WORD_FADE_FROM
+    if t >= start + LYRICS_WORD_FADE_S:
+        return 1.0
+    return (LYRICS_WORD_FADE_FROM
+            + (1.0 - LYRICS_WORD_FADE_FROM)
+            * (t - start) / LYRICS_WORD_FADE_S)
+
+
+def live_lyrics_frame(plan, t):
+    """Per-line render state of the scroll at time ``t``.
+
+    Returns ``{t, active_index, beat_phase, hearts_visible, hearts,
+    rows}`` where each row is ``{index, text, y, scale, opacity,
+    blur_px, words: [{word, opacity}]}``. ``y`` is the line's centre
+    in frame px; the active line sits at ``active_y_px`` (540 px at
+    1080x1920) and the stack slides 150 px per step over 0.5 s with
+    power3.inOut. ``beat_phase`` is 0..1 inside the 1.2 s beat grid
+    (0 exactly on a step/beat). ``hearts`` lists the 18 deterministic
+    heart sizes while the burst at 5.05 s is visible, else ``[]``.
+    """
+    t = float(t)
+    steps = plan["step_times"]
+    active = sum(1 for s in steps if s <= t)
+    # Float slide position: k -> k+1 eased over the 0.5 s transition.
+    pos = float(active)
+    for k, s in enumerate(steps):
+        if s <= t < s + LYRICS_SCROLL_TRANSITION_S:
+            pos = k + ease_in_out_cubic(
+                (t - s) / LYRICS_SCROLL_TRANSITION_S)
+            break
+        if t < s:
+            break
+    first = steps[0]
+    beat_phase = ((t - first) % LYRICS_BEAT_PULSE_S) / LYRICS_BEAT_PULSE_S
+    beat_phase = round(beat_phase, 4)
+    if beat_phase >= 1.0:  # float noise at an exact beat (e.g. t=2.8)
+        beat_phase = 0.0
+    hearts = plan.get("hearts") or {}
+    at_s = float(hearts.get("at_s", LYRICS_HEART_T_S))
+    burst_s = float(hearts.get("burst_s", LYRICS_HEART_BURST_S))
+    hearts_visible = at_s <= t < at_s + burst_s
+    sy = float(plan.get("scale", 1.0))
+    active_y = float(plan.get("active_y_px",
+                             LYRICS_SCROLL_ACTIVE_Y_PX * sy))
+    travel = float(plan.get("travel_px", LYRICS_SCROLL_TRAVEL_PX * sy))
+    rows = []
+    for i, line in enumerate(plan["lines"]):
+        dist = abs(i - pos)
+        opacity = _scroll_opacity(dist)
+        factor = _word_fade_factor(plan, i, t)
+        rows.append({
+            "index": i,
+            "text": line,
+            "y": active_y + (i - pos) * travel,
+            "scale": 1.0 - (1.0 - LYRICS_SCROLL_INACTIVE_SCALE)
+                     * min(1.0, dist),
+            "opacity": round(opacity, 4),
+            "blur_px": round(_scroll_blur(dist, sy), 2),
+            "words": [{"word": w,
+                       "opacity": round(opacity * factor, 4)}
+                      for w in line.split()],
+        })
+    return {"t": t, "active_index": active, "beat_phase": beat_phase,
+            "hearts_visible": hearts_visible,
+            "hearts": list(hearts.get("sizes_px", []))
+                      if hearts_visible else [],
+            "rows": rows}
+
+
+def live_lyrics_check(plan, frame_width=1080, frame_height=1920):
+    """Validate a live-lyrics scroll plan; returns violation strings.
+
+    Checks: one step per line after the first; steps strictly
+    increasing with gaps >= the 0.5 s transition (slides never
+    overlap); each line's word fade (step + 0.34 s + 0.22 s) finishes
+    before the next step; after every transition settles, the new
+    active line sits exactly at y=540 px at full opacity; opacity
+    falls and blur rises with distance from the active line; the
+    heart burst is 18 hearts sized 36-66 px; the plan holds the last
+    line a full beat; no line exceeds the 42-character maximum.
+    """
+    violations = []
+    lines = [str(x) for x in plan.get("lines", [])]
+    steps = [float(t) for t in plan.get("step_times", [])]
+    if len(lines) < 2:
+        return ["live-lyrics scroll needs at least 2 lines"]
+    if len(steps) != len(lines) - 1:
+        violations.append(
+            f"{len(steps)} step times for {len(lines)} lines — need "
+            "one step per line after the first")
+        return violations
+    if any(b <= a for a, b in zip(steps, steps[1:])):
+        violations.append("step times must be strictly increasing")
+        return violations
+    sy = float(frame_height) / 1920.0
+    active_y = LYRICS_SCROLL_ACTIVE_Y_PX * sy
+    for a, b in zip(steps, steps[1:]):
+        if b - a < LYRICS_SCROLL_TRANSITION_S - 1e-9:
+            violations.append(
+                f"steps at {a}s and {b}s are {b - a:.2f}s apart, under "
+                f"the {LYRICS_SCROLL_TRANSITION_S}s transition — slides "
+                "overlap")
+    for k, s in enumerate(steps):
+        nxt = steps[k + 1] if k + 1 < len(steps) else s + LYRICS_SCROLL_STEP_S
+        fade_end = s + LYRICS_WORD_FADE_DELAY_S + LYRICS_WORD_FADE_S
+        if fade_end > nxt + 1e-9:
+            violations.append(
+                f"word fade after the step at {s}s ends at {fade_end:.2f}s, "
+                f"past the next step at {nxt}s")
+        settled = live_lyrics_frame(plan, s + LYRICS_SCROLL_TRANSITION_S)
+        row = settled["rows"][k + 1]
+        if abs(row["y"] - active_y) > 0.5:
+            violations.append(
+                f"after the step at {s}s the active line sits at "
+                f"y={row['y']:.1f}px, not y={active_y:.0f}px")
+        if abs(row["opacity"] - 1.0) > 1e-9:
+            violations.append(
+                f"after the step at {s}s the active line opacity is "
+                f"{row['opacity']}, not 1.0")
+    # Fade with distance, at a settled moment.
+    settled = live_lyrics_frame(plan, steps[0] + LYRICS_SCROLL_TRANSITION_S)
+    rows = settled["rows"]
+    act = settled["active_index"]
+    opac = [r["opacity"] for r in rows]
+    for side in (range(act - 1, -1, -1), range(act + 1, len(rows))):
+        prev = 1.0
+        for j in side:
+            if opac[j] > prev + 1e-9:
+                violations.append(
+                    "inactive opacity rises with distance from the "
+                    f"active line (line {j}: {opac[j]})")
+                break
+            prev = opac[j]
+    blurs = [r["blur_px"] for r in rows]
+    for side in (range(act - 1, -1, -1), range(act + 1, len(rows))):
+        prev = 0.0
+        for j in side:
+            if blurs[j] < prev - 1e-9:
+                violations.append(
+                    "inactive blur falls with distance from the active "
+                    f"line")
+                break
+            prev = blurs[j]
+    hearts = plan.get("hearts", {})
+    if hearts.get("count", 0) != LYRICS_HEART_COUNT:
+        violations.append(
+            f"heart burst has {hearts.get('count')} hearts, need "
+            f"{LYRICS_HEART_COUNT}")
+    for size in hearts.get("sizes_px", []):
+        if not (LYRICS_HEART_MIN_PX <= size <= LYRICS_HEART_MAX_PX):
+            violations.append(f"heart size {size}px outside 36-66px")
+            break
+    duration = float(plan.get("duration_s", 0.0))
+    if duration < steps[-1] + LYRICS_SCROLL_STEP_S - 1e-9:
+        violations.append(
+            f"plan ends at {duration:.2f}s, before the last line's full "
+            f"beat ({steps[-1] + LYRICS_SCROLL_STEP_S:.2f}s)")
+    for i, line in enumerate(lines):
+        if len(line) > MAX_CHARS_PER_LINE:
+            violations.append(
+                f"line {i} is {len(line)} chars, over the "
+                f"{MAX_CHARS_PER_LINE}-char maximum")
+    return violations
 
 
 # ------------------------------------------------------------------ sizes
