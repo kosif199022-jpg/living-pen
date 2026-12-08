@@ -21,6 +21,7 @@ import hashlib
 import json
 import re
 import unicodedata
+from plan_common import _choice, _int, _no_extra
 
 MAX_PARAMS = 24
 MAX_ITEMS = 500
@@ -92,11 +93,6 @@ _HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
 
 # --------------------------------------------------------------------------- validation
 
-def _no_extra(extra):
-    if extra:
-        raise ValueError('unknown parameter(s): ' + ', '.join(sorted(map(str, extra))))
-
-
 def _str(value, name, *, max_len=256, allow_empty=False):
     if not isinstance(value, str):
         raise ValueError(f'{name} must be a string')
@@ -109,12 +105,6 @@ def _str(value, name, *, max_len=256, allow_empty=False):
     return value
 
 
-def _int(value, low, high, name):
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise ValueError(f'{name} must be an integer from {low} to {high}')
-    return value
-
-
 def _num(value, low, high, name):
     if (isinstance(value, bool) or not isinstance(value, (int, float))
             or value != value or value in (float('inf'), float('-inf'))):
@@ -122,12 +112,6 @@ def _num(value, low, high, name):
     if not low <= value <= high:
         raise ValueError(f'{name} must be in [{low}, {high}]')
     return float(value)
-
-
-def _choice(value, options, name):
-    if not isinstance(value, str) or value not in options:
-        raise ValueError(f'{name} must be one of {sorted(options)}')
-    return value
 
 
 def _list(value, name, max_len=MAX_ITEMS, min_len=0):

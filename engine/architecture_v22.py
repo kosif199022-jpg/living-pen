@@ -21,6 +21,7 @@ import posixpath
 import re
 import unicodedata
 from pathlib import PurePosixPath, PureWindowsPath
+from plan_common import _bool, _int, _no_extra
 
 MAX_PARAMS = 24
 MAX_ITEMS = 2_000
@@ -53,23 +54,6 @@ TOPIC_NAMES_AR = {
 
 
 # --------------------------------------------------------------------------- validation
-
-def _no_extra(extra):
-    if extra:
-        raise ValueError('unknown parameter(s): ' + ', '.join(sorted(map(str, extra))))
-
-
-def _int(value, low, high, name):
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise ValueError(f'{name} must be an integer from {low} to {high}')
-    return value
-
-
-def _bool(value, name):
-    if not isinstance(value, bool):
-        raise ValueError(f'{name} must be true or false')
-    return value
-
 
 def _str(value, name, *, max_len=MAX_STR, allow_empty=False):
     if not isinstance(value, str) or (not allow_empty and not value) or len(value) > max_len:

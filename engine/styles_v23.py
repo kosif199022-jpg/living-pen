@@ -23,6 +23,7 @@ import random
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
+from plan_common import _choice, _int, _no_extra
 
 MAX_PARAMS = 24
 MAX_SVG_CHARS = 300_000
@@ -57,11 +58,6 @@ TOPIC_NAMES_AR = {
 
 # --------------------------------------------------------------------------- validation
 
-def _no_extra(extra):
-    if extra:
-        raise ValueError('unknown parameter(s): ' + ', '.join(sorted(map(str, extra))))
-
-
 def _num(value, low, high, name, *, low_open=False):
     if (isinstance(value, bool) or not isinstance(value, (int, float))
             or not math.isfinite(value)):
@@ -70,18 +66,6 @@ def _num(value, low, high, name, *, low_open=False):
     if value < low or value > high or (low_open and value <= low):
         bracket = '(' if low_open else '['
         raise ValueError(f'{name} must be in {bracket}{low}, {high}]')
-    return value
-
-
-def _int(value, low, high, name):
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise ValueError(f'{name} must be an integer from {low} to {high}')
-    return value
-
-
-def _choice(value, options, name):
-    if not isinstance(value, str) or value not in options:
-        raise ValueError(f'{name} must be one of {sorted(options)}')
     return value
 
 

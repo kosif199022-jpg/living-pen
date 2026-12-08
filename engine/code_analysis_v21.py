@@ -22,6 +22,7 @@ import json
 import math
 import re
 import warnings
+from plan_common import _int, _no_extra
 
 MAX_PARAMS = 24
 MAX_FILES = 200
@@ -61,11 +62,6 @@ STATIC_ONLY = 'static analysis only: the supplied code is parsed, never executed
 
 # --------------------------------------------------------------------------- validation
 
-def _no_extra(extra):
-    if extra:
-        raise ValueError('unknown parameter(s): ' + ', '.join(sorted(map(str, extra))))
-
-
 def _num(value, low, high, name):
     if (isinstance(value, bool) or not isinstance(value, (int, float))
             or not math.isfinite(value)):
@@ -73,12 +69,6 @@ def _num(value, low, high, name):
     value = float(value)
     if value < low or value > high:
         raise ValueError(f'{name} must be in [{low}, {high}]')
-    return value
-
-
-def _int(value, low, high, name):
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise ValueError(f'{name} must be an integer from {low} to {high}')
     return value
 
 

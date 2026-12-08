@@ -25,6 +25,7 @@ from pathlib import Path
 
 from scene_edit_v16 import probe_source, ALLOWED_VIDEO
 from shot_quality_v19 import PROXY_W, PROXY_H  # shared 64x36 analysis proxy
+from plan_common import _int, _no_extra
 
 MAX_PARAMS = 24
 MAX_IMAGE_BYTES = 200_000_000
@@ -62,11 +63,6 @@ _COMMON_ASSUMPTIONS = (
 
 # --------------------------------------------------------------------------- validation
 
-def _no_extra(extra):
-    if extra:
-        raise ValueError('unknown parameter(s): ' + ', '.join(sorted(map(str, extra))))
-
-
 def _num(value, low, high, name):
     if (isinstance(value, bool) or not isinstance(value, (int, float))
             or not math.isfinite(value)):
@@ -74,12 +70,6 @@ def _num(value, low, high, name):
     value = float(value)
     if not low <= value <= high:
         raise ValueError(f'{name} must be in [{low}, {high}]')
-    return value
-
-
-def _int(value, low, high, name):
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise ValueError(f'{name} must be an integer from {low} to {high}')
     return value
 
 

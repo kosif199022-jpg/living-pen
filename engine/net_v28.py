@@ -73,6 +73,7 @@ from web_offline_v23 import (MAX_TEXT_BYTES, crawl_policy, data_licence, html_te
 from web_offline_v23 import (_CAPTCHA_RE, _LOGIN_RE, _PAYWALL_RE, _allow_rule, _canonical,
                              _refuse_keys, _rule_allows, _url)
 from security_v24 import output_path_guard
+from plan_common import _bool, _choice, _int, _no_extra
 
 MAX_PARAMS = 24
 USER_AGENT = 'RedRose/28 (+local skill)'
@@ -139,17 +140,6 @@ REFUSAL_LIMIT = ('logins, cookies, credentials, CAPTCHAs, paywalls and access-de
 
 # --------------------------------------------------------------------------- validation
 
-def _no_extra(extra):
-    if extra:
-        raise ValueError('unknown parameter(s): ' + ', '.join(sorted(map(str, extra))))
-
-
-def _int(value, low, high, name):
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise ValueError(f'{name} must be an integer from {low} to {high}')
-    return value
-
-
 def _num(value, low, high, name):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value \
             or value in (float('inf'), float('-inf')):
@@ -160,12 +150,6 @@ def _num(value, low, high, name):
     return value
 
 
-def _bool(value, name):
-    if not isinstance(value, bool):
-        raise ValueError(f'{name} must be true or false')
-    return value
-
-
 def _str(value, name, max_len=500, allow_empty=False):
     if not isinstance(value, str):
         raise ValueError(f'{name} must be a string')
@@ -173,12 +157,6 @@ def _str(value, name, max_len=500, allow_empty=False):
         raise ValueError(f'{name} must be at most {max_len} characters')
     if not allow_empty and not value.strip():
         raise ValueError(f'{name} must not be empty')
-    return value
-
-
-def _choice(value, options, name):
-    if not isinstance(value, str) or value not in options:
-        raise ValueError(f'{name} must be one of {sorted(options)}')
     return value
 
 

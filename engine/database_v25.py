@@ -32,6 +32,7 @@ import time
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from plan_common import _bool, _choice, _int, _no_extra
 
 MAX_PARAMS = 24
 MAX_FILE_BYTES = 20 * 1024 * 1024
@@ -90,11 +91,6 @@ _IDENT_FIRST = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_'
 _IDENT_REST = _IDENT_FIRST | frozenset('0123456789')
 
 
-def _no_extra(extra):
-    if extra:
-        raise ValueError('unknown parameter(s): ' + ', '.join(sorted(map(str, extra))))
-
-
 def _is_ident(value):
     return (isinstance(value, str) and 1 <= len(value) <= 64 and value[0] in _IDENT_FIRST
             and all(ch in _IDENT_REST for ch in value)
@@ -125,24 +121,6 @@ def _q(ident):
 def _q_any(name):
     """Quote a name read back from the database itself (standard "" escaping)."""
     return '"' + str(name).replace('"', '""') + '"'
-
-
-def _bool(value, name):
-    if not isinstance(value, bool):
-        raise ValueError(f'{name} must be true or false')
-    return value
-
-
-def _int(value, low, high, name):
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise ValueError(f'{name} must be an integer from {low} to {high}')
-    return value
-
-
-def _choice(value, options, name):
-    if not isinstance(value, str) or value not in options:
-        raise ValueError(f'{name} must be one of {sorted(options)}')
-    return value
 
 
 def _text(value, name, *, high=1_000, allow_empty=False):

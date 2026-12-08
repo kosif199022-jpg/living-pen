@@ -23,6 +23,7 @@ import keyword
 import re
 import string
 from html.parser import HTMLParser
+from plan_common import _bool, _choice, _int, _no_extra
 
 MAX_PARAMS = 24
 MAX_TEXT = 2_000
@@ -63,29 +64,6 @@ _IDENT_RE = re.compile(r'^[a-z_][a-z0-9_]{0,39}$')
 _SLUG_RE = re.compile(r'^[a-z][a-z0-9-]{0,31}$')
 _SEMVER_RE = re.compile(r'^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})'
                         r'(?:-[0-9A-Za-z.-]{1,32})?$')
-
-
-def _no_extra(extra):
-    if extra:
-        raise ValueError('unknown parameter(s): ' + ', '.join(sorted(map(str, extra))))
-
-
-def _int(value, low, high, name):
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise ValueError(f'{name} must be an integer from {low} to {high}')
-    return value
-
-
-def _bool(value, name):
-    if not isinstance(value, bool):
-        raise ValueError(f'{name} must be true or false')
-    return value
-
-
-def _choice(value, options, name):
-    if not isinstance(value, str) or value not in options:
-        raise ValueError(f'{name} must be one of {sorted(options)}')
-    return value
 
 
 def _text(value, name, max_len=MAX_TEXT, allow_empty=False):

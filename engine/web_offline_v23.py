@@ -22,6 +22,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
 from html.parser import HTMLParser
+from plan_common import _bool, _int, _no_extra
 
 MAX_PARAMS = 24
 MAX_TEXT_BYTES = 2 * 1024 * 1024
@@ -75,11 +76,6 @@ def _refuse_keys(keys, where):
                              'CAPTCHAs and paywall bypass are out of scope')
 
 
-def _no_extra(extra):
-    if extra:
-        raise ValueError('unknown parameter(s): ' + ', '.join(sorted(map(str, extra))))
-
-
 def _str(value, name, max_len=10_000, allow_empty=False):
     if not isinstance(value, str):
         raise ValueError(f'{name} must be a string')
@@ -97,12 +93,6 @@ def _text(value, name, allow_empty=True):
     return value
 
 
-def _int(value, low, high, name):
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise ValueError(f'{name} must be an integer from {low} to {high}')
-    return value
-
-
 def _num(value, low, high, name, *, low_open=False):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value \
             or value in (float('inf'), float('-inf')):
@@ -110,12 +100,6 @@ def _num(value, low, high, name, *, low_open=False):
     value = float(value)
     if value < low or value > high or (low_open and value <= low):
         raise ValueError(f'{name} must be in {"(" if low_open else "["}{low}, {high}]')
-    return value
-
-
-def _bool(value, name):
-    if not isinstance(value, bool):
-        raise ValueError(f'{name} must be true or false')
     return value
 
 

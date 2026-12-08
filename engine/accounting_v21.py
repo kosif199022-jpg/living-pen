@@ -31,6 +31,7 @@ import re
 from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
+from plan_common import _choice, _int, _no_extra
 
 MAX_PARAMS = 24
 MAX_ROWS = 50_000
@@ -92,11 +93,6 @@ def _decimal_ctx(fn):
     return wrapper
 
 
-def _no_extra(extra):
-    if extra:
-        raise ValueError('unknown parameter(s): ' + ', '.join(sorted(map(str, extra))))
-
-
 def _pack(op, result, assumptions, limits):
     return {'op': op, 'result': result, 'assumptions': list(assumptions),
             'limits': list(limits) + COMMON_LIMITS}
@@ -141,18 +137,6 @@ def _num(value, low, high, name):
     if not low <= value <= high:
         raise ValueError(f'{name} must be in [{low}, {high}]')
     return float(value)
-
-
-def _int(value, low, high, name):
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise ValueError(f'{name} must be an integer from {low} to {high}')
-    return value
-
-
-def _choice(value, options, name):
-    if not isinstance(value, str) or value not in options:
-        raise ValueError(f'{name} must be one of {sorted(options)}')
-    return value
 
 
 def _text(value, name, *, max_len=200, allow_empty=False):

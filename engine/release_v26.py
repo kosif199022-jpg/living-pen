@@ -35,6 +35,7 @@ import security_v24
 import agents_v22
 from pipeline_v15 import prepare_project, render_project, budget
 from verify_media import verify_video
+from plan_common import _bool, _choice, _int, _no_extra
 
 ROOT = Path(__file__).resolve().parent
 MAX_PARAMS = 24
@@ -76,23 +77,6 @@ _RELEASE_EXCLUDE_DIRS = {'owner-memory', 'private', 'credentials', 'media'}
 
 # --------------------------------------------------------------------------- validation
 
-def _no_extra(extra):
-    if extra:
-        raise ValueError('unknown parameter(s): ' + ', '.join(sorted(map(str, extra))))
-
-
-def _bool(value, name):
-    if not isinstance(value, bool):
-        raise ValueError(f'{name} must be true or false')
-    return value
-
-
-def _int(value, low, high, name):
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise ValueError(f'{name} must be an integer from {low} to {high}')
-    return value
-
-
 def _num(value, low, high, name):
     if (isinstance(value, bool) or not isinstance(value, (int, float))
             or not math.isfinite(value) or not low < value <= high):
@@ -105,12 +89,6 @@ def _str(value, name, max_len=1000, allow_empty=False):
         raise ValueError(f'{name} must be a non-empty string of at most {max_len} characters')
     if '\x00' in value:
         raise ValueError(f'{name} must not contain NUL')
-    return value
-
-
-def _choice(value, options, name):
-    if not isinstance(value, str) or value not in options:
-        raise ValueError(f'{name} must be one of {sorted(options)}')
     return value
 
 
