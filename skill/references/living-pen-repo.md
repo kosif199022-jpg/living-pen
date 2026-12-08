@@ -1945,4 +1945,61 @@
   (150 lines, build == skill) updated; this file's section added.
 - Discovery (g): DrEssam97/khatt + abdulmanan69/qalam-studio STUDIED
   (both MIT verified via raw LICENSE); log 1,409 → 1,499 lines.
-- Upload SHAs for this run: (filled after the browser upload lands).
+- Upload SHAs for this run: engine **c28707e** (full
+  c28707e9a463c02bcb03763dc9bc3386b1eab04c, parent c602872,
+  motion_tracks.py + test_motion_tracks_v2.py, +599/−2) + SKILL.md
+  **e30677c** (full e30677cddd92a64828e8bf733aa4665f17e2aecf, parent
+  c28707e, +4/−2) + docs **823bf7f** (full
+  823bf7fb43c615236ef2a649350c3ac2150e9652, parent e30677c,
+  api-inventory.md, +2/−1) + skill-refs **051462b** (full
+  051462b8bc00b21cf924003da8faa3d702ffcb01, parent 823bf7f,
+  api-inventory.md + living-pen-repo.md, +26/−1); repo HEAD 051462b,
+  **925 commits** (921 + 4); parent chain c602872 → c28707e →
+  e30677c → 823bf7f → 051462b. This file's own upload SHA (`051462b`)
+  is recorded here locally and goes up in the next run's skill-refs
+  commit.
+
+## Verified state 2026-12-08 (audit/refactor run, ~07:30 +03)
+
+- Engine audit (6th run of the cycle): AST scan of the whole engine
+  (412 files, 5,907 top-level defs) — 117 exact-duplicate hash groups,
+  all triaged as false positives or intentional patterns: 1–2 statement
+  private validators repeated per versioned module (`_clamp`, `_int`,
+  `_no_extra`, `_pack`, `_sha256`, `run` dispatchers), same-shape
+  registry lookups over different tables (`backdrop_params` /
+  `look_preset` / `look_spec` — different constants), `any` vs `all`
+  (`pass_at_k` vs `pass_pow_k`), different bands (`subtitle_zone`
+  80–95% vs `caption_band_9_16` 55–70%), and the 25
+  `*_frame_hash` + 4 easing helpers (live public API, not dead code).
+  One genuinely dead function found and fixed (see below). A scan bug
+  was caught and fixed mid-run: the first scan normalised AST nodes
+  in place, destroying the names the reference pass needed
+  (4,271 false "unreferenced"); after a deepcopy fix the true count
+  is 1,359, of which all but one in the maintained film surface are
+  unittest-dispatched test functions (expected false positives).
+- Dead code wired in: `blender_bridge.py` `build_viewport_code()` had
+  no caller anywhere in the workspace (defined in all three trees,
+  never called). Now wired in as `BlenderBridge.viewport_snapshot()`,
+  which returns the MCP `execute_blender_code` payload carrying that
+  snippet — the plain-bpy fallback for the addon's
+  `get_viewport_screenshot` command, mirroring `create_cube` /
+  `animate_object`. New `test_blender_bridge.py` 10/10; self-test
+  extended and passing in build + skill + program (byte-identical,
+  blender_bridge.py md5 53fd98b95f7b, test md5 077936916557).
+- Suite re-verified live (build tree): film suite 951/951 across 20
+  files (18 test_film_* 893/893 + pixel_fx 33/33 + what_if 25/25),
+  motion_tracks 74/74, director 67/67 + 19/19, blender_bridge 10/10 —
+  1,121 passed, 0 failed. SKILL.md line-55 claims still true.
+- Also verified: `rose.py toolbox --domain montage` works (10 items,
+  3 ready); the MEMORY note about lines 173/308–309 importing
+  `reel_tools_v32`/`toolbox_v33` is stale — the imports are plain
+  `reel_tools` / `toolbox` and work.
+- Docs: SKILL.md (blender_bridge bullet + viewport_snapshot/tests
+  note) + api-inventory.md (build == skill, 150 lines) updated.
+- Discovery (g): hmzdot/textsynth + jubyuhanna-create/arabic-ready +
+  wish-motion/skills music-mv + blendi-remade/dioramas + misraj-ai/qalam
+  (GPL-3.0 DO-NOT-EMBED) STUDIED, all licences verified via raw
+  LICENSE; fresh sweep added obie/slopcore, create-blender-story-video,
+  Molecular_Animation, SheenFigure, harfrust; log 1,499 → 1,625 lines.
+- Upload SHAs for this run: (to be filled after upload; repo HEAD was
+  051462b, 925 commits, before this run).
