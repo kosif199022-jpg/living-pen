@@ -2001,5 +2001,67 @@
   (GPL-3.0 DO-NOT-EMBED) STUDIED, all licences verified via raw
   LICENSE; fresh sweep added obie/slopcore, create-blender-story-video,
   Molecular_Animation, SheenFigure, harfrust; log 1,499 → 1,625 lines.
-- Upload SHAs for this run: (to be filled after upload; repo HEAD was
-  051462b, 925 commits, before this run).
+- Upload SHAs for this run: engine **798d6e2** (full
+  798d6e24a7c1f826a39a0457343e33812062792d, parent 051462b,
+  blender_bridge.py + test_blender_bridge.py, +130/−0) + SKILL.md
+  **89de86a** (full 89de86aa0835796a973861eebaf9e93d76cdbbe8, parent
+  798d6e2, +1/−1) + docs **dd54866** (full
+  dd548660101b76c471dc17262212b21930827d9a, parent 89de86a,
+  api-inventory.md, +1/−1) + skill-refs **720b204** (full
+  720b204d89de04f02f995d9a44950e9392f930eb, parent dd54866,
+  api-inventory.md + living-pen-repo.md, +59/−2); repo HEAD 720b204,
+  **929 commits** (925 + 4); parent chain 051462b → 798d6e2 →
+  89de86a → dd54866 → 720b204. This file's own upload SHA (`720b204`)
+  is recorded here locally and goes up in the next run's skill-refs
+  commit.
+
+## Verified state 2026-12-08 (skill audit run, ~07:52 +03)
+
+- Skill audit (1st run of the new cycle, this skill rotation): film
+  suite re-run live in the skill copy — **951/951 across 20 files**
+  (audio 10/10 + 30/30, camera 12/12 + 27/27, character 12/12 +
+  52/52, check 12/12 + 89/89, composite 11/11 + 45/45, export 8/8 +
+  41/41, lighting 11/11 + 20/20, pipeline 8/8 + 432/432, styles
+  27/27, typography 46/46, pixel_fx 33/33, what_if 25/25); director
+  67/67 + 19/19; unittest trio 86/86; beat_sync demo OK (120 BPM
+  15/15 + 160 BPM 20/20, 100%); all 10 demos (9 demo_film_* +
+  demo_pen_director.py) exit 0. SKILL.md line-55 claims still true.
+- Caught + fixed mid-run (1, my own counter): the first suite
+  counter's grep pattern `[0-9]+ passed` missed the "N tests passed"
+  format on the v1 test files (it needs "tests" between the number
+  and "passed") — re-ran with the corrected pattern and confirmed
+  every file's count individually; all rc=0 throughout.
+- No stale docs: the 610 lessons / 24,335 rules / 6,189 exercises
+  figures in SKILL.md are a dated 2026-12-05 17:21 install snapshot;
+  the current totals (615 / 24,022 / 6,153 main, 629 / 24,530 / 6,293
+  combined) appear in the later dated run bullets and skill.yaml
+  says 615. No SKILL.md change needed this run.
+- Sync: 14 film modules byte-identical build == skill == program
+  (film_pipeline, film_audio, film_camera, film_character, film_check,
+  film_composite, film_export, film_lighting, film_styles,
+  film_typography, motion_tracks, beat_sync, pen_director,
+  blender_bridge); api-inventory.md build == skill (150 lines).
+- Discovery (g): obie/slopcore (MIT, ★16, HEAD d48db08c — PORT HIGH;
+  11-phase approval gates, cut-on-the-one downbeat check, lyric-on-a-
+  surface, chapter-parallel drawing) + yoruuuchan/create-blender-
+  story-video (MIT, ★96, HEAD ac5a9d56 — PORT MEDIUM-HIGH; frame-
+  number contract, render supervisor, 4K delivery defaults) +
+  AmadeusBio-ai/Molecular_Animation (Apache-2.0, ★9, HEAD 14bf9e49 —
+  PORT MEDIUM, GPU-gated; pipeline.py stage model, one-clock +
+  evidence levels, label-pass-as-data) + Tehreer/SheenFigure
+  (Apache-2.0, ★34, HEAD 687ddb49 — record; feature-mask joining,
+  rclt/calt guard) + harfbuzz/harfrust (MIT, ★344, HEAD ea89de19 —
+  record; UnitsPerEm scaling, malformed-font fail-closed) STUDIED,
+  all licences verified via repo page / raw LICENSE, browser-only,
+  model + numbers only, no code copied. Fresh sweep NEW queue:
+  mrchhan/ShadowLyrics (custom licence verified — brand-mark clause,
+  MODEL ONLY, DO-NOT-EMBED, NEXT study), ShadoW-Shinigami/lyric-
+  video-director (MIT, ★47), ali-saad-khan/versereel,
+  saqib-ahmed/arabic-text-animator, Shree555web/Song-Edit (licence
+  unverified — record only). Discovery log 1,625 → 1,636 lines.
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+  Teaching still stalled, 0 new lessons.
+- Upload SHA for this run: skill-refs **TBD** (this file only,
+  pre-check HEAD 720b204, 929 commits). This file's own upload SHA is
+  recorded here locally after the upload and goes up in the next run's
+  skill-refs commit.
