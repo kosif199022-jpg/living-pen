@@ -451,6 +451,213 @@ def test_symbol_and_slice_reject_bad():
             fn(); raise AssertionError("bad symbol/slice")
         except ValueError: pass
 
+def test_coedit_conflict_plan():
+    from film_character import coedit_conflict_plan
+    r=coedit_conflict_plan([
+        {"actor":"human","param":"arm","value":10,"base":0},
+        {"actor":"agent","param":"head","value":5,"base":0},
+        {"actor":"agent","param":"arm","value":99,"base":0},
+        {"actor":"human","param":"arm","value":10,"base":0}])
+    assert r["revision"]==2 and len(r["applied"])==2
+    assert len(r["conflicts"])==1 and r["conflicts"][0]["kept"]["value"]==10
+    assert len(r["duplicates"])==1 and not r["clean"]
+
+def test_mesh_weight_plan():
+    from film_character import mesh_weight_plan
+    r=mesh_weight_plan([{"id":"v1","weights":{"arm":0.75,"torso":0.25}},
+                        {"id":"v2","weights":{"torso":1.0}}])
+    assert r["vertex_count"]==2 and r["deformers"]==["arm","torso"]
+    assert r["vertices"][0]["top_deformer"]=="arm"
+
+def test_coedit_and_mesh_reject_bad():
+    from film_character import coedit_conflict_plan, mesh_weight_plan
+    for fn in (lambda: coedit_conflict_plan([{"actor":"a","param":"x","value":1,"base":5}]),
+               lambda: mesh_weight_plan([{"id":"v","weights":{"a":0.5}}]),
+               lambda: mesh_weight_plan([{"id":"v","weights":{"a":0,"b":1.0}}]),
+               lambda: mesh_weight_plan([{"id":"v","weights":{"a":1.0}}],max_influences=0)):
+        try:
+            fn(); raise AssertionError("bad coedit/mesh")
+        except ValueError: pass
+
+
+def test_weight_prune_plan():
+    from film_character import weight_prune_plan
+    r=weight_prune_plan([{"id":"v1","weights":{"arm":0.9,"torso":0.095,"hair":0.005}}],threshold=0.01)
+    v=r["vertices"][0]
+    assert set(v["weights"])=={"arm","torso"} and abs(sum(v["weights"].values())-1)<1e-9
+    assert v["removed"]=={"hair":0.005} and r["total_removed_weight"]==0.005
+    r2=weight_prune_plan([{"id":"v","weights":{"a":0.001,"b":0.0005}}],threshold=0.01)
+    assert r2["vertices"][0]["weights"]=={"a":1.0}
+
+def test_bounded_profile_plan():
+    from film_character import bounded_profile_plan
+    r=bounded_profile_plan([{"name":"arm","kind":"bone"},{"name":"fx","kind":"physics"}],{"bone"})
+    assert [x["name"] for x in r["editable"]]==["arm"]
+    assert r["inspection_only"]==[{"name":"fx","kind":"physics"}]
+    assert not r["exportable"] and r["coverage"]==0.5
+
+def test_prune_and_profile_reject_bad():
+    from film_character import weight_prune_plan, bounded_profile_plan
+    for fn in (lambda: weight_prune_plan([],threshold=0.01),
+               lambda: weight_prune_plan([{"id":"v","weights":{"a":-1}}]),
+               lambda: bounded_profile_plan([{"name":"x"}],{"bone"}),
+               lambda: bounded_profile_plan([{"name":"x","kind":"bone"},{"name":"x","kind":"bone"}],{"bone"})):
+        try:
+            fn(); raise AssertionError("bad prune/profile")
+        except ValueError: pass
+
+
+def test_semantic_layer_plan():
+    from film_character import semantic_layer_plan
+    r=semantic_layer_plan([{"name":"hair","visible_fraction":1.0},
+        {"name":"face","visible_fraction":0.7,"occluded_by":["hair"]}],
+        required=["hair","face","eyes"])
+    assert r["layer_count"]==2 and r["needs_completion"]==["face"]
+    assert r["missing_required"]==["eyes"] and not r["complete"]
+    assert abs(r["layers"][1]["hidden_fraction"]-0.3)<1e-9
+
+def test_drawing_order_plan():
+    from film_character import drawing_order_plan
+    r=drawing_order_plan([{"name":"hair","depth":3},{"name":"face","depth":2},
+                          {"name":"body","depth":1}])
+    assert r["order_back_to_front"]==["body","face","hair"] and r["unambiguous"]
+    r2=drawing_order_plan([{"name":"a","depth":1},{"name":"b","depth":1}])
+    assert r2["ambiguous_pairs"]==[["a","b"]] and not r2["unambiguous"]
+
+def test_semantic_and_order_reject_bad():
+    from film_character import semantic_layer_plan, drawing_order_plan
+    for fn in (lambda: semantic_layer_plan([]),
+               lambda: semantic_layer_plan([{"name":"x","visible_fraction":1.5}]),
+               lambda: semantic_layer_plan([{"name":"x","visible_fraction":0.5,"occluded_by":["ghost"]}]),
+               lambda: drawing_order_plan([{"name":"x"}]),
+               lambda: drawing_order_plan([{"name":"x","depth":1},{"name":"x","depth":2}])):
+        try:
+            fn(); raise AssertionError("bad semantic/order")
+        except ValueError: pass
+
+
+def test_live_face_plan_defaults():
+    from film_character import live_face_plan, live_face_check
+    p = live_face_plan(seed=7, feeling="neutral", talking=True)
+    assert not live_face_check(p)
+    assert 6.0 <= p["loop_s"] <= 9.0
+    assert len(p["blinks"]) == 2
+    assert p["gaze"][0]["t"] == 0.0 and p["gaze"][-1]["t"] == p["loop_s"]
+    assert (p["gaze"][0]["x"], p["gaze"][0]["y"]) == \
+        (p["gaze"][-1]["x"], p["gaze"][-1]["y"])
+    assert 8 <= p["mouth"]["syllables"] <= 14
+    assert 3.0 <= abs(p["head_tilt_deg"]) <= 6.0
+    assert 1.0 <= p["breath_units"] <= 2.0
+    assert 3.0 <= p["breath_s"] <= 5.0
+    assert p["lid_clip_margin"] == 2.0 and p["lower_lid_rise"] == 0.15
+
+def test_live_face_blink_curve_asymmetric():
+    from film_character import live_face_plan, live_face_sample
+    p = live_face_plan(seed=7)
+    s0 = p["blinks"][0]["start"]
+    assert abs(live_face_sample(p, s0 + 0.055)["lid_open"] - 0.5) < 1e-9
+    assert live_face_sample(p, s0 + 0.13)["lid_open"] == 0.0
+    assert live_face_sample(p, s0 + 0.13)["lower_lid_rise"] == 0.15
+    assert live_face_sample(p, s0 + 0.34)["lid_open"] == 1.0
+    assert live_face_sample(p, s0 + 0.34)["lower_lid_rise"] == 0.0
+    # Same 0.05 s into close drops the lid more than into reopen
+    # raises it: reopen is slower than close.
+    close_drop = 1.0 - live_face_sample(p, s0 + 0.05)["lid_open"]
+    reopen_rise = live_face_sample(p, s0 + 0.20)["lid_open"]
+    assert close_drop > reopen_rise > 0.0
+
+def test_live_face_blink_gaps_include_wrap():
+    from film_character import live_face_plan
+    for seed in range(20):
+        p = live_face_plan(seed=seed)
+        starts = sorted(b["start"] for b in p["blinks"])
+        gaps = [b - a for a, b in zip(starts, starts[1:])]
+        gaps.append(p["loop_s"] - starts[-1] + starts[0])
+        for g in gaps:
+            assert 3.0 <= g <= 4.0, (seed, gaps)
+
+def test_live_face_feelings():
+    from film_character import live_face_plan, live_face_sample
+    tired = live_face_plan(seed=3, feeling="tired")
+    assert max(live_face_sample(tired, t / 20.0)["lid_open"]
+               for t in range(140)) == 0.65
+    sad = live_face_plan(seed=3, feeling="sad")
+    assert max(live_face_sample(sad, t / 20.0)["lid_open"]
+               for t in range(140)) == 0.9
+    happy = live_face_plan(seed=3, feeling="happy")
+    assert max(live_face_sample(happy, t / 20.0)["cheek_up"]
+               for t in range(140)) > 0.9
+    focused = live_face_plan(seed=11, feeling="focused")
+    assert len(focused["blinks"]) == 1
+    assert 6.0 <= focused["loop_s"] <= 8.0
+
+def test_live_face_gaze_holds_and_loop_seam():
+    from film_character import live_face_plan, live_face_sample
+    for seed in range(10):
+        p = live_face_plan(seed=seed, talking=True)
+        for a, b in zip(p["gaze"], p["gaze"][1:]):
+            assert b["t"] - a["t"] - 0.5 >= 1.0 - 1e-9
+        s0, s1 = live_face_sample(p, 0.0), live_face_sample(p, p["loop_s"])
+        assert s0["gaze"] == s1["gaze"] == (0.0, 0.0)
+        assert s0["lid_open"] == s1["lid_open"]
+
+def test_live_face_talking_mouth():
+    from film_character import live_face_plan, live_face_sample
+    p = live_face_plan(seed=7, talking=True, syllables=10)
+    assert p["mouth"]["syllables"] == 10
+    assert live_face_sample(p, 0.6)["mouth_open"] > 0.5
+    assert live_face_sample(p, 0.4)["mouth_open"] == 0.0
+    assert live_face_sample(p, 3.0)["mouth_open"] == 0.0
+    q = live_face_plan(seed=7, talking=False)
+    assert all(live_face_sample(q, t / 10.0)["mouth_open"] == 0.0
+               for t in range(70))
+
+def test_live_face_check_catches_tampering():
+    from film_character import live_face_plan, live_face_check
+    import copy
+    p = live_face_plan(seed=7, talking=True)
+    assert not live_face_check(p)
+    q = copy.deepcopy(p)
+    q["blinks"][0]["close_s"] = 0.05
+    assert any("close" in i for i in live_face_check(q))
+    q = copy.deepcopy(p)
+    q["blinks"][0]["reopen_s"] = 0.05
+    assert any("reopen" in i for i in live_face_check(q))
+    q = copy.deepcopy(p)
+    q["loop_s"] = 12.0
+    assert any("loop_s" in i for i in live_face_check(q))
+    q = copy.deepcopy(p)
+    q["gaze"][-1]["x"] = 0.5
+    assert any("last gaze key" in i for i in live_face_check(q))
+    q = copy.deepcopy(p)
+    q["mouth"]["syllables"] = 20
+    assert any("syllables" in i for i in live_face_check(q))
+    q = copy.deepcopy(p)
+    q["lid_rest"] = 0.5
+    assert any("lid_rest" in i for i in live_face_check(q))
+
+def test_live_face_rejects_bad_inputs():
+    from film_character import live_face_plan
+    for fn in (lambda: live_face_plan(feeling="angry"),
+               lambda: live_face_plan(talking=True, syllables=5),
+               lambda: live_face_plan(talking=True, syllables=20),
+               lambda: live_face_plan(talking=False, syllables=10),
+               lambda: live_face_plan(head_tilt_deg=10.0),
+               lambda: live_face_plan(breath_units=3.0),
+               lambda: live_face_plan(breath_s=9.0)):
+        try:
+            fn(); raise AssertionError("bad live face")
+        except ValueError: pass
+
+def test_live_face_report_and_text():
+    from film_character import live_face_plan, live_face_report, live_face_text
+    p = live_face_plan(seed=7, feeling="neutral", talking=True)
+    r = live_face_report(p)
+    assert r["passes"] and r["issues"] == [] and r["blink_count"] == 2
+    assert r["talk_s"] == round(p["mouth"]["syllables"] * 0.18, 3)
+    txt = live_face_text(p)
+    assert "live face" in txt and "passes" in txt and "neutral" in txt
+
 
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())

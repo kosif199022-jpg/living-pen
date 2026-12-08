@@ -53,6 +53,18 @@ __all__ = [
     "pose_grid_player",
     "live_blink_schedule",
     "blink_open_live",
+    # Live-face recipe (rossark-motion-skill study, MIT — model only).
+    "LIVE_FACE",
+    "LIVE_FACE_FEELINGS",
+    "live_face_plan",
+    "live_face_check",
+    "live_face_sample",
+    "live_face_report",
+    "live_face_text",
+    "weight_prune_plan",
+    "bounded_profile_plan",
+    "semantic_layer_plan",
+    "drawing_order_plan",
 ]
 
 # A plain, original walker: teal tunic, ochre head, dark legs.
@@ -1196,3 +1208,571 @@ def nine_slice_plan(src, margins, dst):
     return {"regions": regions, "src": (sw, sh), "dst": (dw, dh),
             "centre_scale": ((dw - left - right) / (sw - left - right),
                              (dh - top - bottom) / (sh - top - bottom))}
+
+
+def coedit_conflict_plan(edits, base_revision=0):
+    """Human+agent co-editing one model: conflicts, never silent overwrite.
+
+    *edits*: [{actor, param, value, base}] where *base* is the model
+    revision the editor saw. Two edits to the same param from the same
+    base with different values conflict (both kept, reported); edits to
+    different params, or a later edit based on a newer revision, apply
+    cleanly in order. Same value from same base is a duplicate, not a
+    conflict. Revision advances once per applied edit.
+    """
+    if base_revision < 0 or not edits:
+        raise ValueError("base_revision >= 0 and edits non-empty required")
+    applied, conflicts, duplicates, seen = [], [], [], {}
+    revision = int(base_revision)
+    for e in edits:
+        actor, param = e.get("actor"), e.get("param")
+        if not actor or not param or "value" not in e or "base" not in e:
+            raise ValueError("each edit needs actor, param, value, base")
+        if e["base"] < base_revision or e["base"] > revision:
+            raise ValueError(f"edit base {e['base']} outside known revisions")
+        key = (param, e["base"])
+        if key in seen:
+            prev = seen[key]
+            if prev["value"] == e["value"]:
+                duplicates.append(dict(e))
+            else:
+                conflicts.append({"param": param, "base": e["base"],
+                                  "kept": prev, "rejected": dict(e)})
+            continue
+        seen[key] = dict(e)
+        revision += 1
+        applied.append({**e, "revision": revision})
+    return {"applied": applied, "conflicts": conflicts,
+            "duplicates": duplicates, "revision": revision,
+            "clean": not conflicts}
+
+
+def mesh_weight_plan(vertices, max_influences=4, tol=1e-6):
+    """Deformer weight sanity for a dense 2D mesh (model only).
+
+    *vertices*: [{id, weights: {deformer: w}}]. Every vertex must have
+    1..*max_influences* positive weights summing to 1 within *tol*;
+    zero/negative weights and duplicate ids are errors. Reports the
+    deformers used and the heaviest influence per vertex.
+    """
+    if not vertices or max_influences < 1:
+        raise ValueError("vertices non-empty and max_influences >= 1 required")
+    ids = [v.get("id") for v in vertices]
+    if None in ids or len(set(ids)) != len(ids):
+        raise ValueError("vertex ids must be present and unique")
+    deformers, out = set(), []
+    for v in vertices:
+        w = v.get("weights") or {}
+        if not w or len(w) > max_influences:
+            raise ValueError(f"vertex {v['id']}: 1..{max_influences} weights required")
+        if any(float(x) <= 0 for x in w.values()):
+            raise ValueError(f"vertex {v['id']}: weights must be > 0")
+        total = sum(float(x) for x in w.values())
+        if abs(total - 1.0) > tol:
+            raise ValueError(f"vertex {v['id']}: weights sum {total}, not 1")
+        deformers.update(w)
+        top = max(w, key=lambda k: float(w[k]))
+        out.append({"id": v["id"], "influences": len(w),
+                    "top_deformer": top, "top_weight": float(w[top])})
+    return {"vertices": out, "vertex_count": len(out),
+            "deformers": sorted(deformers)}
+
+
+def weight_prune_plan(vertices, threshold=0.01, max_influences=4):
+    """Prune tiny deformer weights, then renormalise (model only).
+
+    Weights below *threshold* are removed and the rest rescaled to sum
+    to 1; the heaviest influence is always kept, even if every weight
+    is below threshold. If pruning still leaves more than
+    *max_influences*, only the heaviest ones survive. Removed weight
+    is reported per vertex — pruning is never silent.
+    """
+    if not vertices or not (0.0 <= threshold < 1.0) or max_influences < 1:
+        raise ValueError("vertices, 0<=threshold<1, max_influences>=1 required")
+    ids = [v.get("id") for v in vertices]
+    if None in ids or len(set(ids)) != len(ids):
+        raise ValueError("vertex ids must be present and unique")
+    out, total_removed = [], 0.0
+    for v in vertices:
+        w = {k: float(x) for k, x in (v.get("weights") or {}).items()}
+        if not w or any(x <= 0 for x in w.values()):
+            raise ValueError(f"vertex {v['id']}: positive weights required")
+        ranked = sorted(w.items(), key=lambda kv: (-kv[1], kv[0]))
+        kept = [kv for kv in ranked if kv[1] >= threshold][:max_influences]
+        if not kept:
+            kept = ranked[:1]
+        kept_names = {k for k, _ in kept}
+        removed = {k: x for k, x in ranked if k not in kept_names}
+        s = sum(x for _, x in kept)
+        pruned = {k: x / s for k, x in kept}
+        total_removed += sum(removed.values())
+        out.append({"id": v["id"], "weights": pruned, "removed": removed,
+                    "removed_weight": sum(removed.values())})
+    return {"vertices": out, "vertex_count": len(out),
+            "total_removed_weight": total_removed}
+
+
+def bounded_profile_plan(structures, supported):
+    """Bounded compatibility profile: unsupported stays inspection-only.
+
+    *structures*: [{name, kind}]; *supported*: iterable of kinds this
+    profile can edit/export. Supported structures are editable;
+    unsupported ones are kept, named, and marked inspection-only —
+    never discarded and never silently exported. ``exportable`` is
+    True only when nothing is inspection-only.
+    """
+    if not structures:
+        raise ValueError("structures non-empty required")
+    sup = set(supported or ())
+    names = [s.get("name") for s in structures]
+    if None in names or len(set(names)) != len(names):
+        raise ValueError("structure names must be present and unique")
+    editable, inspection = [], []
+    for s in structures:
+        if not s.get("kind"):
+            raise ValueError(f"structure {s['name']}: kind required")
+        (editable if s["kind"] in sup else inspection).append(
+            {"name": s["name"], "kind": s["kind"]})
+    return {"editable": editable, "inspection_only": inspection,
+            "exportable": not inspection,
+            "coverage": len(editable) / len(structures)}
+
+
+def semantic_layer_plan(parts, required=()):
+    """Plan decomposing one character image into semantic layers.
+
+    Model only (see-through-style): *parts* is [{name,
+    visible_fraction, occluded_by=[names]}]. Every part becomes its
+    own transparent layer; a part that is not fully visible needs its
+    occluded region completed (inpainted) before it can move
+    independently, and that need is reported, never hidden. Parts in
+    *required* that are absent are listed as missing — the plan is
+    ``complete`` only when nothing required is missing. Unknown
+    occluders, duplicates and out-of-range fractions are rejected.
+    """
+    if not parts:
+        raise ValueError("parts non-empty required")
+    names = [p.get("name") for p in parts]
+    if None in names or len(set(names)) != len(names):
+        raise ValueError("part names must be present and unique")
+    known = set(names)
+    layers = []
+    for part in parts:
+        frac = part.get("visible_fraction")
+        if frac is None or not (0.0 <= float(frac) <= 1.0):
+            raise ValueError(f"part {part['name']}: visible_fraction 0..1")
+        occluders = list(part.get("occluded_by") or ())
+        unknown = [o for o in occluders if o not in known]
+        if unknown or part["name"] in occluders:
+            raise ValueError(f"part {part['name']}: bad occluders {unknown}")
+        layers.append({"name": part["name"],
+                       "visible_fraction": float(frac),
+                       "occluded_by": occluders,
+                       "needs_completion": float(frac) < 1.0,
+                       "hidden_fraction": 1.0 - float(frac)})
+    missing = [r for r in (required or ()) if r not in known]
+    return {"layers": layers, "layer_count": len(layers),
+            "needs_completion": [l["name"] for l in layers
+                                 if l["needs_completion"]],
+            "missing_required": missing, "complete": not missing}
+
+
+def drawing_order_plan(parts):
+    """Infer back-to-front drawing order from per-part depth.
+
+    Model only: *parts* is [{name, depth}] where larger depth means
+    nearer the viewer. Layers are ordered farthest first so nearer
+    parts paint over farther ones. Equal depths are ambiguous — the
+    tie is broken by name for determinism but every tied pair is
+    reported in ``ambiguous_pairs`` instead of being silently
+    decided.
+    """
+    if not parts:
+        raise ValueError("parts non-empty required")
+    names = [p.get("name") for p in parts]
+    if None in names or len(set(names)) != len(names):
+        raise ValueError("part names must be present and unique")
+    for part in parts:
+        if part.get("depth") is None:
+            raise ValueError(f"part {part['name']}: depth required")
+    ordered = sorted(parts, key=lambda p: (float(p["depth"]), p["name"]))
+    ambiguous = []
+    for i, a in enumerate(ordered):
+        for b in ordered[i + 1:]:
+            if float(a["depth"]) == float(b["depth"]):
+                ambiguous.append([a["name"], b["name"]])
+    return {"order_back_to_front": [p["name"] for p in ordered],
+            "ambiguous_pairs": ambiguous,
+            "unambiguous": not ambiguous}
+
+
+# ---------------------------------------------------------------------------
+# Live-face recipe.
+#
+# Model only, from the rossark-motion-skill study (MIT — no code
+# copied): a face stays alive on a short loop — blink every 3-4 s
+# (close ~110 ms, hold 30-50 ms, reopen ~190 ms, reopen slower than
+# close; the lower lid rises ~15% to meet the upper; the lid clip
+# shape is 2 units LARGER than the eye white, else an anti-aliased
+# "glasses" ring shows), gaze glides ~500 ms and holds >= 1 s, a
+# talking mouth runs 8-14 syllables at ~180 ms each, the loop is
+# 6-9 s with its last key equal to its first, head tilt 3-6 degrees,
+# breathing 1-2 units over 3-5 s. Feelings: tired lid rests 0.3-0.4
+# (the lid never fully opens), sad 0.1, happy cheek rises once per
+# loop, focused blinks rarely with small saccades.
+#
+# This EXTENDS the existing live blink machinery above
+# (``live_blink_schedule`` / ``blink_open_live``): those give a
+# binary open/closed blink on a schedule; the live face gives the
+# full asymmetric lid curve, gaze, mouth, tilt and breath as one
+# sampled state, so a character face can be driven frame by frame.
+# ---------------------------------------------------------------------------
+
+# Recipe numbers (seconds / fractions / degrees / drawing units).
+LIVE_FACE = {
+    "blink_gap_s": (3.0, 4.0),
+    "blink_close_s": 0.11,
+    "blink_hold_s": (0.03, 0.05),
+    "blink_reopen_s": 0.19,
+    "lower_lid_rise": 0.15,
+    "lid_clip_margin": 2.0,
+    "gaze_glide_s": 0.5,
+    "gaze_hold_s": 1.0,
+    "syllable_s": 0.18,
+    "syllables": (8, 14),
+    "loop_s": (6.0, 9.0),
+    "head_tilt_deg": (3.0, 6.0),
+    "breath_units": (1.0, 2.0),
+    "breath_s": (3.0, 5.0),
+}
+
+# Feeling table: lid_rest is how far the lid never opens past
+# (0 = fully open); blink_gap_mult stretches the blink gap;
+# cheek_up_per_loop counts happy cheek rises; saccades is the gaze
+# size ("normal" or "small" for focused).
+LIVE_FACE_FEELINGS = {
+    "neutral": {"lid_rest": 0.0, "blink_gap_mult": 1.0,
+                "cheek_up_per_loop": 0, "saccades": "normal"},
+    "tired": {"lid_rest": 0.35, "blink_gap_mult": 1.0,
+              "cheek_up_per_loop": 0, "saccades": "normal"},
+    "sad": {"lid_rest": 0.1, "blink_gap_mult": 1.0,
+            "cheek_up_per_loop": 0, "saccades": "normal"},
+    "happy": {"lid_rest": 0.0, "blink_gap_mult": 1.0,
+              "cheek_up_per_loop": 1, "saccades": "normal"},
+    "focused": {"lid_rest": 0.0, "blink_gap_mult": 2.0,
+                "cheek_up_per_loop": 0, "saccades": "small"},
+}
+
+
+def _live_face_rng(seed):
+    import random
+
+    return random.Random(seed)
+
+
+def live_face_plan(seed=7, feeling="neutral", talking=False,
+                   syllables=None, head_tilt_deg=None,
+                   breath_units=None, breath_s=None):
+    """Plan one live-face loop for a character face.
+
+    Returns a plan dict: ``loop_s`` (6-8 s, derived from the blink
+    tiling so every blink gap, including the wrap gap across the
+    loop seam, stays in 3-4 s — 6-8 s for focused, one blink per
+    loop), ``blinks`` (each {start, close_s 0.11, hold_s 0.04,
+    reopen_s 0.19}), ``gaze`` (targets {t, x, y}: glide 0.5 s into
+    each target, hold >= 1 s, last target at loop end equals the
+    first), ``mouth`` (talking syllables, 8-14 x 0.18 s from t=0.5),
+    ``head_tilt_deg`` (3-6, seeded sign), ``breath_units`` (1-2)
+    and ``breath_s`` (3-5, free-running: breathing is not a loop
+    key, so it is sampled on absolute time and never pops the loop),
+    plus ``lid_clip_margin`` 2.0 and ``lower_lid_rise`` 0.15.
+    Seeded inputs (head tilt, breath, syllables) default to a seeded
+    draw inside their range. Raises ValueError for an unknown
+    feeling, syllables outside 8-14, or any number outside its
+    recipe range.
+    """
+    if feeling not in LIVE_FACE_FEELINGS:
+        raise ValueError("unknown feeling %r" % (feeling,))
+    felt = LIVE_FACE_FEELINGS[feeling]
+    rng = _live_face_rng(seed)
+    gap_lo, gap_hi = LIVE_FACE["blink_gap_s"]
+    mult = float(felt["blink_gap_mult"])
+    loop_s = round(rng.uniform(6.0, 8.0), 3)
+    # Blink tiling: gaps in [3, 4] x mult, including the wrap gap.
+    if mult > 1.0:
+        # Focused: one blink per loop; the gap IS the loop.
+        t1 = round(rng.uniform(0.5, loop_s - 0.34), 3)
+        starts = [t1]
+    else:
+        g_a = round(rng.uniform(max(gap_lo, loop_s - gap_hi),
+                                min(gap_hi, loop_s - gap_lo)), 3)
+        t1 = round(rng.uniform(0.5, loop_s - g_a - 0.34), 3)
+        starts = [t1, round(t1 + g_a, 3)]
+    blinks = [{"start": s, "close_s": LIVE_FACE["blink_close_s"],
+               "hold_s": 0.04,
+               "reopen_s": LIVE_FACE["blink_reopen_s"]} for s in starts]
+    # Gaze targets: first at (0, 0), then seeded holds of 1-2 s,
+    # last at loop end back at (0, 0) — last key equals first.
+    gaze = [{"t": 0.0, "x": 0.0, "y": 0.0}]
+    t = 0.0
+    span = 0.6 if felt["saccades"] == "small" else 1.0
+    while t <= loop_s - 2.0:
+        hold = rng.uniform(1.0, 2.0)
+        nxt = round(t + LIVE_FACE["gaze_glide_s"] + hold, 3)
+        # The final target glides in over the last 0.5 s, so this
+        # target must also leave a >= 1 s hold before that glide.
+        if nxt > loop_s - 1.5:
+            break
+        gaze.append({"t": nxt,
+                     "x": round(rng.uniform(-span, span), 3),
+                     "y": round(rng.uniform(-0.6 * span, 0.6 * span), 3)})
+        t = nxt
+    gaze.append({"t": loop_s, "x": 0.0, "y": 0.0})
+    # Talking mouth: 8-14 syllables of 0.18 s from t = 0.5.
+    mouth = {"talking": bool(talking), "syllables": 0,
+             "syllable_s": LIVE_FACE["syllable_s"], "start_s": 0.5}
+    if talking:
+        n = (rng.randint(*LIVE_FACE["syllables"]) if syllables is None
+             else int(syllables))
+        if not (LIVE_FACE["syllables"][0] <= n <=
+                LIVE_FACE["syllables"][1]):
+            raise ValueError("syllables must be 8..14")
+        mouth["syllables"] = n
+    elif syllables is not None:
+        raise ValueError("syllables given but talking is False")
+    tilt = (rng.uniform(*LIVE_FACE["head_tilt_deg"]) *
+            rng.choice((-1.0, 1.0)) if head_tilt_deg is None
+            else float(head_tilt_deg))
+    if not (LIVE_FACE["head_tilt_deg"][0] <= abs(tilt) <=
+            LIVE_FACE["head_tilt_deg"][1]):
+        raise ValueError("head_tilt_deg must be 3..6 in magnitude")
+    units = (rng.uniform(*LIVE_FACE["breath_units"])
+             if breath_units is None else float(breath_units))
+    if not (LIVE_FACE["breath_units"][0] <= units <=
+            LIVE_FACE["breath_units"][1]):
+        raise ValueError("breath_units must be 1..2")
+    period = (rng.uniform(*LIVE_FACE["breath_s"])
+              if breath_s is None else float(breath_s))
+    if not (LIVE_FACE["breath_s"][0] <= period <=
+            LIVE_FACE["breath_s"][1]):
+        raise ValueError("breath_s must be 3..5")
+    return {"seed": seed, "feeling": feeling,
+            "lid_rest": felt["lid_rest"],
+            "blink_gap_mult": mult, "loop_s": loop_s,
+            "blinks": blinks, "gaze": gaze, "mouth": mouth,
+            "head_tilt_deg": round(tilt, 3),
+            "breath_units": round(units, 3),
+            "breath_s": round(period, 3),
+            "lid_clip_margin": LIVE_FACE["lid_clip_margin"],
+            "lower_lid_rise": LIVE_FACE["lower_lid_rise"],
+            "cheek_up_per_loop": felt["cheek_up_per_loop"]}
+
+
+def live_face_check(plan):
+    """Check a live-face plan against the recipe; [] means it passes.
+
+    Every number is checked: loop 6-9 s, blink gaps (including the
+    wrap gap across the loop seam) in 3-4 s x gap_mult, close 0.11
+    s, hold 0.03-0.05 s, reopen 0.19 s and slower than close, lower
+    lid rise 0.15, lid clip margin 2.0, gaze glide 0.5 s, gaze holds
+    >= 1 s, last gaze key equals first, syllables 8-14 at 0.18 s
+    when talking, head tilt 3-6 deg, breath 1-2 units over 3-5 s,
+    lid rest in its feeling range (tired 0.3-0.4, sad 0.1, else 0).
+    """
+    issues = []
+    try:
+        loop_s = float(plan["loop_s"])
+    except (KeyError, TypeError, ValueError):
+        return ["loop_s missing or not a number"]
+    lo, hi = LIVE_FACE["loop_s"]
+    if not (lo <= loop_s <= hi):
+        issues.append("loop_s %.3f outside 6..9 s" % loop_s)
+    mult = float(plan.get("blink_gap_mult", 1.0))
+    gap_lo, gap_hi = LIVE_FACE["blink_gap_s"]
+    starts = sorted(float(b["start"]) for b in plan.get("blinks", []))
+    if not starts:
+        issues.append("no blinks in plan")
+    else:
+        gaps = [b - a for a, b in zip(starts, starts[1:])]
+        gaps.append(loop_s - starts[-1] + starts[0])
+        for g in gaps:
+            if not (gap_lo * mult - 1e-9 <= g <= gap_hi * mult + 1e-9):
+                issues.append("blink gap %.3f outside %.1f..%.1f s"
+                              % (g, gap_lo * mult, gap_hi * mult))
+        for b in plan["blinks"]:
+            if abs(float(b["close_s"]) - LIVE_FACE["blink_close_s"]) > 1e-9:
+                issues.append("blink close %.3f != 0.11 s"
+                              % float(b["close_s"]))
+            hold = float(b["hold_s"])
+            if not (LIVE_FACE["blink_hold_s"][0] - 1e-9 <= hold <=
+                    LIVE_FACE["blink_hold_s"][1] + 1e-9):
+                issues.append("blink hold %.3f outside 0.03..0.05 s"
+                              % hold)
+            if abs(float(b["reopen_s"]) - LIVE_FACE["blink_reopen_s"]) > 1e-9:
+                issues.append("blink reopen %.3f != 0.19 s"
+                              % float(b["reopen_s"]))
+            if float(b["reopen_s"]) <= float(b["close_s"]):
+                issues.append("blink reopen must be slower than close")
+            if float(b["start"]) + float(b["close_s"]) + hold + \
+                    float(b["reopen_s"]) > loop_s + 1e-9:
+                issues.append("blink at %.3f overruns the loop"
+                              % float(b["start"]))
+    if abs(float(plan.get("lower_lid_rise", -1)) -
+           LIVE_FACE["lower_lid_rise"]) > 1e-9:
+        issues.append("lower_lid_rise != 0.15")
+    if abs(float(plan.get("lid_clip_margin", -1)) -
+           LIVE_FACE["lid_clip_margin"]) > 1e-9:
+        issues.append("lid_clip_margin != 2.0")
+    gaze = plan.get("gaze", [])
+    if len(gaze) < 2:
+        issues.append("gaze needs at least first + last target")
+    else:
+        if gaze[0]["t"] != 0.0 or gaze[-1]["t"] != loop_s:
+            issues.append("gaze must start at 0 and end at loop_s")
+        if (gaze[0]["x"], gaze[0]["y"]) != (gaze[-1]["x"], gaze[-1]["y"]):
+            issues.append("last gaze key must equal first (loop closure)")
+        for a, b in zip(gaze, gaze[1:]):
+            hold = float(b["t"]) - float(a["t"]) - \
+                LIVE_FACE["gaze_glide_s"]
+            if hold < LIVE_FACE["gaze_hold_s"] - 1e-9:
+                issues.append("gaze hold %.3f < 1 s before t=%.3f"
+                              % (hold, float(b["t"])))
+    mouth = plan.get("mouth", {})
+    if mouth.get("talking"):
+        n = mouth.get("syllables", 0)
+        if not (LIVE_FACE["syllables"][0] <= n <=
+                LIVE_FACE["syllables"][1]):
+            issues.append("talking syllables %s outside 8..14" % (n,))
+        if abs(float(mouth.get("syllable_s", -1)) -
+               LIVE_FACE["syllable_s"]) > 1e-9:
+            issues.append("syllable_s != 0.18 s")
+    tilt = abs(float(plan.get("head_tilt_deg", 0.0)))
+    if not (LIVE_FACE["head_tilt_deg"][0] - 1e-9 <= tilt <=
+            LIVE_FACE["head_tilt_deg"][1] + 1e-9):
+        issues.append("head tilt %.2f outside 3..6 deg" % tilt)
+    units = float(plan.get("breath_units", 0.0))
+    if not (LIVE_FACE["breath_units"][0] - 1e-9 <= units <=
+            LIVE_FACE["breath_units"][1] + 1e-9):
+        issues.append("breath_units %.2f outside 1..2" % units)
+    period = float(plan.get("breath_s", 0.0))
+    if not (LIVE_FACE["breath_s"][0] - 1e-9 <= period <=
+            LIVE_FACE["breath_s"][1] + 1e-9):
+        issues.append("breath_s %.2f outside 3..5 s" % period)
+    rest = float(plan.get("lid_rest", -1.0))
+    feeling = plan.get("feeling")
+    if feeling == "tired":
+        if not (0.3 - 1e-9 <= rest <= 0.4 + 1e-9):
+            issues.append("tired lid_rest %.2f outside 0.3..0.4" % rest)
+    elif feeling == "sad":
+        if abs(rest - 0.1) > 1e-9:
+            issues.append("sad lid_rest %.2f != 0.1" % rest)
+    elif feeling in LIVE_FACE_FEELINGS:
+        if abs(rest) > 1e-9:
+            issues.append("%s lid_rest %.2f != 0" % (feeling, rest))
+    else:
+        issues.append("unknown feeling %r" % (feeling,))
+    return issues
+
+
+def live_face_sample(plan, t):
+    """The live-face state at time *t* (seconds).
+
+    Time wraps into the loop (``t % loop_s``), so the loop plays
+    seamlessly: gaze last key equals first, blinks never straddle
+    the seam. Returns ``lid_open`` 0..1 (asymmetric blink curve:
+    close 0.11 s, hold 0.04 s, reopen 0.19 s; capped at
+    1 - lid_rest for tired/sad lids), ``lower_lid_rise`` 0.15
+    while a blink is running else 0.0, ``gaze`` (x, y) gliding 0.5
+    s between targets, ``mouth_open`` 0..0.7 (one syllable pulse
+    per 0.18 s while talking, else 0.0), ``head_tilt_deg``,
+    ``breath`` 0..breath_units (free-running sinusoid on absolute
+    time, period breath_s), ``cheek_up`` 0..1 (happy cheek rise
+    once per loop).
+    """
+    loop_s = float(plan["loop_s"])
+    tau = float(t) % loop_s
+    lid_open = 1.0
+    lower_rise = 0.0
+    for b in plan["blinks"]:
+        local = round(tau - float(b["start"]), 9)
+        close = float(b["close_s"])
+        hold = float(b["hold_s"])
+        reopen = float(b["reopen_s"])
+        if local < 0.0 or local >= close + hold + reopen:
+            continue
+        lower_rise = float(plan["lower_lid_rise"])
+        if local < close:
+            lid_open = 1.0 - local / close
+        elif local < close + hold:
+            lid_open = 0.0
+        else:
+            lid_open = (local - close - hold) / reopen
+        break
+    lid_open = min(lid_open, 1.0 - float(plan["lid_rest"]))
+    gaze = plan["gaze"]
+    gx, gy = gaze[-1]["x"], gaze[-1]["y"]
+    for prev, cur in zip(gaze, gaze[1:]):
+        ct = float(cur["t"])
+        if tau < ct - LIVE_FACE["gaze_glide_s"]:
+            gx, gy = prev["x"], prev["y"]
+            break
+        if tau < ct:
+            f = (tau - (ct - LIVE_FACE["gaze_glide_s"])) / \
+                LIVE_FACE["gaze_glide_s"]
+            f = f * f * (3.0 - 2.0 * f)  # smoothstep
+            gx = prev["x"] + (cur["x"] - prev["x"]) * f
+            gy = prev["y"] + (cur["y"] - prev["y"]) * f
+            break
+        # else tau is in cur's hold (or later): keep scanning.
+    mouth_open = 0.0
+    mouth = plan["mouth"]
+    if mouth.get("talking"):
+        rel = tau - float(mouth["start_s"])
+        syl = float(mouth["syllable_s"])
+        idx = int(rel // syl) if rel >= 0 else -1
+        if 0 <= idx < int(mouth["syllables"]):
+            mouth_open = 0.7 * math.sin(math.pi * (rel - idx * syl) / syl)
+    cheek = 0.0
+    if plan.get("cheek_up_per_loop"):
+        centre = 0.25 * loop_s
+        if abs(tau - centre) < 0.25:
+            cheek = 1.0 - abs(tau - centre) / 0.25
+    breath = float(plan["breath_units"]) * (
+        1.0 - math.cos(2.0 * math.pi * float(t) /
+                       float(plan["breath_s"]))) / 2.0
+    return {"lid_open": round(float(lid_open), 4),
+            "lower_lid_rise": round(float(lower_rise), 4),
+            "gaze": (round(float(gx), 4), round(float(gy), 4)),
+            "mouth_open": round(float(mouth_open), 4),
+            "head_tilt_deg": float(plan["head_tilt_deg"]),
+            "breath": round(float(breath), 4),
+            "cheek_up": round(float(cheek), 4)}
+
+
+def live_face_report(plan):
+    """Report for a live-face plan: issues, pass/fail, counts."""
+    issues = live_face_check(plan)
+    mouth = plan["mouth"]
+    return {"plan": plan, "issues": issues, "passes": not issues,
+            "loop_s": float(plan["loop_s"]),
+            "blink_count": len(plan["blinks"]),
+            "gaze_targets": len(plan["gaze"]),
+            "talking": bool(mouth.get("talking")),
+            "syllables": int(mouth.get("syllables", 0)),
+            "talk_s": round(int(mouth.get("syllables", 0)) *
+                            float(mouth.get("syllable_s", 0.0)), 3),
+            "feeling": plan["feeling"]}
+
+
+def live_face_text(plan):
+    """One-line summary of a live-face plan."""
+    rep = live_face_report(plan)
+    talk = ("%d syllables, %.2f s talk"
+            % (rep["syllables"], rep["talk_s"])) if rep["talking"] \
+        else "silent"
+    verdict = "passes" if rep["passes"] else \
+        "fails: " + "; ".join(rep["issues"])
+    return ("live face: %.2f s loop, %d blinks, %d gaze targets, "
+            "%s, feeling %s — %s"
+            % (rep["loop_s"], rep["blink_count"], rep["gaze_targets"],
+               talk, rep["feeling"], verdict))
