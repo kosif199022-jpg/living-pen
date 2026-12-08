@@ -1220,6 +1220,116 @@
 - **Still blocked:** v1.3 program rebuild awaits the owner's
   go-ahead.
 
+## Verified state 2026-12-08 (skill-audit run, 04:20 +03)
+
+- **Repo:** HEAD `a11aaa7` (verified by read-only ls-remote 2026-12-08
+  ~04:19 +03; **893 commits**).
+- **Skill audit (live, this run — cycle 1/6):** film suite **857/857**
+  across the 18 test files in the skill copy (692 unittest-style +
+  165 N/N runners, 0 fail), director 67/67 + 19/19, unittest trio
+  86/86, beat_sync demo OK (120 BPM 15/15 + 160 BPM 20/20, 100%),
+  all 8 demo_film_*.py + demo_pen_director.py exit 0. SKILL.md
+  re-verification line (line 55) now true again for this run.
+  **Stale docs fixed (3, SKILL.md):** TikTok bullet "was 33/33" →
+  "30/30 at this step, was 21/21"; YouTube bullet "was 33/33" →
+  "33/33 at this step, was 30/30"; the "next audit run: repoint
+  _ffmpeg_video_cmd" note → done in the audit (both inline
+  x264-params blocks repointed at the shared helper). **Sync
+  verified, no gaps:** film_export.py / film_check.py / beat_sync.py
+  / film_pipeline.py / test_film_export_v2.py / demo_film_export.py
+  byte-identical build == skill == program; api-inventory.md
+  build == skill (141 lines); cinema refs 13 files; skill.yaml
+  615 lessons; zero "853/853" / "844/844" / "832/832" left in
+  SKILL.md. **Correction to the 03:46 entry above:** export was
+  30/30 before the YouTube step, not 33/33 — the "was 33/33"
+  figures are the ones fixed in SKILL.md this run.
+- **Discovery sweep (subagent, (g)):** 5 studies —
+  OpenSenseNova/SenseNova-6.8-Code2Video (NO LICENCE, study-only),
+  bishpls/animation-pipeline (NO LICENCE, study-only — most
+  Pen-shaped complete film pipeline found: beat clock + boil, riso
+  press model, variable-font kinetic type, SFX from the picture's
+  schedule), QingMu39-Gao/V-Synth-Studio (GPL-3.0 verified,
+  study-only), SakiikaVR/JIZURA-AviUtl2 (MIT, PORT CANDIDATE LOW;
+  URL now resolves to KinuX2/JIZURA-AviUtl2), Saqoosha/jizura-sync
+  (MIT, study-only LOW). Fresh sweep NEW queue HIGH: nexu-io/
+  html-video (Apache-2.0, ★4,997 — meta-layer + content-graph +
+  21 templates — NEXT study), sevenevesai/riso-windowseat (MIT,
+  ★329 — deterministic riso film kit, pure-function-of-t); MEDIUM:
+  lintsinghua/paint-mv-skills (MIT skills, unlicensed upstream
+  PDoomVideo engine — method study only). Discovery log 1,053 →
+  1,088 lines (verified append-only, head intact).
+- **Uploaded this run:** SKILL.md `7bcb5ee` (full
+  7bcb5eefaee1cf55d6899363670c7d0d77a6737f, parent f6df826),
+  skill-refs `a11aaa7` (full
+  a11aaa7c5ca7c1e4c78831f017f11b06d3291bbf, parent 7bcb5ee);
+  ls-remote verified HEAD `a11aaa7`, **893 commits** (891 + 2).
+  Commit pages confirm the parent chain f6df826 → 7bcb5ee →
+  a11aaa7; raw SKILL.md on main shows both corrected figures.
+  This file's own upload SHA (`a11aaa7`) is recorded here locally
+  and uploaded next run, per the Phase B pattern.
+- **Still blocked:** v1.3 program rebuild awaits the owner's
+  go-ahead.
+
+## Verified state 2026-12-08 (lessons + riso run, 04:20 +03)
+
+- **Repo:** HEAD `a11aaa7` (verified by read-only ls-remote this run,
+  **893 commits**) — pre-upload state for this run.
+- **Lessons (c, live this run — cycle 2/6):** count audit re-run:
+  main **615 / 24,022 / 6,153**, combined 629 / 24,530 / 6,293, gap
+  **0 / 0 / 0** (report
+  `hidden_files/lesson-count-audit-2026-12-08-0420.json`); demo sweep
+  re-run: **217/217 pass**, 0 fail, 0 timeout (report
+  `hidden_files/demo-run-report-2026-12-08-0420.json`); no lesson
+  `.md` changed since 2026-12-07 21:00 UTC — teaching still stalled,
+  0 new lessons. Figures scan: 405 local image refs, 404 resolve;
+  the 1 miss is PROGRESS.md prose ("no `*.png` files beside the
+  lesson"), not a real reference. Nothing to fix in lessons this run.
+- **Risograph press (this run — riso-windowseat model, MIT):**
+  `film_styles.py` `riso_plan` / `riso_render` / `riso_check` +
+  `riso-print` style (halftone 4.5 px at 1080 scaling with width,
+  per-ink screens 15°/75°, 2 px misregistration, multiply overprint,
+  warm-cream paper, no pure black; texture seeded from *t*). Extends
+  the existing `DRAWN_STYLES["riso"]` params instead of a second
+  riso; wired into `apply_style("riso-print")` + the `__main__` demo.
+  Proof `film_demo_out/riso_print_demo.png` 1080×1080 sha256
+  `3c38ff82…` (`riso_check` ok: 0 black pixels, darkest sum 101,
+  paper 41.8%) + `riso_print_report.json`, byte-identical in all
+  three trees. Tests: film suite **866/866** (was 857/857;
+  test_film_styles_v2.py **27/27**, was 18/18; 9 new).
+  **Caught + fixed mid-run (1, my own check):** `riso_check` first
+  reported `darkest` as the smallest single channel (0 — teal has no
+  red); it now reports the smallest per-pixel channel sum, the honest
+  no-#000 metric. SKILL.md (866/866, riso bullet) + api-inventory.md
+  (film_styles line) updated; program-tree SKILL.md/references still
+  frozen v1.2 (v1.3 blocked) — intentionally untouched.
+- **Discovery sweep (subagent, (g)):** 3 studies — nexu-io/html-video
+  (Apache-2.0, ★4,997, HEAD ae9a8cd3 — PORT CANDIDATE HIGH, NEXT
+  study was this run: content-graph IR + render adapter + 21
+  template manifests), sevenevesai/riso-windowseat (MIT, ★329, HEAD
+  76563096 — PORT CANDIDATE HIGH; this run's riso slice ports its
+  measured spec), lintsinghua/paint-mv-skills (MIT skills, ★110, HEAD
+  ca8f5f75 — PORT CANDIDATE MEDIUM, method + numbers; upstream
+  PDoomVideo engine unlicensed, study-only). Fresh sweep NEW queue:
+  cth9191/animate (HIGH, MIT, ★2,852 — NEXT study),
+  artemnovitckii/claude-animation-skills (HIGH, MIT, ★2,197),
+  limin112/paperX (MEDIUM, MIT-claimed, no LICENSE file — verify at
+  study), XiaoyeCodes/code-animation-prompts (MEDIUM, mixed licence),
+  sakuraoxo-clio/weiyu-vibevideo-skills (LOW, CC BY-NC-SA 4.0),
+  baidu/Unlimited-SVG (record only, MIT, ★3,861 — GPU-gated).
+  Discovery log 1,088 → 1,125 lines (verified append-only, head
+  intact). Queued next studies: cth9191/animate (NEXT),
+  artemnovitckii/claude-animation-skills, limin112/paperX, + the
+  standing queue in the log. Queued slices: html-video content-graph
+  IR → film_pipeline.py / direction.json (TOP); render adapter →
+  film_export.py; template manifest → film_styles.py / direction.json;
+  riso motion kit + easing-as-mass → motion_tracks.py (TOP); riso pop
+  scan + failure modes → film_check.py v2 (TOP); determinism contract
+  → film_pipeline.py / film_check.py v2 (TOP); paint-mv-skills
+  beat-grid-first → beat_sync.py (TOP); karaoke safe-zone numbers →
+  caption module (TOP); character-from-lyrics → film_character.py.
+- **Still blocked:** v1.3 program rebuild awaits the owner's
+  go-ahead.
+
 ## Verified state 2026-12-03 (superseded by the 2026-12-04 state above)
 
 - **Verified 2026-12-03 ~00:47** (fresh `git clone` + full-tree diff against
