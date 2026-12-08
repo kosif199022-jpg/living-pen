@@ -349,11 +349,11 @@ Runnable demos in our own code, implementing the rules above:
 
 - Script: [`basic_rendering_gill.py`](sandbox:/workspace/living-pen-build/teach/scribd/basic_rendering_gill.py)
 - Figure 1 — the six-value tonal pattern on a cube:
-  [`basic_rendering_fig1_tonal_pattern.png`](sandbox:/workspace/living-pen-build/teach/scribd/basic_rendering_fig1_tonal_pattern.png)
+  [`basic_rendering_fig1_tonal_pattern.png`](basic_rendering_fig1_tonal_pattern.png)
 - Figure 2 — cylinder / sphere gradation and glass:
-  [`basic_rendering_fig2_cylinder_sphere.png`](sandbox:/workspace/living-pen-build/teach/scribd/basic_rendering_fig2_cylinder_sphere.png)
+  [`basic_rendering_fig2_cylinder_sphere.png`](basic_rendering_fig2_cylinder_sphere.png)
 - Figure 3 — atmospheric effect, five identical spheres:
-  [`basic_rendering_fig3_atmospheric.png`](sandbox:/workspace/living-pen-build/teach/scribd/basic_rendering_fig3_atmospheric.png)
+  [`basic_rendering_fig3_atmospheric.png`](basic_rendering_fig3_atmospheric.png)
 
 Run and verify with:
 
