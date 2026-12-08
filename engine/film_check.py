@@ -1191,10 +1191,247 @@ def what_if_stills_check(board):
             "manual": list(WHAT_IF_STILLS_MANUAL)}
 
 
+# --- explainer quality rubric (explainer-video model, from scratch) -------
+# bobobo2026/explainer-video, MIT (core/quality-rubric.md): nine scored
+# dimensions, 0-5 each; 2 is pass, 3 is reference level, and any dimension
+# below 2 does not ship. The source's self-review must be written out
+# with specifics, so a failing dimension carries a note naming what to
+# fix. Model + numbers only; no code or text copied from the source.
+
+EXPLAINER_RUBRIC_PASS = 2
+EXPLAINER_RUBRIC_REFERENCE = 3
+EXPLAINER_RUBRIC_MAX = 5
+EXPLAINER_RUBRIC_LOUDNESS = (-16.0, -14.0)  # LUFS pass band
+EXPLAINER_RUBRIC_TRUE_PEAK_MAX_DB = -1.5
+
+EXPLAINER_RUBRIC_DIMENSIONS = (
+    ("facts", "Facts",
+     "every number sourced",
+     "sources + as-of dates; uncertain things unsaid"),
+    ("metaphor", "Metaphor / material",
+     "one object-metaphor or real material per shot",
+     "metaphor with an action; real screenshots with hand-drawn callouts"),
+    ("cueing", "Cueing",
+     "main elements land on keywords",
+     "every noun/verb has an appearance moment; heard = seen"),
+    ("motion", "Continuous motion",
+     "one small motion per shot",
+     "two or more simultaneous motions (float + count + light flow)"),
+    ("character", "Character",
+     "a character is present",
+     "expression and lip-sync change with the story"),
+    ("accents", "Accents",
+     "2-4 stamps per segment",
+     "on the argument's landing word, with a dull thud"),
+    ("layout", "Layout",
+     "no crushing; whitespace >= 30%",
+     "clear hierarchy; subtitle highlight colour matches the picture "
+     "accent"),
+    ("subtitles", "Subtitles",
+     "synced with the voice",
+     "word-by-word light-up, keywords yellow, natural line breaks"),
+    ("sound", "Sound",
+     "natural voice + music ducked under it",
+     "real or high-quality voice, SFX and picture on the same clock; "
+     "-16 to -14 LUFS, true peak <= -1.5 dB at reference level"),
+)
+
+_EXPLAINER_RUBRIC_KEYS = tuple(k for k, _, _, _ in
+                               EXPLAINER_RUBRIC_DIMENSIONS)
+_EXPLAINER_RUBRIC_TITLES = {k: t for k, t, _, _ in
+                            EXPLAINER_RUBRIC_DIMENSIONS}
+
+
+def explainer_rubric_level(score):
+    """Level name for a rubric score: 0 absent, 1 partial, 2 pass,
+    3 reference, 4-5 above reference."""
+    if score <= 0:
+        return "absent"
+    if score == 1:
+        return "partial"
+    if score == EXPLAINER_RUBRIC_PASS:
+        return "pass"
+    if score == EXPLAINER_RUBRIC_REFERENCE:
+        return "reference"
+    return "above reference"
+
+
+def explainer_rubric_plan(scores, notes=None, loudness_lufs=None,
+                          true_peak_db=None):
+    """Build a validated 9-dimension explainer rubric plan.
+
+    ``scores`` maps every dimension key to an int 0-5 (no extras, no
+    missing keys, bools rejected). ``notes`` maps dimension keys to
+    the written self-review for that dimension; any dimension scored
+    below 2 MUST carry a non-empty note naming what to fix, or the
+    plan raises ValueError. ``loudness_lufs`` / ``true_peak_db``
+    record the measured mix when known (numbers only); the check
+    judges them against the -16 to -14 LUFS band and the -1.5 dB
+    true-peak ceiling. Returns a ``living-pen-explainer-rubric/1``
+    plan dict; it never guesses a score.
+    """
+    if not isinstance(scores, dict):
+        raise ValueError("scores must be a dict of dimension -> int")
+    extra = sorted(set(scores) - set(_EXPLAINER_RUBRIC_KEYS))
+    if extra:
+        raise ValueError("unknown rubric dimensions: %s"
+                         % ", ".join(extra))
+    missing = [k for k in _EXPLAINER_RUBRIC_KEYS if k not in scores]
+    if missing:
+        raise ValueError("missing rubric dimensions: %s"
+                         % ", ".join(missing))
+    clean_scores = {}
+    for key in _EXPLAINER_RUBRIC_KEYS:
+        value = scores[key]
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("rubric score for %r must be an int 0-%d"
+                             % (key, EXPLAINER_RUBRIC_MAX))
+        if not 0 <= value <= EXPLAINER_RUBRIC_MAX:
+            raise ValueError("rubric score for %r must be 0-%d, got %d"
+                             % (key, EXPLAINER_RUBRIC_MAX, value))
+        clean_scores[key] = value
+    clean_notes = {}
+    for key, note in (notes or {}).items():
+        if key not in _EXPLAINER_RUBRIC_KEYS:
+            raise ValueError("unknown rubric dimension in notes: %r" % key)
+        if not isinstance(note, str) or not note.strip():
+            raise ValueError("rubric note for %r must be a non-empty "
+                             "string" % key)
+        clean_notes[key] = note.strip()
+    for key, value in clean_scores.items():
+        if value < EXPLAINER_RUBRIC_PASS and key not in clean_notes:
+            raise ValueError(
+                "rubric dimension %r scored %d/5 (below pass %d): the "
+                "self-review must name what to fix" % (
+                    key, value, EXPLAINER_RUBRIC_PASS))
+    for label, value in (("loudness_lufs", loudness_lufs),
+                         ("true_peak_db", true_peak_db)):
+        if value is not None and (isinstance(value, bool)
+                                  or not isinstance(value, (int, float))):
+            raise ValueError("%s must be a number when given" % label)
+    return {
+        "kind": "living-pen-explainer-rubric/1",
+        "scores": clean_scores,
+        "notes": clean_notes,
+        "loudness_lufs": (None if loudness_lufs is None
+                          else float(loudness_lufs)),
+        "true_peak_db": (None if true_peak_db is None
+                         else float(true_peak_db)),
+    }
+
+
+def explainer_rubric_check(plan):
+    """Gate an explainer rubric plan: the film ships only when every
+    dimension scores >= 2 and the measured mix (when given) sits in
+    the -16 to -14 LUFS band with true peak <= -1.5 dB. Returns
+    ``{"ships", "scores", "levels", "blockers", "loudness_ok",
+    "true_peak_ok"}``; ``blockers`` are ``{"dimension", "title",
+    "score", "level", "message", "hint"}`` dicts, one per failing
+    dimension plus one per failed mix measurement."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "living-pen-explainer-rubric/1":
+        raise ValueError("not an explainer_rubric_plan dict")
+    scores = plan["scores"]
+    notes = plan.get("notes", {})
+    levels = {k: explainer_rubric_level(v) for k, v in scores.items()}
+    blockers = []
+    for key in _EXPLAINER_RUBRIC_KEYS:
+        value = scores[key]
+        if value >= EXPLAINER_RUBRIC_PASS:
+            continue
+        title = _EXPLAINER_RUBRIC_TITLES[key]
+        blockers.append({
+            "dimension": key,
+            "title": title,
+            "score": value,
+            "level": levels[key],
+            "message": "%s scored %d/5 (%s): does not ship — %s"
+                       % (title, value, levels[key],
+                          notes.get(key, "")),
+            "hint": "Raise %s to at least %d/5: %s"
+                    % (title, EXPLAINER_RUBRIC_PASS,
+                       dict((k, p) for k, _, p, _ in
+                            EXPLAINER_RUBRIC_DIMENSIONS)[key]),
+        })
+    loudness = plan.get("loudness_lufs")
+    loudness_ok = None
+    if loudness is not None:
+        low, high = EXPLAINER_RUBRIC_LOUDNESS
+        loudness_ok = low <= loudness <= high
+        if not loudness_ok:
+            blockers.append({
+                "dimension": "sound",
+                "title": "Sound",
+                "score": scores["sound"],
+                "level": levels["sound"],
+                "message": "mix loudness %.1f LUFS is outside the "
+                           "%g to %g LUFS pass band" % (loudness, low, high),
+                "hint": "Re-mix to -16 to -14 LUFS (target -14) and "
+                        "re-measure with ebur128, not mean volume.",
+            })
+    true_peak = plan.get("true_peak_db")
+    true_peak_ok = None
+    if true_peak is not None:
+        true_peak_ok = true_peak <= EXPLAINER_RUBRIC_TRUE_PEAK_MAX_DB
+        if not true_peak_ok:
+            blockers.append({
+                "dimension": "sound",
+                "title": "Sound",
+                "score": scores["sound"],
+                "level": levels["sound"],
+                "message": "true peak %.1f dB exceeds the %.1f dB "
+                           "ceiling" % (true_peak,
+                                        EXPLAINER_RUBRIC_TRUE_PEAK_MAX_DB),
+                "hint": "Bring the true peak to -1.5 dB or lower "
+                        "before delivery.",
+            })
+    return {
+        "ships": not blockers,
+        "scores": dict(scores),
+        "levels": levels,
+        "blockers": blockers,
+        "loudness_ok": loudness_ok,
+        "true_peak_ok": true_peak_ok,
+    }
+
+
+def explainer_rubric_text(plan):
+    """One-line-per-dimension text report for a rubric plan."""
+    result = explainer_rubric_check(plan)
+    lines = ["Explainer rubric (9 dimensions, pass >= %d/5, "
+             "reference %d/5):"
+             % (EXPLAINER_RUBRIC_PASS, EXPLAINER_RUBRIC_REFERENCE)]
+    for key in _EXPLAINER_RUBRIC_KEYS:
+        title = _EXPLAINER_RUBRIC_TITLES[key]
+        lines.append("  %s: %d/5 %s" % (title, result["scores"][key],
+                                        result["levels"][key]))
+    loudness = plan.get("loudness_lufs")
+    if loudness is not None:
+        lines.append("  mix: %.1f LUFS (%s)"
+                     % (loudness, "in band" if result["loudness_ok"]
+                        else "OUT OF BAND"))
+    true_peak = plan.get("true_peak_db")
+    if true_peak is not None:
+        lines.append("  true peak: %.1f dB (%s)"
+                     % (true_peak, "ok" if result["true_peak_ok"]
+                        else "TOO HOT"))
+    lines.append("SHIPS" if result["ships"] else
+                 "DOES NOT SHIP — %d blocker(s)"
+                 % len(result["blockers"]))
+    return "\n".join(lines)
+
+
+def explainer_rubric_report(plan):
+    """Full rubric report: the check dict plus the text rendering."""
+    result = explainer_rubric_check(plan)
+    result["text"] = explainer_rubric_text(plan)
+    return result
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
-                     promo=None, mj_prompt=None):
+                     promo=None, mj_prompt=None, explainer_rubric=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -1218,7 +1455,11 @@ def check_storyboard(board, layers=(), shot_tests=None,
     copywriting rules are checked too. ``mj_prompt`` is a
     :func:`mj_prompt.mj_prompt_plan` dict (or a raw prompt text
     string); when given, the Midjourney prompt-craft rules are
-    checked too. Returns a list of :class:`Finding`.
+    checked too. ``explainer_rubric`` is a
+    :func:`explainer_rubric_plan` dict; when given, the 9-dimension
+    explainer quality rubric gates shipping (any dimension below
+    2/5, or a mix outside -16 to -14 LUFS, blocks the film).
+    Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
     findings = []
@@ -1272,6 +1513,12 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "mj_prompt", finding["severity"], 0.0, 0.0, "",
                 "%s: %s" % (finding["rule"], finding["message"]),
                 finding["hint"]))
+    if explainer_rubric is not None:
+        for blocker in explainer_rubric_check(explainer_rubric)["blockers"]:
+            findings.append(Finding(
+                "explainer_rubric", "error", 0.0, 0.0, "",
+                "%s: %s" % (blocker["dimension"], blocker["message"]),
+                blocker["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -1279,14 +1526,16 @@ def check_storyboard(board, layers=(), shot_tests=None,
 def check_report(board, layers=(), shot_tests=None,
                  frozen_signatures=None, fps=30, cinema_plans=None,
                  what_if=False, live_lyrics=None, lyric_gap_plan=None,
-                 promo=None, mj_prompt=None) -> dict:
+                 promo=None, mj_prompt=None,
+                 explainer_rubric=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
                                 cinema_plans=cinema_plans, what_if=what_if,
                                 live_lyrics=live_lyrics,
                                 lyric_gap_plan=lyric_gap_plan,
-                                promo=promo, mj_prompt=mj_prompt)
+                                promo=promo, mj_prompt=mj_prompt,
+                                explainer_rubric=explainer_rubric)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

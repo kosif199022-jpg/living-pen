@@ -26,6 +26,11 @@ from film_check import (
     cinema_house_check,
     cinema_shot_plan,
     check_report,
+    explainer_rubric_check,
+    explainer_rubric_plan,
+    explainer_rubric_report,
+    explainer_rubric_text,
+    EXPLAINER_RUBRIC_DIMENSIONS,
     Layer,
 )
 from film_export import VERTICAL_9_16, frames_to_mp4
@@ -138,6 +143,70 @@ def _draw_probe_frame(plan, t):
     return np.asarray(img, dtype=np.uint8)
 
 
+def good_rubric():
+    """A reference-level explainer rubric: every dimension 3/5, mix
+    -14 LUFS, true peak -1.5 dB — the film ships."""
+    scores = {k: 3 for k, _, _, _ in EXPLAINER_RUBRIC_DIMENSIONS}
+    return explainer_rubric_plan(scores, loudness_lufs=-14.0,
+                                 true_peak_db=-1.5)
+
+
+def bad_rubric():
+    """A rubric that does not ship: unsourced facts, an empty opening
+    (cueing 0), and a mix 4 LUFS too hot — each failure names its fix."""
+    scores = {k: 3 for k, _, _, _ in EXPLAINER_RUBRIC_DIMENSIONS}
+    scores["facts"] = 1
+    scores["cueing"] = 0
+    return explainer_rubric_plan(
+        scores,
+        notes={
+            "facts": "the 40% claim has no source or date — add it or "
+                     "cut the number",
+            "cueing": "the first 1.5 s the frame is empty — the title "
+                      "must appear at the scene start",
+        },
+        loudness_lufs=-10.0, true_peak_db=-1.5)
+
+
+def _rubric_row_color(score):
+    if score >= 3:
+        return (46, 160, 67)
+    if score == 2:
+        return (191, 135, 0)
+    return (190, 40, 40)
+
+
+def _draw_rubric_sheet(good, bad):
+    """One 540x960 sheet: the good rubric's 9 rows, then the bad one's."""
+    sheet = Image.new("RGB", (W, H), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    y = 12
+    d.text((16, y), "Explainer rubric - 9 dimensions, pass >= 2/5",
+           fill=(20, 20, 20))
+    y += 30
+    for label, plan in (("GOOD - ships", good), ("BAD - does not ship", bad)):
+        result = explainer_rubric_check(plan)
+        d.text((16, y), label, fill=(20, 20, 20))
+        d.text((400, y), "SHIPS" if result["ships"] else "BLOCKED",
+               fill=(46, 160, 67) if result["ships"] else (190, 40, 40))
+        y += 28
+        for key, title, _, _ in EXPLAINER_RUBRIC_DIMENSIONS:
+            score = result["scores"][key]
+            level = result["levels"][key]
+            d.text((16, y), title[:18], fill=(40, 40, 40))
+            d.rectangle([200, y + 4, 380, y + 16], outline=(120, 120, 120))
+            fill_w = int(180 * score / 5)
+            if fill_w:
+                d.rectangle([200, y + 4, 200 + fill_w, y + 16],
+                            fill=_rubric_row_color(score))
+            d.text((390, y), "%d/5 %s" % (score, level), fill=(40, 40, 40))
+            y += 40
+        y += 8
+    d.text((16, y), "Mix: good -14.0 LUFS / bad -10.0 LUFS (out of band)",
+           fill=(40, 40, 40))
+    return sheet
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -201,7 +270,42 @@ def main():
     preset = dict(VERTICAL_9_16, width=W, height=H, fps=30)
     clip_path = os.path.join(OUT_DIR, "cinema_test_frame.mp4")
     frames_to_mp4(clip_frames, clip_path, preset=preset)
-    for path in (report_path, sheet_path, clip_path):
+
+    # 5) Explainer quality rubric: good ships, bad is blocked with
+    #    specific fixes; wired into the main QA path.
+    rubric_good = good_rubric()
+    rubric_bad = bad_rubric()
+    print(explainer_rubric_text(rubric_good))
+    print()
+    print(explainer_rubric_text(rubric_bad))
+    assert explainer_rubric_check(rubric_good)["ships"] is True
+    bad_result = explainer_rubric_check(rubric_bad)
+    assert bad_result["ships"] is False
+    assert len(bad_result["blockers"]) == 3  # facts, cueing, loudness
+    rubric_wired = check_report(board, layers,
+                                explainer_rubric=rubric_good)
+    assert rubric_wired["passed"] and rubric_wired["errors"] == 0
+    rubric_wired_bad = check_report(board, layers,
+                                    explainer_rubric=rubric_bad)
+    assert not rubric_wired_bad["passed"] \
+        and rubric_wired_bad["errors"] == 3
+    assert all(f["rule"] == "explainer_rubric"
+               for f in rubric_wired_bad["findings"])
+    rubric_report = {
+        "good": explainer_rubric_report(rubric_good),
+        "bad": explainer_rubric_report(rubric_bad),
+    }
+    rubric_report_path = os.path.join(OUT_DIR,
+                                      "explainer_rubric_report.json")
+    with open(rubric_report_path, "w", encoding="utf-8") as fh:
+        json.dump(rubric_report, fh, indent=2, ensure_ascii=False)
+    print("rubric report:", rubric_report_path)
+    rubric_sheet = _draw_rubric_sheet(rubric_good, rubric_bad)
+    rubric_sheet_path = os.path.join(OUT_DIR,
+                                     "explainer_rubric_sheet.png")
+    rubric_sheet.save(rubric_sheet_path)
+    for path in (report_path, sheet_path, clip_path, rubric_report_path,
+                 rubric_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

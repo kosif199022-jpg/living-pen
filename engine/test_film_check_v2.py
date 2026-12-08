@@ -30,6 +30,12 @@ from film_check import (
     cinema_house_check,
     cinema_shot_plan,
     detect_frozen_spans,
+    explainer_rubric_check,
+    explainer_rubric_level,
+    explainer_rubric_plan,
+    explainer_rubric_report,
+    explainer_rubric_text,
+    EXPLAINER_RUBRIC_DIMENSIONS,
     beat_frame_plan,
     flash_audit,
     detect_pops,
@@ -1022,6 +1028,183 @@ def test_mj_prompt_wired_into_check_report():
     assert any("mj_no_negation" in f["message"] for f in hits)
     assert any("mj_no_procedural" in f["message"] for f in hits)
     assert any("mj_stylize_range" in f["message"] for f in hits)
+
+
+def _rubric_scores(**overrides):
+    scores = {k: 3 for k, _, _, _ in EXPLAINER_RUBRIC_DIMENSIONS}
+    scores.update(overrides)
+    return scores
+
+
+def _good_rubric():
+    return explainer_rubric_plan(_rubric_scores(), loudness_lufs=-14.0,
+                                 true_peak_db=-1.5)
+
+
+def test_explainer_rubric_plan_builds():
+    plan = _good_rubric()
+    assert plan["kind"] == "living-pen-explainer-rubric/1"
+    assert plan["scores"]["facts"] == 3
+    assert len(plan["scores"]) == 9
+    assert plan["loudness_lufs"] == -14.0
+    assert plan["true_peak_db"] == -1.5
+    result = explainer_rubric_check(plan)
+    assert result["ships"] is True
+    assert result["blockers"] == []
+    assert result["loudness_ok"] is True
+    assert result["true_peak_ok"] is True
+    assert all(v == "reference" for v in result["levels"].values())
+
+
+def _raises(exc_type, match, fn, *args, **kwargs):
+    """pytest.raises stand-in (pytest is not installed here): the call
+    must raise exc_type with ``match`` (regex) in its message."""
+    import re
+    try:
+        fn(*args, **kwargs)
+    except exc_type as exc:
+        assert re.search(match, str(exc)), \
+            "expected %r in %s" % (match, exc)
+    else:
+        raise AssertionError("expected %s matching %r"
+                             % (exc_type.__name__, match))
+
+
+def test_explainer_rubric_plan_rejects_bad_scores():
+    good = _rubric_scores()
+    missing = dict(good)
+    del missing["facts"]
+    _raises(ValueError, "missing rubric dimensions",
+            explainer_rubric_plan, missing)
+    _raises(ValueError, "unknown rubric dimensions",
+            explainer_rubric_plan, dict(good, pacing=3))
+    _raises(ValueError, "must be 0-5",
+            explainer_rubric_plan, _rubric_scores(facts=6))
+    _raises(ValueError, "must be 0-5",
+            explainer_rubric_plan, _rubric_scores(sound=-1))
+    _raises(ValueError, "must be an int",
+            explainer_rubric_plan, _rubric_scores(facts=True))
+    _raises(ValueError, "must be an int",
+            explainer_rubric_plan, _rubric_scores(facts="3"))
+    _raises(ValueError, "must be a dict",
+            explainer_rubric_plan, [3] * 9)
+    _raises(ValueError, "must be a number",
+            explainer_rubric_plan, good, loudness_lufs="loud")
+
+
+def test_explainer_rubric_plan_requires_note_below_pass():
+    _raises(ValueError, "facts.*must name what to fix",
+            explainer_rubric_plan, _rubric_scores(facts=1))
+    _raises(ValueError, "cueing.*must name what to fix",
+            explainer_rubric_plan, _rubric_scores(cueing=0))
+    plan = explainer_rubric_plan(
+        _rubric_scores(facts=1),
+        notes={"facts": "the 40% claim has no source or date — add it "
+                        "or cut the number"})
+    assert plan["notes"]["facts"].startswith("the 40% claim")
+    # A passing dimension needs no note; an empty note is rejected.
+    _raises(ValueError, "non-empty string",
+            explainer_rubric_plan, _rubric_scores(facts=1),
+            notes={"facts": "   "})
+    _raises(ValueError, "unknown rubric dimension",
+            explainer_rubric_plan, _rubric_scores(),
+            notes={"pacing": "fine"})
+
+
+def test_explainer_rubric_check_blocks_below_pass():
+    plan = explainer_rubric_plan(
+        _rubric_scores(facts=1, cueing=0),
+        notes={"facts": "the 40% claim has no source or date",
+               "cueing": "the first 1.5 s the frame is empty — the "
+                         "title must appear at the scene start"})
+    result = explainer_rubric_check(plan)
+    assert result["ships"] is False
+    assert len(result["blockers"]) == 2
+    by_dim = {b["dimension"]: b for b in result["blockers"]}
+    assert by_dim["facts"]["level"] == "partial"
+    assert by_dim["cueing"]["level"] == "absent"
+    assert "40% claim" in by_dim["facts"]["message"]
+    assert "1.5 s" in by_dim["cueing"]["message"]
+    assert "at least 2/5" in by_dim["facts"]["hint"]
+    # Exactly at pass ships.
+    at_pass = explainer_rubric_check(
+        explainer_rubric_plan(_rubric_scores(facts=2)))
+    assert at_pass["ships"] is True
+    assert at_pass["levels"]["facts"] == "pass"
+
+
+def test_explainer_rubric_levels():
+    assert explainer_rubric_level(0) == "absent"
+    assert explainer_rubric_level(1) == "partial"
+    assert explainer_rubric_level(2) == "pass"
+    assert explainer_rubric_level(3) == "reference"
+    assert explainer_rubric_level(5) == "above reference"
+
+
+def test_explainer_rubric_loudness_and_peak():
+    base = _rubric_scores()
+    assert explainer_rubric_check(
+        explainer_rubric_plan(base, loudness_lufs=-15.0))["loudness_ok"] \
+        is True
+    assert explainer_rubric_check(
+        explainer_rubric_plan(base, loudness_lufs=-16.0))["loudness_ok"] \
+        is True
+    loud = explainer_rubric_check(
+        explainer_rubric_plan(base, loudness_lufs=-10.0))
+    assert loud["loudness_ok"] is False
+    assert loud["ships"] is False
+    assert any(b["dimension"] == "sound"
+               and "LUFS" in b["message"] for b in loud["blockers"])
+    hot = explainer_rubric_check(
+        explainer_rubric_plan(base, true_peak_db=-1.0))
+    assert hot["true_peak_ok"] is False
+    assert hot["ships"] is False
+    assert any("true peak" in b["message"] for b in hot["blockers"])
+    ok = explainer_rubric_check(
+        explainer_rubric_plan(base, loudness_lufs=-14.0,
+                              true_peak_db=-1.5))
+    assert ok["ships"] is True
+    unmeasured = explainer_rubric_check(explainer_rubric_plan(base))
+    assert unmeasured["loudness_ok"] is None
+    assert unmeasured["true_peak_ok"] is None
+    assert unmeasured["ships"] is True
+
+
+def test_explainer_rubric_report_text():
+    good = explainer_rubric_report(_good_rubric())
+    assert "SHIPS" in good["text"]
+    assert "mix: -14.0 LUFS (in band)" in good["text"]
+    assert "true peak: -1.5 dB (ok)" in good["text"]
+    bad = explainer_rubric_report(explainer_rubric_plan(
+        _rubric_scores(facts=1),
+        notes={"facts": "the 40% claim has no source or date"},
+        loudness_lufs=-10.0))
+    assert "DOES NOT SHIP" in bad["text"]
+    assert "mix: -10.0 LUFS (OUT OF BAND)" in bad["text"]
+    assert explainer_rubric_text(_good_rubric()).startswith(
+        "Explainer rubric (9 dimensions")
+
+
+def test_explainer_rubric_wired_into_check_report():
+    board = _board([_clean_shot()], width=1080, height=1920)
+    good = check_report(board, explainer_rubric=_good_rubric())
+    assert good["passed"] and good["errors"] == 0
+    assert not [f for f in good["findings"]
+                if f["rule"] == "explainer_rubric"]
+    bad_plan = explainer_rubric_plan(
+        _rubric_scores(facts=1, cueing=0),
+        notes={"facts": "the 40% claim has no source or date",
+               "cueing": "the first 1.5 s the frame is empty"},
+        loudness_lufs=-10.0)
+    wired = check_report(board, explainer_rubric=bad_plan)
+    assert not wired["passed"] and wired["errors"] == 3
+    hits = [f for f in wired["findings"]
+            if f["rule"] == "explainer_rubric"]
+    assert len(hits) == 3
+    assert all(f["severity"] == "error" for f in hits)
+    assert any(f["message"].startswith("facts:") for f in hits)
+    assert any(f["message"].startswith("cueing:") for f in hits)
+    assert any("LUFS" in f["message"] for f in hits)
 
 
 if __name__ == "__main__":
