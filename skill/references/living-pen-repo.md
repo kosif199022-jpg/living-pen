@@ -1050,7 +1050,10 @@
 - **Uploaded this run:** engine `79c87f1`, SKILL.md `417f70b`, docs
   `e1135ab`, skill-refs `af6c2da` + `f678b0c` (full SHAs + parent
   chain in the cinema section above); ls-remote verified HEAD
-  `f678b0c`, **877 commits** (872 + 5).
+  `f678b0c`, **877 commits** (872 + 5). Phase B: this file itself
+  uploaded as `ca456b5` (full
+  ca456b5c90b7d31bc097961e79182164a80d76ef, parent f678b0c, +20 −3);
+  ls-remote verified HEAD `ca456b5`, **878 commits**.
 - **Still blocked:** v1.3 program rebuild awaits the owner's
   go-ahead.
 
