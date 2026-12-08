@@ -12524,6 +12524,244 @@ def test_brief_manifest_plan_deterministic():
     assert BRIEF_MODES == ("silent-demo", "narrated-devrel", "promo")
 
 
+# --- Relative-position diagram layout (reladraw model) ----------------
+
+REL_GOOD = """# lyric-video pipeline
+node idea "Idea"
+node words "Words" right of idea (gap: tight)
+node frames "Frames" right of words
+node video "Video" below frames (gap: wide)
+edge idea -> words "reads"
+edge words -> frames "draws"
+edge frames -> video "renders"
+canvas 60 x 20"""
+
+REL_BAD_OVERLAP = """node a "Alpha"
+node b "Beta" right of a (gap: none)
+node c "Gamma" right of a (gap: none)
+edge a -> b
+edge b -> c
+canvas 40 x 20"""
+
+REL_BAD_EDGE = """node a "Alpha"
+node b "Beta" right of a (gap: none)
+edge a -> a
+canvas 8 x 6"""
+
+REL_CROSS = """node a "A"
+node b "B" right of a (gap: normal)
+node c "C" below a (gap: normal)
+node d "D" right of c (gap: normal)
+edge a -> d
+edge b -> c"""
+
+
+def test_rel_layout_parse_statements():
+    from film_pipeline import rel_layout_parse
+    st = rel_layout_parse(REL_GOOD)
+    assert st[0] == {"kind": "node", "id": "idea", "label": "Idea",
+                     "relation": None, "other": None, "gap": None,
+                     "shape": "rectangle", "line": 2}
+    assert st[1]["relation"] == "right of" and st[1]["other"] == "idea"
+    assert st[1]["gap"] == "tight"
+    assert st[3]["relation"] == "below" and st[3]["gap"] == "wide"
+    assert st[4] == {"kind": "edge", "from": "idea", "to": "words",
+                     "label": "reads", "line": 6}
+    assert st[-1] == {"kind": "canvas", "w": 60.0, "h": 20.0, "line": 9}
+    assert rel_layout_parse("# only a comment\n\n") == []
+
+
+def test_rel_layout_gap_words_and_px():
+    from film_pipeline import (REL_BOX_HEIGHT_UNITS, REL_GAP_WORDS,
+                               REL_UNIT_PX, rel_layout_plan)
+    assert REL_UNIT_PX == 12
+    assert REL_GAP_WORDS == {"none": 0, "tight": 2, "normal": 4,
+                             "wide": 8}
+    assert REL_BOX_HEIGHT_UNITS == 4
+    plan = rel_layout_plan('node a "Idea"\n'
+                           'node b "Words" right of a (gap: tight)')
+    assert plan["nodes"]["a"]["h_px"] == 48  # 4 units * 12 px
+    assert plan["nodes"]["b"]["x_px"] == (5 + 2) * 12
+    assert plan["unit_px"] == 12
+
+
+def test_rel_layout_resolve_positions():
+    from film_pipeline import rel_layout_plan
+    plan = rel_layout_plan(REL_GOOD)
+    n = plan["nodes"]
+    assert (n["idea"]["x"], n["idea"]["y"]) == (0.0, 0.0)
+    assert n["words"]["x"] == n["idea"]["w"] + 2  # tight gap
+    assert n["frames"]["x"] == n["words"]["x"] + n["words"]["w"] + 4
+    assert n["video"]["y"] == n["frames"]["y"] + 4 + 8  # wide gap
+    assert n["video"]["x"] == n["frames"]["x"]
+    assert plan["edges"][0]["x1"] == n["idea"]["x"] + n["idea"]["w"] / 2.0
+    assert plan["edges"][0]["x2"] == n["words"]["x"] + n["words"]["w"] / 2.0
+
+
+def test_rel_layout_even_with_aligns_top():
+    from film_pipeline import rel_layout_plan
+    plan = rel_layout_plan('node a "Alpha"\n'
+                           'node b "Beta" below a (gap: normal)\n'
+                           'node c "Gamma" even with b')
+    n = plan["nodes"]
+    assert n["c"]["y"] == n["b"]["y"]
+    assert n["c"]["x"] == n["b"]["x"] + n["b"]["w"] + 4
+
+
+def test_rel_layout_shape_sizes():
+    from film_pipeline import rel_layout_plan
+    plan = rel_layout_plan('node a "Hi"\n'
+                           'node b "Yo" right of a (shape: diamond)\n'
+                           'node c "Yo" right of b (shape: triangle)')
+    n = plan["nodes"]
+    # diamond is twice the padded text each way
+    assert n["b"]["w"] == 2 * n["a"]["w"] and n["b"]["h"] == 2 * n["a"]["h"]
+    # triangle keeps the rectangle box; its text sits 1/3 from the base
+    assert (n["c"]["w"], n["c"]["h"]) == (n["a"]["w"], n["a"]["h"])
+    assert n["c"]["shape"] == "triangle"
+
+
+def test_rel_layout_rejects_negative_gap():
+    from film_pipeline import rel_layout_plan
+    try:
+        rel_layout_plan('node a "A"\n'
+                        'node b "B" right of a (gap: -4)')
+    except ValueError as err:
+        assert "opposite direction" in str(err)
+    else:
+        raise AssertionError("negative gap must be refused")
+
+
+def test_rel_layout_rejects_unknowns():
+    from film_pipeline import rel_layout_plan
+    cases = [
+        ('node a "A"\nnode b "B" right of missing',
+         "unknown node"),
+        ('node a "A"\nnode b "B" right of a (shape: star)',
+         "unknown shape"),
+        ('node a "A"\nnode b "B" beside a', "unknown relation"),
+        ('node a "A"\nnode b "B" right of a (gap: huge)',
+         "unknown gap word"),
+    ]
+    for text, needle in cases:
+        try:
+            rel_layout_plan(text)
+        except ValueError as err:
+            assert needle in str(err), (needle, str(err))
+        else:
+            raise AssertionError(f"{text!r} must be refused")
+
+
+def test_rel_layout_rejects_cycle_and_duplicates():
+    from film_pipeline import rel_layout_plan
+    for text in (
+        'node a "A" right of b\nnode b "B" right of a',
+        'node a "A"\nnode a "A2"',
+        'node a "A"\nnode b "B"\nnode c "C" right of a',
+    ):
+        try:
+            rel_layout_plan(text)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"{text!r} must be refused")
+
+
+def test_rel_layout_deterministic_and_dict_input():
+    from film_pipeline import rel_layout_plan
+    first = rel_layout_plan(REL_GOOD)
+    assert rel_layout_plan(REL_GOOD)["nodes"] == first["nodes"]
+    dicts = [{"kind": "node", "id": "a", "label": "Alpha",
+              "relation": None, "other": None, "gap": None,
+              "shape": "rectangle", "line": 1},
+             {"kind": "node", "id": "b", "label": "Beta",
+              "relation": "right of", "other": "a", "gap": "tight",
+              "shape": "rectangle", "line": 2}]
+    plan = rel_layout_plan(dicts)
+    assert plan["nodes"]["b"]["x"] == plan["nodes"]["a"]["w"] + 2
+
+
+def test_rel_layout_check_overlap_kinds():
+    from film_pipeline import rel_layout_check, rel_layout_plan
+    result = rel_layout_check(rel_layout_plan(REL_BAD_OVERLAP))
+    assert result["ok"] is False
+    kinds = {f["kind"] for f in result["findings"]}
+    assert {"node-overlap", "text-overlap",
+            "edge-node-overlap"} <= kinds
+    overlap = next(f for f in result["findings"]
+                   if f["kind"] == "node-overlap")
+    assert overlap["severity"] == "error"
+    assert overlap["amount_units"] == 5 * 4  # 5 wide, 4 tall
+    assert overlap["ways"]  # findings list ways, never choose one
+    assert result["errors"] == 3
+
+
+def test_rel_layout_check_overflow_and_no_length():
+    from film_pipeline import rel_layout_check, rel_layout_plan
+    result = rel_layout_check(rel_layout_plan(REL_BAD_EDGE))
+    kinds = {f["kind"] for f in result["findings"]}
+    assert {"node-overflow", "edge-no-length"} <= kinds
+    overflow = next(f for f in result["findings"]
+                    if f["kind"] == "node-overflow")
+    assert overflow["amount_units"] == 3  # node b ends at 11, canvas 8
+    assert "diagram.reladraw:3:" in next(
+        f["message"] for f in result["findings"]
+        if f["kind"] == "edge-no-length")
+
+
+def test_rel_layout_check_text_overflow():
+    from film_pipeline import rel_layout_check, rel_layout_plan
+    plan = rel_layout_plan([{"kind": "node", "id": "a",
+                             "label": "Long label here",
+                             "relation": None, "other": None,
+                             "gap": None, "shape": "rectangle",
+                             "line": 1, "w_units": 2}])
+    result = rel_layout_check(plan)
+    assert any(f["kind"] == "text-overflow"
+               for f in result["findings"])
+
+
+def test_rel_layout_check_crossings_modes():
+    from film_pipeline import rel_layout_check, rel_layout_plan
+    for mode, expected in (("off", 0), ("warn", 1), ("strict", 1)):
+        result = rel_layout_check(rel_layout_plan(REL_CROSS,
+                                                  crossings=mode))
+        hits = [f for f in result["findings"]
+                if f["kind"] == "edge-crossings"]
+        assert len(hits) == expected, (mode, hits)
+        if hits:
+            assert hits[0]["severity"] == (
+                "warning" if mode == "warn" else "error")
+
+
+def test_rel_layout_check_crowded_ends():
+    from film_pipeline import rel_layout_check, rel_layout_plan
+    # Both edges leave node a through the same right-border point:
+    # q sits straight behind p, so the two line ends coincide.
+    plan = rel_layout_plan('node a "Alpha"\n'
+                           'node p "P" right of a (gap: none)\n'
+                           'node q "Q" right of p (gap: none)\n'
+                           'edge a -> p\nedge a -> q')
+    result = rel_layout_check(plan)
+    hits = [f for f in result["findings"]
+            if f["kind"] == "crowded-edge-ends"]
+    assert hits
+    assert hits[0]["severity"] == "warning"
+    assert hits[0]["amount_units"] == 0.0
+    assert "1/3 unit" in hits[0]["message"]
+
+
+def test_rel_layout_report_text():
+    from film_pipeline import (rel_layout_plan, rel_layout_report,
+                               rel_layout_text)
+    good = rel_layout_plan(REL_GOOD)
+    assert rel_layout_report(good)["passed"] is True
+    assert "No findings" in rel_layout_text(good)
+    assert "12 px" in rel_layout_text(good)
+    bad = rel_layout_report(rel_layout_plan(REL_BAD_OVERLAP))
+    assert bad["passed"] is False and bad["errors"] > 0
+    assert bad["nodes"]["a"]["x_px"] == 0.0
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

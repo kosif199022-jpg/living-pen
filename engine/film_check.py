@@ -2068,7 +2068,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
                      promo=None, mj_prompt=None, explainer_rubric=None,
-                     studio_review=None):
+                     studio_review=None, diagram_layout=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2101,6 +2101,11 @@ def check_storyboard(board, layers=(), shot_tests=None,
     (a note decided fix/re-render, a failed contact-sheet check, a
     fresh-context point below 3/5, a vh-catalogue failure, or a mix
     outside -16 to -14 LUFS) becomes a finding.
+    ``diagram_layout`` is a :func:`film_pipeline.rel_layout_plan`
+    dict; when given, the relative-position diagram findings gate
+    shipping: every error (overlap, overflow, zero-length edge,
+    or -- with ``crossings='strict'`` -- a crossing) becomes a
+    finding, warnings included as warnings.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2168,6 +2173,14 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 blocker["time_s"], blocker["time_s"], "",
                 "%s: %s" % (blocker["title"], blocker["message"]),
                 blocker["hint"]))
+    if diagram_layout is not None:
+        from film_pipeline import rel_layout_check
+        for finding in rel_layout_check(diagram_layout)["findings"]:
+            findings.append(Finding(
+                "diagram_layout", finding["severity"], 0.0, 0.0, "",
+                finding["message"],
+                finding["ways"][0] if finding["ways"] else
+                "fix the diagram statements in film_pipeline"))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2176,7 +2189,8 @@ def check_report(board, layers=(), shot_tests=None,
                  frozen_signatures=None, fps=30, cinema_plans=None,
                  what_if=False, live_lyrics=None, lyric_gap_plan=None,
                  promo=None, mj_prompt=None,
-                 explainer_rubric=None, studio_review=None) -> dict:
+                 explainer_rubric=None, studio_review=None,
+                 diagram_layout=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2185,7 +2199,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 lyric_gap_plan=lyric_gap_plan,
                                 promo=promo, mj_prompt=mj_prompt,
                                 explainer_rubric=explainer_rubric,
-                                studio_review=studio_review)
+                                studio_review=studio_review,
+                                diagram_layout=diagram_layout)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

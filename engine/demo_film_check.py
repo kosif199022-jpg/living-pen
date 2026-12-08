@@ -41,7 +41,9 @@ from film_check import (
     Layer,
 )
 from film_export import VERTICAL_9_16, frames_to_mp4
-from film_pipeline import make_shot, make_storyboard
+from film_pipeline import (make_shot, make_storyboard, rel_layout_check,
+                           rel_layout_plan, rel_layout_report,
+                           rel_layout_text)
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "film_demo_out")
@@ -295,6 +297,80 @@ def _draw_review_sheet(good, bad):
     return sheet
 
 
+def good_layout():
+    """A lyric-video pipeline diagram that draws exactly as written."""
+    return rel_layout_plan(
+        'node idea "Idea"\n'
+        'node words "Words" right of idea (gap: tight)\n'
+        'node frames "Frames" right of words\n'
+        'node video "Video" below frames (gap: wide)\n'
+        'edge idea -> words "reads"\n'
+        'edge words -> frames "draws"\n'
+        'edge frames -> video "renders"\n'
+        'canvas 60 x 20')
+
+
+def bad_layout():
+    """Two nodes placed on the same spot: overlap + text + edge hits."""
+    return rel_layout_plan(
+        'node a "Alpha"\n'
+        'node b "Beta" right of a (gap: none)\n'
+        'node c "Gamma" right of a (gap: none)\n'
+        'edge a -> b\n'
+        'edge b -> c\n'
+        'canvas 40 x 20')
+
+
+def _draw_layout_sheet(good, bad):
+    """Side-by-side render of the good and bad diagrams (12 px/unit)."""
+    panel_w, panel_h = 540, 400
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    for i, (plan, title) in enumerate(((good, "GOOD - draws as written"),
+                                       (bad, "BAD - 3 errors"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        result = rel_layout_check(plan)
+        bad_nodes = {nid for nid, n in plan["nodes"].items()
+                     if any(f["line"] == n["line"] and f["kind"] in
+                            ("node-overlap", "text-overlap",
+                             "node-overflow")
+                            for f in result["findings"])}
+        mx, my = ox + 24, 48
+        for edge in plan["edges"]:
+            d.line([mx + edge["x1"] * 12, my + edge["y1"] * 12,
+                    mx + edge["x2"] * 12, my + edge["y2"] * 12],
+                   fill=(90, 90, 90), width=2)
+            if edge["label"]:
+                d.text([mx + (edge["x1"] + edge["x2"]) * 6 - 12,
+                        my + (edge["y1"] + edge["y2"]) * 6 - 8],
+                       edge["label"], fill=(90, 90, 90))
+        for nid in plan["order"]:
+            n = plan["nodes"][nid]
+            x0, y0 = mx + n["x_px"], my + n["y_px"]
+            x1, y1 = x0 + n["w_px"], y0 + n["h_px"]
+            bad_node = nid in bad_nodes
+            outline = (200, 40, 40) if bad_node else (30, 30, 90)
+            if n["shape"] == "diamond":
+                cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+                d.polygon([(cx, y0), (x1, cy), (cx, y1), (x0, cy)],
+                          outline=outline, width=3)
+            elif n["shape"] == "circle":
+                d.ellipse([x0, y0, x1, y1], outline=outline, width=3)
+            elif n["shape"] == "triangle":
+                d.polygon([(x0, y1), (x1, y1), ((x0 + x1) / 2, y0)],
+                          outline=outline, width=3)
+            else:
+                d.rectangle([x0, y0, x1, y1], outline=outline, width=3)
+            d.text((x0 + 6, (y0 + y1) / 2 - 6), n["label"],
+                   fill=(30, 30, 30))
+        fy = panel_h - 28
+        for f in result["findings"][:3]:
+            d.text((ox + 16, fy), f["message"][:76], fill=(200, 40, 40))
+            fy -= 16
+    return sheet
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -434,9 +510,44 @@ def main():
     review_sheet_path = os.path.join(OUT_DIR,
                                      "studio_review_sheet.png")
     review_sheet.save(review_sheet_path)
+
+    # 7) Relative-position diagram layout: good draws as written,
+    #    bad is blocked with findings that name file, line, kind,
+    #    where and how much; wired into the main QA path.
+    layout_good = good_layout()
+    layout_bad = bad_layout()
+    print(rel_layout_text(layout_good))
+    print()
+    print(rel_layout_text(layout_bad))
+    assert rel_layout_check(layout_good)["ok"] is True
+    bad_layout_result = rel_layout_check(layout_bad)
+    assert bad_layout_result["errors"] == 3
+    assert {f["kind"] for f in bad_layout_result["findings"]} == \
+        {"node-overlap", "text-overlap", "edge-node-overlap"}
+    layout_wired = check_report(board, layers,
+                                diagram_layout=layout_good)
+    assert layout_wired["passed"] and layout_wired["errors"] == 0
+    layout_wired_bad = check_report(board, layers,
+                                    diagram_layout=layout_bad)
+    assert not layout_wired_bad["passed"] \
+        and layout_wired_bad["errors"] == 3
+    assert all(f["rule"] == "diagram_layout"
+               for f in layout_wired_bad["findings"])
+    layout_report = {
+        "good": rel_layout_report(layout_good),
+        "bad": rel_layout_report(layout_bad),
+    }
+    layout_report_path = os.path.join(OUT_DIR,
+                                      "rel_layout_report.json")
+    with open(layout_report_path, "w", encoding="utf-8") as fh:
+        json.dump(layout_report, fh, indent=2, ensure_ascii=False)
+    print("layout report:", layout_report_path)
+    layout_sheet = _draw_layout_sheet(layout_good, layout_bad)
+    layout_sheet_path = os.path.join(OUT_DIR, "rel_layout_sheet.png")
+    layout_sheet.save(layout_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
-                 review_sheet_path):
+                 review_sheet_path, layout_report_path, layout_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

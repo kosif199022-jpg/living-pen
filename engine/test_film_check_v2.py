@@ -1484,6 +1484,62 @@ def test_studio_review_wired_into_check_report():
     assert any("Flash" in f["message"] for f in hits)
 
 
+# --- Relative-position diagram layout (reladraw model) ----------------
+
+def _rel_board():
+    return _board([_clean_shot()])
+
+
+def test_rel_layout_wired_good_passes():
+    from film_pipeline import rel_layout_plan
+    good = rel_layout_plan(
+        'node idea "Idea"\n'
+        'node words "Words" right of idea (gap: tight)\n'
+        'edge idea -> words "reads"\ncanvas 60 x 20')
+    report = check_report(_rel_board(), diagram_layout=good)
+    assert report["passed"] is True
+    assert report["errors"] == 0
+
+
+def test_rel_layout_wired_bad_blocks():
+    from film_pipeline import rel_layout_plan
+    bad = rel_layout_plan(
+        'node a "Alpha"\n'
+        'node b "Beta" right of a (gap: none)\n'
+        'node c "Gamma" right of a (gap: none)\n'
+        'edge a -> b\nedge b -> c\ncanvas 40 x 20')
+    report = check_report(_rel_board(), diagram_layout=bad)
+    assert report["passed"] is False
+    assert report["errors"] == 3
+    assert all(f["rule"] == "diagram_layout"
+               for f in report["findings"])
+    assert any("node-overlap" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("move ")
+               for f in report["findings"])
+
+
+def test_rel_layout_wired_crossings_strict():
+    from film_pipeline import rel_layout_plan
+    text = ('node a "A"\nnode b "B" right of a (gap: normal)\n'
+            'node c "C" below a (gap: normal)\n'
+            'node d "D" right of c (gap: normal)\n'
+            'edge a -> d\nedge b -> c')
+    lenient = check_report(_rel_board(),
+                           diagram_layout=rel_layout_plan(text))
+    assert lenient["passed"] is True  # crossings off by default
+    strict = check_report(_rel_board(), diagram_layout=rel_layout_plan(
+        text, crossings="strict"))
+    assert strict["passed"] is False
+    assert any("edge-crossings" in f["message"]
+               for f in strict["findings"])
+
+
+def test_rel_layout_check_rejects_non_plan():
+    from film_pipeline import rel_layout_check
+    _raises(ValueError, "not a rel_layout_plan dict",
+            rel_layout_check, {"kind": "other"})
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

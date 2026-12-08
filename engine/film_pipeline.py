@@ -533,6 +533,19 @@ __all__ = [
     "double_render_check_plan",
     "spec_shot_plan",
     "pixel_crisp_plan",
+    # Relative-position diagram layout (reladraw model, 2026-12-08).
+    "REL_UNIT_PX",
+    "REL_BOX_HEIGHT_UNITS",
+    "REL_GAP_WORDS",
+    "REL_GAP_DEFAULT",
+    "REL_SHAPES",
+    "REL_FINDING_KINDS",
+    "REL_CROWDED_END_UNITS",
+    "rel_layout_parse",
+    "rel_layout_plan",
+    "rel_layout_check",
+    "rel_layout_text",
+    "rel_layout_report",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -37343,3 +37356,657 @@ def render_painting_reveal_reel(plan, out_dir,
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,
             "network_routes": False}
+
+
+# --- Relative-position diagram layout (reladraw model, 2026-12-08) -------
+# Model + numbers only from reladraw/reladraw (Apache-2.0); no code
+# copied. A diagram is written as relative statements -- "node b
+# right of a" -- and the Pen derives the geometry: it draws exactly
+# what the file says, never moves a box or re-routes a line. The fix
+# for a finding is always something you write in the file.
+REL_UNIT_PX = 12            # 1 unit = 12 px at normal text size
+REL_BOX_HEIGHT_UNITS = 4    # an ordinary one-line box is ~4 units tall
+REL_GAP_WORDS = {"none": 0, "tight": 2, "normal": 4, "wide": 8}
+REL_GAP_DEFAULT = "normal"  # the default gap is 4 units
+REL_SHAPES = ("rectangle", "document", "circle", "diamond", "pill",
+              "parallelogram", "hexagon", "trapezoid", "triangle",
+              "cylinder", "table", "none")
+REL_FINDING_KINDS = ("text-overlap", "text-overflow",
+                     "edge-node-overlap", "edge-overlap",
+                     "crowded-edge-ends", "node-overlap",
+                     "node-overflow", "edge-no-length")
+REL_CROWDED_END_UNITS = 1.0 / 3.0  # line ends within 1/3 unit = crowded
+_REL_FONT_PX = 15           # box text size in px
+_REL_CHAR_PX = 9.0          # average glyph width: 0.6 * 15 px
+_REL_PAD_PX = 12            # 1 unit of padding each side of box text
+_REL_RELATIONS = ("right of", "left of", "below", "above", "even with")
+
+
+def _rel_gap(value, line_no):
+    """A gap word or number -> units. A negative gap names its fix."""
+    if value is None:
+        return REL_GAP_WORDS[REL_GAP_DEFAULT]
+    if isinstance(value, str):
+        word = value.strip().lower()
+        if word in REL_GAP_WORDS:
+            return REL_GAP_WORDS[word]
+        raise ValueError(
+            f"diagram.reladraw:{line_no}: unknown gap word {value!r} "
+            f"-- write one of {sorted(REL_GAP_WORDS)} or a number")
+    try:
+        units = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"diagram.reladraw:{line_no}: bad gap {value!r} -- write a "
+            f"gap word ({sorted(REL_GAP_WORDS)}) or a number of units")
+    if units < 0:
+        raise ValueError(
+            f"diagram.reladraw:{line_no}: no distance is negative -- "
+            f"write {abs(units):g} in the opposite direction instead of "
+            f"{units:g} here")
+    return units
+
+
+def _rel_text_units(label):
+    """Text width in units: glyphs plus one unit of padding each side."""
+    px = len(label) * _REL_CHAR_PX + 2 * _REL_PAD_PX
+    units = px / REL_UNIT_PX
+    whole = int(units)
+    return whole if whole == units else whole + 1
+
+
+def _rel_shape_size(shape, label):
+    """(width, height) in units for a shape holding *label*.
+
+    Rectangle is the default: text plus padding, 4 units tall. A
+    diamond is twice the padded text each way; a triangle keeps the
+    same box but its text sits 1/3 of the way up from the base; a
+    circle is as wide as it is tall. Other shapes keep the rectangle
+    size and only record the shape.
+    """
+    text_w = _rel_text_units(label)
+    text_h = REL_BOX_HEIGHT_UNITS
+    if shape == "diamond":
+        return 2 * text_w, 2 * text_h
+    if shape == "circle":
+        side = max(text_w, text_h)
+        return side, side
+    return text_w, text_h
+
+
+def _rel_parse_line(raw, line_no):
+    """Parse one statement line -> dict, or None for blank/comment."""
+    text = raw.strip()
+    if not text or text.startswith("#"):
+        return None
+    if text.lower().startswith("canvas "):
+        parts = text.split()
+        if len(parts) != 4 or parts[2].lower() != "x":
+            raise ValueError(
+                f"diagram.reladraw:{line_no}: bad canvas line -- write "
+                f"'canvas <width> x <height>' in units")
+        try:
+            w, h = float(parts[1]), float(parts[3])
+        except ValueError:
+            raise ValueError(
+                f"diagram.reladraw:{line_no}: canvas size must be a "
+                f"number of units -- write 'canvas <width> x <height>'")
+        if w <= 0 or h <= 0:
+            raise ValueError(
+                f"diagram.reladraw:{line_no}: canvas size must be "
+                f"positive -- write 'canvas <width> x <height>'")
+        return {"kind": "canvas", "w": w, "h": h, "line": line_no}
+    if text.lower().startswith("edge "):
+        rest = text[5:].strip()
+        if "->" not in rest:
+            raise ValueError(
+                f"diagram.reladraw:{line_no}: bad edge -- write "
+                f"'edge <from> -> <to>'")
+        left, right = rest.split("->", 1)
+        src = left.strip()
+        label, dst = "", right.strip()
+        if '"' in dst:
+            before, _, after = dst.partition('"')
+            dst = before.strip()
+            label = after.split('"', 1)[0]
+        if not src or not dst:
+            raise ValueError(
+                f"diagram.reladraw:{line_no}: bad edge -- write "
+                f"'edge <from> -> <to>'")
+        return {"kind": "edge", "from": src, "to": dst, "label": label,
+                "line": line_no}
+    if text.lower().startswith("node "):
+        rest = text[5:].strip()
+        if not rest:
+            raise ValueError(
+                f"diagram.reladraw:{line_no}: bad node -- write "
+                f"'node <id> \"<label>\"'")
+        nid, _, tail = rest.partition(" ")
+        if not nid:
+            raise ValueError(
+                f"diagram.reladraw:{line_no}: bad node -- write "
+                f"'node <id> \"<label>\"'")
+        tail = tail.strip()
+        if not tail.startswith('"'):
+            raise ValueError(
+                f"diagram.reladraw:{line_no}: node {nid!r} needs a "
+                f"label in quotes -- write 'node {nid} \"<label>\"'")
+        label, _, after = tail[1:].partition('"')
+        after = after.strip()
+        shape, gap, relation, other = "rectangle", None, None, None
+        opts = ""
+        if after.endswith(")") and "(" in after:
+            head, _, opts = after.rpartition("(")
+            opts, after = opts[:-1].strip(), head.strip()
+        if after:
+            for rel in _REL_RELATIONS:
+                if after.startswith(rel + " "):
+                    relation = rel
+                    other = after[len(rel):].strip()
+                    break
+            if relation is None:
+                raise ValueError(
+                    f"diagram.reladraw:{line_no}: unknown relation in "
+                    f"'{after}' -- write one of "
+                    f"{list(_REL_RELATIONS)}")
+            if not other:
+                raise ValueError(
+                    f"diagram.reladraw:{line_no}: '{relation}' needs a "
+                    f"node -- write 'node {nid} \"{label}\" {relation} "
+                    f"<node>'")
+        for opt in opts.split(",") if opts else []:
+            key, _, val = opt.partition(":")
+            key, val = key.strip().lower(), val.strip()
+            if key == "gap":
+                try:
+                    gap = float(val)
+                except ValueError:
+                    gap = val
+            elif key == "shape":
+                shape = val.lower()
+                if shape not in REL_SHAPES:
+                    raise ValueError(
+                        f"diagram.reladraw:{line_no}: unknown shape "
+                        f"{val!r} -- write one of {list(REL_SHAPES)}")
+            elif key:
+                raise ValueError(
+                    f"diagram.reladraw:{line_no}: unknown option "
+                    f"{key!r} -- write 'gap: <word|number>' or "
+                    f"'shape: <shape>'")
+        return {"kind": "node", "id": nid, "label": label,
+                "relation": relation, "other": other, "gap": gap,
+                "shape": shape, "line": line_no}
+    raise ValueError(
+        f"diagram.reladraw:{line_no}: unknown statement -- write "
+        f"'node ...', 'edge ...' or 'canvas ...'")
+
+
+def rel_layout_parse(text):
+    """Parse a relative-position diagram text -> statement dicts.
+
+    One statement per line; ``#`` starts a comment. Statements:
+
+    - ``node a "Idea"`` -- the anchor node, placed at the origin.
+    - ``node b "Words" right of a (gap: tight)`` -- relative placement;
+      relations are ``right of`` / ``left of`` / ``below`` / ``above``
+      / ``even with``; gap is a word (none/tight/normal/wide) or a
+      number of units, default ``normal`` (4 units).
+    - ``edge a -> b "reads"`` -- a line between two nodes.
+    - ``canvas 40 x 20`` -- the canvas size in units (optional).
+    """
+    if not isinstance(text, str):
+        raise ValueError("rel_layout_parse needs the diagram text")
+    statements = []
+    for line_no, raw in enumerate(text.splitlines(), 1):
+        parsed = _rel_parse_line(raw, line_no)
+        if parsed is not None:
+            statements.append(parsed)
+    return statements
+
+
+def rel_layout_plan(statements, crossings="off"):
+    """Resolve relative-position statements into geometry.
+
+    ``statements`` is either the diagram text or a list of statement
+    dicts (as returned by :func:`rel_layout_parse`, or written by
+    hand with the same keys). Returns the plan: every node's ``x`` /
+    ``y`` / ``w`` / ``h`` in units (and ``x_px`` / ``y_px`` / ``w_px``
+    / ``h_px`` in pixels, 1 unit = 12 px), the edges with their
+    endpoint centres, and the canvas. The first node anchors at the
+    origin; every other node is placed relative to the node it names,
+    top edges aligned for ``right of`` / ``left of`` and left edges
+    aligned for ``below`` / ``above``; ``even with`` aligns the top
+    edge and places the node one gap to the right. Errors -- unknown
+    node, two placements of one node, a cycle, a negative gap, an
+    unknown shape -- stop the draw and name what to write instead.
+    ``crossings`` is ``off`` (default: crossings are not checked),
+    ``warn`` or ``strict`` (any crossing is an error -- the fireworks
+    rule for published diagrams).
+    """
+    if isinstance(statements, str):
+        statements = rel_layout_parse(statements)
+    if crossings not in ("off", "warn", "strict"):
+        raise ValueError(
+            f"crossings must be 'off', 'warn' or 'strict', not "
+            f"{crossings!r}")
+    nodes, order, canvas = {}, [], None
+    pending = []
+    for st in statements:
+        if st.get("kind") == "canvas":
+            if canvas is not None:
+                raise ValueError(
+                    f"diagram.reladraw:{st.get('line', '?')}: two "
+                    f"canvas lines -- write one 'canvas <width> x "
+                    f"<height>'")
+            canvas = (float(st["w"]), float(st["h"]))
+            continue
+        if st.get("kind") == "edge":
+            pending.append(st)
+            continue
+        if st.get("kind") != "node":
+            raise ValueError(f"unknown statement kind {st.get('kind')!r}")
+        nid = st.get("id")
+        if not nid or nid in nodes:
+            raise ValueError(
+                f"diagram.reladraw:{st.get('line', '?')}: duplicate or "
+                f"missing node {nid!r} -- give every node its own id")
+        shape = str(st.get("shape") or "rectangle").lower()
+        if shape not in REL_SHAPES:
+            raise ValueError(
+                f"diagram.reladraw:{st.get('line', '?')}: unknown shape "
+                f"{shape!r} -- write one of {list(REL_SHAPES)}")
+        w, h = _rel_shape_size(shape, str(st.get("label") or ""))
+        if st.get("w_units") is not None:
+            w = float(st["w_units"])
+            if w <= 0:
+                raise ValueError(
+                    f"diagram.reladraw:{st.get('line', '?')}: node "
+                    f"{nid!r} needs a positive width in units")
+        nodes[nid] = {"id": nid, "label": str(st.get("label") or ""),
+                      "shape": shape, "w": w, "h": h,
+                      "relation": st.get("relation"),
+                      "other": st.get("other"),
+                      "gap": st.get("gap"),
+                      "line": st.get("line", 0),
+                      "text_w": _rel_text_units(str(st.get("label") or "")),
+                      "x": None, "y": None}
+        order.append(nid)
+    if not nodes:
+        raise ValueError("no nodes -- write at least one 'node ...'")
+    # Resolve in dependency order; a node may only be placed once its
+    # anchor is placed, so a cycle (or a missing anchor) is caught.
+    placed = set()
+    for _ in range(len(nodes) + 1):
+        progress = False
+        for nid in order:
+            node = nodes[nid]
+            if nid in placed:
+                continue
+            rel, other = node["relation"], node["other"]
+            if rel is None:
+                if placed:
+                    raise ValueError(
+                        f"diagram.reladraw:{node['line']}: node {nid!r} "
+                        f"has no relation but is not the first node -- "
+                        f"write 'node {nid} \"{node['label']}\" "
+                        f"<relation> <node>'")
+                node["x"], node["y"] = 0.0, 0.0
+                placed.add(nid)
+                progress = True
+                continue
+            if other not in nodes:
+                raise ValueError(
+                    f"diagram.reladraw:{node['line']}: node {nid!r} is "
+                    f"placed relative to unknown node {other!r} -- "
+                    f"write a node id that exists")
+            if other not in placed:
+                continue
+            anchor = nodes[other]
+            gap = _rel_gap(node["gap"], node["line"])
+            if rel == "right of":
+                node["x"] = anchor["x"] + anchor["w"] + gap
+                node["y"] = anchor["y"]
+            elif rel == "left of":
+                node["x"] = anchor["x"] - gap - node["w"]
+                node["y"] = anchor["y"]
+            elif rel == "below":
+                node["x"] = anchor["x"]
+                node["y"] = anchor["y"] + anchor["h"] + gap
+            elif rel == "above":
+                node["x"] = anchor["x"]
+                node["y"] = anchor["y"] - gap - node["h"]
+            elif rel == "even with":
+                node["x"] = anchor["x"] + anchor["w"] + gap
+                node["y"] = anchor["y"]
+            placed.add(nid)
+            progress = True
+        if len(placed) == len(nodes):
+            break
+        if not progress:
+            missing = [n for n in order if n not in placed]
+            raise ValueError(
+                "diagram links contain a cycle or a missing anchor "
+                f"among {missing} -- place each node relative to a "
+                f"node written before it")
+    if len(placed) != len(nodes):
+        missing = [n for n in order if n not in placed]
+        raise ValueError(
+            "diagram links contain a cycle or a missing anchor among "
+            f"{missing} -- place each node relative to a node written "
+            f"before it")
+    edges = []
+    for st in pending:
+        src, dst = st.get("from"), st.get("to")
+        if src not in nodes or dst not in nodes:
+            raise ValueError(
+                f"diagram.reladraw:{st.get('line', '?')}: edge to "
+                f"unknown node {src!r}->{dst!r} -- write node ids that "
+                f"exist")
+        a, b = nodes[src], nodes[dst]
+        edges.append({"from": src, "to": dst,
+                      "label": str(st.get("label") or ""),
+                      "line": st.get("line", 0),
+                      "x1": a["x"] + a["w"] / 2.0,
+                      "y1": a["y"] + a["h"] / 2.0,
+                      "x2": b["x"] + b["w"] / 2.0,
+                      "y2": b["y"] + b["h"] / 2.0})
+    resolved = {}
+    for nid in order:
+        node = dict(nodes[nid])
+        node["x_px"] = node["x"] * REL_UNIT_PX
+        node["y_px"] = node["y"] * REL_UNIT_PX
+        node["w_px"] = node["w"] * REL_UNIT_PX
+        node["h_px"] = node["h"] * REL_UNIT_PX
+        del node["relation"], node["other"], node["gap"]
+        resolved[nid] = node
+    return {"kind": "rel_layout", "nodes": resolved,
+            "order": tuple(order), "edges": edges,
+            "canvas": canvas, "crossings": crossings,
+            "unit_px": REL_UNIT_PX,
+            "gap_words": dict(REL_GAP_WORDS)}
+
+
+def _rel_overlap(a, b):
+    """Overlap of two unit rects -> (width, height) or None."""
+    x = min(a["x"] + a["w"], b["x"] + b["w"]) - max(a["x"], b["x"])
+    y = min(a["y"] + a["h"], b["y"] + b["h"]) - max(a["y"], b["y"])
+    if x > 0 and y > 0:
+        return x, y
+    return None
+
+
+def _rel_text_rect(node):
+    """The label's own text rect, centred in its box (units)."""
+    tw = node["text_w"] - 2 * (_REL_PAD_PX / REL_UNIT_PX)
+    tx = node["x"] + (node["w"] - tw) / 2.0
+    ty = node["y"] + (node["h"] - _REL_FONT_PX / REL_UNIT_PX) / 2.0
+    return {"x": tx, "y": ty, "w": tw,
+            "h": _REL_FONT_PX / REL_UNIT_PX}
+
+
+def _rel_border_point(node, cx, cy):
+    """Where the line from a node's centre to (cx, cy) meets its border."""
+    mx, my = node["x"] + node["w"] / 2.0, node["y"] + node["h"] / 2.0
+    dx, dy = cx - mx, cy - my
+    if dx == 0 and dy == 0:
+        return mx, my
+    scale = float("inf")
+    if dx:
+        scale = min(scale, (node["w"] / 2.0) / abs(dx))
+    if dy:
+        scale = min(scale, (node["h"] / 2.0) / abs(dy))
+    return mx + dx * scale, my + dy * scale
+
+
+def _rel_seg_rect(x1, y1, x2, y2, rect):
+    """True when segment (x1,y1)-(x2,y2) crosses rect (units)."""
+    def _inside(px, py):
+        return (rect["x"] <= px <= rect["x"] + rect["w"]
+                and rect["y"] <= py <= rect["y"] + rect["h"])
+    if _inside(x1, y1) or _inside(x2, y2):
+        return True
+    def _cross(ax, ay, bx, by, cx, cy, dx, dy):
+        d1 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx)
+        d2 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx)
+        d3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+        d4 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax)
+        return ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0))
+    rx, ry, rw, rh = (rect["x"], rect["y"], rect["w"], rect["h"])
+    corners = [(rx, ry), (rx + rw, ry), (rx + rw, ry + rh), (rx, ry + rh)]
+    for i in range(4):
+        cx, cy = corners[i]
+        dx, dy = corners[(i + 1) % 4]
+        if _cross(x1, y1, x2, y2, cx, cy, dx, dy):
+            return True
+    return False
+
+
+def _rel_seg_seg(x1, y1, x2, y2, x3, y3, x4, y4):
+    """Segments cross at a point that is not a shared endpoint."""
+    def _d(ax, ay, bx, by, cx, cy):
+        return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+    d1 = _d(x3, y3, x4, y4, x1, y1)
+    d2 = _d(x3, y3, x4, y4, x2, y2)
+    d3 = _d(x1, y1, x2, y2, x3, y3)
+    d4 = _d(x1, y1, x2, y2, x4, y4)
+    if ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)):
+        return True
+    return False
+
+
+def _rel_finding(plan, line, kind, severity, where, amount, message,
+                 ways):
+    return {"file": "diagram.reladraw", "line": line, "kind": kind,
+            "severity": severity, "where": where,
+            "amount_units": amount,
+            "message": (f"diagram.reladraw:{line}: {severity}"
+                        f"({kind}): {message}"),
+            "ways": tuple(ways)}
+
+
+def rel_layout_check(plan):
+    """Check a resolved layout; findings never choose a fix.
+
+    Runs the 8 reladraw finding kinds -- text-overlap, text-overflow,
+    edge-node-overlap, edge-overlap, crowded-edge-ends, node-overlap,
+    node-overflow, edge-no-length -- plus edge-crossings when the plan
+    asks for ``warn`` or ``strict`` (``off`` by default, the reladraw
+    rule; ``strict`` is the fireworks zero-crossings rule for
+    published diagrams). The draw still succeeds with findings: each
+    finding names its file and line, its kind, where it is and how
+    much, in file units, and lists ways to write a fix without
+    choosing one.
+    """
+    if not isinstance(plan, dict) or plan.get("kind") != "rel_layout":
+        raise ValueError("not a rel_layout_plan dict")
+    nodes = plan["nodes"]
+    edges = plan["edges"]
+    order = list(plan["order"])
+    findings = []
+    for i, a_id in enumerate(order):
+        a = nodes[a_id]
+        for b_id in order[i + 1:]:
+            b = nodes[b_id]
+            hit = _rel_overlap(a, b)
+            if hit is None:
+                continue
+            w, h = hit
+            corner = "top-left" if b["x"] >= a["x"] else "top-right"
+            findings.append(_rel_finding(
+                plan, b["line"], "node-overlap", "error",
+                f"node {b_id} over node {a_id}",
+                round(w * h, 2),
+                f"node {b_id!r} overlaps node {a_id!r}; the overlap "
+                f"is {w:g} units wide and {h:g} units tall",
+                (f"move {b_id} further from {a_id} with a wider gap",
+                 f"place {b_id} relative to a different node")))
+            text = _rel_text_rect(b)
+            thit = _rel_overlap(text, a)
+            if thit is not None:
+                tw, th = thit
+                findings.append(_rel_finding(
+                    plan, b["line"], "text-overlap", "error",
+                    f"text {b['label']!r} over node {a_id}",
+                    round(tw * th, 2),
+                    f"text {b['label']!r} covers the {corner} corner "
+                    f"of node {a_id}; the overlap is {tw:g} units "
+                    f"wide and {th:g} units tall",
+                    (f"move {b_id} further from {a_id}",
+                     f"shorten the label of {b_id}")))
+    for nid in order:
+        node = nodes[nid]
+        if node["w"] < node["text_w"]:
+            findings.append(_rel_finding(
+                plan, node["line"], "text-overflow", "error",
+                f"node {nid}",
+                round(node["text_w"] - node["w"], 2),
+                f"text {node['label']!r} is "
+                f"{node['text_w'] - node['w']:g} units wider than node "
+                f"{nid}",
+                (f"widen node {nid} so the label fits",
+                 f"shorten the label of {nid}")))
+        if plan["canvas"] is not None:
+            cw, ch = plan["canvas"]
+            over_x = node["x"] + node["w"] - cw
+            over_y = node["y"] + node["h"] - ch
+            under_x = -node["x"] if node["x"] < 0 else 0.0
+            under_y = -node["y"] if node["y"] < 0 else 0.0
+            over = max(over_x, over_y, under_x, under_y)
+            if over > 0:
+                findings.append(_rel_finding(
+                    plan, node["line"], "node-overflow", "error",
+                    f"node {nid} past the canvas",
+                    round(over, 2),
+                    f"node {nid} sticks out of the canvas by "
+                    f"{over:g} units",
+                    (f"enlarge the canvas",
+                     f"move {nid} inside the canvas")))
+    for edge in edges:
+        if edge["x1"] == edge["x2"] and edge["y1"] == edge["y2"]:
+            findings.append(_rel_finding(
+                plan, edge["line"], "edge-no-length", "error",
+                f"edge {edge['from']}->{edge['to']}",
+                0.0,
+                f"edge {edge['from']}->{edge['to']} has no length",
+                (f"move {edge['to']} away from {edge['from']}",
+                 f"delete the edge {edge['from']}->{edge['to']}")))
+            continue
+        for nid in order:
+            if nid in (edge["from"], edge["to"]):
+                continue
+            if _rel_seg_rect(edge["x1"], edge["y1"], edge["x2"],
+                             edge["y2"], nodes[nid]):
+                findings.append(_rel_finding(
+                    plan, edge["line"], "edge-node-overlap", "error",
+                    f"edge {edge['from']}->{edge['to']} over node {nid}",
+                    None,
+                    f"edge {edge['from']}->{edge['to']} passes through "
+                    f"node {nid}",
+                    (f"route the edge around {nid}",
+                     f"move {nid} out of the edge's path")))
+    for i, e1 in enumerate(edges):
+        for e2 in edges[i + 1:]:
+            same_pair = {e1["from"], e1["to"]} == {e2["from"], e2["to"]}
+            if same_pair:
+                findings.append(_rel_finding(
+                    plan, e2["line"], "edge-overlap", "warning",
+                    f"edges {e1['from']}->{e1['to']} and "
+                    f"{e2['from']}->{e2['to']}",
+                    None,
+                    f"edges {e1['from']}->{e1['to']} and "
+                    f"{e2['from']}->{e2['to']} share the same route",
+                    (f"bundle the two edges into one shared path",
+                     f"delete one of the two edges")))
+    for nid in order:
+        ends = []
+        for edge in edges:
+            if edge["x1"] == edge["x2"] and edge["y1"] == edge["y2"]:
+                continue  # a zero-length edge is already reported
+            if edge["from"] == nid:
+                ends.append((*_rel_border_point(
+                    nodes[nid], edge["x2"], edge["y2"]), edge["line"]))
+            if edge["to"] == nid:
+                ends.append((*_rel_border_point(
+                    nodes[nid], edge["x1"], edge["y1"]), edge["line"]))
+        for i in range(len(ends)):
+            for j in range(i + 1, len(ends)):
+                dx = ends[i][0] - ends[j][0]
+                dy = ends[i][1] - ends[j][1]
+                dist = (dx * dx + dy * dy) ** 0.5
+                if dist < REL_CROWDED_END_UNITS:
+                    findings.append(_rel_finding(
+                        plan, ends[j][2], "crowded-edge-ends", "warning",
+                        f"node {nid}",
+                        round(dist, 3),
+                        f"two line ends on node {nid} are only "
+                        f"{dist:.2f} units apart (under 1/3 unit)",
+                        (f"spread the two lines' ends on {nid}",
+                         f"bundle the two lines into one shared path")))
+    if plan["crossings"] in ("warn", "strict"):
+        severity = "error" if plan["crossings"] == "strict" else "warning"
+        for i, e1 in enumerate(edges):
+            for e2 in edges[i + 1:]:
+                shared = ({e1["from"], e1["to"]}
+                          & {e2["from"], e2["to"]})
+                if shared:
+                    continue
+                if _rel_seg_seg(e1["x1"], e1["y1"], e1["x2"], e1["y2"],
+                                e2["x1"], e2["y1"], e2["x2"], e2["y2"]):
+                    findings.append(_rel_finding(
+                        plan, e2["line"], "edge-crossings", severity,
+                        f"edges {e1['from']}->{e1['to']} and "
+                        f"{e2['from']}->{e2['to']}",
+                        None,
+                        f"edges {e1['from']}->{e1['to']} and "
+                        f"{e2['from']}->{e2['to']} cross",
+                        (f"re-route one edge around the other",
+                         "declare the crossing deliberate with "
+                         "crossings='off'")))
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    return {"ok": errors == 0, "findings": findings,
+            "errors": errors,
+            "warnings": sum(1 for f in findings
+                            if f["severity"] == "warning"),
+            "nodes": plan["nodes"], "edges": plan["edges"]}
+
+
+def rel_layout_text(plan):
+    """One-paragraph human summary of a resolved layout."""
+    if not isinstance(plan, dict) or plan.get("kind") != "rel_layout":
+        raise ValueError("not a rel_layout_plan dict")
+    result = rel_layout_check(plan)
+    lines = [f"{len(plan['nodes'])} nodes, {len(plan['edges'])} edges, "
+             f"1 unit = {plan['unit_px']} px, "
+             f"crossings {plan['crossings']}."]
+    for nid in plan["order"]:
+        n = plan["nodes"][nid]
+        lines.append(f"  {nid} {n['label']!r} ({n['shape']}) at "
+                     f"({n['x']:g}, {n['y']:g}) units "
+                     f"[{n['x_px']:.0f}, {n['y_px']:.0f} px], "
+                     f"{n['w']:g}x{n['h']:g} units.")
+    if result["findings"]:
+        lines.append(f"{result['errors']} errors, "
+                     f"{result['warnings']} warnings:")
+        for f in result["findings"]:
+            lines.append(f"  {f['message']}")
+    else:
+        lines.append("No findings: the diagram draws as written.")
+    return "\n".join(lines)
+
+
+def rel_layout_report(plan):
+    """Full layout report: pass/fail, geometry, findings as dicts."""
+    result = rel_layout_check(plan)
+    return {"passed": result["ok"], "errors": result["errors"],
+            "warnings": result["warnings"],
+            "nodes": {nid: {k: plan["nodes"][nid][k]
+                            for k in ("id", "label", "shape", "x", "y",
+                                      "w", "h", "x_px", "y_px", "w_px",
+                                      "h_px", "line")}
+                      for nid in plan["order"]},
+            "edges": plan["edges"],
+            "canvas": plan["canvas"],
+            "crossings": plan["crossings"],
+            "unit_px": plan["unit_px"],
+            "findings": result["findings"],
+            "text": rel_layout_text(plan)}
