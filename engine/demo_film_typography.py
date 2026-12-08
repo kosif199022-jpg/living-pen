@@ -1,17 +1,23 @@
 """Demo: live-lyrics scroll (motionboard lyrics-animation recipe) +
-kashida justification (textsynth Kashida model).
+kashida justification (textsynth Kashida model) + ASS karaoke
+export (karaoke-video-maker triples model).
 
 Renders the scroll at nine sampled times as a 3x3 contact sheet
 (360x640 thumbnails of the 1080x1920 frame) plus a JSON report with
 the plan, the sampled frames and the check result; and a kashida
 sheet with three Arabic lyric lines before/after justification
 (Amiri Bold, shaped via RAQM) plus a JSON report with the plans,
-the model-vs-real widths and the check results.
+the model-vs-real widths and the check results; and an ASS karaoke
+export of two Arabic lyric lines (one hand-locked word, one
+automatic re-timing pass) plus a JSON report with the triples,
+the export stats and the check result.
 
 Out:  film_demo_out/live_lyrics_scroll_sheet.png
        film_demo_out/live_lyrics_scroll_report.json
        film_demo_out/kashida_justify_sheet.png
        film_demo_out/kashida_justify_report.json
+       film_demo_out/karaoke_ass_export.ass
+       film_demo_out/karaoke_ass_report.json
 """
 
 import hashlib
@@ -26,8 +32,12 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from film_typography import (
     KASHIDA_DOT_SHIFT,
     LYRICS_ACCENT,
+    apply_karaoke_update,
+    ass_export_check,
+    ass_karaoke_export,
     justify_arabic_check,
     justify_arabic_line,
+    karaoke_triples,
     live_lyrics_check,
     live_lyrics_frame,
     live_lyrics_plan,
@@ -43,6 +53,18 @@ CORAL = (255, 91, 121, 255)
 GREY = (150, 150, 160, 255)
 
 KASHIDA_LINES = ["وحبك قد عنيا", "الخط العربي", "من وجودك انت وبس"]
+ASS_WORDS = [("وحبك", 0.0, 0.42), ("قد", 0.42, 0.61),
+             ("عنيا", 0.61, 1.05), ("حتى", 2.25, 2.50),
+             ("أكتر", 2.50, 2.78), ("منها", 2.78, 3.10),
+             ("شوية", 3.10, 3.55)]
+ASS_SOURCES = {1: "manual"}   # "قد" was timed by hand, the rest by Whisper
+ASS_LOCKED = {1}               # ... and the hand timing stays locked
+ASS_RETIME = [  # automatic re-timing pass: moves only unlocked words
+    {"key": "قد@420", "start_ms": 500, "end_ms": 700,
+     "source": "whisper"},
+    {"key": "عنيا@610", "start_ms": 650, "end_ms": 1100,
+     "source": "whisper"},
+]
 KASHIDA_TARGET_FACTOR = 1.3  # justify to 1.3x the natural model width
 KASHIDA_FONT_PX = 64
 SHEET_W, SHEET_H = 1080, 1920
@@ -239,7 +261,47 @@ def main():
     print(f"kashida sheet: {ksheet_path} sha256 {ksheet_sha[:8]}...")
     print(f"kashida report: {kreport_path}")
     print(f"kashida check: {'OK' if kall_ok else 'VIOLATIONS'}")
-    return 0 if (not violations and kall_ok) else 1
+
+    # ---- ASS karaoke export (triples model) -------------------------
+    triples = karaoke_triples(ASS_WORDS, sources=ASS_SOURCES,
+                              locked=ASS_LOCKED)
+    retimed, skipped, orphaned = apply_karaoke_update(triples,
+                                                      ASS_RETIME)
+    export = ass_karaoke_export(retimed, title="وحبك قد عنيا")
+    ass_issues = ass_export_check(export, retimed)
+    ass_ok = (not ass_issues and skipped == ["قد@420"]
+              and orphaned == []
+              and retimed[1]["start_ms"] == 420
+              and retimed[2]["start_ms"] == 650)
+    ass_path = os.path.join(OUT_DIR, "karaoke_ass_export.ass")
+    with open(ass_path, "w", encoding="utf-8") as fh:
+        fh.write(export["ass_text"])
+    with open(ass_path, "rb") as fh:
+        ass_sha = hashlib.sha256(fh.read()).hexdigest()
+    areport = {
+        "words": [{"word": t["word"], "start_ms": t["start_ms"],
+                   "end_ms": t["end_ms"], "source": t["source"],
+                   "locked": t["locked"]}
+                  for t in retimed],
+        "retime_skipped_locked": skipped,
+        "retime_orphaned_locks": orphaned,
+        "dialogue_count": export["dialogue_count"],
+        "word_count": export["word_count"],
+        "max_drift_ms": export["max_drift_ms"],
+        "violations": ass_issues,
+        "ok": ass_ok,
+        "ass_file": "karaoke_ass_export.ass",
+        "ass_sha256": ass_sha,
+    }
+    areport_path = os.path.join(OUT_DIR, "karaoke_ass_report.json")
+    with open(areport_path, "w", encoding="utf-8") as fh:
+        json.dump(areport, fh, indent=2, ensure_ascii=False)
+    print(f"ass export: {ass_path} sha256 {ass_sha[:8]}...")
+    print(f"ass report: {areport_path}")
+    print(f"ass check: {'OK' if ass_ok else ass_issues} "
+          f"({export['dialogue_count']} dialogues, "
+          f"max drift {export['max_drift_ms']} ms)")
+    return 0 if (not violations and kall_ok and ass_ok) else 1
 
 
 if __name__ == "__main__":

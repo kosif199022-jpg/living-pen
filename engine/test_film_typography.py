@@ -9,6 +9,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_typography import (
+    ASS_MAX_DRIFT_MS,
     KARAOKE_HIGHLIGHT,
     KASHIDA_ADVANCE_EM,
     KASHIDA_CONTRAST,
@@ -16,6 +17,11 @@ from film_typography import (
     KASHIDA_FREQUENCY,
     LYRICS_SCROLL_ACTIVE_Y_PX,
     LYRICS_SCROLL_TRAVEL_PX,
+    apply_karaoke_update,
+    ass_export_check,
+    ass_karaoke_export,
+    ass_karaoke_line,
+    ass_time_cs,
     caption_band_9_16,
     caption_qc_plan,
     caption_safe_box,
@@ -26,6 +32,7 @@ from film_typography import (
     justify_arabic_check,
     justify_arabic_line,
     karaoke_frame,
+    karaoke_triples,
     kinetic_phrase_check,
     live_lyrics_check,
     live_lyrics_frame,
@@ -535,6 +542,127 @@ def test_justify_check_catches_uneven_and_wrong_width():
                  target_width_px=plan["width_px"] + 500.0)
     assert any("misses the target" in i
                for i in justify_arabic_check(short))
+
+
+def test_karaoke_triples_ms_rounding():
+    triples = karaoke_triples([("hello", 0.1234, 0.5678),
+                               ("world", 0.6, 1.0)])
+    assert triples[0]["start_ms"] == 123
+    assert triples[0]["end_ms"] == 568
+    assert triples[0]["source"] == "auto"
+    assert triples[0]["locked"] is False
+    assert triples[0]["key"] == "hello@123"
+
+
+def test_karaoke_triples_sources_and_locks():
+    triples = karaoke_triples(
+        [("a", 0.0, 0.2), ("b", 0.2, 0.4), ("c", 0.4, 0.6)],
+        sources={0: "manual", "b": "whisper"},
+        locked={0, "c"})
+    assert [t["source"] for t in triples] == ["manual", "whisper", "auto"]
+    assert [t["locked"] for t in triples] == [True, False, True]
+
+
+def test_karaoke_triples_bad_source_and_interval():
+    try:
+        karaoke_triples([("a", 0.0, 0.2)], sources={0: "telepathy"})
+    except ValueError as exc:
+        assert "unknown karaoke source" in str(exc)
+    else:
+        raise AssertionError("bad source accepted")
+    try:
+        karaoke_triples([("a", 0.5, 0.5)])
+    except ValueError as exc:
+        assert "zero/negative duration" in str(exc)
+    else:
+        raise AssertionError("zero-length word accepted")
+
+
+def test_ass_time_cs_cumulative_rounding():
+    assert ass_time_cs(0) == "0:00:00.00"
+    assert ass_time_cs(1234) == "0:00:01.23"
+    assert ass_time_cs(1235) == "0:00:01.24"
+    assert ass_time_cs(60000) == "0:01:00.00"
+    assert ass_time_cs(3723000) == "1:02:03.00"
+
+
+def test_ass_karaoke_line_k_from_cumulative():
+    # Three 333 ms words: per-duration rounding would give 33+33+33
+    # = 99 cs; cumulative boundaries give 33+34+33 = 100 cs, exactly
+    # the line length — no drift accumulates down the line.
+    triples = karaoke_triples([("a", 0.0, 0.333), ("b", 0.333, 0.666),
+                               ("c", 0.666, 0.999)])
+    line = ass_karaoke_line(triples)
+    assert line.startswith("Dialogue: 0,0:00:00.00,0:00:01.00,")
+    assert line.endswith("{\\k33}a {\\k34}b {\\k33}c")
+
+
+def test_ass_karaoke_line_gaps_preserved():
+    # A 0.6 s silence between the words: the line spans 1.0 s but
+    # the \k values cover only the 0.4 s that is sung.
+    triples = karaoke_triples([("a", 0.0, 0.2), ("b", 0.8, 1.0)])
+    line = ass_karaoke_line(triples)
+    assert "0:00:00.00,0:00:01.00" in line
+    assert line.endswith("{\\k20}a {\\k20}b")
+
+
+def test_apply_karaoke_update_locked_untouched():
+    triples = karaoke_triples(
+        [("a", 0.0, 0.2), ("b", 0.2, 0.4)], locked={0})
+    updates = [{"key": "a@0", "start_ms": 50, "end_ms": 250,
+                "source": "whisper"},
+               {"key": "b@200", "start_ms": 250, "end_ms": 450,
+                "source": "whisper"}]
+    new, skipped, orphaned = apply_karaoke_update(triples, updates)
+    assert new[0]["start_ms"] == 0 and new[0]["end_ms"] == 200
+    assert new[1]["start_ms"] == 250 and new[1]["end_ms"] == 450
+    assert new[1]["key"] == "b@250"
+    assert skipped == ["a@0"]
+    assert orphaned == []
+
+
+def test_apply_karaoke_update_orphaned_lock_listed():
+    triples = karaoke_triples([("a", 0.0, 0.2)], locked={0})
+    _new, _skipped, orphaned = apply_karaoke_update(triples, [])
+    assert orphaned == ["a@0"]
+
+
+def test_ass_karaoke_export_structure():
+    triples = karaoke_triples([("a", 0.0, 0.2), ("b", 0.3, 0.5),
+                               ("c", 0.6, 0.8), ("d", 0.9, 1.1),
+                               ("e", 2.0, 2.2)])
+    export = ass_karaoke_export(triples, title="test song")
+    assert "ScriptType: v4.00+" in export["ass_text"]
+    assert "Title: test song" in export["ass_text"]
+    assert "Style: Default,Amiri,64" in export["ass_text"]
+    # Gap >= 0.5 s pages "e" alone: 2 Dialogue events, 5 words.
+    assert export["dialogue_count"] == 2
+    assert export["word_count"] == 5
+    assert export["max_drift_ms"] <= ASS_MAX_DRIFT_MS
+    assert ass_export_check(export, triples) == []
+
+
+def test_ass_export_check_flags_overlap():
+    triples = karaoke_triples([("a", 0.0, 0.2), ("b", 0.3, 0.5),
+                               ("c", 2.0, 2.2)])
+    export = ass_karaoke_export(triples)
+    # Move the second event back so it overlaps the first.
+    lines = export["ass_text"].splitlines()
+    for i, raw in enumerate(lines):
+        if raw.startswith("Dialogue: 0,0:00:02.00"):
+            lines[i] = raw.replace("0:00:02.00", "0:00:00.10", 1)
+    tampered = {"ass_text": "\n".join(lines) + "\n"}
+    violations = ass_export_check(tampered, triples)
+    assert any("overlaps" in v for v in violations)
+
+
+def test_ass_export_check_flags_k_sum():
+    triples = karaoke_triples([("a", 0.0, 0.2), ("b", 0.2, 0.4)])
+    export = ass_karaoke_export(triples)
+    tampered = {"ass_text": export["ass_text"].replace(
+        "{\\k20}a {\\k20}b", "{\\k20}a {\\k19}b")}
+    violations = ass_export_check(tampered, triples)
+    assert any("(k, word) pairs" in v for v in violations)
 
 
 if __name__ == "__main__":

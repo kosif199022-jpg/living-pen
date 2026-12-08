@@ -37,6 +37,18 @@ subtitles, lemomo-opuscar readcheck, open-video-edit captions):
   any one join, and the merged-form dot shift (0.5) means the render
   must be shaped (RAQM) — a bare tatweel draws the bar but does not
   move the dots. Kashida is applied LAST, after wrapping.
+- ASS karaoke export (mihaly-ma/karaoke-video-maker, MIT — model +
+  numbers only): the triples are the ONLY source of truth and the
+  .ass file is generated fresh one-way on every export, never parsed
+  back. Every automatic value carries (value, source, locked):
+  re-running an automatic step touches only locked=false fields,
+  locks are keyed by content (word + start_ms), never by position,
+  and orphaned locks go on a visible list, never silently dropped.
+  Timing is integer ms internally; centiseconds exist only at ASS
+  serialization, derived by rounding CUMULATIVE timestamps (not
+  per-word durations — rounding each duration separately drifts up
+  to 9 ms per syllable). Gaps between words are preserved: no sweep
+  while nobody sings.
 
 All functions are pure Python (no rendering). Arabic text is never
 split into letters: paging and wrapping work on whole words.
@@ -58,6 +70,12 @@ __all__ = [
     "page_words",
     "detect_even_split",
     "check_karaoke_timing",
+    "karaoke_triples",
+    "ass_time_cs",
+    "ass_karaoke_line",
+    "ass_karaoke_export",
+    "apply_karaoke_update",
+    "ass_export_check",
     "pop_scale",
     "karaoke_frame",
     "live_lyrics_plan",
@@ -96,6 +114,11 @@ __all__ = [
     "POP_START_SCALE",
     "KARAOKE_MAX_WORDS_PER_PAGE",
     "KARAOKE_PAGE_GAP_S",
+    "ASS_CS_PER_S",
+    "ASS_MAX_DRIFT_MS",
+    "KARAOKE_SOURCES",
+    "ASS_STYLE_FONT",
+    "ASS_STYLE_FONT_PX",
     "LYRICS_SCROLL_STEP_S",
     "LYRICS_SCROLL_FIRST_STEP_S",
     "LYRICS_SCROLL_TRANSITION_S",
@@ -146,6 +169,15 @@ POP_STIFFNESS = 200.0
 POP_START_SCALE = 0.6
 KARAOKE_MAX_WORDS_PER_PAGE = 4  # 1-4 word pages
 KARAOKE_PAGE_GAP_S = 0.5        # new page at a gap >= 0.5 s
+# ASS karaoke export (karaoke-video-maker model, MIT — model +
+# numbers only). Timing is integer ms internally; centiseconds
+# exist only at serialization. A cumulative timestamp rounds to at
+# most 5 ms away from its ms value, so 5 ms is the drift bound.
+ASS_CS_PER_S = 100              # centiseconds per second in ASS time
+ASS_MAX_DRIFT_MS = 5            # rounding bound for one cs boundary
+KARAOKE_SOURCES = ("manual", "whisper", "ass", "lrc", "auto")
+ASS_STYLE_FONT = "Amiri"        # default karaoke font (Arabic-capable)
+ASS_STYLE_FONT_PX = 64          # default karaoke size at 1080x1920
 # Live-lyrics scroll (motionboard lyrics-animation recipe, MIT —
 # model + numbers only, at the 1080x1920 reference frame). The source
 # pins the integer-distance values; the Pen interpolates linearly
@@ -378,6 +410,277 @@ def karaoke_frame(word_times, t):
                     "scale": pop_scale(float(t) - float(start)),
                     "highlight": KARAOKE_HIGHLIGHT}
     return None
+
+
+# ------------------------------------------- ASS karaoke export (triples)
+def karaoke_triples(word_times, sources=None, locked=None):
+    """Build (value, source, locked) triples for word timings.
+
+    ``word_times`` is ``[(word, start_s, end_s), ...]`` in time
+    order. Each triple is a dict ``{word, start_ms, end_ms, source,
+    locked, key}``; timing is integer ms internally (seconds are
+    rounded once, on entry, never again). ``sources`` maps a word
+    index (or word) to one of ``KARAOKE_SOURCES`` (default
+    ``"auto"``); ``locked`` is a set of indices (or words) the user
+    pinned by hand. The lock key is content — ``"word@start_ms"`` —
+    never a position, so re-paging never moves a lock onto another
+    word. Raises ValueError on an unknown source or a bad interval.
+    """
+    sources = sources or {}
+    locked = locked or set()
+    triples = []
+    for i, (word, start, end) in enumerate(word_times):
+        start_ms = int(round(float(start) * 1000))
+        end_ms = int(round(float(end) * 1000))
+        if end_ms <= start_ms:
+            raise ValueError(
+                f"word {word!r} has zero/negative duration "
+                f"({start_ms}..{end_ms} ms)")
+        if i in sources:
+            source = sources[i]
+        elif word in sources:
+            source = sources[word]
+        else:
+            source = "auto"
+        if source not in KARAOKE_SOURCES:
+            raise ValueError(f"unknown karaoke source {source!r}")
+        is_locked = i in locked or word in locked
+        triples.append({
+            "word": str(word), "start_ms": start_ms, "end_ms": end_ms,
+            "source": source, "locked": bool(is_locked),
+            "key": f"{word}@{start_ms}",
+        })
+    return triples
+
+
+def ass_time_cs(ms):
+    """Format integer ms as an ASS timestamp ``H:MM:SS.cc``.
+
+    Rounds the CUMULATIVE timestamp to centiseconds (round-half-up),
+    never a duration: a word's ``\\k`` length is the difference of
+    two cumulative boundaries, so per-word rounding error never
+    accumulates down a line.
+    """
+    cs = (int(ms) + 5) // 10
+    hours, rem = divmod(cs, 3600 * ASS_CS_PER_S)
+    minutes, rem = divmod(rem, 60 * ASS_CS_PER_S)
+    seconds, centis = divmod(rem, ASS_CS_PER_S)
+    return f"{hours}:{minutes:02d}:{seconds:02d}.{centis:02d}"
+
+
+def _cs(ms):
+    """Integer ms -> cumulative centiseconds (round-half-up)."""
+    return (int(ms) + 5) // 10
+
+
+def ass_karaoke_line(triples, style="Default"):
+    """One ASS Dialogue event for one page of triples.
+
+    The line starts at the first word and ends at the last word;
+    gaps between words stay gaps (no ``\\k`` covers silence — the
+    sweep runs only while somebody sings). Each word's ``\\k`` is
+    the difference of its cumulative cs boundaries, so the ``\\k``
+    values sum exactly to the line's cs length when there is no gap.
+    Returns the full ``Dialogue: ...`` line (no trailing newline).
+    """
+    if not triples:
+        raise ValueError("ass_karaoke_line needs at least one triple")
+    parts = []
+    for triple in triples:
+        k = _cs(triple["end_ms"]) - _cs(triple["start_ms"])
+        parts.append("{\\k%d}%s" % (k, triple["word"]))
+    text = " ".join(parts)
+    return ("Dialogue: 0,%s,%s,%s,,0,0,0,,%s"
+            % (ass_time_cs(triples[0]["start_ms"]),
+               ass_time_cs(triples[-1]["end_ms"]),
+               style, text))
+
+
+def ass_karaoke_export(triples, title="Living Pen karaoke",
+                       style_name="Default", font=ASS_STYLE_FONT,
+                       font_px=ASS_STYLE_FONT_PX):
+    """Generate a whole .ass file (one-way) from karaoke triples.
+
+    The triples are the ONLY source of truth: this text is written
+    fresh on every export and is never parsed back for editing (a
+    check may read it, :func:`ass_export_check`). Pages come from
+    :func:`page_words` (max 4 words, new page at a >= 0.5 s gap).
+    Returns a dict with ``ass_text``, ``dialogue_count``,
+    ``word_count``, ``max_drift_ms`` (worst |cs*10 - ms| over all
+    word boundaries, bounded by ``ASS_MAX_DRIFT_MS``) and ``pages``.
+    """
+    if not triples:
+        raise ValueError("ass_karaoke_export needs at least one triple")
+    word_times = [(t["word"], t["start_ms"] / 1000.0,
+                   t["end_ms"] / 1000.0) for t in triples]
+    pages = page_words(word_times)
+    by_key = {}
+    for triple in triples:
+        by_key.setdefault((triple["word"], triple["start_ms"]), triple)
+    lines = []
+    for page in pages:
+        page_triples = [by_key[(w, int(round(s * 1000)))]
+                        for (w, s, _e) in page]
+        lines.append(ass_karaoke_line(page_triples, style=style_name))
+    max_drift = 0
+    for triple in triples:
+        for ms in (triple["start_ms"], triple["end_ms"]):
+            max_drift = max(max_drift, abs(_cs(ms) * 10 - ms))
+    header = (
+        "[Script Info]\n"
+        "; Generated one-way by the Living Pen from karaoke triples.\n"
+        "; Never parsed back: the triples are the source of truth.\n"
+        f"Title: {title}\n"
+        "ScriptType: v4.00+\n"
+        "PlayResX: 1080\n"
+        "PlayResY: 1920\n"
+        "WrapStyle: 0\n"
+        "ScaledBorderAndShadow: yes\n"
+        "\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, "
+        "SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+        "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
+        "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, "
+        "MarginV, Encoding\n"
+        f"Style: {style_name},{font},{font_px},&H00FFFFFF,&H00FFE45E,"
+        "&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,3,0,2,40,40,120,1\n"
+        "\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, "
+        "MarginV, Effect, Text\n"
+    )
+    return {
+        "ass_text": header + "\n".join(lines) + "\n",
+        "dialogue_count": len(lines),
+        "word_count": len(triples),
+        "max_drift_ms": max_drift,
+        "pages": len(pages),
+    }
+
+
+def apply_karaoke_update(triples, updates):
+    """Re-run an automatic step over locked triples.
+
+    ``updates`` is a list of ``{key, start_ms, end_ms, source}``
+    dicts (keys are the content keys from :func:`karaoke_triples`).
+    Only ``locked == False`` triples take the new values; locked
+    ones keep theirs and are reported in ``skipped_locked``. A
+    locked triple whose key is absent from the updates is an
+    orphaned lock: it is reported in ``orphaned_locks`` and kept
+    as-is, never silently dropped. Returns
+    ``(new_triples, skipped_locked, orphaned_locks)``; the input
+    list is not mutated.
+    """
+    by_key = {u["key"]: u for u in updates}
+    new_triples = []
+    skipped_locked = []
+    orphaned_locks = []
+    for triple in triples:
+        if triple["locked"]:
+            if triple["key"] not in by_key:
+                orphaned_locks.append(triple["key"])
+            else:
+                skipped_locked.append(triple["key"])
+            new_triples.append(dict(triple))
+            continue
+        update = by_key.get(triple["key"])
+        if update is None:
+            new_triples.append(dict(triple))
+            continue
+        start_ms = int(update["start_ms"])
+        end_ms = int(update["end_ms"])
+        if end_ms <= start_ms:
+            raise ValueError(
+                f"update for {triple['key']} has zero/negative duration")
+        new_triples.append({
+            "word": triple["word"], "start_ms": start_ms,
+            "end_ms": end_ms,
+            "source": update.get("source", triple["source"]),
+            "locked": False,
+            "key": f"{triple['word']}@{start_ms}",
+        })
+    return new_triples, skipped_locked, orphaned_locks
+
+
+def ass_export_check(export, triples=None):
+    """Validate a generated ASS export; returns violation strings.
+
+    Check-only: reading the text back here never feeds an edit —
+    the triples stay the source of truth. Flags dialogue events
+    out of order or overlapping, a line whose ``\\k`` values exceed
+    its cs length, empty dialogue text, and (when ``triples`` are
+    given) ``(k, word)`` pairs that differ from the triples or a
+    boundary drift over ``ASS_MAX_DRIFT_MS``.
+    """
+    violations = []
+    text = export["ass_text"] if isinstance(export, dict) else str(export)
+    dialogues = []
+    for raw in text.splitlines():
+        if not raw.startswith("Dialogue:"):
+            continue
+        fields = raw[len("Dialogue:"):].split(",", 9)
+        if len(fields) < 10:
+            violations.append(f"malformed Dialogue line: {raw!r}")
+            continue
+        start, end, body = fields[1].strip(), fields[2].strip(), fields[9]
+        dialogues.append((start, end, body))
+        if not body.strip():
+            violations.append(f"empty Dialogue text at {start}")
+    if not dialogues:
+        violations.append("export has no Dialogue events")
+        return violations
+
+    def _to_cs(stamp):
+        try:
+            hours, minutes, rest = stamp.split(":")
+            seconds, centis = rest.split(".")
+            return ((int(hours) * 60 + int(minutes)) * 60
+                    + int(seconds)) * 100 + int(centis)
+        except ValueError:
+            return None
+
+    prev_end_cs = None
+    for start, end, body in dialogues:
+        start_cs, end_cs = _to_cs(start), _to_cs(end)
+        if start_cs is None or end_cs is None:
+            violations.append(f"unparsable Dialogue times: {start}..{end}")
+            continue
+        if end_cs <= start_cs:
+            violations.append(
+                f"Dialogue {start}..{end} has zero/negative length")
+        if prev_end_cs is not None and start_cs < prev_end_cs:
+            violations.append(
+                f"Dialogue at {start} overlaps the previous event")
+        prev_end_cs = end_cs if prev_end_cs is None \
+            else max(prev_end_cs, end_cs)
+        pairs = [(int(k), w.strip()) for k, w in
+                 re.findall(r"\{\\k(\d+)\}([^{]*)", body)]
+        if not pairs:
+            violations.append(f"Dialogue at {start} has no \\k timing")
+        elif sum(k for k, _w in pairs) > end_cs - start_cs:
+            violations.append(
+                f"Dialogue at {start}: \\k sum "
+                f"{sum(k for k, _w in pairs)} cs exceeds line length "
+                f"{end_cs - start_cs} cs")
+    if triples is not None:
+        expected = [(_cs(t["end_ms"]) - _cs(t["start_ms"]), t["word"])
+                    for t in triples]
+        seen = []
+        for _start, _end, body in dialogues:
+            seen.extend((int(k), w.strip()) for k, w in
+                        re.findall(r"\{\\k(\d+)\}([^{]*)", body))
+        if seen != expected:
+            violations.append(
+                f"export (k, word) pairs {seen} != triples {expected}")
+        for triple in triples:
+            for ms in (triple["start_ms"], triple["end_ms"]):
+                if abs(_cs(ms) * 10 - ms) > ASS_MAX_DRIFT_MS:
+                    violations.append(
+                        f"word {triple['word']!r} drifts "
+                        f"{abs(_cs(ms) * 10 - ms)} ms > "
+                        f"{ASS_MAX_DRIFT_MS} ms at {ms} ms")
+    return violations
 
 
 # --------------------------------------------------- live-lyrics scroll
