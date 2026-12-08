@@ -1118,10 +1118,68 @@
   studied kinetic-lyric-pv / vibe-knowledge / lyricsenrai and
   wrote the audit report 00:52, but left no state-file entry —
   this run recovered its queue position from the discovery log.
-- **Uploaded this run:** engine + SKILL.md + docs + skill-refs
-  (SHAs recorded below after the upload lands; this file's own
-  upload SHA is added locally and uploaded next run, per the
-  Phase B pattern).
+- **Uploaded this run:** engine `620b3c4` (full
+  620b3c493fff9db0f1ddbe30e8013df53deb77be, parent 9b2b4aa, 3 files,
+  +437 −5), SKILL.md `95ae794` (full
+  95ae79477aea90b3a54a51d7224663dfa4bbcc71, parent 620b3c4, +5 −4),
+  docs `186c81f` (full 186c81f3c3f40cc3660499fbee938c3bbce0e153,
+  parent 95ae794, +1 −0), skill-refs `1a5855e` (full
+  1a5855eec907f350e52f7635ea38040381298752, parent 186c81f, +69 −0);
+  ls-remote verified HEAD `1a5855e`, **883 commits** (879 + 4).
+  File pages confirm `tiktok_hd_downsample_command` in
+  engine/film_export.py and 853/853 in SKILL.md. The three TikTok
+  HD proof files were NOT uploaded to main (web-UI file input
+  stages flat, no subfolder in one commit; verified precedent:
+  cinema_test_frame.mp4 404s on main — proofs stay in the local
+  build/skill/program trees only). This file's own upload SHA
+  (`1a5855e`) is recorded here locally and uploaded next run, per
+  the Phase B pattern.
+- **Still blocked:** v1.3 program rebuild awaits the owner's
+  go-ahead.
+
+## Verified state 2026-12-08 (youtube-colour run, this engine rotation)
+
+- **Repo:** HEAD `1a5855e` (verified by read-only ls-remote 2026-12-08
+  ~03:50 +03; **883 commits**) — the repo-md SHA record (`1a5855e`
+  line) from the TikTok run lands this run, per the Phase B pattern.
+- **YouTube export colour tags land — closes the TikTok-run
+  follow-up:** `film_export.py` `youtube_export_command` now writes
+  bt709 through the encoder params — new shared
+  `_encoder_colour_args(vcodec, preset)` returns `-x264-params
+  colorprim=bt709:transfer=bt709:colormatrix=bt709` for libx264 and
+  the `-x265-params` equivalent for libx265. Verified live: before
+  the fix both codecs landed with `color_primaries` /
+  `color_transfer` unset in ffprobe (only `color_space` bt709);
+  after the fix both report bt709 for all three. Wired in
+  `demo_film_export.py` (new YouTube step), proof
+  `film_demo_out/youtube_h264_delivery.mp4` sha256 `10f7f53e…` +
+  `youtube_report.json`, byte-identical in build, skill and program
+  trees (the report differs across trees only by embedded absolute
+  paths). Tests: film suite **856/856** across the 18 test files in
+  the build tree (`test_film_export_v2.py` **33/33**, was 30/30; 3
+  new), re-run in skill + program copies (export tests + demo);
+  TikTok master/delivery + loop proofs unchanged (`1b6e2bf9…` /
+  `ca5e8f90…` / `a15e4a94…`). Note for the next run (6th =
+  audit/refactor): `_ffmpeg_video_cmd` still carries its own inline
+  x264-params block — candidate to repoint at
+  `_encoder_colour_args`.
+- **Discovery sweep (subagent, (g)):** 852wa/JIZURA STUDIED (MIT,
+  ~2,395 stars, HEAD 4c8278ce — PORT CANDIDATE HIGH, 1,715-part
+  lyric-motion engine, 27 styles, omakase re-roll, centre-free
+  two-band layout, text 0.2 s before voice); Tejashmakwana/
+  motionmaxxing STUDIED (Apache-2.0, 2,033 stars, HEAD 8c8ec0f2 —
+  PORT CANDIDATE HIGH, motion measured frame-by-frame from 53 pro
+  moments, median move 10 f, G0–G5 gates); scenario-labs/skills
+  scenario-kinetic-music-video STUDIED (MIT, parent HEAD 65cdc363
+  — PORT CANDIDATE MEDIUM, deterministic lyric-MV engine,
+  audio.json/lyrics.json model, av_sync + dynamism gates). Fresh
+  sweep NEW queue: SakiikaVR/JIZURA-AviUtl2 (LOW), Saqoosha/
+  jizura-sync (LOW). Discovery log 1,029 → 1,053 lines (verified
+  append-only, head intact). Note: the first (g) subagent this run
+  died in a daemon restart with no result and no log appends; the
+  work was re-dispatched and completed.
+- **Uploaded this run:** (pending — filled in after the browser
+  upload, per the Phase B pattern).
 - **Still blocked:** v1.3 program rebuild awaits the owner's
   go-ahead.
 
