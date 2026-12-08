@@ -241,6 +241,22 @@ class BlenderBridge:
         """Addon socket command payload for a viewport screenshot."""
         return build_addon_command("get_viewport_screenshot")
 
+    def viewport_snapshot(self):
+        """MCP tools/call payload that renders the viewport to a PNG.
+
+        The plain-bpy fallback for the shot above: instead of asking
+        the addon for a screenshot, it asks Blender (via
+        execute_blender_code) to run :func:`build_viewport_code`,
+        which renders the active camera to
+        ``/tmp/blender_bridge_view.png``. Same picture, no addon
+        screenshot command needed — useful when only execute_code is
+        available. Wires in :func:`build_viewport_code`, which no
+        caller used before (audit 2026-12-08).
+        """
+        return build_mcp_request(
+            TOOL_EXECUTE_CODE,
+            {"code": build_viewport_code()})
+
     # -- transport (needs a real Blender) ------------------------------
     @property
     def connected(self):
@@ -321,6 +337,16 @@ def _self_test():
 
     look = BlenderBridge().look("camera")
     assert look["params"]["name"] == TOOL_LOOK
+
+    snap = BlenderBridge().viewport_snapshot()
+    assert snap["jsonrpc"] == "2.0" and snap["method"] == "tools/call"
+    assert snap["params"]["name"] == TOOL_EXECUTE_CODE
+    snap_code = snap["params"]["arguments"]["code"]
+    assert "bpy.ops.render.render(write_still=True)" in snap_code
+    assert "/tmp/blender_bridge_view.png" in snap_code
+    json.dumps(snap)  # must be JSON-serialisable
+    # The snapshot payload must carry exactly the viewport snippet.
+    assert snap_code == build_viewport_code()
 
     cmd = build_addon_command("get_scene_info")
     assert cmd == {"type": "get_scene_info", "params": {}}
