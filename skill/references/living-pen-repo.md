@@ -1057,6 +1057,74 @@
 - **Still blocked:** v1.3 program rebuild awaits the owner's
   go-ahead.
 
+## Verified state 2026-12-08 (tiktok-hd run, this engine rotation)
+
+- **Repo:** HEAD `9b2b4aa` (verified by read-only ls-remote 2026-12-08
+  ~03:05 +03; **879 commits**) — the repo-md Phase B SHA record
+  (`ca456b5` line) landed this run first, one commit, one file.
+- **TikTok HD two-master delivery — finishes the lyricsenrai slice
+  the 00:55 run implemented but never verified or uploaded:**
+  `film_export.py` `tiktok_hd_plan` /
+  `tiktok_hd_downsample_command` / `verify_tiktok_hd` +
+  `TIKTOK_HD_120` / `TIKTOK_HD_60` (enraidev/lyricsenrai TikTok HD
+  delivery table, MIT — model only, no code copied): 120 fps
+  1080×1920 archive master (CRF 14, AAC 320k) downsampled to a
+  60 fps delivery, 2:1 tmix shutter blend + micro-sharpen, H.264
+  High Level 4.2, preset slow, CRF 15, maxrate 15M / bufsize 24M,
+  GOP 120, bt709, AAC-LC 256k 48 kHz stereo, faststart, under the
+  72 MB wall; wired in `demo_film_export.py`, proof
+  `film_demo_out/tiktok_hd_120_master.mp4` sha256 `1b6e2bf9…` +
+  `tiktok_hd_60_delivery.mp4` sha256 `ca5e8f90…` (all 14
+  `verify_tiktok_hd` checks pass) + `tiktok_hd_report.json`,
+  byte-identical in build, skill and program trees.
+- **Caught + fixed this run (2, both in the unverified 00:55
+  slice):** (1) ffmpeg 8.1.2 drops `-color_primaries` /
+  `-color_trc` from x264's VUI (only `-colorspace` /
+  `-color_range` land in ffprobe) — colour now also written via
+  `-x264-params` (`colorprim` / `transfer` / `colormatrix`) in
+  `_ffmpeg_video_cmd` for libx264 presets with colour keys and in
+  `tiktok_hd_downsample_command`; (2) `verify_tiktok_hd` read
+  `info["color_trc"]` but `ffprobe_info` returns
+  `color_transfer` (KeyError). Tests: film suite **853/853**
+  across the 18 test files in the build tree
+  (`test_film_export_v2.py` **30/30**, was 21/21), re-run in the
+  skill copy (853/853) + program copy (export tests + demo);
+  `export_loop_demo.mp4` still sha256 `a15e4a94…` (unchanged).
+  Known follow-up: `youtube_export_command` builds its own
+  ffmpeg command and has the same latent colour-tag gap for its
+  H.264 preset — no test asserts it yet.
+- **Lessons (rotation (c), this run):** audit re-run — main
+  **615 / 24,022 / 6,153**, combined 629 / 24,530 / 6,293, gap
+  **0 / 0 / 0** (report `lesson-count-audit-2026-12-08-0255.json`);
+  no lesson `.md` changed since 2026-12-07 21:00 UTC — teaching
+  still stalled, 0 new lessons. Demo sweep re-run: **217/217
+  pass**, 0 fail, 0 timeout (report
+  `demo-run-report-2026-12-08-0255.json`).
+- **Discovery sweep (subagent, (g)):** EGSECDA/
+  vocaloid-style-mv-pipeline STUDIED (MIT, 334 stars, HEAD
+  1b13be4d — PORT CANDIDATE HIGH, hand-drawn tegaki lyric-MV
+  pipeline, JIZURA layer); archerzjp-dev/lyric-mv-kit STUDIED
+  (MIT code / CC BY 4.0 docs, 42 stars, HEAD 18f5e6e —
+  MEDIUM-HIGH, beatgrid + word-timing ladder);
+  adityaputrabramasta/vscode-lyric-studio STUDIED (MIT, 47 stars,
+  HEAD 8675055 — MEDIUM-HIGH, Quality Gate v2.2 linter + craft
+  quotas). Fresh sweep NEW queue: 852wa/JIZURA (HIGH, MIT, 2,399
+  stars — NEXT study), Tejashmakwana/motionmaxxing (HIGH,
+  Apache-2.0, 2,033 stars), scenario-labs/skills
+  scenario-kinetic-music-video (MEDIUM, licence to verify);
+  correction: OpenMontageInc/OpenMontage licence verified
+  AGPL-3.0 — DO-NOT-EMBED, study-only. Discovery log 992 → 1,029
+  lines (verified append-only, head intact). Note: the 00:55 run
+  studied kinetic-lyric-pv / vibe-knowledge / lyricsenrai and
+  wrote the audit report 00:52, but left no state-file entry —
+  this run recovered its queue position from the discovery log.
+- **Uploaded this run:** engine + SKILL.md + docs + skill-refs
+  (SHAs recorded below after the upload lands; this file's own
+  upload SHA is added locally and uploaded next run, per the
+  Phase B pattern).
+- **Still blocked:** v1.3 program rebuild awaits the owner's
+  go-ahead.
+
 ## Verified state 2026-12-03 (superseded by the 2026-12-04 state above)
 
 - **Verified 2026-12-03 ~00:47** (fresh `git clone` + full-tree diff against
