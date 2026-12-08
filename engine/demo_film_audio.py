@@ -81,6 +81,36 @@ def main():
           plan["srt"], "srt,", plan["estimated"], "estimated,",
           len(plan["unplanned"]), "unplanned")
     print("wrote", plan_path)
+    # v6: خريطة توقيت موسيقية (نموذج beatframe) — نفس خطة الديمو في
+    # beat_sync: كاشف AMV على نقرات 120 BPM، ثم تسميات موسيقية.
+    from beat_sync import (build_timing_map, detect_beats_wav,
+                           generate_click_track, load_wav,
+                           timing_map_report)
+
+    clicks = os.path.join(OUT_DIR, "clicks_120bpm.wav")
+    generate_click_track(clicks, bpm=120.0, seconds=8.0)
+    det = detect_beats_wav(clicks)
+    y_c, sr_c = load_wav(clicks)
+    lines = [{"text": "وحبك قد عنيا", "start": 0.4, "end": 2.9},
+             {"text": "يا حبيبي يا", "start": 3.0, "end": 4.5},
+             {"text": "من أولها", "start": 4.6, "end": 6.0}]
+    tmap = build_timing_map(det, lyric_lines=lines, y=y_c, sr=sr_c)
+    labels = ["L1", "L2+1beat", "bar:2", "bar:1+2beats", "end-2bars", "end"]
+    if tmap["hits"]["impact"]:
+        labels.insert(2, "hit:1")
+        labels.insert(3, "hit:1-0.25s")
+    if any(s["name"] == "drop" for s in tmap["sections"]):
+        labels.insert(3, "section:drop")
+    report = timing_map_report(tmap, labels=labels)
+    tmap_path = os.path.join(OUT_DIR, "timing_map_proof.json")
+    with open(tmap_path, "w", encoding="utf-8") as fh:
+        json.dump({"timing_map": tmap, "report": report}, fh,
+                  ensure_ascii=False, indent=1)
+    print("timing map:", report["tempo_bpm"], "BPM,",
+          report["n_beats"], "beats,", report["n_bars"], "bars,",
+          report["n_hits"], "hits,", report["n_lines"], "lines,",
+          "resolved:", report["resolved"])
+    print("wrote", tmap_path)
     return 0
 
 

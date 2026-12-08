@@ -34,12 +34,19 @@
   SRT (in/out)، وبدونها تُقدَّر بسرعة قراءة 4.5 أحرف/ثانية، والمقطع
   بلا نص وبلا SRT يُبلَّغ كمفقود ولا تُخمَّن له مدة أبدًا. النموذج من
   دراسة eian-riso-broll (ترخيص غير تجاري — نموذج وأرقام فقط، بلا كود).
+* ``build_timing_map`` / ``resolve_musical_label`` (v6) — خريطة توقيت
+  موسيقية + قواعد تسمية: المشاهد تُبنى على تسميات (``hit:2``، ``L5``،
+  ``bar:9+2beats``، ``section:chorus:2``، ``end-2bars``) بدل ثوانٍ
+  مخمَّنة؛ التحليل من كاشف AMV الموجود (``detect_beats``)، وهذه الطبقة
+  تبني الخريطة من ناتجه وتحلّ التسمية إلى ثوانٍ. النموذج من دراسة
+  chamikalakshan/beatframe (MIT — نموذج وأرقام فقط، بلا كود).
 """
 
 from __future__ import annotations
 
 import math
 import os
+import re
 
 import numpy as np
 from scipy.io import wavfile
@@ -90,6 +97,12 @@ __all__ = [
     "srt_line_duration",
     "plan_segment_durations",
     "RISO_CHARS_PER_SECOND",
+    # v6: خريطة التوقيت الموسيقية + قواعد التسمية (نموذج beatframe).
+    "parse_lrc_text",
+    "build_timing_map",
+    "resolve_musical_label",
+    "timing_map_report",
+    "TIMING_MAP_SCHEMA",
     "ALIGN_MAX_LAG_S",
     "ALIGN_CORR_HIGH",
     "ALIGN_CORR_LOW",
@@ -1268,6 +1281,292 @@ def plan_segment_durations(segments,
             "srt": n_srt, "estimated": n_est, "unplanned": unplanned}
 
 
+# ---------------------------------------------------------------- v6
+# خريطة التوقيت الموسيقية + قواعد التسمية — نموذج chamikalakshan/beatframe
+# (MIT — نموذج وأرقام فقط، بلا كود): المحلّل يحوّل الصوت إلى timing.json
+# فيه الـ tempo وكل ضربة وبدايات البارات والضربات الكبيرة (hits) وجهارة
+# كل بار وسطور الكلمات من SRT/LRC، والمشاهد تُبنى على تسميات موسيقية
+# (hit:2، L5، bar:9+2beats، section:chorus:2، end-2bars) بدل ثوانٍ
+# مخمَّنة. التحليل نفسه من كاشف AMV الموجود (detect_beats) — لا كاشف
+# مكرر هنا؛ هذه الطبقة تبني الخريطة من ناتجه وتحلّ التسميات إلى ثوانٍ.
+
+TIMING_MAP_SCHEMA = "living-pen-timing-map/1"
+
+_LRC_LINE_RE = re.compile(
+    r"^\s*\[(?P<mm>\d+):(?P<ss>\d{1,2}(?:\.\d{1,3})?)\]\s*(?P<text>.*?)\s*$")
+_LRC_TAG_RE = re.compile(r"^\s*\[[a-zA-Z]+:.*\]\s*$")
+
+
+def parse_lrc_text(text):
+    """سطّر LRC ``[mm:ss.xx]text`` → ``[{text, start, end}]``.
+
+    سطر بلا وسم زمني يرفع ``ValueError`` (لا يُخمَّن زمنه)؛ وسم بيانات
+    مثل ``[ti:...]`` يُتخطَّى. نهاية كل سطر هي بداية التالي، ونهاية
+    الأخير ``None`` (غير معلومة — لا تُخمَّن).
+    """
+    lines = []
+    for raw in str(text).splitlines():
+        if not raw.strip():
+            continue
+        if _LRC_TAG_RE.match(raw):
+            continue
+        m = _LRC_LINE_RE.match(raw)
+        if not m:
+            raise ValueError(f"LRC line has no timestamp: {raw!r}")
+        start = float(m.group("mm")) * 60.0 + float(m.group("ss"))
+        lines.append({"text": m.group("text"), "start": round(start, 3),
+                      "end": None})
+    for i in range(len(lines) - 1):
+        lines[i]["end"] = lines[i + 1]["start"]
+    return lines
+
+
+def _timing_map_sections(sections):
+    """أقسام detect_beats → قائمة موحّدة ``[{name, start_beat, ...}]``."""
+    out = []
+    if not isinstance(sections, dict):
+        return out
+    for name in ("intro", "build", "outro"):
+        span = sections.get(name)
+        if isinstance(span, dict) and span.get("start_s") is not None:
+            out.append({"name": name,
+                        "start_beat": span.get("start_beat"),
+                        "start_s": round(float(span["start_s"]), 4),
+                        "end_beat": span.get("end_beat"),
+                        "end_s": (round(float(span["end_s"]), 4)
+                                  if span.get("end_s") is not None
+                                  else None)})
+    drop_beat = sections.get("drop_beat")
+    drop_s = sections.get("drop_s")
+    if drop_beat is not None and drop_s is not None:
+        out.append({"name": "drop", "start_beat": int(drop_beat),
+                    "start_s": round(float(drop_s), 4),
+                    "end_beat": None, "end_s": None})
+    return out
+
+
+def _timing_map_hits(hits):
+    """hits من detect_beats → قوائم مفهرسة من 1 (``hit:2`` = الثاني)."""
+    out = {"kick": [], "snare": [], "impact": []}
+    if not isinstance(hits, dict):
+        return out
+    for kind in ("kick", "snare"):
+        for i, item in enumerate(hits.get(kind) or []):
+            t = item.get("time") if isinstance(item, dict) else item
+            if t is None:
+                continue
+            entry = {"index": i + 1, "time": round(float(t), 4)}
+            if isinstance(item, dict) and item.get("strength") is not None:
+                entry["strength"] = item["strength"]
+            out[kind].append(entry)
+    for i, t in enumerate(hits.get("impact") or []):
+        out["impact"].append({"index": i + 1, "time": round(float(t), 4)})
+    return out
+
+
+def build_timing_map(detection, lyric_lines=None, y=None, sr=None,
+                     beats_per_bar=4):
+    """ابنِ خريطة توقيت موسيقية من ناتج ``detect_beats``.
+
+    ``detection``: قاموس living-pen-beats/1 (tempo/beats/bars/sections/
+    hits/duration_s). ``lyric_lines``: ``[{text, start, end?}]`` من SRT
+    أو من ``parse_lrc_text``. ``y``/``sr``: الصوت الخام لقياس جهارة كل
+    بار؛ بدونهما تبقى ``loudness_per_bar`` فارغة وتُسجَّل «not measured»
+    (لا تُخمَّن الجهارة). ضربات فارغة أو tempo غير موجب يرفعان
+    ``ValueError`` — بلا ضربات لا خريطة.
+    """
+    if not isinstance(detection, dict):
+        raise ValueError("detection must be a living-pen-beats/1 dict")
+    beats = [round(float(b), 4) for b in (detection.get("beats") or [])]
+    if not beats:
+        raise ValueError("no beats in detection: timing map needs beats")
+    if any(beats[i] >= beats[i + 1] for i in range(len(beats) - 1)):
+        raise ValueError("beats must be strictly increasing")
+    tempo = float(detection.get("tempo_bpm") or 0.0)
+    if tempo <= 0:
+        raise ValueError("tempo_bpm must be > 0")
+    period = float(detection.get("period_s") or 60.0 / tempo)
+    if period <= 0:
+        raise ValueError("period_s must be > 0")
+    bpb = int(beats_per_bar)
+    if bpb < 1:
+        raise ValueError("beats_per_bar must be >= 1")
+    duration = float(detection.get("duration_s") or beats[-1])
+    bar_s = round(period * bpb, 4)
+    # البارات: من مؤشرات detect_downbeats، وإلا من الضربة 0 كل bpb.
+    bar_idx = [int(i) for i in (detection.get("bars") or [])
+               if 0 <= int(i) < len(beats)]
+    if not bar_idx:
+        bar_idx = list(range(0, len(beats), bpb))
+    bars = [{"bar": n + 1, "start_beat": i,
+             "start_s": beats[i],
+             "beats": beats[i:i + bpb]}
+            for n, i in enumerate(bar_idx)]
+    sections = _timing_map_sections(detection.get("sections"))
+    hits = _timing_map_hits(detection.get("hits"))
+    lines = []
+    for raw in (lyric_lines or []):
+        if not isinstance(raw, dict):
+            raise ValueError("lyric line must be a dict {text, start, end?}")
+        text = raw.get("text", "")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("lyric line needs non-empty text")
+        if raw.get("start") is None:
+            raise ValueError(f"lyric line {text!r} needs a start time")
+        start = float(raw["start"])
+        end = raw.get("end")
+        if end is not None:
+            end = float(end)
+            if end <= start:
+                raise ValueError(
+                    f"lyric line {text!r}: end must be > start")
+        lines.append({"line": len(lines) + 1, "label": f"L{len(lines) + 1}",
+                      "text": text, "start_s": round(start, 4),
+                      "end_s": round(end, 4) if end is not None else None})
+    if y is not None and sr:
+        energies = _beat_energies(y, sr, beats, duration)
+        loudness = []
+        for bar in bars:
+            idx = range(bar["start_beat"],
+                        min(bar["start_beat"] + bpb, len(beats)))
+            vals = [energies[i] for i in idx]
+            loudness.append({"bar": bar["bar"],
+                             "loudness": round(float(np.mean(vals)), 4)
+                             if vals else 0.0})
+        loudness_source = "measured"
+    else:
+        loudness = []
+        loudness_source = "not measured"
+    return {"schema": TIMING_MAP_SCHEMA,
+            "tempo_bpm": tempo, "period_s": round(period, 4),
+            "bar_s": bar_s, "duration_s": round(duration, 4),
+            "beats": beats, "bars": bars, "sections": sections,
+            "hits": hits, "loudness_per_bar": loudness,
+            "loudness_source": loudness_source,
+            "lyric_lines": lines}
+
+
+def resolve_musical_label(label, timing_map):
+    """حلّ تسمية موسيقية إلى ثوانٍ (نموذج beatframe).
+
+    القواعد: ``L<n>`` بداية السطر n؛ ``L<n>±<k>beat(s)``؛ ``hit:<n>`` /
+    ``kick:<n>`` / ``snare:<n>`` الضربة الكبيرة n (impact = الـ drops)؛
+    ``hit:<n>±<x>s``؛ ``bar:<n>`` بداية البار n؛ ``bar:<n>±<k>beat(s)``؛
+    ``section:<name>`` أول occurrence أو ``section:<name>:<n>``؛ ``end``
+    نهاية الأغنية؛ ``end-<n>bars``. أي تسمية مجهولة أو فهرس خارج النطاق
+    أو نتيجة سالبة ترفع ``ValueError`` — لا تخمين ولا تقريب صامت أبدًا.
+    """
+    if not isinstance(label, str) or not label.strip():
+        raise ValueError("label must be a non-empty string")
+    text = label.strip()
+    period = float(timing_map["period_s"])
+    bar_s = float(timing_map["bar_s"])
+    duration = float(timing_map["duration_s"])
+
+    def _nth(items, n, what):
+        if not items:
+            raise ValueError(f"{label}: no {what} in this timing map")
+        if n < 1 or n > len(items):
+            raise ValueError(
+                f"{label}: {what} {n} out of range (1..{len(items)})")
+        return items[n - 1]
+
+    def _with_offset(base, m, unit):
+        if m is None:
+            return base
+        sign = -1.0 if m.group("sign") == "-" else 1.0
+        amount = float(m.group("amount"))
+        if unit == "beat":
+            return base + sign * amount * period
+        return base + sign * amount
+
+    # end / end-<n>bars
+    m = re.fullmatch(r"end", text)
+    if m:
+        return round(duration, 4)
+    m = re.fullmatch(r"end-(?P<n>\d+)bars?", text)
+    if m:
+        t = duration - int(m.group("n")) * bar_s
+        if t < 0:
+            raise ValueError(f"{label}: before the song starts")
+        return round(t, 4)
+    # L<n>[±<k>beat(s)]
+    m = re.fullmatch(r"L(?P<n>\d+)"
+                     r"(?P<off>[+-](?P<amount>\d+(?:\.\d+)?)beats?)?", text)
+    if m:
+        line = _nth(timing_map.get("lyric_lines") or [], int(m.group("n")),
+                    "lyric lines")
+        off = None
+        if m.group("off"):
+            off = re.match(r"(?P<sign>[+-])(?P<amount>\d+(?:\.\d+)?)",
+                           m.group("off"))
+        t = _with_offset(line["start_s"], off, "beat")
+        if t < 0:
+            raise ValueError(f"{label}: before the song starts")
+        return round(t, 4)
+    # hit:/kick:/snare:<n>[±<x>s]
+    m = re.fullmatch(r"(?P<kind>hit|kick|snare):(?P<n>\d+)"
+                     r"(?P<off>[+-](?P<amount>\d+(?:\.\d+)?)s)?", text)
+    if m:
+        kind = m.group("kind")
+        key = "impact" if kind == "hit" else kind
+        item = _nth(timing_map.get("hits", {}).get(key) or [],
+                    int(m.group("n")),
+                    "impact hits" if kind == "hit" else f"{kind} hits")
+        off = None
+        if m.group("off"):
+            off = re.match(r"(?P<sign>[+-])(?P<amount>\d+(?:\.\d+)?)s?",
+                           m.group("off"))
+        t = _with_offset(item["time"], off, "s")
+        if t < 0:
+            raise ValueError(f"{label}: before the song starts")
+        return round(t, 4)
+    # bar:<n>[±<k>beat(s)]
+    m = re.fullmatch(r"bar:(?P<n>\d+)"
+                     r"(?P<off>[+-](?P<amount>\d+(?:\.\d+)?)beats?)?", text)
+    if m:
+        bar = _nth(timing_map.get("bars") or [], int(m.group("n")), "bars")
+        off = None
+        if m.group("off"):
+            off = re.match(r"(?P<sign>[+-])(?P<amount>\d+(?:\.\d+)?)",
+                           m.group("off"))
+        t = _with_offset(bar["start_s"], off, "beat")
+        if t < 0:
+            raise ValueError(f"{label}: before the song starts")
+        return round(t, 4)
+    # section:<name>[:<n>]
+    m = re.fullmatch(r"section:(?P<name>[A-Za-z0-9_-]+)"
+                     r"(?::(?P<n>\d+))?", text)
+    if m:
+        name = m.group("name")
+        found = [s for s in (timing_map.get("sections") or [])
+                 if s["name"] == name]
+        n = int(m.group("n")) if m.group("n") else 1
+        item = _nth(found, n, f"sections named {name!r}")
+        return round(float(item["start_s"]), 4)
+    raise ValueError(f"unknown musical label: {label!r}")
+
+
+def timing_map_report(timing_map, labels=None):
+    """ملخص الخريطة + حلّ عيّنة تسميات (للتقرير/الديمو)."""
+    hits = timing_map.get("hits") or {}
+    resolved = {}
+    for label in (labels or []):
+        resolved[label] = resolve_musical_label(label, timing_map)
+    return {"schema": TIMING_MAP_SCHEMA,
+            "tempo_bpm": timing_map["tempo_bpm"],
+            "period_s": timing_map["period_s"],
+            "bar_s": timing_map["bar_s"],
+            "duration_s": timing_map["duration_s"],
+            "n_beats": len(timing_map.get("beats") or []),
+            "n_bars": len(timing_map.get("bars") or []),
+            "n_hits": len(hits.get("impact") or []),
+            "n_kicks": len(hits.get("kick") or []),
+            "n_lines": len(timing_map.get("lyric_lines") or []),
+            "loudness_source": timing_map.get("loudness_source"),
+            "resolved": resolved}
+
+
 # ---------------------------------------------------------------- ديمو
 if __name__ == "__main__":
     import sys
@@ -1351,4 +1650,29 @@ if __name__ == "__main__":
     print(f"[duration] total={plan['total_s']}s srt={plan['srt']} "
           f"estimated={plan['estimated']} "
           f"unplanned={len(plan['unplanned'])} -> {out_json}")
+    # v6: خريطة توقيت موسيقية (نموذج beatframe) — مشاهد على تسميات
+    # (hit:2، L5، bar:9+2beats) بدل ثوانٍ مخمَّنة؛ التحليل من كاشف AMV.
+    det120 = detect_beats_wav(os.path.join(out_dir, "clicks_120bpm.wav"))
+    y120, sr120 = load_wav(os.path.join(out_dir, "clicks_120bpm.wav"))
+    lines = [{"text": "وحبك قد عنيا", "start": 0.4, "end": 2.9},
+             {"text": "يا حبيبي يا", "start": 3.0, "end": 4.5},
+             {"text": "من أولها", "start": 4.6, "end": 6.0}]
+    tmap = build_timing_map(det120, lyric_lines=lines, y=y120, sr=sr120)
+    labels = ["L1", "L2+1beat", "bar:2", "bar:1+2beats", "end-2bars", "end"]
+    if tmap["hits"]["impact"]:
+        labels.insert(2, "hit:1")
+        labels.insert(3, "hit:1-0.25s")
+    if any(s["name"] == "drop" for s in tmap["sections"]):
+        labels.insert(3, "section:drop")
+    report = timing_map_report(tmap, labels=labels)
+    proof = {"timing_map": tmap, "report": report}
+    out_json = os.path.join(out_dir, "timing_map_proof.json")
+    with open(out_json, "w", encoding="utf-8") as fh:
+        json.dump(proof, fh, ensure_ascii=False, indent=1)
+    print(f"[timing-map] tempo={tmap['tempo_bpm']} "
+          f"beats={len(tmap['beats'])} bars={len(tmap['bars'])} "
+          f"hits={len(tmap['hits']['impact'])} "
+          f"lines={len(tmap['lyric_lines'])} "
+          f"loudness={tmap['loudness_source']} "
+          f"resolved={report['resolved']} -> {out_json}")
     print("OK beat_sync demo ->", out_dir)

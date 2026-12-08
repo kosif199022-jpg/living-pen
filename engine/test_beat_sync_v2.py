@@ -15,6 +15,7 @@ from beat_sync import (
     align_to_bar_line,
     align_waveforms,
     bgm_section_alignment,
+    build_timing_map,
     check_shot_timing,
     check_words_per_second,
     cut_beat_error,
@@ -26,8 +27,10 @@ from beat_sync import (
     lead_in_fill_plan,
     load_wav,
     onset_curves,
+    parse_lrc_text,
     pause_settings,
     plan_segment_durations,
+    resolve_musical_label,
     scene_edges,
     sentence_beats,
     shorten_pause,
@@ -35,6 +38,7 @@ from beat_sync import (
     silence_map,
     split_air,
     srt_line_duration,
+    timing_map_report,
     voice_clock_beat,
     word_edges,
 )
@@ -494,6 +498,218 @@ def test_plan_segment_durations_mixed():
     # لا تخمين أبدًا: لا مدة افتراضية 5 ث في أي موضع.
     assert all(s["duration_s"] != 5.0 for s in plan["segments"]
                if s["duration_s"] is not None)
+
+
+# ---------------------------------------------------------------- v6
+# خريطة التوقيت الموسيقية + قواعد التسمية (نموذج beatframe).
+
+def _timing_detection():
+    """كشف AMV مصنوع: 120 BPM، 16 ضربة في 8 ث، 4 بارات."""
+    beats = [round(i * 0.5, 4) for i in range(16)]
+    return {"schema": "living-pen-beats/1", "detector": "amv-4curve/1",
+            "tempo_bpm": 120.0, "period_s": 0.5, "beats": beats,
+            "bars": [0, 4, 8, 12],
+            "sections": {
+                "intro": {"start_beat": 0, "end_beat": 4,
+                          "start_s": 0.0, "end_s": 2.0},
+                "build": {"start_beat": 4, "end_beat": 8,
+                          "start_s": 2.0, "end_s": 4.0},
+                "drop_beat": 8, "drop_s": 4.0,
+                "outro": {"start_beat": 12, "end_beat": 15,
+                          "start_s": 6.0, "end_s": 7.5}},
+            "hits": {"kick": [{"time": 0.0, "strength": 1.0},
+                              {"time": 2.0, "strength": 0.9}],
+                     "snare": [{"time": 1.0, "strength": 0.8}],
+                     "impact": [4.0, 6.0]},
+            "onsets": beats, "duration_s": 8.0}
+
+
+def _timing_lines():
+    return [{"text": "وحبك قد عنيا", "start": 0.4, "end": 2.9},
+            {"text": "يا حبيبي يا", "start": 3.0, "end": 4.5},
+            {"text": "من أولها", "start": 4.6, "end": 6.0}]
+
+
+def _timing_map():
+    return build_timing_map(_timing_detection(),
+                            lyric_lines=_timing_lines())
+
+
+def test_timing_map_bars_from_downbeats():
+    tmap = _timing_map()
+    assert tmap["schema"] == "living-pen-timing-map/1"
+    assert tmap["tempo_bpm"] == 120.0
+    assert tmap["period_s"] == 0.5
+    assert tmap["bar_s"] == 2.0
+    assert len(tmap["bars"]) == 4
+    assert tmap["bars"][1] == {"bar": 2, "start_beat": 4, "start_s": 2.0,
+                               "beats": [2.0, 2.5, 3.0, 3.5]}
+    assert tmap["bars"][0]["beats"] == [0.0, 0.5, 1.0, 1.5]
+
+
+def test_timing_map_bars_derived_when_missing():
+    det = _timing_detection()
+    det["bars"] = []
+    tmap = build_timing_map(det)
+    assert [b["start_s"] for b in tmap["bars"]] == [0.0, 2.0, 4.0, 6.0]
+
+
+def test_timing_map_sections_and_hits():
+    tmap = _timing_map()
+    names = [s["name"] for s in tmap["sections"]]
+    assert names == ["intro", "build", "outro", "drop"]
+    drop = [s for s in tmap["sections"] if s["name"] == "drop"][0]
+    assert drop["start_s"] == 4.0 and drop["start_beat"] == 8
+    assert tmap["hits"]["impact"] == [{"index": 1, "time": 4.0},
+                                      {"index": 2, "time": 6.0}]
+    assert tmap["hits"]["kick"][1] == {"index": 2, "time": 2.0,
+                                       "strength": 0.9}
+    assert [ln["label"] for ln in tmap["lyric_lines"]] == ["L1", "L2", "L3"]
+    assert tmap["loudness_per_bar"] == []
+    assert tmap["loudness_source"] == "not measured"
+
+
+def test_timing_map_loudness_measured_with_audio():
+    sr = 8000
+    t = np.arange(8 * sr) / sr
+    y = 0.5 * np.sin(2 * np.pi * 440.0 * t)
+    tmap = build_timing_map(_timing_detection(), y=y, sr=sr)
+    assert tmap["loudness_source"] == "measured"
+    assert [b["bar"] for b in tmap["loudness_per_bar"]] == [1, 2, 3, 4]
+    assert all(b["loudness"] > 0 for b in tmap["loudness_per_bar"])
+
+
+def test_timing_map_rejects_bad_input():
+    det = _timing_detection()
+    det["beats"] = []
+    try:
+        build_timing_map(det)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("empty beats must raise")
+    det = _timing_detection()
+    det["tempo_bpm"] = 0
+    try:
+        build_timing_map(det)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("tempo 0 must raise")
+    try:
+        build_timing_map(_timing_detection(),
+                         lyric_lines=[{"text": "x", "start": 2.0,
+                                       "end": 1.0}])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("end <= start must raise")
+
+
+def test_resolve_lyric_labels():
+    tmap = _timing_map()
+    assert resolve_musical_label("L1", tmap) == 0.4
+    assert resolve_musical_label("L2", tmap) == 3.0
+    assert resolve_musical_label("L1+2beats", tmap) == 1.4
+    assert resolve_musical_label("L2-1beat", tmap) == 2.5
+    assert resolve_musical_label("L3+1beat", tmap) == 5.1
+
+
+def test_resolve_hit_labels():
+    tmap = _timing_map()
+    assert resolve_musical_label("hit:1", tmap) == 4.0
+    assert resolve_musical_label("hit:2", tmap) == 6.0
+    assert resolve_musical_label("hit:1-0.25s", tmap) == 3.75
+    assert resolve_musical_label("hit:2+0.5s", tmap) == 6.5
+    assert resolve_musical_label("kick:2", tmap) == 2.0
+    assert resolve_musical_label("snare:1", tmap) == 1.0
+
+
+def test_resolve_bar_labels():
+    tmap = _timing_map()
+    assert resolve_musical_label("bar:1", tmap) == 0.0
+    assert resolve_musical_label("bar:2", tmap) == 2.0
+    assert resolve_musical_label("bar:1+2beats", tmap) == 1.0
+    assert resolve_musical_label("bar:3-1beat", tmap) == 3.5
+
+
+def test_resolve_section_and_end_labels():
+    tmap = _timing_map()
+    assert resolve_musical_label("section:intro", tmap) == 0.0
+    assert resolve_musical_label("section:build", tmap) == 2.0
+    assert resolve_musical_label("section:drop", tmap) == 4.0
+    assert resolve_musical_label("section:outro", tmap) == 6.0
+    assert resolve_musical_label("end", tmap) == 8.0
+    assert resolve_musical_label("end-2bars", tmap) == 4.0
+    assert resolve_musical_label("end-1bar", tmap) == 6.0
+
+
+def test_resolve_label_errors_never_guess():
+    tmap = _timing_map()
+    for bad in ("", "foo", "L0", "L99", "hit:0", "hit:3", "kick:3",
+                "bar:0", "bar:5", "section:chorus", "section:drop:2",
+                "end-5bars", "L1+1s", "beat:3", "L1-2beats"):
+        try:
+            resolve_musical_label(bad, tmap)
+        except ValueError:
+            continue
+        raise AssertionError(f"{bad!r} must raise ValueError")
+    # بلا سطور: L1 ترفع بدل أن تخمّن.
+    bare = build_timing_map(_timing_detection())
+    try:
+        resolve_musical_label("L1", bare)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("L1 without lyric lines must raise")
+
+
+def test_parse_lrc_text():
+    text = ("[ti:Test]\n[00:01.00]وحبك قد عنيا\n"
+            "[00:03.50]يا حبيبي\n[00:05.00]من أولها\n")
+    lines = parse_lrc_text(text)
+    assert lines[0] == {"text": "وحبك قد عنيا", "start": 1.0, "end": 3.5}
+    assert lines[1]["start"] == 3.5 and lines[1]["end"] == 5.0
+    assert lines[2]["start"] == 5.0 and lines[2]["end"] is None
+    try:
+        parse_lrc_text("no timestamp here\n")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("timestamp-less line must raise")
+
+
+def test_timing_map_report_resolves_labels():
+    tmap = _timing_map()
+    rep = timing_map_report(tmap, labels=["L1", "hit:2", "bar:2", "end"])
+    assert rep["n_beats"] == 16
+    assert rep["n_bars"] == 4
+    assert rep["n_hits"] == 2
+    assert rep["n_lines"] == 3
+    assert rep["resolved"] == {"L1": 0.4, "hit:2": 6.0, "bar:2": 2.0,
+                               "end": 8.0}
+
+
+def test_timing_map_from_real_detector():
+    # نهاية-إلى-نهاية: كاشف AMV على نقرات 120 BPM → خريطة → تسميات.
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        wav = os.path.join(d, "clicks.wav")
+        generate_click_track(wav, bpm=120.0, seconds=8.0)
+        from beat_sync import detect_beats_wav, load_wav
+
+        det = detect_beats_wav(wav)
+        y, sr = load_wav(wav)
+        tmap = build_timing_map(det, lyric_lines=_timing_lines(),
+                                y=y, sr=sr)
+        assert abs(tmap["tempo_bpm"] - 120.0) <= 1.0
+        assert len(tmap["beats"]) >= 14
+        assert len(tmap["bars"]) >= 3
+        assert tmap["loudness_source"] == "measured"
+        assert resolve_musical_label("L1", tmap) == 0.4
+        assert resolve_musical_label("bar:2", tmap) == tmap["bars"][1]["start_s"]
+        assert resolve_musical_label("end", tmap) == tmap["duration_s"]
 
 
 if __name__ == "__main__":
