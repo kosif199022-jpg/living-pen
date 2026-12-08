@@ -29,6 +29,10 @@ from film_check import (
     cinema_check_report,
     cinema_house_check,
     cinema_shot_plan,
+    critic_check,
+    critic_plan,
+    critic_report,
+    critic_text,
     detect_frozen_spans,
     explainer_rubric_check,
     explainer_rubric_level,
@@ -1745,6 +1749,92 @@ def test_director_beats_wired_bad_blocks():
     assert any("join-drops-subject" in f["message"]
                for f in report["findings"])
     assert any(f["hint"].startswith("carry")
+               for f in report["findings"])
+
+
+def _critic_good_scores():
+    return {"readability": 9, "collision": 9, "label_alignment": 10,
+            "text_contrast": 9, "safe_zones": 8, "edge_cuts": 10,
+            "seam_continuity": 9, "motion_alive": 9}
+
+
+def _critic_bad_scores():
+    return {"readability": 9, "collision": 5, "label_alignment": 8,
+            "text_contrast": 9, "safe_zones": 7, "edge_cuts": 6,
+            "seam_continuity": 10, "motion_alive": 4}
+
+
+def test_critic_plan_rejects_incomplete_scores():
+    _raises(ValueError, "missing", critic_plan, {"readability": 9})
+    _raises(ValueError, "unknown", critic_plan,
+            dict(_critic_good_scores(), unknown_criterion=9))
+
+
+def test_critic_plan_rejects_out_of_range_scores():
+    _raises(ValueError, "must be 0..10", critic_plan,
+            dict(_critic_good_scores(), readability=11))
+    _raises(ValueError, "must be 0..10", critic_plan,
+            dict(_critic_good_scores(), readability=-1))
+    _raises(ValueError, "must be a number", critic_plan,
+            dict(_critic_good_scores(), readability="nine"))
+    _raises(ValueError, "positive integer", critic_plan,
+            _critic_good_scores(), round_no=0)
+
+
+def test_critic_good_ships():
+    plan = critic_plan(_critic_good_scores())
+    result = critic_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0
+    assert result["ship"] is True
+    assert result["min_score"] == 8.0
+    assert "SHIPS" in critic_text(plan)
+
+
+def test_critic_eight_is_the_ship_line():
+    # Exactly 8 on every criterion still ships: 8 is the line, not 9.
+    plan = critic_plan({k: 8 for k in _critic_good_scores()})
+    assert critic_check(plan)["ship"] is True
+    assert critic_check(plan)["errors"] == 0
+
+
+def test_critic_bad_names_worst_three_and_evidence():
+    plan = critic_plan(
+        _critic_bad_scores(),
+        evidence={"collision": "logo overlaps the ticket",
+                  "motion_alive": "2.1 s frozen stretch at 4.0 s"},
+        round_no=2)
+    result = critic_check(plan)
+    assert result["errors"] == 4
+    assert result["ship"] is False
+    assert result["worst3"] == ["motion_alive", "collision", "edge_cuts"]
+    assert result["round_no"] == 2
+    assert {f["kind"] for f in result["findings"]} == \
+        {"critic-below-ship"}
+    assert all(f["severity"] == "error" for f in result["findings"])
+    assert any("logo overlaps the ticket" in f["message"]
+               for f in result["findings"])
+    assert any("2.1 s frozen stretch" in f["message"]
+               for f in result["findings"])
+    assert "DOES NOT SHIP" in critic_text(plan)
+    report = critic_report(plan)
+    assert report["scores"]["collision"] == 5.0
+    assert report["worst3"] == ["motion_alive", "collision", "edge_cuts"]
+
+
+def test_critic_wired_good_passes_bad_blocks():
+    good = critic_plan(_critic_good_scores())
+    report = check_report(_rel_board(), critic=good)
+    assert report["passed"] is True
+    assert report["errors"] == 0
+    bad = critic_plan(_critic_bad_scores())
+    report = check_report(_rel_board(), critic=bad)
+    assert report["passed"] is False
+    assert report["errors"] == 4
+    assert all(f["rule"] == "critic" for f in report["findings"])
+    assert any("critic-below-ship" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("fix")
                for f in report["findings"])
 
 

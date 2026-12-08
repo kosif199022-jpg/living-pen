@@ -60,6 +60,10 @@ Rules (all pure Python, no rendering needed)
                       failure (frozen frame, flash, subtitle too
                       short, wrong colour tag), or a mix outside
                       -16 to -14 LUFS.
+``critic``            an independent-critic score below 8/10 on one
+                      of the 8 criteria (readability, collision,
+                      label alignment, text contrast, safe zones,
+                      edge cuts, seam continuity, motion alive).
 
 The cinema rules are a port of the cinema skill's house rules
 (2026-12-08): the skill itself is Blender + Higgsfield, neither of
@@ -164,6 +168,13 @@ __all__ = [
     "STUDIO_REVIEW_VH_CATALOGUE",
     "STUDIO_REVIEW_PASS",
     "STUDIO_REVIEW_MAX",
+    # independent critic (motion-film-skill model, 2026-12-08).
+    "critic_plan",
+    "critic_check",
+    "critic_report",
+    "critic_text",
+    "CRITIC_CRITERIA",
+    "CRITIC_SHIP_SCORE",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -1449,6 +1460,149 @@ def explainer_rubric_report(plan):
     return result
 
 
+# --- independent critic (motion-film-skill model, MIT) --------------------
+# tonyprots/motion-film-skill (MIT for its own code and documents): a
+# critic that is not the author walks every object on screen (does it
+# read, does anything run into it, is its label aligned), then scores
+# 8 criteria with evidence from contact sheets, phone-size frames and
+# 9:16 safe zones; the film ships only when every score is >= 8; the
+# 3 worst problems get fixed and the round repeats. The Pen's 8
+# criteria below are the Pen's own wording of that reviewer's checks
+# — the model supplies the gate, not the wording. Nothing here copies
+# the repo's code.
+CRITIC_SHIP_SCORE = 8    # every criterion must score >= 8/10 to ship
+CRITIC_MAX_SCORE = 10
+CRITIC_FIX_COUNT = 3     # the 3 worst problems get fixed each round
+
+# (key, title, what the critic looks for)
+CRITIC_CRITERIA = (
+    ("readability", "Every object reads",
+     "each object on screen is readable at a glance"),
+    ("collision", "Nothing collides",
+     "no object runs into another object"),
+    ("label_alignment", "Labels aligned",
+     "every label is aligned to the object it names"),
+    ("text_contrast", "Text contrast",
+     "on-screen text clears the contrast lint"),
+    ("safe_zones", "Safe zones",
+     "everything sits inside the 9:16 safe zones on a phone-size frame"),
+    ("edge_cuts", "No edge cuts",
+     "nothing is cut off at a frame edge"),
+    ("seam_continuity", "Clean seams",
+     "seams across cuts are continuous, no jump"),
+    ("motion_alive", "Motion alive",
+     "no stretch where the frame stops changing"),
+)
+_CRITIC_KEYS = tuple(k for k, _, _ in CRITIC_CRITERIA)
+_CRITIC_TITLES = {k: t for k, t, _ in CRITIC_CRITERIA}
+
+
+def _critic_finding(line, key, score, evidence):
+    title = _CRITIC_TITLES[key]
+    ev = evidence or "no evidence recorded"
+    return {"file": "critic", "line": line, "kind": "critic-below-ship",
+            "severity": "error", "where": key,
+            "amount_units": float(CRITIC_SHIP_SCORE - score),
+            "message": ("critic:%d: error(critic-below-ship): %s scored "
+                        "%.1f/10 (< %d to ship): %s"
+                        % (line, title, score, CRITIC_SHIP_SCORE, ev)),
+            "ways": ("fix %s to >= %d/10 before shipping"
+                     % (title.lower(), CRITIC_SHIP_SCORE),
+                     "re-score %s from the contact sheet / phone frame "
+                     "after the fix round" % title.lower())}
+
+
+def critic_plan(scores, evidence=None, round_no=1):
+    """Plan an independent-critic round: 8 scores + evidence.
+
+    ``scores`` maps every one of the 8 :data:`CRITIC_CRITERIA` keys to
+    a 0-10 number; ``evidence`` maps a criterion key to the short
+    evidence string behind its score (contact sheet, phone-size
+    frame, 9:16 safe zone). Missing, unknown or out-of-range scores
+    raise ValueError, as does a non-positive round number — a critic
+    round is only meaningful when every criterion is scored.
+    """
+    if not isinstance(scores, dict):
+        raise ValueError("critic scores must be a dict")
+    missing = [k for k in _CRITIC_KEYS if k not in scores]
+    if missing:
+        raise ValueError("critic scores missing: %s" % ", ".join(missing))
+    unknown = [k for k in scores if k not in _CRITIC_KEYS]
+    if unknown:
+        raise ValueError("critic scores unknown: %s" % ", ".join(unknown))
+    clean = {}
+    for key in _CRITIC_KEYS:
+        value = scores[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("critic score %r must be a number" % key)
+        value = float(value)
+        if not math.isfinite(value) or not (0.0 <= value <= CRITIC_MAX_SCORE):
+            raise ValueError("critic score %r must be 0..10" % key)
+        clean[key] = round(value, 1)
+    ev = {}
+    if evidence is not None:
+        if not isinstance(evidence, dict):
+            raise ValueError("critic evidence must be a dict")
+        for key, text in evidence.items():
+            if key not in _CRITIC_KEYS:
+                raise ValueError("critic evidence unknown: %r" % key)
+            ev[key] = str(text)
+    if (not isinstance(round_no, int) or isinstance(round_no, bool)
+            or round_no < 1):
+        raise ValueError("critic round_no must be a positive integer")
+    return {"kind": "critic", "scores": clean,
+            "evidence": {k: ev.get(k, "") for k in _CRITIC_KEYS},
+            "round_no": round_no}
+
+
+def critic_check(plan):
+    """Check a critic plan; the film ships only when every score >= 8.
+
+    Every criterion below :data:`CRITIC_SHIP_SCORE` is an error
+    finding (the finding never chooses the fix — it names the
+    criterion, the score, and the evidence). Returns the check dict
+    with ``ok``, ``errors``, ``worst3`` (the 3 lowest scores, worst
+    first — the problems the next fix round takes first) and ``ship``.
+    """
+    if not isinstance(plan, dict) or plan.get("kind") != "critic":
+        raise ValueError("not a critic_plan dict")
+    findings = []
+    for i, key in enumerate(_CRITIC_KEYS, 1):
+        score = float(plan["scores"][key])
+        if score < CRITIC_SHIP_SCORE:
+            findings.append(_critic_finding(
+                i, key, score, plan["evidence"].get(key, "")))
+    ranked = sorted(_CRITIC_KEYS,
+                    key=lambda k: (float(plan["scores"][k]),
+                                   _CRITIC_KEYS.index(k)))
+    worst3 = ranked[:CRITIC_FIX_COUNT]
+    errors = len(findings)
+    return {"ok": errors == 0, "findings": findings, "errors": errors,
+            "warnings": 0, "worst3": worst3,
+            "min_score": min(float(plan["scores"][k])
+                             for k in _CRITIC_KEYS),
+            "ship": errors == 0, "round_no": plan["round_no"]}
+
+
+def critic_report(plan):
+    """Full critic report: the check dict plus the text rendering."""
+    result = critic_check(plan)
+    result["text"] = critic_text(plan)
+    result["scores"] = dict(plan["scores"])
+    return result
+
+
+def critic_text(plan):
+    """One-paragraph human summary of a critic round."""
+    result = critic_check(plan)
+    worst = ", ".join("%s %.1f/10" % (k, float(plan["scores"][k]))
+                      for k in result["worst3"])
+    verdict = "SHIPS" if result["ship"] else "DOES NOT SHIP"
+    return ("Critic round %d: 8 criteria, worst 3 are %s; "
+            "min %.1f/10 — %s"
+            % (plan["round_no"], worst, result["min_score"], verdict))
+
+
 # --- studio review loop (OpenVideoHarness model, from scratch) -----------
 # ZLHad/OpenVideoHarness (MIT): the director reviews in a visual Studio —
 # look, point at a second or a shot, say what to change, decide on cards;
@@ -2070,7 +2224,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      promo=None, mj_prompt=None, explainer_rubric=None,
                      studio_review=None, diagram_layout=None,
                      state_replay=None, whiteboard_ops=None,
-                     remake_workflow=None, director_beats=None):
+                     remake_workflow=None, director_beats=None,
+                     critic=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2126,6 +2281,10 @@ def check_storyboard(board, layers=(), shot_tests=None,
     :func:`film_pipeline.director_beats_plan` dict; when given, the
     director-beats rules gate shipping: a new beat every 0.8-2.2 s,
     and every join carries the thing being watched.
+    ``critic`` is a :func:`critic_plan` dict; when given, the
+    independent-critic gate applies: the film ships only when every
+    one of the 8 criteria scores >= 8/10, and the 3 worst scores
+    name the next fix round.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2235,6 +2394,13 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 finding["message"],
                 finding["ways"][0] if finding["ways"] else
                 "fix the beats in film_pipeline"))
+    if critic is not None:
+        for finding in critic_check(critic)["findings"]:
+            findings.append(Finding(
+                "critic", finding["severity"], 0.0, 0.0, "",
+                finding["message"],
+                finding["ways"][0] if finding["ways"] else
+                "fix the critic scores in film_check"))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2246,7 +2412,7 @@ def check_report(board, layers=(), shot_tests=None,
                  explainer_rubric=None, studio_review=None,
                  diagram_layout=None, state_replay=None,
                  whiteboard_ops=None, remake_workflow=None,
-                 director_beats=None) -> dict:
+                 director_beats=None, critic=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2260,7 +2426,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 state_replay=state_replay,
                                 whiteboard_ops=whiteboard_ops,
                                 remake_workflow=remake_workflow,
-                                director_beats=director_beats)
+                                director_beats=director_beats,
+                                critic=critic)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

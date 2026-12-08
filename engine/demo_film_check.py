@@ -26,6 +26,10 @@ from film_check import (
     cinema_house_check,
     cinema_shot_plan,
     check_report,
+    critic_check,
+    critic_plan,
+    critic_report,
+    critic_text,
     explainer_rubric_check,
     explainer_rubric_plan,
     explainer_rubric_report,
@@ -650,6 +654,30 @@ def bad_beats():
                                motion_passes=1, polish_passes=1)
 
 
+def good_critic():
+    """A critic round where every criterion scores 8-10: ships."""
+    return critic_plan(
+        {"readability": 9, "collision": 9, "label_alignment": 10,
+         "text_contrast": 9, "safe_zones": 8, "edge_cuts": 10,
+         "seam_continuity": 9, "motion_alive": 9},
+        evidence={"safe_zones": "phone-size frame: all text inside "
+                                "the 9:16 safe box"})
+
+
+def bad_critic():
+    """A critic round where 4 criteria score below 8: the worst 3
+    (motion alive 4, collision 5, edge cuts 6) are the next fix
+    round; safe zones 7 is the fourth blocker."""
+    return critic_plan(
+        {"readability": 9, "collision": 5, "label_alignment": 8,
+         "text_contrast": 9, "safe_zones": 7, "edge_cuts": 6,
+         "seam_continuity": 10, "motion_alive": 4},
+        evidence={"collision": "logo overlaps the ticket on the "
+                               "contact sheet",
+                  "motion_alive": "2.1 s frozen stretch at 4.0 s"},
+        round_no=2)
+
+
 _BEAT_COLOURS = ((122, 31, 43), (31, 90, 122), (46, 125, 50),
                  (176, 124, 31), (90, 60, 140), (31, 122, 110))
 
@@ -699,6 +727,50 @@ def _draw_beats_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: a new beat every 0.8-2.2 s and every "
                    "join carries the thing being watched.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+_CRITIC_BAR_KEYS = ("readability", "collision", "label_alignment",
+                    "text_contrast", "safe_zones", "edge_cuts",
+                    "seam_continuity", "motion_alive")
+
+
+def _draw_critic_sheet(good, bad):
+    """Score bars: 8 criteria per critic round, green >= 8, red below."""
+    panel_w, panel_h = 540, 330
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    for i, (plan, title) in enumerate(
+            ((good, "GOOD - every criterion >= 8, SHIPS"),
+             (bad, "BAD - 4 below 8, worst 3 are the fix round"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        result = critic_check(plan)
+        for n, key in enumerate(_CRITIC_BAR_KEYS):
+            score = float(plan["scores"][key])
+            y = 40 + n * 28
+            colour = (46, 160, 67) if score >= 8 else (190, 40, 40)
+            d.text((ox + 16, y), key, fill=(40, 40, 40))
+            d.rectangle([ox + 170, y + 2, ox + 170 + 200, y + 12],
+                        outline=(180, 180, 180))
+            d.rectangle([ox + 170, y + 2,
+                         ox + 170 + int(200 * score / 10.0), y + 12],
+                        fill=colour)
+            d.text((ox + 380, y), "%.1f/10" % score, fill=colour)
+            if score >= 8:
+                d.line([ox + 170 + 160, y + 2, ox + 170 + 160, y + 12],
+                       fill=(30, 30, 30))
+        y = 40 + 8 * 28 + 8
+        if result["findings"]:
+            for f in result["findings"]:
+                d.text((ox + 16, y), _replay_clip(f["message"], 78),
+                       fill=(190, 40, 40))
+                y += 16
+        else:
+            d.text((ox + 16, y),
+                   "No findings: the critic that is not the author "
+                   "scores every criterion >= 8.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -1037,12 +1109,51 @@ def main():
     beats_sheet_path = os.path.join(OUT_DIR,
                                     "director_beats_sheet.png")
     beats_sheet.save(beats_sheet_path)
+
+    # 11) Independent critic: a critic that is not the author scores
+    #    8 criteria with evidence; the film ships only when every
+    #    score is >= 8, and the 3 worst name the next fix round.
+    critic_good = good_critic()
+    critic_bad = bad_critic()
+    print(critic_text(critic_good))
+    print()
+    print(critic_text(critic_bad))
+    assert critic_check(critic_good)["ok"] is True
+    assert critic_check(critic_good)["ship"] is True
+    bad_critic_result = critic_check(critic_bad)
+    assert bad_critic_result["errors"] == 4
+    assert bad_critic_result["worst3"] == ["motion_alive", "collision",
+                                           "edge_cuts"]
+    assert bad_critic_result["ship"] is False
+    assert {f["kind"] for f in bad_critic_result["findings"]} == \
+        {"critic-below-ship"}
+    assert any("logo overlaps the ticket" in f["message"]
+               for f in bad_critic_result["findings"])
+    critic_wired = check_report(board, layers, critic=critic_good)
+    assert critic_wired["passed"] and critic_wired["errors"] == 0
+    critic_wired_bad = check_report(board, layers, critic=critic_bad)
+    assert not critic_wired_bad["passed"] \
+        and critic_wired_bad["errors"] == 4
+    assert all(f["rule"] == "critic"
+               for f in critic_wired_bad["findings"])
+    critic_reports = {
+        "good": critic_report(critic_good),
+        "bad": critic_report(critic_bad),
+    }
+    critic_report_path = os.path.join(OUT_DIR, "critic_report.json")
+    with open(critic_report_path, "w", encoding="utf-8") as fh:
+        json.dump(critic_reports, fh, indent=2, ensure_ascii=False)
+    print("critic report:", critic_report_path)
+    critic_sheet = _draw_critic_sheet(critic_good, critic_bad)
+    critic_sheet_path = os.path.join(OUT_DIR, "critic_sheet.png")
+    critic_sheet.save(critic_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
                  replay_report_path, replay_sheet_path,
                  remake_report_path, remake_sheet_path,
-                 beats_report_path, beats_sheet_path):
+                 beats_report_path, beats_sheet_path,
+                 critic_report_path, critic_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
