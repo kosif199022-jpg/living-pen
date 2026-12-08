@@ -1155,14 +1155,14 @@
   `film_demo_out/youtube_h264_delivery.mp4` sha256 `10f7f53e…` +
   `youtube_report.json`, byte-identical in build, skill and program
   trees (the report differs across trees only by embedded absolute
-  paths). Tests: film suite **856/856** across the 18 test files in
-  the build tree (`test_film_export_v2.py` **33/33**, was 30/30; 3
+  paths). Tests: film suite **857/857** across the 18 test files in
+  the build tree (`test_film_export_v2.py` **34/34**, was 33/33; 4
   new), re-run in skill + program copies (export tests + demo);
   TikTok master/delivery + loop proofs unchanged (`1b6e2bf9…` /
-  `ca5e8f90…` / `a15e4a94…`). Note for the next run (6th =
-  audit/refactor): `_ffmpeg_video_cmd` still carries its own inline
-  x264-params block — candidate to repoint at
-  `_encoder_colour_args`.
+  `ca5e8f90…` / `a15e4a94…`). Audit done in this same run (it was
+  the 6th — see the audit entry below): `_ffmpeg_video_cmd` and
+  `tiktok_hd_downsample_command` are now repointed at
+  `_encoder_colour_args`, proofs byte-identical.
 - **Discovery sweep (subagent, (g)):** 852wa/JIZURA STUDIED (MIT,
   ~2,395 stars, HEAD 4c8278ce — PORT CANDIDATE HIGH, 1,715-part
   lyric-motion engine, 27 styles, omakase re-roll, centre-free
@@ -1178,8 +1178,34 @@
   append-only, head intact). Note: the first (g) subagent this run
   died in a daemon restart with no result and no log appends; the
   work was re-dispatched and completed.
-- **Uploaded this run:** (pending — filled in after the browser
-  upload, per the Phase B pattern).
+- **Audit/refactor (this run WAS the 6th, cycle resets):** the
+  x264-params construction existed three times —
+  `_encoder_colour_args` (new this run), plus inline copies in
+  `_ffmpeg_video_cmd` and `tiktok_hd_downsample_command` — now
+  merged into the one helper (libx264 base params first, then the
+  colour parts, same order) and both call sites repointed at it.
+  Proof it changed nothing: full suite re-run (**857/857**) + demo
+  re-run in all three trees reproduce byte-identical proofs
+  (`1b6e2bf9…` / `ca5e8f90…` / `a15e4a94…` / `10f7f53e…`).
+  Regression test `test_encoder_colour_args_unifies_x264_params`
+  pins the helper output. Note: the run was counted as the 6th only
+  after the YouTube slice had already landed — the audit was caught
+  and done in the same run; the state file records the miscount.
+- **Uploaded this run:** engine `156ac03` (full
+  156ac032d02740bfc699bfae96b8d70be571d4c1, parent 1a5855e, 3 files,
+  +115 −3), SKILL.md `d7e26cc` (full
+  d7e26cc36b5bffc3deeeebeb3de8c1327f6e0757, parent 156ac03, +6 −5),
+  docs `afe8b8a` (full afe8b8aaaa4a66d9b3440ae02b72475e7ef4737d,
+  parent d7e26cc, +2 −0), skill-refs `86c7cd9` (full
+  86c7cd9bbb8f1702548e5fb893c662eb1e14a326, parent afe8b8a, +64 −4);
+  ls-remote verified HEAD `86c7cd9`, **887 commits** (883 + 4).
+  Commit pages confirm the parent chain 1a5855e → 156ac03 →
+  d7e26cc → afe8b8a → 86c7cd9. The three YouTube proof files were
+  NOT uploaded to main (web-UI file input stages flat, no
+  subfolder in one commit; proofs stay in the local build/skill/
+  program trees only). This file's own upload SHA (`86c7cd9`) is
+  recorded here locally and uploaded next run, per the Phase B
+  pattern.
 - **Still blocked:** v1.3 program rebuild awaits the owner's
   go-ahead.
 
