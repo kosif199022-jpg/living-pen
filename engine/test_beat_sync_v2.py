@@ -11,7 +11,9 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from beat_sync import (
+    align_lyrics_to_audio,
     align_to_bar_line,
+    align_waveforms,
     bgm_section_alignment,
     check_shot_timing,
     check_words_per_second,
@@ -19,12 +21,14 @@ from beat_sync import (
     detect_beats,
     flag_off_beat_cuts,
     generate_click_track,
+    lead_in_fill_plan,
     load_wav,
     onset_curves,
     pause_settings,
     scene_edges,
     sentence_beats,
     shorten_pause,
+    shift_word_times,
     silence_map,
     split_air,
     voice_clock_beat,
@@ -310,6 +314,112 @@ def test_amv_silence_returns_empty():
     assert det["bars"] == []
     assert det["hits"] == {"kick": [], "snare": [], "impact": []}
     assert det["tempo_bpm"] == 120.0
+
+
+# ------------------------------------------------- v4: محاذاة الموجة ±6 ث
+def _bursts(sr=8000, times=(0.4, 1.3, 2.1, 3.6, 4.4, 5.5), delay=0.0,
+            seconds=8.0):
+    """دفعات ضجيج قصيرة في أزمنة غير دورية — قمّة ارتباط وحيدة."""
+    rng = np.random.default_rng(7)
+    n = int(seconds * sr)
+    y = np.zeros(n)
+    for t0 in times:
+        i0 = int(t0 * sr)
+        ln = int(0.08 * sr)
+        y[i0:i0 + ln] += rng.standard_normal(ln)
+    if delay == 0.0:
+        return y, sr
+    d = int(round(delay * sr))
+    out = np.zeros(n + abs(d) + sr)
+    if d >= 0:
+        out[d:d + n] = y
+    else:
+        # الهدف متقدّم: يبدأ من منتصف المرجع (يُقطع أول |delay| منه).
+        return y[-d:], sr
+    return out, sr
+
+
+def _words():
+    return [{"word": "وحبك", "start": 0.4, "end": 0.7},
+            {"word": "قد", "start": 1.3, "end": 1.6},
+            {"word": "عنيا", "start": 2.1, "end": 2.5}]
+
+
+def test_align_waveforms_recovers_delay():
+    ref, sr = _bursts()
+    tgt, _ = _bursts(delay=2.5)
+    res = align_waveforms(ref, tgt, sr)
+    assert abs(res["lag_s"] - 2.5) < 0.02, res
+    assert res["correlation"] > 0.9, res
+    assert res["confidence"] == "high", res
+
+
+def test_align_waveforms_recovers_lead():
+    ref, sr = _bursts()
+    tgt, _ = _bursts(delay=-1.5)
+    res = align_waveforms(ref, tgt, sr)
+    assert abs(res["lag_s"] + 1.5) < 0.02, res
+    assert res["correlation"] > 0.9, res
+
+
+def test_align_waveforms_identical():
+    ref, sr = _bursts()
+    res = align_waveforms(ref, ref, sr)
+    assert abs(res["lag_s"]) < 0.01, res
+    assert abs(res["correlation"] - 1.0) < 0.01, res
+    assert abs(res["gain"] - 1.0) < 0.02, res
+
+
+def test_align_waveforms_silent():
+    res = align_waveforms(np.zeros(8000), np.zeros(8000), 8000)
+    assert res["correlation"] == 0.0
+    assert res["confidence"] == "none"
+
+
+def test_align_waveforms_beyond_window():
+    # تأخير 8 ث خارج نافذة ±6 ث: لا يجوز أن يدّعي 8 ث.
+    ref, sr = _bursts()
+    tgt, _ = _bursts(delay=8.0)
+    res = align_waveforms(ref, tgt, sr)
+    assert abs(res["lag_s"]) <= 6.0, res
+
+
+def test_shift_word_times():
+    shifted = shift_word_times(_words(), 2.5)
+    assert shifted[0] == {"word": "وحبك", "start": 2.9, "end": 3.2}
+    assert shifted[2]["end"] == 5.0
+    # إزاحة سالبة تُسقِط الكلمة التي تنتهي قبل 0 وتثبّت الباقي عند 0.
+    shifted = shift_word_times(_words(), -0.6)
+    assert shifted[0] == {"word": "وحبك", "start": 0.0, "end": 0.1}
+    assert len(shifted) == 3
+    assert shift_word_times(_words(), -3.0) == []
+
+
+def test_lead_in_fill_plan():
+    plan = lead_in_fill_plan(2.5, fps=30)
+    assert plan == {"needed": True, "fill": "frozen",
+                    "seconds": 2.5, "frames": 75}
+    assert lead_in_fill_plan(0.0)["needed"] is False
+    assert lead_in_fill_plan(-1.0)["needed"] is False
+    assert lead_in_fill_plan(1.0, fps=30, fill="black")["fill"] == "black"
+    try:
+        lead_in_fill_plan(1.0, fill="blue")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("bad fill must raise ValueError")
+
+
+def test_align_lyrics_to_audio_end_to_end():
+    ref, sr = _bursts()
+    tgt, _ = _bursts(delay=2.5)
+    out = align_lyrics_to_audio(_words(), ref, tgt, sr)
+    assert out["verdict"] == "aligned", out
+    assert abs(out["alignment"]["lag_s"] - 2.5) < 0.02
+    assert out["words"][0]["start"] == 2.9
+    assert out["lead_in"] == {"needed": True, "fill": "frozen",
+                              "seconds": 2.5, "frames": 75}
+
 
 
 if __name__ == "__main__":

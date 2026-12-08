@@ -604,74 +604,23 @@ def three_question_test(subject, action, understanding):
 
 
 # --- render-and-correlate audio-presence check --------------------------
-def _to_mono_8k(y, sr):
-    """Mono float array resampled to 8 kHz (the correlation rate)."""
-    y = np.asarray(y, dtype=np.float64)
-    if y.ndim > 1:
-        y = y.mean(axis=1)
-    if int(sr) != 8000:
-        from scipy.signal import resample_poly
-        g = math.gcd(8000, int(sr))
-        y = resample_poly(y, 8000 // g, int(sr) // g)
-    return y
-
-
-def audio_presence_correlation(rendered, source, sr=8000):
+def audio_presence_correlation(rendered, source, sr=8000, max_lag_s=1.0):
     """Correlate rendered audio against its source (mono, 8 kHz).
 
-    Best lag within +/-1 s. Returns ``{correlation, lag_s, gain}``;
-    ~0.9 = present, ~0.0 = missing. ``gain`` is the least-squares
-    gain of the rendered track against the source at the best lag.
+    Best lag within +/-``max_lag_s`` (default 1.0 s — the original
+    presence-check window; pass 6.0 for the karaoke-studio alignment
+    window via ``beat_sync.align_waveforms``). Returns
+    ``{correlation, lag_s, gain}``; ~0.9 = present, ~0.0 = missing.
+    ``gain`` is the least-squares gain of the rendered track against
+    the source at the best lag. The correlation core lives in
+    ``beat_sync.align_waveforms`` (single implementation); this stays
+    the presence-check front end with its 3-key contract.
     """
-    r = _to_mono_8k(rendered, sr)
-    s = _to_mono_8k(source, sr)
-    r = r - float(r.mean())
-    s = s - float(s.mean())
-    empty = {"correlation": 0.0, "lag_s": 0.0, "gain": 0.0}
-    if len(s) == 0 or len(r) == 0:
-        return empty
-    if float(np.dot(r, r)) == 0 or float(np.dot(s, s)) == 0:
-        return empty
-    full = np.correlate(r, s, mode="full")
-    centre = len(s) - 1
-    # At least half the shorter signal must overlap, or a few-sample
-    # overlap would normalise to a spurious ~1.0 correlation.
-    min_overlap = max(1, min(len(r), len(s)) // 2)
-    max_lag = min(int(sr), len(r) - min_overlap, len(s) - min_overlap)
-    max_lag = max(0, max_lag)
-    # Normalise per lag by the *overlapping* segment energies, so a
-    # large lag is not penalised for its shorter overlap.
-    cr = np.concatenate([[0.0], np.cumsum(r * r)])
-    cs = np.concatenate([[0.0], np.cumsum(s * s)])
-    lags = np.arange(-max_lag, max_lag + 1)
-    norm = np.zeros(len(lags), dtype=np.float64)
-    for i, lag in enumerate(lags):
-        if lag >= 0:
-            overlap = min(len(r) - int(lag), len(s))
-            er = cr[int(lag) + overlap] - cr[int(lag)]
-            es = cs[overlap] - cs[0]
-        else:
-            k = -int(lag)
-            overlap = min(len(r), len(s) - k)
-            er = cr[overlap] - cr[0]
-            es = cs[k + overlap] - cs[k]
-        norm[i] = math.sqrt(er * es) if er > 0 and es > 0 else 0.0
-    vals = full[centre - max_lag:centre + max_lag + 1]
-    corr_vals = np.where(norm > 0, vals / np.where(norm > 0, norm, 1.0),
-                         0.0)
-    best = int(np.argmax(corr_vals))
-    lag = int(lags[best])
-    corr = float(corr_vals[best])
-    if lag >= 0:
-        r_seg = r[lag:lag + len(s)]
-        s_seg = s[:len(r_seg)]
-    else:
-        r_seg = r[:len(s) + lag]
-        s_seg = s[-lag:-lag + len(r_seg)]
-    ss = float(np.dot(s_seg, s_seg)) if len(s_seg) else 0.0
-    gain = float(np.dot(r_seg, s_seg) / ss) if ss > 0 else 0.0
-    return {"correlation": round(corr, 4), "lag_s": round(lag / 8000.0, 4),
-            "gain": round(gain, 4)}
+    from beat_sync import align_waveforms
+
+    res = align_waveforms(source, rendered, sr, max_lag_s=max_lag_s)
+    return {"correlation": res["correlation"], "lag_s": res["lag_s"],
+            "gain": res["gain"]}
 
 
 def check_audio_presence(rendered, source, sr=8000):

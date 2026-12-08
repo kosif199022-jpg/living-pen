@@ -24,6 +24,12 @@
   (intro/build/drop/outro)، ``detect_downbeats`` (bars)، ``detect_hits``
   (kick/snare/impact)، و``detect_beats`` (مخطط beats.json كامل).
   النموذج من دراسة anime-amv-maker (MIT)؛ التنفيذ من الصفر هنا.
+* ``align_waveforms`` (v4) — محاذاة موجتين بالارتباط المتقاطع المطبَّع
+  داخل نافذة ±6.0 ث + ``shift_word_times`` + ``lead_in_fill_plan``
+  + ``align_lyrics_to_audio`` (محاذاة كلمات الأغنية على الصوت الفعلي
+  مع خطة ملء المقدمة black/white/frozen). النموذج من دراسة
+  karaoke-studio/karaoke-studio (GPL-3.0 — نموذج وأرقام فقط، بلا كود):
+  نافذة المحاذاة ±6.0 ث، وملء المقدمة أسود/أبيض/أول-إطار-مجمّد.
 """
 
 from __future__ import annotations
@@ -69,6 +75,15 @@ __all__ = [
     "detect_hits",
     "detect_beats",
     "detect_beats_wav",
+    # v4: محاذاة الموجة ±6.0 ث + ملء المقدمة (نموذج karaoke-studio).
+    "align_waveforms",
+    "shift_word_times",
+    "lead_in_fill_plan",
+    "align_lyrics_to_audio",
+    "ALIGN_MAX_LAG_S",
+    "ALIGN_CORR_HIGH",
+    "ALIGN_CORR_LOW",
+    "LEAD_IN_FILLS",
     "AMV_FFT",
     "AMV_HOP",
     "AMV_MIN_BPM",
@@ -988,6 +1003,176 @@ def detect_beats_wav(path, bpm_hint=None):
     return detect_beats(y, sr, bpm_hint=bpm_hint)
 
 
+# ---------------------------------------------------------------- v4
+# محاذاة الموجة ±6.0 ث + ملء المقدمة — نموذج karaoke-studio (GPL-3.0،
+# نموذج وأرقام فقط، بلا كود): نافذة الارتباط المتقاطع ±6.0 ث، وملء
+# المقدمة أسود/أبيض/أول-إطار-مجمّد. التنفيذ هنا من الصفر بـ numpy/scipy.
+# يكمّل فحص الحضور في film_check (نافذته ±1 ث): هنا المحاذاة نفسها
+# تُستخدم لنقل أزمنة الكلمات إلى خط زمن الصوت الفعلي.
+
+ALIGN_RATE = 8000           # معدّل الارتباط الداخلي (مثل فحص الحضور)
+ALIGN_MAX_LAG_S = 6.0       # نافذة المحاذاة ±6.0 ث (رقم karaoke-studio)
+ALIGN_CORR_HIGH = 0.7       # ثقة عالية — نفس عتبة «present» في film_check
+ALIGN_CORR_LOW = 0.2        # ثقة منعدمة — نفس عتبة «missing» في film_check
+LEAD_IN_FILLS = ("frozen", "black", "white")
+
+
+def _to_mono_8k(y, sr):
+    """أحادي float يُعاد تشكيله إلى 8 kHz (معدّل الارتباط الداخلي)."""
+    y = np.asarray(y, dtype=np.float64)
+    if y.ndim > 1:
+        y = y.mean(axis=1)
+    if int(sr) != ALIGN_RATE:
+        from scipy.signal import resample_poly
+        g = math.gcd(ALIGN_RATE, int(sr))
+        y = resample_poly(y, ALIGN_RATE // g, int(sr) // g)
+    return y
+
+
+def align_waveforms(reference, target, sr, max_lag_s=ALIGN_MAX_LAG_S):
+    """حاذِ ``target`` على ``reference`` بالارتباط المتقاطع المطبَّع.
+
+    ``lag_s`` موجب = الهدف متأخر عن المرجع بهذا القدر (أي أزمنة الكلمات
+    المقيسة على المرجع تُزاح +lag_s لتقع على خط زمن الهدف). النافذة
+    ±``max_lag_s`` (الافتراضي 6.0 ث)؛ التطبيع لكل إزاحة بطاقة الجزء
+    المتداخل فقط، ونصف الإشارة الأقصر على الأقل يجب أن يتداخل، حتى لا
+    يعطي تداخل بضع عيّنات ارتباطًا زائفًا ~1.0. ``gain`` هو كسب
+    المربعات الصغرى للهدف مقابل المرجع عند أفضل إزاحة.
+    يعيد ``{lag_s, correlation, gain, overlap_s, confidence}``؛
+    ``confidence`` من عتبات film_check نفسها: high ‏>=0.7‏، low ‏<=0.2‏،
+    وبينهما weak، وnone لإشارة فارغة أو صامتة.
+    """
+    r = _to_mono_8k(reference, sr)
+    t = _to_mono_8k(target, sr)
+    r = r - float(r.mean())
+    t = t - float(t.mean())
+    empty = {"lag_s": 0.0, "correlation": 0.0, "gain": 0.0,
+             "overlap_s": 0.0, "confidence": "none"}
+    if len(r) == 0 or len(t) == 0:
+        return empty
+    if float(np.dot(r, r)) == 0 or float(np.dot(t, t)) == 0:
+        return empty
+    # np.correlate(target, reference): القمّة عند lag موجب تعني الهدف
+    # متأخرًا عن المرجع بذلك القدر (مثبت باختبار تأخير معروف).
+    full = np.correlate(t, r, mode="full")
+    centre = len(r) - 1
+    min_overlap = max(1, min(len(r), len(t)) // 2)
+    max_lag = min(int(float(max_lag_s) * ALIGN_RATE),
+                  len(r) - min_overlap, len(t) - min_overlap)
+    max_lag = max(0, max_lag)
+    cr = np.concatenate([[0.0], np.cumsum(r * r)])
+    ct = np.concatenate([[0.0], np.cumsum(t * t)])
+    lags = np.arange(-max_lag, max_lag + 1)
+    norm = np.zeros(len(lags), dtype=np.float64)
+    for i, lag in enumerate(lags):
+        if lag >= 0:
+            overlap = min(len(t) - int(lag), len(r))
+            et = ct[int(lag) + overlap] - ct[int(lag)]
+            er = cr[overlap] - cr[0]
+        else:
+            k = -int(lag)
+            overlap = min(len(t), len(r) - k)
+            et = ct[overlap] - ct[0]
+            er = cr[k + overlap] - cr[k]
+        norm[i] = math.sqrt(er * et) if er > 0 and et > 0 else 0.0
+    vals = full[centre - max_lag:centre + max_lag + 1]
+    corr_vals = np.where(norm > 0, vals / np.where(norm > 0, norm, 1.0),
+                         0.0)
+    best = int(np.argmax(corr_vals))
+    lag = int(lags[best])
+    corr = float(corr_vals[best])
+    if lag >= 0:
+        overlap = min(len(t) - lag, len(r))
+        t_seg = t[lag:lag + overlap]
+        r_seg = r[:overlap]
+    else:
+        k = -lag
+        overlap = min(len(t), len(r) - k)
+        t_seg = t[:overlap]
+        r_seg = r[k:k + overlap]
+    ss = float(np.dot(r_seg, r_seg)) if len(r_seg) else 0.0
+    gain = float(np.dot(t_seg, r_seg) / ss) if ss > 0 else 0.0
+    if corr >= ALIGN_CORR_HIGH:
+        confidence = "high"
+    elif corr <= ALIGN_CORR_LOW:
+        confidence = "low"
+    else:
+        confidence = "weak"
+    return {"lag_s": round(lag / float(ALIGN_RATE), 4),
+            "correlation": round(corr, 4),
+            "gain": round(gain, 4),
+            "overlap_s": round(overlap / float(ALIGN_RATE), 4),
+            "confidence": confidence}
+
+
+def shift_word_times(words, lag_s):
+    """أزِح أزمنة الكلمات بمقدار ``lag_s`` (ثوانٍ).
+
+    الكلمات قواميس ``{word, start, end}`` أو ثلاثيات
+    ``(word, start, end)``. البداية تُثبَّت عند 0، والكلمة التي ينتهي
+    زمنها عند 0 أو قبله تُسقَط (غُنّيت قبل بداية خط الزمن الهدف).
+    """
+    lag = float(lag_s)
+    out = []
+    for w in words:
+        if isinstance(w, dict):
+            word = w.get("word", "")
+            start, end = float(w.get("start", 0.0)), float(w.get("end", 0.0))
+        else:
+            word, start, end = w[0], float(w[1]), float(w[2])
+        start += lag
+        end += lag
+        if end <= 0.0:
+            continue
+        out.append({"word": word,
+                    "start": round(max(0.0, start), 4),
+                    "end": round(end, 4)})
+    return out
+
+
+def lead_in_fill_plan(offset_s, fps=30, fill="frozen"):
+    """خطة ملء المقدمة عندما يبدأ الصوت بعد بداية الفيديو.
+
+    ``offset_s`` > 0: الثواني الأولى من خط الزمن بلا صوت مطابق وتُملأ
+    بـ ``fill``: ``frozen`` (أول إطار مجمّد — الافتراضي)، أو ``black``
+    أو ``white`` (نموذج karaoke-studio الثلاثي). يعيد
+    ``{needed, fill, seconds, frames}``.
+    """
+    if fill not in LEAD_IN_FILLS:
+        raise ValueError(f"lead_in_fill_plan: fill must be one of "
+                         f"{LEAD_IN_FILLS}, got {fill!r}")
+    offset = float(offset_s)
+    if offset <= 0:
+        return {"needed": False, "fill": fill, "seconds": 0.0, "frames": 0}
+    return {"needed": True, "fill": fill,
+            "seconds": round(offset, 4),
+            "frames": int(round(offset * float(fps)))}
+
+
+def align_lyrics_to_audio(words, reference, target, sr, fps=30,
+                          fill="frozen", max_lag_s=ALIGN_MAX_LAG_S):
+    """من النهاية إلى النهاية: حاذِ كلمات على صوت، وأزِحها، وخطّط للمقدمة.
+
+    ``words`` أزمنتها مقيسة على ``reference``؛ يعيد
+    ``{alignment, words, lead_in, verdict}`` حيث ``words`` الأزمنة
+    المزاحة على خط زمن ``target``، و``lead_in`` خطة الملء إن كان الهدف
+    متأخرًا، و``verdict``: aligned (ثقة high) أو weak أو no-signal
+    (ارتباط ‏<=0.2‏ أو إشارة فارغة/صامتة — لا تُعتمَد المحاذاة).
+    """
+    res = align_waveforms(reference, target, sr, max_lag_s=max_lag_s)
+    lag = res["lag_s"]
+    shifted = shift_word_times(words, lag)
+    lead_in = lead_in_fill_plan(lag, fps=fps, fill=fill)
+    if res["confidence"] == "high":
+        verdict = "aligned"
+    elif res["confidence"] == "weak":
+        verdict = "weak"
+    else:
+        verdict = "no-signal"
+    return {"alignment": res, "words": shifted,
+            "lead_in": lead_in, "verdict": verdict}
+
+
 # ---------------------------------------------------------------- ديمو
 if __name__ == "__main__":
     import sys
@@ -1033,4 +1218,27 @@ if __name__ == "__main__":
               f"bars={det['bars'][:4]} drop_beat={det['sections']['drop_beat']} "
               f"kicks={len(det['hits']['kick'])} "
               f"snares={len(det['hits']['snare'])} -> {out_json}")
+    # v4: محاذاة الموجة ±6 ث + ملء المقدمة (نموذج karaoke-studio):
+    # دفعات ضجيج في أزمنة غير دورية، ونسخة متأخرة 2.5 ث.
+    rng = np.random.default_rng(7)
+    sr_a = 8000
+    burst_times = [0.4, 1.3, 2.1, 3.6, 4.4, 5.5]
+    ref = np.zeros(int(6.0 * sr_a))
+    for t0 in burst_times:
+        i0 = int(t0 * sr_a)
+        ln = int(0.08 * sr_a)
+        ref[i0:i0 + ln] += rng.standard_normal(ln)
+    tgt = np.zeros(int(8.5 * sr_a))
+    tgt[int(2.5 * sr_a):int(2.5 * sr_a) + len(ref)] = ref
+    words = [{"word": w, "start": t0, "end": round(t0 + 0.3, 4)}
+             for w, t0 in zip(["وحبك", "قد", "عنيا", "يا", "حبيبي", "يا"],
+                              burst_times)]
+    proof = align_lyrics_to_audio(words, ref, tgt, sr_a)
+    out_json = os.path.join(out_dir, "align_proof.json")
+    with open(out_json, "w", encoding="utf-8") as fh:
+        json.dump(proof, fh, ensure_ascii=False, indent=1)
+    print(f"[align] lag={proof['alignment']['lag_s']}s "
+          f"corr={proof['alignment']['correlation']} "
+          f"verdict={proof['verdict']} "
+          f"lead_in={proof['lead_in']} -> {out_json}")
     print("OK beat_sync demo ->", out_dir)

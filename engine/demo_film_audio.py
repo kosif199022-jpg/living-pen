@@ -1,7 +1,9 @@
 """Demo: film_audio — music bed, whoosh, impact, mix to wav.
 
 Run:  python3 demo_film_audio.py
-Out:  film_demo_out/audio_demo.wav (6 s, 44.1 kHz mono).
+Out:  film_demo_out/audio_demo.wav (6 s, 44.1 kHz mono)
+     + film_demo_out/align_proof.json (waveform alignment ±6 s,
+       word times shifted onto the delayed track, lead-in plan).
 """
 import os
 import sys
@@ -36,6 +38,34 @@ def main():
     out = os.path.join(OUT_DIR, "audio_demo.wav")
     write_wav(out, mix, sr)
     print("wrote", out)
+    # v4: محاذاة الموجة ±6 ث (نموذج karaoke-studio) — مرجع دفعات ضجيج
+    # في أزمنة غير دورية، ونسخة متأخرة 2.5 ث تحاكي صوت فيديو متأخر،
+    # وكلمات عربية تُنقَل إلى خط زمن الهدف مع خطة ملء المقدمة.
+    from beat_sync import align_lyrics_to_audio
+
+    rng = np.random.default_rng(7)
+    burst_times = [0.4, 1.3, 2.1, 3.6, 4.4, 5.5]
+    ref = np.zeros(int(6.0 * sr))
+    for t0 in burst_times:
+        i0 = int(t0 * sr)
+        ln = int(0.08 * sr)
+        ref[i0:i0 + ln] += rng.standard_normal(ln)
+    delay_s = 2.5
+    tgt = np.zeros(int(8.5 * sr))
+    tgt[int(delay_s * sr):int(delay_s * sr) + len(ref)] = ref
+    words = [{"word": w, "start": t0, "end": round(t0 + 0.3, 4)}
+             for w, t0 in zip(["وحبك", "قد", "عنيا", "يا", "حبيبي", "يا"],
+                              burst_times)]
+    import json
+
+    proof = align_lyrics_to_audio(words, ref, tgt, sr)
+    proof_path = os.path.join(OUT_DIR, "align_proof.json")
+    with open(proof_path, "w", encoding="utf-8") as fh:
+        json.dump(proof, fh, ensure_ascii=False, indent=1)
+    print("alignment:", proof["alignment"])
+    print("words:", proof["words"])
+    print("lead_in:", proof["lead_in"], "verdict:", proof["verdict"])
+    print("wrote", proof_path)
     return 0
 
 
