@@ -69,6 +69,14 @@ Rules (all pure Python, no rendering needed)
                       clipping, hero occlusion, exposure median,
                       black level, blown highlights, NaN/Inf freedom,
                       convergence).
+``kinetic_words``     a lyric word does not do what it says, or a
+                      freeze holds less than a full second.
+``arabic_copy``       an Arabic lyric line breaks the copy rules
+                      (tatweel in the source, pre-shaped glyphs,
+                      letter-spacing on Arabic, mixed digits,
+                      partial tashkeel, bidi controls, Western
+                      punctuation next to Arabic, a repeated word,
+                      or a line that leaves before it can be read).
 
 The cinema rules are a port of the cinema skill's house rules
 (2026-12-08): the skill itself is Blender + Higgsfield, neither of
@@ -2519,7 +2527,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      state_replay=None, whiteboard_ops=None,
                      remake_workflow=None, director_beats=None,
                      critic=None, render_oracle=None,
-                     kinetic_words=None):
+                     kinetic_words=None, arabic_copy=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2588,6 +2596,12 @@ def check_storyboard(board, layers=(), shot_tests=None,
     :func:`film_pipeline.kinetic_word_plan` dict; when given, the
     kinetic-type rules gate shipping: every word does what it says,
     and every freeze holds a full second.
+    ``arabic_copy`` is a
+    :func:`film_typography.arabic_copy_plan` dict; when given, the
+    Arabic copy rules gate shipping: the lyric source carries no
+    tatweel, no pre-shaped glyphs, no letter-spacing on Arabic,
+    one digit style per line, whole-line-or-no tashkeel, and every
+    line stays on screen long enough to read.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2720,6 +2734,16 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 finding["message"],
                 finding["ways"][0] if finding["ways"] else
                 "fix the kinetic words in film_pipeline"))
+    if arabic_copy is not None:
+        from film_typography import arabic_copy_check
+        for finding in arabic_copy_check(arabic_copy)["findings"]:
+            where = ("line %d" % finding["line"]
+                     if finding["line"] is not None else "plan")
+            findings.append(Finding(
+                "arabic_copy", finding["severity"], 0.0, 0.0, "",
+                "%s [%s]: %s" % (where, finding["code"],
+                                 finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2732,7 +2756,8 @@ def check_report(board, layers=(), shot_tests=None,
                  diagram_layout=None, state_replay=None,
                  whiteboard_ops=None, remake_workflow=None,
                  director_beats=None, critic=None,
-                 render_oracle=None, kinetic_words=None) -> dict:
+                 render_oracle=None, kinetic_words=None,
+                 arabic_copy=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2749,7 +2774,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 director_beats=director_beats,
                                 critic=critic,
                                 render_oracle=render_oracle,
-                                kinetic_words=kinetic_words)
+                                kinetic_words=kinetic_words,
+                                arabic_copy=arabic_copy)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

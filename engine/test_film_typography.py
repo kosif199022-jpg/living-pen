@@ -18,6 +18,10 @@ from film_typography import (
     LYRICS_SCROLL_ACTIVE_Y_PX,
     LYRICS_SCROLL_TRAVEL_PX,
     apply_karaoke_update,
+    arabic_copy_check,
+    arabic_copy_plan,
+    arabic_copy_report,
+    arabic_copy_text,
     ass_export_check,
     ass_karaoke_export,
     ass_karaoke_line,
@@ -663,6 +667,113 @@ def test_ass_export_check_flags_k_sum():
         "{\\k20}a {\\k20}b", "{\\k20}a {\\k19}b")}
     violations = ass_export_check(tampered, triples)
     assert any("(k, word) pairs" in v for v in violations)
+
+
+def test_arabic_copy_clean_passes():
+    plan = arabic_copy_plan([
+        {"text": "يا حبيبي يا نور عيني", "duration_s": 3.0},
+        {"text": "الدنيا بتحلو معاك", "duration_s": 2.5}])
+    result = arabic_copy_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert "SHIPS" in arabic_copy_text(plan)
+
+
+def test_arabic_copy_tatweel_and_spacing():
+    plan = arabic_copy_plan(
+        [{"text": "يا حبيبـي يا نور عيني", "duration_s": 3.0}],
+        letter_spacing_px=2.0)
+    result = arabic_copy_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 2
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"tatweel-in-source", "letter-spacing-arabic"}
+    assert "BLOCKED" in arabic_copy_text(plan)
+
+
+def test_arabic_copy_mixed_digits_repeated_word_western_punct():
+    plan = arabic_copy_plan(
+        ["سنة ٢٠٢٦, كانت 2026 جميلة جميلة"])
+    result = arabic_copy_check(plan)
+    assert result["ok"] is True  # warnings do not block shipping
+    assert result["errors"] == 0
+    assert result["warnings"] == 3
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"mixed-digits", "repeated-word",
+                     "western-punctuation"}
+
+
+def test_arabic_copy_partial_tashkeel():
+    plan = arabic_copy_plan(["بِسم الله الرحمن"])
+    result = arabic_copy_check(plan)
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == "partial-tashkeel"
+    full = arabic_copy_plan(["بِسْمِ اللَّهِ الرَّحْمَنِ"])
+    assert arabic_copy_check(full)["warnings"] == 0
+
+
+def test_arabic_copy_presentation_forms():
+    plan = arabic_copy_plan(["ﭐلسلام عليكم"])
+    result = arabic_copy_check(plan)
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "presentation-forms"
+
+
+def test_arabic_copy_too_fast_to_read():
+    plan = arabic_copy_plan(
+        [{"text": "يا حبيبي يا نور عيني", "duration_s": 0.5}])
+    result = arabic_copy_check(plan)
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "too-fast-to-read"
+    assert "2.2" in result["findings"][0]["message"]
+
+
+def test_arabic_copy_empty_and_double_space():
+    plan = arabic_copy_plan(["", "يا  حبيبي"])
+    result = arabic_copy_check(plan)
+    assert result["errors"] == 1
+    assert result["warnings"] == 1
+    assert {f["code"] for f in result["findings"]} == \
+        {"empty-line", "double-space"}
+
+
+def test_arabic_copy_bidi_controls():
+    plan = arabic_copy_plan(["يا حبيبي\u200f يا نور عيني"])
+    result = arabic_copy_check(plan)
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == "bidi-controls"
+
+
+def test_arabic_copy_rejects_non_plan():
+    try:
+        arabic_copy_check({"kind": "nope"})
+    except ValueError as exc:
+        assert "not an arabic_copy_plan dict" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
+    try:
+        arabic_copy_plan(["يا حبيبي"], letter_spacing_px=-1.0)
+    except ValueError as exc:
+        assert "letter_spacing_px" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_arabic_copy_report_counts_by_rule():
+    plan = arabic_copy_plan([
+        {"text": "يا حبيبـي يا نور عيني", "duration_s": 0.5},
+        {"text": "سنة ٢٠٢٦, كانت 2026 جميلة جميلة"},
+        {"text": "بِسم الله الرحمن"},
+        {"text": "ﭐلسلام عليكم"},
+    ], letter_spacing_px=2.0)
+    report = arabic_copy_report(plan)
+    assert report["errors"] == 4
+    assert report["warnings"] == 4
+    assert report["by_rule"] == {
+        "tatweel-in-source": 1, "too-fast-to-read": 1,
+        "presentation-forms": 1, "letter-spacing-arabic": 1,
+        "repeated-word": 1, "mixed-digits": 1,
+        "western-punctuation": 1, "partial-tashkeel": 1}
 
 
 if __name__ == "__main__":

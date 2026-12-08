@@ -37,6 +37,17 @@ subtitles, lemomo-opuscar readcheck, open-video-edit captions):
   any one join, and the merged-form dot shift (0.5) means the render
   must be shaped (RAQM) — a bare tatweel draws the bar but does not
   move the dots. Kashida is applied LAST, after wrapping.
+- Arabic copy lint (Persian Motion Director model, MIT — model +
+  rules only, no code copied; LICENSE verified live 2026-12-09):
+  the source's copy linter guards Arabic/Persian on-screen text —
+  HarfBuzz shaping (the Pen already shapes via arabic_shape.shape /
+  RAQM), kashida-not-letter-spacing (the Pen already justifies with
+  justify_arabic_line), and a lint over the lyric source itself:
+  no tatweel in the source (justification adds it), no pre-shaped
+  presentation forms, no letter-spacing on Arabic, one digit style
+  per line, whole-line-or-no tashkeel, no bidi controls, Arabic
+  punctuation next to Arabic letters, no repeated word, and every
+  line on screen long enough to read.
 - ASS karaoke export (mihaly-ma/karaoke-video-maker, MIT — model +
   numbers only): the triples are the ONLY source of truth and the
   .ass file is generated fresh one-way on every export, never parsed
@@ -83,6 +94,11 @@ __all__ = [
     "live_lyrics_check",
     "justify_arabic_line",
     "justify_arabic_check",
+    "arabic_copy_plan",
+    "arabic_copy_check",
+    "arabic_copy_report",
+    "arabic_copy_text",
+    "ARABIC_COPY_RULES",
     "measure_arabic_width",
     "min_type_px",
     "subtitle_min_px",
@@ -1350,3 +1366,221 @@ def justify_arabic_check(plan, tolerance_px=1.0):
     elif not plan.get("reason"):
         issues.append("unjustified plan gives no reason")
     return issues
+
+
+# ------------------------------------------- Arabic copy lint (Persian
+# Motion Director model, MIT — model + rules only, no code copied).
+# The source's copy linter guards Arabic/Persian on-screen text:
+# HarfBuzz shaping (the Pen already shapes via arabic_shape.shape /
+# RAQM), kashida-not-letter-spacing (the Pen already justifies with
+# justify_arabic_line), and a lint over the lyric source itself.
+# The linter reads the SOURCE text, before justification: a tatweel
+# in the source is a mistake (justify_arabic_line adds tatweels at
+# render time), pre-shaped presentation forms double-shape, and
+# letter-spacing on Arabic breaks the joining the shaping just did.
+ARABIC_COPY_RULES = (
+    ("empty-line", "error",
+     "a blank caption line ships nothing"),
+    ("tatweel-in-source", "error",
+     "tatweel belongs to justification only, never to the lyric source"),
+    ("presentation-forms", "error",
+     "pre-shaped glyphs double-shape; source text stays logical-order"),
+    ("letter-spacing-arabic", "error",
+     "letter-spacing breaks Arabic joining; stretch with kashida"),
+    ("too-fast-to-read", "error",
+     "the line leaves before it can be read"),
+    ("mixed-digits", "warning",
+     "Western and Arabic-Indic digits in one line"),
+    ("partial-tashkeel", "warning",
+     "some words vocalised and some not in one line"),
+    ("bidi-controls", "warning",
+     "explicit bidi controls are a copy-paste artifact"),
+    ("western-punctuation", "warning",
+     "Western punctuation next to Arabic letters"),
+    ("repeated-word", "warning",
+     "the same word twice in a row"),
+    ("double-space", "warning",
+     "double or edge spaces"),
+)
+
+_ARABIC_COPY_SEVERITY = {code: sev
+                         for code, sev, _ in ARABIC_COPY_RULES}
+_BIDI_CONTROLS = frozenset(
+    "\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+_WESTERN_PUNCT = frozenset(",.?;:")
+_ARABIC_INDIC_DIGITS = frozenset("٠١٢٣٤٥٦٧٨٩")
+_EXTENDED_ARABIC_INDIC_DIGITS = frozenset("۰۱۲۳۴۵۶۷۸۹")
+
+
+def _is_arabic_letter(ch):
+    return ("\u0600" <= ch <= "\u06ff" or "\u0750" <= ch <= "\u077f"
+            or "\u08a0" <= ch <= "\u08ff") and ch.isalpha()
+
+
+def _is_arabic_script(ch):
+    return ("\u0600" <= ch <= "\u06ff" or "\u0750" <= ch <= "\u077f"
+            or "\u08a0" <= ch <= "\u08ff")
+
+
+def _is_diacritic(ch):
+    return "\u064b" <= ch <= "\u0655" or ch == "\u0670"
+
+
+def _has_presentation_form(text):
+    return any("\ufb50" <= ch <= "\ufdff" or "\ufe70" <= ch <= "\ufeff"
+               for ch in text)
+
+
+def _arabic_copy_line_findings(text, index, duration_s):
+    """One line's findings; ``duration_s`` None skips the read-time rule."""
+    findings = []
+
+    def add(code, message, hint):
+        findings.append({"line": index, "code": code,
+                         "severity": _ARABIC_COPY_SEVERITY[code],
+                         "message": message, "hint": hint})
+
+    if not text.strip():
+        add("empty-line", "line %d is blank" % index,
+            "drop the blank line or fill it")
+        return findings
+    if text != text.strip() or "  " in text:
+        add("double-space", "line %d has double or edge spaces" % index,
+            "collapse the spaces to one, no leading/trailing space")
+    if TATWEEL in text:
+        word = next((w for w in text.split() if TATWEEL in w), text)
+        add("tatweel-in-source",
+            "tatweel in %r on line %d" % (word, index),
+            "remove the tatweel from the lyric source; "
+            "justify_arabic_line adds it at render time")
+    if _has_presentation_form(text):
+        add("presentation-forms",
+            "presentation-form glyphs on line %d" % index,
+            "retype the line in logical order; the renderer shapes it")
+    words = text.split()
+    for i, word in enumerate(words):
+        if i and word == words[i - 1]:
+            add("repeated-word",
+                "%r twice in a row on line %d" % (word, index),
+                "delete the repeated word")
+            break
+    has_arabic_digits = any(
+        ch in _ARABIC_INDIC_DIGITS or ch in _EXTENDED_ARABIC_INDIC_DIGITS
+        for ch in text)
+    has_western_digits = any(ch.isascii() and ch.isdigit() for ch in text)
+    if has_arabic_digits and has_western_digits:
+        add("mixed-digits",
+            "Western and Arabic-Indic digits on line %d" % index,
+            "pick one digit style for the line")
+    vocalised = [w for w in words
+                 if any(_is_diacritic(ch) for ch in w)]
+    if vocalised and len(vocalised) < len(words):
+        add("partial-tashkeel",
+            "%d of %d words vocalised on line %d"
+            % (len(vocalised), len(words), index),
+            "vocalise the whole line or none of it")
+    if any(ch in _BIDI_CONTROLS for ch in text):
+        add("bidi-controls",
+            "bidi control characters on line %d" % index,
+            "delete the bidi controls; the renderer orders the runs")
+    for i, ch in enumerate(text):
+        if ch in _WESTERN_PUNCT:
+            before = text[i - 1] if i else ""
+            after = text[i + 1] if i + 1 < len(text) else ""
+            if _is_arabic_script(before) or _is_arabic_script(after):
+                add("western-punctuation",
+                    "%r next to Arabic on line %d" % (ch, index),
+                    "use ، for a comma, ؟ for a question, "
+                    "؛ for a semicolon")
+                break
+    if duration_s is not None:
+        need = read_time_s(len(words))
+        if float(duration_s) < need:
+            add("too-fast-to-read",
+                "line %d needs %.1f s to read, on screen %.1f s"
+                % (index, need, float(duration_s)),
+                "hold the line longer or split it")
+    return findings
+
+
+def arabic_copy_plan(lines, letter_spacing_px=0.0):
+    """Lint Arabic lyric/caption source lines before they are rendered.
+
+    ``lines`` is a list of strings or ``{"text": ..., "duration_s": ...}``
+    dicts (``start_s``/``end_s`` also derive a duration).
+    ``letter_spacing_px`` is the render setting for the whole block:
+    any positive spacing on Arabic text is an error — Arabic stretches
+    with kashida (see :func:`justify_arabic_line`), never by spacing
+    the letters apart. Errors block shipping; warnings do not.
+    A single string or dict is accepted as a one-line plan.
+    """
+    if isinstance(lines, (str, dict)):
+        lines = [lines]
+    if letter_spacing_px is None:
+        letter_spacing_px = 0.0
+    spacing = float(letter_spacing_px)
+    if spacing < 0:
+        raise ValueError("letter_spacing_px must be >= 0")
+    rows, findings = [], []
+    for i, raw in enumerate(lines):
+        if isinstance(raw, dict):
+            text = str(raw.get("text", ""))
+            duration = raw.get("duration_s")
+            if duration is None and raw.get("start_s") is not None \
+                    and raw.get("end_s") is not None:
+                duration = float(raw["end_s"]) - float(raw["start_s"])
+        else:
+            text, duration = str(raw), None
+        row_findings = _arabic_copy_line_findings(text, i, duration)
+        rows.append({"index": i, "text": text, "words": text.split(),
+                     "duration_s": duration,
+                     "read_time_s": read_time_s(len(text.split())),
+                     "findings": row_findings})
+        findings.extend(row_findings)
+    if spacing > 0 and any(any(_is_arabic_letter(ch) for ch in row["text"])
+                           for row in rows):
+        findings.append({"line": None, "code": "letter-spacing-arabic",
+                         "severity": "error",
+                         "message": "letter-spacing %.1f px on Arabic text"
+                         % spacing,
+                         "hint": "set letter-spacing to 0 and stretch "
+                         "with justify_arabic_line (kashida)"})
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"kind": "arabic_copy", "letter_spacing_px": spacing,
+            "lines": rows, "findings": findings,
+            "errors": errors, "warnings": warnings, "ok": errors == 0}
+
+
+def arabic_copy_check(plan):
+    """Validate an :func:`arabic_copy_plan` dict; returns the gate result."""
+    if not isinstance(plan, dict) or plan.get("kind") != "arabic_copy":
+        raise ValueError("not an arabic_copy_plan dict")
+    findings = plan.get("findings", [])
+    errors = sum(1 for f in findings if f.get("severity") == "error")
+    warnings = sum(1 for f in findings if f.get("severity") == "warning")
+    return {"ok": errors == 0, "errors": errors, "warnings": warnings,
+            "findings": findings}
+
+
+def arabic_copy_report(plan):
+    """Gate result + per-rule counts for one arabic-copy plan."""
+    result = arabic_copy_check(plan)
+    by_rule = {}
+    for f in result["findings"]:
+        by_rule[f["code"]] = by_rule.get(f["code"], 0) + 1
+    result["by_rule"] = by_rule
+    result["text"] = arabic_copy_text(plan)
+    return result
+
+
+def arabic_copy_text(plan):
+    """One-line summary + one line per finding."""
+    result = arabic_copy_check(plan)
+    lines = ["arabic copy: %d error(s), %d warning(s) — %s"
+             % (result["errors"], result["warnings"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        where = "line %d" % f["line"] if f["line"] is not None else "plan"
+        lines.append("%s [%s] %s" % (where, f["code"], f["message"]))
+    return "\n".join(lines)

@@ -2005,6 +2005,41 @@ def test_kinetic_words_rejects_non_plan():
             check_report, _rel_board(), kinetic_words={"kind": "nope"})
 
 
+def _arabic_copy_good_lines():
+    return [{"text": "يا حبيبي يا نور عيني", "duration_s": 3.0},
+            {"text": "الدنيا بتحلو معاك", "duration_s": 2.5}]
+
+
+def _arabic_copy_bad_lines():
+    return [{"text": "يا حبيبـي يا نور عيني", "duration_s": 0.5},
+            {"text": "سنة ٢٠٢٦, كانت 2026 جميلة جميلة"},
+            {"text": "بِسم الله الرحمن"},
+            {"text": "ﭐلسلام عليكم"}]
+
+
+def test_arabic_copy_wired_good_passes_bad_blocks():
+    from film_typography import arabic_copy_plan
+    good = arabic_copy_plan(_arabic_copy_good_lines())
+    report = check_report(_rel_board(), arabic_copy=good)
+    assert report["passed"] is True
+    assert report["errors"] == 0
+    bad = arabic_copy_plan(_arabic_copy_bad_lines(),
+                           letter_spacing_px=2.0)
+    report = check_report(_rel_board(), arabic_copy=bad)
+    assert report["passed"] is False
+    assert report["errors"] == 4
+    assert all(f["rule"] == "arabic_copy" for f in report["findings"])
+    assert any("tatweel-in-source" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("remove the tatweel")
+               for f in report["findings"])
+
+
+def test_arabic_copy_rejects_non_plan():
+    _raises(ValueError, "not an arabic_copy_plan dict",
+            check_report, _rel_board(), arabic_copy={"kind": "nope"})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

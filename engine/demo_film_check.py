@@ -50,6 +50,8 @@ from film_check import (
     STUDIO_REVIEW_FRESH_POINTS,
     Layer,
 )
+from film_typography import (arabic_copy_check, arabic_copy_plan,
+                             arabic_copy_report, arabic_copy_text)
 from film_export import VERTICAL_9_16, frames_to_mp4
 from film_pipeline import (director_beats_check, director_beats_frame,
                            director_beats_plan, director_beats_report,
@@ -726,6 +728,27 @@ def bad_kinetic():
                   {"w": "يتكرر", "start": 1.02, "end": 1.32}]}])
 
 
+def good_arabic_copy():
+    """Two clean Arabic lyric lines: no tatweel in the source, one
+    digit style, no tashkeel anywhere, on screen long enough to read."""
+    return arabic_copy_plan([
+        {"text": "يا حبيبي يا نور عيني", "duration_s": 3.0},
+        {"text": "الدنيا بتحلو معاك", "duration_s": 2.5}])
+
+
+def bad_arabic_copy():
+    """4 errors, 4 warnings: a tatweel typed in the source, a line
+    that leaves after 0.5 s, a pre-shaped glyph, 2 px letter-spacing
+    on Arabic; mixed digits, a Western comma, a repeated word, and
+    one vocalised word among three."""
+    return arabic_copy_plan([
+        {"text": "يا حبيبـي يا نور عيني", "duration_s": 0.5},
+        {"text": "سنة ٢٠٢٦, كانت 2026 جميلة جميلة"},
+        {"text": "بِسم الله الرحمن"},
+        {"text": "ﭐلسلام عليكم"},
+    ], letter_spacing_px=2.0)
+
+
 def bad_oracle():
     """A rendered hero frame where 4 invariants fail: the hero is
     cut at the frame edge, a pipe blocks 38% of the hero, the
@@ -925,6 +948,53 @@ def _draw_kinetic_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: every word does what it says, and "
                    "every freeze holds a full second.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_arabic_copy_sheet(good, bad):
+    """Source lines with their findings: errors red, warnings amber,
+    the plan-level letter-spacing finding under the bad panel."""
+    panel_w, panel_h = 540, 400
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (plan, title) in enumerate(
+            ((good, "GOOD - clean Arabic source, SHIPS"),
+             (bad, "BAD - 4 errors, 4 warnings"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        result = arabic_copy_check(plan)
+        y = 44
+        # 26 px pitch: 16 px Amiri glyphs are ~30 px tall with
+        # ascenders/descenders, so 18 px rows overlap the line above.
+        for row in plan["lines"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("L%d: %s" % (row["index"], row["text"]),
+                                     78), font_small, (30, 30, 30))
+            y += 26
+            for f in row["findings"]:
+                colour = (190, 40, 40) if f["severity"] == "error" \
+                    else (176, 124, 31)
+                _draw_mixed(d, ox + 32, y,
+                            _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                         72), font_small, colour)
+                y += 26
+        for f in result["findings"]:
+            if f["line"] is None:
+                _draw_mixed(d, ox + 16, y,
+                            _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                         78), font_small, (190, 40, 40))
+                y += 26
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- BLOCKED"
+                   % (result["errors"], result["warnings"]),
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: the source is clean, the render shapes it.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -1494,6 +1564,43 @@ def main():
     kinetic_sheet = _draw_kinetic_sheet(kinetic_good, kinetic_bad)
     kinetic_sheet_path = os.path.join(OUT_DIR, "kinetic_words_sheet.png")
     kinetic_sheet.save(kinetic_sheet_path)
+
+    # 14) Arabic copy lint: the lyric source itself is checked before
+    #    it is rendered -- no tatweel typed in, no pre-shaped glyphs,
+    #    no letter-spacing on Arabic; wired into the main QA path.
+    arabic_good = good_arabic_copy()
+    arabic_bad = bad_arabic_copy()
+    print(arabic_copy_text(arabic_good))
+    print()
+    print(arabic_copy_text(arabic_bad))
+    assert arabic_copy_check(arabic_good)["ok"] is True
+    bad_arabic_result = arabic_copy_check(arabic_bad)
+    assert bad_arabic_result["errors"] == 4
+    assert bad_arabic_result["warnings"] == 4
+    assert {f["code"] for f in bad_arabic_result["findings"]} == \
+        {"tatweel-in-source", "too-fast-to-read", "presentation-forms",
+         "letter-spacing-arabic", "repeated-word", "mixed-digits",
+         "western-punctuation", "partial-tashkeel"}
+    arabic_wired = check_report(board, layers,
+                                arabic_copy=arabic_good)
+    assert arabic_wired["passed"] and arabic_wired["errors"] == 0
+    arabic_wired_bad = check_report(board, layers,
+                                    arabic_copy=arabic_bad)
+    assert not arabic_wired_bad["passed"] \
+        and arabic_wired_bad["errors"] == 4
+    assert all(f["rule"] == "arabic_copy"
+               for f in arabic_wired_bad["findings"])
+    arabic_reports = {
+        "good": arabic_copy_report(arabic_good),
+        "bad": arabic_copy_report(arabic_bad),
+    }
+    arabic_report_path = os.path.join(OUT_DIR, "arabic_copy_report.json")
+    with open(arabic_report_path, "w", encoding="utf-8") as fh:
+        json.dump(arabic_reports, fh, indent=2, ensure_ascii=False)
+    print("arabic copy report:", arabic_report_path)
+    arabic_sheet = _draw_arabic_copy_sheet(arabic_good, arabic_bad)
+    arabic_sheet_path = os.path.join(OUT_DIR, "arabic_copy_sheet.png")
+    arabic_sheet.save(arabic_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -1502,7 +1609,8 @@ def main():
                  beats_report_path, beats_sheet_path,
                  critic_report_path, critic_sheet_path,
                  oracle_report_path, oracle_sheet_path,
-                 kinetic_report_path, kinetic_sheet_path):
+                 kinetic_report_path, kinetic_sheet_path,
+                 arabic_report_path, arabic_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
