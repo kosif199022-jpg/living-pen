@@ -1740,6 +1740,12 @@
   parent 1fd50f6, +3/−2) + docs `9c5dcad` (full
   9c5dcad0d39ed12ebe885ced4a7273aec57267c8, parent 18d8069, +1/−1);
   ls-remote verified HEAD 9c5dcad, **909 commits** (906 + 3); parent
-  chain 15303d6 → 1fd50f6 → 18d8069 → 9c5dcad. This file's own upload
-  SHA is recorded here locally and goes up in the skill-refs commit.
+  chain 15303d6 → 1fd50f6 → 18d8069 → 9c5dcad. Skill-refs commit
+  `6235752` (full 623575266b84379d23f736e7f7e30c158dbe3453, parent
+  9c5dcad, api-inventory.md + living-pen-repo.md, +67/−1); ls-remote
+  verified HEAD 6235752, **910 commits** (906 + 4). This file's own
+  upload SHA (`6235752`) is recorded here locally and goes up in the
+  next run's skill-refs commit.
+- **Skill audit 2026-12-08 ~06:00 (dev-10min run, 1st of a new audit cycle):** all SKILL.md claims re-verified live in the skill copy — film suite 934/934 across 20 files (18 test_film_* 876/876 + pixel_fx 33/33 + what_if 25/25), pen_director 67/67 + 19/19, unittest trio 86/86, beat_sync demo OK (120 BPM 15/15 + 160 BPM 20/20, 100%), all 8 demo_film_*.py + demo_pen_director.py exit 0; 15 film files byte-identical build == skill == program; api-inventory.md build == skill; skill.yaml 615 lessons; no stale figures (857/857, 866/866, 869/869, 927/927 are dated history bullets). No code or SKILL.md change needed this run.
+- **Discovery (g, this run):** aaitor/skill-video-studio STUDIED (MIT verified, ★411, HEAD d53f9299 — PORT HIGH; brief.yaml manifest → direction.json, stage separation → film_pipeline.py, narration-driven retime → film_pipeline.py / beat_sync.py / film_audio.py, local synth BGM + −16 LUFS master → film_audio.py, render-QA gate chain → film_check.py v2); fresh sweep NEW: krisyangdev/motionboard (MIT verified, ★79, HEAD c9bbe624 — MEDIUM-HIGH, 120 shot recipes — NEXT study) + aviz85/ai-music-video-maker (no licence — LOW / study-only, RTL karaoke model). Discovery log 1,254 → 1,274 lines (verified append-only, head intact).
 - Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
