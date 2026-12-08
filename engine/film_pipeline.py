@@ -592,6 +592,19 @@ __all__ = [
     "director_beats_frame",
     "director_beats_text",
     "director_beats_report",
+    # Kinetic-type lyric words: every word does what it says
+    # (graphicVideos kinetic-type model, 2026-12-08).
+    "KINETIC_WORD_MOTIONS",
+    "KINETIC_WORD_FREEZE_HOLD_S",
+    "KINETIC_WORD_MIN_READ_S",
+    "KINETIC_WORD_MIN_REPEAT_S",
+    "KINETIC_WORD_FINDING_KINDS",
+    "KINETIC_WORD_MEANINGS",
+    "kinetic_word_plan",
+    "kinetic_word_check",
+    "kinetic_word_frame",
+    "kinetic_word_text",
+    "kinetic_word_report",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -39068,3 +39081,499 @@ def director_beats_report(plan):
             "joins": plan["joins"],
             "findings": result["findings"],
             "text": director_beats_text(plan)}
+
+
+# --- kinetic-type lyric words (graphicVideos kinetic-type study) --------
+# Model only (agayushh/graphicVideos study, 2026-12-08 -- no licence
+# file, DO-NOT-EMBED code; model + numbers only, original code): in the
+# Kinetic study every word does what it says -- stretch, squash, spin,
+# repeat, stop -- with real bounce curves and elastic overshoot, and
+# "stop." freezes picture AND sound for a full second. The Pen's
+# version reads the lyric's own words (Arabic first) and gives each
+# word the motion its meaning asks for, so the typography itself
+# carries the lyric.
+
+KINETIC_WORD_MOTIONS = ("hold", "fall", "rise", "spin", "grow", "shrink",
+                        "shake", "repeat", "stretch", "squash", "fly",
+                        "sink", "glow", "drift", "freeze")
+KINETIC_WORD_FREEZE_HOLD_S = 1.0  # "stop." freezes a full second
+KINETIC_WORD_MIN_READ_S = 0.25  # a moving word needs 0.25 s to be read
+KINETIC_WORD_MIN_REPEAT_S = 0.6  # repeat needs room for two pulses
+KINETIC_WORD_FINDING_KINDS = ("freeze-hold-short", "motion-too-fast",
+                              "repeat-too-short", "static-line",
+                              "unknown-motion")
+# Word stem -> motion. Arabic stems first (lyrics are Arabic first),
+# then English. Stems are matched after _kinetic_word_stem strips the
+# lyric's prefixes -- "ويدور" still spins, "المطر" still holds.
+KINETIC_WORD_MEANINGS = {
+    # Arabic: fall
+    "سقط": "fall", "يسقط": "fall", "يقع": "fall",
+    "يهوي": "fall", "هوى": "fall", "ينزل": "fall", "نزل": "fall",
+    # Arabic: rise
+    "علا": "rise", "يعلو": "rise", "ارتفع": "rise", "يرتفع": "rise",
+    "صعد": "rise", "يصعد": "rise", "سما": "rise", "يسمو": "rise",
+    # Arabic: spin
+    "يدور": "spin", "يلف": "spin",
+    # Arabic: grow
+    "كبر": "grow", "يكبر": "grow", "نما": "grow", "ينمو": "grow",
+    "ازدهر": "grow", "يزدهر": "grow",
+    # Arabic: shrink
+    "صغر": "shrink", "يصغر": "shrink", "تقلص": "shrink",
+    "يتقلص": "shrink",
+    # Arabic: shake
+    "اهتز": "shake", "يهتز": "shake", "ارتجف": "shake",
+    "يرتجف": "shake", "ارتعش": "shake", "يرتعش": "shake",
+    # Arabic: repeat
+    "تكرر": "repeat", "يتكرر": "repeat", "أعاد": "repeat",
+    "يعيد": "repeat", "ردد": "repeat", "يردد": "repeat",
+    # Arabic: stretch
+    "امتد": "stretch", "يمتد": "stretch", "طال": "stretch",
+    "يطول": "stretch",
+    # Arabic: squash
+    "انكمش": "squash", "ينكمش": "squash", "انضغط": "squash",
+    "ينضغط": "squash",
+    # Arabic: fly
+    "طار": "fly", "يطير": "fly", "حلق": "fly", "يحلق": "fly",
+    # Arabic: sink
+    "غرق": "sink", "يغرق": "sink", "هبط": "sink", "يهبط": "sink",
+    # Arabic: glow
+    "أضاء": "glow", "يضيء": "glow", "لمع": "glow", "يلمع": "glow",
+    "شع": "glow", "يشع": "glow", "أشرق": "glow", "يشرق": "glow",
+    # Arabic: drift
+    "يمشي": "drift", "يسير": "drift", "يعوم": "drift",
+    "يسبح": "drift",
+    # Arabic: freeze
+    "قف": "freeze", "توقف": "freeze", "يتوقف": "freeze",
+    "وقف": "freeze", "يقف": "freeze", "سكن": "freeze",
+    "يسكن": "freeze",
+    # English
+    "fall": "fall", "falls": "fall", "falling": "fall", "fell": "fall",
+    "rise": "rise", "rises": "rise", "rising": "rise", "rose": "rise",
+    "spin": "spin", "spins": "spin", "spinning": "spin",
+    "grow": "grow", "grows": "grow", "growing": "grow", "grew": "grow",
+    "shrink": "shrink", "shrinks": "shrink", "shrinking": "shrink",
+    "shake": "shake", "shakes": "shake", "shaking": "shake",
+    "repeat": "repeat", "repeats": "repeat", "repeating": "repeat",
+    "stretch": "stretch", "stretches": "stretch",
+    "stretching": "stretch", "squash": "squash",
+    "fly": "fly", "flies": "fly", "flying": "fly", "flew": "fly",
+    "sink": "sink", "sinks": "sink", "sinking": "sink", "sank": "sink",
+    "glow": "glow", "glows": "glow", "glowing": "glow",
+    "shine": "glow", "shines": "glow", "shining": "glow",
+    "drift": "drift", "drifts": "drift", "drifting": "drift",
+    "walk": "drift", "walks": "drift", "walking": "drift",
+    "stop": "freeze", "stops": "freeze", "stopping": "freeze",
+    "freeze": "freeze", "freezes": "freeze", "freezing": "freeze",
+}
+_KINETIC_WORD_EASINGS = {"hold": "none", "fall": "bounce",
+                         "rise": "quad-out", "spin": "quad-out",
+                         "grow": "elastic", "shrink": "quad-out",
+                         "shake": "decay-sine", "repeat": "pulse",
+                         "stretch": "elastic", "squash": "back-out",
+                         "fly": "linear", "sink": "linear",
+                         "glow": "sine", "drift": "linear",
+                         "freeze": "fade-in"}
+_KINETIC_IDENTITY = {"scale_x": 1.0, "scale_y": 1.0, "rotation_deg": 0.0,
+                     "offset_x": 0.0, "offset_y": 0.0, "opacity": 1.0}
+
+
+def _kinetic_word_stem(word):
+    """Strip a lyric word to its lookup stem.
+
+    Punctuation and Arabic diacritics go first; then lyric prefixes
+    are tried in order -- وال، ال، و، ف، ب -- and the first form the
+    meaning map knows wins, so "ويدور" spins and "المطر" stays plain.
+    A word the map never knows keeps its own stem and holds.
+    """
+    text = str(word or "").strip()
+    text = text.strip(" .,!؟،؛:\"'()[]«»")
+    text = "".join(ch for ch in text
+                   if not ("\u064b" <= ch <= "\u0652" or ch == "\u0640"))
+    if not text:
+        return ""
+    if text.isascii():
+        return text.lower()
+    for prefix in ("وال", "ال", "و", "ف", "ب"):
+        if text.startswith(prefix) and len(text) > len(prefix):
+            stem = text[len(prefix):]
+            if stem in KINETIC_WORD_MEANINGS:
+                return stem
+    return text
+
+
+def _kinetic_ease_out_quad(x):
+    x = min(1.0, max(0.0, float(x)))
+    return 1.0 - (1.0 - x) * (1.0 - x)
+
+
+def _kinetic_ease_out_back(x):
+    x = min(1.0, max(0.0, float(x)))
+    c1 = 1.70158
+    c3 = c1 + 1.0
+    return 1.0 + c3 * (x - 1.0) ** 3 + c1 * (x - 1.0) ** 2
+
+
+def _kinetic_ease_out_bounce(x):
+    x = min(1.0, max(0.0, float(x)))
+    n1, d1 = 7.5625, 2.75
+    if x < 1.0 / d1:
+        return n1 * x * x
+    if x < 2.0 / d1:
+        x -= 1.5 / d1
+        return n1 * x * x + 0.75
+    if x < 2.5 / d1:
+        x -= 2.25 / d1
+        return n1 * x * x + 0.9375
+    x -= 2.625 / d1
+    return n1 * x * x + 0.984375
+
+
+def _kinetic_ease_out_elastic(x):
+    import math
+    x = min(1.0, max(0.0, float(x)))
+    if x == 0.0:
+        return 0.0
+    if x == 1.0:
+        return 1.0
+    c4 = (2.0 * math.pi) / 3.0
+    return (2.0 ** (-10.0 * x)
+            * math.sin((x * 10.0 - 0.75) * c4) + 1.0)
+
+
+def kinetic_word_plan(lines, fps=30):
+    """Plan kinetic-type lyric words: every word does what it says.
+
+    ``lines`` is the lyric in play order, each ``{\"line\", \"words\"}``
+    with words ``{\"w\", \"start\", \"end\"}`` in spoken order (the shape
+    a word-level aligner returns). Each word takes the motion its
+    meaning asks for -- يسقط falls, يعلو rises, يدور spins, يكبر
+    grows, يتوقف freezes -- or an explicit ``\"motion\"`` override
+    from :data:`KINETIC_WORD_MOTIONS`; a word the map does not know
+    holds still. A freeze word holds the picture for ``hold_s``
+    seconds after its own end (default the full second); the next
+    word may not start inside that hold, so the freeze is real time
+    on the timeline, not a label. Errors raise ``ValueError`` and
+    name what to write instead; motion-quality problems are findings
+    in :func:`kinetic_word_check`, not plan errors, so a bad plan
+    can still be built and measured.
+    """
+    if not isinstance(lines, list) or not lines:
+        raise ValueError("kinetic_words: at least one lyric line is "
+                         "required")
+    if int(fps) <= 0:
+        raise ValueError("kinetic_words: fps must be positive")
+    plan_lines, flat, cursor = [], [], 0.0
+    for li, line in enumerate(lines):
+        if not isinstance(line, dict) or not line.get("words"):
+            raise ValueError(f"kinetic_words: line {li} needs word "
+                             "timings")
+        words = line["words"]
+        line_text = str(line.get("line") or "").strip()
+        rows = []
+        for wi, word in enumerate(words):
+            if not isinstance(word, dict):
+                raise ValueError(f"kinetic_words: line {li} word {wi} "
+                                 "must be a dict")
+            text = str(word.get("w", "")).strip()
+            if not text:
+                raise ValueError(f"kinetic_words: line {li} word {wi} "
+                                 "needs text")
+            try:
+                start = float(word.get("start", -1))
+                end = float(word.get("end", -1))
+            except (TypeError, ValueError):
+                raise ValueError(f"kinetic_words: word {text!r} needs "
+                                 "numeric start/end")
+            if start < cursor - 0.001 or end <= start:
+                raise ValueError(
+                    f"kinetic_words: word {text!r} must sit in time "
+                    f"order after {cursor:.3f} s")
+            motion = str(word.get("motion") or "").strip().lower()
+            if motion:
+                if motion not in KINETIC_WORD_MOTIONS:
+                    raise ValueError(
+                        f"kinetic_words: word {text!r} motion "
+                        f"{motion!r} -- write one of "
+                        f"{list(KINETIC_WORD_MOTIONS)}")
+            else:
+                motion = KINETIC_WORD_MEANINGS.get(
+                    _kinetic_word_stem(text), "hold")
+            hold_s = 0.0
+            if motion == "freeze":
+                try:
+                    hold_s = float(word.get(
+                        "hold_s", KINETIC_WORD_FREEZE_HOLD_S))
+                except (TypeError, ValueError):
+                    raise ValueError(
+                        f"kinetic_words: word {text!r} hold_s must be "
+                        "a number of seconds")
+                if hold_s <= 0:
+                    raise ValueError(
+                        f"kinetic_words: word {text!r} hold_s must be "
+                        "positive")
+            row = {"w": text, "line": li, "start": round(start, 3),
+                   "end": round(end, 3),
+                   "duration_s": round(end - start, 3),
+                   "motion": motion, "hold_s": round(hold_s, 3),
+                   "easing": _KINETIC_WORD_EASINGS[motion]}
+            rows.append(row)
+            flat.append(row)
+            cursor = end + hold_s
+        if not line_text:
+            line_text = " ".join(r["w"] for r in rows)
+        plan_lines.append({"line": line_text, "start": rows[0]["start"],
+                           "end": round(cursor, 3), "words": rows})
+    motions_used = sorted({r["motion"] for r in flat})
+    freeze_holds = [{"w": r["w"], "hold_s": r["hold_s"]} for r in flat
+                    if r["motion"] == "freeze"]
+    return {"kind": "kinetic_words", "lines": plan_lines, "words": flat,
+            "total_s": round(cursor, 3), "motions_used": motions_used,
+            "freeze_holds": freeze_holds, "fps": int(fps),
+            "local_only": True, "paid_routes": False}
+
+
+def _kinetic_finding(plan, line, kind, severity, where, amount,
+                     message, ways):
+    return {"file": "kinetic.words", "line": line, "kind": kind,
+            "severity": severity, "where": where,
+            "amount_units": amount,
+            "message": (f"kinetic.words:{line}: {severity}"
+                        f"({kind}): {message}"),
+            "ways": tuple(ways)}
+
+
+def kinetic_word_check(plan):
+    """Check a kinetic-words plan; findings never choose a fix.
+
+    Errors: a freeze word whose hold is shorter than the full second
+    -- "stop." freezes picture AND sound for a full second, or the
+    freeze is a stutter; a moving word shorter than 0.25 s -- too
+    fast to read; a repeat word shorter than 0.6 s -- no room for
+    two pulses. Warnings: a line where every word holds -- the
+    typography does nothing, so the lyric is flat on screen.
+    Structural problems (out-of-order words, unknown motion) already
+    raise in :func:`kinetic_word_plan`.
+    """
+    if not isinstance(plan, dict) or plan.get("kind") != "kinetic_words":
+        raise ValueError("not a kinetic_word_plan dict")
+    findings = []
+    for row in plan["words"]:
+        dur = row["duration_s"]
+        if row["motion"] not in KINETIC_WORD_MOTIONS:
+            findings.append(_kinetic_finding(
+                plan, row["line"] + 1, "unknown-motion", "error",
+                f"word {row['w']!r}", None,
+                f"word {row['w']!r} motion {row['motion']!r} is not a "
+                f"kinetic motion -- write one of "
+                f"{list(KINETIC_WORD_MOTIONS)}",
+                (f"give word {row['w']!r} a motion from the kinetic "
+                 f"vocabulary",
+                 f"leave word {row['w']!r} on 'hold'")))
+            continue
+        if row["motion"] == "freeze" and \
+                row["hold_s"] < KINETIC_WORD_FREEZE_HOLD_S:
+            findings.append(_kinetic_finding(
+                plan, row["line"] + 1, "freeze-hold-short", "error",
+                f"word {row['w']!r}", round(
+                    KINETIC_WORD_FREEZE_HOLD_S - row["hold_s"], 3),
+                f"word {row['w']!r} freezes for {row['hold_s']:.2f} s "
+                f"-- 'stop.' freezes picture AND sound for a full "
+                f"{KINETIC_WORD_FREEZE_HOLD_S:.1f} s, or the freeze is "
+                f"a stutter",
+                (f"hold word {row['w']!r} for a full "
+                 f"{KINETIC_WORD_FREEZE_HOLD_S:.1f} s",
+                 f"drop the freeze and let word {row['w']!r} hold")))
+        if row["motion"] != "hold" and \
+                dur < KINETIC_WORD_MIN_READ_S:
+            findings.append(_kinetic_finding(
+                plan, row["line"] + 1, "motion-too-fast", "error",
+                f"word {row['w']!r}", round(
+                    KINETIC_WORD_MIN_READ_S - dur, 3),
+                f"word {row['w']!r} moves ({row['motion']}) for "
+                f"{dur:.2f} s -- a moving word needs at least "
+                f"{KINETIC_WORD_MIN_READ_S:.2f} s to be read",
+                (f"hold word {row['w']!r} for at least "
+                 f"{KINETIC_WORD_MIN_READ_S:.2f} s",
+                 f"give word {row['w']!r} the 'hold' motion")))
+        if row["motion"] == "repeat" and \
+                dur < KINETIC_WORD_MIN_REPEAT_S:
+            findings.append(_kinetic_finding(
+                plan, row["line"] + 1, "repeat-too-short", "error",
+                f"word {row['w']!r}", round(
+                    KINETIC_WORD_MIN_REPEAT_S - dur, 3),
+                f"word {row['w']!r} repeats for {dur:.2f} s -- a "
+                f"repeat needs at least "
+                f"{KINETIC_WORD_MIN_REPEAT_S:.2f} s for two pulses",
+                (f"hold word {row['w']!r} for at least "
+                 f"{KINETIC_WORD_MIN_REPEAT_S:.2f} s",
+                 f"give word {row['w']!r} a single motion instead of "
+                 f"repeat")))
+    for li, line in enumerate(plan["lines"], 1):
+        if line["words"] and all(w["motion"] == "hold"
+                                 for w in line["words"]):
+            findings.append(_kinetic_finding(
+                plan, li, "static-line", "warning",
+                f"line {li}", None,
+                f"line {li} ({line['line']!r}) holds every word -- "
+                f"the typography does nothing, so the lyric is flat "
+                f"on screen",
+                (f"give one word in line {li} the motion its meaning "
+                 f"asks for",
+                 f"cut line {li} if it carries no motion")))
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    return {"ok": errors == 0, "findings": findings,
+            "errors": errors,
+            "warnings": sum(1 for f in findings
+                            if f["severity"] == "warning"),
+            "words": len(plan["words"]),
+            "total_s": plan["total_s"]}
+
+
+def _kinetic_transform(motion, p, frozen=False):
+    """The transform a kinetic word carries at progress ``p`` (0..1).
+
+    Amplitudes are pixels at 1080x1920. A frozen word sits in its
+    final pose: identity at full opacity. A freeze word fades in
+    over the first tenth of its own window.
+    """
+    import math
+    if frozen or motion == "hold":
+        return dict(_KINETIC_IDENTITY)
+    if motion == "freeze":
+        return dict(_KINETIC_IDENTITY,
+                    opacity=round(min(1.0, p / 0.1), 3))
+    out = dict(_KINETIC_IDENTITY)
+    if motion == "fall":
+        landed = _kinetic_ease_out_bounce(p)
+        bump = math.sin(math.pi * min(1.0, max(0.0, (p - 0.8) / 0.2)))
+        out["offset_y"] = round(-240.0 * (1.0 - landed), 1)
+        out["scale_y"] = round(1.0 - 0.25 * bump, 3)
+        out["scale_x"] = round(1.0 + 0.15 * bump, 3)
+    elif motion == "rise":
+        out["offset_y"] = round(
+            120.0 * (1.0 - _kinetic_ease_out_quad(p)), 1)
+    elif motion == "spin":
+        out["rotation_deg"] = round(360.0 * _kinetic_ease_out_quad(p), 1)
+    elif motion == "grow":
+        s = 0.6 + 0.4 * _kinetic_ease_out_elastic(p)
+        out["scale_x"] = out["scale_y"] = round(s, 3)
+    elif motion == "shrink":
+        s = 1.3 - 0.3 * _kinetic_ease_out_quad(p)
+        out["scale_x"] = out["scale_y"] = round(s, 3)
+    elif motion == "shake":
+        out["offset_x"] = round(12.0 * math.sin(p * 4.0 * math.pi)
+                                * (1.0 - p), 1)
+    elif motion == "repeat":
+        out["opacity"] = round(0.35 + 0.65 * abs(math.sin(
+            p * 2.0 * math.pi)), 3)
+    elif motion == "stretch":
+        e = _kinetic_ease_out_elastic(p)
+        out["scale_x"] = round(0.5 + 0.5 * e, 3)
+        out["scale_y"] = round(1.1 - 0.1 * e, 3)
+    elif motion == "squash":
+        e = _kinetic_ease_out_back(p)
+        out["scale_y"] = round(1.4 - 0.4 * e, 3)
+        out["scale_x"] = round(0.8 + 0.2 * e, 3)
+    elif motion == "fly":
+        out["offset_y"] = round(-160.0 * p, 1)
+        out["offset_x"] = round(40.0 * p, 1)
+        s = 1.0 - 0.15 * p
+        out["scale_x"] = out["scale_y"] = round(s, 3)
+    elif motion == "sink":
+        out["offset_y"] = round(160.0 * p, 1)
+        out["opacity"] = round(1.0 - 0.6 * p, 3)
+    elif motion == "glow":
+        g = math.sin(math.pi * p)
+        out["opacity"] = round(0.4 + 0.6 * g, 3)
+        s = 1.0 + 0.08 * g
+        out["scale_x"] = out["scale_y"] = round(s, 3)
+    elif motion == "drift":
+        out["offset_x"] = round(60.0 * (p - 0.5), 1)
+    return out
+
+
+def kinetic_word_frame(plan, t):
+    """Sample the kinetic lyric at time ``t`` seconds: a pure function
+    of time.
+
+    At time ``t`` the frame shows the word playing now, with its
+    motion and how far into the word it is, plus the transform the
+    word carries at that moment -- scale, rotation, offset and
+    opacity in a 1080x1920 frame. Inside a freeze word's hold the
+    frame is frozen: the word sits in its final pose and nothing
+    moves. Past the end the frame stays on the last word.
+    """
+    if not isinstance(plan, dict) or plan.get("kind") != "kinetic_words":
+        raise ValueError("not a kinetic_word_plan dict")
+    if t is None or float(t) < 0:
+        raise ValueError("kinetic_word_frame needs t >= 0 seconds")
+    t = float(t)
+    words = plan["words"]
+    if t < words[0]["start"]:
+        return {"t": t, "word": None, "motion": None, "line": None,
+                "moment_s": 0.0, "progress": 0.0, "frozen": False,
+                "transform": dict(_KINETIC_IDENTITY)}
+    row = words[-1]
+    for i, word in enumerate(words):
+        if t < word["end"] + word["hold_s"]:
+            row = word
+            break
+    start, end = row["start"], row["end"]
+    frozen = row["motion"] == "freeze" and t >= end
+    if frozen:
+        progress = 1.0
+    else:
+        progress = min(1.0, max(0.0, (t - start) / (end - start)))
+    transform = _kinetic_transform(row["motion"], progress, frozen)
+    return {"t": t, "word": row["w"], "motion": row["motion"],
+            "line": row["line"],
+            "moment_s": round(t - start, 3),
+            "progress": round(progress, 3), "frozen": frozen,
+            "transform": transform}
+
+
+def kinetic_word_text(plan):
+    """One-paragraph human summary of a kinetic-words plan."""
+    if not isinstance(plan, dict) or plan.get("kind") != "kinetic_words":
+        raise ValueError("not a kinetic_word_plan dict")
+    result = kinetic_word_check(plan)
+    motions = ", ".join(plan["motions_used"])
+    lines = [f"{len(plan['words'])} words, {plan['total_s']:.1f} s, "
+             f"motions: {motions or '(none)'}."]
+    for line in plan["lines"]:
+        words = " ".join(f"{w['w']}[{w['motion']}]"
+                         for w in line["words"])
+        lines.append(f"  {line['start']:.2f}-{line['end']:.2f} s: {words}")
+    if plan["freeze_holds"]:
+        holds = ", ".join(f"{h['w']!r} {h['hold_s']:.1f} s"
+                          for h in plan["freeze_holds"])
+        lines.append(f"Freeze holds: {holds}.")
+    if result["findings"]:
+        lines.append(f"{result['errors']} errors, "
+                     f"{result['warnings']} warnings:")
+        for f in result["findings"]:
+            lines.append(f"  {f['message']}")
+    else:
+        lines.append("No findings: every word does what it says, and "
+                     "every freeze holds a full second.")
+    return "\n".join(lines)
+
+
+def kinetic_word_report(plan):
+    """Full kinetic-words report: pass/fail, words, findings."""
+    result = kinetic_word_check(plan)
+    return {"passed": result["ok"], "errors": result["errors"],
+            "warnings": result["warnings"],
+            "words": len(plan["words"]),
+            "total_s": plan["total_s"],
+            "motions_used": plan["motions_used"],
+            "freeze_holds": plan["freeze_holds"],
+            "timeline": [{"w": w["w"], "line": w["line"],
+                          "start": w["start"], "end": w["end"],
+                          "duration_s": w["duration_s"],
+                          "motion": w["motion"],
+                          "hold_s": w["hold_s"],
+                          "easing": w["easing"]}
+                         for w in plan["words"]],
+            "findings": result["findings"],
+            "text": kinetic_word_text(plan)}

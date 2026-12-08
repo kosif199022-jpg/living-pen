@@ -13365,6 +13365,174 @@ def test_director_beats_report_text():
     assert "join-drops-subject" in bad["text"]
 
 
+def _kinetic_good_lines():
+    return [{
+        "line": "يسقط المطر ويدور الفلك ويكبر الحلم ويتوقف الزمن",
+        "words": [{"w": "يسقط", "start": 0.0, "end": 0.6},
+                  {"w": "المطر", "start": 0.6, "end": 1.2},
+                  {"w": "ويدور", "start": 1.2, "end": 1.8},
+                  {"w": "الفلك", "start": 1.8, "end": 2.4},
+                  {"w": "ويكبر", "start": 2.4, "end": 3.0},
+                  {"w": "الحلم", "start": 3.0, "end": 3.6},
+                  {"w": "ويتوقف", "start": 3.6, "end": 4.2},
+                  {"w": "الزمن", "start": 5.2, "end": 5.8}]}]
+
+
+def _kinetic_bad_lines():
+    return [{
+        "line": "توقف يدور يتكرر",
+        "words": [{"w": "توقف", "start": 0.0, "end": 0.5,
+                   "hold_s": 0.4},
+                  {"w": "يدور", "start": 0.9, "end": 1.02},
+                  {"w": "يتكرر", "start": 1.02, "end": 1.32}]}]
+
+
+def test_kinetic_word_constants():
+    from film_pipeline import (KINETIC_WORD_FINDING_KINDS,
+                               KINETIC_WORD_FREEZE_HOLD_S,
+                               KINETIC_WORD_MIN_READ_S,
+                               KINETIC_WORD_MIN_REPEAT_S,
+                               KINETIC_WORD_MOTIONS)
+    assert KINETIC_WORD_FREEZE_HOLD_S == 1.0
+    assert KINETIC_WORD_MIN_READ_S == 0.25
+    assert KINETIC_WORD_MIN_REPEAT_S == 0.6
+    assert "fall" in KINETIC_WORD_MOTIONS
+    assert "freeze" in KINETIC_WORD_MOTIONS
+    assert "hold" in KINETIC_WORD_MOTIONS
+    assert KINETIC_WORD_FINDING_KINDS == (
+        "freeze-hold-short", "motion-too-fast", "repeat-too-short",
+        "static-line", "unknown-motion")
+
+
+def test_kinetic_word_plan_meaning_drives_motion():
+    from film_pipeline import kinetic_word_plan
+    plan = kinetic_word_plan(_kinetic_good_lines())
+    assert plan["kind"] == "kinetic_words"
+    assert [w["motion"] for w in plan["words"]] == [
+        "fall", "hold", "spin", "hold", "grow", "hold", "freeze",
+        "hold"]
+    assert plan["total_s"] == 5.8
+    assert plan["motions_used"] == ["fall", "freeze", "grow", "hold",
+                                    "spin"]
+    assert plan["freeze_holds"] == [{"w": "ويتوقف", "hold_s": 1.0}]
+    assert plan["words"][2]["easing"] == "quad-out"  # spin
+    assert plan["words"][0]["easing"] == "bounce"  # fall
+    assert plan["words"][6]["easing"] == "fade-in"  # freeze
+
+
+def test_kinetic_word_meaning_prefixes_and_english():
+    from film_pipeline import kinetic_word_plan
+    plan = kinetic_word_plan([{
+        "line": "fall stop glow",
+        "words": [{"w": "fall", "start": 0.0, "end": 0.5},
+                  {"w": "stop", "start": 0.5, "end": 1.0},
+                  {"w": "glow", "start": 2.0, "end": 2.5}]}])
+    assert [w["motion"] for w in plan["words"]] == [
+        "fall", "freeze", "glow"]
+    assert plan["total_s"] == 2.5
+    # An unknown word holds still instead of guessing a motion.
+    plain = kinetic_word_plan([{
+        "line": "hello world",
+        "words": [{"w": "hello", "start": 0.0, "end": 0.5},
+                  {"w": "world", "start": 0.5, "end": 1.0}]}])
+    assert [w["motion"] for w in plain["words"]] == ["hold", "hold"]
+
+
+def test_kinetic_word_plan_rejects_structural():
+    from film_pipeline import kinetic_word_plan
+    _remake_refuses("at least one lyric line", kinetic_word_plan, [])
+    _remake_refuses("needs word timings", kinetic_word_plan,
+                    [{"line": "empty", "words": []}])
+    overlap = _kinetic_good_lines()
+    overlap[0]["words"][1]["start"] = 0.5
+    _remake_refuses("must sit in time order", kinetic_word_plan, overlap)
+    bad_motion = _kinetic_good_lines()
+    bad_motion[0]["words"][0]["motion"] = "explode"
+    _remake_refuses("write one of", kinetic_word_plan, bad_motion)
+    bad_hold = _kinetic_good_lines()
+    bad_hold[0]["words"][6]["hold_s"] = 0.0
+    _remake_refuses("must be positive", kinetic_word_plan, bad_hold)
+
+
+def test_kinetic_word_check_good_and_bad():
+    from film_pipeline import kinetic_word_check, kinetic_word_plan
+    good = kinetic_word_plan(_kinetic_good_lines())
+    result = kinetic_word_check(good)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    bad = kinetic_word_plan(_kinetic_bad_lines())
+    result = kinetic_word_check(bad)
+    assert result["ok"] is False
+    assert result["errors"] == 3 and result["warnings"] == 0
+    assert {f["kind"] for f in result["findings"]} == {
+        "freeze-hold-short", "motion-too-fast", "repeat-too-short"}
+    assert any("0.40 s" in f["message"] for f in result["findings"])
+    # A line where every word holds is a warning, not an error.
+    static = kinetic_word_plan([{
+        "line": "hello world",
+        "words": [{"w": "hello", "start": 0.0, "end": 0.5},
+                  {"w": "world", "start": 0.5, "end": 1.0}]}])
+    result = kinetic_word_check(static)
+    assert result["ok"] is True
+    assert result["warnings"] == 1
+    assert result["findings"][0]["kind"] == "static-line"
+
+
+def test_kinetic_word_frame_is_pure_function_of_time():
+    from film_pipeline import (kinetic_word_frame, kinetic_word_plan)
+    plan = kinetic_word_plan(_kinetic_good_lines())
+    fall = kinetic_word_frame(plan, 0.0)
+    assert fall["word"] == "يسقط" and fall["motion"] == "fall"
+    assert fall["transform"]["offset_y"] == -240.0
+    assert kinetic_word_frame(plan, 0.3)["transform"]["offset_y"] \
+        == -56.2
+    spin = kinetic_word_frame(plan, 1.5)
+    assert spin["word"] == "ويدور"
+    assert spin["transform"]["rotation_deg"] == 270.0
+    frozen = kinetic_word_frame(plan, 4.6)
+    assert frozen["word"] == "ويتوقف" and frozen["frozen"] is True
+    assert frozen["transform"] == {"scale_x": 1.0, "scale_y": 1.0,
+                                   "rotation_deg": 0.0, "offset_x": 0.0,
+                                   "offset_y": 0.0, "opacity": 1.0}
+    hold = kinetic_word_frame(plan, 5.5)
+    assert hold["word"] == "الزمن" and hold["motion"] == "hold"
+    assert hold["transform"]["offset_y"] == 0.0
+    past = kinetic_word_frame(plan, 99.0)
+    assert past["word"] == "الزمن" and past["progress"] == 1.0
+    # Grow overshoots elastically mid-word and settles at 1.0;
+    # repeat pulses opacity twice across its window.
+    moves = kinetic_word_plan([{
+        "line": "grow repeat",
+        "words": [{"w": "grow", "start": 0.0, "end": 1.0},
+                  {"w": "repeat", "start": 1.0, "end": 2.0}]}])
+    assert kinetic_word_frame(moves, 0.5)["transform"]["scale_x"] > 1.0
+    assert kinetic_word_frame(moves, 1.25)["transform"]["opacity"] \
+        == 1.0
+    assert kinetic_word_frame(moves, 1.5)["transform"]["opacity"] \
+        == 0.35
+    _remake_refuses("needs t >= 0", kinetic_word_frame, plan, -0.5)
+    _remake_refuses("not a kinetic_word_plan dict",
+                    kinetic_word_frame, {"kind": "nope"}, 0.0)
+
+
+def test_kinetic_word_report_and_text():
+    from film_pipeline import (kinetic_word_plan, kinetic_word_report,
+                               kinetic_word_text)
+    good = kinetic_word_plan(_kinetic_good_lines())
+    report = kinetic_word_report(good)
+    assert report["passed"] is True
+    assert report["errors"] == 0 and report["warnings"] == 0
+    assert report["words"] == 8 and report["total_s"] == 5.8
+    assert report["timeline"][0]["motion"] == "fall"
+    assert report["timeline"][6]["hold_s"] == 1.0
+    assert "No findings" in report["text"]
+    assert "No findings" in kinetic_word_text(good)
+    assert "8 words" in kinetic_word_text(good)
+    bad = kinetic_word_report(kinetic_word_plan(_kinetic_bad_lines()))
+    assert bad["passed"] is False and bad["errors"] == 3
+    assert "freeze-hold-short" in bad["text"]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

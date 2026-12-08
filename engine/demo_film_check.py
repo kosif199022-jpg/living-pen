@@ -16,7 +16,7 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -53,7 +53,10 @@ from film_check import (
 from film_export import VERTICAL_9_16, frames_to_mp4
 from film_pipeline import (director_beats_check, director_beats_frame,
                            director_beats_plan, director_beats_report,
-                           director_beats_text, make_shot, make_storyboard,
+                           director_beats_text,
+                           kinetic_word_check, kinetic_word_frame,
+                           kinetic_word_plan, kinetic_word_report,
+                           kinetic_word_text, make_shot, make_storyboard,
                            rel_layout_check,
                            rel_layout_plan, rel_layout_report,
                            rel_layout_text, remake_workflow_check,
@@ -695,6 +698,34 @@ def good_oracle():
         frame="hero.png")
 
 
+def good_kinetic():
+    """An Arabic lyric line where every word does what it says:
+    يسقط falls, ويدور spins, ويكبر grows, ويتوقف freezes a full
+    second before the last word."""
+    return kinetic_word_plan([{
+        "line": "يسقط المطر ويدور الفلك ويكبر الحلم ويتوقف الزمن",
+        "words": [{"w": "يسقط", "start": 0.0, "end": 0.6},
+                  {"w": "المطر", "start": 0.6, "end": 1.2},
+                  {"w": "ويدور", "start": 1.2, "end": 1.8},
+                  {"w": "الفلك", "start": 1.8, "end": 2.4},
+                  {"w": "ويكبر", "start": 2.4, "end": 3.0},
+                  {"w": "الحلم", "start": 3.0, "end": 3.6},
+                  {"w": "ويتوقف", "start": 3.6, "end": 4.2},
+                  {"w": "الزمن", "start": 5.2, "end": 5.8}]}])
+
+
+def bad_kinetic():
+    """Three errors: a 0.4 s freeze (not a full second), a spin in
+    0.12 s (too fast to read), a repeat in 0.30 s (no room for two
+    pulses)."""
+    return kinetic_word_plan([{
+        "line": "توقف يدور يتكرر",
+        "words": [{"w": "توقف", "start": 0.0, "end": 0.5,
+                   "hold_s": 0.4},
+                  {"w": "يدور", "start": 0.9, "end": 1.02},
+                  {"w": "يتكرر", "start": 1.02, "end": 1.32}]}])
+
+
 def bad_oracle():
     """A rendered hero frame where 4 invariants fail: the hero is
     cut at the frame edge, a pipe blocks 38% of the hero, the
@@ -753,6 +784,149 @@ def _draw_oracle_sheet(good, bad):
 
 _BEAT_COLOURS = ((122, 31, 43), (31, 90, 122), (46, 125, 50),
                  (176, 124, 31), (90, 60, 140), (31, 122, 110))
+
+
+_KINETIC_COLOURS = {"fall": (31, 90, 122), "rise": (46, 125, 50),
+                    "spin": (90, 60, 140), "grow": (176, 124, 31),
+                    "freeze": (122, 31, 43), "hold": (120, 120, 120),
+                    "shake": (176, 60, 90), "repeat": (31, 122, 110),
+                    "stretch": (60, 90, 176), "squash": (140, 90, 31),
+                    "fly": (31, 140, 140), "sink": (60, 60, 120),
+                    "glow": (200, 160, 40), "drift": (90, 140, 90)}
+
+
+def _kinetic_font(px):
+    """Amiri Bold with RAQM shaping for Arabic word labels; None
+    when no Arabic font is on this machine (labels fall back to the
+    motion name only)."""
+    path = None
+    try:
+        from living_pen.calligraphy import find_font
+        path = find_font()
+    except Exception:
+        path = None
+    if path is None:
+        here = os.path.dirname(os.path.abspath(__file__))
+        for cand in (os.path.join(here, "fonts", "Amiri-Bold.ttf"),
+                     "/usr/share/fonts/truetype/amiri/Amiri-Bold.ttf"):
+            if os.path.exists(cand):
+                path = cand
+                break
+    if path is None:
+        return None
+    try:
+        return ImageFont.truetype(path, px,
+                                  layout_engine=ImageFont.Layout.RAQM)
+    except (OSError, AttributeError):
+        return None
+
+
+def _draw_mixed(d, x, y, text, font_ar, fill):
+    """Draw one line that mixes Latin (default font) and Arabic
+    (Amiri + RAQM) runs. An Arabic word drawn with the default font
+    renders as boxes, so each run gets its own font; Arabic runs sit
+    2 px higher to share the Latin baseline."""
+    run, arabic = "", False
+    cx = x
+    for ch in text:
+        is_ar = "\u0600" <= ch <= "\u06ff" or "\u0750" <= ch <= "\u077f"
+        if not run:
+            arabic, run = is_ar, ch
+        elif is_ar == arabic:
+            run += ch
+        else:
+            _draw_mixed_run(d, cx, y, run, arabic, font_ar, fill)
+            cx += _mixed_run_width(d, run, arabic, font_ar)
+            arabic, run = is_ar, ch
+    if run:
+        _draw_mixed_run(d, cx, y, run, arabic, font_ar, fill)
+    return cx
+
+
+def _draw_mixed_run(d, x, y, run, arabic, font_ar, fill):
+    # Measured: drawing an Arabic run at (x, y) with the RAQM font
+    # puts its ink at [x, x + textlength]; the anchor is the left
+    # edge, so no shift is needed.
+    if arabic and font_ar is not None:
+        d.text((x, y - 2), run, font=font_ar, fill=fill)
+    elif arabic:
+        d.text((x, y), "[...]", fill=fill)
+    else:
+        d.text((x, y), run, fill=fill)
+
+
+def _mixed_run_width(d, run, arabic, font_ar):
+    if arabic and font_ar is not None:
+        return d.textlength(run, font=font_ar)
+    if arabic:
+        return d.textlength("[...]")
+    return d.textlength(run)
+
+
+def _draw_kinetic_sheet(good, bad):
+    """Word timelines: one bar per word, coloured by its motion, the
+    freeze hold as an outline extension; the word itself in Amiri,
+    plus three sampled frames with their transforms."""
+    panel_w, panel_h = 540, 400
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font = _kinetic_font(20)
+    # Mixed Latin/Arabic lines use a smaller Amiri so the tall
+    # Arabic glyphs do not crowd the 18 px line spacing.
+    font_small = _kinetic_font(16)
+    for i, (plan, title) in enumerate(
+            ((good, "GOOD - every word does what it says"),
+             (bad, "BAD - 3 errors: short freeze, fast spin, "
+                   "short repeat"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        result = kinetic_word_check(plan)
+        total = plan["total_s"]
+        y = 44
+        for row in plan["words"]:
+            x1 = ox + 200 + int(280 * row["start"] / total)
+            x2 = ox + 200 + int(280 * row["end"] / total)
+            colour = _KINETIC_COLOURS.get(row["motion"], (120, 120, 120))
+            d.rectangle([x1, y, max(x2, x1 + 4), y + 14], fill=colour)
+            if row["hold_s"]:
+                hx2 = ox + 200 + int(280 * (row["end"] + row["hold_s"])
+                                     / total)
+                d.rectangle([x2, y, max(hx2, x2 + 4), y + 14],
+                            outline=colour, width=2)
+            if font is not None:
+                d.text((ox + 16, y - 2), row["w"], font=font,
+                       fill=(30, 30, 30))
+            d.text((ox + 118, y), row["motion"], fill=(40, 40, 40))
+            d.text((ox + 486, y),
+                   f"{row['start']:.1f}-{row['end']:.1f}s",
+                   fill=(40, 40, 40))
+            y += 26
+        y += 4
+        for frac in (0.05, 0.3, 0.8):
+            t = round(total * frac, 2)
+            frame = kinetic_word_frame(plan, t)
+            tr = frame["transform"]
+            _draw_mixed(d, ox + 16, y, _replay_clip(
+                f"t={t:.2f}s {frame['word'] or '(none)'} "
+                f"[{frame['motion']}] "
+                f"sy={tr['scale_y']} rot={tr['rotation_deg']} "
+                f"oy={tr['offset_y']} op={tr['opacity']}"
+                + (" FROZEN" if frame["frozen"] else ""), 78),
+                font_small, (40, 40, 40))
+            y += 18
+        y += 4
+        if result["findings"]:
+            for f in result["findings"]:
+                _draw_mixed(d, ox + 16, y,
+                            _replay_clip(f["message"], 78),
+                            font_small, (190, 40, 40))
+                y += 18
+        else:
+            d.text((ox + 16, y),
+                   "No findings: every word does what it says, and "
+                   "every freeze holds a full second.",
+                   fill=(46, 160, 67))
+    return sheet
 
 
 def _draw_beats_sheet(good, bad):
@@ -1264,6 +1438,62 @@ def main():
     oracle_sheet = _draw_oracle_sheet(oracle_good, oracle_bad)
     oracle_sheet_path = os.path.join(OUT_DIR, "render_oracle_sheet.png")
     oracle_sheet.save(oracle_sheet_path)
+
+    # 13) Kinetic-type lyric words: every word does what it says --
+    #    يسقط falls, ويدور spins, ويكبر grows, ويتوقف freezes a full
+    #    second; wired into the main QA path.
+    kinetic_good = good_kinetic()
+    kinetic_bad = bad_kinetic()
+    print(kinetic_word_text(kinetic_good))
+    print()
+    print(kinetic_word_text(kinetic_bad))
+    assert kinetic_word_check(kinetic_good)["ok"] is True
+    bad_kinetic_result = kinetic_word_check(kinetic_bad)
+    assert bad_kinetic_result["errors"] == 3
+    assert {f["kind"] for f in bad_kinetic_result["findings"]} == \
+        {"freeze-hold-short", "motion-too-fast", "repeat-too-short"}
+    assert kinetic_good["total_s"] == 5.8
+    assert kinetic_good["motions_used"] == ["fall", "freeze", "grow",
+                                            "hold", "spin"]
+    fall_frame = kinetic_word_frame(kinetic_good, 0.3)
+    assert fall_frame["word"] == "يسقط" and fall_frame["motion"] == "fall"
+    assert fall_frame["transform"]["offset_y"] < 0
+    spin_frame = kinetic_word_frame(kinetic_good, 1.5)
+    assert spin_frame["word"] == "ويدور"
+    assert spin_frame["transform"]["rotation_deg"] == 270.0
+    frozen_frame = kinetic_word_frame(kinetic_good, 4.6)
+    assert frozen_frame["word"] == "ويتوقف" \
+        and frozen_frame["frozen"] is True
+    assert frozen_frame["transform"] == {"scale_x": 1.0, "scale_y": 1.0,
+                                         "rotation_deg": 0.0,
+                                         "offset_x": 0.0, "offset_y": 0.0,
+                                         "opacity": 1.0}
+    kinetic_wired = check_report(board, layers,
+                                 kinetic_words=kinetic_good)
+    assert kinetic_wired["passed"] and kinetic_wired["errors"] == 0
+    kinetic_wired_bad = check_report(board, layers,
+                                     kinetic_words=kinetic_bad)
+    assert not kinetic_wired_bad["passed"] \
+        and kinetic_wired_bad["errors"] == 3
+    assert all(f["rule"] == "kinetic_words"
+               for f in kinetic_wired_bad["findings"])
+    kinetic_reports = {
+        "good": kinetic_word_report(kinetic_good),
+        "bad": kinetic_word_report(kinetic_bad),
+        "frames": {
+            "fall_frame": fall_frame,
+            "spin_frame": spin_frame,
+            "frozen_frame": frozen_frame,
+        },
+    }
+    kinetic_report_path = os.path.join(OUT_DIR,
+                                       "kinetic_words_report.json")
+    with open(kinetic_report_path, "w", encoding="utf-8") as fh:
+        json.dump(kinetic_reports, fh, indent=2, ensure_ascii=False)
+    print("kinetic words report:", kinetic_report_path)
+    kinetic_sheet = _draw_kinetic_sheet(kinetic_good, kinetic_bad)
+    kinetic_sheet_path = os.path.join(OUT_DIR, "kinetic_words_sheet.png")
+    kinetic_sheet.save(kinetic_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -1271,7 +1501,8 @@ def main():
                  remake_report_path, remake_sheet_path,
                  beats_report_path, beats_sheet_path,
                  critic_report_path, critic_sheet_path,
-                 oracle_report_path, oracle_sheet_path):
+                 oracle_report_path, oracle_sheet_path,
+                 kinetic_report_path, kinetic_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

@@ -1961,6 +1961,50 @@ def test_render_oracle_wired_good_passes_bad_blocks():
                for f in report["findings"])
 
 
+def _kinetic_good_lines():
+    return [{
+        "line": "يسقط المطر ويدور الفلك ويكبر الحلم ويتوقف الزمن",
+        "words": [{"w": "يسقط", "start": 0.0, "end": 0.6},
+                  {"w": "المطر", "start": 0.6, "end": 1.2},
+                  {"w": "ويدور", "start": 1.2, "end": 1.8},
+                  {"w": "الفلك", "start": 1.8, "end": 2.4},
+                  {"w": "ويكبر", "start": 2.4, "end": 3.0},
+                  {"w": "الحلم", "start": 3.0, "end": 3.6},
+                  {"w": "ويتوقف", "start": 3.6, "end": 4.2},
+                  {"w": "الزمن", "start": 5.2, "end": 5.8}]}]
+
+
+def _kinetic_bad_lines():
+    return [{
+        "line": "توقف يدور يتكرر",
+        "words": [{"w": "توقف", "start": 0.0, "end": 0.5,
+                   "hold_s": 0.4},
+                  {"w": "يدور", "start": 0.9, "end": 1.02},
+                  {"w": "يتكرر", "start": 1.02, "end": 1.32}]}]
+
+
+def test_kinetic_words_wired_good_passes_bad_blocks():
+    from film_pipeline import kinetic_word_plan
+    good = kinetic_word_plan(_kinetic_good_lines())
+    report = check_report(_rel_board(), kinetic_words=good)
+    assert report["passed"] is True
+    assert report["errors"] == 0
+    bad = kinetic_word_plan(_kinetic_bad_lines())
+    report = check_report(_rel_board(), kinetic_words=bad)
+    assert report["passed"] is False
+    assert report["errors"] == 3
+    assert all(f["rule"] == "kinetic_words" for f in report["findings"])
+    assert any("freeze-hold-short" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("hold")
+               for f in report["findings"])
+
+
+def test_kinetic_words_rejects_non_plan():
+    _raises(ValueError, "not a kinetic_word_plan dict",
+            check_report, _rel_board(), kinetic_words={"kind": "nope"})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

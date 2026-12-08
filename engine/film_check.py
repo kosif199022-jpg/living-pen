@@ -2518,7 +2518,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      studio_review=None, diagram_layout=None,
                      state_replay=None, whiteboard_ops=None,
                      remake_workflow=None, director_beats=None,
-                     critic=None, render_oracle=None):
+                     critic=None, render_oracle=None,
+                     kinetic_words=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2583,6 +2584,10 @@ def check_storyboard(board, layers=(), shot_tests=None,
     only when all 9 invariants pass (framing, camera clearance,
     wall clipping, hero occlusion, exposure median, black level,
     blown highlights, NaN/Inf freedom, convergence).
+    ``kinetic_words`` is a
+    :func:`film_pipeline.kinetic_word_plan` dict; when given, the
+    kinetic-type rules gate shipping: every word does what it says,
+    and every freeze holds a full second.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2706,6 +2711,15 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 finding["message"],
                 finding["ways"][0] if finding["ways"] else
                 "fix the render and re-run the oracle in film_check"))
+    if kinetic_words is not None:
+        from film_pipeline import kinetic_word_check
+        for finding in kinetic_word_check(
+                kinetic_words)["findings"]:
+            findings.append(Finding(
+                "kinetic_words", finding["severity"], 0.0, 0.0, "",
+                finding["message"],
+                finding["ways"][0] if finding["ways"] else
+                "fix the kinetic words in film_pipeline"))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2718,7 +2732,7 @@ def check_report(board, layers=(), shot_tests=None,
                  diagram_layout=None, state_replay=None,
                  whiteboard_ops=None, remake_workflow=None,
                  director_beats=None, critic=None,
-                 render_oracle=None) -> dict:
+                 render_oracle=None, kinetic_words=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2734,7 +2748,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 remake_workflow=remake_workflow,
                                 director_beats=director_beats,
                                 critic=critic,
-                                render_oracle=render_oracle)
+                                render_oracle=render_oracle,
+                                kinetic_words=kinetic_words)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
