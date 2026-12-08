@@ -2532,7 +2532,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      remake_workflow=None, director_beats=None,
                      critic=None, render_oracle=None,
                      kinetic_words=None, arabic_copy=None,
-                     enhanced_lrc=None, whiteboard_paint=None):
+                     enhanced_lrc=None, whiteboard_paint=None,
+                     arabic_shaping=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2618,6 +2619,13 @@ def check_storyboard(board, layers=(), shot_tests=None,
     paint before props and background, one Lab-space colour group at
     a time, ink lines split groups, and the hand's route is the
     shorter walk.
+    ``arabic_shaping`` is a
+    :func:`film_typography.arabic_shaping_conformance_plan` dict;
+    when given, the Arabic shaping conformance rules gate shipping:
+    every probe word shapes to its hand-verified presentation forms,
+    lam-alef fuses into its ligature, tashkeel survives shaping,
+    shaping twice is a no-op, and every line breaks where the wrap
+    rules say it must.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2775,6 +2783,14 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "whiteboard_paint", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if arabic_shaping is not None:
+        from film_typography import arabic_shaping_conformance_check
+        for finding in arabic_shaping_conformance_check(
+                arabic_shaping)["findings"]:
+            findings.append(Finding(
+                "arabic_shaping", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2789,7 +2805,7 @@ def check_report(board, layers=(), shot_tests=None,
                  director_beats=None, critic=None,
                  render_oracle=None, kinetic_words=None,
                  arabic_copy=None, enhanced_lrc=None,
-                 whiteboard_paint=None) -> dict:
+                 whiteboard_paint=None, arabic_shaping=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2809,7 +2825,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 kinetic_words=kinetic_words,
                                 arabic_copy=arabic_copy,
                                 enhanced_lrc=enhanced_lrc,
-                                whiteboard_paint=whiteboard_paint)
+                                whiteboard_paint=whiteboard_paint,
+                                arabic_shaping=arabic_shaping)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

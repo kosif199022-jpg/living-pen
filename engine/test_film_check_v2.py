@@ -2086,6 +2086,47 @@ def test_arabic_copy_rejects_non_plan():
             check_report, _rel_board(), arabic_copy={"kind": "nope"})
 
 
+def _arabic_shaping_bad_plan():
+    from film_typography import (
+        ARABIC_SHAPING_LINE_BREAK_PROBES,
+        ARABIC_SHAPING_WORD_PROBES,
+        arabic_shaping_conformance_plan,
+    )
+    words = [dict(p, forms=set(p["forms"]))
+             for p in ARABIC_SHAPING_WORD_PROBES]
+    words[0] = dict(words[0], forms=frozenset({0xFEB3}))
+    breaks = [dict(p, lines=list(p["lines"]))
+              for p in ARABIC_SHAPING_LINE_BREAK_PROBES]
+    breaks[0] = dict(breaks[0],
+                     lines=["السلام عليكم ورحمة", "الله", "وبركاته"])
+    return arabic_shaping_conformance_plan(word_probes=words,
+                                           line_break_probes=breaks)
+
+
+def test_arabic_shaping_wired_good_passes_bad_blocks():
+    from film_typography import arabic_shaping_conformance_plan
+    good = arabic_shaping_conformance_plan()
+    report = check_report(_rel_board(), arabic_shaping=good)
+    assert report["passed"] is True
+    assert report["errors"] == 0
+    bad = _arabic_shaping_bad_plan()
+    report = check_report(_rel_board(), arabic_shaping=bad)
+    assert report["passed"] is False
+    assert report["errors"] == 2
+    assert all(f["rule"] == "arabic_shaping" for f in report["findings"])
+    assert any("joining-form" in f["message"]
+               for f in report["findings"])
+    assert any("line-break-count" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("fix the joining table")
+               for f in report["findings"])
+
+
+def test_arabic_shaping_rejects_non_plan():
+    _raises(ValueError, "not an arabic_shaping_conformance_plan dict",
+            check_report, _rel_board(), arabic_shaping={"kind": "nope"})
+
+
 def _enhanced_lrc_good_text():
     return ("[00:01.00]<00:01.00>يا <00:01.50>حبيبي <00:02.10>يا "
             "<00:02.60>نور\n"

@@ -58,7 +58,13 @@ from whiteboard_doodle import (whiteboard_paint_check,
                                whiteboard_paint_report,
                                whiteboard_paint_text)
 from film_typography import (arabic_copy_check, arabic_copy_plan,
-                             arabic_copy_report, arabic_copy_text)
+                             arabic_copy_report, arabic_copy_text,
+                             ARABIC_SHAPING_LINE_BREAK_PROBES,
+                             ARABIC_SHAPING_WORD_PROBES,
+                             arabic_shaping_conformance_check,
+                             arabic_shaping_conformance_plan,
+                             arabic_shaping_conformance_report,
+                             arabic_shaping_conformance_text)
 from film_export import VERTICAL_9_16, frames_to_mp4
 from film_pipeline import (director_beats_check, director_beats_frame,
                            director_beats_plan, director_beats_report,
@@ -813,6 +819,27 @@ def bad_arabic_copy():
     ], letter_spacing_px=2.0)
 
 
+def good_arabic_shaping():
+    """The fixed conformance set: 11 hand-verified probe words and
+    4 hand-computed wraps -- every probe passes, the shaper ships."""
+    return arabic_shaping_conformance_plan()
+
+
+def bad_arabic_shaping():
+    """The same set with two lies planted: سلام is expected to shape
+    to a single form, and the 20-char wrap is expected to take three
+    lines: 2 errors, joining-form + line-break-count."""
+    words = [dict(p, forms=set(p["forms"]))
+             for p in ARABIC_SHAPING_WORD_PROBES]
+    words[0] = dict(words[0], forms=frozenset({0xFEB3}))
+    breaks = [dict(p, lines=list(p["lines"]))
+              for p in ARABIC_SHAPING_LINE_BREAK_PROBES]
+    breaks[0] = dict(breaks[0],
+                     lines=["السلام عليكم ورحمة", "الله", "وبركاته"])
+    return arabic_shaping_conformance_plan(word_probes=words,
+                                           line_break_probes=breaks)
+
+
 def bad_oracle():
     """A rendered hero frame where 4 invariants fail: the hero is
     cut at the frame edge, a pipe blocks 38% of the hero, the
@@ -1169,6 +1196,70 @@ def _draw_whiteboard_paint_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: characters first, one Lab group each, "
                    "the short walk.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_arabic_shaping_sheet(good, bad):
+    """Probe words with the forms they shaped to, wraps with their
+    line counts, then the findings. A wrong expected form shows red
+    against the green pass rows."""
+    panel_w, panel_h = 540, 560
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (plan, title) in enumerate(
+            ((good, "GOOD - 15/15 probes pass, SHIPS"),
+             (bad, "BAD - wrong form + wrong break count"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        result = arabic_shaping_conformance_check(plan)
+        y = 44
+        passed_words = sum(1 for r in plan["word_probes"] if r["passed"])
+        d.text((ox + 16, y),
+               "%d/%d word probes pass"
+               % (passed_words, len(plan["word_probes"])),
+               fill=(40, 40, 40))
+        y += 22
+        for row in plan["word_probes"]:
+            mark = "OK" if row["passed"] else "FAIL"
+            colour = (46, 160, 67) if row["passed"] else (190, 40, 40)
+            _draw_mixed(d, ox + 16, y,
+                        "%s %s -> %s"
+                        % (mark, row["word"],
+                           " ".join(row["actual_forms"])),
+                        font_small, colour)
+            y += 22
+        passed_breaks = sum(1 for r in plan["line_break_probes"]
+                            if r["passed"])
+        d.text((ox + 16, y),
+               "%d/%d line-break probes pass"
+               % (passed_breaks, len(plan["line_break_probes"])),
+               fill=(40, 40, 40))
+        y += 22
+        for row in plan["line_break_probes"]:
+            mark = "OK" if row["passed"] else "FAIL"
+            colour = (46, 160, 67) if row["passed"] else (190, 40, 40)
+            d.text((ox + 16, y),
+                   "%s @%dch -> %d line(s) (expected %d)"
+                   % (mark, row["max_chars"], len(row["actual_lines"]),
+                      len(row["expected_lines"])),
+                   fill=colour)
+            y += 22
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 26
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s) -- BLOCKED" % result["errors"],
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: forms, ligatures, tashkeel and wraps "
+                   "all conform.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -1858,6 +1949,44 @@ def main():
     paint_sheet_path = os.path.join(OUT_DIR,
                                     "whiteboard_paint_sheet.png")
     paint_sheet.save(paint_sheet_path)
+
+    # 17) Arabic shaping conformance: the Pen's own shaper held to
+    #    HarfAra's discipline -- hand-verified presentation forms,
+    #    lam-alef ligatures, tashkeel kept, no double-shaping, and
+    #    the wraps land where the rules say.
+    shaping_good = good_arabic_shaping()
+    shaping_bad = bad_arabic_shaping()
+    print(arabic_shaping_conformance_text(shaping_good))
+    print()
+    print(arabic_shaping_conformance_text(shaping_bad))
+    assert arabic_shaping_conformance_check(shaping_good)["ok"] is True
+    assert arabic_shaping_conformance_check(shaping_good)["probes"] == 15
+    bad_shaping_result = arabic_shaping_conformance_check(shaping_bad)
+    assert bad_shaping_result["errors"] == 2
+    assert {f["code"] for f in bad_shaping_result["findings"]} == \
+        {"joining-form", "line-break-count"}
+    shaping_wired = check_report(board, layers,
+                                 arabic_shaping=shaping_good)
+    assert shaping_wired["passed"] and shaping_wired["errors"] == 0
+    shaping_wired_bad = check_report(board, layers,
+                                     arabic_shaping=shaping_bad)
+    assert not shaping_wired_bad["passed"] \
+        and shaping_wired_bad["errors"] == 2
+    assert all(f["rule"] == "arabic_shaping"
+               for f in shaping_wired_bad["findings"])
+    shaping_reports = {
+        "good": arabic_shaping_conformance_report(shaping_good),
+        "bad": arabic_shaping_conformance_report(shaping_bad),
+    }
+    shaping_report_path = os.path.join(OUT_DIR,
+                                       "arabic_shaping_report.json")
+    with open(shaping_report_path, "w", encoding="utf-8") as fh:
+        json.dump(shaping_reports, fh, indent=2, ensure_ascii=False)
+    print("arabic shaping report:", shaping_report_path)
+    shaping_sheet = _draw_arabic_shaping_sheet(shaping_good, shaping_bad)
+    shaping_sheet_path = os.path.join(OUT_DIR,
+                                      "arabic_shaping_sheet.png")
+    shaping_sheet.save(shaping_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -1869,7 +1998,8 @@ def main():
                  kinetic_report_path, kinetic_sheet_path,
                  arabic_report_path, arabic_sheet_path,
                  lrc_report_path, lrc_sheet_path,
-                 paint_report_path, paint_sheet_path):
+                 paint_report_path, paint_sheet_path,
+                 shaping_report_path, shaping_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

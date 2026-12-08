@@ -22,6 +22,11 @@ from film_typography import (
     arabic_copy_plan,
     arabic_copy_report,
     arabic_copy_text,
+    ARABIC_SHAPING_TARGETS,
+    arabic_shaping_conformance_check,
+    arabic_shaping_conformance_plan,
+    arabic_shaping_conformance_report,
+    arabic_shaping_conformance_text,
     ass_export_check,
     ass_karaoke_export,
     ass_karaoke_line,
@@ -774,6 +779,141 @@ def test_arabic_copy_report_counts_by_rule():
         "presentation-forms": 1, "letter-spacing-arabic": 1,
         "repeated-word": 1, "mixed-digits": 1,
         "western-punctuation": 1, "partial-tashkeel": 1}
+
+
+def test_arabic_shaping_good_ships():
+    plan = arabic_shaping_conformance_plan()
+    result = arabic_shaping_conformance_check(plan)
+    assert result["ok"] is True
+    assert result["probes"] == 15
+    assert result["passed"] == 15
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert len(plan["word_probes"]) == 11
+    assert len(plan["line_break_probes"]) == 4
+    assert all(r["passed"] for r in plan["word_probes"]
+               + plan["line_break_probes"])
+    assert "SHIPS" in arabic_shaping_conformance_text(plan)
+    report = arabic_shaping_conformance_report(plan)
+    assert report["by_code"] == {}
+    assert report["reference"]["harfara_line_breaks"] == "19346/19346"
+    assert report["reference"]["harfara_word_breaks"] == "1944/1944"
+    assert ARABIC_SHAPING_TARGETS["pass_rate"] == 1.0
+    assert ARABIC_SHAPING_TARGETS["max_unsupported"] == 0
+
+
+def test_arabic_shaping_wrong_forms():
+    plan = arabic_shaping_conformance_plan(
+        word_probes=[{"word": "سلام", "kind": "joining",
+                      "forms": frozenset({0xFEB3})}],
+        line_break_probes=[])
+    result = arabic_shaping_conformance_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "joining-form"
+    assert "U+FEB3, U+FEE1, U+FEFC" in result["findings"][0]["message"]
+    assert "BLOCKED" in arabic_shaping_conformance_text(plan)
+
+
+def test_arabic_shaping_lam_alef_and_tashkeel():
+    plan = arabic_shaping_conformance_plan(
+        word_probes=[
+            {"word": "لا", "kind": "lam_alef",
+             "forms": frozenset({0xFEFB}), "ligature": 0xFEFC},
+            {"word": "مُحَمَّد", "kind": "tashkeel",
+             "forms": frozenset({0xFEE3, 0xFEA4, 0xFEE4, 0xFEAA}),
+             "diacritics": 3}],
+        line_break_probes=[])
+    result = arabic_shaping_conformance_check(plan)
+    assert result["errors"] == 2
+    assert {f["code"] for f in result["findings"]} == \
+        {"lam-alef-ligature", "tashkeel-lost"}
+    assert any("keeps 4 of 3 diacritics" in f["message"]
+               for f in result["findings"])
+
+
+def test_arabic_shaping_unsupported_codepoint():
+    plan = arabic_shaping_conformance_plan(
+        word_probes=[{"word": "بۀت", "kind": "joining",
+                      "forms": frozenset({0xFE91, 0xFE95, 0xFE8F})}],
+        line_break_probes=[])
+    result = arabic_shaping_conformance_check(plan)
+    assert any(f["code"] == "unsupported-codepoint"
+               for f in result["findings"])
+    assert any("U+06C0" in f["message"] for f in result["findings"])
+    assert any(f["code"] == "joining-form"
+               for f in result["findings"])
+
+
+def test_arabic_shaping_line_breaks():
+    count = arabic_shaping_conformance_plan(
+        word_probes=[],
+        line_break_probes=[{
+            "text": "السلام عليكم ورحمة الله وبركاته", "max_chars": 20,
+            "lines": ["السلام عليكم ورحمة", "الله", "وبركاته"]}])
+    result = arabic_shaping_conformance_check(count)
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "line-break-count"
+    content = arabic_shaping_conformance_plan(
+        word_probes=[],
+        line_break_probes=[{
+            "text": "السلام عليكم ورحمة الله وبركاته", "max_chars": 20,
+            "lines": ["السلام عليكم", "ورحمة الله وبركاته"]}])
+    result = arabic_shaping_conformance_check(content)
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "line-break-content"
+    empty = arabic_shaping_conformance_plan(
+        word_probes=[],
+        line_break_probes=[{"text": "", "max_chars": 20, "lines": []}])
+    assert arabic_shaping_conformance_check(empty)["ok"] is True
+
+
+def test_arabic_shaping_rejects_bad_probes():
+    bad_calls = [
+        lambda: arabic_shaping_conformance_plan(
+            word_probes=[{"word": "", "kind": "joining",
+                          "forms": {0xFEB3}}], line_break_probes=[]),
+        lambda: arabic_shaping_conformance_plan(
+            word_probes=[{"word": "سلام", "kind": "weird",
+                          "forms": {0xFEB3}}], line_break_probes=[]),
+        lambda: arabic_shaping_conformance_plan(
+            word_probes=[{"word": "سلام", "kind": "joining"}],
+            line_break_probes=[]),
+        lambda: arabic_shaping_conformance_plan(
+            word_probes=[{"word": "لا", "kind": "lam_alef",
+                          "forms": {0xFEFB}}], line_break_probes=[]),
+        lambda: arabic_shaping_conformance_plan(
+            word_probes=[],
+            line_break_probes=[{"text": "x", "max_chars": 0,
+                                "lines": []}]),
+        lambda: arabic_shaping_conformance_check({"kind": "nope"}),
+    ]
+    for call in bad_calls:
+        try:
+            call()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("expected ValueError")
+
+
+def test_arabic_shaping_report_counts_by_code():
+    plan = arabic_shaping_conformance_plan(
+        word_probes=[
+            {"word": "سلام", "kind": "joining",
+             "forms": frozenset({0xFEB3})},
+            {"word": "بۀت", "kind": "joining",
+             "forms": frozenset({0xFE91})}],
+        line_break_probes=[{
+            "text": "السلام عليكم ورحمة الله وبركاته", "max_chars": 20,
+            "lines": ["السلام عليكم ورحمة", "الله", "وبركاته"]}])
+    report = arabic_shaping_conformance_report(plan)
+    assert report["errors"] == 5
+    assert report["by_code"] == {
+        "joining-form": 3, "unsupported-codepoint": 1,
+        "line-break-count": 1}
+    assert report["probes"] == 3
+    assert report["passed"] == 0
 
 
 if __name__ == "__main__":

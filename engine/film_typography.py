@@ -1584,3 +1584,322 @@ def arabic_copy_text(plan):
         where = "line %d" % f["line"] if f["line"] is not None else "plan"
         lines.append("%s [%s] %s" % (where, f["code"], f["message"]))
     return "\n".join(lines)
+
+
+# --------------------------------------- Arabic shaping conformance
+# HarfAra (harfara/harfara, MIT source + UNICODE LICENSE V3 for ucd/)
+# holds Arabic shaping to a conformance floor: shaping diffed against
+# HarfBuzz, 19,346/19,346 line breaks, 1944/1944 + 512/512
+# word/sentence breaks, joining/cursive tests. The Pen cannot run
+# HarfBuzz, but it can hold its own shaper (arabic_shape.shape) to the
+# same discipline: a fixed probe set whose expected presentation forms
+# were hand-verified against the Unicode joining rules, lam-alef
+# ligatures, tashkeel preservation, no double-shaping, and line-break
+# counts from wrap_caption. Targets are 100% -- correctness is a
+# floor, not a score. V language bars any code port; the numbers and
+# the discipline are the value.
+
+# One probe per word: the expected presentation forms, as a set of
+# code points (visual order is reversed for RTL, so the check compares
+# multisets, never the string). Hand-verified against the Unicode
+# joining rules: سلام س initial U+FEB3 + lam-alef final U+FEFC + م
+# isolated U+FEE1; كتاب ك initial + ت medial + ا final + ب isolated;
+# رأيت ر and أ isolated (right-joining only) + ي initial + ت final;
+# بسم ب initial + س medial + م final; الله ا isolated + ل initial +
+# ل medial + ه final; محمد م initial + ح medial + م medial + د final;
+# بيت ب initial + ي medial + ت final; قلب ق initial + ل medial + ب
+# final; لا is the isolated lam-alef ligature U+FEFB; السلام carries
+# the final ligature U+FEFC; مُحَمَّد keeps all 4 diacritics.
+ARABIC_SHAPING_WORD_PROBES = (
+    {"word": "سلام", "kind": "joining",
+     "forms": frozenset({0xFEB3, 0xFEFC, 0xFEE1})},
+    {"word": "كتاب", "kind": "joining",
+     "forms": frozenset({0xFEDB, 0xFE98, 0xFE8E, 0xFE8F})},
+    {"word": "رأيت", "kind": "joining",
+     "forms": frozenset({0xFEAD, 0xFE83, 0xFEF3, 0xFE96})},
+    {"word": "بسم", "kind": "joining",
+     "forms": frozenset({0xFE91, 0xFEB4, 0xFEE2})},
+    {"word": "الله", "kind": "joining",
+     "forms": frozenset({0xFE8D, 0xFEDF, 0xFEE0, 0xFEEA})},
+    {"word": "محمد", "kind": "joining",
+     "forms": frozenset({0xFEE3, 0xFEA4, 0xFEE4, 0xFEAA})},
+    {"word": "بيت", "kind": "joining",
+     "forms": frozenset({0xFE91, 0xFEF4, 0xFE96})},
+    {"word": "قلب", "kind": "joining",
+     "forms": frozenset({0xFED7, 0xFEE0, 0xFE90})},
+    {"word": "لا", "kind": "lam_alef",
+     "forms": frozenset({0xFEFB}), "ligature": 0xFEFB},
+    {"word": "السلام", "kind": "lam_alef",
+     "forms": frozenset({0xFE8D, 0xFEDF, 0xFEB4, 0xFEFC, 0xFEE1}),
+     "ligature": 0xFEFC},
+    {"word": "مُحَمَّد", "kind": "tashkeel",
+     "forms": frozenset({0xFEE3, 0xFEA4, 0xFEE4, 0xFEAA}),
+     "diacritics": 4},
+)
+
+# Line-break probes: expected wraps hand-computed from wrap_caption's
+# documented rules (greedy fit, words never split, a lone final word
+# joins the previous line when the stretched line stays within ~50).
+ARABIC_SHAPING_LINE_BREAK_PROBES = (
+    {"text": "السلام عليكم ورحمة الله وبركاته", "max_chars": 20,
+     "lines": ["السلام عليكم ورحمة", "الله وبركاته"]},
+    {"text": "السلام عليكم ورحمة الله وبركاته", "max_chars": 10,
+     "lines": ["السلام", "عليكم", "ورحمة الله وبركاته"]},
+    {"text": "بسم الله الرحمن الرحيم", "max_chars": 42,
+     "lines": ["بسم الله الرحمن الرحيم"]},
+    {"text": "", "max_chars": 20, "lines": []},
+)
+
+ARABIC_SHAPING_TARGETS = {
+    "pass_rate": 1.0,
+    "max_unsupported": 0,
+    "word_probes": len(ARABIC_SHAPING_WORD_PROBES),
+    "line_break_probes": len(ARABIC_SHAPING_LINE_BREAK_PROBES),
+    "reference_line_breaks": (19346, 19346),
+    "reference_word_breaks": (1944, 1944),
+    "reference_sentence_breaks": (512, 512),
+    "reference": "harfara/harfara (MIT), HarfBuzz-diffed",
+}
+
+_ARABIC_SHAPING_CODES = {
+    "joining-form": "error",
+    "lam-alef-ligature": "error",
+    "tashkeel-lost": "error",
+    "unsupported-codepoint": "error",
+    "double-shape": "error",
+    "line-break-count": "error",
+    "line-break-content": "error",
+}
+
+
+def _shaping_probe_forms(visual):
+    """Presentation-form code points in a shaped visual string."""
+    return sorted({ord(ch) for ch in visual
+                   if 0xFB50 <= ord(ch) <= 0xFDFF
+                   or 0xFE70 <= ord(ch) <= 0xFEFF})
+
+
+def _shaping_probe_diacritics(text):
+    return sum(1 for ch in text if _is_diacritic(ch))
+
+
+def _shaping_probe_row(probe, index):
+    """Run one word probe through arabic_shape.shape; return its row."""
+    from arabic_shape import shape
+    word = probe["word"]
+    shaped = shape(word)
+    visual = shaped["visual"]
+    actual_forms = _shaping_probe_forms(visual)
+    expected_forms = sorted(probe["forms"])
+    row = {"index": index, "kind": probe["kind"], "word": word,
+           "expected_forms": ["U+%04X" % cp for cp in expected_forms],
+           "actual_forms": ["U+%04X" % cp for cp in actual_forms],
+           "unsupported": list(shaped["unsupported"]),
+           "findings": []}
+    if probe["kind"] == "tashkeel":
+        row["diacritics_expected"] = probe["diacritics"]
+        row["diacritics_actual"] = _shaping_probe_diacritics(visual)
+    if probe["kind"] == "lam_alef":
+        row["ligature"] = "U+%04X" % probe["ligature"]
+
+    def add(code, message, hint):
+        row["findings"].append(
+            {"probe": index, "code": code,
+             "severity": _ARABIC_SHAPING_CODES[code],
+             "message": message, "hint": hint})
+
+    if actual_forms != expected_forms:
+        add("joining-form",
+            "%r shaped to %s, expected %s"
+            % (word, ", ".join("U+%04X" % cp for cp in actual_forms)
+               or "nothing",
+               ", ".join("U+%04X" % cp for cp in expected_forms)),
+            "fix the joining table in arabic_shape; the probe is "
+            "hand-verified against the Unicode joining rules")
+    unshaped = [ch for ch in visual if _is_arabic_letter(ch)]
+    if unshaped:
+        add("joining-form",
+            "%r leaves logical letters unshaped: %s"
+            % (word, ", ".join("U+%04X" % ord(ch) for ch in unshaped)),
+            "every Arabic letter must reach a presentation form")
+    if probe["kind"] == "lam_alef" \
+            and chr(probe["ligature"]) not in visual:
+        add("lam-alef-ligature",
+            "%r has no lam-alef ligature U+%04X"
+            % (word, probe["ligature"]),
+            "lam + alef must fuse into one ligature glyph")
+    if probe["kind"] == "tashkeel" \
+            and row["diacritics_actual"] != probe["diacritics"]:
+        add("tashkeel-lost",
+            "%r keeps %d of %d diacritics"
+            % (word, row["diacritics_actual"], probe["diacritics"]),
+            "tashkeel rides with its base letter through shaping")
+    if shaped["unsupported"]:
+        add("unsupported-codepoint",
+            "%r has unsupported code points: %s"
+            % (word, ", ".join(shaped["unsupported"])),
+            "add the missing joining forms to arabic_shape, or "
+            "reject the character before shaping")
+    reshaped = shape(visual)
+    if reshaped["changed"] or reshaped["visual"] != visual:
+        add("double-shape",
+            "%r shapes twice: second pass changes the output"
+            % word,
+            "shaping already-shaped text must be a no-op")
+    row["passed"] = not row["findings"]
+    return row
+
+
+def _shaping_break_row(probe, index):
+    """Run one line-break probe through wrap_caption; return its row."""
+    actual = wrap_caption(probe["text"], probe["max_chars"])
+    expected = list(probe["lines"])
+    row = {"index": index, "text": probe["text"],
+           "max_chars": probe["max_chars"],
+           "expected_lines": expected, "actual_lines": actual,
+           "findings": []}
+
+    def add(code, message, hint):
+        row["findings"].append(
+            {"probe": index, "code": code,
+             "severity": _ARABIC_SHAPING_CODES[code],
+             "message": message, "hint": hint})
+
+    if len(actual) != len(expected):
+        add("line-break-count",
+            "%d line(s) for %r at %d chars, expected %d"
+            % (len(actual), probe["text"], probe["max_chars"],
+               len(expected)),
+            "fix wrap_caption; the expected wrap is hand-computed "
+            "from its documented rules")
+    elif actual != expected:
+        add("line-break-content",
+            "wrap of %r at %d chars is %r, expected %r"
+            % (probe["text"], probe["max_chars"], actual, expected),
+            "a word moved to the wrong line; check the greedy fit "
+            "and the last-word stretch rule")
+    split = [w for line in actual for w in line.split()
+             if w not in probe["text"].split()]
+    if split:
+        add("line-break-content",
+            "wrap splits a word: %r" % split[0],
+            "words are never split across lines")
+    row["passed"] = not row["findings"]
+    return row
+
+
+def arabic_shaping_conformance_plan(word_probes=None,
+                                     line_break_probes=None):
+    """Run the Pen's shaper over the Arabic shaping conformance set.
+
+    ``word_probes`` / ``line_break_probes`` default to the fixed
+    hand-verified sets; callers may pass their own probes of the same
+    shape (word probes need ``word``, ``kind`` and ``forms``; lam-alef
+    probes also need ``ligature``, tashkeel probes ``diacritics``;
+    line-break probes need ``text``, ``max_chars`` and ``lines``).
+    Every finding is an error: correctness is a floor, so the plan
+    ships only when every probe passes.
+    """
+    if word_probes is None:
+        word_probes = ARABIC_SHAPING_WORD_PROBES
+    if line_break_probes is None:
+        line_break_probes = ARABIC_SHAPING_LINE_BREAK_PROBES
+    word_rows, findings = [], []
+    for i, probe in enumerate(word_probes):
+        if not isinstance(probe, dict) or not isinstance(
+                probe.get("word"), str) or not probe["word"]:
+            raise ValueError("word probe %d needs a non-empty 'word'"
+                             % i)
+        if probe.get("kind") not in ("joining", "lam_alef", "tashkeel"):
+            raise ValueError(
+                "word probe %d kind must be joining, lam_alef or "
+                "tashkeel" % i)
+        forms = probe.get("forms")
+        if not isinstance(forms, (set, frozenset)) or not forms \
+                or not all(isinstance(cp, int) for cp in forms):
+            raise ValueError(
+                "word probe %d needs 'forms' as a non-empty set of "
+                "code points" % i)
+        probe = dict(probe, forms=frozenset(forms))
+        if probe["kind"] == "lam_alef" \
+                and not isinstance(probe.get("ligature"), int):
+            raise ValueError(
+                "lam_alef probe %d needs an int 'ligature'" % i)
+        if probe["kind"] == "tashkeel" \
+                and not isinstance(probe.get("diacritics"), int):
+            raise ValueError(
+                "tashkeel probe %d needs an int 'diacritics'" % i)
+        row = _shaping_probe_row(probe, i)
+        word_rows.append(row)
+        findings.extend(row["findings"])
+    break_rows = []
+    for i, probe in enumerate(line_break_probes):
+        if not isinstance(probe, dict) or not isinstance(
+                probe.get("text"), str) \
+                or not isinstance(probe.get("max_chars"), int) \
+                or probe["max_chars"] <= 0 \
+                or not isinstance(probe.get("lines"), (list, tuple)):
+            raise ValueError(
+                "line-break probe %d needs 'text', a positive "
+                "'max_chars' and a 'lines' list" % i)
+        row = _shaping_break_row(probe, i)
+        break_rows.append(row)
+        findings.extend(row["findings"])
+    passed = sum(1 for r in word_rows + break_rows if r["passed"])
+    total = len(word_rows) + len(break_rows)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    return {"kind": "arabic_shaping_conformance",
+            "targets": dict(ARABIC_SHAPING_TARGETS),
+            "word_probes": word_rows,
+            "line_break_probes": break_rows,
+            "findings": findings,
+            "probes": total, "passed": passed,
+            "errors": errors, "warnings": 0,
+            "ok": errors == 0 and total > 0}
+
+
+def arabic_shaping_conformance_check(plan):
+    """Validate an :func:`arabic_shaping_conformance_plan` dict."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "arabic_shaping_conformance":
+        raise ValueError("not an arabic_shaping_conformance_plan dict")
+    findings = plan.get("findings", [])
+    errors = sum(1 for f in findings if f.get("severity") == "error")
+    warnings = sum(1 for f in findings
+                   if f.get("severity") == "warning")
+    return {"ok": errors == 0 and plan.get("probes", 0) > 0,
+            "errors": errors, "warnings": warnings,
+            "probes": plan.get("probes", 0),
+            "passed": plan.get("passed", 0),
+            "findings": findings}
+
+
+def arabic_shaping_conformance_report(plan):
+    """Gate result + per-code counts + reference numbers for one plan."""
+    result = arabic_shaping_conformance_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["reference"] = {
+        "harfara_line_breaks": "%d/%d"
+        % ARABIC_SHAPING_TARGETS["reference_line_breaks"],
+        "harfara_word_breaks": "%d/%d"
+        % ARABIC_SHAPING_TARGETS["reference_word_breaks"],
+        "harfara_sentence_breaks": "%d/%d"
+        % ARABIC_SHAPING_TARGETS["reference_sentence_breaks"],
+        "source": ARABIC_SHAPING_TARGETS["reference"]}
+    result["text"] = arabic_shaping_conformance_text(plan)
+    return result
+
+
+def arabic_shaping_conformance_text(plan):
+    """One-line summary + one line per finding."""
+    result = arabic_shaping_conformance_check(plan)
+    lines = ["arabic shaping: %d/%d probes pass, %d error(s) — %s"
+             % (result["passed"], result["probes"], result["errors"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("probe %d [%s] %s"
+                     % (f["probe"], f["code"], f["message"]))
+    return "\n".join(lines)
