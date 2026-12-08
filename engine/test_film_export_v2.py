@@ -14,10 +14,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_export import (  # noqa: E402
     LOUDNORM_LRA, LOUDNORM_TP, MASTER_LUFS, NARRATION_LUFS,
-    ONE_PIECE_MANY_FORMATS, QUIET_MIX_LUFS, YOUTUBE_H264, YOUTUBE_H265,
+    ONE_PIECE_MANY_FORMATS, QUIET_MIX_LUFS, TIKTOK_HD_60,
+    TIKTOK_HD_120, TIKTOK_HD_MAX_SIZE_BYTES, YOUTUBE_H264, YOUTUBE_H265,
     delivery_loudnorm_command, export_preset, ffprobe_info,
     frames_to_mp4, loudnorm_apply_filter, loudnorm_measure_filter,
-    reframe_plan, verify_loop, youtube_export_command,
+    reframe_plan, tiktok_hd_downsample_command, tiktok_hd_plan,
+    verify_loop, verify_tiktok_hd, youtube_export_command,
 )
 from film_check import loop_plan, loopcheck  # noqa: E402
 
@@ -303,6 +305,162 @@ def test_frames_to_mp4_loop_gate_encodes_good_refuses_bad():
         except ValueError as e:
             assert "loop check failed" in str(e)
         assert not os.path.exists(refused)
+
+
+def test_tiktok_hd_120_preset_values():
+    assert TIKTOK_HD_120["width"] == 1080
+    assert TIKTOK_HD_120["height"] == 1920
+    assert TIKTOK_HD_120["fps"] == 120
+    assert TIKTOK_HD_120["crf"] == 14
+    assert TIKTOK_HD_120["audio_bitrate"] == "320k"
+    assert TIKTOK_HD_120["audio_rate"] == 48000
+    assert TIKTOK_HD_120["color_primaries"] == "bt709"
+    assert TIKTOK_HD_120["encoder_preset"] == "slow"
+
+
+def test_tiktok_hd_60_preset_values():
+    assert TIKTOK_HD_60["width"] == 1080
+    assert TIKTOK_HD_60["height"] == 1920
+    assert TIKTOK_HD_60["fps"] == 60
+    assert TIKTOK_HD_60["profile"] == "high"
+    assert TIKTOK_HD_60["level"] == "4.2"
+    assert TIKTOK_HD_60["encoder_preset"] == "slow"
+    assert TIKTOK_HD_60["crf"] == 15
+    assert TIKTOK_HD_60["maxrate"] == "15M"
+    assert TIKTOK_HD_60["bufsize"] == "24M"
+    assert TIKTOK_HD_60["gop"] == 120
+    assert TIKTOK_HD_60["keyint_min"] == 120
+    assert TIKTOK_HD_60["sc_threshold"] == 0
+    assert TIKTOK_HD_60["bf"] == 2
+    assert TIKTOK_HD_60["x264_params"] == (
+        "aq-mode=3:aq-strength=1.1:deblock=-1,-1:psy-rd=1.05,0.10")
+    assert TIKTOK_HD_60["video_filter"] == "unsharp=3:3:0.32:3:3:0.0"
+    assert TIKTOK_HD_60["audio_bitrate"] == "256k"
+    assert TIKTOK_HD_60["audio_rate"] == 48000
+    assert TIKTOK_HD_60["audio_channels"] == 2
+    assert TIKTOK_HD_MAX_SIZE_BYTES == 72 * 1024 * 1024
+
+
+def test_tiktok_hd_plan_shape():
+    plan = tiktok_hd_plan()
+    assert plan["archive"]["fps"] == 120
+    assert plan["delivery"]["fps"] == 60
+    assert plan["archive"]["fps"] == 2 * plan["delivery"]["fps"]
+    assert plan["max_size_bytes"] == 72 * 1024 * 1024
+    assert plan["archive_suffix"] == "_120fps_fhd.mp4"
+    assert plan["delivery_suffix"] == "_TIKTOK_HD_60FPS.mp4"
+    assert "tmix=frames=2" in plan["downsample_filter"]
+    assert "select='not(mod(n,2))'" in plan["downsample_filter"]
+    budgeted = tiktok_hd_plan(60.0)
+    assert budgeted["duration_s"] == 60.0
+    # 72 MiB over 60 s is ~10.07 Mb/s of headroom.
+    assert abs(budgeted["delivery_budget_mbps"] - 10.066) < 0.01
+    try:
+        tiktok_hd_plan(0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("zero duration accepted")
+
+
+def test_export_preset_tiktok():
+    assert export_preset("tiktok-hd-120")["fps"] == 120
+    assert export_preset("tiktok-hd-60")["fps"] == 60
+    assert export_preset("tiktok-hd-60")["crf"] == 15
+
+
+def test_tiktok_hd_downsample_command():
+    cmd = tiktok_hd_downsample_command("master.mp4", "out.mp4")
+    assert cmd[:3] == ["ffmpeg", "-y", "-i"]
+    joined = " ".join(cmd)
+    assert "tmix=frames=2:weights='2 1'" in joined
+    assert "select='not(mod(n,2))'" in joined
+    assert "unsharp=3:3:0.32:3:3:0.0" in joined
+    assert "-threads" in cmd and cmd[cmd.index("-threads") + 1] == "1"
+    assert "high" in cmd and "4.2" in cmd and "slow" in cmd
+    assert "15" in cmd and "15M" in cmd and "24M" in cmd
+    assert "120" in cmd and "bt709" in cmd
+    assert "aq-mode=3" in joined and "psy-rd=1.05,0.10" in joined
+    assert "+faststart" in cmd and "+bitexact" in cmd
+    assert "isom" in cmd and "-1" in cmd  # map_metadata -1
+    assert cmd[-1] == "out.mp4"
+
+
+def test_tiktok_hd_downsample_command_with_audio():
+    cmd = tiktok_hd_downsample_command("master.mp4", "out.mp4",
+                                       audio_path="mix.wav")
+    assert "mix.wav" in cmd
+    assert "256k" in cmd and "48000" in cmd
+    assert cmd[cmd.index("-ac") + 1] == "2"
+
+
+def _tiktok_frames(n=6, w=270, h=480):
+    out = []
+    for i in range(n):
+        f = np.zeros((h, w, 3), dtype=np.uint8)
+        f[:, :, 0] = 30 + i * 8
+        f[:, :, 1] = 120
+        f[:, :, 2] = 200 - i * 6
+        f[100 + i * 10:140 + i * 10, 100:170] = (255, 220, 120)
+        out.append(f)
+    return out
+
+
+def test_frames_to_mp4_tiktok_60_small():
+    """The 60 fps preset wires through frames_to_mp4 (small canvas)."""
+    preset = dict(TIKTOK_HD_60)
+    preset["width"] = 270
+    preset["height"] = 480
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "tiktok60.mp4")
+        frames_to_mp4(_tiktok_frames(), out, preset)
+        info = ffprobe_info(out)
+        assert info["fps"] == 60.0, info
+        assert info["video_codec"] == "h264"
+        assert info["profile"] == "High", info
+        assert info["level"] is not None and info["level"] <= 42, info
+        assert info["color_primaries"] == "bt709", info
+        assert info["color_space"] == "bt709", info
+
+
+def test_tiktok_hd_end_to_end_full_res():
+    """120 fps master -> tmix downsample -> verify_tiktok_hd passes."""
+    import subprocess
+
+    with tempfile.TemporaryDirectory() as d:
+        master = os.path.join(d, "clip_120fps_fhd.mp4")
+        frames = []
+        for i in range(12):
+            f = np.zeros((1920, 1080, 3), dtype=np.uint8)
+            f[:, :, 0] = 30 + i * 8
+            f[:, :, 1] = 120
+            f[:, :, 2] = 200 - i * 6
+            f[400 + i * 40:480 + i * 40, 300:500] = (255, 220, 120)
+            frames.append(f)
+        frames_to_mp4(frames, master, TIKTOK_HD_120)
+        minfo = ffprobe_info(master)
+        assert minfo["fps"] == 120.0, minfo
+        assert minfo["width"] == 1080 and minfo["height"] == 1920
+        delivery = os.path.join(d, "clip_TIKTOK_HD_60FPS.mp4")
+        cmd = tiktok_hd_downsample_command(master, delivery)
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE)
+        assert proc.returncode == 0, proc.stderr.decode(
+            "utf-8", "replace")[-2000:]
+        report = verify_tiktok_hd(delivery, min_duration_s=0.05)
+        assert report["ok"], report
+        assert report["info"]["size_bytes"] < TIKTOK_HD_MAX_SIZE_BYTES
+        assert abs(report["info"]["duration_s"] - 0.1) < 0.05, report
+
+
+def test_verify_tiktok_hd_rejects_wrong_size():
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "small.mp4")
+        frames_to_mp4(_stable_frames(), out, _stable_preset())
+        report = verify_tiktok_hd(out)
+        assert report["ok"] is False
+        assert report["checks"]["resolution"] is False
+        assert report["checks"]["fps"] is False
 
 
 if __name__ == "__main__":

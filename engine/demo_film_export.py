@@ -3,7 +3,10 @@
 Run:  python3 demo_film_export.py
 Out:  film_demo_out/export_demo.mp4 (12 frames, small preset) + report,
       film_demo_out/export_loop_demo.mp4 (12-frame hold loop, checked
-      with loopcheck before encoding) + export_loop_report.json.
+      with loopcheck before encoding) + export_loop_report.json,
+      film_demo_out/tiktok_hd_120_master.mp4 (60 frames, 120 fps) +
+      film_demo_out/tiktok_hd_60_delivery.mp4 (tmix 2:1 downsample)
+      + tiktok_hd_report.json.
 """
 import hashlib
 import json
@@ -88,6 +91,56 @@ def main():
                   fh, indent=2, sort_keys=True)
     print("wrote", loop_out, sha)
     print("wrote", report_path)
+
+    # --- TikTok HD two-master delivery (lyricsenrai model) -----------
+    # A 120 fps archive master, then the tmix 2:1 downsample to a
+    # 60 fps delivery, verified against the delivery spec.
+    import subprocess
+
+    from film_export import (TIKTOK_HD_120, TIKTOK_HD_60,
+                             tiktok_hd_downsample_command,
+                             tiktok_hd_plan, verify_tiktok_hd)
+    plan = tiktok_hd_plan(0.5)
+    master_frames = []
+    for i in range(60):
+        f = np.zeros((1920, 1080, 3), dtype=np.uint8)
+        f[:, :, 0] = 30 + i * 2
+        f[:, :, 1] = 120
+        f[:, :, 2] = 200 - i
+        f[400 + i * 12:480 + i * 12, 300:500] = (255, 220, 120)
+        master_frames.append(f)
+    master_out = os.path.join(OUT_DIR, "tiktok_hd_120_master.mp4")
+    frames_to_mp4(master_frames, master_out, TIKTOK_HD_120)
+    master_info = ffprobe_info(master_out)
+    print("tiktok master:", master_info["fps"], "fps",
+          master_info["width"], "x", master_info["height"])
+    assert master_info["fps"] == 120.0, master_info
+    delivery_out = os.path.join(OUT_DIR, "tiktok_hd_60_delivery.mp4")
+    cmd = tiktok_hd_downsample_command(master_out, delivery_out)
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE)
+    assert proc.returncode == 0, proc.stderr.decode(
+        "utf-8", "replace")[-2000:]
+    delivery_info = ffprobe_info(delivery_out)
+    check = verify_tiktok_hd(delivery_out, min_duration_s=0.4)
+    print("tiktok delivery:", check["ok"], check["checks"])
+    assert check["ok"], check
+    with open(delivery_out, "rb") as fh:
+        delivery_sha = hashlib.sha256(fh.read()).hexdigest()
+    with open(master_out, "rb") as fh:
+        master_sha = hashlib.sha256(fh.read()).hexdigest()
+    tiktok_report_path = os.path.join(OUT_DIR, "tiktok_hd_report.json")
+    with open(tiktok_report_path, "w", encoding="utf-8") as fh:
+        json.dump({"plan": plan,
+                   "master_sha256": master_sha,
+                   "delivery_sha256": delivery_sha,
+                   "master_ffprobe": master_info,
+                   "delivery_ffprobe": delivery_info,
+                   "verify": check["checks"]},
+                  fh, indent=2, sort_keys=True)
+    print("wrote", master_out, master_sha)
+    print("wrote", delivery_out, delivery_sha)
+    print("wrote", tiktok_report_path)
     return 0
 
 

@@ -45,6 +45,15 @@ __all__ = [
     "loudnorm_measure_filter",
     "loudnorm_apply_filter",
     "delivery_loudnorm_command",
+    # TikTok HD two-master delivery (enraidev/lyricsenrai study):
+    # a 120 fps archive master downsampled to a 60 fps delivery.
+    "TIKTOK_HD_120",
+    "TIKTOK_HD_60",
+    "TIKTOK_HD_MAX_SIZE_BYTES",
+    "TIKTOK_HD_DOWNSAMPLE_FILTER",
+    "tiktok_hd_plan",
+    "tiktok_hd_downsample_command",
+    "verify_tiktok_hd",
     # Loop verification (motion-launch-videos loopcheck model):
     # a looping reel is checked before it is encoded.
     "verify_loop",
@@ -209,6 +218,166 @@ def delivery_loudnorm_command(input_path, output_path, measured,
             "-c:a", "aac", "-b:a", "192k", str(output_path)]
 
 
+# ---------------------------------------------------------------------------
+# TikTok HD delivery (enraidev/lyricsenrai study, MIT): two masters.
+#
+# Archive master ``*_120fps_fhd.mp4``: 1080x1920 at 120 fps, CRF 14,
+# AAC 320 kb/s. Delivery ``*_TIKTOK_HD_60FPS.mp4``: the same frames
+# downsampled 120 -> 60 fps with a 2:1 weighted shutter blend
+# (tmix), micro-sharpened, H.264 High Profile Level 4.2, preset
+# slow, CRF 15, capped at 15 Mb/s (24 Mb/s buffer), GOP 120,
+# bt709 colour, AAC-LC 256 kb/s at 48 kHz stereo, faststart, and
+# under the 72 MB Android wall. No paid service, ffmpeg only.
+# ---------------------------------------------------------------------------
+
+TIKTOK_HD_MAX_SIZE_BYTES = 72 * 1024 * 1024
+TIKTOK_HD_120 = {"width": 1080, "height": 1920, "fps": 120,
+                 "vcodec": "libx264", "pix_fmt": "yuv420p",
+                 "crf": 14, "acodec": "aac", "audio_bitrate": "320k",
+                 "audio_rate": 48000,
+                 "color_primaries": "bt709", "color_trc": "bt709",
+                 "colorspace": "bt709", "color_range": "tv",
+                 "encoder_preset": "slow"}
+TIKTOK_HD_60 = {"width": 1080, "height": 1920, "fps": 60,
+                "vcodec": "libx264", "pix_fmt": "yuv420p",
+                "crf": 15, "acodec": "aac", "audio_bitrate": "256k",
+                "audio_rate": 48000, "audio_channels": 2,
+                "profile": "high", "level": "4.2",
+                "encoder_preset": "slow",
+                "maxrate": "15M", "bufsize": "24M",
+                "gop": 120, "keyint_min": 120, "sc_threshold": 0,
+                "bf": 2,
+                "x264_params": ("aq-mode=3:aq-strength=1.1:"
+                                "deblock=-1,-1:psy-rd=1.05,0.10"),
+                "video_filter": "unsharp=3:3:0.32:3:3:0.0",
+                "color_primaries": "bt709", "color_trc": "bt709",
+                "colorspace": "bt709", "color_range": "tv"}
+_PRESETS["tiktok-hd-120"] = TIKTOK_HD_120
+_PRESETS["tiktok-hd-60"] = TIKTOK_HD_60
+
+# 120 -> 60 fps shutter blend: tmix blends each frame pair 2:1,
+# select keeps every second frame, unsharp micro-sharpens.
+TIKTOK_HD_DOWNSAMPLE_FILTER = (
+    "tmix=frames=2:weights='2 1',select='not(mod(n,2))',"
+    "unsharp=3:3:0.32:3:3:0.0")
+
+
+def tiktok_hd_plan(duration_s=None):
+    """Two-master TikTok HD delivery plan (JSON-able).
+
+    ``{"archive", "delivery", "downsample_filter",
+    "max_size_bytes", "archive_suffix", "delivery_suffix"}`` — the
+    archive is the 120 fps master, the delivery is the 60 fps
+    downsample, and the delivery must stay under 72 MB. With
+    ``duration_s`` the plan also carries the delivery bitrate
+    budget in Mb/s implied by the 72 MB wall.
+    """
+    plan = {"archive": dict(TIKTOK_HD_120),
+            "delivery": dict(TIKTOK_HD_60),
+            "downsample_filter": TIKTOK_HD_DOWNSAMPLE_FILTER,
+            "max_size_bytes": TIKTOK_HD_MAX_SIZE_BYTES,
+            "archive_suffix": "_120fps_fhd.mp4",
+            "delivery_suffix": "_TIKTOK_HD_60FPS.mp4"}
+    if duration_s is not None:
+        if float(duration_s) <= 0:
+            raise ValueError("duration_s must be positive")
+        plan["duration_s"] = float(duration_s)
+        plan["delivery_budget_mbps"] = round(
+            TIKTOK_HD_MAX_SIZE_BYTES * 8 / float(duration_s)
+            / 1_000_000, 3)
+    return plan
+
+
+def tiktok_hd_downsample_command(master_path, output_path,
+                                 audio_path=None):
+    """ffmpeg command: 120 fps archive master -> 60 fps TikTok HD.
+
+    Applies the 2:1 tmix shutter blend, drops every second frame,
+    micro-sharpens, and encodes H.264 High at Level 4.2, preset
+    slow, CRF 15, maxrate 15M / bufsize 24M, GOP 120, bt709,
+    AAC-LC 256 kb/s 48 kHz stereo, faststart, metadata stripped.
+    Does not run it. Single-threaded, like every other export in
+    this module, so the encode is byte-stable.
+    """
+    cmd = ["ffmpeg", "-y", "-i", str(master_path)]
+    if audio_path:
+        cmd += ["-i", str(audio_path)]
+    cmd += ["-vf", TIKTOK_HD_DOWNSAMPLE_FILTER,
+            "-r", "60", "-vsync", "cfr",
+            "-c:v", "libx264", "-threads", "1",
+            "-profile:v", "high", "-level", "4.2",
+            "-preset", "slow", "-crf", "15",
+            "-maxrate", "15M", "-bufsize", "24M",
+            "-g", "120", "-keyint_min", "120",
+            "-sc_threshold", "0", "-bf", "2",
+            # Colour through x264-params too: ffmpeg 8.1.2 drops
+            # -color_primaries/-color_trc from x264's VUI (only
+            # -colorspace/-color_range land), so without this the
+            # delivery fails verify_tiktok_hd's colour check.
+            "-x264-params", (TIKTOK_HD_60["x264_params"]
+                             + ":colorprim=bt709:transfer=bt709"
+                             ":colormatrix=bt709"),
+            "-pix_fmt", "yuv420p",
+            "-color_primaries", "bt709", "-color_trc", "bt709",
+            "-colorspace", "bt709", "-color_range", "tv"]
+    if audio_path:
+        cmd += ["-map", "0:v:0", "-map", "1:a:0",
+                "-c:a", "aac", "-b:a", "256k", "-ar", "48000",
+                "-ac", "2"]
+    cmd += ["-movflags", "+faststart", "-map_metadata", "-1",
+            "-fflags", "+bitexact", "-brand", "isom",
+            str(output_path)]
+    return cmd
+
+
+def _faststart_ok(path):
+    """True when the moov atom sits before the mdat atom."""
+    with open(path, "rb") as fh:
+        head = fh.read(8 * 1024 * 1024)
+    moov = head.find(b"moov")
+    mdat = head.find(b"mdat")
+    return moov != -1 and (mdat == -1 or moov < mdat)
+
+
+def verify_tiktok_hd(path, expect_audio=False, min_duration_s=0.0):
+    """Verify a file against the TikTok HD 60 fps delivery spec.
+
+    Returns ``{"ok", "checks", "info"}`` with one named boolean
+    per rule: 1080x1920, 60 fps, H.264 High at Level <= 4.2, bt709
+    colour, AAC 48 kHz stereo when audio is expected, under the
+    72 MB wall, and moov before mdat (faststart).
+    """
+    info = ffprobe_info(path)
+    checks = {
+        "exists": os.path.exists(path),
+        "resolution": (info["width"] == 1080
+                       and info["height"] == 1920),
+        "fps": (info["fps"] is not None
+                and abs(info["fps"] - 60.0) < 0.5),
+        "video_codec": info["video_codec"] == "h264",
+        "profile": info["profile"] == "High",
+        "level": (info["level"] is not None
+                  and info["level"] <= 42),
+        "color": (info["color_primaries"] == "bt709"
+                  and info["color_transfer"] == "bt709"
+                  and info["color_space"] == "bt709"),
+        "audio_present": (info["has_audio"] if expect_audio else True),
+        "audio_codec": (info["audio_codec"] == "aac"
+                        if expect_audio else True),
+        "audio_rate": (info["sample_rate_hz"] == 48000
+                       if expect_audio else True),
+        "audio_channels": (info["channels"] == 2
+                           if expect_audio else True),
+        "size_under_72mb": (info["size_bytes"] is not None
+                            and info["size_bytes"]
+                            < TIKTOK_HD_MAX_SIZE_BYTES),
+        "faststart": _faststart_ok(path),
+        "duration": (info["duration_s"] is not None
+                     and info["duration_s"] >= min_duration_s),
+    }
+    return {"ok": all(checks.values()), "checks": checks, "info": info}
+
+
 def ffmpeg_available():
     """True when ffmpeg and ffprobe are on PATH."""
     import shutil
@@ -231,6 +400,8 @@ def _ffmpeg_video_cmd(output_path, preset, audio_path=None):
     cmd += ["-map", "0:v:0"]
     if audio_path:
         cmd += ["-map", "1:a:0"]
+    if "video_filter" in preset:
+        cmd += ["-vf", preset["video_filter"]]
     # "-threads 1": libx264/libx265 threaded lookahead and rate
     # control vary with thread scheduling on a shared-CPU machine,
     # so a multi-threaded encode of identical frames can land on
@@ -240,6 +411,45 @@ def _ffmpeg_video_cmd(output_path, preset, audio_path=None):
     # thread makes identical frames land on identical bytes.
     cmd += ["-c:v", preset["vcodec"], "-threads", "1",
             "-pix_fmt", preset["pix_fmt"]]
+    if "profile" in preset:
+        cmd += ["-profile:v", preset["profile"]]
+    if "level" in preset:
+        cmd += ["-level", str(preset["level"])]
+    if "encoder_preset" in preset:
+        cmd += ["-preset", preset["encoder_preset"]]
+    if "maxrate" in preset:
+        cmd += ["-maxrate", str(preset["maxrate"])]
+    if "bufsize" in preset:
+        cmd += ["-bufsize", str(preset["bufsize"])]
+    if "gop" in preset:
+        cmd += ["-g", str(preset["gop"])]
+    if "keyint_min" in preset:
+        cmd += ["-keyint_min", str(preset["keyint_min"])]
+    if "sc_threshold" in preset:
+        cmd += ["-sc_threshold", str(preset["sc_threshold"])]
+    if "bf" in preset:
+        cmd += ["-bf", str(preset["bf"])]
+    if preset.get("vcodec") == "libx264":
+        # ffmpeg 8.1.2 drops -color_primaries/-color_trc from
+        # x264's VUI (verified: only -colorspace/-color_range land
+        # in ffprobe), so the colour is also written through
+        # x264-params, which ffprobe then reports as bt709.
+        parts = ([preset["x264_params"]]
+                 if "x264_params" in preset else [])
+        if "color_primaries" in preset:
+            parts.append("colorprim=" + preset["color_primaries"])
+        if "color_trc" in preset:
+            parts.append("transfer=" + preset["color_trc"])
+        if "colorspace" in preset:
+            parts.append("colormatrix=" + preset["colorspace"])
+        if parts:
+            cmd += ["-x264-params", ":".join(parts)]
+    for key, flag in (("color_primaries", "-color_primaries"),
+                      ("color_trc", "-color_trc"),
+                      ("colorspace", "-colorspace"),
+                      ("color_range", "-color_range")):
+        if key in preset:
+            cmd += [flag, preset[key]]
     if "bitrate" in preset:  # YouTube presets: fixed bitrate, no CRF
         cmd += ["-b:v", preset["bitrate"]]
     else:
@@ -248,6 +458,10 @@ def _ffmpeg_video_cmd(output_path, preset, audio_path=None):
     if audio_path:
         cmd += ["-c:a", preset["acodec"], "-b:a",
                 preset["audio_bitrate"], "-shortest"]
+        if "audio_rate" in preset:
+            cmd += ["-ar", str(preset["audio_rate"])]
+        if "audio_channels" in preset:
+            cmd += ["-ac", str(preset["audio_channels"])]
     cmd += ["-movflags", "+faststart", str(output_path)]
     return cmd
 
@@ -334,7 +548,7 @@ def ffprobe_info(path):
     "audio_codec", "has_audio", "size_bytes", "color_space",
     "color_primaries", "color_transfer", "sample_rate_hz",
     "channels", "bitrate_kbps", "video_duration_s",
-    "audio_duration_s", "stream_count"}`` -- the probe-first facts
+    "audio_duration_s", "stream_count", "profile", "level"}`` -- the probe-first facts
     an edit must decide from (kajisho5/ffmpeg-skill model, MIT):
     the measured duration, frame size and rate, colour, and the
     audio layout (codec, sample rate, channels), plus each stream's
@@ -357,7 +571,8 @@ def ffprobe_info(path):
             "color_primaries": None, "color_transfer": None,
             "sample_rate_hz": None, "channels": None,
             "bitrate_kbps": None, "video_duration_s": None,
-            "audio_duration_s": None, "stream_count": 0}
+            "audio_duration_s": None, "stream_count": 0,
+            "profile": None, "level": None}
     fmt = data.get("format", {})
     if fmt.get("duration"):
         info["duration_s"] = float(fmt["duration"])
@@ -375,6 +590,12 @@ def ffprobe_info(path):
             info["width"] = int(stream["width"])
             info["height"] = int(stream["height"])
             info["video_codec"] = stream.get("codec_name")
+            info["profile"] = stream.get("profile")
+            if stream.get("level") is not None:
+                try:
+                    info["level"] = int(stream["level"])
+                except (TypeError, ValueError):
+                    pass
             num, den = stream.get("r_frame_rate", "0/1").split("/")
             if int(den):
                 info["fps"] = int(num) / int(den)
