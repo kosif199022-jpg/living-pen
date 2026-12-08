@@ -2261,7 +2261,61 @@
   append-only, head intact).
 - Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
 
-- Upload SHAs for this run: skill-refs **<this run's commit>** (this
-  file, +1 section); repo HEAD <this run's HEAD>, **940 commits**
-  (939 + 1). This file's own upload SHA is recorded here locally and
-  goes up in the next run's skill-refs commit.
+- Upload SHAs for this run: skill-refs **73cb733** (full
+  73cb733bc1d68e999cd5db8e1461240d44264436, parent 60634ac, this file,
+  +58/−0); repo HEAD 73cb733, **940 commits** (939 + 1). This file's
+  own upload SHA is recorded here locally and goes up in the next
+  run's skill-refs commit.
+## Verified state 2026-12-08 (lessons + ASS-export run, ~09:35 +03)
+
+- Lessons (c): count audit re-run — main **615 / 24,022 / 6,153**,
+  combined 629 / 24,530 / 6,293, gap **0 / 0 / 0** (report
+  hidden_files/lesson-count-audit-2026-12-08-0915.json); demo sweep
+  re-run over all 689 teach/ scripts — **688 pass, 1 fail**, and the
+  failure was the lesson-demo runner itself: its docstring claimed
+  the system-python fallback covers repos/aubio_demo.py, but system
+  python has no aubio and .venv-demos segfaults on the NumPy-1.x
+  wheel. Fixed with a per-script interpreter mapping to
+  teach/.venv-aubio (same pattern as run-all-demos.py); verified:
+  the demo passes there (tempo 121.29 BPM, 7 onsets, 440.0 Hz).
+  Teaching still stalled, 0 new lessons.
+- Engine (a): ASS karaoke export lands in `film_typography.py` —
+  `karaoke_triples` / `ass_time_cs` / `ass_karaoke_line` /
+  `ass_karaoke_export` / `apply_karaoke_update` / `ass_export_check`
+  (mihaly-ma/karaoke-video-maker, MIT — model + numbers only):
+  (value, source, locked) triples, one-way .ass generation, integer
+  ms internally with cumulative-centisecond rounding (three 333 ms
+  words give \k 33+34+33 = 100 cs), gaps preserved, content-keyed
+  locks, orphaned locks listed. Wired into
+  `demo_film_typography.py`; proofs
+  `film_demo_out/karaoke_ass_export.ass` sha256 `bfebd1ad…` +
+  `karaoke_ass_report.json` sha256 `1bfe9cec…`, byte-identical in
+  build/skill/program (demo re-run in all three; max drift 0 ms).
+  Tests: test_film_typography.py **67/67** (was 56/56; 11 new) →
+  film suite **1046/1046** across 22 files (18 test_film_* 923/923
+  + pixel_fx 33/33 + what_if 25/25 + promo 33/33 + mj_prompt 32/32;
+  the mj_prompt module and the check_v2 92/92 count came from a
+  concurrent run and were verified live here before the totals were
+  written). Two real bugs caught while building: the check unpacked
+  a one-group findall as tuples; the check required \k sums to
+  equal the line length, false when words have gaps — it now
+  compares (k, word) pairs against the triples.
+- Sync: film_typography.py + test + demo + 2 proofs byte-identical
+  build == skill == program; api-inventory.md build == skill
+  (152 lines). Program-tree skill/references + SKILL.md still
+  frozen v1.2 (v1.3 blocked) — intentionally untouched.
+- Remote HEAD verified live this run: **1038166, 946 commits**
+  (73cb733 → 1038166: +6 commits, incl. the concurrent run's
+  promo/mj_prompt work).
+- Discovery (g): BilyHurington/MiliKara STUDIED (MIT verified,
+  ★75, HEAD 80c062ba — CTC-Viterbi soft anchors, mora time model,
+  singer colours) + sudadom/arabic-motion-graphics-skill STUDIED
+  (MIT verified, ★16, HEAD c437efea — Arabic-first pacing table,
+  RTL hard rules) + atmirrr/persian-motion-director STUDIED (MIT
+  verified, ★155, HEAD 5499640d — dots-last, kashida model, beat
+  grid) — all browser-only, model + numbers only, no code copied.
+  Fresh sweep NEW: moriwx/FA-Kara, lattifai/lattifai-skills
+  (lai-karaoke), Harakah Arabic Motion, salmandev/arabic-skills-
+  library, arabic-lint, dr-alaa-motion-studio. Discovery log
+  1,764 → 1,810 lines (verified append-only, head intact).
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
