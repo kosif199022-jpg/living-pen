@@ -1467,6 +1467,19 @@
   motionmaxxing, vocaloid/lyric-mv-kit/vscode-lyric-studio,
   take-one, reel-studio, motion-tools-and-skills,
   motion-graphics-skills slices still queued).
+- **Uploaded this run:** engine `ae033e8` (full
+  ae033e8128340a3d8f9bea31bda1f56674fe359b, parent 36958fb,
+  pen_director.py + film_check.py + test_what_if_v2.py +
+  demo_pen_director.py) + SKILL.md `5b8a144` (full
+  5b8a144060946affa911be746f0bc985ebfb7f40, parent ae033e8) + docs
+  `94a7494` (full 94a749424f0e04cec24ec604c9c744a0a9e87596, parent
+  5b8a144, api-inventory.md) + skill-refs `15303d6` (full
+  15303d6042224dd4a7231696bdcca9f221f3e0cf, parent 94a7494,
+  api-inventory.md + living-pen-repo.md); ls-remote verified HEAD
+  `15303d6`, **906 commits** (902 + 4); commit pages confirm the
+  parent chain 36958fb → ae033e8 → 5b8a144 → 94a7494 → 15303d6. This
+  file's own upload SHA (`15303d6`) is recorded here locally and
+  uploaded next run, per the Phase B pattern.
 - **Still blocked:** v1.3 program rebuild awaits the owner's
   go-ahead.
 
@@ -1677,3 +1690,56 @@
   Rive. Already covered (do not re-study): Remotion, Tone.js, Manim, Godot,
   Krita, OpenToonz, Synfig, Natron, Blender, librosa, aubio, Essentia,
   cannon-es, Rapier, pixelfx, Lemo-Opuscar, video-shotcraft, Blender MCP.
+
+## Verified state 2026-12-08 (audit/refactor + render-time run, 05:32 +03)
+
+- **Repo:** HEAD `15303d6` (verified by ls-remote in the 05:31 run,
+  **906 commits**) — pre-upload state for this run.
+- **Audit (a, this run — cycle 6/6, audit/refactor run):** 0 exact-duplicate
+  function bodies across the engine (AST-hash scan of every .py file);
+  51 "defined but never referenced" names all false positives (dunders,
+  unittest setUp/tearDown, framework-dispatched ast visitors and
+  HTMLParser handlers, `__all__` public API, string-dispatched ops) —
+  no provably-dead code to delete. The Clojure probe in
+  `living_pen/workforce_b5_interpreters.py` already carries
+  `(require 'clojure.string)` — the known open bug is closed (interpreter
+  tests 4 tests, 1 skipped: pinned interpreters not supplied).
+  `rose.py` imports `reel_tools`/`toolbox` verified working
+  (`toolbox.summary('montage')` returns 10 items, 3 ready). All 13 film
+  modules byte-identical build == skill == program before this run.
+  Suite file-count correction: "927/927 across 19 files" undercounted
+  files — the suite is 18 test_film_* (869) + test_pixel_fx_v2.py (33) +
+  test_what_if_v2.py (25) = 927 across 20 files.
+- **Render-time estimate (this run — codefilm-skill model, MIT):**
+  `film_export.py` `RENDER_TIME_TABLE` / `render_time_estimate` /
+  `calibrate_render_time` (sannatkrdev-art/codefilm-skill, ★7, HEAD
+  cc485599 — model + measured numbers only, no code copied): pen-code
+  1.6 s/frame (Pen measured 2026-12-04, this VM), three.js 0.4–0.7,
+  EEVEE ~30, Cycles 50–160 (codefilm, Apple M4, 1080x1920); per-frame
+  cost scales with pixel count, 30 fps costs 25% more than 24 fps for
+  the same duration; `calibrate_render_time` measures this machine's
+  encode cost through the real `frames_to_mp4` path (calibrate at
+  540x960 — tiny frames inflate the pixel-scale extrapolation with
+  fixed overhead). Wired into `demo_film_export.py`; proof
+  `film_demo_out/render_time_report.json` — 15 s @ 30 fps: pen-code
+  720 s, three.js 180–315 s; calibration 0.0262 s/frame at 540x960,
+  0.1048 scaled to 1080x1920 (directly measured 0.135 there). The
+  report's numbers differ per run by design (they embed measured
+  timings); the code is byte-identical in all three trees. Tests:
+  test_film_export_v2.py 41/41 (was 34/34; 7 new) → film suite
+  934/934 across 20 files (re-run in build, skill and program trees).
+- **Discovery (g, this run):** codefilm-skill, alpha-video-skill,
+  mcp-blender-agent studied (all MIT, port candidates);
+  remotion-fireship study-only (no licence). New queue:
+  aaitor/skill-video-studio (MIT, ★411 — NEXT). Discovery log 1,216 →
+  1,254 lines (verified append-only, head intact).
+- **Uploaded this run (2026-12-08 ~05:45 +03):** engine `1fd50f6` (full
+  1fd50f6f2274691f3d6ee6e4bd1234454dba29ff, parent 15303d6,
+  film_export.py + test_film_export_v2.py + demo_film_export.py) +
+  SKILL.md `18d8069` (full 18d8069e07180bcde9fe0f812cf96b20c948b57f,
+  parent 1fd50f6, +3/−2) + docs `9c5dcad` (full
+  9c5dcad0d39ed12ebe885ced4a7273aec57267c8, parent 18d8069, +1/−1);
+  ls-remote verified HEAD 9c5dcad, **909 commits** (906 + 3); parent
+  chain 15303d6 → 1fd50f6 → 18d8069 → 9c5dcad. This file's own upload
+  SHA is recorded here locally and goes up in the skill-refs commit.
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
