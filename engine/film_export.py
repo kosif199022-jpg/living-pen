@@ -18,6 +18,8 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tempfile
+import time
 
 import numpy as np
 
@@ -57,6 +59,11 @@ __all__ = [
     # Loop verification (motion-launch-videos loopcheck model):
     # a looping reel is checked before it is encoded.
     "verify_loop",
+    # Render-time estimate + calibration (codefilm-skill study):
+    # say how long a render will take before it starts.
+    "RENDER_TIME_TABLE",
+    "render_time_estimate",
+    "calibrate_render_time",
 ]
 
 VERTICAL_9_16 = {"width": 1080, "height": 1920, "fps": 24,
@@ -664,3 +671,108 @@ def verify_output(path, preset=None, expect_audio=True,
                      and info["duration_s"] >= min_duration_s),
     }
     return {"ok": all(checks.values()), "checks": checks, "info": info}
+
+
+# ---------------------------------------------------------------------------
+# Render-time estimate + on-machine calibration (codefilm-skill study,
+# sannatkrdev-art/codefilm-skill, MIT — model + measured numbers only,
+# no code copied). Before a render starts, the Pen says how long it
+# will take; calibrate replaces the study's table with numbers measured
+# on this machine.
+# ---------------------------------------------------------------------------
+
+# Measured seconds per frame at 1080x1920, 24 fps.
+# codefilm (Apple M4, 14 s @ 24 fps, 1080x1920): three.js/WebGL
+# 0.4-0.7 s/frame, Blender EEVEE ~30 s/frame, Cycles 50-160 s/frame;
+# 30 fps costs 25% more than 24 fps for the same duration (more frames).
+# pen-code: the Pen's own measured code-only render, ~1.6 s/frame at
+# 1080p on this VM (2026-12-04). The encode step is measured separately
+# by calibrate_render_time and is NOT inside these numbers.
+RENDER_TIME_TABLE = {
+    "pen-code": {"s_per_frame": (1.6, 1.6),
+                 "source": "pen measured 2026-12-04, this VM, 1080p"},
+    "threejs": {"s_per_frame": (0.4, 0.7),
+                "source": "codefilm study, Apple M4, 1080x1920"},
+    "eevee": {"s_per_frame": (30.0, 30.0),
+              "source": "codefilm study, Apple M4, 1080x1920"},
+    "cycles": {"s_per_frame": (50.0, 160.0),
+               "source": "codefilm study, Apple M4, 1080x1920"},
+}
+_RENDER_TIME_REF_PIXELS = 1080 * 1920
+
+
+def render_time_estimate(duration_s, fps=30, renderer="pen-code",
+                         width=1080, height=1920,
+                         measured_s_per_frame=None):
+    """Estimate render time for a film of duration_s at fps.
+
+    Returns {"renderer", "frames", "s_per_frame": (low, high),
+    "pixel_scale", "total_s": (low, high), "total_h": (low, high),
+    "source"}. The per-frame cost scales with pixel count vs the
+    1080x1920 reference; 30 fps costs 25% more than 24 fps for the
+    same duration because it has 25% more frames. Pass
+    measured_s_per_frame=(low, high) from calibrate_render_time to
+    replace the table with this machine's numbers.
+    """
+    if duration_s <= 0 or fps <= 0 or width <= 0 or height <= 0:
+        raise ValueError(
+            "duration_s, fps, width and height must be positive")
+    if measured_s_per_frame is not None:
+        low = float(measured_s_per_frame[0])
+        high = float(measured_s_per_frame[1])
+        source = "calibrated on this machine"
+    else:
+        if renderer not in RENDER_TIME_TABLE:
+            raise ValueError(
+                "unknown renderer: %r (known: %s)"
+                % (renderer, ", ".join(sorted(RENDER_TIME_TABLE))))
+        low, high = RENDER_TIME_TABLE[renderer]["s_per_frame"]
+        source = RENDER_TIME_TABLE[renderer]["source"]
+    frames = int(round(duration_s * fps))
+    pixel_scale = (width * height) / _RENDER_TIME_REF_PIXELS
+    total_low = frames * low * pixel_scale
+    total_high = frames * high * pixel_scale
+    return {"renderer": renderer, "frames": frames,
+            "s_per_frame": (low, high), "pixel_scale": pixel_scale,
+            "total_s": (total_low, total_high),
+            "total_h": (total_low / 3600.0, total_high / 3600.0),
+            "source": source}
+
+
+def calibrate_render_time(frames=8, width=270, height=480, fps=24):
+    """Measure this machine's encode cost through the real export path.
+
+    Renders ``frames`` small frames with frames_to_mp4 and times it.
+    Returns {"frames", "width", "height", "fps", "elapsed_s",
+    "measured_s_per_frame", "at_1080x1920_s_per_frame", "ffprobe",
+    "note"}. This is the ENCODE cost only, not the frame-render cost:
+    use it to sanity-check the encode step, and pass the
+    at_1080x1920 value as measured_s_per_frame only when the film's
+    frames are already rendered and only encoding remains.
+    """
+    if frames < 1:
+        raise ValueError("frames must be >= 1")
+    preset = {"width": width, "height": height, "fps": fps,
+              "vcodec": "libx264", "pix_fmt": "yuv420p", "crf": 20,
+              "acodec": "aac", "audio_bitrate": "192k"}
+    frame_list = []
+    for i in range(frames):
+        f = np.zeros((height, width, 3), dtype=np.uint8)
+        f[:, :, 0] = 30 + i * 4
+        f[:, :, 1] = 120
+        f[:, :, 2] = 200 - i * 3
+        frame_list.append(f)
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "calibrate.mp4")
+        start = time.monotonic()
+        frames_to_mp4(frame_list, out, preset)
+        elapsed = time.monotonic() - start
+        info = ffprobe_info(out)
+    per_frame = elapsed / frames
+    scale = _RENDER_TIME_REF_PIXELS / (width * height)
+    return {"frames": frames, "width": width, "height": height,
+            "fps": fps, "elapsed_s": elapsed,
+            "measured_s_per_frame": per_frame,
+            "at_1080x1920_s_per_frame": per_frame * scale,
+            "ffprobe": info,
+            "note": "encode only, not frame rendering"}

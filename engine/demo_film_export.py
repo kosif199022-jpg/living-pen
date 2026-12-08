@@ -9,7 +9,10 @@ Out:  film_demo_out/export_demo.mp4 (12 frames, small preset) + report,
       + tiktok_hd_report.json,
       film_demo_out/youtube_h264_delivery.mp4 (the export demo
       re-encoded with youtube_export_command) + youtube_report.json
-      with the bt709 colour tags ffprobe reads back.
+      with the bt709 colour tags ffprobe reads back,
+      film_demo_out/render_time_report.json (codefilm render-time
+      table + this machine's encode calibration + 15 s @ 30 fps
+      estimates for pen-code and three.js).
 """
 import hashlib
 import json
@@ -176,6 +179,32 @@ def main():
                   fh, indent=2, sort_keys=True)
     print("wrote", yt_out, yt_sha)
     print("wrote", yt_report_path)
+
+    # --- Render-time estimate + calibration (codefilm model) -----------
+    # Calibrate at 540x960 (quarter pixels of 1080x1920): the pixel-scale
+    # extrapolation is honest near the target size, while a tiny frame
+    # inflates it with fixed encode overhead.
+    from film_export import (RENDER_TIME_TABLE, calibrate_render_time,
+                             render_time_estimate)
+    cal = calibrate_render_time(frames=8, width=540, height=960, fps=24)
+    est_pen = render_time_estimate(15.0, fps=30, renderer="pen-code")
+    est_three = render_time_estimate(15.0, fps=30, renderer="threejs")
+    print("calibration (encode only):",
+          round(cal["measured_s_per_frame"], 4), "s/frame at 540x960;",
+          round(cal["at_1080x1920_s_per_frame"], 4),
+          "s/frame scaled to 1080x1920")
+    print("15 s @ 30 fps pen-code:", est_pen["total_s"], "s")
+    print("15 s @ 30 fps three.js:", est_three["total_s"], "s")
+    render_report_path = os.path.join(OUT_DIR, "render_time_report.json")
+    with open(render_report_path, "w", encoding="utf-8") as fh:
+        json.dump({"table": {k: {"s_per_frame": list(v["s_per_frame"]),
+                                 "source": v["source"]}
+                            for k, v in RENDER_TIME_TABLE.items()},
+                   "calibration": cal,
+                   "estimate_15s_30fps_pen_code": est_pen,
+                   "estimate_15s_30fps_threejs": est_three},
+                  fh, indent=2, sort_keys=True)
+    print("wrote", render_report_path)
     return 0
 
 

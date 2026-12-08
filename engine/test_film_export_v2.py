@@ -14,11 +14,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_export import (  # noqa: E402
     LOUDNORM_LRA, LOUDNORM_TP, MASTER_LUFS, NARRATION_LUFS,
-    ONE_PIECE_MANY_FORMATS, QUIET_MIX_LUFS, TIKTOK_HD_60,
-    TIKTOK_HD_120, TIKTOK_HD_MAX_SIZE_BYTES, YOUTUBE_H264, YOUTUBE_H265,
-    delivery_loudnorm_command, export_preset, ffprobe_info,
-    frames_to_mp4, loudnorm_apply_filter, loudnorm_measure_filter,
-    reframe_plan, tiktok_hd_downsample_command, tiktok_hd_plan,
+    ONE_PIECE_MANY_FORMATS, QUIET_MIX_LUFS, RENDER_TIME_TABLE,
+    TIKTOK_HD_60, TIKTOK_HD_120, TIKTOK_HD_MAX_SIZE_BYTES, YOUTUBE_H264,
+    YOUTUBE_H265, calibrate_render_time, delivery_loudnorm_command,
+    export_preset, ffprobe_info, frames_to_mp4,
+    loudnorm_apply_filter, loudnorm_measure_filter, reframe_plan,
+    render_time_estimate, tiktok_hd_downsample_command, tiktok_hd_plan,
     verify_loop, verify_tiktok_hd, youtube_export_command,
 )
 from film_check import loop_plan, loopcheck  # noqa: E402
@@ -535,6 +536,62 @@ def test_verify_tiktok_hd_rejects_wrong_size():
         assert report["ok"] is False
         assert report["checks"]["resolution"] is False
         assert report["checks"]["fps"] is False
+
+
+def test_render_time_table_values():
+    assert RENDER_TIME_TABLE["pen-code"]["s_per_frame"] == (1.6, 1.6)
+    assert RENDER_TIME_TABLE["threejs"]["s_per_frame"] == (0.4, 0.7)
+    assert RENDER_TIME_TABLE["eevee"]["s_per_frame"] == (30.0, 30.0)
+    assert RENDER_TIME_TABLE["cycles"]["s_per_frame"] == (50.0, 160.0)
+
+
+def test_render_time_estimate_pen_code():
+    est = render_time_estimate(10.0, fps=24, renderer="pen-code")
+    assert est["frames"] == 240
+    assert est["total_s"] == (384.0, 384.0)
+    assert est["pixel_scale"] == 1.0
+
+
+def test_render_time_estimate_pixel_scale():
+    full = render_time_estimate(10.0, fps=24, renderer="pen-code")
+    quarter = render_time_estimate(10.0, fps=24, renderer="pen-code",
+                                   width=540, height=960)
+    assert quarter["pixel_scale"] == 0.25
+    assert quarter["total_s"][0] == full["total_s"][0] / 4
+    assert quarter["total_s"][1] == full["total_s"][1] / 4
+
+
+def test_render_time_estimate_fps_cost():
+    at24 = render_time_estimate(10.0, fps=24, renderer="threejs")
+    at30 = render_time_estimate(10.0, fps=30, renderer="threejs")
+    assert at30["frames"] == 300
+    assert abs(at30["total_s"][0] / at24["total_s"][0] - 1.25) < 1e-9
+    assert abs(at30["total_s"][1] / at24["total_s"][1] - 1.25) < 1e-9
+
+
+def test_render_time_estimate_measured_override():
+    est = render_time_estimate(10.0, fps=24, renderer="pen-code",
+                               measured_s_per_frame=(2.0, 3.0))
+    assert est["total_s"] == (480.0, 720.0)
+    assert est["source"] == "calibrated on this machine"
+
+
+def test_render_time_estimate_unknown_renderer():
+    try:
+        render_time_estimate(10.0, renderer="no-such-renderer")
+    except ValueError:
+        return
+    raise AssertionError("unknown renderer was accepted")
+
+
+def test_calibrate_render_time():
+    cal = calibrate_render_time(frames=4, width=160, height=90, fps=24)
+    assert cal["frames"] == 4
+    assert cal["measured_s_per_frame"] > 0
+    assert cal["elapsed_s"] > 0
+    assert cal["at_1080x1920_s_per_frame"] > cal["measured_s_per_frame"]
+    assert cal["ffprobe"]["fps"] == 24.0
+    assert cal["note"] == "encode only, not frame rendering"
 
 
 if __name__ == "__main__":
