@@ -1750,3 +1750,108 @@
 - **Discovery (g, this run):** aaitor/skill-video-studio STUDIED (MIT verified, ★411, HEAD d53f9299 — PORT HIGH; brief.yaml manifest → direction.json, stage separation → film_pipeline.py, narration-driven retime → film_pipeline.py / beat_sync.py / film_audio.py, local synth BGM + −16 LUFS master → film_audio.py, render-QA gate chain → film_check.py v2); fresh sweep NEW: krisyangdev/motionboard (MIT verified, ★79, HEAD c9bbe624 — MEDIUM-HIGH, 120 shot recipes — NEXT study) + aviz85/ai-music-video-maker (no licence — LOW / study-only, RTL karaoke model). Discovery log 1,254 → 1,274 lines (verified append-only, head intact).
 - **Uploaded this run (2026-12-08 ~06:05 +03):** docs `5f15c68` (full 5f15c68dd4d60491e2f6106c433de0d3881c8a39, parent 6235752, docs/api-inventory.md, +1/−0) + skill-refs `b2e5b49` (full b2e5b49bf710014aca4b00a2a963750cdb425f99, parent 5f15c68, skill/references/api-inventory.md + skill/references/living-pen-repo.md, +9/−2); ls-remote verified HEAD b2e5b49, **912 commits** (910 + 2); parent chain 6235752 → 5f15c68 → b2e5b49. This file's own upload SHA (`b2e5b49`) is recorded here locally and goes up in the next run's skill-refs commit.
 - Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-08 (lessons + brief-manifest run, 06:05 +03)
+
+- **Repo:** HEAD `b2e5b49` (verified by ls-remote in this run, **912
+  commits**) — pre-upload state for this run.
+- **Lessons (c, this run):** count audit re-run — main 615 / 24,022 /
+  6,153, combined 629 / 24,530 / 6,293, gap 0 / 0 / 0 (report
+  hidden_files/lesson-count-audit-2026-12-08-0605.json); demo sweep
+  re-run 217/217 pass, 0 fail, 0 timeout (report
+  hidden_files/demo-run-report-2026-12-08-0605.json); no lesson .md
+  changed since 2026-12-07 21:00 UTC — teaching still stalled, 0 new
+  lessons.
+- **Brief manifest (this run — skill-video-studio model, MIT):**
+  `film_pipeline.py` `brief_manifest_plan` / `brief_claims_check`
+  (aaitor/skill-video-studio, ★411, HEAD d53f9299 — model + numbers
+  only, no code copied): brief.yaml-style manifest (id, mode
+  silent-demo/narrated-devrel/promo, audience, message, CTA, duration
+  target, brand, capture, beats with at_seconds, approved_claims,
+  outputs, audio) → Pen direction.json (idea, mood, palette, style,
+  shots — one per beat, durations derived) + 9-stage plan with one
+  inspectable artifact per stage; approved_claims gate needs ≥2 shared
+  non-brand content words (brand name never counts; light stemming so
+  syncs/sync match); every claim must be stated somewhere, every beat
+  must state a claim unless kind visual/transition; silent-track-first
+  encoded (silent-demo gets silent.wav). Wired into
+  `demo_film_pipeline.py` (Acme walkthrough, 24 s, 4 shots, 3/3
+  claims); proofs `film_demo_out/brief_direction.json` sha256
+  `57dd0f0a…` + `brief_report.json` sha256 `a540de40…`, byte-identical
+  in build/skill/program (demos re-run in all three). Tests:
+  test_film_pipeline_v2.py 432/432 (was 427/427; 5 new) → film suite
+  939/939 across 20 files (18 test_film_* 881/881 + test_pixel_fx_v2.py
+  33/33 + test_what_if_v2.py 25/25), re-run in build, skill and program
+  trees. Two real gate bugs caught by the new tests while building: a
+  lone brand word counted as claim coverage, and exact-word matching was
+  defeated by plurals — both fixed (brand words excluded, trailing-s
+  stemming).
+- **Discovery (g, this run):** motionboard STUDIED (MIT verified, ★79,
+  HEAD c9bbe624 — PORT HIGH; 120-recipe taxonomy + measured
+  lyrics-scroll/line-boil/match-cut/iris/earth-zoom numbers); fresh
+  sweep NEW: alfaris/full-production-studio (HIGH, MIT, ★3 — Arabic
+  motion typography, NEXT study), 0xpratzyy/subtle (MEDIUM-HIGH, MIT,
+  ★177 — karaoke + smart highlights), openmontage (MEDIUM, AGPL-3.0 —
+  DO-NOT-EMBED, model only); immamdouhaboammar/motion-graphics-skills
+  PROPRIETARY (all rights reserved) — do-not-use, recorded only.
+  Discovery log 1,274 → 1,300 lines (verified append-only, head
+  intact).
+- **Uploaded this run (2026-12-08 ~06:42 +03):** engine `e84a947`
+  (full e84a9472434ae6a72a39a7259fc8b55d2964cae7, parent b2e5b49,
+  film_pipeline.py + test_film_pipeline_v2.py + demo_film_pipeline.py,
+  +480/−2) + SKILL.md `808a340` (full
+  808a3403296c9d81ada4783a2d4478ff626a31cb, parent e84a947, +3/−2) +
+  docs `7996a79` (full 7996a795b0685bc3c575f8979b75334ce0047fc3, parent
+  808a340, api-inventory.md, +2/−0) + skill-refs `88454ac` (full
+  88454ac182d0715b7e8e6ca6c2f575afa1bda56d, parent 7996a79,
+  api-inventory.md + living-pen-repo.md, +2/0); ls-remote verified HEAD
+  88454ac, **916 commits** (912 + 4); parent chain b2e5b49 → e84a947 →
+  808a340 → 7996a79 → 88454ac. This file's own upload SHA (`88454ac`)
+  is recorded here locally and goes up in the next run's skill-refs
+  commit.
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+
+## Verified state 2026-12-08 (live-lyrics scroll run, this engine rotation)
+
+- **Repo:** HEAD `88454ac` (verified by ls-remote in this run, **916
+  commits**) — pre-upload state for this run.
+- **Live-lyrics scroll (this run — motionboard model, MIT):**
+  `film_typography.py` `live_lyrics_plan` / `live_lyrics_frame` /
+  `live_lyrics_check` (krisyangdev/motionboard lyrics-animation
+  recipe, ★79, HEAD c9bbe624 — model + numbers only, no code
+  copied): lines step every 1.2 s from 1.6 s, 0.5 s power3.inOut
+  slide over 150 px, active line pinned at y=540 px (1080x1920),
+  inactive lines 0.88 scale fading 35/22/12/7/4% with 1.6–6 px blur
+  by distance, active-line words 45% → 100% over 0.22 s starting
+  0.34 s after each step, beat pulse every 1.2 s, 18 hearts 36–66 px
+  bursting at 5.05 s in coral #ff5b79. Wired into `film_check.py`
+  `check_storyboard`/`check_report` via opt-in `live_lyrics` (same
+  pattern as `what_if`) and into new `demo_film_typography.py` (9
+  sampled times, 3x3 contact sheet); proofs
+  `film_demo_out/live_lyrics_scroll_sheet.png` sha256 `1f1658d1…` +
+  `live_lyrics_scroll_report.json` sha256 `79deefb3…`, byte-identical
+  in build/skill/program (demo re-run in all three). Tests:
+  test_film_typography.py 46/46 (was 35/35; 11 new) +
+  test_film_check_v2.py 89/89 (was 88/88; 1 wiring test) → film suite
+  951/951 across 20 files (18 test_film_* 893/893 +
+  test_pixel_fx_v2.py 33/33 + test_what_if_v2.py 25/25), re-run in
+  build, skill and program trees; director 67/67 + 19/19,
+  motion_tracks 62/62, beat_sync 28/28. One real demo bug caught
+  while building: beat_phase read 1.00 at t=2.8 s from float noise —
+  now wraps to 0.0.
+- **Discovery (g, this run):** alfaris/full-production-studio STUDIED
+  (MIT verified, ★3, HEAD 3f3840df — PORT HIGH; word-level-only
+  Arabic animation, RTL + bidi isolation, word reveal spring 14/160,
+  4-frame stagger, 40px rise + 6px blur, Arabic speech 2–2.3 w/s,
+  sound gate −14 LUFS) + 0xpratzyy/subtle STUDIED (MIT verified,
+  ★177, HEAD f7cdcf9a — PORT HIGH; 39 karaoke styles, dim 0.66,
+  wordIn 3f, 20–140 frames/page, legibility WCAG 4.5:1 calm → 10.5:1
+  busy); fresh sweep NEW: M-Alkassem/khatt (HIGH, MIT, ★0 — HarfBuzz
+  animated Arabic calligraphy, NEXT study),
+  jubyuhanna-create/arabic-ready (MEDIUM-HIGH, MIT, ★14),
+  wish-motion/skills music-mv (MEDIUM-HIGH, MIT, ★232),
+  blendi-remade/dioramas (MEDIUM, MIT, ★993);
+  Realjustawall/Perfect-AI record only (licence unverified).
+  Discovery log 1,300 → 1,369 lines (verified append-only, head
+  intact).
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
