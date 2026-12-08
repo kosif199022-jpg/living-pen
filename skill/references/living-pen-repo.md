@@ -2061,7 +2061,69 @@
   unverified — record only). Discovery log 1,625 → 1,636 lines.
 - Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
   Teaching still stalled, 0 new lessons.
-- Upload SHA for this run: skill-refs **TBD** (this file only,
-  pre-check HEAD 720b204, 929 commits). This file's own upload SHA is
-  recorded here locally after the upload and goes up in the next run's
-  skill-refs commit.
+- Upload SHA for this run: skill-refs **0a4ca7b** (full
+  0a4ca7b0be7c4ed664e9347e5b9f7943984e80a6, parent 720b204, this file
+  only, +64/−2); repo HEAD 0a4ca7b, **930 commits** (929 + 1). This
+  file's own upload SHA (`0a4ca7b`) is recorded here locally and goes
+  up in the next run's skill-refs commit.
+
+## Verified state 2026-12-08 (lessons + kashida run, ~08:00 +03)
+
+- Lessons (c): count audit re-run — main **615 / 24,022 / 6,153**,
+  combined 629 / 24,530 / 6,293, gap **0 / 0 / 0** (report
+  hidden_files/lesson-count-audit-2026-12-08-0800.json); demo sweep
+  re-run **217/217 pass**, 0 fail, 0 timeout (report
+  hidden_files/demo-run-report-2026-12-08-0800.json); no lesson .md
+  changed since 2026-12-07 21:00 UTC — teaching still stalled, 0 new
+  lessons.
+- Kashida justification (textsynth Kashida model, MIT, HEAD f18e4c25
+  — model + numbers only): `film_typography.py`
+  `justify_arabic_line` / `justify_arabic_check` /
+  `measure_arabic_width` — Arabic caption lines stretched to a
+  target width with tatweel only at valid joins (reuses
+  `living_pen.calligraphy.kashida_slots`), round-robin spread, max 6
+  per join, longest run ≤ 1.8x mean run, dot shift 0.5 (shaped render
+  required); one tatweel = 0.185 em measured on Amiri Bold + RAQM.
+  `motion_tracks._glyph_advance` promoted to public
+  `glyph_advance_px` (alias kept). Wired into
+  `demo_film_typography.py`; proofs
+  `film_demo_out/kashida_justify_sheet.png` sha256
+  `4c260ea8b1f013d924b964e308cf4bdd50f92b4caa003aa9200e9c54668034c7`
+  + `kashida_justify_report.json` sha256
+  `c83ac7bfbb094a3c23a95c4ca28cc7ccecc8967117bdfc992810c9c41bdc4024`,
+  byte-identical in build/skill/program (demo re-run in all three;
+  sheet visually checked). Tests: test_film_typography.py 56/56 (was
+  46/46; 10 new) → film suite **961/961 across 20 files** (18
+  test_film_* 903/903 + pixel_fx 33/33 + what_if 25/25), re-run in
+  build; skill + program copies 56/56 + 74/74, demo exit 0, sheet
+  sha identical. Director 67/67 + 19/19, motion_tracks 74/74.
+- Caught + fixed mid-run (1, my own code): the check falsely
+  flagged the «no slots» plan — early-return plans carried empty
+  slot_counts; plans now carry uniform per-word/slot counts on every
+  path.
+- Sync: film_typography.py + motion_tracks.py +
+  test_film_typography.py + demo_film_typography.py + 2 kashida
+  proofs byte-identical build == skill == program;
+  living_pen/__init__.py + calligraphy.py added to the skill tree
+  (were already in build + program; the skill snapshot had lacked
+  the package); api-inventory.md build == skill (150 lines).
+- Discovery (g): mrchhan/ShadowLyrics STUDIED (custom licence
+  verified — brand-mark clause, MODEL ONLY DO-NOT-EMBED, ★0, HEAD
+  52a5fd5e439230be396d19d3d5196efa238c3172; LRCLIB/Whisper/paste
+  lyric timing, two-language RTL stack, 5 text animations,
+  beat-reactive scenes, rights.json) +
+  ShadoW-Shinigami/lyric-video-director STUDIED (MIT verified, ★48,
+  HEAD 9f5c9469ba7f3da8e8791f007d89e9ab50969402; coverage-complete
+  timeline, gap classification table, three-layer text model, 5-point
+  OCR sampling, stable reading window) — both browser-only, model +
+  numbers only, no code copied. Fresh sweep NEW: sitiyou/
+  python-kara-templater (HIGH, MIT, ★0 — NEXT study),
+  reeleehq/muvid (HIGH, MIT, ★2), shadyali-eg/tahrikit
+  (MEDIUM-HIGH, MIT, ★0), sigurdtho/musicvideo-pipeline-template
+  (MEDIUM, MIT, ★0), simon0302010/Lyriks (LOW-MEDIUM, GPL-3.0
+  DO-NOT-EMBED, ★5), shengshu-ai/Vidu-S3 (RECORD ONLY, custom
+  licence — AI video, excluded); saqib-ahmed/arabic-text-animator is
+  MIT per PyPI (repo-page verification still pending). Discovery log
+  1,636 → 1,673 lines (verified append-only, head intact).
+- Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+  Teaching still stalled, 0 new lessons.
