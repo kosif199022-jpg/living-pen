@@ -1922,3 +1922,27 @@
   repo-page verification before any use. Discovery log 1,369 → 1,409
   lines (verified append-only, head intact).
 - Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+- **Uploaded this run (2026-12-08 ~07:13 +03):** skill-refs `c602872`
+  (full c6028720b3f17bcfc8d5a5a43e62c907f3ef1255, parent adad55a,
+  living-pen-repo.md, +67/−0); repo HEAD c602872, **921 commits**
+  (920 + 1); parent chain adad55a → c602872. This file's own upload
+  SHA (`c602872`) is recorded here locally and goes up in the next
+  run's skill-refs commit.
+
+## Verified state 2026-12-08 (arc-warp run, ~07:21 +03)
+
+- Engine slice: `motion_tracks.py` `arc_warp_plan` / `ring_text_plan` /
+  `star_points` / `arc_warp_check` (khatt curved-calligraphy model, MIT —
+  model + numbers only, no code copied) + `test_motion_tracks_v2.py`
+  74/74 (was 62/62; 12 new); demo `motion_tracks.py __main__` re-run in
+  all three trees, proofs `motion_tracks_out/arc_warp_sheet.png`
+  sha256 `b35d8b47…` + `arc_warp_report.json` sha256 `8cd7e1d5…`,
+  byte-identical build == skill == program.
+- Lessons (c): count audit gap 0 (615 / 24,022 / 6,153 main,
+  629 / 24,530 / 6,293 combined); demo sweep 217/217 pass. Teaching
+  still stalled, 0 new lessons.
+- Docs: SKILL.md (new arc-warp bullet, 132 lines) + api-inventory.md
+  (150 lines, build == skill) updated; this file's section added.
+- Discovery (g): DrEssam97/khatt + abdulmanan69/qalam-studio STUDIED
+  (both MIT verified via raw LICENSE); log 1,409 → 1,499 lines.
+- Upload SHAs for this run: (filled after the browser upload lands).
