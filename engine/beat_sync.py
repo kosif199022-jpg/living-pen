@@ -40,6 +40,14 @@
   مخمَّنة؛ التحليل من كاشف AMV الموجود (``detect_beats``)، وهذه الطبقة
   تبني الخريطة من ناتجه وتحلّ التسمية إلى ثوانٍ. النموذج من دراسة
   chamikalakshan/beatframe (MIT — نموذج وأرقام فقط، بلا كود).
+* ``parse_enhanced_lrc_text`` / ``enhanced_lrc_plan`` /
+  ``enhanced_lrc_check`` (v7) — استيراد LRC المُحسَّن (enhanced LRC):
+  كل كلمة تحمل وسمها الزمني ``<mm:ss.xx>`` داخل السطر، فيُعرف متى
+  تبدأ كل كلمة وتنتهي بدل تقسيم السطر بالتساوي؛ السطر الأخير يُغلَق
+  بسطر وسمٍ وحيد ``[mm:ss.xx]`` وإلا بقيت كلمته الأخيرة بلا نهاية
+  (تُسجَّل ولا تُخمَّن). النموذج من دراسة altqx/hikari (GPL-3.0 —
+  نموذج وأرقام فقط، بلا كود): توقيت الكلمة من الملف نفسه لا من
+  تقسيم متساوٍ، والكلمة الأقصر من 0.10 ث لا تُقرأ.
 """
 
 from __future__ import annotations
@@ -99,6 +107,13 @@ __all__ = [
     "RISO_CHARS_PER_SECOND",
     # v6: خريطة التوقيت الموسيقية + قواعد التسمية (نموذج beatframe).
     "parse_lrc_text",
+    # v7: كلمات LRC المُحسَّن (توقيت كل كلمة، نموذج hikari).
+    "parse_enhanced_lrc_text",
+    "enhanced_lrc_plan",
+    "enhanced_lrc_check",
+    "enhanced_lrc_report",
+    "enhanced_lrc_text",
+    "ENHANCED_LRC_MIN_WORD_S",
     "build_timing_map",
     "resolve_musical_label",
     "timing_map_report",
@@ -1356,6 +1371,200 @@ def parse_lrc_text(text):
     for i in range(len(lines) - 1):
         lines[i]["end"] = lines[i + 1]["start"]
     return lines
+
+
+# ---------------------------------------------------------------- v7
+# LRC المُحسَّن (enhanced LRC): توقيت كل كلمة — نموذج altqx/hikari
+# (GPL-3.0 — نموذج وأرقام فقط، بلا كود). الصيغة: وسم السطر ثم وسم
+# زمني ``<mm:ss.xx>`` قبل كل كلمة:
+#   [00:01.00]<00:01.00>يا <00:01.50>حبيبي <00:02.10>يا <00:02.60>نور
+# نهاية كل كلمة هي بداية التالية، ونهاية آخر كلمة في السطر هي بداية
+# السطر التالي؛ سطرٌ وحيد الوسم ``[00:05.00]`` في النهاية يغلق آخر
+# كلمة، وبدونه تبقى بلا نهاية (تُسقَط من word_times وتُسجَّل، لا تُخمَّن).
+
+ENHANCED_LRC_MIN_WORD_S = 0.10
+ENHANCED_LRC_KIND = "living-pen-enhanced-lrc/1"
+
+_ENHANCED_LINE_RE = re.compile(
+    r"^\s*\[(?P<mm>\d+):(?P<ss>\d{1,2}(?:\.\d{1,3})?)\]\s*(?P<rest>.*)$")
+_ENHANCED_WORD_RE = re.compile(
+    r"<(?P<mm>\d+):(?P<ss>\d{1,2}(?:\.\d{1,3})?)>")
+_ENHANCED_BARE_RE = re.compile(
+    r"^\s*\[\d+:\d{1,2}(?:\.\d{1,3})?\]\s*$")
+
+
+def _enhanced_ts(mm, ss):
+    return round(float(mm) * 60.0 + float(ss), 3)
+
+
+def parse_enhanced_lrc_text(text):
+    """سطّر LRC المُحسَّن → ``[{text, start, end, words}]``.
+
+    كل كلمة ``{word, start, end}``؛ نهاية آخر كلمة في السطر هي بداية
+    السطر التالي، ونهاية آخر كلمة في الملف ``None`` ما لم يغلقها سطر
+    وسمٍ وحيد. سطر بيانات مثل ``[ti:...]`` يُتخطَّى، وسطر بلا وسوم
+    كلمات يرفع ``ValueError`` (هذا للصيغة المُحسَّنة؛ السطر العادي
+    مكانه :func:`parse_lrc_text`)، وكذلك الكلمة بلا نص، والزمن غير
+    المتزايد، وكلمة تبدأ قبل وسم سطرها، وسطر الوسم الوحيد بلا سطر
+    سابق. نص السطر هو كلماته مفصولة بمسافة واحدة.
+    """
+    lines = []
+    for raw in str(text).splitlines():
+        if not raw.strip():
+            continue
+        if _LRC_TAG_RE.match(raw):
+            continue
+        if _ENHANCED_BARE_RE.match(raw):
+            if not lines:
+                raise ValueError(
+                    "closing timestamp with no previous line: %r" % raw)
+            m = _ENHANCED_LINE_RE.match(raw)
+            close = _enhanced_ts(m.group("mm"), m.group("ss"))
+            last = lines[-1]["words"][-1]
+            if close <= last["start"]:
+                raise ValueError(
+                    "closing timestamp %s must be after the last word "
+                    "at %s" % (raw.strip(), last["start"]))
+            last["end"] = close
+            lines[-1]["end"] = close
+            continue
+        m = _ENHANCED_LINE_RE.match(raw)
+        if not m:
+            raise ValueError(f"enhanced LRC line has no timestamp: {raw!r}")
+        rest = m.group("rest")
+        if rest.startswith("["):
+            raise ValueError(
+                "repeated line tags belong to plain LRC, not enhanced "
+                f"LRC: {raw!r}")
+        start = _enhanced_ts(m.group("mm"), m.group("ss"))
+        tags = list(_ENHANCED_WORD_RE.finditer(rest))
+        if not tags:
+            raise ValueError(
+                "enhanced LRC line has no word timestamps "
+                f"(use parse_lrc_text for plain lines): {raw!r}")
+        if rest[:tags[0].start()].strip():
+            raise ValueError(
+                f"text before the first word timestamp: {raw!r}")
+        words = []
+        for i, tag in enumerate(tags):
+            wstart = _enhanced_ts(tag.group("mm"), tag.group("ss"))
+            seg_end = (tags[i + 1].start() if i + 1 < len(tags)
+                       else len(rest))
+            word = rest[tag.end():seg_end].strip()
+            if not word:
+                raise ValueError(
+                    f"word timestamp with no word text: {raw!r}")
+            if words and wstart <= words[-1]["start"]:
+                raise ValueError(
+                    f"word times must increase within a line: {raw!r}")
+            if not words and wstart < start:
+                raise ValueError(
+                    f"first word at {wstart}s starts before its line "
+                    f"at {start}s: {raw!r}")
+            words.append({"word": word, "start": wstart, "end": None})
+        for i in range(len(words) - 1):
+            words[i]["end"] = words[i + 1]["start"]
+        lines.append({"text": " ".join(w["word"] for w in words),
+                      "start": start, "end": None, "words": words})
+    for i in range(len(lines) - 1):
+        lines[i]["end"] = lines[i + 1]["start"]
+        lines[i]["words"][-1]["end"] = lines[i + 1]["start"]
+    return lines
+
+
+def enhanced_lrc_plan(text):
+    """حلل نص LRC المُحسَّن إلى خطة ``living-pen-enhanced-lrc/1``.
+
+    ``word_times`` قائمة ``(word, start, end)`` جاهزة لـ
+    ``karaoke_triples`` في film_typography؛ الكلمة المفتوحة الأخيرة
+    (بلا نهاية) تُسقَط منها ويُسجَّل عددها في
+    ``dropped_open_words`` — لا تُخمَّن لها نهاية أبدًا.
+    """
+    lines = parse_enhanced_lrc_text(text)
+    word_times = []
+    dropped = 0
+    for line in lines:
+        for w in line["words"]:
+            if w["end"] is None:
+                dropped += 1
+                continue
+            word_times.append((w["word"], w["start"], w["end"]))
+    return {"kind": ENHANCED_LRC_KIND, "lines": lines,
+            "word_times": word_times, "dropped_open_words": dropped,
+            "line_count": len(lines),
+            "word_count": sum(len(l["words"]) for l in lines)}
+
+
+def _enhanced_lrc_require_plan(plan):
+    if (not isinstance(plan, dict)
+            or plan.get("kind") != ENHANCED_LRC_KIND):
+        raise ValueError("not an enhanced_lrc_plan dict")
+
+
+def enhanced_lrc_check(plan):
+    """تحقق من خطة LRC المُحسَّن؛ يعيد ``{findings, errors, warnings,
+    ok}``.
+
+    كل كلمة أقصر من ``ENHANCED_LRC_MIN_WORD_S`` خطأ (لا تُقرأ)، وكل
+    مخالفة توقيت كاريوكي (تقسيم متساوٍ، تداخل، مدة صفر) خطأ، والكلمة
+    الأخيرة المفتوحة تحذير. شكل الملاحظة مثل arabic_copy:
+    ``{line, code, severity, message, hint}``.
+    """
+    _enhanced_lrc_require_plan(plan)
+    from film_typography import check_karaoke_timing
+    findings = []
+    for message in check_karaoke_timing(plan["word_times"]):
+        findings.append({"line": None, "code": "karaoke-timing",
+                         "severity": "error", "message": message,
+                         "hint": "re-transcribe for real word timings, "
+                                 "never fake them"})
+    for i, (word, start, end) in enumerate(plan["word_times"]):
+        if float(end) - float(start) < ENHANCED_LRC_MIN_WORD_S:
+            findings.append({"line": None, "code": "word-too-short",
+                             "severity": "error",
+                             "message": "word %r lasts %.3fs, under "
+                             "%.2fs — too fast to read"
+                             % (word, float(end) - float(start),
+                                ENHANCED_LRC_MIN_WORD_S),
+                             "hint": "re-time the word or merge it with "
+                                     "the next word"})
+    if plan["dropped_open_words"]:
+        findings.append({"line": None, "code": "open-final-word",
+                         "severity": "warning",
+                         "message": "%d final word(s) have no end time "
+                         "and were dropped from the karaoke timings"
+                         % plan["dropped_open_words"],
+                         "hint": "end the file with a lone [mm:ss.xx] "
+                                 "line to close the last word"})
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"findings": findings, "errors": errors,
+            "warnings": warnings, "ok": errors == 0}
+
+
+def enhanced_lrc_report(plan):
+    """تقرير الخطة: أعداد + ملاحظات، جاهز لـ JSON."""
+    _enhanced_lrc_require_plan(plan)
+    result = enhanced_lrc_check(plan)
+    return {"kind": ENHANCED_LRC_KIND,
+            "line_count": plan["line_count"],
+            "word_count": plan["word_count"],
+            "timed_words": len(plan["word_times"]),
+            "dropped_open_words": plan["dropped_open_words"],
+            "errors": result["errors"], "warnings": result["warnings"],
+            "ok": result["ok"], "findings": result["findings"]}
+
+
+def enhanced_lrc_text(plan):
+    """سطر واحد يلخص الخطة: ``enhanced LRC: N lines, M words — OK``."""
+    _enhanced_lrc_require_plan(plan)
+    result = enhanced_lrc_check(plan)
+    status = ("OK" if result["ok"]
+              else "%d error(s), %d warning(s) -- BLOCKED"
+              % (result["errors"], result["warnings"]))
+    return ("enhanced LRC: %d lines, %d words (%d timed) — %s"
+            % (plan["line_count"], plan["word_count"],
+               len(plan["word_times"]), status))
 
 
 def _timing_map_sections(sections):

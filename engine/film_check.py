@@ -77,6 +77,10 @@ Rules (all pure Python, no rendering needed)
                       partial tashkeel, bidi controls, Western
                       punctuation next to Arabic, a repeated word,
                       or a line that leaves before it can be read).
+``enhanced_lrc``      a word-timed LRC import breaks the karaoke
+                      rules (even-split word times, a word shorter
+                      than 0.10 s, overlapping or zero-length words,
+                      or a final word with no end time).
 
 The cinema rules are a port of the cinema skill's house rules
 (2026-12-08): the skill itself is Blender + Higgsfield, neither of
@@ -2527,7 +2531,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      state_replay=None, whiteboard_ops=None,
                      remake_workflow=None, director_beats=None,
                      critic=None, render_oracle=None,
-                     kinetic_words=None, arabic_copy=None):
+                     kinetic_words=None, arabic_copy=None,
+                     enhanced_lrc=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2602,6 +2607,11 @@ def check_storyboard(board, layers=(), shot_tests=None,
     tatweel, no pre-shaped glyphs, no letter-spacing on Arabic,
     one digit style per line, whole-line-or-no tashkeel, and every
     line stays on screen long enough to read.
+    ``enhanced_lrc`` is a
+    :func:`beat_sync.enhanced_lrc_plan` dict; when given, the
+    word-timed LRC rules gate shipping: word times come from the
+    file (never an even split), every word lasts at least 0.10 s,
+    and the final word has an end time.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2744,6 +2754,13 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "%s [%s]: %s" % (where, finding["code"],
                                  finding["message"]),
                 finding["hint"]))
+    if enhanced_lrc is not None:
+        from beat_sync import enhanced_lrc_check
+        for finding in enhanced_lrc_check(enhanced_lrc)["findings"]:
+            findings.append(Finding(
+                "enhanced_lrc", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2757,7 +2774,7 @@ def check_report(board, layers=(), shot_tests=None,
                  whiteboard_ops=None, remake_workflow=None,
                  director_beats=None, critic=None,
                  render_oracle=None, kinetic_words=None,
-                 arabic_copy=None) -> dict:
+                 arabic_copy=None, enhanced_lrc=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2775,7 +2792,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 critic=critic,
                                 render_oracle=render_oracle,
                                 kinetic_words=kinetic_words,
-                                arabic_copy=arabic_copy)
+                                arabic_copy=arabic_copy,
+                                enhanced_lrc=enhanced_lrc)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

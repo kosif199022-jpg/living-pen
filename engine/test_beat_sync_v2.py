@@ -20,6 +20,10 @@ from beat_sync import (
     check_words_per_second,
     cut_beat_error,
     detect_beats,
+    enhanced_lrc_check,
+    enhanced_lrc_plan,
+    enhanced_lrc_report,
+    enhanced_lrc_text,
     flag_off_beat_cuts,
     generate_click_track,
     count_readable_chars,
@@ -27,6 +31,7 @@ from beat_sync import (
     lead_in_fill_plan,
     load_wav,
     onset_curves,
+    parse_enhanced_lrc_text,
     parse_lrc_text,
     pause_settings,
     plan_segment_durations,
@@ -679,6 +684,108 @@ def test_parse_lrc_text():
         pass
     else:
         raise AssertionError("timestamp-less line must raise")
+
+
+_GOOD_ENHANCED_LRC = (
+    "[ti:Test enhanced]\n"
+    "[00:01.00]<00:01.00>يا <00:01.50>حبيبي <00:02.10>يا <00:02.60>نور\n"
+    "[00:03.50]<00:03.50>الدنيا <00:03.90>بتحلو <00:04.60>معاك\n"
+    "[00:05.20]\n")
+
+
+def test_parse_enhanced_lrc_text():
+    lines = parse_enhanced_lrc_text(_GOOD_ENHANCED_LRC)
+    assert len(lines) == 2
+    assert lines[0]["text"] == "يا حبيبي يا نور"
+    assert lines[0]["start"] == 1.0 and lines[0]["end"] == 3.5
+    assert lines[0]["words"] == [
+        {"word": "يا", "start": 1.0, "end": 1.5},
+        {"word": "حبيبي", "start": 1.5, "end": 2.1},
+        {"word": "يا", "start": 2.1, "end": 2.6},
+        {"word": "نور", "start": 2.6, "end": 3.5}]
+    assert lines[1]["words"][-1] == {"word": "معاك", "start": 4.6,
+                                     "end": 5.2}
+    assert lines[1]["end"] == 5.2
+
+
+def test_parse_enhanced_lrc_rejects_bad_input():
+    cases = [
+        # plain line: no word tags -- belongs to parse_lrc_text.
+        "[00:01.00]يا حبيبي\n",
+        # word time before its line tag.
+        "[00:02.00]<00:01.00>يا <00:02.50>حبيبي\n",
+        # word times must increase inside a line.
+        "[00:01.00]<00:01.00>يا <00:01.00>حبيبي\n",
+        # a timestamp with no word after it.
+        "[00:01.00]<00:01.00>يا <00:01.50>\n",
+        # text before the first word timestamp.
+        "[00:01.00]يا <00:01.00>حبيبي\n",
+        # closing timestamp with no line before it.
+        "[00:05.00]\n",
+        # repeated line tags belong to plain LRC.
+        "[00:01.00][00:05.00]<00:01.00>يا\n",
+    ]
+    for text in cases:
+        try:
+            parse_enhanced_lrc_text(text)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(
+                "bad enhanced LRC must raise: %r" % text)
+
+
+def test_enhanced_lrc_plan_and_check():
+    plan = enhanced_lrc_plan(_GOOD_ENHANCED_LRC)
+    assert plan["kind"] == "living-pen-enhanced-lrc/1"
+    assert plan["line_count"] == 2
+    assert plan["word_count"] == 7
+    assert plan["dropped_open_words"] == 0
+    assert len(plan["word_times"]) == 7
+    assert plan["word_times"][0] == ("يا", 1.0, 1.5)
+    result = enhanced_lrc_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    report = enhanced_lrc_report(plan)
+    assert report["timed_words"] == 7 and report["ok"] is True
+    assert enhanced_lrc_text(plan).startswith(
+        "enhanced LRC: 2 lines, 7 words (7 timed) — OK")
+    # without the closing line the last word stays open: dropped,
+    # warned, never guessed.
+    open_plan = enhanced_lrc_plan(
+        "[00:01.00]<00:01.00>يا <00:01.50>حبيبي\n")
+    assert open_plan["dropped_open_words"] == 1
+    assert len(open_plan["word_times"]) == 1
+    result = enhanced_lrc_check(open_plan)
+    assert result["ok"] is True  # a warning, not an error
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == "open-final-word"
+
+
+def test_enhanced_lrc_check_flags_bad_timings():
+    # even split: every word 0.5 s -- faked timing, not transcribed.
+    even = enhanced_lrc_plan(
+        "[00:01.00]<00:01.00>يا <00:01.50>حبيبي <00:02.00>يا\n"
+        "[00:02.50]<00:02.50>نور <00:03.00>عيني <00:03.50>يا\n"
+        "[00:04.00]\n")
+    result = enhanced_lrc_check(even)
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "karaoke-timing"
+    # a word of 0.05 s cannot be read.
+    fast = enhanced_lrc_plan(
+        "[00:01.00]<00:01.00>يا <00:01.05>حبيبي <00:01.60>نور\n"
+        "[00:02.20]<00:02.20>عيني <00:02.80>يا <00:03.40>حبيبي\n"
+        "[00:04.00]\n")
+    result = enhanced_lrc_check(fast)
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "word-too-short"
+    # a non-plan dict is rejected, not silently accepted.
+    try:
+        enhanced_lrc_check({"kind": "nope"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("non-plan must raise")
 
 
 def test_timing_map_report_resolves_labels():

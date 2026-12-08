@@ -50,6 +50,8 @@ from film_check import (
     STUDIO_REVIEW_FRESH_POINTS,
     Layer,
 )
+from beat_sync import (enhanced_lrc_check, enhanced_lrc_plan,
+                       enhanced_lrc_report, enhanced_lrc_text)
 from film_typography import (arabic_copy_check, arabic_copy_plan,
                              arabic_copy_report, arabic_copy_text)
 from film_export import VERTICAL_9_16, frames_to_mp4
@@ -736,6 +738,26 @@ def good_arabic_copy():
         {"text": "الدنيا بتحلو معاك", "duration_s": 2.5}])
 
 
+def good_enhanced_lrc():
+    """Word-timed LRC: every word carries its own timestamp, the
+    durations differ (real transcription, not an even split), and a
+    lone timestamp line closes the last word."""
+    return enhanced_lrc_plan(
+        "[ti:Test enhanced]\n"
+        "[00:01.00]<00:01.00>يا <00:01.50>حبيبي <00:02.10>يا "
+        "<00:02.60>نور\n"
+        "[00:03.50]<00:03.50>الدنيا <00:03.90>بتحلو <00:04.60>معاك\n"
+        "[00:05.20]\n")
+
+
+def bad_enhanced_lrc():
+    """Even-split fakery (every word exactly 0.5 s) and no closing
+    line, so the last word stays open: 1 error, 1 warning."""
+    return enhanced_lrc_plan(
+        "[00:01.00]<00:01.00>يا <00:01.50>حبيبي <00:02.00>يا\n"
+        "[00:02.50]<00:02.50>نور <00:03.00>عيني <00:03.50>يا\n")
+
+
 def bad_arabic_copy():
     """4 errors, 4 warnings: a tatweel typed in the source, a line
     that leaves after 0.5 s, a pre-shaped glyph, 2 px letter-spacing
@@ -995,6 +1017,61 @@ def _draw_arabic_copy_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: the source is clean, the render shapes it.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_enhanced_lrc_sheet(good, bad):
+    """Each line as a word-timing track: blocks sized by duration,
+    then the findings. Even-split blocks are all the same width."""
+    panel_w, panel_h = 540, 400
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (plan, title) in enumerate(
+            ((good, "GOOD - real word times, last word closed"),
+             (bad, "BAD - even split 0.5 s, last word open"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        tmax = max((w[2] for w in plan["word_times"]), default=1.0)
+        track_x, track_w = ox + 16, panel_w - 32
+        y = 44
+        for li, line in enumerate(plan["lines"]):
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("L%d: %s" % (li + 1, line["text"]),
+                                     78),
+                        font_small, (30, 30, 30))
+            y += 26
+            for n, w in enumerate(line["words"]):
+                x0 = track_x + (w["start"] / tmax) * track_w
+                x1 = track_x + ((w["end"] or w["start"]) / tmax) * track_w
+                colour = (46, 160, 67) if i == 0 else (190, 40, 40)
+                if n % 2:
+                    colour = tuple(int(c * 0.75) for c in colour)
+                d.rectangle([x0, y, max(x1, x0 + 3), y + 18],
+                            fill=colour)
+            d.text((track_x, y + 22),
+                   "%.2fs - %.2fs" % (line["start"],
+                                      line["end"] or tmax),
+                   fill=(90, 90, 90))
+            y += 52
+        result = enhanced_lrc_check(plan)
+        for f in result["findings"]:
+            colour = (190, 40, 40) if f["severity"] == "error" \
+                else (176, 124, 31)
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                     72), font_small, colour)
+            y += 26
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- BLOCKED"
+                   % (result["errors"], result["warnings"]),
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: word times are real, the karaoke is true.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -1601,6 +1678,37 @@ def main():
     arabic_sheet = _draw_arabic_copy_sheet(arabic_good, arabic_bad)
     arabic_sheet_path = os.path.join(OUT_DIR, "arabic_copy_sheet.png")
     arabic_sheet.save(arabic_sheet_path)
+
+    # 15) Enhanced LRC import: word times come from the file, never
+    #    from an even split; the last word needs a closing timestamp.
+    lrc_good = good_enhanced_lrc()
+    lrc_bad = bad_enhanced_lrc()
+    print(enhanced_lrc_text(lrc_good))
+    print()
+    print(enhanced_lrc_text(lrc_bad))
+    assert enhanced_lrc_check(lrc_good)["ok"] is True
+    bad_lrc_result = enhanced_lrc_check(lrc_bad)
+    assert bad_lrc_result["errors"] == 1
+    assert bad_lrc_result["warnings"] == 1
+    assert {f["code"] for f in bad_lrc_result["findings"]} == \
+        {"karaoke-timing", "open-final-word"}
+    lrc_wired = check_report(board, layers, enhanced_lrc=lrc_good)
+    assert lrc_wired["passed"] and lrc_wired["errors"] == 0
+    lrc_wired_bad = check_report(board, layers, enhanced_lrc=lrc_bad)
+    assert not lrc_wired_bad["passed"] and lrc_wired_bad["errors"] == 1
+    assert all(f["rule"] == "enhanced_lrc"
+               for f in lrc_wired_bad["findings"])
+    lrc_reports = {
+        "good": enhanced_lrc_report(lrc_good),
+        "bad": enhanced_lrc_report(lrc_bad),
+    }
+    lrc_report_path = os.path.join(OUT_DIR, "enhanced_lrc_report.json")
+    with open(lrc_report_path, "w", encoding="utf-8") as fh:
+        json.dump(lrc_reports, fh, indent=2, ensure_ascii=False)
+    print("enhanced LRC report:", lrc_report_path)
+    lrc_sheet = _draw_enhanced_lrc_sheet(lrc_good, lrc_bad)
+    lrc_sheet_path = os.path.join(OUT_DIR, "enhanced_lrc_sheet.png")
+    lrc_sheet.save(lrc_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -1610,7 +1718,8 @@ def main():
                  critic_report_path, critic_sheet_path,
                  oracle_report_path, oracle_sheet_path,
                  kinetic_report_path, kinetic_sheet_path,
-                 arabic_report_path, arabic_sheet_path):
+                 arabic_report_path, arabic_sheet_path,
+                 lrc_report_path, lrc_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

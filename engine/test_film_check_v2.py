@@ -2040,6 +2040,41 @@ def test_arabic_copy_rejects_non_plan():
             check_report, _rel_board(), arabic_copy={"kind": "nope"})
 
 
+def _enhanced_lrc_good_text():
+    return ("[00:01.00]<00:01.00>يا <00:01.50>حبيبي <00:02.10>يا "
+            "<00:02.60>نور\n"
+            "[00:03.50]<00:03.50>الدنيا <00:03.90>بتحلو <00:04.60>معاك\n"
+            "[00:05.20]\n")
+
+
+def _enhanced_lrc_bad_text():
+    return ("[00:01.00]<00:01.00>يا <00:01.50>حبيبي <00:02.00>يا\n"
+            "[00:02.50]<00:02.50>نور <00:03.00>عيني <00:03.50>يا\n")
+
+
+def test_enhanced_lrc_wired_good_passes_bad_blocks():
+    from beat_sync import enhanced_lrc_plan
+    good = enhanced_lrc_plan(_enhanced_lrc_good_text())
+    report = check_report(_rel_board(), enhanced_lrc=good)
+    assert report["passed"] is True
+    assert report["errors"] == 0
+    bad = enhanced_lrc_plan(_enhanced_lrc_bad_text())
+    report = check_report(_rel_board(), enhanced_lrc=bad)
+    assert report["passed"] is False
+    assert report["errors"] == 1
+    assert report["warnings"] == 1
+    assert all(f["rule"] == "enhanced_lrc" for f in report["findings"])
+    assert any("karaoke-timing" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("re-transcribe")
+               for f in report["findings"])
+
+
+def test_enhanced_lrc_rejects_non_plan():
+    _raises(ValueError, "not an enhanced_lrc_plan dict",
+            check_report, _rel_board(), enhanced_lrc={"kind": "nope"})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
