@@ -13170,6 +13170,201 @@ def test_remake_workflow_report_text():
     assert "cut-drift" in bad["text"]
 
 
+# --- Director beats: story -> concept -> beats (cinetic model) ----------
+
+def _beats_story():
+    return {"who": "a tired commuter", "wants": "one tap to book",
+            "turn": "the button becomes the trip",
+            "payoff": "home by dinner"}
+
+
+def _beats_good_shots():
+    return [{"id": "b1", "duration_s": 1.2, "subject": "phone",
+             "job": "reveal", "carries": "phone"},
+            {"id": "b2", "duration_s": 1.8, "subject": "phone",
+             "job": "type", "carries": "button"},
+            {"id": "b3", "duration_s": 1.5, "subject": "button",
+             "job": "morph", "carries": "progress bar"},
+            {"id": "b4", "duration_s": 2.0, "subject": "progress bar",
+             "job": "zoom", "carries": "ticket"},
+            {"id": "b5", "duration_s": 1.6, "subject": "ticket",
+             "job": "turn", "carries": ""}]
+
+
+def _beats_bad_shots():
+    return [{"id": "b1", "duration_s": 0.5, "subject": "phone",
+             "job": "reveal", "carries": "phone"},
+            {"id": "b2", "duration_s": 2.6, "subject": "phone",
+             "job": "hold", "carries": "logo"},
+            {"id": "b3", "duration_s": 1.4, "subject": "ticket",
+             "job": "zoom", "carries": ""}]
+
+
+def test_director_beats_plan_timelines():
+    from film_pipeline import (DIRECTOR_BEAT_FINDING_KINDS,
+                               DIRECTOR_BEAT_JOIN_S,
+                               DIRECTOR_BEAT_JOBS,
+                               DIRECTOR_BEAT_MAX_S,
+                               DIRECTOR_BEAT_MIN_MOTION_PASSES,
+                               DIRECTOR_BEAT_MIN_POLISH_PASSES,
+                               DIRECTOR_BEAT_MIN_S,
+                               DIRECTOR_BEAT_SHEET_FRAMES,
+                               DIRECTOR_BEAT_STORY_KEYS,
+                               director_beats_plan)
+    assert DIRECTOR_BEAT_MIN_S == 0.8
+    assert DIRECTOR_BEAT_MAX_S == 2.2
+    assert DIRECTOR_BEAT_SHEET_FRAMES == 36
+    assert DIRECTOR_BEAT_JOIN_S == 0.12
+    assert DIRECTOR_BEAT_MIN_MOTION_PASSES == 2
+    assert DIRECTOR_BEAT_MIN_POLISH_PASSES == 2
+    assert DIRECTOR_BEAT_STORY_KEYS == ("who", "wants", "turn", "payoff")
+    assert "hold" in DIRECTOR_BEAT_JOBS
+    assert DIRECTOR_BEAT_FINDING_KINDS == (
+        "beat-too-short", "beat-too-long", "join-drops-subject",
+        "empty-frame", "dead-hold", "few-passes")
+    plan = director_beats_plan(_beats_story(), _beats_good_shots(),
+                               world="city-night")
+    assert plan["kind"] == "director_beats"
+    assert plan["aspect"] == "9:16"
+    assert plan["world"] == "city-night"
+    assert plan["story"]["turn"] == "the button becomes the trip"
+    assert plan["total_s"] == 8.1
+    assert [b["start_s"] for b in plan["beats"]] == \
+        [0.0, 1.2, 3.0, 4.5, 6.5]
+    assert [b["end_s"] for b in plan["beats"]] == \
+        [1.2, 3.0, 4.5, 6.5, 8.1]
+    assert [j["carried"] for j in plan["joins"]] == \
+        [True, True, True, True]
+    assert plan["joins"][2]["carries"] == "progress bar"
+    assert plan["motion_passes"] == 2 and plan["polish_passes"] == 2
+    assert len(plan["sheet_times"]) == 36
+    assert plan["sheet_times"][0] < 0.2
+    assert plan["sheet_times"][-1] > plan["total_s"] - 0.2
+    assert all(a < b for a, b in zip(plan["sheet_times"],
+                                    plan["sheet_times"][1:]))
+
+
+def test_director_beats_rejects_structural():
+    from film_pipeline import director_beats_plan
+    story = _beats_story()
+    no_turn = dict(story)
+    del no_turn["turn"]
+    _remake_refuses("needs 'turn'", director_beats_plan, no_turn,
+                    _beats_good_shots())
+    _remake_refuses("at least one beat", director_beats_plan, story, [])
+    _remake_refuses("unknown aspect", director_beats_plan, story,
+                    _beats_good_shots(), aspect="4:3")
+    dup = _beats_good_shots() + [dict(_beats_good_shots()[0])]
+    _remake_refuses("duplicate beat", director_beats_plan, story, dup)
+    bad_job = _beats_good_shots()
+    bad_job[0]["job"] = "explode"
+    _remake_refuses("one of", director_beats_plan, story, bad_job)
+    bad_dur = _beats_good_shots()
+    bad_dur[0]["duration_s"] = 0.0
+    _remake_refuses("must be positive", director_beats_plan, story,
+                    bad_dur)
+    two_worlds = _beats_good_shots()
+    two_worlds[0]["world"] = "city-night"
+    two_worlds[1]["world"] = "desert"
+    _remake_refuses("one world per film", director_beats_plan, story,
+                    two_worlds)
+    _remake_refuses("cannot be negative", director_beats_plan, story,
+                    _beats_good_shots(), motion_passes=-1)
+    _remake_refuses("whole numbers", director_beats_plan, story,
+                    _beats_good_shots(), polish_passes="two")
+
+
+def test_director_beats_check_pacing_join_hold():
+    from film_pipeline import (director_beats_check,
+                               director_beats_plan)
+    good = director_beats_check(
+        director_beats_plan(_beats_story(), _beats_good_shots(),
+                            world="city-night"))
+    assert good["ok"] is True
+    assert good["errors"] == 0 and good["warnings"] == 0
+    assert good["beats"] == 5 and good["total_s"] == 8.1
+    bad = director_beats_check(
+        director_beats_plan(_beats_story(), _beats_bad_shots(),
+                            motion_passes=1, polish_passes=1))
+    assert bad["ok"] is False
+    assert bad["errors"] == 3
+    assert bad["warnings"] == 3
+    kinds = {f["kind"] for f in bad["findings"]}
+    assert kinds == {"beat-too-short", "beat-too-long",
+                     "join-drops-subject", "dead-hold", "few-passes"}
+    short = [f for f in bad["findings"]
+             if f["kind"] == "beat-too-short"]
+    assert {f["where"] for f in short} == {"beat b1"}
+    join = [f for f in bad["findings"]
+            if f["kind"] == "join-drops-subject"]
+    assert len(join) == 1 and join[0]["where"] == "join b2->b3"
+    assert join[0]["ways"][0].startswith("carry")
+    assert all(f["message"].startswith("director.beats:")
+               for f in bad["findings"])
+    empty = director_beats_check(
+        director_beats_plan(_beats_story(),
+                            [{"id": "b1", "duration_s": 1.0,
+                              "subject": "", "job": "reveal",
+                              "carries": ""}]))
+    assert empty["errors"] == 1
+    assert empty["findings"][0]["kind"] == "empty-frame"
+
+
+def test_director_beats_frame_samples():
+    from film_pipeline import (director_beats_frame,
+                               director_beats_plan)
+    plan = director_beats_plan(_beats_story(), _beats_good_shots(),
+                               world="city-night")
+    first = director_beats_frame(plan, 0.0)
+    assert first["beat"] == "b1"
+    assert first["subject"] == "phone"
+    assert first["job"] == "reveal"
+    assert first["moment_s"] == 0.0
+    assert first["join"] is None
+    join = director_beats_frame(plan, 1.25)
+    assert join["beat"] == "b2"
+    assert join["moment_s"] == 0.05
+    assert join["join"]["from"] == "b1"
+    assert join["join"]["carries"] == "phone"
+    assert join["join"]["carried"] is True
+    mid = director_beats_frame(plan, 4.0)
+    assert mid["beat"] == "b3"
+    assert mid["moment_s"] == 1.0
+    assert mid["join"] is None
+    end = director_beats_frame(plan, plan["total_s"] + 5.0)
+    assert end["beat"] == "b5"
+    try:
+        director_beats_frame(plan, -1.0)
+    except ValueError as err:
+        assert "t >= 0" in str(err)
+    else:
+        raise AssertionError("negative t must be refused")
+
+
+def test_director_beats_report_text():
+    from film_pipeline import (director_beats_plan,
+                               director_beats_report,
+                               director_beats_text)
+    good = director_beats_plan(_beats_story(), _beats_good_shots(),
+                               world="city-night")
+    report = director_beats_report(good)
+    assert report["passed"] is True
+    assert report["errors"] == 0 and report["warnings"] == 0
+    assert report["total_s"] == 8.1
+    assert report["sheet_frames"] == 36
+    assert len(report["sheet_times"]) == 36
+    assert report["timeline"][2]["subject"] == "button"
+    assert report["joins"][2]["carries"] == "progress bar"
+    assert "No findings" in report["text"]
+    assert "No findings" in director_beats_text(good)
+    assert "0.8-2.2" in director_beats_text(good)
+    bad = director_beats_report(
+        director_beats_plan(_beats_story(), _beats_bad_shots(),
+                            motion_passes=1, polish_passes=1))
+    assert bad["passed"] is False and bad["errors"] == 3
+    assert "join-drops-subject" in bad["text"]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

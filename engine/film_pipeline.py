@@ -576,6 +576,22 @@ __all__ = [
     "remake_workflow_frame",
     "remake_workflow_text",
     "remake_workflow_report",
+    # Director beats: story -> concept -> beats 0.8-2.2 s (cinetic
+    # model, 2026-12-08).
+    "DIRECTOR_BEAT_MIN_S",
+    "DIRECTOR_BEAT_MAX_S",
+    "DIRECTOR_BEAT_JOBS",
+    "DIRECTOR_BEAT_SHEET_FRAMES",
+    "DIRECTOR_BEAT_JOIN_S",
+    "DIRECTOR_BEAT_MIN_MOTION_PASSES",
+    "DIRECTOR_BEAT_MIN_POLISH_PASSES",
+    "DIRECTOR_BEAT_FINDING_KINDS",
+    "DIRECTOR_BEAT_STORY_KEYS",
+    "director_beats_plan",
+    "director_beats_check",
+    "director_beats_frame",
+    "director_beats_text",
+    "director_beats_report",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -38721,3 +38737,334 @@ def remake_workflow_report(plan):
             "export": plan["export"],
             "findings": result["findings"],
             "text": remake_workflow_text(plan)}
+
+
+# --- director beats: story -> concept -> beats (cinetic model) -------------
+# Leonxlnx/cinetic (MIT, studied 2026-12-08): a cinematic launch film is
+# directed story-first -- who wants what, the turn, the payoff -- then
+# concept, then beats, a new beat every 0.8-2.2 s; one world per film;
+# every join carries the thing being watched (the button becomes the
+# progress bar); the film is measured as a 36-frame sheet and needs at
+# least 2 motion passes + 2 polish passes before the final.
+# Model + numbers only, no code copied; the gates below are the Pen's own.
+
+DIRECTOR_BEAT_MIN_S = 0.8    # a new beat every 0.8-2.2 s
+DIRECTOR_BEAT_MAX_S = 2.2
+DIRECTOR_BEAT_JOBS = ("reveal", "zoom", "pan", "type", "turn", "dive",
+                      "morph", "pointer", "hold")
+DIRECTOR_BEAT_SHEET_FRAMES = 36  # whole film as 36 frozen frames
+DIRECTOR_BEAT_JOIN_S = 0.12  # a join plays in the first 0.12 s of a beat
+DIRECTOR_BEAT_MIN_MOTION_PASSES = 2
+DIRECTOR_BEAT_MIN_POLISH_PASSES = 2
+DIRECTOR_BEAT_FINDING_KINDS = ("beat-too-short", "beat-too-long",
+                               "join-drops-subject", "empty-frame",
+                               "dead-hold", "few-passes")
+DIRECTOR_BEAT_STORY_KEYS = ("who", "wants", "turn", "payoff")
+
+
+def director_beats_plan(story, shots, world=None, aspect="9:16",
+                        motion_passes=2, polish_passes=2):
+    """Build a validated director-beats plan.
+
+    ``story`` is the story first: ``{"who", "wants", "turn",
+    "payoff"}`` -- who wants what, the turn, the payoff; all four
+    must be written. ``shots`` is the beats in play order, each
+    ``{"id", "duration_s", "subject", "job", "carries"}`` --
+    ``subject`` is the thing being watched in this beat, ``job`` is
+    the motion job the beat needs (one of
+    :data:`DIRECTOR_BEAT_JOBS`), and ``carries`` is the subject this
+    beat hands to the next one: every join carries the thing being
+    watched, so the next beat's subject must be what the previous
+    beat carried. The last beat may carry nothing. One world per
+    film: every shot's ``world`` (when given) must match ``world``
+    (or the first shot's world when ``world`` is not given).
+    ``motion_passes`` / ``polish_passes`` record how many motion and
+    polish passes the film has had; at least 2 of each are needed
+    before the final. The plan lays the beats contiguously from 0,
+    records every join, and samples the 36-frame sheet (one frozen
+    frame per 1/36 of the film). Errors raise ``ValueError`` and name
+    what to write instead; pacing and join problems are findings in
+    :func:`director_beats_check`, not plan errors, so a bad plan can
+    still be built and measured.
+    """
+    if aspect not in ("9:16", "16:9", "1:1"):
+        raise ValueError(f"director_beats: unknown aspect {aspect!r}")
+    if not isinstance(story, dict):
+        raise ValueError('director_beats: write the story first as '
+                         '{"who", "wants", "turn", "payoff"}')
+    clean_story = {}
+    for key in DIRECTOR_BEAT_STORY_KEYS:
+        val = str(story.get(key) or "").strip()
+        if not val:
+            raise ValueError(f"director_beats: the story needs "
+                             f"{key!r} -- who wants what, the turn, "
+                             f"the payoff")
+        clean_story[key] = val
+    if not isinstance(shots, list) or not shots:
+        raise ValueError('director_beats: write at least one beat '
+                         '{"id", "duration_s", "subject", "job", '
+                         '"carries"}')
+    try:
+        motion_passes = int(motion_passes)
+        polish_passes = int(polish_passes)
+    except (TypeError, ValueError):
+        raise ValueError("director_beats: motion_passes and "
+                         "polish_passes must be whole numbers")
+    if motion_passes < 0 or polish_passes < 0:
+        raise ValueError("director_beats: motion_passes and "
+                         "polish_passes cannot be negative")
+    film_world = str(world or "")
+    shot_worlds = []
+    for sh in shots:
+        if isinstance(sh, dict):
+            w = str(sh.get("world") or "")
+            if w:
+                shot_worlds.append(w)
+    if film_world and shot_worlds:
+        for w in shot_worlds:
+            if w != film_world:
+                raise ValueError(
+                    f"director_beats: one world per film -- shot "
+                    f"world {w!r} does not match {film_world!r}")
+    if not film_world and shot_worlds and len(set(shot_worlds)) > 1:
+        raise ValueError(
+            f"director_beats: one world per film -- shots use "
+            f"{sorted(set(shot_worlds))}")
+    if not film_world and shot_worlds:
+        film_world = shot_worlds[0]
+    seen, beats = set(), []
+    t = 0.0
+    for sh in shots:
+        if not isinstance(sh, dict) or not sh.get("id"):
+            raise ValueError('director_beats: every beat needs an "id"')
+        sid = str(sh["id"])
+        if sid in seen:
+            raise ValueError(f"director_beats: duplicate beat {sid!r}")
+        dur = float(sh.get("duration_s", 0.0) or 0.0)
+        if dur <= 0:
+            raise ValueError(f"director_beats: beat {sid!r} "
+                             f"duration_s must be positive")
+        job = str(sh.get("job") or "").lower()
+        if job not in DIRECTOR_BEAT_JOBS:
+            raise ValueError(
+                f"director_beats: beat {sid!r} job {job!r} -- write "
+                f"one of {list(DIRECTOR_BEAT_JOBS)}")
+        seen.add(sid)
+        beats.append({"id": sid, "start_s": round(t, 3),
+                      "end_s": round(t + dur, 3),
+                      "duration_s": round(dur, 3),
+                      "subject": str(sh.get("subject") or ""),
+                      "job": job,
+                      "carries": str(sh.get("carries") or ""),
+                      "world": film_world})
+        t += dur
+    total_s = round(t, 3)
+    joins = []
+    for prev, nxt in zip(beats, beats[1:]):
+        carried = bool(prev["carries"]) and \
+            nxt["subject"] == prev["carries"]
+        joins.append({"from": prev["id"], "to": nxt["id"],
+                      "carries": prev["carries"],
+                      "subject": nxt["subject"], "carried": carried})
+    sheet_times = [round((i + 0.5) * total_s /
+                         DIRECTOR_BEAT_SHEET_FRAMES, 3)
+                   for i in range(DIRECTOR_BEAT_SHEET_FRAMES)]
+    return {"kind": "director_beats", "story": clean_story,
+            "world": film_world, "aspect": aspect, "beats": beats,
+            "joins": joins, "total_s": total_s,
+            "motion_passes": motion_passes,
+            "polish_passes": polish_passes,
+            "sheet_frames": DIRECTOR_BEAT_SHEET_FRAMES,
+            "sheet_times": sheet_times}
+
+
+def _director_finding(plan, line, kind, severity, where, amount,
+                      message, ways):
+    return {"file": "director.beats", "line": line, "kind": kind,
+            "severity": severity, "where": where,
+            "amount_units": amount,
+            "message": (f"director.beats:{line}: {severity}"
+                        f"({kind}): {message}"),
+            "ways": tuple(ways)}
+
+
+def director_beats_check(plan):
+    """Check a director-beats plan; findings never choose a fix.
+
+    Errors: a beat shorter than 0.8 s or longer than 2.2 s -- a new
+    beat every 0.8-2.2 s, or the pace is lost; a join that drops the
+    subject -- the next beat must show what the previous beat
+    carried; a beat with no subject -- an empty frame. Warnings: a
+    beat whose job is a hold -- no dead holds; fewer than 2 motion
+    passes or fewer than 2 polish passes before the final.
+    Structural problems (missing story beat, duplicate id, unknown
+    job, two worlds) already raise in
+    :func:`director_beats_plan`.
+    """
+    if not isinstance(plan, dict) or plan.get("kind") != "director_beats":
+        raise ValueError("not a director_beats_plan dict")
+    findings = []
+    for i, beat in enumerate(plan["beats"], 1):
+        dur = beat["duration_s"]
+        if dur < DIRECTOR_BEAT_MIN_S:
+            findings.append(_director_finding(
+                plan, i, "beat-too-short", "error",
+                f"beat {beat['id']}",
+                float(DIRECTOR_BEAT_MIN_S - dur),
+                f"beat {beat['id']!r} is {dur:.2f} s -- a new beat "
+                f"every {DIRECTOR_BEAT_MIN_S}-{DIRECTOR_BEAT_MAX_S} s, "
+                f"or the pace is lost",
+                (f"hold beat {beat['id']!r} to at least "
+                 f"{DIRECTOR_BEAT_MIN_S} s",
+                 f"fold beat {beat['id']!r} into its neighbour")))
+        if dur > DIRECTOR_BEAT_MAX_S:
+            findings.append(_director_finding(
+                plan, i, "beat-too-long", "error",
+                f"beat {beat['id']}",
+                float(dur - DIRECTOR_BEAT_MAX_S),
+                f"beat {beat['id']!r} is {dur:.2f} s -- a new beat "
+                f"every {DIRECTOR_BEAT_MIN_S}-{DIRECTOR_BEAT_MAX_S} s, "
+                f"or the pace is lost",
+                (f"cut beat {beat['id']!r} to at most "
+                 f"{DIRECTOR_BEAT_MAX_S} s",
+                 f"split beat {beat['id']!r} into two beats")))
+        if not beat["subject"]:
+            findings.append(_director_finding(
+                plan, i, "empty-frame", "error",
+                f"beat {beat['id']}", None,
+                f"beat {beat['id']!r} has no subject -- an empty "
+                f"frame with nothing to watch",
+                (f"name the thing being watched in beat "
+                 f"{beat['id']!r}",
+                 f"cut beat {beat['id']!r}")))
+        if beat["job"] == "hold":
+            findings.append(_director_finding(
+                plan, i, "dead-hold", "warning",
+                f"beat {beat['id']}", float(dur),
+                f"beat {beat['id']!r} holds for {dur:.2f} s -- no "
+                f"dead holds, always in motion",
+                (f"give beat {beat['id']!r} a motion job "
+                 f"(zoom, pan, turn, morph)",
+                 f"cut the hold out of beat {beat['id']!r}")))
+    for i, join in enumerate(plan["joins"], 1):
+        if not join["carried"]:
+            dropped = join["carries"] or "(nothing)"
+            findings.append(_director_finding(
+                plan, i, "join-drops-subject", "error",
+                f"join {join['from']}->{join['to']}", None,
+                f"join {join['from']!r} -> {join['to']!r} drops "
+                f"{dropped!r} -- every join carries the thing being "
+                f"watched, but the next beat shows "
+                f"{join['subject']!r}",
+                (f"carry {dropped!r} into beat {join['to']!r}",
+                 f"re-cut the join so {join['subject']!r} grows out "
+                 f"of {dropped!r}")))
+    if plan["motion_passes"] < DIRECTOR_BEAT_MIN_MOTION_PASSES:
+        findings.append(_director_finding(
+            plan, 0, "few-passes", "warning", "motion passes", None,
+            f"only {plan['motion_passes']} motion pass(es) -- at "
+            f"least {DIRECTOR_BEAT_MIN_MOTION_PASSES} motion passes "
+            f"before the final",
+            (f"run another motion pass over the beats",
+             f"record the pass count in the plan")))
+    if plan["polish_passes"] < DIRECTOR_BEAT_MIN_POLISH_PASSES:
+        findings.append(_director_finding(
+            plan, 0, "few-passes", "warning", "polish passes", None,
+            f"only {plan['polish_passes']} polish pass(es) -- at "
+            f"least {DIRECTOR_BEAT_MIN_POLISH_PASSES} polish passes "
+            f"before the final",
+            (f"run another polish pass over the beats",
+             f"record the pass count in the plan")))
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    return {"ok": errors == 0, "findings": findings,
+            "errors": errors,
+            "warnings": sum(1 for f in findings
+                            if f["severity"] == "warning"),
+            "beats": len(plan["beats"]),
+            "total_s": plan["total_s"]}
+
+
+def director_beats_frame(plan, t):
+    """Sample the directed film at time ``t`` seconds: a pure function
+    of time.
+
+    At time ``t`` the frame shows the beat playing now, with its
+    subject and motion job and how far into the beat it is. In the
+    first 0.12 s of a beat (after the first) the frame is on the
+    join: the carried subject moving into the next beat. Past the end
+    the frame stays on the last beat.
+    """
+    if not isinstance(plan, dict) or plan.get("kind") != "director_beats":
+        raise ValueError("not a director_beats_plan dict")
+    if t is None or float(t) < 0:
+        raise ValueError("director_beats_frame needs t >= 0 seconds")
+    t = float(t)
+    beats = plan["beats"]
+    idx = len(beats) - 1
+    for i, beat in enumerate(beats):
+        if t < beat["end_s"]:
+            idx = i
+            break
+    beat = beats[idx]
+    join = None
+    if idx > 0 and t - beat["start_s"] < DIRECTOR_BEAT_JOIN_S:
+        join = plan["joins"][idx - 1]
+    return {"t": t, "beat": beat["id"], "subject": beat["subject"],
+            "job": beat["job"],
+            "moment_s": round(t - beat["start_s"], 3),
+            "join": ({"from": join["from"], "to": join["to"],
+                      "carries": join["carries"],
+                      "carried": join["carried"]} if join else None)}
+
+
+def director_beats_text(plan):
+    """One-paragraph human summary of a director-beats plan."""
+    if not isinstance(plan, dict) or plan.get("kind") != "director_beats":
+        raise ValueError("not a director_beats_plan dict")
+    result = director_beats_check(plan)
+    story = plan["story"]
+    lines = [f"{len(plan['beats'])} beats, {plan['total_s']:.1f} s, "
+             f"one world {plan['world'] or '(unnamed)'} -- "
+             f"{story['who']} wants {story['wants']}, the turn is "
+             f"{story['turn']}, the payoff is {story['payoff']}. "
+             f"{plan['motion_passes']} motion passes, "
+             f"{plan['polish_passes']} polish passes, "
+             f"{plan['sheet_frames']}-frame sheet."]
+    for beat in plan["beats"]:
+        lines.append(f"  {beat['id']}: {beat['duration_s']:.2f} s "
+                     f"[{beat['job']}] {beat['subject']!r} -> "
+                     f"{beat['carries'] or '(end)'}")
+    if result["findings"]:
+        lines.append(f"{result['errors']} errors, "
+                     f"{result['warnings']} warnings:")
+        for f in result["findings"]:
+            lines.append(f"  {f['message']}")
+    else:
+        lines.append("No findings: a new beat every 0.8-2.2 s and "
+                     "every join carries the thing being watched.")
+    return "\n".join(lines)
+
+
+def director_beats_report(plan):
+    """Full director-beats report: pass/fail, beats, joins, findings."""
+    result = director_beats_check(plan)
+    return {"passed": result["ok"], "errors": result["errors"],
+            "warnings": result["warnings"],
+            "beats": len(plan["beats"]),
+            "total_s": plan["total_s"],
+            "aspect": plan["aspect"],
+            "world": plan["world"],
+            "story": plan["story"],
+            "motion_passes": plan["motion_passes"],
+            "polish_passes": plan["polish_passes"],
+            "sheet_frames": plan["sheet_frames"],
+            "sheet_times": plan["sheet_times"],
+            "timeline": [{"id": b["id"], "start_s": b["start_s"],
+                          "end_s": b["end_s"],
+                          "duration_s": b["duration_s"],
+                          "subject": b["subject"], "job": b["job"],
+                          "carries": b["carries"]}
+                         for b in plan["beats"]],
+            "joins": plan["joins"],
+            "findings": result["findings"],
+            "text": director_beats_text(plan)}

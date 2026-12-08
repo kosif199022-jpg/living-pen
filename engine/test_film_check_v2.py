@@ -1694,6 +1694,60 @@ def test_remake_workflow_wired_bad_blocks():
                for f in report["findings"])
 
 
+# --- Director beats: story -> concept -> beats (cinetic model) ----------
+
+def _beats_story():
+    return {"who": "a tired commuter", "wants": "one tap to book",
+            "turn": "the button becomes the trip",
+            "payoff": "home by dinner"}
+
+
+def _beats_good_shots():
+    return [{"id": "b1", "duration_s": 1.2, "subject": "phone",
+             "job": "reveal", "carries": "phone"},
+            {"id": "b2", "duration_s": 1.8, "subject": "phone",
+             "job": "type", "carries": "button"},
+            {"id": "b3", "duration_s": 1.5, "subject": "button",
+             "job": "morph", "carries": "progress bar"},
+            {"id": "b4", "duration_s": 2.0, "subject": "progress bar",
+             "job": "zoom", "carries": "ticket"},
+            {"id": "b5", "duration_s": 1.6, "subject": "ticket",
+             "job": "turn", "carries": ""}]
+
+
+def _beats_bad_shots():
+    return [{"id": "b1", "duration_s": 0.5, "subject": "phone",
+             "job": "reveal", "carries": "phone"},
+            {"id": "b2", "duration_s": 2.6, "subject": "phone",
+             "job": "hold", "carries": "logo"},
+            {"id": "b3", "duration_s": 1.4, "subject": "ticket",
+             "job": "zoom", "carries": ""}]
+
+
+def test_director_beats_wired_good_passes():
+    from film_pipeline import director_beats_plan
+    good = director_beats_plan(_beats_story(), _beats_good_shots(),
+                               world="city-night")
+    report = check_report(_rel_board(), director_beats=good)
+    assert report["passed"] is True
+    assert report["errors"] == 0
+
+
+def test_director_beats_wired_bad_blocks():
+    from film_pipeline import director_beats_plan
+    bad = director_beats_plan(_beats_story(), _beats_bad_shots(),
+                              motion_passes=1, polish_passes=1)
+    report = check_report(_rel_board(), director_beats=bad)
+    assert report["passed"] is False
+    assert report["errors"] == 3
+    assert all(f["rule"] == "director_beats"
+               for f in report["findings"])
+    assert any("join-drops-subject" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("carry")
+               for f in report["findings"])
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

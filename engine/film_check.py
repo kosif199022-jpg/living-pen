@@ -2070,7 +2070,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      promo=None, mj_prompt=None, explainer_rubric=None,
                      studio_review=None, diagram_layout=None,
                      state_replay=None, whiteboard_ops=None,
-                     remake_workflow=None):
+                     remake_workflow=None, director_beats=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2122,6 +2122,10 @@ def check_storyboard(board, layers=(), shot_tests=None,
     dict; when given, the reference-to-remake rules gate shipping:
     every remake shot must start within 0.5 s of its reference
     moment, and every change must be marked in the breakdown.
+    ``director_beats`` is a
+    :func:`film_pipeline.director_beats_plan` dict; when given, the
+    director-beats rules gate shipping: a new beat every 0.8-2.2 s,
+    and every join carries the thing being watched.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2222,6 +2226,15 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 finding["message"],
                 finding["ways"][0] if finding["ways"] else
                 "fix the remake in film_pipeline"))
+    if director_beats is not None:
+        from film_pipeline import director_beats_check
+        for finding in director_beats_check(
+                director_beats)["findings"]:
+            findings.append(Finding(
+                "director_beats", finding["severity"], 0.0, 0.0, "",
+                finding["message"],
+                finding["ways"][0] if finding["ways"] else
+                "fix the beats in film_pipeline"))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2232,7 +2245,8 @@ def check_report(board, layers=(), shot_tests=None,
                  promo=None, mj_prompt=None,
                  explainer_rubric=None, studio_review=None,
                  diagram_layout=None, state_replay=None,
-                 whiteboard_ops=None, remake_workflow=None) -> dict:
+                 whiteboard_ops=None, remake_workflow=None,
+                 director_beats=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2245,7 +2259,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 diagram_layout=diagram_layout,
                                 state_replay=state_replay,
                                 whiteboard_ops=whiteboard_ops,
-                                remake_workflow=remake_workflow)
+                                remake_workflow=remake_workflow,
+                                director_beats=director_beats)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

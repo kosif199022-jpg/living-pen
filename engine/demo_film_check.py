@@ -41,7 +41,10 @@ from film_check import (
     Layer,
 )
 from film_export import VERTICAL_9_16, frames_to_mp4
-from film_pipeline import (make_shot, make_storyboard, rel_layout_check,
+from film_pipeline import (director_beats_check, director_beats_frame,
+                           director_beats_plan, director_beats_report,
+                           director_beats_text, make_shot, make_storyboard,
+                           rel_layout_check,
                            rel_layout_plan, rel_layout_report,
                            rel_layout_text, remake_workflow_check,
                            remake_workflow_frame, remake_workflow_plan,
@@ -605,6 +608,101 @@ def _draw_layout_sheet(good, bad):
     return sheet
 
 
+def _beats_story():
+    return {"who": "a tired commuter", "wants": "one tap to book",
+            "turn": "the button becomes the trip",
+            "payoff": "home by dinner"}
+
+
+def _beats_good_shots():
+    return [{"id": "b1", "duration_s": 1.2, "subject": "phone",
+             "job": "reveal", "carries": "phone"},
+            {"id": "b2", "duration_s": 1.8, "subject": "phone",
+             "job": "type", "carries": "button"},
+            {"id": "b3", "duration_s": 1.5, "subject": "button",
+             "job": "morph", "carries": "progress bar"},
+            {"id": "b4", "duration_s": 2.0, "subject": "progress bar",
+             "job": "zoom", "carries": "ticket"},
+            {"id": "b5", "duration_s": 1.6, "subject": "ticket",
+             "job": "turn", "carries": ""}]
+
+
+def _beats_bad_shots():
+    return [{"id": "b1", "duration_s": 0.5, "subject": "phone",
+             "job": "reveal", "carries": "phone"},
+            {"id": "b2", "duration_s": 2.6, "subject": "phone",
+             "job": "hold", "carries": "logo"},
+            {"id": "b3", "duration_s": 1.4, "subject": "ticket",
+             "job": "zoom", "carries": ""}]
+
+
+def good_beats():
+    """Five beats, a new one every 0.8-2.2 s, every join carries its
+    subject: the button becomes the progress bar."""
+    return director_beats_plan(_beats_story(), _beats_good_shots(),
+                               world="city-night")
+
+
+def bad_beats():
+    """The hook is too short, the second beat holds too long and drops
+    the button for a logo, and the film has only one pass each."""
+    return director_beats_plan(_beats_story(), _beats_bad_shots(),
+                               motion_passes=1, polish_passes=1)
+
+
+_BEAT_COLOURS = ((122, 31, 43), (31, 90, 122), (46, 125, 50),
+                 (176, 124, 31), (90, 60, 140), (31, 122, 110))
+
+
+def _draw_beats_sheet(good, bad):
+    """The 36-frame sheet: 6x6 frozen frames per film, each cell the
+    beat playing at that frame's time; a white dot marks a join."""
+    cell, gap = 84, 6
+    panel_w = cell * 6 + gap * 7
+    panel_h = 720
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    for i, (plan, title) in enumerate(
+            ((good, "GOOD - a beat every 0.8-2.2 s, joins carry"),
+             (bad, "BAD - 3 errors, 3 warnings"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        result = director_beats_check(plan)
+        beat_ids = [b["id"] for b in plan["beats"]]
+        for n, t in enumerate(plan["sheet_times"]):
+            frame = director_beats_frame(plan, t)
+            colour = _BEAT_COLOURS[beat_ids.index(frame["beat"])
+                                   % len(_BEAT_COLOURS)]
+            row, col = divmod(n, 6)
+            x = ox + gap + col * (cell + gap)
+            y = 40 + gap + row * (cell + gap)
+            d.rectangle([x, y, x + cell, y + cell], fill=colour)
+            d.text((x + 4, y + 4), frame["beat"], fill=(255, 255, 255))
+            d.text((x + 4, y + cell - 16), f"{t:.1f}s",
+                   fill=(255, 255, 255))
+            if frame["join"] is not None:
+                d.ellipse([x + cell - 16, y + 4, x + cell - 4, y + 16],
+                          fill=(255, 255, 255))
+        y = 40 + gap * 7 + cell * 6 + 8
+        d.text((ox + 16, y), _replay_clip(
+            "beats: " + " | ".join(
+                f"{b['id']} {b['duration_s']:.1f}s [{b['job']}] "
+                f"{b['subject']!r}" for b in plan["beats"]), 78),
+            fill=(40, 40, 40))
+        y += 18
+        if result["findings"]:
+            for f in result["findings"]:
+                d.text((ox + 16, y), _replay_clip(f["message"], 78),
+                       fill=(190, 40, 40))
+                y += 16
+        else:
+            d.text((ox + 16, y),
+                   "No findings: a new beat every 0.8-2.2 s and every "
+                   "join carries the thing being watched.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -883,11 +981,68 @@ def main():
     remake_sheet_path = os.path.join(OUT_DIR,
                                      "remake_workflow_sheet.png")
     remake_sheet.save(remake_sheet_path)
+
+    # 10) Director beats: story first, a new beat every 0.8-2.2 s,
+    #    every join carries the thing being watched; wired into the
+    #    main QA path.
+    beats_good = good_beats()
+    beats_bad = bad_beats()
+    print(director_beats_text(beats_good))
+    print()
+    print(director_beats_text(beats_bad))
+    assert director_beats_check(beats_good)["ok"] is True
+    bad_beats_result = director_beats_check(beats_bad)
+    assert bad_beats_result["errors"] == 3
+    assert bad_beats_result["warnings"] == 3
+    assert {f["kind"] for f in bad_beats_result["findings"]} == \
+        {"beat-too-short", "beat-too-long", "join-drops-subject",
+         "dead-hold", "few-passes"}
+    assert len(beats_good["sheet_times"]) == 36
+    first_beat = director_beats_frame(beats_good, 0.0)
+    assert first_beat["beat"] == "b1" and first_beat["join"] is None
+    join_beat = director_beats_frame(beats_good, 1.25)
+    assert join_beat["beat"] == "b2"
+    assert join_beat["join"]["carries"] == "phone"
+    assert join_beat["join"]["carried"] is True
+    mid_beat = director_beats_frame(beats_good, 4.0)
+    assert mid_beat["beat"] == "b3" and mid_beat["moment_s"] == 1.0
+    last_beat = director_beats_frame(
+        beats_good, beats_good["total_s"] + 5.0)
+    assert last_beat["beat"] == "b5"
+    beats_wired = check_report(board, layers,
+                               director_beats=beats_good)
+    assert beats_wired["passed"] and beats_wired["errors"] == 0
+    beats_wired_bad = check_report(board, layers,
+                                   director_beats=beats_bad)
+    assert not beats_wired_bad["passed"] \
+        and beats_wired_bad["errors"] == 3
+    assert all(f["rule"] == "director_beats"
+               for f in beats_wired_bad["findings"])
+    beats_report = {
+        "good": director_beats_report(beats_good),
+        "bad": director_beats_report(beats_bad),
+        "frames": {
+            "first_beat": first_beat,
+            "join_beat": join_beat,
+            "mid_beat": mid_beat,
+            "last_beat": last_beat,
+        },
+    }
+    beats_report_path = os.path.join(OUT_DIR,
+                                     "director_beats_report.json")
+    with open(beats_report_path, "w", encoding="utf-8") as fh:
+        json.dump(beats_report, fh, indent=2, ensure_ascii=False)
+    print("director beats report:", beats_report_path)
+    beats_sheet = _draw_beats_sheet(beats_good, beats_bad)
+    beats_sheet_path = os.path.join(OUT_DIR,
+                                    "director_beats_sheet.png")
+    beats_sheet.save(beats_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
                  replay_report_path, replay_sheet_path,
-                 remake_report_path, remake_sheet_path):
+                 remake_report_path, remake_sheet_path,
+                 beats_report_path, beats_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
