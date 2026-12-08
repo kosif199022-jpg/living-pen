@@ -20,7 +20,7 @@ from film_export import (  # noqa: E402
     export_preset, ffprobe_info, frames_to_mp4,
     loudnorm_apply_filter, loudnorm_measure_filter, reframe_plan,
     render_time_estimate, tiktok_hd_downsample_command, tiktok_hd_plan,
-    verify_loop, verify_tiktok_hd, youtube_export_command,
+    verify_loop, verify_tiktok_hd, youtube_export_command, mux_audio,
 )
 from film_check import loop_plan, loopcheck  # noqa: E402
 
@@ -592,6 +592,30 @@ def test_calibrate_render_time():
     assert cal["at_1080x1920_s_per_frame"] > cal["measured_s_per_frame"]
     assert cal["ffprobe"]["fps"] == 24.0
     assert cal["note"] == "encode only, not frame rendering"
+
+
+def test_mux_audio_end_to_end():
+    # Audit 2026-12-08 (run 6/6): mux_audio was public API (__all__)
+    # with no caller and no test. Mux the demo's own silent mp4 with
+    # its own wav: video stream copied, audio lands, ffprobe agrees.
+    here = os.path.dirname(os.path.abspath(__file__))
+    out_dir = os.path.join(here, "film_demo_out")
+    video = os.path.join(out_dir, "export_demo.mp4")
+    audio = os.path.join(out_dir, "audio_demo.wav")
+    if not (os.path.exists(video) and os.path.exists(audio)):
+        raise AssertionError("demo media missing: %s %s" % (video, audio))
+    before = ffprobe_info(video)
+    assert before["video_codec"] == "h264"
+    assert before["has_audio"] is False
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "muxed.mp4")
+        assert mux_audio(video, audio, out) == out
+        assert os.path.exists(out) and os.path.getsize(out) > 0
+        info = ffprobe_info(out)
+        assert info["video_codec"] == before["video_codec"]
+        assert info["has_audio"] is True
+        assert info["audio_codec"] == "aac"
+        assert abs(info["duration_s"] - before["duration_s"]) < 0.05
 
 
 if __name__ == "__main__":

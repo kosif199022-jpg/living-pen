@@ -2,7 +2,7 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
-from pixel_fx import glyph_flipbook_plan, foot_travel_check, strip_split_plan, anchor_align_plan, directional_clip_plan, direction_from_vector, onion_skin_plan, frame_tag_check, atlas_layout, compile_text_sprite, silhouette_edge_check, smooth_mask, sprite_variant, essence_plan, pixel_grid_lint, atlas_manifest_check, idle_loop_plan, loop_pick, sprite_drift_check, stack_render_plan, visual_hull_slices, walk_slip_check
+from pixel_fx import glyph_flipbook_plan, foot_travel_check, strip_split_plan, anchor_align_plan, directional_clip_plan, direction_from_vector, onion_skin_plan, frame_tag_check, atlas_layout, compile_text_sprite, silhouette_edge_check, smooth_mask, sprite_variant, essence_plan, pixel_grid_lint, atlas_manifest_check, idle_loop_plan, loop_pick, sprite_drift_check, stack_render_plan, visual_hull_slices, walk_slip_check, pixelate
 
 def test_carve_intersects_all_views():
     top = [[1,1],[1,0]]; front = [[1,0],[1,1]]; side = [[1,1],[1,1]]
@@ -249,6 +249,27 @@ def test_foot_travel_anti_skate():
     bad=foot_travel_check([10,10],expected_total=30)
     assert not bad["ok"] and bad["drift"]==-10, bad
     assert not foot_travel_check([5,-1])["ok"]
+
+
+def test_pixelate_blocks_and_identity():
+    # Audit 2026-12-08 (run 6/6): pixelate was public API (__all__)
+    # with no caller and no test. Scale 4 on a gradient: same size,
+    # every 4x4 block one flat colour; scale 1 is an equal copy.
+    from PIL import Image
+    grad = np.zeros((64, 64, 3), dtype=np.uint8)
+    for x in range(64):
+        grad[:, x] = (x * 4, 200 - x * 2, 90)
+    img = Image.fromarray(grad, "RGB")
+    out = pixelate(img, scale=4)
+    assert out.size == img.size
+    arr = np.asarray(out)
+    for y0 in range(0, 64, 4):
+        for x0 in range(0, 64, 4):
+            block = arr[y0:y0 + 4, x0:x0 + 4]
+            assert (block == block[0, 0]).all()
+    assert not np.array_equal(arr, grad)  # blocks really merged
+    same = pixelate(img, scale=1)
+    assert same is not img and np.array_equal(np.asarray(same), grad)
 
 
 if __name__ == "__main__":

@@ -13,8 +13,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from film_audio import (
     MASTER_LUFS,
     TALKCRAFT_MASTER_LUFS,
+    analyse_reference,
     apply_bed_envelope,
     apply_muffled_eq,
+    beat_grid,
     bed_envelope,
     check_sfx_cues,
     cuts_json,
@@ -32,6 +34,8 @@ from film_audio import (
     voice_normalise_command,
     voice_normalise_params,
     voice_pre_trim,
+    sfx_master_plan,
+    sfx_recipe_plan,
 )
 
 
@@ -305,6 +309,69 @@ def test_subdivision_bad_inputs_raise():
         except ValueError:
             continue
         raise AssertionError("bad input accepted")
+
+
+
+def test_sfx_recipe_plan_variants_deterministic():
+    plan = sfx_recipe_plan("whoosh", variants=3, seed=10)
+    assert plan["category"] == "motion" and plan["source"] == "procedural"
+    assert [v["seed"] for v in plan["variants"]] == [10, 11, 12]
+    assert "peak<=1.0" in plan["checks"]
+    assert sfx_recipe_plan("step")["category"] == "impact"
+
+
+def test_sfx_recipe_plan_rejects_unknown():
+    for fn in (lambda: sfx_recipe_plan("explosion"),
+               lambda: sfx_recipe_plan("pop", variants=0)):
+        try:
+            fn()
+        except ValueError:
+            continue
+        raise AssertionError("bad recipe plan accepted")
+
+
+def test_sfx_master_plan_ducks_and_flags_masking():
+    plan = sfx_master_plan(
+        [{"name": "pop", "at_s": 1.01, "level_db": 3.0},
+         {"name": "ding", "at_s": 3.0, "level_db": -12.0}],
+        voice_windows=[(0.5, 2.0)], fps=30)
+    pop, ding = plan["events"]
+    assert pop["frame"] == 30 and pop["ducked"] and pop["masking_risk"]
+    assert pop["level_db"] == -9.0
+    assert not ding["ducked"] and not ding["masking_risk"]
+    assert plan["master_gain_db"] is None and plan["linear_only"]
+
+
+def test_sfx_master_plan_single_linear_gain_capped_by_peak():
+    plan = sfx_master_plan([], measured_lufs=-20.0,
+                           measured_true_peak_db=-2.0)
+    # Loudness wants +6 dB; the -1 dBTP ceiling allows only +1.
+    assert plan["master_gain_db"] == 1.0
+    plan2 = sfx_master_plan([], measured_lufs=-16.0,
+                            measured_true_peak_db=-6.0)
+    assert plan2["master_gain_db"] == 2.0
+
+
+def test_analyse_reference_real_wav():
+    # Audit 2026-12-08 (run 6/6): analyse_reference was public API
+    # (__all__) with no caller and no test. The engine's own test wav
+    # analyses on the pure path: a real tempo, real beats.
+    here = os.path.dirname(os.path.abspath(__file__))
+    result = analyse_reference(os.path.join(here,
+                                            "audio_descriptors_test.wav"))
+    assert result["backend"] in ("pure", "librosa")
+    assert isinstance(result["bpm"], float) and result["bpm"] > 0
+    beats = result["beats"]
+    assert beats and all(beats[i] < beats[i + 1]
+                         for i in range(len(beats) - 1))
+    assert all(isinstance(b, float) for b in beats)
+
+
+def test_analyse_reference_missing_file_falls_back():
+    result = analyse_reference("no-such-reference.wav")
+    assert result == {"bpm": 100.0,
+                      "beats": beat_grid(100.0, 10.0),
+                      "backend": "fallback"}
 
 
 if __name__ == "__main__":

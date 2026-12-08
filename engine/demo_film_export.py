@@ -25,8 +25,8 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_check import loop_plan, loopcheck
-from film_export import (ffprobe_info, frames_to_mp4, verify_loop,
-                         verify_output)
+from film_export import (ffprobe_info, frames_to_mp4, mux_audio,
+                         verify_loop, verify_output)
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "film_demo_out")
@@ -205,6 +205,30 @@ def main():
                    "estimate_15s_30fps_threejs": est_three},
                   fh, indent=2, sort_keys=True)
     print("wrote", render_report_path)
+
+    # --- Mux audio over the silent export demo (audit 2026-12-08) -----
+    # mux_audio was public API with no caller: the demo's own silent
+    # mp4 + its own wav, video stream copied, audio lands as AAC.
+    mux_out = os.path.join(OUT_DIR, "mux_audio_demo.mp4")
+    mux_audio(out, os.path.join(OUT_DIR, "audio_demo.wav"), mux_out)
+    mux_info = ffprobe_info(mux_out)
+    print("muxed:", mux_info["video_codec"],
+          "+ audio:", mux_info["audio_codec"],
+          "has_audio:", mux_info["has_audio"])
+    assert mux_info["has_audio"] is True
+    assert mux_info["video_codec"] == info["video_codec"]
+    with open(mux_out, "rb") as fh:
+        mux_sha = hashlib.sha256(fh.read()).hexdigest()
+    mux_report_path = os.path.join(OUT_DIR, "mux_audio_report.json")
+    with open(mux_report_path, "w", encoding="utf-8") as fh:
+        json.dump({"video": "export_demo.mp4",
+                   "audio": "audio_demo.wav",
+                   "sha256": mux_sha,
+                   "ffprobe_before": info,
+                   "ffprobe_after": mux_info},
+                  fh, indent=2, sort_keys=True)
+    print("wrote", mux_out, mux_sha)
+    print("wrote", mux_report_path)
     return 0
 
 

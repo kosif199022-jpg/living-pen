@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from film_camera import camera_transform, dolly_parallax
+from film_camera import apply_move, camera_transform, dolly_parallax
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "film_demo_out")
@@ -59,6 +59,18 @@ def main():
     out = os.path.join(OUT_DIR, "camera_moves.png")
     sheet.save(out)
     print("wrote", out)
+    # Audit 2026-12-08 (run 6/6): apply_move was public API with no
+    # caller — the short pipeline name for camera_transform. Proof:
+    # original + the same push-in through apply_move, side by side.
+    moved = apply_move(base, {"kind": "push-in", "zoom": 0.25}, 1.5, 3.0)
+    assert moved.shape == base.shape
+    assert not (moved == base).all()
+    proof = Image.new("RGB", (360 * 2 + 10, 240), (255, 255, 255))
+    proof.paste(Image.fromarray(base), (0, 0))
+    proof.paste(Image.fromarray(moved), (370, 0))
+    proof_path = os.path.join(OUT_DIR, "apply_move_proof.png")
+    proof.save(proof_path)
+    print("wrote", proof_path)
     return 0
 
 

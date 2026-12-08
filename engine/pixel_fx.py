@@ -820,4 +820,12 @@ if __name__ == "__main__":
     print("hit_effect.gif frames:", len(frames),
           "| last frame empty:", not any(
               p != (12, 10, 18) for p in frames[-1].getdata()))
+    # Audit 2026-12-08 (run 6/6): pixelate was public API with no
+    # caller — big honest pixels, no smoothing. Proof: the same
+    # gradient above, pixelated at scale 4.
+    pix = pixelate(base, scale=4)
+    pix.save(os.path.join(out_dir, "pixelated.png"))
+    print("pixelated.png blocks 4x4:",
+          len({pix.getpixel((x, y)) for x in range(0, 128, 4)
+               for y in range(0, 64, 4)}), "distinct block colours")
     print("OK pixel_fx demo ->", out_dir)

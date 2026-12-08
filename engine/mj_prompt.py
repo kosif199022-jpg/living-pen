@@ -33,6 +33,12 @@ from __future__ import annotations
 
 import re
 
+# Audit 2026-12-08 (run 6/6): ``_finding`` is single-sourced in
+# promo_writing.py — the two field-study check modules carried a
+# byte-identical copy. mj_prompt re-exports it (caption_safe_box
+# precedent, pinned by test_finding_is_single_source).
+from promo_writing import _finding  # noqa: F401  (re-exported)
+
 __all__ = [
     "STYLIZE_MIN",
     "STYLIZE_MAX",
@@ -149,11 +155,6 @@ def _check_param_tail(tail):
                 "text %r leaks past --%s" % (value[:40], name),
                 "parameters go last, with nothing after them"))
     return findings
-
-
-def _finding(rule, severity, message, hint):
-    return {"rule": rule, "severity": severity,
-            "message": message, "hint": hint}
 
 
 def _split_text_params(prompt):

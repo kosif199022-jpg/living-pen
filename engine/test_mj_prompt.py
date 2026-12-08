@@ -319,6 +319,18 @@ def test_reference_leads_text():
         "https://example.invalid/ref.jpg a lighthouse keeper")
 
 
+def test_finding_is_single_source():
+    # Audit 2026-12-08 (run 6/6): mj_prompt carried a byte-identical
+    # copy of promo_writing._finding. Single source now: the same
+    # function object, re-exported (caption_safe_box precedent).
+    import promo_writing
+
+    import mj_prompt
+    assert mj_prompt._finding is promo_writing._finding
+    assert mj_prompt._finding("r", "error", "m", "h") == {
+        "rule": "r", "severity": "error", "message": "m", "hint": "h"}
+
+
 def test_demo_proof_deterministic():
     import demo_mj_prompt
     png1, report1 = demo_mj_prompt.build_proof()

@@ -111,6 +111,22 @@ def main():
           report["n_hits"], "hits,", report["n_lines"], "lines,",
           "resolved:", report["resolved"])
     print("wrote", tmap_path)
+    # v7: تحليل مرجع حقيقي (audit 2026-12-08 run 6/6) — analyse_reference
+    # كان public API بلا مستدعٍ ولا اختبار. يحلّل ملف wav الاختبار
+    # الخاص بالمحرك، ويسقط إلى شبكة 100 BPM عند غياب الملف.
+    from film_audio import analyse_reference
+    ref_wav = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "audio_descriptors_test.wav")
+    ref = analyse_reference(ref_wav)
+    missing = analyse_reference(os.path.join(OUT_DIR, "no-such.wav"))
+    ref_path = os.path.join(OUT_DIR, "reference_analysis_proof.json")
+    with open(ref_path, "w", encoding="utf-8") as fh:
+        json.dump({"reference": ref, "missing_file": missing},
+                  fh, ensure_ascii=False, indent=1)
+    print("reference:", ref["bpm"], "BPM,", len(ref["beats"]),
+          "beats, backend", ref["backend"], "| missing file ->",
+          missing["backend"], missing["bpm"], "BPM")
+    print("wrote", ref_path)
     return 0
 
 

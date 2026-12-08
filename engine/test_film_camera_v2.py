@@ -19,7 +19,7 @@ from film_camera import (  # noqa: E402
     creeping_hold_ok, dof_blur, ease_out_burst_scale, log_space_zoom,
     om_space_camera, om_space_focus, punch_in_scale, punch_scale,
     push_in_12pct, slow_push_scale, zoom_alternation,
-    camera_solve_plan, control_bundle_plan,
+    camera_solve_plan, control_bundle_plan, apply_move,
 )
 
 
@@ -267,6 +267,20 @@ def test_camera_transform_settle_push_kind():
     expect_mid = zoom(f, 1.0 + 0.12 * settle(0.25))
     assert np.array_equal(mid, expect_mid)
     assert settle(0.25) > 1.0
+
+
+def test_apply_move_is_camera_transform_alias():
+    # Audit 2026-12-08 (run 6/6): apply_move was public API (__all__)
+    # with no caller and no test. It is the short pipeline name for
+    # camera_transform: same output, same shape, a real move.
+    f = _frame()
+    move = {"kind": "push-in", "zoom": 0.12}
+    got = apply_move(f, move, 0.5, 1.0)
+    expect = camera_transform(f, 0.5, 1.0, move)
+    assert np.array_equal(got, expect)
+    assert got.shape == f.shape
+    assert not np.array_equal(got, f)
+    assert np.array_equal(apply_move(f, {"kind": "static"}, 0.5, 1.0), f)
 
 
 if __name__ == "__main__":
