@@ -125,7 +125,12 @@ def _encoder_colour_args(vcodec, preset):
             "libx265": "-x265-params"}.get(vcodec)
     if flag is None:
         return []
-    parts = []
+    # A libx264 preset may carry base encoder params (TikTok HD 60:
+    # aq-mode/deblock/psy-rd) — they go first, then the colour parts,
+    # in one colon-joined value, exactly as the old inline code built
+    # it in _ffmpeg_video_cmd and tiktok_hd_downsample_command.
+    parts = ([preset["x264_params"]]
+             if vcodec == "libx264" and "x264_params" in preset else [])
     if "color_primaries" in preset:
         parts.append("colorprim=" + preset["color_primaries"])
     if "color_trc" in preset:
@@ -340,15 +345,14 @@ def tiktok_hd_downsample_command(master_path, output_path,
             "-preset", "slow", "-crf", "15",
             "-maxrate", "15M", "-bufsize", "24M",
             "-g", "120", "-keyint_min", "120",
-            "-sc_threshold", "0", "-bf", "2",
-            # Colour through x264-params too: ffmpeg 8.1.2 drops
-            # -color_primaries/-color_trc from x264's VUI (only
-            # -colorspace/-color_range land), so without this the
-            # delivery fails verify_tiktok_hd's colour check.
-            "-x264-params", (TIKTOK_HD_60["x264_params"]
-                             + ":colorprim=bt709:transfer=bt709"
-                             ":colormatrix=bt709"),
-            "-pix_fmt", "yuv420p",
+            "-sc_threshold", "0", "-bf", "2"]
+    # Colour (and the aq-mode/deblock/psy-rd base) through
+    # x264-params via the shared helper: ffmpeg 8.1.2 drops
+    # -color_primaries/-color_trc from x264's VUI (only
+    # -colorspace/-color_range land), so without this the delivery
+    # fails verify_tiktok_hd's colour check.
+    cmd += _encoder_colour_args("libx264", TIKTOK_HD_60)
+    cmd += ["-pix_fmt", "yuv420p",
             "-color_primaries", "bt709", "-color_trc", "bt709",
             "-colorspace", "bt709", "-color_range", "tv"]
     if audio_path:
@@ -460,21 +464,11 @@ def _ffmpeg_video_cmd(output_path, preset, audio_path=None):
         cmd += ["-sc_threshold", str(preset["sc_threshold"])]
     if "bf" in preset:
         cmd += ["-bf", str(preset["bf"])]
-    if preset.get("vcodec") == "libx264":
-        # ffmpeg 8.1.2 drops -color_primaries/-color_trc from
-        # x264's VUI (verified: only -colorspace/-color_range land
-        # in ffprobe), so the colour is also written through
-        # x264-params, which ffprobe then reports as bt709.
-        parts = ([preset["x264_params"]]
-                 if "x264_params" in preset else [])
-        if "color_primaries" in preset:
-            parts.append("colorprim=" + preset["color_primaries"])
-        if "color_trc" in preset:
-            parts.append("transfer=" + preset["color_trc"])
-        if "colorspace" in preset:
-            parts.append("colormatrix=" + preset["colorspace"])
-        if parts:
-            cmd += ["-x264-params", ":".join(parts)]
+    # Encoder-side colour tags (and any x264 base params) via the
+    # one shared helper — ffmpeg 8.1.2 drops -color_primaries/
+    # -color_trc from the x264/x265 VUI, so the colour is also
+    # written through the encoder params (see _encoder_colour_args).
+    cmd += _encoder_colour_args(preset.get("vcodec"), preset)
     for key, flag in (("color_primaries", "-color_primaries"),
                       ("color_trc", "-color_trc"),
                       ("colorspace", "-colorspace"),

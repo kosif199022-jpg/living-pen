@@ -116,6 +116,34 @@ def test_youtube_export_colour_lands():
             assert info["color_space"] == "bt709", (codec, info)
 
 
+def test_encoder_colour_args_unifies_x264_params():
+    """_encoder_colour_args is the one place x264/x265 params live.
+
+    Audit/refactor (6th run): _ffmpeg_video_cmd and
+    tiktok_hd_downsample_command used to build the same
+    base+colour string inline. The helper carries the libx264 base
+    params first, then the colour parts, in the same order, so the
+    commands — and the bytes they encode — are unchanged.
+    """
+    from film_export import _encoder_colour_args
+
+    args = _encoder_colour_args("libx264", TIKTOK_HD_60)
+    assert args[0] == "-x264-params"
+    assert args[1] == (TIKTOK_HD_60["x264_params"]
+                       + ":colorprim=bt709:transfer=bt709"
+                       ":colormatrix=bt709")
+    assert _encoder_colour_args("libx264", YOUTUBE_H264) == [
+        "-x264-params",
+        "colorprim=bt709:transfer=bt709:colormatrix=bt709"]
+    assert _encoder_colour_args("libx265", YOUTUBE_H265) == [
+        "-x265-params",
+        "colorprim=bt709:transfer=bt709:colormatrix=bt709"]
+    assert _encoder_colour_args("libx264", {"vcodec": "libx264"}) == []
+    assert _encoder_colour_args("libvpx-vp9", YOUTUBE_H264) == []
+    cmd = tiktok_hd_downsample_command("m.mp4", "d.mp4")
+    assert cmd[cmd.index("-x264-params") + 1] == args[1]
+
+
 def test_youtube_export_command_bad_codec_raises():
     try:
         youtube_export_command("in.mp4", "out.mp4", codec="vp9")
