@@ -1205,7 +1205,18 @@
   subfolder in one commit; proofs stay in the local build/skill/
   program trees only). This file's own upload SHA (`86c7cd9`) is
   recorded here locally and uploaded next run, per the Phase B
-  pattern.
+  pattern. Round 2 (audit, same run): engine `5c5f850` (full
+  5c5f850b38bbe8eccaf5687746c201239f53ed08, parent 86c7cd9, 2 files,
+  +75 −25), SKILL.md `d88962a` (full
+  d88962abbefb61fb4ed44ef28e589ca341155969, parent 5c5f850, +7 −6),
+  docs `61dd8e1` (full 61dd8e15f370c2fed10172de9779ee9ec8c91988,
+  parent d88962a, +2 −0), skill-refs `f6df826` (full
+  f6df826b2639827e62931c208002bdd0608cd5da, parent 61dd8e1, +36 −8);
+  ls-remote verified HEAD `f6df826`, **891 commits** (887 + 4).
+  Commit pages confirm the parent chain 86c7cd9 → 5c5f850 →
+  d88962a → 61dd8e1 → f6df826. This file's own round-2 upload SHA
+  (`f6df826`) is recorded here locally and uploaded next run, per
+  the Phase B pattern.
 - **Still blocked:** v1.3 program rebuild awaits the owner's
   go-ahead.
 
