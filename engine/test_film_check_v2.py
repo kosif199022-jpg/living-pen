@@ -1540,6 +1540,72 @@ def test_rel_layout_check_rejects_non_plan():
     _raises(ValueError, "not a rel_layout_plan dict",
             rel_layout_check, {"kind": "other"})
 
+
+# --- State-machine step-through replay (visual-explainer model) --------
+
+def _replay_states():
+    return [{"id": s, "label": s} for s in
+            ("queued", "fetching", "beats", "frames", "captions", "mux",
+             "qa", "published")]
+
+
+def _replay_events():
+    return [
+        {"from": "queued", "to": "fetching",
+         "what": "the job is fetched",
+         "why": "the queue hands it to a worker",
+         "guard": "queue.ts:112", "token": "job"},
+        {"from": "fetching", "to": "beats",
+         "what": "beats are detected",
+         "why": "the cut needs the tempo first",
+         "guard": "beat_sync.py:88", "token": "job"},
+        {"from": "beats", "to": "frames",
+         "what": "frames are drawn",
+         "why": "every beat gets its picture",
+         "guard": "film_pipeline.py:214", "token": "clip"},
+        {"from": "frames", "to": "captions",
+         "what": "captions are timed",
+         "why": "words must land on the beat",
+         "guard": "beat_sync.py:301", "token": "clip"},
+        {"from": "captions", "to": "mux",
+         "what": "sound is muxed",
+         "why": "the reel needs its voice",
+         "guard": "film_export.py:167", "token": "reel"},
+        {"from": "mux", "to": "qa",
+         "what": "the reel is checked",
+         "why": "a bad frame must not ship",
+         "guard": "film_check.py:240", "token": "reel"},
+        {"from": "qa", "to": "published",
+         "what": "the reel ships",
+         "why": "every check passed",
+         "guard": "film_check.py:512", "token": "reel"},
+    ]
+
+
+def test_state_replay_wired_good_passes():
+    from film_pipeline import state_replay_plan
+    good = state_replay_plan(_replay_states(), _replay_events())
+    report = check_report(_rel_board(), state_replay=good)
+    assert report["passed"] is True
+    assert report["errors"] == 0
+
+
+def test_state_replay_wired_bad_blocks():
+    from film_pipeline import state_replay_plan
+    states = _replay_states()
+    states.append({"id": "archive", "label": "archive"})
+    bad = state_replay_plan(states, _replay_events())
+    report = check_report(_rel_board(), state_replay=bad)
+    assert report["passed"] is False
+    assert report["errors"] == 1
+    assert all(f["rule"] == "state_replay"
+               for f in report["findings"])
+    assert any("not-full-picture" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("add an event")
+               for f in report["findings"])
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

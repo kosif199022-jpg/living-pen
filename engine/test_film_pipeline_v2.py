@@ -12762,6 +12762,242 @@ def test_rel_layout_report_text():
     assert bad["passed"] is False and bad["errors"] > 0
     assert bad["nodes"]["a"]["x_px"] == 0.0
 
+# --- State-machine step-through replay (visual-explainer model) ------
+
+def _replay_states():
+    return [{"id": s, "label": s} for s in
+            ("queued", "fetching", "beats", "frames", "captions", "mux",
+             "qa", "published")]
+
+
+def _replay_events():
+    return [
+        {"from": "queued", "to": "fetching",
+         "what": "the job is fetched",
+         "why": "the queue hands it to a worker",
+         "guard": "queue.ts:112", "token": "job"},
+        {"from": "fetching", "to": "beats",
+         "what": "beats are detected",
+         "why": "the cut needs the tempo first",
+         "guard": "beat_sync.py:88", "token": "job"},
+        {"from": "beats", "to": "frames",
+         "what": "frames are drawn",
+         "why": "every beat gets its picture",
+         "guard": "film_pipeline.py:214", "token": "clip"},
+        {"from": "frames", "to": "captions",
+         "what": "captions are timed",
+         "why": "words must land on the beat",
+         "guard": "beat_sync.py:301", "token": "clip"},
+        {"from": "captions", "to": "mux",
+         "what": "sound is muxed",
+         "why": "the reel needs its voice",
+         "guard": "film_export.py:167", "token": "reel"},
+        {"from": "mux", "to": "qa",
+         "what": "the reel is checked",
+         "why": "a bad frame must not ship",
+         "guard": "film_check.py:240", "token": "reel"},
+        {"from": "qa", "to": "published",
+         "what": "the reel ships",
+         "why": "every check passed",
+         "guard": "film_check.py:512", "token": "reel"},
+    ]
+
+
+def _replay_refuses(needle, fn, *args, **kwargs):
+    try:
+        fn(*args, **kwargs)
+    except ValueError as err:
+        assert needle in str(err), (needle, str(err))
+    else:
+        raise AssertionError("expected ValueError with %r" % needle)
+
+
+def test_state_replay_plan_timing():
+    from film_pipeline import (REPLAY_CAPTION_MIN_S,
+                               REPLAY_CAPTION_WPS, REPLAY_MAX_EVENTS,
+                               REPLAY_MIN_EVENTS, REPLAY_SETTLE_S,
+                               REPLAY_TOKEN_BURST_MS,
+                               REPLAY_TOKEN_R, REPLAY_TOKEN_RUN_MS,
+                               state_replay_plan)
+    assert (REPLAY_MIN_EVENTS, REPLAY_MAX_EVENTS) == (6, 12)
+    assert REPLAY_TOKEN_RUN_MS == 900
+    assert REPLAY_TOKEN_BURST_MS == 150
+    assert REPLAY_TOKEN_R == 5
+    assert REPLAY_CAPTION_WPS == 2.5
+    assert REPLAY_CAPTION_MIN_S == 1.5
+    assert REPLAY_SETTLE_S == 1.5
+    plan = state_replay_plan(_replay_states(), _replay_events())
+    assert plan["kind"] == "state_replay"
+    assert plan["autoplay"] is False
+    assert len(plan["events"]) == 7 and len(plan["states"]) == 8
+    start = 0.0
+    for ev in plan["events"]:
+        words = len(ev["caption"].split())
+        assert ev["words"] == words
+        assert ev["duration_s"] == max(1.5, words / 2.5, 1.5)
+        assert ev["start_s"] == start
+        assert ev["token_run_s"] == 0.9
+        assert ev["caption"].startswith(ev["what"])
+        assert "because" in ev["caption"] and ev["guard"] in ev["caption"]
+        start += ev["duration_s"]
+    assert plan["total_s"] == start
+    assert plan["events"][0]["n"] == 1
+
+
+def test_state_replay_rejects_few_and_many_events():
+    from film_pipeline import state_replay_plan
+    _replay_refuses("too few", state_replay_plan,
+                    _replay_states(), _replay_events()[:5])
+    many = _replay_events()
+    states = _replay_states()
+    for i in range(6):
+        many.append({"from": "published", "to": "queued",
+                     "what": "loop %d runs" % i,
+                     "why": "the reel loops",
+                     "guard": "film_export.py:1", "token": "reel"})
+        many.append({"from": "queued", "to": "published",
+                     "what": "loop back %d" % i,
+                     "why": "the reel loops",
+                     "guard": "film_export.py:1", "token": "reel"})
+    _replay_refuses("too many", state_replay_plan, states, many[:13])
+
+
+def test_state_replay_rejects_broken_chain_and_no_change():
+    from film_pipeline import state_replay_plan
+    events = _replay_events()
+    events[1]["from"] = "frames"  # event 1 ended at fetching
+    _replay_refuses("must start where the last ended",
+                    state_replay_plan, _replay_states(), events)
+    events = _replay_events()
+    events[2]["to"] = "beats"  # stays in beats
+    _replay_refuses("visibly change", state_replay_plan,
+                    _replay_states(), events)
+
+
+def test_state_replay_rejects_missing_caption_guard_token():
+    from film_pipeline import state_replay_plan
+    for key in ("what", "why", "guard", "token"):
+        events = _replay_events()
+        events[0][key] = "  "
+        _replay_refuses("non-empty", state_replay_plan,
+                        _replay_states(), events)
+    events = _replay_events()
+    events[3]["n"] = 9
+    _replay_refuses("count from 1", state_replay_plan,
+                    _replay_states(), events)
+
+
+def test_state_replay_rejects_autoplay():
+    from film_pipeline import state_replay_plan
+    _replay_refuses("never allowed", state_replay_plan,
+                    _replay_states(), _replay_events(), autoplay=True)
+
+
+def test_state_replay_rejects_unknown_state_kind_and_at():
+    from film_pipeline import state_replay_plan
+    events = _replay_events()
+    events[0]["to"] = "nowhere"
+    _replay_refuses("unknown state", state_replay_plan,
+                    _replay_states(), events)
+    states = _replay_states()
+    states[0]["kind"] = "portal"
+    _replay_refuses("one of", state_replay_plan, states,
+                    _replay_events())
+    states = _replay_states()
+    states.append({"id": "queued", "label": "dup"})
+    _replay_refuses("duplicate state", state_replay_plan, states,
+                    _replay_events())
+    states = _replay_states()
+    states[0]["at"] = (0, 8)  # step 0 does not exist; 8 > 7 events
+    _replay_refuses("step numbers", state_replay_plan, states,
+                    _replay_events())
+
+
+def test_state_replay_check_full_picture():
+    from film_pipeline import state_replay_check, state_replay_plan
+    states = _replay_states()
+    states.append({"id": "archive", "label": "archive"})
+    result = state_replay_check(
+        state_replay_plan(states, _replay_events()))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["findings"][0]["kind"] == "not-full-picture"
+    assert "archive" in result["findings"][0]["message"]
+    assert result["findings"][0]["ways"][0].startswith("add an event")
+
+
+def test_state_replay_check_guard_and_caption_warnings():
+    from film_pipeline import state_replay_check, state_replay_plan
+    events = _replay_events()
+    events[1]["guard"] = "when ready"  # cites nothing
+    events[5]["what"] = ("the reel is checked again and again and "
+                         "again and again and again and again and "
+                         "again and again and again")
+    result = state_replay_check(
+        state_replay_plan(_replay_states(), events))
+    assert result["ok"] is True  # warnings only
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    kinds = {f["kind"] for f in result["findings"]}
+    assert kinds == {"guard-not-cited", "caption-long"}
+    cited = state_replay_check(
+        state_replay_plan(_replay_states(), _replay_events()))
+    assert cited["warnings"] == 0
+
+
+def test_state_replay_frame_samples():
+    from film_pipeline import state_replay_frame, state_replay_plan
+    plan = state_replay_plan(_replay_states(), _replay_events())
+    opened = state_replay_frame(plan, 0.0)
+    assert opened["step"] == 0 and opened["opened"] is True
+    assert opened["lit_events"] == [1, 2, 3, 4, 5, 6, 7]
+    assert opened["lit_nodes"] == list(plan["order"])
+    assert opened["token"] is None and opened["caption"] == ""
+    third = plan["events"][2]
+    mid = state_replay_frame(plan, third["start_s"] + 0.45)
+    assert mid["step"] == 3
+    assert mid["lit_events"] == [1, 2, 3]
+    assert mid["lit_nodes"] == ["queued", "fetching", "beats", "frames"]
+    assert mid["token"]["progress"] == 0.5
+    assert mid["token"]["name"] == "clip"
+    assert mid["caption"] == third["caption"]
+    end = state_replay_frame(plan, plan["total_s"] + 5.0)
+    assert end["step"] == 7 and end["token"]["progress"] == 1.0
+    assert end["lit_events"] == [1, 2, 3, 4, 5, 6, 7]
+    states = _replay_states()
+    states[3]["at"] = (3,)  # frames shown only on step 3
+    at_plan = state_replay_plan(states, _replay_events())
+    assert "frames" in state_replay_frame(at_plan, 10.05)["visible_states"]
+    assert "frames" not in state_replay_frame(at_plan, 2.0)["visible_states"]
+    try:
+        state_replay_frame(plan, -1.0)
+    except ValueError as err:
+        assert "t >= 0" in str(err)
+    else:
+        raise AssertionError("negative t must be refused")
+
+
+def test_state_replay_report_text():
+    from film_pipeline import (state_replay_plan, state_replay_report,
+                               state_replay_text)
+    good = state_replay_plan(_replay_states(), _replay_events())
+    report = state_replay_report(good)
+    assert report["passed"] is True
+    assert report["errors"] == 0 and report["warnings"] == 0
+    assert report["total_s"] == good["total_s"]
+    assert report["steps"][0]["n"] == 1
+    assert report["steps"][0]["start_s"] == 0.0
+    assert "No findings" in report["text"]
+    assert "No findings" in state_replay_text(good)
+    assert "autoplay off" in state_replay_text(good)
+    states = _replay_states()
+    states.append({"id": "archive", "label": "archive"})
+    bad = state_replay_report(
+        state_replay_plan(states, _replay_events()))
+    assert bad["passed"] is False and bad["errors"] == 1
+    assert "not-full-picture" in bad["text"]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

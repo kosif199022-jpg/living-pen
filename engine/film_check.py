@@ -2068,7 +2068,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
                      promo=None, mj_prompt=None, explainer_rubric=None,
-                     studio_review=None, diagram_layout=None):
+                     studio_review=None, diagram_layout=None,
+                     state_replay=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2106,6 +2107,11 @@ def check_storyboard(board, layers=(), shot_tests=None,
     shipping: every error (overlap, overflow, zero-length edge,
     or -- with ``crossings='strict'`` -- a crossing) becomes a
     finding, warnings included as warnings.
+    ``state_replay`` is a :func:`film_pipeline.state_replay_plan`
+    dict; when given, the state-machine replay rules gate shipping:
+    the last step must be the full picture (every state visited),
+    every guard must cite its source, and no caption may run over
+    25 words.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2181,6 +2187,14 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 finding["message"],
                 finding["ways"][0] if finding["ways"] else
                 "fix the diagram statements in film_pipeline"))
+    if state_replay is not None:
+        from film_pipeline import state_replay_check
+        for finding in state_replay_check(state_replay)["findings"]:
+            findings.append(Finding(
+                "state_replay", finding["severity"], 0.0, 0.0, "",
+                finding["message"],
+                finding["ways"][0] if finding["ways"] else
+                "fix the replay in film_pipeline"))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2190,7 +2204,7 @@ def check_report(board, layers=(), shot_tests=None,
                  what_if=False, live_lyrics=None, lyric_gap_plan=None,
                  promo=None, mj_prompt=None,
                  explainer_rubric=None, studio_review=None,
-                 diagram_layout=None) -> dict:
+                 diagram_layout=None, state_replay=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2200,7 +2214,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 promo=promo, mj_prompt=mj_prompt,
                                 explainer_rubric=explainer_rubric,
                                 studio_review=studio_review,
-                                diagram_layout=diagram_layout)
+                                diagram_layout=diagram_layout,
+                                state_replay=state_replay)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

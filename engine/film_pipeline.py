@@ -546,6 +546,23 @@ __all__ = [
     "rel_layout_check",
     "rel_layout_text",
     "rel_layout_report",
+    # State-machine step-through replay (visual-explainer model,
+    # 2026-12-08).
+    "REPLAY_MIN_EVENTS",
+    "REPLAY_MAX_EVENTS",
+    "REPLAY_TOKEN_RUN_MS",
+    "REPLAY_TOKEN_BURST_MS",
+    "REPLAY_TOKEN_R",
+    "REPLAY_CAPTION_WPS",
+    "REPLAY_CAPTION_MIN_S",
+    "REPLAY_SETTLE_S",
+    "REPLAY_STATE_KINDS",
+    "REPLAY_FINDING_KINDS",
+    "state_replay_plan",
+    "state_replay_check",
+    "state_replay_frame",
+    "state_replay_text",
+    "state_replay_report",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -38010,3 +38027,345 @@ def rel_layout_report(plan):
             "unit_px": plan["unit_px"],
             "findings": result["findings"],
             "text": rel_layout_text(plan)}
+
+
+# --- State-machine step-through replay (visual-explainer model, 2026-12-08)
+# Model + numbers only from nicobailon/visual-explainer (MIT); no code
+# copied. A state machine is replayed as 6-12 events: each event carries
+# one claim, its caption says what happened AND why -- the "because" is
+# the guard/branch that fired, cited, never invented -- and one token
+# runs along the joined path while the edges that fired and the node's
+# border light. The replay opens on the last step, the complete picture;
+# Play replays from step 1; it never autoplays.
+REPLAY_MIN_EVENTS = 6       # a replay needs at least 6 events
+REPLAY_MAX_EVENTS = 12      # more than 12: split the machine
+REPLAY_TOKEN_RUN_MS = 900   # one token run lasts 900 ms by default
+REPLAY_TOKEN_BURST_MS = 150  # burst tokens run ~150 ms apart
+REPLAY_TOKEN_R = 5          # token radius in px
+REPLAY_CAPTION_WPS = 2.5    # silent caption reading speed, words/second
+REPLAY_CAPTION_MIN_S = 1.5  # a silent caption lasts at least 1.5 s
+REPLAY_SETTLE_S = 1.5       # each beat settles within about 1.5 s
+REPLAY_STATE_KINDS = ("fact", "decision", "state", "effect")
+REPLAY_FINDING_KINDS = ("few-events", "many-events", "broken-chain",
+                        "no-change", "missing-caption", "missing-guard",
+                        "guard-not-cited", "caption-long",
+                        "not-full-picture", "unknown-state",
+                        "bad-at-step")
+
+
+def _replay_guard_cited(guard):
+    """True when a guard cites its source (file:line, §, or line N)."""
+    import re
+    return re.search(r":\d+|§|line\s+\d+", guard) is not None
+
+
+def _replay_caption(event):
+    """One caption line: what happened, because why, guard cited."""
+    return (f"{event['what']}, because {event['why']} "
+            f"({event['guard']})")
+
+
+def state_replay_plan(states, events, autoplay=False):
+    """Build a validated state-machine replay plan.
+
+    ``states`` is a list of ``{"id", "label"}`` dicts, optionally with
+    ``"kind"`` (``fact`` / ``decision`` / ``state`` / ``effect``,
+    default ``state``) and ``"at"`` (a tuple of step numbers the part
+    is shown on -- a ``.ve-at`` part that comes and goes; absent means
+    always shown). ``events`` is a list of ``{"from", "to", "what",
+    "why", "guard", "token"}`` dicts, optionally with ``"value"``
+    (the changing text shown at the one value spot during that step)
+    and ``"n"`` (must equal its 1-based position). Rules, all from
+    the model: 6-12 events; every event's caption says what AND why
+    with a cited guard; events chain (the next ``from`` is the last
+    ``to``) so one token runs along the joined path; every event
+    changes something (``from`` != ``to``); autoplay is never allowed.
+    Each step lasts the caption's reading time (2.5 words/s, at least
+    1.5 s) and settles within 1.5 s; the token runs during the
+    first 900 ms of its step. Errors raise ``ValueError`` and name
+    what to write instead.
+    """
+    if autoplay:
+        raise ValueError(
+            "state_replay: autoplay is never allowed -- the replay "
+            "opens on the complete picture and Play replays from "
+            "step 1")
+    if not isinstance(states, list) or not states:
+        raise ValueError(
+            "state_replay: write at least one state "
+            "{\"id\", \"label\"}")
+    if not isinstance(events, list):
+        raise ValueError("state_replay: events must be a list")
+    if len(events) < REPLAY_MIN_EVENTS:
+        raise ValueError(
+            f"state_replay: {len(events)} events is too few -- a "
+            f"replay carries {REPLAY_MIN_EVENTS}-"
+            f"{REPLAY_MAX_EVENTS} events; write at least "
+            f"{REPLAY_MIN_EVENTS}")
+    if len(events) > REPLAY_MAX_EVENTS:
+        raise ValueError(
+            f"state_replay: {len(events)} events is too many -- a "
+            f"replay carries at most {REPLAY_MAX_EVENTS} events; "
+            f"split the machine")
+    nodes, order = {}, []
+    for st in states:
+        if not isinstance(st, dict) or not st.get("id"):
+            raise ValueError(
+                "state_replay: every state needs an \"id\" -- write "
+                "{\"id\", \"label\"}")
+        nid = st["id"]
+        if nid in nodes:
+            raise ValueError(
+                f"state_replay: duplicate state {nid!r} -- give "
+                f"every state its own id")
+        kind = str(st.get("kind") or "state").lower()
+        if kind not in REPLAY_STATE_KINDS:
+            raise ValueError(
+                f"state_replay: state {nid!r} has kind {kind!r} -- "
+                f"write one of {list(REPLAY_STATE_KINDS)}")
+        at = st.get("at")
+        if at is not None:
+            if (not isinstance(at, (list, tuple))
+                    or not at
+                    or any(not isinstance(s, int) or s < 1
+                           or s > len(events) for s in at)):
+                raise ValueError(
+                    f"state_replay: state {nid!r} has at={at!r} -- "
+                    f"list the step numbers (1-{len(events)}) the "
+                    f"part is shown on")
+        nodes[nid] = {"id": nid, "label": str(st.get("label") or ""),
+                      "kind": kind,
+                      "at": tuple(at) if at is not None else None}
+        order.append(nid)
+    planned = []
+    start = 0.0
+    for i, ev in enumerate(events, 1):
+        if not isinstance(ev, dict):
+            raise ValueError(f"state_replay: event {i} is not a dict")
+        if ev.get("n") is not None and ev["n"] != i:
+            raise ValueError(
+                f"state_replay: event {i} is numbered "
+                f"{ev['n']!r} -- steps count from 1 in order")
+        src, dst = ev.get("from"), ev.get("to")
+        if src not in nodes:
+            raise ValueError(
+                f"state_replay: event {i} starts at unknown state "
+                f"{src!r} -- write a state id that exists")
+        if dst not in nodes:
+            raise ValueError(
+                f"state_replay: event {i} ends at unknown state "
+                f"{dst!r} -- write a state id that exists")
+        if src == dst:
+            raise ValueError(
+                f"state_replay: event {i} stays in {src!r} -- "
+                f"something must visibly change at every step")
+        if planned and planned[-1]["to"] != src:
+            raise ValueError(
+                f"state_replay: event {i} starts at {src!r} but "
+                f"event {i - 1} ended at {planned[-1]['to']!r} -- "
+                f"the next event must start where the last ended "
+                f"so one token runs along the joined path")
+        for key in ("what", "why", "guard", "token"):
+            value = ev.get(key)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(
+                    f"state_replay: event {i} needs a non-empty "
+                    f"{key!r} -- the caption says what AND why, "
+                    f"the guard is cited, the token is named")
+        event = {"n": i, "from": src, "to": dst,
+                 "what": ev["what"].strip(),
+                 "why": ev["why"].strip(),
+                 "guard": ev["guard"].strip(),
+                 "token": ev["token"].strip(),
+                 "value": (str(ev["value"]) if ev.get("value") is not None
+                           else None)}
+        caption = _replay_caption(event)
+        words = len(caption.split())
+        duration = max(REPLAY_CAPTION_MIN_S,
+                       words / REPLAY_CAPTION_WPS,
+                       REPLAY_SETTLE_S)
+        event["caption"] = caption
+        event["words"] = words
+        event["duration_s"] = duration
+        event["start_s"] = start
+        event["token_run_s"] = REPLAY_TOKEN_RUN_MS / 1000.0
+        start += duration
+        planned.append(event)
+    return {"kind": "state_replay", "states": nodes,
+            "order": tuple(order), "events": planned,
+            "total_s": start, "autoplay": False,
+            "token_run_ms": REPLAY_TOKEN_RUN_MS,
+            "token_burst_ms": REPLAY_TOKEN_BURST_MS,
+            "token_r": REPLAY_TOKEN_R,
+            "caption_wps": REPLAY_CAPTION_WPS,
+            "caption_min_s": REPLAY_CAPTION_MIN_S,
+            "settle_s": REPLAY_SETTLE_S}
+
+
+def _replay_finding(plan, line, kind, severity, where, amount, message,
+                    ways):
+    return {"file": "replay.state-machine", "line": line, "kind": kind,
+            "severity": severity, "where": where,
+            "amount_units": amount,
+            "message": (f"replay.state-machine:{line}: {severity}"
+                        f"({kind}): {message}"),
+            "ways": tuple(ways)}
+
+
+def state_replay_check(plan):
+    """Check a replay plan; findings never choose a fix.
+
+    Errors: the last step is not the full picture (a state no event
+    ever visits). Warnings: a guard that cites nothing (the \"because\"
+    must name its source, never invented), a caption over 25 words
+    (one idea per sentence, mostly under 20 words). Structural
+    problems (few/many events, broken chain, missing caption/guard,
+    unknown state, autoplay) already raise in
+    :func:`state_replay_plan`.
+    """
+    if not isinstance(plan, dict) or plan.get("kind") != "state_replay":
+        raise ValueError("not a state_replay_plan dict")
+    findings = []
+    visited = set()
+    for ev in plan["events"]:
+        visited.add(ev["from"])
+        visited.add(ev["to"])
+    for nid in plan["order"]:
+        if nid not in visited:
+            findings.append(_replay_finding(
+                plan, 0, "not-full-picture", "error",
+                f"state {nid}",
+                float(len(plan["order"]) - len(visited)),
+                f"state {nid!r} is never visited -- the last step "
+                f"is not the full picture",
+                (f"add an event that visits {nid}",
+                 f"drop {nid} from the machine")))
+    for ev in plan["events"]:
+        if not _replay_guard_cited(ev["guard"]):
+            findings.append(_replay_finding(
+                plan, ev["n"], "guard-not-cited", "warning",
+                f"event {ev['n']}",
+                None,
+                f"event {ev['n']} guard {ev['guard']!r} cites no "
+                f"source -- the \"because\" must name the branch "
+                f"that fired, never invented",
+                (f"cite the guard as file:line, e.g. "
+                 f"\"cache.ts:48\"",
+                 f"drop the event if no guard fired")))
+        if ev["words"] > 25:
+            findings.append(_replay_finding(
+                plan, ev["n"], "caption-long", "warning",
+                f"event {ev['n']}",
+                float(ev["words"] - 25),
+                f"event {ev['n']} caption is {ev['words']} words "
+                f"-- one idea per sentence, mostly under 20 words",
+                (f"split event {ev['n']} into two steps",
+                 f"cut event {ev['n']} to the one claim it "
+                 f"carries")))
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    return {"ok": errors == 0, "findings": findings,
+            "errors": errors,
+            "warnings": sum(1 for f in findings
+                            if f["severity"] == "warning"),
+            "events": len(plan["events"]),
+            "states": len(plan["states"]),
+            "total_s": plan["total_s"]}
+
+
+def state_replay_frame(plan, t):
+    """Sample the replay at time ``t`` seconds: a pure function of time.
+
+    At t == 0 the replay opens on the last step, the complete
+    picture: every edge and node border is lit, no token is running,
+    no caption is showing. For t > 0, Play replays from step 1: the
+    edges that fired and the node borders on the path so far are lit,
+    the current event's token runs along its edge during the first
+    900 ms of the step (``progress`` 0-1, then it sits at the
+    destination), and the caption and value of the current step show.
+    Past the end the frame stays on the last step, the full picture.
+    ``.ve-at`` states are visible only on their listed steps.
+    """
+    if not isinstance(plan, dict) or plan.get("kind") != "state_replay":
+        raise ValueError("not a state_replay_plan dict")
+    if t is None or float(t) < 0:
+        raise ValueError("state_replay_frame needs t >= 0 seconds")
+    t = float(t)
+    events = plan["events"]
+    if t == 0.0:
+        return {"t": 0.0, "step": 0, "opened": True,
+                "lit_events": [ev["n"] for ev in events],
+                "lit_nodes": list(plan["order"]),
+                "visible_states": list(plan["order"]),
+                "caption": "", "value": None, "token": None}
+    step = events[-1]
+    for ev in events:
+        if t < ev["start_s"] + ev["duration_s"]:
+            step = ev
+            break
+    n = step["n"]
+    lit_events = [ev["n"] for ev in events if ev["n"] <= n]
+    lit_nodes = []
+    for ev in events:
+        if ev["n"] > n:
+            break
+        for nid in (ev["from"], ev["to"]):
+            if nid not in lit_nodes:
+                lit_nodes.append(nid)
+    visible = [nid for nid in plan["order"]
+               if plan["states"][nid]["at"] is None
+               or n in plan["states"][nid]["at"]]
+    into = t - step["start_s"]
+    progress = min(1.0, into / step["token_run_s"])
+    token = {"event": n, "name": step["token"],
+             "from": step["from"], "to": step["to"],
+             "progress": round(progress, 3)}
+    return {"t": t, "step": n, "opened": False,
+            "lit_events": lit_events, "lit_nodes": lit_nodes,
+            "visible_states": visible,
+            "caption": step["caption"], "value": step["value"],
+            "token": token}
+
+
+def state_replay_text(plan):
+    """One-paragraph human summary of a replay plan."""
+    if not isinstance(plan, dict) or plan.get("kind") != "state_replay":
+        raise ValueError("not a state_replay_plan dict")
+    result = state_replay_check(plan)
+    lines = [f"{len(plan['events'])} events, "
+             f"{len(plan['states'])} states, "
+             f"{plan['total_s']:.1f} s total, autoplay off -- opens "
+             f"on the complete picture, Play replays from step 1."]
+    for ev in plan["events"]:
+        lines.append(f"  {ev['n']}. {ev['from']} -> {ev['to']}: "
+                     f"{ev['caption']} [{ev['token']}, "
+                     f"{ev['start_s']:.1f}-{ev['start_s'] + ev['duration_s']:.1f} s]")
+    if result["findings"]:
+        lines.append(f"{result['errors']} errors, "
+                     f"{result['warnings']} warnings:")
+        for f in result["findings"]:
+            lines.append(f"  {f['message']}")
+    else:
+        lines.append("No findings: the replay opens complete and "
+                     "every step carries one cited claim.")
+    return "\n".join(lines)
+
+
+def state_replay_report(plan):
+    """Full replay report: pass/fail, step timings, findings as dicts."""
+    result = state_replay_check(plan)
+    return {"passed": result["ok"], "errors": result["errors"],
+            "warnings": result["warnings"],
+            "events": len(plan["events"]),
+            "states": len(plan["states"]),
+            "total_s": plan["total_s"],
+            "autoplay": plan["autoplay"],
+            "steps": [{"n": ev["n"], "from": ev["from"], "to": ev["to"],
+                       "caption": ev["caption"], "words": ev["words"],
+                       "token": ev["token"],
+                       "value": ev["value"],
+                       "start_s": round(ev["start_s"], 3),
+                       "duration_s": round(ev["duration_s"], 3),
+                       "token_run_s": ev["token_run_s"]}
+                      for ev in plan["events"]],
+            "findings": result["findings"],
+            "text": state_replay_text(plan)}

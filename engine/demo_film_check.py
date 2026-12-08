@@ -43,7 +43,9 @@ from film_check import (
 from film_export import VERTICAL_9_16, frames_to_mp4
 from film_pipeline import (make_shot, make_storyboard, rel_layout_check,
                            rel_layout_plan, rel_layout_report,
-                           rel_layout_text)
+                           rel_layout_text, state_replay_check,
+                           state_replay_frame, state_replay_plan,
+                           state_replay_report, state_replay_text)
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "film_demo_out")
@@ -321,6 +323,140 @@ def bad_layout():
         'canvas 40 x 20')
 
 
+def _replay_states():
+    return [{"id": s, "label": s} for s in
+            ("queued", "fetching", "beats", "frames", "captions", "mux",
+             "qa", "published")]
+
+
+def _replay_events():
+    return [
+        {"from": "queued", "to": "fetching",
+         "what": "the job is fetched",
+         "why": "the queue hands it to a worker",
+         "guard": "queue.ts:112", "token": "job"},
+        {"from": "fetching", "to": "beats",
+         "what": "beats are detected",
+         "why": "the cut needs the tempo first",
+         "guard": "beat_sync.py:88", "token": "job"},
+        {"from": "beats", "to": "frames",
+         "what": "frames are drawn",
+         "why": "every beat gets its picture",
+         "guard": "film_pipeline.py:214", "token": "clip"},
+        {"from": "frames", "to": "captions",
+         "what": "captions are timed",
+         "why": "words must land on the beat",
+         "guard": "beat_sync.py:301", "token": "clip"},
+        {"from": "captions", "to": "mux",
+         "what": "sound is muxed",
+         "why": "the reel needs its voice",
+         "guard": "film_export.py:167", "token": "reel"},
+        {"from": "mux", "to": "qa",
+         "what": "the reel is checked",
+         "why": "a bad frame must not ship",
+         "guard": "film_check.py:240", "token": "reel"},
+        {"from": "qa", "to": "published",
+         "what": "the reel ships",
+         "why": "every check passed",
+         "guard": "film_check.py:512", "token": "reel"},
+    ]
+
+
+def good_replay():
+    """A lyric-video render queue that replays clean, 7 events."""
+    return state_replay_plan(_replay_states(), _replay_events())
+
+
+def bad_replay():
+    """One state never visited, one uncited guard, one long caption."""
+    states = _replay_states()
+    states.append({"id": "archive", "label": "archive"})
+    events = _replay_events()
+    events[1]["guard"] = "when ready"  # cites nothing
+    events[5]["what"] = ("the reel is checked again and again and "
+                         "again and again and again and again and "
+                         "again and again and again")
+    return state_replay_plan(states, events)
+
+
+def _replay_node_xy(plan, nid, ox, oy):
+    """Grid position of a state in chain order: snake, 4 per row.
+
+    Row 0 runs left to right, row 1 right to left, so every chain
+    edge joins neighbouring cells instead of cutting across the panel.
+    """
+    i = list(plan["order"]).index(nid)
+    row, k = divmod(i, 4)
+    col = k if row % 2 == 0 else 3 - k
+    return ox + 24 + col * 128, oy + 48 + row * 96
+
+
+def _replay_clip(text, limit=68):
+    """Truncate at a word boundary so no caption is cut mid-word."""
+    if len(text) <= limit:
+        return text
+    cut = text.rfind(" ", 0, limit)
+    return text[:cut if cut > 0 else limit] + " ..."
+
+
+def _draw_replay_sheet(good, bad):
+    """Final frame of both replays + their captions (540 px panels)."""
+    panel_w, panel_h = 540, 480
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    for i, (plan, title) in enumerate(
+            ((good, "GOOD - 7 events, opens complete"),
+             (bad, "BAD - 1 error, 2 warnings"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        result = state_replay_check(plan)
+        unvisited = {f["where"].split()[-1]
+                     for f in result["findings"]
+                     if f["kind"] == "not-full-picture"}
+        final = state_replay_frame(plan, plan["total_s"])
+        lit = set()
+        for n in final["lit_events"]:
+            lit.add(plan["events"][n - 1]["from"])
+            lit.add(plan["events"][n - 1]["to"])
+        for ev in plan["events"]:
+            x1, y1 = _replay_node_xy(plan, ev["from"], ox, 0)
+            x2, y2 = _replay_node_xy(plan, ev["to"], ox, 0)
+            cx1, cy1 = x1 + 56, y1 + 24
+            cx2, cy2 = x2 + 56, y2 + 24
+            colour = (46, 160, 67) if ev["n"] in final["lit_events"] \
+                else (150, 150, 150)
+            d.line([cx1, cy1, cx2, cy2], fill=colour, width=3)
+            mx, my = (cx1 + cx2) / 2, (cy1 + cy2) / 2
+            d.ellipse([mx - 5, my - 5, mx + 5, my + 5],
+                      fill=(46, 160, 67))
+        for nid in plan["order"]:
+            x, y = _replay_node_xy(plan, nid, ox, 0)
+            bad_node = nid in unvisited
+            outline = (200, 40, 40) if bad_node else (
+                (46, 160, 67) if nid in lit else (30, 30, 90))
+            d.rectangle([x, y, x + 112, y + 48], outline=outline,
+                        width=3)
+            d.text((x + 8, y + 16), nid[:14], fill=(20, 20, 20))
+        rows = (len(plan["order"]) + 3) // 4
+        y = 48 + (rows - 1) * 96 + 48 + 16
+        for ev in plan["events"]:
+            d.text((ox + 16, y),
+                   _replay_clip(f"{ev['n']}. {ev['caption']}"),
+                   fill=(40, 40, 40))
+            y += 16
+        y += 8
+        if result["findings"]:
+            for f in result["findings"]:
+                d.text((ox + 16, y), _replay_clip(f["message"], 72),
+                       fill=(190, 40, 40))
+                y += 16
+        else:
+            d.text((ox + 16, y),
+                   "No findings: opens complete, every step one "
+                   "cited claim.", fill=(46, 160, 67))
+    return sheet
+
+
 def _draw_layout_sheet(good, bad):
     """Side-by-side render of the good and bad diagrams (12 px/unit)."""
     panel_w, panel_h = 540, 400
@@ -545,9 +681,60 @@ def main():
     layout_sheet = _draw_layout_sheet(layout_good, layout_bad)
     layout_sheet_path = os.path.join(OUT_DIR, "rel_layout_sheet.png")
     layout_sheet.save(layout_sheet_path)
+
+    # 8) State-machine step-through replay: good opens on the complete
+    #    picture and every step carries one cited claim; bad leaves a
+    #    state unvisited, cites nothing once, and runs one caption long;
+    #    wired into the main QA path.
+    replay_good = good_replay()
+    replay_bad = bad_replay()
+    print(state_replay_text(replay_good))
+    print()
+    print(state_replay_text(replay_bad))
+    assert state_replay_check(replay_good)["ok"] is True
+    bad_replay_result = state_replay_check(replay_bad)
+    assert bad_replay_result["errors"] == 1
+    assert bad_replay_result["warnings"] == 2
+    assert {f["kind"] for f in bad_replay_result["findings"]} == \
+        {"not-full-picture", "guard-not-cited", "caption-long"}
+    opened = state_replay_frame(replay_good, 0.0)
+    assert opened["step"] == 0 and opened["lit_nodes"] == list(
+        replay_good["order"])
+    mid = state_replay_frame(
+        replay_good,
+        replay_good["events"][2]["start_s"] + 0.45)
+    assert mid["step"] == 3 and mid["token"]["progress"] == 0.5
+    ended = state_replay_frame(replay_good, replay_good["total_s"])
+    assert ended["step"] == 7 and ended["token"]["progress"] == 1.0
+    replay_wired = check_report(board, layers, state_replay=replay_good)
+    assert replay_wired["passed"] and replay_wired["errors"] == 0
+    replay_wired_bad = check_report(board, layers,
+                                    state_replay=replay_bad)
+    assert not replay_wired_bad["passed"] \
+        and replay_wired_bad["errors"] == 1
+    assert all(f["rule"] == "state_replay"
+               for f in replay_wired_bad["findings"])
+    replay_report = {
+        "good": state_replay_report(replay_good),
+        "bad": state_replay_report(replay_bad),
+        "frames": {
+            "opened": state_replay_frame(replay_good, 0.0),
+            "mid_step_3": mid,
+            "ended": ended,
+        },
+    }
+    replay_report_path = os.path.join(OUT_DIR,
+                                      "state_replay_report.json")
+    with open(replay_report_path, "w", encoding="utf-8") as fh:
+        json.dump(replay_report, fh, indent=2, ensure_ascii=False)
+    print("replay report:", replay_report_path)
+    replay_sheet = _draw_replay_sheet(replay_good, replay_bad)
+    replay_sheet_path = os.path.join(OUT_DIR, "state_replay_sheet.png")
+    replay_sheet.save(replay_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
-                 review_sheet_path, layout_report_path, layout_sheet_path):
+                 review_sheet_path, layout_report_path, layout_sheet_path,
+                 replay_report_path, replay_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
