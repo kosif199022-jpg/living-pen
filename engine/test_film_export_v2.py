@@ -70,6 +70,52 @@ def test_youtube_export_command_h265_with_audio():
     assert "mix.wav" in cmd and "aac" in cmd
 
 
+def test_youtube_export_command_h264_colour_params():
+    """The H.264 export writes bt709 through -x264-params too.
+
+    ffmpeg 8.1.2 drops -color_primaries/-color_trc from x264's VUI,
+    so without this the export lands with no primaries/transfer.
+    """
+    cmd = youtube_export_command("in.mp4", "out.mp4", codec="h264")
+    assert "-x264-params" in cmd
+    params = cmd[cmd.index("-x264-params") + 1]
+    assert "colorprim=bt709" in params
+    assert "transfer=bt709" in params
+    assert "colormatrix=bt709" in params
+    assert "-x265-params" not in cmd
+
+
+def test_youtube_export_command_h265_colour_params():
+    """The H.265 export writes bt709 through -x265-params too."""
+    cmd = youtube_export_command("in.mp4", "out.mp4", codec="h265")
+    assert "-x265-params" in cmd
+    params = cmd[cmd.index("-x265-params") + 1]
+    assert "colorprim=bt709" in params
+    assert "transfer=bt709" in params
+    assert "colormatrix=bt709" in params
+    assert "-x264-params" not in cmd
+
+
+def test_youtube_export_colour_lands():
+    """End to end: both YouTube codecs land bt709 in ffprobe."""
+    import subprocess
+
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, "src.mp4")
+        frames_to_mp4(_stable_frames(), src, _stable_preset())
+        for codec in ("h264", "h265"):
+            out = os.path.join(d, "yt_%s.mp4" % codec)
+            cmd = youtube_export_command(src, out, codec=codec)
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE)
+            assert proc.returncode == 0, proc.stderr.decode(
+                "utf-8", "replace")[-2000:]
+            info = ffprobe_info(out)
+            assert info["color_primaries"] == "bt709", (codec, info)
+            assert info["color_transfer"] == "bt709", (codec, info)
+            assert info["color_space"] == "bt709", (codec, info)
+
+
 def test_youtube_export_command_bad_codec_raises():
     try:
         youtube_export_command("in.mp4", "out.mp4", codec="vp9")

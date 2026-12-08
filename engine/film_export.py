@@ -111,6 +111,32 @@ LOUDNORM_TP = -1.5
 LOUDNORM_LRA = 11.0
 
 
+def _encoder_colour_args(vcodec, preset):
+    """Encoder-side colour tags for libx264/libx265 (does not run).
+
+    ffmpeg 8.1.2 drops ``-color_primaries``/``-color_trc`` from the
+    x264/x265 VUI (verified live 2026-12-08: only ``-colorspace``
+    lands in ffprobe for both encoders), so the colour is also
+    written through the encoder's own params option, which ffprobe
+    then reports as bt709. Returns the extra ffmpeg argument list
+    (empty for other encoders or colourless presets).
+    """
+    flag = {"libx264": "-x264-params",
+            "libx265": "-x265-params"}.get(vcodec)
+    if flag is None:
+        return []
+    parts = []
+    if "color_primaries" in preset:
+        parts.append("colorprim=" + preset["color_primaries"])
+    if "color_trc" in preset:
+        parts.append("transfer=" + preset["color_trc"])
+    if "colorspace" in preset:
+        parts.append("colormatrix=" + preset["colorspace"])
+    if not parts:
+        return []
+    return [flag, ":".join(parts)]
+
+
 def youtube_export_command(input_path, output_path, codec="h264",
                            audio_path=None):
     """ffmpeg command for a YouTube export (does not run it).
@@ -132,8 +158,13 @@ def youtube_export_command(input_path, output_path, codec="h264",
             "-pix_fmt", preset["pix_fmt"],
             "-color_primaries", preset["color_primaries"],
             "-color_trc", preset["color_trc"],
-            "-colorspace", preset["colorspace"],
-            "-r", str(preset["fps"])]
+            "-colorspace", preset["colorspace"]]
+    # ffmpeg 8.1.2 drops -color_primaries/-color_trc from the
+    # x264/x265 VUI (verified live 2026-12-08) — write the colour
+    # through the encoder params too, or the export lands with
+    # color_primaries/color_transfer unset in ffprobe.
+    cmd += _encoder_colour_args(preset["vcodec"], preset)
+    cmd += ["-r", str(preset["fps"])]
     if audio_path:
         cmd += ["-c:a", preset["acodec"], "-b:a",
                 preset["audio_bitrate"], "-ar",

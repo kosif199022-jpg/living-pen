@@ -6,7 +6,10 @@ Out:  film_demo_out/export_demo.mp4 (12 frames, small preset) + report,
       with loopcheck before encoding) + export_loop_report.json,
       film_demo_out/tiktok_hd_120_master.mp4 (60 frames, 120 fps) +
       film_demo_out/tiktok_hd_60_delivery.mp4 (tmix 2:1 downsample)
-      + tiktok_hd_report.json.
+      + tiktok_hd_report.json,
+      film_demo_out/youtube_h264_delivery.mp4 (the export demo
+      re-encoded with youtube_export_command) + youtube_report.json
+      with the bt709 colour tags ffprobe reads back.
 """
 import hashlib
 import json
@@ -141,6 +144,38 @@ def main():
     print("wrote", master_out, master_sha)
     print("wrote", delivery_out, delivery_sha)
     print("wrote", tiktok_report_path)
+
+    # --- YouTube export: colour tags must land in ffprobe ------------
+    # youtube_export_command re-encodes the export demo; the
+    # -x264-params colour write is what makes ffprobe report bt709
+    # primaries/transfer (ffmpeg 8.1.2 drops the plain flags).
+    from film_export import youtube_export_command
+    yt_out = os.path.join(OUT_DIR, "youtube_h264_delivery.mp4")
+    yt_cmd = youtube_export_command(out, yt_out, codec="h264")
+    yt_proc = subprocess.run(yt_cmd, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE)
+    assert yt_proc.returncode == 0, yt_proc.stderr.decode(
+        "utf-8", "replace")[-2000:]
+    yt_info = ffprobe_info(yt_out)
+    yt_checks = {"color_primaries_bt709":
+                 yt_info["color_primaries"] == "bt709",
+                 "color_transfer_bt709":
+                 yt_info["color_transfer"] == "bt709",
+                 "color_space_bt709":
+                 yt_info["color_space"] == "bt709",
+                 "video_codec_h264":
+                 yt_info["video_codec"] == "h264"}
+    print("youtube delivery:", yt_checks)
+    assert all(yt_checks.values()), yt_info
+    with open(yt_out, "rb") as fh:
+        yt_sha = hashlib.sha256(fh.read()).hexdigest()
+    yt_report_path = os.path.join(OUT_DIR, "youtube_report.json")
+    with open(yt_report_path, "w", encoding="utf-8") as fh:
+        json.dump({"command": yt_cmd, "sha256": yt_sha,
+                   "ffprobe": yt_info, "checks": yt_checks},
+                  fh, indent=2, sort_keys=True)
+    print("wrote", yt_out, yt_sha)
+    print("wrote", yt_report_path)
     return 0
 
 
