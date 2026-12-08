@@ -30,6 +30,12 @@ from film_check import (
     critic_plan,
     critic_report,
     critic_text,
+    render_oracle_check,
+    render_oracle_plan,
+    render_oracle_report,
+    render_oracle_text,
+    render_oracle_telemetry,
+    RENDER_ORACLE_INVARIANTS,
     explainer_rubric_check,
     explainer_rubric_plan,
     explainer_rubric_report,
@@ -678,6 +684,73 @@ def bad_critic():
         round_no=2)
 
 
+def good_oracle():
+    """A rendered hero frame where all 9 oracle invariants pass."""
+    return render_oracle_plan(
+        {"hero_in_frame": 1.0, "min_clearance_m": 0.42,
+         "clipped_faces": 0, "hero_visible": 0.98,
+         "y_p50": 0.41, "black_pct": 1.2, "blown_pct": 0.3,
+         "nan_pixels": 0, "inf_pixels": 0,
+         "sample_variance": 0.0011},
+        frame="hero.png")
+
+
+def bad_oracle():
+    """A rendered hero frame where 4 invariants fail: the hero is
+    cut at the frame edge, a pipe blocks 38% of the hero, the
+    highlights are blown, and the render never converged."""
+    return render_oracle_plan(
+        {"hero_in_frame": 0.93, "min_clearance_m": 0.42,
+         "clipped_faces": 0, "hero_visible": 0.62,
+         "occluder": "pipe",
+         "y_p50": 0.41, "black_pct": 1.2, "blown_pct": 12.5,
+         "nan_pixels": 0, "inf_pixels": 0,
+         "sample_variance": 0.009},
+        frame="hero.png")
+
+
+def _draw_oracle_sheet(good, bad):
+    """Telemetry table: 9 invariants per oracle run, green pass,
+    red fail with the measured value that missed the line."""
+    panel_w, panel_h = 540, 400
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    for i, (plan, title) in enumerate(
+            ((good, "GOOD - 9/9 invariants pass, SHIPS"),
+             (bad, "BAD - 4 fail: framing, occlusion, blown, "
+                   "convergence"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        result = render_oracle_check(plan)
+        for n, (key, t, _) in enumerate(RENDER_ORACLE_INVARIANTS):
+            ok = key not in result["failed"]
+            y = 40 + n * 28
+            colour = (46, 160, 67) if ok else (190, 40, 40)
+            d.text((ox + 16, y), t, fill=(40, 40, 40))
+            d.rectangle([ox + 170, y + 2, ox + 170 + 200, y + 12],
+                        outline=(180, 180, 180))
+            d.rectangle([ox + 170, y + 2,
+                         ox + 170 + (200 if ok else 60), y + 12],
+                        fill=colour)
+            d.text((ox + 380, y), "PASS" if ok else "FAIL", fill=colour)
+        y = 40 + 9 * 28 + 8
+        d.text((ox + 16, y),
+               _replay_clip(render_oracle_telemetry(plan), 78),
+               fill=(40, 40, 40))
+        y += 16
+        if result["findings"]:
+            for f in result["findings"]:
+                d.text((ox + 16, y), _replay_clip(f["message"], 78),
+                       fill=(190, 40, 40))
+                y += 16
+        else:
+            d.text((ox + 16, y),
+                   "No findings: the oracle refuses to fly blind "
+                   "and the frame is clean.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
 _BEAT_COLOURS = ((122, 31, 43), (31, 90, 122), (46, 125, 50),
                  (176, 124, 31), (90, 60, 140), (31, 122, 110))
 
@@ -1147,13 +1220,58 @@ def main():
     critic_sheet = _draw_critic_sheet(critic_good, critic_bad)
     critic_sheet_path = os.path.join(OUT_DIR, "critic_sheet.png")
     critic_sheet.save(critic_sheet_path)
+
+    # 12) Render oracle: a strict 9-invariant check over the rendered
+    #    frame's own measurements; the frame ships only when all 9
+    #    pass, and a blocker names the exact occluder.
+    oracle_good = good_oracle()
+    oracle_bad = bad_oracle()
+    print(render_oracle_text(oracle_good))
+    print()
+    print(render_oracle_text(oracle_bad))
+    print(render_oracle_telemetry(oracle_good))
+    print(render_oracle_telemetry(oracle_bad))
+    assert render_oracle_check(oracle_good)["ok"] is True
+    assert render_oracle_check(oracle_good)["ship"] is True
+    bad_oracle_result = render_oracle_check(oracle_bad)
+    assert bad_oracle_result["errors"] == 4
+    assert bad_oracle_result["failed"] == [
+        "framing", "hero_occlusion", "exposure_blown", "convergence"]
+    assert bad_oracle_result["ship"] is False
+    assert {f["kind"] for f in bad_oracle_result["findings"]} == \
+        {"render-oracle-failed"}
+    assert any("blocked by pipe" in f["message"]
+               for f in bad_oracle_result["findings"])
+    assert "PASS" in render_oracle_telemetry(oracle_good)
+    assert "FAIL" in render_oracle_telemetry(oracle_bad)
+    oracle_wired = check_report(board, layers,
+                                render_oracle=oracle_good)
+    assert oracle_wired["passed"] and oracle_wired["errors"] == 0
+    oracle_wired_bad = check_report(board, layers,
+                                    render_oracle=oracle_bad)
+    assert not oracle_wired_bad["passed"] \
+        and oracle_wired_bad["errors"] == 4
+    assert all(f["rule"] == "render_oracle"
+               for f in oracle_wired_bad["findings"])
+    oracle_reports = {
+        "good": render_oracle_report(oracle_good),
+        "bad": render_oracle_report(oracle_bad),
+    }
+    oracle_report_path = os.path.join(OUT_DIR, "render_oracle_report.json")
+    with open(oracle_report_path, "w", encoding="utf-8") as fh:
+        json.dump(oracle_reports, fh, indent=2, ensure_ascii=False)
+    print("render oracle report:", oracle_report_path)
+    oracle_sheet = _draw_oracle_sheet(oracle_good, oracle_bad)
+    oracle_sheet_path = os.path.join(OUT_DIR, "render_oracle_sheet.png")
+    oracle_sheet.save(oracle_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
                  replay_report_path, replay_sheet_path,
                  remake_report_path, remake_sheet_path,
                  beats_report_path, beats_sheet_path,
-                 critic_report_path, critic_sheet_path):
+                 critic_report_path, critic_sheet_path,
+                 oracle_report_path, oracle_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

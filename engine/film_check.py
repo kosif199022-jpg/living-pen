@@ -64,6 +64,11 @@ Rules (all pure Python, no rendering needed)
                       of the 8 criteria (readability, collision,
                       label alignment, text contrast, safe zones,
                       edge cuts, seam continuity, motion alive).
+``render_oracle``     a rendered frame fails one of the 9 render-oracle
+                      invariants (framing, camera clearance, wall
+                      clipping, hero occlusion, exposure median,
+                      black level, blown highlights, NaN/Inf freedom,
+                      convergence).
 
 The cinema rules are a port of the cinema skill's house rules
 (2026-12-08): the skill itself is Blender + Higgsfield, neither of
@@ -175,6 +180,21 @@ __all__ = [
     "critic_text",
     "CRITIC_CRITERIA",
     "CRITIC_SHIP_SCORE",
+    # render oracle (jolteon --strict model, 2026-12-08).
+    "render_oracle_plan",
+    "render_oracle_check",
+    "render_oracle_report",
+    "render_oracle_text",
+    "render_oracle_telemetry",
+    "RENDER_ORACLE_INVARIANTS",
+    "RENDER_ORACLE_MIN_HERO_IN_FRAME",
+    "RENDER_ORACLE_MIN_CLEARANCE_M",
+    "RENDER_ORACLE_MIN_HERO_VISIBLE",
+    "RENDER_ORACLE_Y_P50_MIN",
+    "RENDER_ORACLE_Y_P50_MAX",
+    "RENDER_ORACLE_BLACK_MAX_PCT",
+    "RENDER_ORACLE_BLOWN_MAX_PCT",
+    "RENDER_ORACLE_MAX_SAMPLE_VARIANCE",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -1603,6 +1623,279 @@ def critic_text(plan):
             % (plan["round_no"], worst, result["min_score"], verdict))
 
 
+# --- render oracle (jolteon --strict model, MIT) -------------------------
+# wrong-nebula/jolteon (MIT): a headless 3D renderer whose --strict mode
+# runs a 9-invariant mathematical oracle over the rendered frame and
+# refuses to fly blind — framing, camera clearance, wall clipping,
+# hero occlusion naming the exact occluder, exposure (median Y, black
+# %, blown %), NaN/Inf freedom and convergence — reported as one compact
+# telemetry line. The Pen's oracle below is the Pen's own wording of
+# those 9 invariants, measured over the Pen's own rendered frames and
+# checked against the Pen's own thresholds — the model supplies the
+# gate, not the numbers. Nothing here copies the repo's code.
+RENDER_ORACLE_MIN_HERO_IN_FRAME = 0.99   # hero essentially fully in frame
+RENDER_ORACLE_MIN_CLEARANCE_M = 0.05      # camera never closer than 5 cm
+RENDER_ORACLE_MIN_HERO_VISIBLE = 0.95     # hero at least 95% visible
+RENDER_ORACLE_Y_P50_MIN = 0.10            # median luminance band
+RENDER_ORACLE_Y_P50_MAX = 0.85
+RENDER_ORACLE_BLACK_MAX_PCT = 5.0         # % of pixels near black
+RENDER_ORACLE_BLOWN_MAX_PCT = 5.0         # % of pixels blown to white
+RENDER_ORACLE_MAX_SAMPLE_VARIANCE = 0.002  # render converged below this
+
+# (key, title, what the oracle measures)
+RENDER_ORACLE_INVARIANTS = (
+    ("framing", "Framing",
+     "the hero is fully inside the frame"),
+    ("camera_clearance", "Camera clearance",
+     "the camera never sits inside the subject or the set"),
+    ("wall_clipping", "Wall clipping",
+     "no geometry crosses the near plane or sits behind the camera"),
+    ("hero_occlusion", "Hero occlusion",
+     "the hero is visible; a blocker is named when it is not"),
+    ("exposure_p50", "Exposure median",
+     "median luminance sits inside the working band"),
+    ("exposure_black", "Black level",
+     "only a small share of pixels is crushed to black"),
+    ("exposure_blown", "Blown highlights",
+     "only a small share of pixels is blown to white"),
+    ("nan_free", "NaN/Inf freedom",
+     "no NaN or Inf pixel in the rendered frame"),
+    ("convergence", "Convergence",
+     "the render settled: sample variance below the line"),
+)
+_RENDER_ORACLE_KEYS = tuple(k for k, _, _ in RENDER_ORACLE_INVARIANTS)
+_RENDER_ORACLE_TITLES = {k: t for k, t, _ in RENDER_ORACLE_INVARIANTS}
+
+# measurement key -> (kind, low, high); kind "fraction" is 0..1,
+# "percent" is 0..100, "count" a non-negative integer, "metres"/"var"
+# non-negative floats. ``occluder`` is a string, optional.
+_RENDER_ORACLE_MEASURES = {
+    "hero_in_frame": ("fraction", 0.0, 1.0),
+    "min_clearance_m": ("metres", 0.0, None),
+    "clipped_faces": ("count", 0, None),
+    "hero_visible": ("fraction", 0.0, 1.0),
+    "y_p50": ("fraction", 0.0, 1.0),
+    "black_pct": ("percent", 0.0, 100.0),
+    "blown_pct": ("percent", 0.0, 100.0),
+    "nan_pixels": ("count", 0, None),
+    "inf_pixels": ("count", 0, None),
+    "sample_variance": ("var", 0.0, None),
+}
+_RENDER_ORACLE_INVARIANT_MEASURES = {
+    "framing": ("hero_in_frame",),
+    "camera_clearance": ("min_clearance_m",),
+    "wall_clipping": ("clipped_faces",),
+    "hero_occlusion": ("hero_visible",),
+    "exposure_p50": ("y_p50",),
+    "exposure_black": ("black_pct",),
+    "exposure_blown": ("blown_pct",),
+    "nan_free": ("nan_pixels", "inf_pixels"),
+    "convergence": ("sample_variance",),
+}
+
+
+def _render_oracle_passes(key, m):
+    """True when invariant ``key`` passes on measurements ``m``."""
+    if key == "framing":
+        return m["hero_in_frame"] >= RENDER_ORACLE_MIN_HERO_IN_FRAME
+    if key == "camera_clearance":
+        return m["min_clearance_m"] >= RENDER_ORACLE_MIN_CLEARANCE_M
+    if key == "wall_clipping":
+        return m["clipped_faces"] == 0
+    if key == "hero_occlusion":
+        return m["hero_visible"] >= RENDER_ORACLE_MIN_HERO_VISIBLE
+    if key == "exposure_p50":
+        return (RENDER_ORACLE_Y_P50_MIN <= m["y_p50"]
+                <= RENDER_ORACLE_Y_P50_MAX)
+    if key == "exposure_black":
+        return m["black_pct"] <= RENDER_ORACLE_BLACK_MAX_PCT
+    if key == "exposure_blown":
+        return m["blown_pct"] <= RENDER_ORACLE_BLOWN_MAX_PCT
+    if key == "nan_free":
+        return m["nan_pixels"] == 0 and m["inf_pixels"] == 0
+    if key == "convergence":
+        return m["sample_variance"] <= RENDER_ORACLE_MAX_SAMPLE_VARIANCE
+    raise ValueError("unknown render-oracle invariant: %r" % key)
+
+
+def _render_oracle_measured(key, m):
+    """The measured value(s) behind an invariant, for the message."""
+    if key == "framing":
+        return "hero in frame %.2f (need >= %.2f)" % (
+            m["hero_in_frame"], RENDER_ORACLE_MIN_HERO_IN_FRAME)
+    if key == "camera_clearance":
+        return "min clearance %.3f m (need >= %.2f m)" % (
+            m["min_clearance_m"], RENDER_ORACLE_MIN_CLEARANCE_M)
+    if key == "wall_clipping":
+        return "%d clipped face(s) (need 0)" % m["clipped_faces"]
+    if key == "hero_occlusion":
+        text = "hero visible %.2f (need >= %.2f)" % (
+            m["hero_visible"], RENDER_ORACLE_MIN_HERO_VISIBLE)
+        if m.get("occluder"):
+            text += ", blocked by %s" % m["occluder"]
+        return text
+    if key == "exposure_p50":
+        return "median Y %.2f (need %.2f-%.2f)" % (
+            m["y_p50"], RENDER_ORACLE_Y_P50_MIN, RENDER_ORACLE_Y_P50_MAX)
+    if key == "exposure_black":
+        return "black %.1f%% (need <= %.1f%%)" % (
+            m["black_pct"], RENDER_ORACLE_BLACK_MAX_PCT)
+    if key == "exposure_blown":
+        return "blown %.1f%% (need <= %.1f%%)" % (
+            m["blown_pct"], RENDER_ORACLE_BLOWN_MAX_PCT)
+    if key == "nan_free":
+        return "%d NaN + %d Inf pixel(s) (need 0)" % (
+            m["nan_pixels"], m["inf_pixels"])
+    if key == "convergence":
+        return "sample variance %.4f (need <= %.3f)" % (
+            m["sample_variance"], RENDER_ORACLE_MAX_SAMPLE_VARIANCE)
+    raise ValueError("unknown render-oracle invariant: %r" % key)
+
+
+def _render_oracle_finding(line, key, m):
+    title = _RENDER_ORACLE_TITLES[key]
+    return {"file": "render_oracle", "line": line,
+            "kind": "render-oracle-failed",
+            "severity": "error", "where": key,
+            "amount_units": 1.0,
+            "message": ("oracle:%d: error(render-oracle-failed): %s "
+                        "failed — %s"
+                        % (line, title,
+                           _render_oracle_measured(key, m))),
+            "ways": ("fix %s before shipping (re-render the frame "
+                     "and re-run the oracle)" % title.lower(),
+                     "check the oracle telemetry line for the exact "
+                     "measured value")}
+
+
+def render_oracle_plan(measurements, frame=""):
+    """Plan a render-oracle run over one rendered frame's measurements.
+
+    ``measurements`` maps every one of the 10 measure keys to a
+    number (``occluder`` is an optional string naming the object
+    blocking the hero). Missing, unknown or out-of-range measures
+    raise ValueError — an oracle run is only meaningful when every
+    invariant has a real measurement behind it.
+    """
+    if not isinstance(measurements, dict):
+        raise ValueError("render-oracle measurements must be a dict")
+    missing = [k for k in _RENDER_ORACLE_MEASURES
+               if k not in measurements]
+    if missing:
+        raise ValueError("render-oracle measurements missing: %s"
+                         % ", ".join(missing))
+    unknown = [k for k in measurements
+               if k not in _RENDER_ORACLE_MEASURES
+               and k != "occluder"]
+    if unknown:
+        raise ValueError("render-oracle measurements unknown: %s"
+                         % ", ".join(unknown))
+    clean = {}
+    for key, (kind, low, high) in _RENDER_ORACLE_MEASURES.items():
+        value = measurements[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("render-oracle measure %r must be a number"
+                             % key)
+        value = float(value)
+        if not math.isfinite(value):
+            raise ValueError("render-oracle measure %r must be finite"
+                             % key)
+        if kind == "count" and value != int(value):
+            raise ValueError("render-oracle measure %r must be an integer"
+                             % key)
+        if value < low or (high is not None and value > high):
+            raise ValueError(
+                "render-oracle measure %r must be %s..%s"
+                % (key, low, "inf" if high is None else high))
+        clean[key] = int(value) if kind == "count" else value
+    occluder = measurements.get("occluder", "")
+    if not isinstance(occluder, str):
+        raise ValueError("render-oracle occluder must be a string")
+    if not isinstance(frame, str):
+        raise ValueError("render-oracle frame must be a string")
+    return {"kind": "render_oracle", "measurements": clean,
+            "occluder": occluder, "frame": frame}
+
+
+def render_oracle_telemetry(plan, ok=None):
+    """One compact telemetry line for an oracle run (jolteon style).
+
+    ``ok`` overrides the verdict when the caller already knows it
+    (avoids a re-check); otherwise the plan is checked.
+    """
+    if not isinstance(plan, dict) or plan.get("kind") != "render_oracle":
+        raise ValueError("not a render_oracle_plan dict")
+    m = plan["measurements"]
+    occl = "%.2f" % m["hero_visible"]
+    if plan.get("occluder"):
+        occl += " (%s)" % plan["occluder"]
+    if ok is None:
+        ok = render_oracle_check(plan)["ok"]
+    verdict = "PASS" if ok else "FAIL"
+    return ("oracle %s: frame=%.2f clear=%.2fm clip=%d occl=%s "
+            "Y50=%.2f blk=%.1f%% blow=%.1f%% nan=%d inf=%d "
+            "var=%.4f — %s"
+            % (plan["frame"] or "frame", m["hero_in_frame"],
+               m["min_clearance_m"], m["clipped_faces"], occl,
+               m["y_p50"], m["black_pct"], m["blown_pct"],
+               m["nan_pixels"], m["inf_pixels"],
+               m["sample_variance"], verdict))
+
+
+def render_oracle_check(plan):
+    """Check an oracle plan; the frame ships only when all 9 pass.
+
+    Every failing invariant is an error finding (the finding never
+    chooses the fix — it names the invariant, the measured value and
+    the threshold). Returns the check dict with ``ok``, ``errors``,
+    ``failed`` (the failing invariant keys, in invariant order),
+    ``telemetry`` (the one-line compact report) and ``ship``.
+    """
+    if not isinstance(plan, dict) or plan.get("kind") != "render_oracle":
+        raise ValueError("not a render_oracle_plan dict")
+    m = dict(plan["measurements"])
+    m["occluder"] = plan.get("occluder", "")
+    findings = []
+    failed = []
+    for i, key in enumerate(_RENDER_ORACLE_KEYS, 1):
+        if not _render_oracle_passes(key, m):
+            failed.append(key)
+            findings.append(_render_oracle_finding(i, key, m))
+    errors = len(findings)
+    return {"ok": errors == 0, "findings": findings, "errors": errors,
+            "warnings": 0, "failed": failed,
+            "telemetry": render_oracle_telemetry(plan, ok=errors == 0),
+            "ship": errors == 0}
+
+
+def render_oracle_report(plan):
+    """Full oracle report: the check dict plus the text rendering."""
+    result = render_oracle_check(plan)
+    result["telemetry"] = render_oracle_telemetry(plan)
+    result["text"] = render_oracle_text(plan)
+    result["measurements"] = dict(plan["measurements"])
+    result["frame"] = plan["frame"]
+    return result
+
+
+def render_oracle_text(plan):
+    """One-paragraph human summary of an oracle run."""
+    result = render_oracle_check(plan)
+    passed = len(_RENDER_ORACLE_KEYS) - result["errors"]
+    if result["failed"]:
+        failed = ", ".join(
+            "%s (%s)" % (k, _render_oracle_measured(
+                k, dict(plan["measurements"],
+                        occluder=plan.get("occluder", ""))))
+            for k in result["failed"])
+        detail = "failed: " + failed
+    else:
+        detail = "all 9 invariants pass"
+    verdict = "SHIPS" if result["ship"] else "DOES NOT SHIP"
+    return ("Render oracle %s: %d/9 invariants pass, %s — %s"
+            % (plan["frame"] or "frame", passed, detail, verdict))
+
+
 # --- studio review loop (OpenVideoHarness model, from scratch) -----------
 # ZLHad/OpenVideoHarness (MIT): the director reviews in a visual Studio —
 # look, point at a second or a shot, say what to change, decide on cards;
@@ -2225,7 +2518,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      studio_review=None, diagram_layout=None,
                      state_replay=None, whiteboard_ops=None,
                      remake_workflow=None, director_beats=None,
-                     critic=None):
+                     critic=None, render_oracle=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2285,6 +2578,11 @@ def check_storyboard(board, layers=(), shot_tests=None,
     independent-critic gate applies: the film ships only when every
     one of the 8 criteria scores >= 8/10, and the 3 worst scores
     name the next fix round.
+    ``render_oracle`` is a :func:`render_oracle_plan` dict; when
+    given, the render-oracle gate applies: the rendered frame ships
+    only when all 9 invariants pass (framing, camera clearance,
+    wall clipping, hero occlusion, exposure median, black level,
+    blown highlights, NaN/Inf freedom, convergence).
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2401,6 +2699,13 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 finding["message"],
                 finding["ways"][0] if finding["ways"] else
                 "fix the critic scores in film_check"))
+    if render_oracle is not None:
+        for finding in render_oracle_check(render_oracle)["findings"]:
+            findings.append(Finding(
+                "render_oracle", finding["severity"], 0.0, 0.0, "",
+                finding["message"],
+                finding["ways"][0] if finding["ways"] else
+                "fix the render and re-run the oracle in film_check"))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2412,7 +2717,8 @@ def check_report(board, layers=(), shot_tests=None,
                  explainer_rubric=None, studio_review=None,
                  diagram_layout=None, state_replay=None,
                  whiteboard_ops=None, remake_workflow=None,
-                 director_beats=None, critic=None) -> dict:
+                 director_beats=None, critic=None,
+                 render_oracle=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2427,7 +2733,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 whiteboard_ops=whiteboard_ops,
                                 remake_workflow=remake_workflow,
                                 director_beats=director_beats,
-                                critic=critic)
+                                critic=critic,
+                                render_oracle=render_oracle)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

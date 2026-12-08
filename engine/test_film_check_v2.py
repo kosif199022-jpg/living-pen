@@ -33,6 +33,12 @@ from film_check import (
     critic_plan,
     critic_report,
     critic_text,
+    render_oracle_check,
+    render_oracle_plan,
+    render_oracle_report,
+    render_oracle_text,
+    render_oracle_telemetry,
+    RENDER_ORACLE_INVARIANTS,
     detect_frozen_spans,
     explainer_rubric_check,
     explainer_rubric_level,
@@ -1833,6 +1839,123 @@ def test_critic_wired_good_passes_bad_blocks():
     assert report["errors"] == 4
     assert all(f["rule"] == "critic" for f in report["findings"])
     assert any("critic-below-ship" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("fix")
+               for f in report["findings"])
+
+
+def _oracle_good_measurements():
+    return {"hero_in_frame": 1.0, "min_clearance_m": 0.42,
+            "clipped_faces": 0, "hero_visible": 0.98,
+            "y_p50": 0.41, "black_pct": 1.2, "blown_pct": 0.3,
+            "nan_pixels": 0, "inf_pixels": 0,
+            "sample_variance": 0.0011}
+
+
+def _oracle_bad_measurements():
+    return {"hero_in_frame": 0.93, "min_clearance_m": 0.42,
+            "clipped_faces": 0, "hero_visible": 0.62,
+            "occluder": "pipe",
+            "y_p50": 0.41, "black_pct": 1.2, "blown_pct": 12.5,
+            "nan_pixels": 0, "inf_pixels": 0,
+            "sample_variance": 0.009}
+
+
+def test_render_oracle_plan_rejects_missing_unknown_out_of_range():
+    missing = _oracle_good_measurements()
+    del missing["y_p50"]
+    _raises(ValueError, "missing", render_oracle_plan, missing)
+    _raises(ValueError, "unknown", render_oracle_plan,
+            dict(_oracle_good_measurements(), hero_pose="standing"))
+    _raises(ValueError, "must be 0.0..1.0", render_oracle_plan,
+            dict(_oracle_good_measurements(), hero_in_frame=1.01))
+    _raises(ValueError, "must be 0.0..100.0", render_oracle_plan,
+            dict(_oracle_good_measurements(), black_pct=-1))
+    _raises(ValueError, "must be an integer", render_oracle_plan,
+            dict(_oracle_good_measurements(), clipped_faces=1.5))
+    _raises(ValueError, "must be a number", render_oracle_plan,
+            dict(_oracle_good_measurements(), y_p50="bright"))
+    _raises(ValueError, "must be a string", render_oracle_plan,
+            dict(_oracle_good_measurements(), occluder=7))
+    _raises(ValueError, "not a render_oracle_plan", render_oracle_check,
+            {"kind": "critic"})
+
+
+def test_render_oracle_good_ships():
+    plan = render_oracle_plan(_oracle_good_measurements(),
+                              frame="hero.png")
+    result = render_oracle_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0
+    assert result["failed"] == []
+    assert result["ship"] is True
+    assert "PASS" in render_oracle_telemetry(plan)
+    assert "hero.png" in render_oracle_telemetry(plan)
+    assert "SHIPS" in render_oracle_text(plan)
+    report = render_oracle_report(plan)
+    assert report["measurements"]["y_p50"] == 0.41
+    assert report["frame"] == "hero.png"
+    assert len(RENDER_ORACLE_INVARIANTS) == 9
+
+
+def test_render_oracle_boundaries_pass_and_just_below_fails():
+    # Exactly on the line passes: the line is the line, not above it.
+    on_line = {"hero_in_frame": 0.99, "min_clearance_m": 0.05,
+               "clipped_faces": 0, "hero_visible": 0.95,
+               "y_p50": 0.10, "black_pct": 5.0, "blown_pct": 5.0,
+               "nan_pixels": 0, "inf_pixels": 0,
+               "sample_variance": 0.002}
+    assert render_oracle_check(render_oracle_plan(on_line))["ship"] is True
+    on_line_high = dict(on_line, y_p50=0.85)
+    assert render_oracle_check(
+        render_oracle_plan(on_line_high))["ship"] is True
+    below = dict(on_line, hero_in_frame=0.989)
+    result = render_oracle_check(render_oracle_plan(below))
+    assert result["failed"] == ["framing"]
+    below = dict(on_line, min_clearance_m=0.049)
+    assert render_oracle_check(render_oracle_plan(below))["failed"] == \
+        ["camera_clearance"]
+    below = dict(on_line, y_p50=0.86)
+    assert render_oracle_check(render_oracle_plan(below))["failed"] == \
+        ["exposure_p50"]
+    below = dict(on_line, nan_pixels=1)
+    assert render_oracle_check(render_oracle_plan(below))["failed"] == \
+        ["nan_free"]
+
+
+def test_render_oracle_bad_names_occluder_and_failed():
+    plan = render_oracle_plan(_oracle_bad_measurements(),
+                              frame="hero.png")
+    result = render_oracle_check(plan)
+    assert result["errors"] == 4
+    assert result["ship"] is False
+    assert result["failed"] == ["framing", "hero_occlusion",
+                                "exposure_blown", "convergence"]
+    assert {f["kind"] for f in result["findings"]} == \
+        {"render-oracle-failed"}
+    assert all(f["severity"] == "error" for f in result["findings"])
+    assert any("blocked by pipe" in f["message"]
+               for f in result["findings"])
+    assert any("0.62" in f["message"] for f in result["findings"])
+    assert "FAIL" in render_oracle_telemetry(plan)
+    assert "(pipe)" in render_oracle_telemetry(plan)
+    assert "DOES NOT SHIP" in render_oracle_text(plan)
+    report = render_oracle_report(plan)
+    assert report["failed"] == ["framing", "hero_occlusion",
+                                "exposure_blown", "convergence"]
+
+
+def test_render_oracle_wired_good_passes_bad_blocks():
+    good = render_oracle_plan(_oracle_good_measurements())
+    report = check_report(_rel_board(), render_oracle=good)
+    assert report["passed"] is True
+    assert report["errors"] == 0
+    bad = render_oracle_plan(_oracle_bad_measurements())
+    report = check_report(_rel_board(), render_oracle=bad)
+    assert report["passed"] is False
+    assert report["errors"] == 4
+    assert all(f["rule"] == "render_oracle" for f in report["findings"])
+    assert any("render-oracle-failed" in f["message"]
                for f in report["findings"])
     assert any(f["hint"].startswith("fix")
                for f in report["findings"])
