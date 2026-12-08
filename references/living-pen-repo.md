@@ -2319,3 +2319,85 @@
   library, arabic-lint, dr-alaa-motion-studio. Discovery log
   1,764 → 1,810 lines (verified append-only, head intact).
 - Still blocked: v1.3 program rebuild awaits the owner's go-ahead.
+
+- Upload SHAs for this run: engine **587c68c** (full
+  587c68c93c5e9876d3a0cd04e62adc8f5fdf61b6, parent 1038166,
+  film_typography.py + test_film_typography.py +
+  demo_film_typography.py) + proofs **49a7f19** (full
+  49a7f1932b091a565b945f24dad90c6c11a0b9e0, parent 587c68c,
+  karaoke_ass_export.ass + karaoke_ass_report.json, both NEW) +
+  SKILL.md **1c6a089** (full
+  1c6a089fff47d17ef5636f203aac8b9584bd35b9, parent 49a7f19) + docs
+  **7690dc5** (full 7690dc58997d26045dc970d951320b065678a0fd, parent
+  1c6a089, api-inventory.md) + skill-refs **1523d47** (full
+  1523d47d6f89144e95eda04c50051c5c0e6a6c40, parent 7690dc5,
+  references/api-inventory.md + references/living-pen-repo.md);
+  repo HEAD 1523d47, **951 commits** (946 + 5). This file's own
+  upload SHA is recorded here locally and goes up in the next
+  run's skill-refs commit.
+
+## Verified state 2026-12-08 (audit/refactor run #6, this skill rotation)
+- **Repo:** HEAD `0378f7d` (955 commits, verified by the mj_prompt
+  upload browser task 2026-12-08 ~10:08; 1523d47 → 0378f7d: +4
+  commits, the MJ prompt-craft slice). Pre-upload HEAD for this
+  run's upload to be verified live by the upload task.
+- **Audit — film_pipeline.py dedup sync (this run):** the build
+  tree carried a `_frame_sha256` helper (one home for the
+  `hashlib.sha256(frame.tobytes())` idiom) with 30 `*_frame_hash`
+  wrappers converted to it, while the skill + program trees and
+  main still had the 30 inline copies. Verified the build copy is
+  the newer one (diff is exactly the dedup, 222 lines; the 4
+  remaining `sha256(...tobytes())` sites are sheet/array digests,
+  not frame-hash wrappers, correctly untouched) and synced it:
+  `film_pipeline.py` sha256 `5fe83d22…` byte-identical in build
+  == skill == program; py_compile OK in all three;
+  `test_film_pipeline_v2.py` 438/438 in build (plain-function
+  runner; the test file itself is byte-identical in all three
+  trees). Main's copy confirmed still inline (`_frame_sha256`
+  absent from the raw file, searched live) — this run uploads the
+  deduped file to main.
+- **Audit — no dead code in film_pipeline.py (this run):** 534
+  top-level defs; a single-pass identifier count over the whole
+  engine tree finds ZERO names occurring only at their own def
+  line — nothing provably dead to delete. (An earlier per-name
+  regex scan was killed after ~5 min for being too slow; the
+  single-pass count replaced it.) No duplicate def names inside
+  any engine file.
+- **Audit — Clojure probe bug CLOSED (this run):** the
+  `workforce_b5_interpreters.py` Clojure probe loads
+  `clojure.string` before using `clojure.string/join` (line 47)
+  in build == program, and the fix is confirmed ON main (raw
+  file, line 90). Regression test
+  `test_living_pen_workforce_b5_interpreters.py` passes locally
+  (4 tests, 1 skipped — pinned interpreters not supplied). The
+  state file's "known open bug" note is now stale.
+- **Audit — test_living_pen_integration.py NOT a gap (this run):**
+  build == program carry a `PenCLIRegistrationTests` class the
+  skill copy lacks, because it runs `rose.py pen <command>
+  --help` and the skill tree has no `rose.py` by design — the
+  skill copy is intentionally behind, left untouched.
+- **Audit — skill snapshot is curated, not a mirror (this run):**
+  the skill tree's `living_pen/` package holds only
+  `__init__.py` + `calligraphy.py` (2 of the build's 112
+  modules) because the skill's film engine imports only
+  `living_pen.calligraphy` (3 imports) — the missing modules
+  are not a sync gap. Full-tree hash audit: build vs skill
+  differ ONLY in `film_pipeline.py` (fixed this run) +
+  `test_living_pen_integration.py` (intentional, above); build
+  vs program differ ONLY in `film_pipeline.py` (fixed this run).
+- **Discovery (g):** ali-saad-khan/versereel STUDIED (MIT
+  verified, ★0, HEAD 1f4e3839 — deterministic ambient-bed synth)
+  + saqib-ahmed/arabic-text-animator STUDIED (MIT verified, ★2,
+  HEAD 9b7957a9 — Cairo+Pango shaped-write animation) +
+  Shree555web/Song-Edit STUDIED (licence NONE — record only) +
+  sigurdtho/musicvideo-pipeline-template STUDIED (MIT verified,
+  ★0, HEAD fe124583 — 11-stage local MV pipeline, song-gate
+  weights) + simon0302010/Lyriks STUDIED (GPL-3.0 verified —
+  MODEL ONLY DO-NOT-EMBED, lesson/install only). Fresh sweep
+  NEW: richardsondx/headless-motion (HIGH, MIT, ★0 — JSON-scene
+  motion + SSIM/PSNR checker, NEXT study) +
+  letuandat131/whiteboard-animation-vi (HIGH, CC0-1.0, ★342 —
+  image → whiteboard animation, NEXT study). Discovery log
+  1,887 → 1,949 lines (verified append-only, head intact).
+- Still blocked: v1.3 program rebuild awaits the owner's
+  go-ahead.
