@@ -1327,6 +1327,18 @@
   → film_pipeline.py / film_check.py v2 (TOP); paint-mv-skills
   beat-grid-first → beat_sync.py (TOP); karaoke safe-zone numbers →
   caption module (TOP); character-from-lyrics → film_character.py.
+- **Uploaded this run:** engine `8cda0b7` (full
+  8cda0b787d6ce4440a544aacd0e197f7162fd9dd, parent a11aaa7) + SKILL.md
+  `44e366e` (full 44e366e4c6560de7b3166f3dd958b0a18049aa8f, parent
+  8cda0b7) + docs `f038159` (full
+  f0381594257097d1a17841d09ad1a2fbe9917693, parent 44e366e) +
+  skill-refs `60df95b` (full
+  60df95bb3d5d60ee7b571733fbb516aeb6d4ef2e, parent f038159);
+  ls-remote verified HEAD `60df95b`, **897 commits** (893 + 4);
+  commit pages confirm the parent chain a11aaa7 → 8cda0b7 →
+  44e366e → f038159 → 60df95b. This file's own upload SHA
+  (`60df95b`) is recorded here locally and uploaded next run, per
+  the Phase B pattern.
 - **Still blocked:** v1.3 program rebuild awaits the owner's
   go-ahead.
 
