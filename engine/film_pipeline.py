@@ -3788,12 +3788,20 @@ def draw_word_timeline_frame(plan, t):
     return frame.convert("RGB")
 
 
-def word_timeline_frame_hash(plan, t):
-    """SHA-256 of one word-timeline frame's raw pixels."""
+def _frame_sha256(frame):
+    """SHA-256 hex digest of one rendered frame's raw pixels.
+
+    Single home for the ``hashlib.sha256(frame.tobytes())`` idiom that
+    the thirty ``*_frame_hash`` wrappers used to repeat inline.
+    """
     import hashlib
 
-    return hashlib.sha256(
-        draw_word_timeline_frame(plan, t).tobytes()).hexdigest()
+    return hashlib.sha256(frame.tobytes()).hexdigest()
+
+
+def word_timeline_frame_hash(plan, t):
+    """SHA-256 of one word-timeline frame's raw pixels."""
+    return _frame_sha256(draw_word_timeline_frame(plan, t))
 
 
 def render_word_timeline_reel(plan, out_dir,
@@ -4606,10 +4614,7 @@ def draw_wireframe_reveal_frame(plan, t):
 
 def wireframe_reveal_frame_hash(plan, t):
     """SHA-256 of one wireframe-reveal frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_wireframe_reveal_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_wireframe_reveal_frame(plan, t))
 
 
 def render_wireframe_reveal(plan, out_dir,
@@ -12833,10 +12838,7 @@ def style_piece_frame_hash(kit, grammar, t):
     unchanged; any visible change moves it. Same inputs always give
     the same hash because :func:`draw_style_frame` is deterministic.
     """
-    import hashlib
-
-    return hashlib.sha256(
-        draw_style_frame(kit, grammar, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_style_frame(kit, grammar, t))
 
 
 def render_style_piece(kit, grammar, out_mp4, fps=24, overwrite=False):
@@ -13278,11 +13280,7 @@ def scrub_piece_frame_hash(contract, timeline, progress):
     moves it. Same inputs always give the same hash because
     :func:`draw_scrub_frame` is deterministic.
     """
-    import hashlib
-
-    return hashlib.sha256(
-        draw_scrub_frame(contract, timeline, progress).tobytes()
-        ).hexdigest()
+    return _frame_sha256(draw_scrub_frame(contract, timeline, progress))
 
 
 def render_scrub_piece(contract, timeline, out_mp4, fps=24,
@@ -13725,10 +13723,7 @@ def graph_frame_hash(plan, t):
     give the same hash because :func:`draw_graph_frame` is
     deterministic.
     """
-    import hashlib
-
-    return hashlib.sha256(
-        draw_graph_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_graph_frame(plan, t))
 
 
 def _graph_contact_sheet(plan, sheet_plan):
@@ -14255,10 +14250,7 @@ def math_frame_hash(plan, t):
     give the same hash because :func:`draw_math_frame` is
     deterministic.
     """
-    import hashlib
-
-    return hashlib.sha256(
-        draw_math_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_math_frame(plan, t))
 
 
 def render_math_explainer(plan, out_mp4, out_png, fps=24,
@@ -14822,10 +14814,7 @@ def taste_frame_hash(plan, t):
     give the same hash because :func:`draw_taste_frame` is
     deterministic.
     """
-    import hashlib
-
-    return hashlib.sha256(
-        draw_taste_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_taste_frame(plan, t))
 
 
 def render_taste_reel(plan, out_mp4, out_png, fps=24,
@@ -15833,10 +15822,7 @@ def draw_launch_pack_frame(pack_plan, audio_plan, t):
 
 def launch_pack_frame_hash(pack_plan, audio_plan, t):
     """SHA-256 of one launch-pack frame (determinism proof)."""
-    import hashlib
-    return hashlib.sha256(
-        draw_launch_pack_frame(pack_plan, audio_plan, t)
-        .tobytes()).hexdigest()
+    return _frame_sha256(draw_launch_pack_frame(pack_plan, audio_plan, t))
 
 
 def render_launch_pack_piece(pack_plan, audio_plan, qa_plan,
@@ -16568,10 +16554,7 @@ def draw_style_batch_frame(batch_plan, style_id, t):
 
 def style_batch_frame_hash(batch_plan, style_id, t):
     """SHA-256 of one style-batch frame (determinism proof)."""
-    import hashlib
-    return hashlib.sha256(
-        draw_style_batch_frame(batch_plan, style_id, t)
-        .tobytes()).hexdigest()
+    return _frame_sha256(draw_style_batch_frame(batch_plan, style_id, t))
 
 
 def render_style_batch(batch_plan, preflight, out_dir, fps=24,
@@ -17787,9 +17770,7 @@ def draw_flip_frame(compare_plan, t):
 
 def flip_frame_hash(compare_plan, t):
     """SHA-256 of one compare-reel frame (determinism proof)."""
-    import hashlib
-    return hashlib.sha256(
-        draw_flip_frame(compare_plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_flip_frame(compare_plan, t))
 
 
 def render_flip_reel(compare_plan, out_dir, fps=24, overwrite=False):
@@ -18534,9 +18515,7 @@ def draw_scene_graph_frame(plan, t):
 
 def scene_graph_frame_hash(plan, t):
     """SHA-256 of one scene-graph frame (determinism proof)."""
-    import hashlib
-    return hashlib.sha256(
-        draw_scene_graph_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_scene_graph_frame(plan, t))
 
 
 def render_scene_graph(plan, out_dir, fps=24, overwrite=False):
@@ -18952,9 +18931,7 @@ def draw_lower_third_frame(plan, t):
 
 def lower_third_frame_hash(plan, t):
     """SHA-256 of one lower-third frame (determinism proof)."""
-    import hashlib
-    return hashlib.sha256(
-        draw_lower_third_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_lower_third_frame(plan, t))
 
 
 def render_lower_third(plan, out_dir, fps=24, overwrite=False,
@@ -21049,11 +21026,7 @@ def draw_turntable_frame(plan, t, w=None, h=None):
 
 def turntable_frame_hash(plan, t, w=None, h=None):
     """SHA-256 of one turntable frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_turntable_frame(plan, t, w, h).tobytes()
-    ).hexdigest()
+    return _frame_sha256(draw_turntable_frame(plan, t, w, h))
 
 
 def render_turntable(plan, out_dir, filename="turntable.mp4",
@@ -22149,10 +22122,7 @@ def draw_reading_frame(plan, t):
 
 def reading_frame_hash(plan, t):
     """SHA-256 of one reading-reel frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_reading_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_reading_frame(plan, t))
 
 
 def render_reading_reel(plan, out_dir, filename="reading_reel.mp4",
@@ -22814,10 +22784,7 @@ def draw_rhythm_frame(plan, t):
 
 def rhythm_frame_hash(plan, t):
     """SHA-256 of one rhythm-sheet frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_rhythm_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_rhythm_frame(plan, t))
 
 
 def render_rhythm_reel(plan, out_dir,
@@ -23310,10 +23277,7 @@ def draw_template_pack_frame(plan, t):
 
 def template_pack_frame_hash(plan, t):
     """SHA-256 of one template-pack frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_template_pack_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_template_pack_frame(plan, t))
 
 
 def render_template_pack_reel(plan, out_dir,
@@ -24339,10 +24303,7 @@ def draw_stage_story_frame(plan, t):
 
 def stage_story_frame_hash(plan, t):
     """SHA-256 of one Stage-Story frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_stage_story_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_stage_story_frame(plan, t))
 
 
 def render_stage_story_reel(plan, out_dir,
@@ -24972,10 +24933,7 @@ def draw_split_talking_head_frame(plan, t):
 
 def split_talking_head_frame_hash(plan, t):
     """SHA-256 of one split-talking-head frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_split_talking_head_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_split_talking_head_frame(plan, t))
 
 
 def render_split_talking_head_reel(plan, out_dir,
@@ -25718,10 +25676,7 @@ def draw_story_short_frame(plan, t):
 
 def story_short_frame_hash(plan, t):
     """SHA-256 of one story-short frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_story_short_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_story_short_frame(plan, t))
 
 
 def render_story_short_reel(plan, out_dir,
@@ -26333,11 +26288,7 @@ def draw_green_screen_captions_frame(plan, t):
 
 def green_screen_captions_frame_hash(plan, t):
     """SHA-256 of one green-screen caption frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_green_screen_captions_frame(plan, t).tobytes()
-        ).hexdigest()
+    return _frame_sha256(draw_green_screen_captions_frame(plan, t))
 
 
 def render_green_screen_captions_reel(plan, out_dir,
@@ -26943,10 +26894,7 @@ def draw_reads_sheet_frame(plan, t):
 
 def reads_sheet_frame_hash(plan, t):
     """SHA-256 of one reads-sheet frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_reads_sheet_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_reads_sheet_frame(plan, t))
 
 
 def render_reads_sheet_reel(plan, out_dir,
@@ -28200,10 +28148,7 @@ def draw_read_timing_frame(plan, t):
 
 def read_timing_frame_hash(plan, t):
     """SHA-256 of one read-timing frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_read_timing_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_read_timing_frame(plan, t))
 
 
 def render_read_timing_reel(plan, out_dir,
@@ -29224,10 +29169,7 @@ def draw_pov_shot_frame(plan, t):
 
 def pov_shot_frame_hash(plan, t):
     """SHA-256 of one POV shot frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_pov_shot_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_pov_shot_frame(plan, t))
 
 
 def render_pov_shot_reel(plan, out_dir,
@@ -30640,10 +30582,7 @@ def draw_cel_story_frame(plan, t):
 
 def cel_story_frame_hash(plan, t):
     """SHA-256 of one cel-story frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_cel_story_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_cel_story_frame(plan, t))
 
 
 def render_cel_story_reel(plan, out_dir,
@@ -31445,10 +31384,7 @@ def draw_papercraft_frame(plan, t):
 
 def papercraft_frame_hash(plan, t):
     """SHA-256 of one papercraft frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_papercraft_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_papercraft_frame(plan, t))
 
 
 def render_papercraft_reel(plan, out_dir,
@@ -32500,10 +32436,7 @@ def draw_doodle_frame(plan, t):
 
 def doodle_frame_hash(plan, t):
     """SHA-256 of one draws-itself frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_doodle_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_doodle_frame(plan, t))
 
 
 def render_doodle_reel(plan, out_dir,
@@ -33621,10 +33554,7 @@ def draw_handdraw_frame(plan, t):
 
 def handdraw_frame_hash(plan, t):
     """SHA-256 of one hand-drawn narration frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_handdraw_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_handdraw_frame(plan, t))
 
 
 def render_handdraw_reel(plan, out_dir,
@@ -34649,10 +34579,7 @@ def draw_anatomy_frame(plan, t):
 
 def anatomy_frame_hash(plan, t):
     """SHA-256 of one Anatomy figure frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_anatomy_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_anatomy_frame(plan, t))
 
 
 def render_anatomy_reel(plan, out_dir,
@@ -36190,10 +36117,7 @@ def draw_evidence_wall_frame(plan, t):
 
 def evidence_wall_frame_hash(plan, t):
     """SHA-256 of one evidence-wall frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_evidence_wall_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_evidence_wall_frame(plan, t))
 
 
 def render_evidence_wall_reel(plan, out_dir,
@@ -37233,10 +37157,7 @@ def draw_painting_reveal_frame(plan, t):
 
 def painting_reveal_frame_hash(plan, t):
     """SHA-256 of one painting-reveal frame's raw pixels."""
-    import hashlib
-
-    return hashlib.sha256(
-        draw_painting_reveal_frame(plan, t).tobytes()).hexdigest()
+    return _frame_sha256(draw_painting_reveal_frame(plan, t))
 
 
 def render_painting_reveal_reel(plan, out_dir,
