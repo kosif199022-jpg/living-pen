@@ -951,6 +951,50 @@ def test_lyric_gap_plan_wired_into_check_report():
     assert any("motif_reuse" in f["message"] for f in hits)
 
 
+def test_promo_plan_wired_into_check_report():
+    from promo_writing import promo_post_plan, render_promo_post
+    good_plan = promo_post_plan(
+        "Try this rainy cafe \U0001f447",
+        image_description="Rain on the window, a warm cup on wood.",
+        value="full image prompt, shared in the first comment",
+        gate="comment", gate_keyword="RAIN",
+        hashtags=["#aiphotography", "#coffeetime"])
+    assert good_plan["ok"] is True
+    board = _board([_clean_shot()], width=1080, height=1920)
+    good = check_report(board, promo=good_plan)
+    assert good["passed"] and good["errors"] == 0
+    assert not [f for f in good["findings"]
+                if f["rule"] == "promo_post"]
+    bad_plan = promo_post_plan(
+        "This title keeps going and going past the hook and past the cap",
+        image_description="",
+        value="the whole prompt pasted here in the body",
+        gate="comment", gate_keyword="snow fall",
+        hashtags=["#everyone"],
+        value_location="body", has_image=False,
+        body_extra="see https://example.invalid for $9")
+    bad_plan["extra_asks"] = ("follow", "share")
+    bad_plan["repost_of"] = "last week's cabin post"
+    bad_plan["body"] = render_promo_post(bad_plan)
+    from promo_writing import promo_post_check
+    bad_plan["violations"] = promo_post_check(bad_plan)
+    bad_plan["ok"] = not [v for v in bad_plan["violations"]
+                          if v["severity"] == "error"]
+    assert bad_plan["ok"] is False
+    wired = check_report(board, promo=bad_plan)
+    assert not wired["passed"] and wired["errors"] > 0
+    hits = [f for f in wired["findings"] if f["rule"] == "promo_post"]
+    assert hits
+    assert any(f["severity"] == "error" for f in hits)
+    assert any(f["severity"] == "warning" for f in hits)
+    assert any("promo_title_short" in f["message"] for f in hits)
+    assert any("promo_one_ask" in f["message"] for f in hits)
+    assert any("promo_gate_keyword" in f["message"] for f in hits)
+    raw = check_report(board, promo="Try this rainy cafe \U0001f447\n"
+                                    "Comment RAIN for the prompt \U0001f447")
+    assert not [f for f in raw["findings"] if f["rule"] == "promo_post"]
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
