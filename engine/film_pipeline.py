@@ -605,6 +605,13 @@ __all__ = [
     "kinetic_word_frame",
     "kinetic_word_text",
     "kinetic_word_report",
+    # frame(t) deterministic-shot contract: one function draws any
+    # moment, same t always the same picture (openfilm model,
+    # 2026-12-09).
+    "shot_frame_contract_plan",
+    "shot_frame_contract_check",
+    "shot_frame_contract_text",
+    "shot_frame_contract_report",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -39577,3 +39584,224 @@ def kinetic_word_report(plan):
                          for w in plan["words"]],
             "findings": result["findings"],
             "text": kinetic_word_text(plan)}
+
+
+# --- frame(t) deterministic-shot contract (openfilm model, from scratch) ---
+
+def shot_frame_contract_plan(shot, duration, fps=30, width=1080,
+                             height=1920, probes=5, seed=0,
+                             draw_name="frame"):
+    """Plan a frame(t) deterministic-shot contract for one shot.
+
+    Model only (openfilm/openfilm study, MIT -- no code copied): in
+    openfilm a film is a folder whose shots are pages, and each shot
+    is one function ``frame(t)`` that draws any moment -- the same
+    ``t`` always gives the same picture, on any machine, so the agent
+    can check every frame without rendering the film. This plan is
+    the Pen's version of that contract for one shot: it binds the
+    shot's declared geometry (``width`` x ``height`` at ``fps``) and
+    its ``duration`` to the frame function named ``draw_name``, and
+    lists the probe times the check will draw. The check itself runs
+    in :func:`shot_frame_contract_check`, reusing the pre-render
+    determinism proof (:func:`determinism_proof_plan` /
+    :func:`prove_frame_determinism`) for the same-t-twice,
+    order-independent, cold-equals-warm and shuffled-order gates,
+    and adding the contract's own gates: every probe frame must be a
+    uint8 RGB array at exactly the declared geometry. A plan with
+    ``ok`` False names the broken input instead of raising, like
+    :func:`determinism_proof_plan`; the check raises on it.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors}
+    if not isinstance(shot, str) or not shot.strip():
+        errors.append("shot must be a non-empty string")
+        return plan
+    shot = shot.strip()
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or width <= 0:
+        errors.append("width must be a positive integer")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or height <= 0:
+        errors.append("height must be a positive integer")
+        return plan
+    proof = determinism_proof_plan(draw_name, duration, fps,
+                                   probes=probes, seed=seed)
+    if not proof["ok"]:
+        errors.extend(proof["errors"])
+        return plan
+    normalized = {"shot": shot, "duration": proof["duration"],
+                  "fps": fps, "width": width, "height": height,
+                  "probes": probes, "seed": seed,
+                  "draw_name": proof["draw_name"],
+                  "probe_frames": proof["probe_frames"]}
+    fingerprint = hashlib.sha256(json.dumps(
+        normalized, sort_keys=True).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "fingerprint": fingerprint,
+                 "kind": "shot_frame_contract", "shot": shot,
+                 "duration": proof["duration"], "fps": fps,
+                 "width": width, "height": height,
+                 "probes": probes, "seed": seed,
+                 "draw_name": proof["draw_name"],
+                 "probe_frames": proof["probe_frames"],
+                 "probe_count": probes,
+                 "probe_times": [frame / fps
+                                 for frame in proof["probe_frames"]],
+                 "total_frames": proof["total_frames"],
+                 "proof_fingerprint": proof["fingerprint"],
+                 "local_only": True, "paid_routes": False})
+    return plan
+
+
+def _shot_frame_contract_finding(code, severity, t, frame, message,
+                                 hint):
+    return {"code": code, "severity": severity, "t": t,
+            "frame": frame, "message": message, "hint": hint}
+
+
+def shot_frame_contract_check(plan, draw_frame, cold_draw_frame=None):
+    """Check a shot frame(t) contract against a real draw function.
+
+    ``draw_frame`` is a callable ``t -> uint8 RGB array``; the
+    optional ``cold_draw_frame`` is a second callable built the same
+    way but never called before (a fresh page / fresh process in
+    openfilm's terms). Errors: a probe frame that is not a uint8 RGB
+    array (``frame-not-rgb``); a probe frame at any size other than
+    the shot's declared ``width`` x ``height`` (``frame-geometry`` --
+    the agent that re-renders the shot must get the size the shot
+    promised); a probe that draws differently on a second call, in a
+    different order, from a cold draw, or in the plan's seeded
+    shuffle (``frame-nondeterministic`` -- the determinism proof's
+    G1/G2/G3/G4 gates, reported once per failing gate). A draw that
+    breaks the proof itself (inconsistent shapes mid-proof) is
+    reported as ``frame-proof`` instead of crashing the check, so a
+    storyboard QA run still finishes. Structural problems (a plan
+    that is not ok, a fingerprint mismatch, a non-callable draw)
+    raise ValueError. Returns ``ok`` (True only with zero errors),
+    error/warning counts, probes drawn, probes passed, findings, and
+    the proof summary (gate pass/fail per gate).
+    """
+    import numpy as np
+
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "shot_frame_contract":
+        raise ValueError("not a shot_frame_contract_plan dict")
+    if not plan.get("ok") or "fingerprint" not in plan:
+        errors = plan.get("errors") or \
+            ["shot frame contract plan not ok"]
+        raise ValueError("shot frame contract plan not ok: "
+                         + "; ".join(errors))
+    expect = shot_frame_contract_plan(
+        plan["shot"], plan["duration"], plan["fps"],
+        plan["width"], plan["height"], probes=plan["probes"],
+        seed=plan["seed"], draw_name=plan["draw_name"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "shot frame contract plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    if not callable(draw_frame):
+        raise ValueError("draw_frame must be callable")
+    if cold_draw_frame is not None \
+            and not callable(cold_draw_frame):
+        raise ValueError("cold_draw_frame must be callable or None")
+
+    findings = []
+    width, height = plan["width"], plan["height"]
+    for frame, t in zip(plan["probe_frames"], plan["probe_times"]):
+        arr = np.asarray(draw_frame(float(t)))
+        if arr.dtype != np.uint8 or arr.ndim != 3 \
+                or arr.shape[2] != 3:
+            findings.append(_shot_frame_contract_finding(
+                "frame-not-rgb", "error", float(t), int(frame),
+                f"probe t={t:.4f}s (frame {frame}) returned dtype "
+                f"{arr.dtype} shape {arr.shape}, not a uint8 RGB array",
+                "return a uint8 RGB array (height, width, 3) from "
+                "frame(t)"))
+            continue
+        if arr.shape != (height, width, 3):
+            findings.append(_shot_frame_contract_finding(
+                "frame-geometry", "error", float(t), int(frame),
+                f"probe t={t:.4f}s (frame {frame}) is "
+                f"{arr.shape[1]}x{arr.shape[0]}, not the declared "
+                f"{width}x{height}",
+                "draw at the declared geometry or change the shot's "
+                "declared size"))
+    proof_plan = determinism_proof_plan(
+        plan["draw_name"], plan["duration"], plan["fps"],
+        probes=plan["probes"], seed=plan["seed"])
+    try:
+        proof = prove_frame_determinism(proof_plan, draw_frame,
+                                        cold_draw_frame)
+    except Exception as exc:  # noqa: BLE001 - a broken draw must not
+        # crash storyboard QA; report it as a proof failure instead.
+        proof = {"ok": False,
+                 "gates": {"g1": {"pass": None, "worst_time": None},
+                           "g2": {"pass": None, "worst_time": None},
+                           "g3": {"pass": None, "worst_time": None},
+                           "g4": {"pass": None, "worst_time": None}},
+                 "failures": [f"determinism proof raised: {exc}"]}
+    for failure in proof["failures"]:
+        if "uint8 RGB array" in failure \
+                or "returned shape" in failure:
+            continue  # already reported with a code above
+        if failure.startswith(("G1", "G2", "G3")) \
+                or failure.startswith("G4 failed"):
+            gate = failure.split()[0].lower()
+            worst = proof["gates"].get(gate, {}).get("worst_time")
+            findings.append(_shot_frame_contract_finding(
+                "frame-nondeterministic", "error", worst, None,
+                f"{failure} -- frame(t) must draw the same picture "
+                "for the same t, in any order, on a fresh draw",
+                "make frame(t) a pure function of t: seed everything, "
+                "read no clock, keep no random state"))
+        else:
+            findings.append(_shot_frame_contract_finding(
+                "frame-proof", "error", None, None, failure,
+                "fix the frame function until the determinism proof "
+                "passes"))
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    bad_times = {f["t"] for f in findings if f["t"] is not None}
+    return {"ok": errors == 0, "errors": errors, "warnings": 0,
+            "probes": plan["probe_count"],
+            "passed": plan["probe_count"] - len(bad_times),
+            "findings": findings,
+            "proof": {"ok": proof["ok"],
+                      "gates": {key: gate["pass"]
+                                for key, gate in proof["gates"].items()},
+                      "failures": proof["failures"]}}
+
+
+def shot_frame_contract_text(plan, draw_frame, cold_draw_frame=None):
+    """One-line summary + one line per finding."""
+    result = shot_frame_contract_check(plan, draw_frame,
+                                       cold_draw_frame)
+    lines = [f"shot {plan['shot']!r}: frame(t) contract "
+             f"{result['passed']}/{result['probes']} probes pass, "
+             f"{result['errors']} error(s) -- "
+             f"{'SHIPS' if result['ok'] else 'BLOCKED'}"]
+    for f in result["findings"]:
+        lines.append(f"  [{f['code']}] {f['message']}")
+    if not result["findings"]:
+        lines.append("No findings: same t, same picture, declared size.")
+    return "\n".join(lines)
+
+
+def shot_frame_contract_report(plan, draw_frame, cold_draw_frame=None):
+    """Full frame(t) contract report: pass/fail, probes, findings."""
+    result = shot_frame_contract_check(plan, draw_frame,
+                                       cold_draw_frame)
+    return {"passed": result["ok"], "errors": result["errors"],
+            "warnings": result["warnings"],
+            "shot": plan["shot"],
+            "geometry": "%dx%d" % (plan["width"], plan["height"]),
+            "duration": plan["duration"], "fps": plan["fps"],
+            "probes": result["probes"],
+            "passed_probes": result["passed"],
+            "findings": result["findings"],
+            "proof": result["proof"],
+            "text": shot_frame_contract_text(plan, draw_frame,
+                                             cold_draw_frame)}

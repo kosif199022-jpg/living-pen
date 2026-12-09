@@ -81,6 +81,12 @@ Rules (all pure Python, no rendering needed)
                       rules (even-split word times, a word shorter
                       than 0.10 s, overlapping or zero-length words,
                       or a final word with no end time).
+``shot_frame_contract`` a shot's ``frame(t)`` breaks its contract:
+                      a probe frame is not a uint8 RGB array, is not
+                      the shot's declared geometry, or draws a
+                      different picture for the same ``t`` on a
+                      second call, in another order, from a cold
+                      draw, or in the seeded shuffle.
 
 The cinema rules are a port of the cinema skill's house rules
 (2026-12-08): the skill itself is Blender + Higgsfield, neither of
@@ -2533,7 +2539,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      critic=None, render_oracle=None,
                      kinetic_words=None, arabic_copy=None,
                      enhanced_lrc=None, whiteboard_paint=None,
-                     arabic_shaping=None):
+                     arabic_shaping=None, shot_frame_contract=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2626,6 +2632,13 @@ def check_storyboard(board, layers=(), shot_tests=None,
     lam-alef fuses into its ligature, tashkeel survives shaping,
     shaping twice is a no-op, and every line breaks where the wrap
     rules say it must.
+    ``shot_frame_contract`` is a dict with a ``plan`` (a
+    :func:`film_pipeline.shot_frame_contract_plan` dict) and a
+    callable ``draw`` (``t -> uint8 RGB array``), plus an optional
+    callable ``cold_draw``; when given, the shot's frame(t) contract
+    gates shipping: every probe frame is a uint8 RGB array at the
+    shot's declared geometry, and the same ``t`` always draws the
+    same picture, in any order and on a fresh draw.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2791,6 +2804,21 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "arabic_shaping", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if shot_frame_contract is not None:
+        from film_pipeline import shot_frame_contract_check
+        bundle = shot_frame_contract
+        if not isinstance(bundle, dict) or "plan" not in bundle \
+                or not callable(bundle.get("draw")):
+            raise ValueError(
+                "shot_frame_contract must be a dict with a plan and "
+                "a callable draw")
+        for finding in shot_frame_contract_check(
+                bundle["plan"], bundle["draw"],
+                bundle.get("cold_draw"))["findings"]:
+            findings.append(Finding(
+                "shot_frame_contract", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2805,7 +2833,8 @@ def check_report(board, layers=(), shot_tests=None,
                  director_beats=None, critic=None,
                  render_oracle=None, kinetic_words=None,
                  arabic_copy=None, enhanced_lrc=None,
-                 whiteboard_paint=None, arabic_shaping=None) -> dict:
+                 whiteboard_paint=None, arabic_shaping=None,
+                 shot_frame_contract=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2826,7 +2855,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 arabic_copy=arabic_copy,
                                 enhanced_lrc=enhanced_lrc,
                                 whiteboard_paint=whiteboard_paint,
-                                arabic_shaping=arabic_shaping)
+                                arabic_shaping=arabic_shaping,
+                                shot_frame_contract=shot_frame_contract)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

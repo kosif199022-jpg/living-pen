@@ -77,6 +77,10 @@ from film_pipeline import (director_beats_check, director_beats_frame,
                            rel_layout_text, remake_workflow_check,
                            remake_workflow_frame, remake_workflow_plan,
                            remake_workflow_report, remake_workflow_text,
+                           shot_frame_contract_check,
+                           shot_frame_contract_plan,
+                           shot_frame_contract_report,
+                           shot_frame_contract_text,
                            state_replay_check,
                            state_replay_frame, state_replay_plan,
                            state_replay_report, state_replay_text)
@@ -840,6 +844,59 @@ def bad_arabic_shaping():
                                            line_break_probes=breaks)
 
 
+def _shot_frame_good_draw(t):
+    """A sunrise disc over a gradient: a pure function of ``t`` --
+    the same ``t`` always draws the same 160x90 frame."""
+    width, height = 160, 90
+    x = np.arange(width, dtype=np.float64)
+    grad = np.tile((20.0 + 180.0 * x / (width - 1)).astype(np.uint8),
+                   (height, 1))
+    frame = np.stack([grad, (grad * 0.6).astype(np.uint8),
+                      (255 - grad).astype(np.uint8)], axis=2)
+    cx = 20.0 + 120.0 * (float(t) / 2.0)
+    yy, xx = np.mgrid[0:height, 0:width]
+    disc = (xx - cx) ** 2 + (yy - 45.0) ** 2 <= 18.0 ** 2
+    frame[disc] = (220, 60, 60)
+    return frame
+
+
+def _make_bad_shot_draw():
+    """A draw that breaks the contract twice: frames are 80 rows
+    tall instead of the declared 90, and every call returns a
+    different flat grey (a call counter, not ``t``). The counter
+    makes the failure deterministic across runs -- the sequence of
+    values is fixed by the call order, so the proof artifacts are
+    byte-identical in every tree."""
+    calls = [0]
+
+    def draw(t):
+        calls[0] += 1
+        return np.full((80, 160, 3), calls[0] % 256, dtype=np.uint8)
+
+    return draw
+
+
+def good_shot_frame_contract():
+    """The sunrise-disc shot under its contract: 160x90 at 30 fps,
+    2.0 s, 5 probes -- every probe passes, the shot ships."""
+    plan = shot_frame_contract_plan("sunrise-disc", 2.0, fps=30,
+                                    width=160, height=90, probes=5,
+                                    seed=0, draw_name="sunrise_disc")
+    return {"plan": plan, "draw": _shot_frame_good_draw,
+            "cold_draw": lambda t: _shot_frame_good_draw(t)}
+
+
+def bad_shot_frame_contract():
+    """The same contract with a draw that returns 80-row frames and
+    a different grey on every call: 5 frame-geometry errors + 4
+    frame-nondeterministic errors (G1/G2/G3/G4)."""
+    plan = shot_frame_contract_plan("sunrise-disc", 2.0, fps=30,
+                                    width=160, height=90, probes=5,
+                                    seed=0, draw_name="sunrise_disc")
+    return {"plan": plan, "draw": _make_bad_shot_draw(),
+            "cold_draw": _make_bad_shot_draw()}
+
+
 def bad_oracle():
     """A rendered hero frame where 4 invariants fail: the hero is
     cut at the frame edge, a pipe blocks 38% of the hero, the
@@ -1260,6 +1317,66 @@ def _draw_arabic_shaping_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: forms, ligatures, tashkeel and wraps "
                    "all conform.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_shot_frame_contract_sheet(good, bad):
+    """Three probe frames as thumbnails, the five probe hashes, then
+    the findings. The good shot's disc travels left to right; the
+    bad shot's frames are flat greys at the wrong height, a different
+    one on every call."""
+    panel_w, panel_h = 540, 460
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - same t, same picture, declared size"),
+             (bad, "BAD - wrong height, different picture per call"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        d.text((ox + 16, 34),
+               "%dx%d @ %d fps, %.1f s, %d probes, seed %d"
+               % (plan["width"], plan["height"], plan["fps"],
+                  plan["duration"], plan["probes"], plan["seed"]),
+               fill=(40, 40, 40))
+        probe_idx = [0, len(plan["probe_times"]) // 2,
+                     len(plan["probe_times"]) - 1]
+        for n, idx in enumerate(probe_idx):
+            t = plan["probe_times"][idx]
+            thumb = Image.fromarray(
+                np.asarray(bundle["draw"](float(t)))).resize((160, 90))
+            sheet.paste(thumb, (ox + 16 + n * 168, 58))
+            d.text((ox + 16 + n * 168, 150), "t=%.2fs" % t,
+                   fill=(40, 40, 40))
+        result = shot_frame_contract_check(
+            plan, bundle["draw"], bundle["cold_draw"])
+        y = 172
+        for idx in range(len(plan["probe_times"])):
+            t = plan["probe_times"][idx]
+            digest = hashlib.sha256(np.asarray(
+                bundle["draw"](float(t))).tobytes()).hexdigest()[:8]
+            d.text((ox + 16, y),
+                   "t=%.4fs frame %d sha %s"
+                   % (t, plan["probe_frames"][idx], digest),
+                   fill=(40, 40, 40))
+            y += 18
+        y += 6
+        for f in result["findings"]:
+            colour = (190, 40, 40) if f["severity"] == "error" \
+                else (176, 124, 31)
+            d.text((ox + 16, y),
+                   _replay_clip("[%s] %s" % (f["code"], f["message"]), 72),
+                   fill=colour)
+            y += 18
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s) -- BLOCKED" % result["errors"],
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: same t, same picture, declared size.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -1987,6 +2104,58 @@ def main():
     shaping_sheet_path = os.path.join(OUT_DIR,
                                       "arabic_shaping_sheet.png")
     shaping_sheet.save(shaping_sheet_path)
+    # 18. frame(t) shot contract (openfilm model): a shot is one
+    #    function frame(t) -- same t, same picture, declared size.
+    #    The good sunrise disc passes all 5 probes; the bad draw
+    #    returns 80-row frames and a different grey per call.
+    contract_good = good_shot_frame_contract()
+    contract_bad = bad_shot_frame_contract()
+    print(shot_frame_contract_text(contract_good["plan"],
+                                   contract_good["draw"],
+                                   contract_good["cold_draw"]))
+    print()
+    print(shot_frame_contract_text(contract_bad["plan"],
+                                   contract_bad["draw"],
+                                   contract_bad["cold_draw"]))
+    assert shot_frame_contract_check(
+        contract_good["plan"], contract_good["draw"],
+        contract_good["cold_draw"])["ok"] is True
+    assert shot_frame_contract_check(
+        contract_good["plan"], contract_good["draw"],
+        contract_good["cold_draw"])["probes"] == 5
+    bad_contract_result = shot_frame_contract_check(
+        contract_bad["plan"], contract_bad["draw"],
+        contract_bad["cold_draw"])
+    assert bad_contract_result["errors"] == 9
+    assert {f["code"] for f in bad_contract_result["findings"]} == \
+        {"frame-geometry", "frame-nondeterministic"}
+    contract_wired = check_report(board, layers,
+                                  shot_frame_contract=contract_good)
+    assert contract_wired["passed"] and contract_wired["errors"] == 0
+    contract_wired_bad = check_report(board, layers,
+                                      shot_frame_contract=contract_bad)
+    assert not contract_wired_bad["passed"] \
+        and contract_wired_bad["errors"] == 9
+    assert all(f["rule"] == "shot_frame_contract"
+               for f in contract_wired_bad["findings"])
+    contract_reports = {
+        "good": shot_frame_contract_report(
+            contract_good["plan"], contract_good["draw"],
+            contract_good["cold_draw"]),
+        "bad": shot_frame_contract_report(
+            contract_bad["plan"], contract_bad["draw"],
+            contract_bad["cold_draw"]),
+    }
+    contract_report_path = os.path.join(OUT_DIR,
+                                        "shot_frame_contract_report.json")
+    with open(contract_report_path, "w", encoding="utf-8") as fh:
+        json.dump(contract_reports, fh, indent=2, ensure_ascii=False)
+    print("shot frame contract report:", contract_report_path)
+    contract_sheet = _draw_shot_frame_contract_sheet(contract_good,
+                                                     contract_bad)
+    contract_sheet_path = os.path.join(OUT_DIR,
+                                       "shot_frame_contract_sheet.png")
+    contract_sheet.save(contract_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -1999,7 +2168,8 @@ def main():
                  arabic_report_path, arabic_sheet_path,
                  lrc_report_path, lrc_sheet_path,
                  paint_report_path, paint_sheet_path,
-                 shaping_report_path, shaping_sheet_path):
+                 shaping_report_path, shaping_sheet_path,
+                 contract_report_path, contract_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

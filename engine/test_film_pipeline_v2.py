@@ -13533,6 +13533,153 @@ def test_kinetic_word_report_and_text():
     assert "freeze-hold-short" in bad["text"]
 
 
+def _contract_good_draw(t):
+    import numpy as np
+    width, height = 160, 90
+    x = np.arange(width, dtype=np.float64)
+    grad = np.tile((20.0 + 180.0 * x / (width - 1)).astype(np.uint8),
+                   (height, 1))
+    frame = np.stack([grad, (grad * 0.6).astype(np.uint8),
+                      (255 - grad).astype(np.uint8)], axis=2)
+    cx = 20.0 + 120.0 * (float(t) / 2.0)
+    yy, xx = np.mgrid[0:height, 0:width]
+    disc = (xx - cx) ** 2 + (yy - 45.0) ** 2 <= 18.0 ** 2
+    frame[disc] = (220, 60, 60)
+    return frame
+
+
+def _contract_good_plan():
+    from film_pipeline import shot_frame_contract_plan
+    return shot_frame_contract_plan("sunrise-disc", 2.0, fps=30,
+                                    width=160, height=90, probes=5,
+                                    seed=0, draw_name="sunrise_disc")
+
+
+def _make_contract_bad_draw():
+    import numpy as np
+    calls = [0]
+
+    def draw(t):
+        calls[0] += 1
+        return np.full((80, 160, 3), calls[0] % 256, dtype=np.uint8)
+
+    return draw
+
+
+def test_shot_frame_contract_plan_valid():
+    plan = _contract_good_plan()
+    assert plan["kind"] == "shot_frame_contract"
+    assert plan["ok"] is True
+    assert plan["probe_frames"] == [0, 15, 30, 44, 59]
+    assert plan["probe_times"][0] == 0.0
+    assert plan["total_frames"] == 60
+    again = _contract_good_plan()
+    assert again["fingerprint"] == plan["fingerprint"]
+
+
+def test_shot_frame_contract_plan_rejects():
+    from film_pipeline import shot_frame_contract_plan
+    bad = shot_frame_contract_plan("", 2.0, width=160, height=90)
+    assert bad["ok"] is False
+    assert any("shot must be" in e for e in bad["errors"])
+    bad = shot_frame_contract_plan("x", 2.0, width=0, height=90)
+    assert bad["ok"] is False
+    assert any("width must be" in e for e in bad["errors"])
+    bad = shot_frame_contract_plan("x", 0.1, width=160, height=90)
+    assert bad["ok"] is False
+    assert any("duration must be" in e for e in bad["errors"])
+    bad = shot_frame_contract_plan("x", 2.0, width=160, height=90,
+                                   probes=4)
+    assert bad["ok"] is False
+    assert any("probes must be" in e for e in bad["errors"])
+
+
+def test_shot_frame_contract_check_good():
+    from film_pipeline import shot_frame_contract_check
+    plan = _contract_good_plan()
+    result = shot_frame_contract_check(plan, _contract_good_draw,
+                                       lambda t: _contract_good_draw(t))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["probes"] == 5 and result["passed"] == 5
+    assert result["proof"]["ok"] is True
+    assert all(v is True for v in result["proof"]["gates"].values())
+
+
+def test_shot_frame_contract_check_wrong_geometry():
+    from film_pipeline import shot_frame_contract_check
+    import numpy as np
+    plan = _contract_good_plan()
+    result = shot_frame_contract_check(
+        plan, lambda t: np.zeros((80, 160, 3), dtype=np.uint8))
+    assert result["ok"] is False
+    assert result["errors"] == 5
+    assert {f["code"] for f in result["findings"]} == {"frame-geometry"}
+    assert all("160x90" in f["message"] for f in result["findings"])
+
+
+def test_shot_frame_contract_check_nondeterministic():
+    from film_pipeline import shot_frame_contract_check
+    plan = _contract_good_plan()
+    result = shot_frame_contract_check(plan, _make_contract_bad_draw(),
+                                       _make_contract_bad_draw())
+    assert result["ok"] is False
+    assert result["errors"] == 9
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"frame-geometry", "frame-nondeterministic"}
+    assert result["proof"]["ok"] is False
+    assert all(v is False for v in result["proof"]["gates"].values())
+
+
+def test_shot_frame_contract_check_not_rgb():
+    from film_pipeline import shot_frame_contract_check
+    import numpy as np
+    plan = _contract_good_plan()
+    result = shot_frame_contract_check(
+        plan, lambda t: np.zeros((90, 160, 3), dtype=np.float64))
+    assert result["ok"] is False
+    assert result["errors"] == 5
+    assert {f["code"] for f in result["findings"]} == {"frame-not-rgb"}
+
+
+def test_shot_frame_contract_check_rejects():
+    from film_pipeline import shot_frame_contract_check
+    _remake_refuses("not a shot_frame_contract_plan dict",
+                    shot_frame_contract_check, {"kind": "nope"},
+                    _contract_good_draw)
+    plan = _contract_good_plan()
+    bad = dict(plan, ok=False, errors=["duration must be 0.5..120.0 s"])
+    _remake_refuses("shot frame contract plan not ok",
+                    shot_frame_contract_check, bad, _contract_good_draw)
+    _remake_refuses("draw_frame must be callable",
+                    shot_frame_contract_check, plan, "not-callable")
+    _remake_refuses("cold_draw_frame must be callable",
+                    shot_frame_contract_check, plan,
+                    _contract_good_draw, cold_draw_frame=42)
+
+
+def test_shot_frame_contract_report_and_text():
+    from film_pipeline import (shot_frame_contract_plan,
+                               shot_frame_contract_report,
+                               shot_frame_contract_text)
+    plan = _contract_good_plan()
+    report = shot_frame_contract_report(plan, _contract_good_draw,
+                                        lambda t: _contract_good_draw(t))
+    assert report["passed"] is True
+    assert report["errors"] == 0 and report["warnings"] == 0
+    assert report["shot"] == "sunrise-disc"
+    assert report["geometry"] == "160x90"
+    assert report["passed_probes"] == 5
+    assert "No findings" in report["text"]
+    assert "SHIPS" in shot_frame_contract_text(
+        plan, _contract_good_draw, lambda t: _contract_good_draw(t))
+    bad = shot_frame_contract_report(plan, _make_contract_bad_draw(),
+                                     _make_contract_bad_draw())
+    assert bad["passed"] is False and bad["errors"] == 9
+    assert "frame-geometry" in bad["text"]
+    assert "BLOCKED" in bad["text"]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

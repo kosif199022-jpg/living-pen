@@ -2162,6 +2162,70 @@ def test_enhanced_lrc_rejects_non_plan():
             check_report, _rel_board(), enhanced_lrc={"kind": "nope"})
 
 
+def test_shot_frame_contract_wired_good_passes_bad_blocks():
+    from film_pipeline import shot_frame_contract_plan
+    import numpy as np
+
+    def good_draw(t):
+        width, height = 160, 90
+        x = np.arange(width, dtype=np.float64)
+        grad = np.tile((20.0 + 180.0 * x / (width - 1)).astype(np.uint8),
+                       (height, 1))
+        frame = np.stack([grad, (grad * 0.6).astype(np.uint8),
+                          (255 - grad).astype(np.uint8)], axis=2)
+        yy, xx = np.mgrid[0:height, 0:width]
+        cx = 20.0 + 120.0 * (float(t) / 2.0)
+        frame[(xx - cx) ** 2 + (yy - 45.0) ** 2 <= 18.0 ** 2] = \
+            (220, 60, 60)
+        return frame
+
+    def make_bad():
+        calls = [0]
+
+        def draw(t):
+            calls[0] += 1
+            return np.full((80, 160, 3), calls[0] % 256,
+                           dtype=np.uint8)
+
+        return draw
+
+    plan = shot_frame_contract_plan("sunrise-disc", 2.0, fps=30,
+                                    width=160, height=90, probes=5,
+                                    seed=0, draw_name="sunrise_disc")
+    good = {"plan": plan, "draw": good_draw,
+            "cold_draw": lambda t: good_draw(t)}
+    report = check_report(_rel_board(), shot_frame_contract=good)
+    assert report["passed"] is True
+    assert report["errors"] == 0
+    bad = {"plan": plan, "draw": make_bad(),
+           "cold_draw": make_bad()}
+    report = check_report(_rel_board(), shot_frame_contract=bad)
+    assert report["passed"] is False
+    assert report["errors"] == 9
+    assert all(f["rule"] == "shot_frame_contract"
+               for f in report["findings"])
+    assert any("frame-geometry" in f["message"]
+               for f in report["findings"])
+    assert any("frame-nondeterministic" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("make frame(t) a pure function")
+               for f in report["findings"])
+
+
+def test_shot_frame_contract_rejects_non_bundle():
+    from film_pipeline import shot_frame_contract_plan
+    plan = shot_frame_contract_plan("sunrise-disc", 2.0, fps=30,
+                                    width=160, height=90, probes=5,
+                                    seed=0, draw_name="sunrise_disc")
+    _raises(ValueError, "must be a dict with a plan and a callable",
+            check_report, _rel_board(),
+            shot_frame_contract={"plan": plan})
+    _raises(ValueError, "not a shot_frame_contract_plan dict",
+            check_report, _rel_board(),
+            shot_frame_contract={"plan": {"kind": "nope"},
+                                 "draw": lambda t: None})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
