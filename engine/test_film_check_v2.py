@@ -3410,6 +3410,231 @@ def test_motif_review_rejects_non_bundle():
             motif_review={"plan": {"kind": "nope"}})
 
 
+def _ship_gate_good_delivery():
+    return {
+        "file": {"path": "dua-reel-v3.mp4", "container": "mp4",
+                 "declared": {"duration_s": 8.0, "width": 1080,
+                              "height": 1920, "fps": 30},
+                 "measured": {"duration_s": 8.0, "width": 1080,
+                              "height": 1920, "fps": 30,
+                              "has_audio": True,
+                              "loudness_lufs": -14.5,
+                              "narration_coverage": 1.0}},
+        "narration": {"cues": [{"text": "اللهم", "start_s": 0.0,
+                                "end_s": 2.0, "covered": True},
+                               {"text": "اغفر", "start_s": 2.0,
+                                "end_s": 4.0, "covered": True},
+                               {"text": "لنا", "start_s": 4.0,
+                                "end_s": 6.0, "covered": True}]},
+        "frames": {"returned": True,
+                   "review": {"status": "approved",
+                              "reviewer": "director"}},
+        "version": {"number": 3, "previous": 2,
+                    "render_version": 5,
+                    "latest_change_version": 5,
+                    "overwrites_previous": False},
+        "accepted": [],
+        "ship": True}
+
+
+def _ship_gate_bad_delivery():
+    return {
+        "file": {"path": "dua-reel-v3.mp4", "container": "mp4",
+                 "declared": {"duration_s": 8.0, "width": 1080,
+                              "height": 1920, "fps": 30},
+                 "measured": {"duration_s": 7.5, "width": 720,
+                              "height": 1920, "fps": 30,
+                              "has_audio": False,
+                              "narration_coverage": 0.5}},
+        "narration": {"cues": [{"text": "اللهم", "start_s": 0.0,
+                                "end_s": 2.0, "covered": False},
+                               {"text": "اغفر", "start_s": 2.0,
+                                "end_s": 4.0, "covered": True}]},
+        "frames": {"returned": False, "review": None},
+        "version": {"number": 2, "previous": 2,
+                    "render_version": 3,
+                    "latest_change_version": 5,
+                    "overwrites_previous": True},
+        "accepted": [{"code": "ship-stale-render", "reason": ""},
+                     {"code": "ship-nonexistent",
+                      "reason": "ok"}],
+        "ship": True}
+
+
+def test_ship_gate_good_ships_ready():
+    from film_check import (ship_gate_check,
+                            ship_gate_coverage,
+                            ship_gate_plan,
+                            ship_gate_report,
+                            ship_gate_text)
+    plan = ship_gate_plan(_ship_gate_good_delivery())
+    result = ship_gate_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["ship_ready"] is True
+    assert result["waived"] == []
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+    assert ship_gate_coverage()["total"] == 6
+    report = ship_gate_report(plan)
+    assert report["ship_ready"] is True
+    assert report["by_code"] == {}
+    assert "ship_ready=True" in ship_gate_text(plan)
+
+
+def test_ship_gate_bad_blocks_twelve_errors():
+    from film_check import (ship_gate_check,
+                            ship_gate_plan)
+    plan = ship_gate_plan(_ship_gate_bad_delivery())
+    result = ship_gate_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 12
+    assert result["warnings"] == 0
+    assert result["ship_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "ship-declared-mismatch", "ship-no-audio",
+        "ship-narration-uncovered",
+        "ship-narration-coverage-low",
+        "ship-frames-not-returned",
+        "ship-visual-not-checked", "ship-stale-render",
+        "ship-version-not-increased",
+        "ship-overwrites-previous", "ship-accept-no-reason",
+        "ship-accept-unknown-code"}
+    # The check re-derives findings: the plan's own list is not
+    # trusted — tampering with it must not change the check.
+    plan["findings"] = []
+    assert ship_gate_check(plan)["errors"] == 12
+
+
+def test_ship_gate_warn_ships_ready():
+    from film_check import (ship_gate_check,
+                            ship_gate_plan)
+    film = _ship_gate_good_delivery()
+    film["file"]["measured"]["loudness_lufs"] = -16.2
+    film["frames"] = {"returned": True,
+                      "review": {"status": "approved",
+                                 "reviewer": ""}}
+    film["accepted"] = [
+        {"code": "ship-loudness-out-of-range",
+         "reason": "quiet master, director approved"}]
+    result = ship_gate_check(ship_gate_plan(film))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 1
+    assert result["ship_ready"] is True
+    assert result["waived"] == ["ship-loudness-out-of-range"]
+    assert [f["code"] for f in result["findings"]] == [
+        "ship-visual-no-reviewer"]
+
+
+def test_ship_gate_stale_render_blocks():
+    from film_check import (ship_gate_check,
+                            ship_gate_plan)
+    film = _ship_gate_good_delivery()
+    film["version"]["render_version"] = 4
+    result = ship_gate_check(ship_gate_plan(film))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["ship_ready"] is False
+    assert result["findings"][0]["code"] == "ship-stale-render"
+
+
+def test_ship_gate_version_not_increased_blocks():
+    from film_check import (ship_gate_check,
+                            ship_gate_plan)
+    film = _ship_gate_good_delivery()
+    film["version"]["number"] = 2
+    result = ship_gate_check(ship_gate_plan(film))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["ship_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "ship-version-not-increased"
+
+
+def test_ship_gate_accept_unknown_code_blocks():
+    from film_check import (ship_gate_check,
+                            ship_gate_plan)
+    film = _ship_gate_good_delivery()
+    film["accepted"] = [{"code": "ship-nope", "reason": "x"}]
+    result = ship_gate_check(ship_gate_plan(film))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["ship_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "ship-accept-unknown-code"
+
+
+def test_ship_gate_accept_no_reason_blocks():
+    from film_check import (ship_gate_check,
+                            ship_gate_plan)
+    film = _ship_gate_good_delivery()
+    film["version"]["render_version"] = 4
+    film["accepted"] = [{"code": "ship-stale-render",
+                         "reason": ""}]
+    result = ship_gate_check(ship_gate_plan(film))
+    assert result["ok"] is False
+    assert result["errors"] == 2
+    assert result["ship_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "ship-stale-render", "ship-accept-no-reason"}
+
+
+def test_ship_gate_visual_pending_warns_not_ready():
+    from film_check import (ship_gate_check,
+                            ship_gate_plan)
+    film = _ship_gate_good_delivery()
+    film["frames"]["review"] = None
+    film["ship"] = False
+    result = ship_gate_check(ship_gate_plan(film))
+    assert result["ok"] is True
+    assert result["warnings"] == 1
+    assert result["ship_ready"] is False
+    assert result["findings"][0]["code"] == "ship-visual-pending"
+
+
+def test_ship_gate_visual_missing_blocks_ship():
+    from film_check import (ship_gate_check,
+                            ship_gate_plan)
+    film = _ship_gate_good_delivery()
+    film["frames"]["review"] = None
+    film["ship"] = True
+    result = ship_gate_check(ship_gate_plan(film))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["ship_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "ship-visual-not-checked"
+
+
+def test_ship_gate_wired_good_passes_bad_blocks():
+    from film_check import ship_gate_plan
+    good = ship_gate_plan(_ship_gate_good_delivery())
+    report = check_report(_rel_board(), ship_gate={"plan": good})
+    assert report["passed"] and report["errors"] == 0
+    assert report["warnings"] == 0
+    bad = ship_gate_plan(_ship_gate_bad_delivery())
+    report = check_report(_rel_board(), ship_gate={"plan": bad})
+    assert not report["passed"] and report["errors"] == 12
+    assert report["warnings"] == 0
+    assert all(f["rule"] == "ship_gate"
+               for f in report["findings"])
+    assert any("ship-stale-render" in f["message"]
+               for f in report["findings"])
+    assert any("ship-overwrites-previous" in f["message"]
+               for f in report["findings"])
+
+
+def test_ship_gate_rejects_non_bundle():
+    from film_check import ship_gate_plan
+    plan = ship_gate_plan(_ship_gate_good_delivery())
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            ship_gate={"delivery": {}})
+    _raises(ValueError, "not a ship_gate_plan dict",
+            check_report, _rel_board(),
+            ship_gate={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

@@ -47,6 +47,12 @@ from film_check import (
     motif_review_report,
     motif_review_text,
     MOTIF_REVIEW_GUARANTEES,
+    ship_gate_check,
+    ship_gate_coverage,
+    ship_gate_plan,
+    ship_gate_report,
+    ship_gate_text,
+    SHIP_GATE_GUARANTEES,
     render_oracle_check,
     render_oracle_plan,
     render_oracle_report,
@@ -1593,6 +1599,106 @@ def warn_motif_review():
         "tacks": [{"text": "font size?", "start_s": 2.0,
                    "end_s": 4.0, "status": "answered"}],
         "review": {"approved": True, "reviewer": "director"},
+        "ship": True})
+    return {"plan": plan}
+
+def good_ship_gate():
+    """A ship-ready dua reel v3: the measured file matches the
+    declaration (8.0 s, 1080x1920 @ 30 fps, audio, -14.5 LUFS),
+    all three narration cues are covered, frames from the actual
+    MP4 were approved by the director, v3 follows v2 and the
+    render (5) is the latest change (5). 0 findings,
+    ship_ready=True, SHIPS."""
+    plan = ship_gate_plan({
+        "file": {"path": "dua-reel-v3.mp4", "container": "mp4",
+                 "declared": {"duration_s": 8.0, "width": 1080,
+                              "height": 1920, "fps": 30},
+                 "measured": {"duration_s": 8.0, "width": 1080,
+                              "height": 1920, "fps": 30,
+                              "has_audio": True,
+                              "loudness_lufs": -14.5,
+                              "narration_coverage": 1.0}},
+        "narration": {"cues": [{"text": "اللهم", "start_s": 0.0,
+                                "end_s": 2.0, "covered": True},
+                               {"text": "اغفر", "start_s": 2.0,
+                                "end_s": 4.0, "covered": True},
+                               {"text": "لنا", "start_s": 4.0,
+                                "end_s": 6.0, "covered": True}]},
+        "frames": {"returned": True,
+                   "review": {"status": "approved",
+                              "reviewer": "director"}},
+        "version": {"number": 3, "previous": 2,
+                    "render_version": 5,
+                    "latest_change_version": 5,
+                    "overwrites_previous": False},
+        "accepted": [],
+        "ship": True})
+    return {"plan": plan}
+
+
+def bad_ship_gate():
+    """Twelve errors: the declared duration and width do not
+    match the measured file, the measured file has no audio, one
+    narration cue is uncovered and coverage is 0.50, no frames
+    were returned from the actual MP4, no human looked at them,
+    the render (3) predates the latest change (5), the version
+    does not increase, the delivery overwrites the previous one,
+    and the two acceptances are invalid — one with no reason, one
+    with a code that matches no finding. BLOCKED."""
+    plan = ship_gate_plan({
+        "file": {"path": "dua-reel-v3.mp4", "container": "mp4",
+                 "declared": {"duration_s": 8.0, "width": 1080,
+                              "height": 1920, "fps": 30},
+                 "measured": {"duration_s": 7.5, "width": 720,
+                              "height": 1920, "fps": 30,
+                              "has_audio": False,
+                              "narration_coverage": 0.5}},
+        "narration": {"cues": [{"text": "اللهم", "start_s": 0.0,
+                                "end_s": 2.0, "covered": False},
+                               {"text": "اغفر", "start_s": 2.0,
+                                "end_s": 4.0, "covered": True}]},
+        "frames": {"returned": False, "review": None},
+        "version": {"number": 2, "previous": 2,
+                    "render_version": 3,
+                    "latest_change_version": 5,
+                    "overwrites_previous": True},
+        "accepted": [{"code": "ship-stale-render", "reason": ""},
+                     {"code": "ship-nonexistent",
+                      "reason": "ok"}],
+        "ship": True})
+    return {"plan": plan}
+
+
+def warn_ship_gate():
+    """One warning, still ships: the measured loudness is -16.2
+    LUFS (outside -16..-14) but it was accepted with its exact
+    code and a reason, and the visual review was approved without
+    naming a reviewer. ship_ready=True."""
+    plan = ship_gate_plan({
+        "file": {"path": "dua-reel-v3.mp4", "container": "mp4",
+                 "declared": {"duration_s": 8.0, "width": 1080,
+                              "height": 1920, "fps": 30},
+                 "measured": {"duration_s": 8.0, "width": 1080,
+                              "height": 1920, "fps": 30,
+                              "has_audio": True,
+                              "loudness_lufs": -16.2,
+                              "narration_coverage": 1.0}},
+        "narration": {"cues": [{"text": "اللهم", "start_s": 0.0,
+                                "end_s": 2.0, "covered": True},
+                               {"text": "اغفر", "start_s": 2.0,
+                                "end_s": 4.0, "covered": True},
+                               {"text": "لنا", "start_s": 4.0,
+                                "end_s": 6.0, "covered": True}]},
+        "frames": {"returned": True,
+                   "review": {"status": "approved",
+                              "reviewer": ""}},
+        "version": {"number": 3, "previous": 2,
+                    "render_version": 5,
+                    "latest_change_version": 5,
+                    "overwrites_previous": False},
+        "accepted": [{"code": "ship-loudness-out-of-range",
+                      "reason": "quiet master, director "
+                      "approved"}],
         "ship": True})
     return {"plan": plan}
 
@@ -3169,6 +3275,141 @@ def _draw_motif_review_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: the motifs and the diff are "
+                   "reviewed.",
+                   fill=(46, 160, 67))
+    return sheet
+
+def _draw_ship_gate_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the file, measured,
+    narration, frames, version and accepted lines, then the
+    findings. The good dua reel v3 ships clean; the bad panel
+    plants twelve errors. Panel height 700 fits all twelve
+    findings plus the summary line."""
+    panel_w, panel_h = 540, 700
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - measured dua reel v3, SHIPS"),
+             (bad, "BAD - 12 ship errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = ship_gate_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        measured = plan["file"]["measured"]
+        d.text((ox + 16, y),
+               "%.1f s, %dx%d @ %d fps, v%s"
+               % (measured["duration_s"], measured["width"],
+                  measured["height"], measured["fps"],
+                  plan["version"]["number"]),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in SHIP_GATE_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "file: %s (%s)"
+                   % (plan["file"]["path"],
+                      plan["file"]["container"] or "mp4"),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        loudness = measured["loudness_lufs"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "measured: %.1f s, %dx%d @ %d fps, audio %s, "
+                   "%s LUFS"
+                   % (measured["duration_s"], measured["width"],
+                      measured["height"], measured["fps"],
+                      "yes" if measured["has_audio"] else "no",
+                      "%.1f" % loudness if loudness is not None
+                      else "n/a"),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        cues = plan["narration"]["cues"]
+        covered = sum(1 for c in cues if c["covered"])
+        d.text((ox + 16, y),
+               "narration: %d/%d cues, coverage %.2f"
+               % (covered, len(cues),
+                  measured["narration_coverage"]
+                  if measured["narration_coverage"] is not None
+                  else -1.0),
+               fill=(40, 40, 40))
+        y += 22
+        review = plan["frames"]["review"]
+        d.text((ox + 16, y),
+               "frames: %s, review %s"
+               % ("returned" if plan["frames"]["returned"]
+                  else "not returned",
+                  "approved by %s" % review["reviewer"]
+                  if review and review["status"] == "approved"
+                  and review["reviewer"]
+                  else "approved" if review
+                  and review["status"] == "approved"
+                  else review["status"] if review
+                  else "none"),
+               fill=(40, 40, 40))
+        y += 22
+        version = plan["version"]
+        d.text((ox + 16, y),
+               "version: v%s > v%s, render %s %s change %s%s"
+               % (version["number"], version["previous"],
+                  version["render_version"],
+                  "==" if version["render_version"]
+                  == version["latest_change_version"] else "<",
+                  version["latest_change_version"],
+                  ", OVERWRITES" if version["overwrites_previous"]
+                  else ""),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "accepted: %s"
+                   % (", ".join("%s (waived)" % code
+                                for code in result["waived"])
+                      if result["waived"]
+                      else "%d entrie(s), 0 waived"
+                      % len(plan["accepted"])
+                      if plan["accepted"] else "none"),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "ship_ready=%s" % result["ship_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: the delivery is measured and "
                    "reviewed.",
                    fill=(46, 160, 67))
     return sheet
@@ -5316,6 +5557,79 @@ def main():
     motif_sheet_path = os.path.join(
         OUT_DIR, "film_motif_review_sheet.png")
     motif_sheet.save(motif_sheet_path)
+    # Section 36: the ship delivery gate (Orkas-VideoStudio model)
+    # — a delivery ships only when the file is measured from the
+    # actual MP4 and matches the declaration, loudness sits in
+    # -16..-14 LUFS, every narration cue is covered, frames from
+    # the actual MP4 were looked at by a human, the version is a
+    # new immutable one built after the latest change, and any
+    # remaining finding was accepted with its exact code and a
+    # reason. The good dua reel ships clean; the bad one plants
+    # twelve errors; a third case ships with one warning — a
+    # loudness finding accepted with its exact code and reason,
+    # and an approved review with no reviewer named.
+    ship_good = good_ship_gate()
+    ship_bad = bad_ship_gate()
+    ship_warn = warn_ship_gate()
+    print(ship_gate_text(ship_good["plan"]))
+    print()
+    print(ship_gate_text(ship_bad["plan"]))
+    print()
+    print(ship_gate_text(ship_warn["plan"]))
+    ship_good_result = ship_gate_check(ship_good["plan"])
+    assert ship_good_result["ok"] is True
+    assert ship_good_result["warnings"] == 0
+    assert ship_good_result["ship_ready"] is True
+    assert (ship_good_result["coverage"]["total"],
+            ship_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_ship_result = ship_gate_check(ship_bad["plan"])
+    assert bad_ship_result["errors"] == 12
+    assert bad_ship_result["warnings"] == 0
+    assert bad_ship_result["ship_ready"] is False
+    assert {f["code"] for f in bad_ship_result["findings"]} == {
+        "ship-declared-mismatch",
+        "ship-no-audio",
+        "ship-narration-uncovered",
+        "ship-narration-coverage-low",
+        "ship-frames-not-returned",
+        "ship-visual-not-checked",
+        "ship-stale-render",
+        "ship-version-not-increased",
+        "ship-overwrites-previous",
+        "ship-accept-no-reason",
+        "ship-accept-unknown-code"}
+    warn_ship_result = ship_gate_check(ship_warn["plan"])
+    assert warn_ship_result["ok"] is True
+    assert warn_ship_result["warnings"] == 1
+    assert warn_ship_result["ship_ready"] is True
+    assert warn_ship_result["waived"] == [
+        "ship-loudness-out-of-range"]
+    assert [f["code"] for f in warn_ship_result["findings"]] == [
+        "ship-visual-no-reviewer"]
+    ship_wired = check_report(board, layers,
+                              ship_gate=ship_good)
+    assert ship_wired["passed"] and ship_wired["errors"] == 0
+    ship_wired_bad = check_report(board, layers,
+                                  ship_gate=ship_bad)
+    assert not ship_wired_bad["passed"] \
+        and ship_wired_bad["errors"] == 12
+    assert all(f["rule"] == "ship_gate"
+               for f in ship_wired_bad["findings"])
+    ship_reports = {
+        "good": ship_gate_report(ship_good["plan"]),
+        "bad": ship_gate_report(ship_bad["plan"]),
+        "warn": ship_gate_report(ship_warn["plan"]),
+    }
+    ship_report_path = os.path.join(
+        OUT_DIR, "film_ship_gate_report.json")
+    with open(ship_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(ship_reports, fh, indent=2, ensure_ascii=False)
+    print("ship gate report:", ship_report_path)
+    ship_sheet = _draw_ship_gate_sheet(ship_good, ship_bad)
+    ship_sheet_path = os.path.join(
+        OUT_DIR, "film_ship_gate_sheet.png")
+    ship_sheet.save(ship_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -5373,7 +5687,9 @@ def main():
                  gate_report_path,
                  gate_sheet_path,
                  motif_report_path,
-                 motif_sheet_path):
+                 motif_sheet_path,
+                 ship_report_path,
+                 ship_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

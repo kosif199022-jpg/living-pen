@@ -258,6 +258,14 @@ __all__ = [
     "motif_review_coverage",
     "MOTIF_REVIEW_GUARANTEES",
     "MOTIF_KINDS",
+    # ship delivery gate (Orkas-VideoStudio model, 2026-12-09).
+    "ship_gate_plan",
+    "ship_gate_check",
+    "ship_gate_report",
+    "ship_gate_text",
+    "ship_gate_coverage",
+    "SHIP_GATE_GUARANTEES",
+    "SHIP_NARRATION_MIN_COVERAGE",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -3655,6 +3663,452 @@ def motif_review_coverage():
                  "exercised — restoring from it is not verified "
                  "by this gate"}]}
 
+
+# --- ship delivery gate (Orkas-VideoStudio model, 2026-12-09) -----------
+# Orkas' `ship`: measure the final file (duration, canvas, audio,
+# loudness, narration coverage), return frames from the actual MP4,
+# and make every delivery an immutable version — a render made
+# before the latest change is rejected as stale, earlier deliveries
+# are never overwritten, visual review stays not_checked until a
+# human looks at the frames, and a remaining finding can be
+# accepted only with its exact code + reason.
+
+SHIP_GATE_GUARANTEES = (
+    ("measured", "the delivered file is measured from the actual "
+     "MP4: duration, canvas, fps and audio match the declaration"),
+    ("loudness", "measured loudness sits inside -16..-14 LUFS"),
+    ("narration", "every narration cue is covered and the measured "
+     "narration coverage is at least 0.95"),
+    ("frames", "frames are returned from the actual MP4 and a "
+     "human looked at them before shipping"),
+    ("versions", "the delivery is a new immutable version built "
+     "after the latest change; earlier deliveries are never "
+     "overwritten"),
+    ("accepted", "a remaining finding is accepted only with its "
+     "exact code and a reason; every other error still blocks"),
+)
+
+SHIP_NARRATION_MIN_COVERAGE = 0.95
+
+
+def _ship_gate_num(value, default=None):
+    """A float, or *default* when the value is missing or not a number."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _ship_gate_raw_findings(delivery):
+    """Raw findings before acceptance is applied, plus whether the
+    visual review approved the frames (acceptance waives by exact
+    code, so the raw list decides which codes are real)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    ship = bool(delivery.get("ship", False))
+    file_ = delivery.get("file")
+    file_ = file_ if isinstance(file_, dict) else {}
+    if not str(file_.get("path", "") or "").strip():
+        add("ship-no-file", "error",
+            "no delivered file path is declared",
+            "name the MP4 this delivery ships", "measured")
+    declared = file_.get("declared")
+    declared = declared if isinstance(declared, dict) else {}
+    measured = file_.get("measured")
+    measured = measured if isinstance(measured, dict) else {}
+    if not measured:
+        add("ship-no-measurement", "error",
+            "no measurement of the delivered file — duration, "
+            "canvas, fps and audio are unmeasured",
+            "measure the actual MP4 (ffprobe) before shipping",
+            "measured")
+    else:
+        for field, label in (("duration_s", "duration"),
+                             ("width", "width"),
+                             ("height", "height"),
+                             ("fps", "fps")):
+            dec = _ship_gate_num(declared.get(field))
+            mea = _ship_gate_num(measured.get(field))
+            if dec is None or mea is None:
+                continue
+            if field == "duration_s":
+                mismatch = abs(dec - mea) > 0.05
+            else:
+                mismatch = dec != mea
+            if mismatch:
+                add("ship-declared-mismatch", "error",
+                    "declared %s %s does not match measured %s"
+                    % (label, declared.get(field),
+                       measured.get(field)),
+                    "re-measure the file or fix the declaration",
+                    "measured")
+        if measured.get("has_audio") is not True:
+            add("ship-no-audio", "error",
+                "the measured file has no audio track",
+                "render the mix into the delivered MP4", "measured")
+        else:
+            loudness = _ship_gate_num(measured.get("loudness_lufs"))
+            if loudness is None:
+                add("ship-loudness-missing", "error",
+                    "audio is present but no loudness was measured",
+                    "measure loudness (LUFS) on the delivered file",
+                    "loudness")
+            elif loudness < FILM_PUBLISH_LUFS_MIN \
+                    or loudness > FILM_PUBLISH_LUFS_MAX:
+                add("ship-loudness-out-of-range", "error",
+                    "measured loudness %.1f LUFS is outside "
+                    "-16..-14 LUFS" % (loudness,),
+                    "normalise the mix to -16..-14 LUFS",
+                    "loudness")
+    narration = delivery.get("narration")
+    narration = narration if isinstance(narration, dict) else {}
+    for cue in narration.get("cues", []) or []:
+        cue = cue if isinstance(cue, dict) else {}
+        if cue.get("covered") is not True:
+            add("ship-narration-uncovered", "error",
+                "narration cue %r is not covered in the delivered "
+                "file" % (cue.get("text") or "cue",),
+                "voice the cue or drop it from the narration",
+                "narration")
+    coverage = _ship_gate_num(measured.get("narration_coverage"))
+    if coverage is not None \
+            and coverage < SHIP_NARRATION_MIN_COVERAGE:
+        add("ship-narration-coverage-low", "error",
+            "measured narration coverage %.2f is below %.2f"
+            % (coverage, SHIP_NARRATION_MIN_COVERAGE),
+            "cover the missing narration before shipping",
+            "narration")
+    frames = delivery.get("frames")
+    frames = frames if isinstance(frames, dict) else {}
+    if frames.get("returned") is not True:
+        add("ship-frames-not-returned", "error",
+            "no frames were returned from the actual MP4",
+            "pull frames from the delivered file for review",
+            "frames")
+    review = frames.get("review")
+    visual_approved = False
+    if review is None:
+        if ship:
+            add("ship-visual-not-checked", "error",
+                "shipping requested with no visual review of the "
+                "frames from the actual MP4",
+                "look at the frames from the delivered file and "
+                "approve them before shipping", "frames")
+        else:
+            add("ship-visual-pending", "warning",
+                "no visual review yet — the review stays "
+                "not_checked until a human looks at the frames",
+                "look at the frames from the delivered file",
+                "frames")
+    else:
+        review = review if isinstance(review, dict) else {}
+        status = str(review.get("status", "") or "")
+        if status == "approved":
+            visual_approved = True
+            if not str(review.get("reviewer", "") or "").strip():
+                add("ship-visual-no-reviewer", "warning",
+                    "visual review approved but names no reviewer",
+                    "record who looked at the frames", "frames")
+        elif status == "not_checked":
+            if ship:
+                add("ship-visual-not-checked", "error",
+                    "shipping requested while the visual review is "
+                    "still not_checked",
+                    "look at the frames from the delivered file "
+                    "and approve them before shipping", "frames")
+            else:
+                add("ship-visual-pending", "warning",
+                    "visual review is not_checked — nobody looked "
+                    "at the frames yet",
+                    "look at the frames from the delivered file",
+                    "frames")
+        elif status == "rejected":
+            add("ship-visual-rejected", "error",
+                "visual review rejected the frames from the "
+                "actual MP4",
+                "fix what the reviewer flagged and re-review",
+                "frames")
+        else:
+            add("ship-visual-unknown-status", "error",
+                "visual review status %r is not approved/"
+                "not_checked/rejected" % (review.get("status"),),
+                "mark the visual review approved, not_checked or "
+                "rejected", "frames")
+    version = delivery.get("version")
+    version = version if isinstance(version, dict) else {}
+    render = _ship_gate_num(version.get("render_version"))
+    latest = _ship_gate_num(version.get("latest_change_version"))
+    if render is not None and latest is not None \
+            and render < latest:
+        add("ship-stale-render", "error",
+            "render version %s predates the latest change "
+            "version %s — the delivered file is stale"
+            % (version.get("render_version"),
+               version.get("latest_change_version")),
+            "re-render after the latest change before shipping",
+            "versions")
+    number = _ship_gate_num(version.get("number"))
+    previous = _ship_gate_num(version.get("previous"))
+    if number is not None and previous is not None \
+            and number <= previous:
+        add("ship-version-not-increased", "error",
+            "delivery version %s does not exceed previous "
+            "version %s — every delivery is a new immutable "
+            "version" % (version.get("number"),
+                         version.get("previous")),
+            "bump the delivery version above the previous one",
+            "versions")
+    if version.get("overwrites_previous") is True:
+        add("ship-overwrites-previous", "error",
+            "this delivery overwrites an earlier delivery",
+            "deliver as a new immutable version instead",
+            "versions")
+    return findings, visual_approved
+
+
+def _ship_gate_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives the visual-review requirement itself
+    — ``ship_ready`` still needs an approved review."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("ship-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("ship-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "delivery" % (code,),
+                "accept only a finding this gate actually raised, "
+                "with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _ship_gate_evaluate(delivery):
+    """Final findings, waived codes and visual approval for a
+    delivery dict (shared by the plan and the check, so the check
+    re-derives them instead of trusting the plan's own list)."""
+    raw, visual_approved = _ship_gate_raw_findings(delivery)
+    accepted = delivery.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _ship_gate_apply_accepted(raw, accepted)
+    return final, waived, visual_approved
+
+
+def _ship_gate_findings(delivery):
+    """Final findings for a delivery dict (plan/check shape)."""
+    return _ship_gate_evaluate(delivery)[0]
+
+
+def _ship_gate_normalise(delivery):
+    """Normalise a raw delivery dict into the plan's stored shape;
+    findings are computed from this shape, never from the raw dict,
+    so the check can re-derive them."""
+    if not isinstance(delivery, dict):
+        raise ValueError("delivery must be a dict")
+    file_ = delivery.get("file")
+    file_ = file_ if isinstance(file_, dict) else {}
+    declared = file_.get("declared")
+    declared = declared if isinstance(declared, dict) else {}
+    measured = file_.get("measured")
+    measured = measured if isinstance(measured, dict) else {}
+    declared_n = {f: _ship_gate_num(declared.get(f))
+                  for f in ("duration_s", "width", "height", "fps")}
+    measured_n = {f: _ship_gate_num(measured.get(f))
+                  for f in ("duration_s", "width", "height", "fps")}
+    measured_n["has_audio"] = measured.get("has_audio")
+    measured_n["loudness_lufs"] = _ship_gate_num(
+        measured.get("loudness_lufs"))
+    measured_n["narration_coverage"] = _ship_gate_num(
+        measured.get("narration_coverage"))
+    narration = delivery.get("narration")
+    narration = narration if isinstance(narration, dict) else {}
+    cues = []
+    for c in narration.get("cues", []) or []:
+        c = c if isinstance(c, dict) else {}
+        cues.append({"text": c.get("text"),
+                     "start_s": _ship_gate_num(c.get("start_s")),
+                     "end_s": _ship_gate_num(c.get("end_s")),
+                     "covered": c.get("covered")})
+    frames = delivery.get("frames")
+    frames = frames if isinstance(frames, dict) else {}
+    review = frames.get("review")
+    if isinstance(review, dict):
+        review = {"status": review.get("status"),
+                  "reviewer": review.get("reviewer")}
+    else:
+        review = None
+    version = delivery.get("version")
+    version = version if isinstance(version, dict) else {}
+    accepted = []
+    for a in delivery.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {
+        "file": {"path": file_.get("path"),
+                 "container": file_.get("container"),
+                 "declared": declared_n,
+                 "measured": measured_n},
+        "narration": {"cues": cues},
+        "frames": {"returned": frames.get("returned"),
+                   "review": review},
+        "version": {
+            "number": version.get("number"),
+            "previous": version.get("previous"),
+            "render_version": version.get("render_version"),
+            "latest_change_version": version.get(
+                "latest_change_version"),
+            "overwrites_previous": bool(
+                version.get("overwrites_previous", False))},
+        "accepted": accepted,
+        "ship": bool(delivery.get("ship", False))}
+
+
+def ship_gate_plan(delivery, ship=None):
+    """Plan the ship delivery gate for a rendered film
+    (Orkas-VideoStudio model: ``ship`` measures the final file,
+    returns frames from the actual MP4, and versions deliveries).
+
+    ``delivery`` is a dict: {"file": {"path", "container",
+    "declared": {"duration_s", "width", "height", "fps"},
+    "measured": {"duration_s", "width", "height", "fps",
+    "has_audio": bool, "loudness_lufs", "narration_coverage"}},
+    "narration": {"cues": [{"text", "start_s", "end_s",
+    "covered": bool}]}, "frames": {"returned": bool, "review":
+    {"status": approved/not_checked/rejected, "reviewer"}},
+    "version": {"number", "previous", "render_version",
+    "latest_change_version", "overwrites_previous": bool},
+    "accepted": [{"code", "reason"}], "ship": bool}. ``ship``
+    here overrides the delivery's own flag. Errors block
+    shipping; warnings do not. A finding is waived only when an
+    acceptance names its exact code with a reason; ``ship_ready``
+    is true only when there are no errors AND a human approved
+    the frames from the actual MP4 — auto checks alone never ship.
+    """
+    normalised = _ship_gate_normalise(delivery)
+    if ship is not None:
+        normalised["ship"] = bool(ship)
+    findings, waived, visual_approved = _ship_gate_evaluate(
+        normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "ship_gate", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "ship_ready": errors == 0 and visual_approved})
+    return normalised
+
+
+def ship_gate_check(plan):
+    """Validate a :func:`ship_gate_plan` dict; findings are
+    re-derived from the stored delivery, never trusted from the
+    plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "ship_gate":
+        raise ValueError("not a ship_gate_plan dict")
+    findings, waived, visual_approved = _ship_gate_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "ship_ready": errors == 0 and visual_approved,
+            "coverage": ship_gate_coverage()}
+
+
+def ship_gate_report(plan):
+    """Gate result + per-code counts for one ship-gate plan."""
+    result = ship_gate_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = ship_gate_text(plan)
+    return result
+
+
+def ship_gate_text(plan):
+    """One-line summary + one line per finding."""
+    result = ship_gate_check(plan)
+    lines = ["ship gate: %d error(s), %d warning(s), "
+             "ship_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["ship_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def ship_gate_coverage():
+    """The six ship-delivery guarantees, all enforced by this gate,
+    plus the honest pipeline coverage behind them: the gate checks
+    the declared measurements, loudness, narration, frames,
+    versions and acceptances; it does not run ffprobe itself
+    (measurements are declared, not re-measured) and it does not
+    re-extract frames from the MP4 (frames are declared
+    returned)."""
+    return {"total": len(SHIP_GATE_GUARANTEES),
+            "enforced": len(SHIP_GATE_GUARANTEES),
+            "guarantees": [g[0] for g in SHIP_GATE_GUARANTEES],
+            "pipeline": [
+                {"stage": "measured", "status": "covered",
+                 "note": "the delivered file is measured from "
+                 "the actual MP4: duration, canvas, fps and "
+                 "audio match the declaration"},
+                {"stage": "loudness", "status": "covered",
+                 "note": "measured loudness sits inside "
+                 "-16..-14 LUFS"},
+                {"stage": "narration", "status": "covered",
+                 "note": "every narration cue is covered and "
+                 "the measured narration coverage is at least "
+                 "0.95"},
+                {"stage": "frames", "status": "covered",
+                 "note": "frames are returned from the actual "
+                 "MP4 and a human looked at them before "
+                 "shipping"},
+                {"stage": "versions", "status": "covered",
+                 "note": "the delivery is a new immutable "
+                 "version built after the latest change; "
+                 "earlier deliveries are never overwritten"},
+                {"stage": "accepted", "status": "covered",
+                 "note": "a remaining finding is accepted only "
+                 "with its exact code and a reason; every other "
+                 "error still blocks"},
+                {"stage": "measure", "status": "new",
+                 "note": "the gate trusts declared measurements; "
+                 "running ffprobe on the MP4 is not in the Pen "
+                 "yet"},
+                {"stage": "frame_extract", "status": "new",
+                 "note": "frames are declared returned from the "
+                 "actual MP4; extracting them is not verified "
+                 "by this gate"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -3674,7 +4128,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      six_beat=None, style_crosswalk=None,
                      camera_moves=None, project_truth=None,
                      lyric_story=None, publish_gate=None,
-                     motif_review=None):
+                     motif_review=None, ship_gate=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -3929,6 +4383,21 @@ def check_storyboard(board, layers=(), shot_tests=None,
     passed. An unknown motif kind, a non-deterministic motif, a
     diff without a checkpoint, an undecided diff, an open tack, or
     a ship without a human review blocks shipping.
+    ``ship_gate`` is a dict with a ``plan`` (a
+    :func:`ship_gate_plan` dict); when given, the ship delivery
+    gate applies: the delivered file is measured from the actual
+    MP4 (duration, canvas, fps and audio match the declaration),
+    measured loudness sits inside -16..-14 LUFS, every narration
+    cue is covered with measured coverage at least 0.95, frames
+    are returned from the actual MP4 and a human looked at them,
+    the delivery is a new immutable version built after the latest
+    change, and a remaining finding is accepted only with its
+    exact code and a reason — ``ship_ready`` is true only when
+    there are no errors AND the human approved the frames. A
+    declared value that does not match the measurement, a stale
+    render, a version that does not increase, an overwritten
+    earlier delivery, or a ship without a human looking at the
+    frames blocks shipping.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -4313,6 +4782,17 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "motif_review", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if ship_gate is not None:
+        bundle = ship_gate
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "ship_gate must be a dict with a plan")
+        for finding in ship_gate_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "ship_gate", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -4337,7 +4817,7 @@ def check_report(board, layers=(), shot_tests=None,
                  six_beat=None, style_crosswalk=None,
                  camera_moves=None, project_truth=None,
                  lyric_story=None, publish_gate=None,
-                 motif_review=None) -> dict:
+                 motif_review=None, ship_gate=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -4376,7 +4856,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 project_truth=project_truth,
                                 lyric_story=lyric_story,
                                 publish_gate=publish_gate,
-                                motif_review=motif_review)
+                                motif_review=motif_review,
+                                ship_gate=ship_gate)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
