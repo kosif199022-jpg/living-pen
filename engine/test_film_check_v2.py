@@ -2451,6 +2451,151 @@ def test_tashkeel_rejects_non_bundle():
             tashkeel={"plan": {"kind": "nope"}})
 
 
+def _checkin_good_kwargs():
+    return {
+        "beats": [
+            {"beat": 1, "title": "dawn over the two characters",
+             "facts": ["dua: اللهم صل على محمد"]},
+            {"beat": 2, "title": "the dua line appears word by word",
+             "facts": ["dua: اللهم صل على محمد"]},
+            {"beat": 3, "title": "closing frame with @elkosif",
+             "facts": ["handle: @elkosif"]}],
+        "approved_facts": ["dua: اللهم صل على محمد",
+                           "handle: @elkosif"],
+        "look_frames": [{"frame": "dawn cut-paper", "approved": True},
+                        {"frame": "dua line gold on ink",
+                         "approved": True}],
+        "keyframes": [
+            {"beat": 1, "sound": "dawn ambience",
+             "transition": "fade in"},
+            {"beat": 2, "sound": "recitation",
+             "transition": "word-by-word reveal"},
+            {"beat": 3, "sound": "soft outro",
+             "transition": "fade out"}],
+        "decisions": {"story": "approved", "look": "approved",
+                      "storyboard": "approved"}}
+
+
+def test_checkin_good_plan_ships():
+    from film_check import checkin_check, checkin_plan
+    plan = checkin_plan(**_checkin_good_kwargs())
+    result = checkin_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["approved_gates"] == 3
+    assert result["beats"] == 3 and result["frames"] == 2
+    assert result["keyframes"] == 3
+
+
+def test_checkin_bad_plan_nine_errors():
+    from film_check import checkin_check, checkin_plan
+    kwargs = _checkin_good_kwargs()
+    kwargs["beats"] = [
+        {"beat": 1, "title": "dawn over the two characters",
+         "facts": ["dua: اللهم صل على محمد"]},
+        {"beat": 2, "title": "",
+         "facts": ["dua: اللهم صل على محمد"]},
+        {"beat": 4, "title": "closing frame with @elkosif",
+         "facts": ["the moon is made of cheese"]}]
+    kwargs["look_frames"] = [{"frame": "dawn cut-paper",
+                              "approved": False}]
+    kwargs["keyframes"] = [
+        {"beat": 1, "sound": "dawn ambience", "transition": ""},
+        {"beat": 2, "sound": "", "transition": "cut"},
+        {"beat": 9, "sound": "recitation", "transition": "fade out"}]
+    result = checkin_check(checkin_plan(**kwargs))
+    assert result["ok"] is False and result["errors"] == 9
+    assert {f["code"] for f in result["findings"]} == \
+        {"checkin-beat-gap", "checkin-beat-no-title",
+         "checkin-unapproved-fact", "checkin-too-few-frames",
+         "checkin-frame-unapproved", "checkin-keyframe-missing",
+         "checkin-keyframe-no-sound",
+         "checkin-keyframe-no-transition",
+         "checkin-keyframe-unknown-beat"}
+
+
+def test_checkin_order_blocks_out_of_order_approval():
+    from film_check import checkin_check, checkin_plan
+    kwargs = _checkin_good_kwargs()
+    kwargs["decisions"] = {"story": "approved", "look": "pending",
+                           "storyboard": "approved"}
+    result = checkin_check(checkin_plan(**kwargs))
+    assert result["errors"] == 2
+    assert {f["code"] for f in result["findings"]} == \
+        {"checkin-order", "checkin-not-approved"}
+
+
+def test_checkin_blocked_gate_and_pending():
+    from film_check import checkin_check, checkin_plan
+    kwargs = _checkin_good_kwargs()
+    kwargs["decisions"] = {"story": "rejected", "look": "pending",
+                           "storyboard": "changes_requested"}
+    result = checkin_check(checkin_plan(**kwargs))
+    assert result["errors"] == 3
+    assert {f["code"] for f in result["findings"]} == \
+        {"checkin-gate-blocked", "checkin-not-approved"}
+
+
+def test_checkin_missing_evidence():
+    from film_check import checkin_check, checkin_plan
+    plan = checkin_plan(
+        beats=[], look_frames=[], keyframes=[],
+        decisions={"story": "approved", "look": "approved",
+                   "storyboard": "approved"})
+    result = checkin_check(plan)
+    assert result["errors"] == 3
+    assert {f["code"] for f in result["findings"]} == \
+        {"checkin-missing-evidence"}
+
+
+def test_checkin_rejects_unknown_gate_and_bad_decision():
+    from film_check import checkin_check, checkin_plan
+    kwargs = _checkin_good_kwargs()
+    kwargs["decisions"] = {"story": "approved", "look": "approved",
+                           "storyboard": "approved", "cut": "approved"}
+    result = checkin_check(checkin_plan(**kwargs))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "checkin-unknown-gate"
+    kwargs["decisions"] = {"story": "maybe"}
+    result = checkin_check(checkin_plan(**kwargs))
+    assert result["errors"] == 3
+    assert {f["code"] for f in result["findings"]} == \
+        {"checkin-bad-decision", "checkin-not-approved"}
+
+
+def test_checkin_wired_good_passes_bad_blocks():
+    from film_check import checkin_plan
+    plan = checkin_plan(**_checkin_good_kwargs())
+    report = check_report(_rel_board(), checkin={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    kwargs = _checkin_good_kwargs()
+    kwargs["beats"] = [
+        {"beat": 1, "title": "dawn", "facts": []},
+        {"beat": 3, "title": "", "facts": ["unchecked fact"]}]
+    kwargs["look_frames"] = [{"frame": "one", "approved": False}]
+    kwargs["keyframes"] = [{"beat": 1, "sound": "", "transition": ""},
+                           {"beat": 7, "sound": "x",
+                            "transition": "y"}]
+    bad = checkin_plan(**kwargs)
+    report = check_report(_rel_board(), checkin={"plan": bad})
+    assert not report["passed"] and report["errors"] == 9
+    assert all(f["rule"] == "checkin" for f in report["findings"])
+    assert any("checkin-beat-gap" in f["message"]
+               for f in report["findings"])
+    assert any("checkin-keyframe-unknown-beat" in f["message"]
+               for f in report["findings"])
+
+
+def test_checkin_rejects_non_bundle():
+    from film_check import checkin_plan
+    plan = checkin_plan(**_checkin_good_kwargs())
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(), checkin={"lines": []})
+    _raises(ValueError, "not a checkin_plan dict",
+            check_report, _rel_board(),
+            checkin={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

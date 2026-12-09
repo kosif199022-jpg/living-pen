@@ -228,6 +228,14 @@ __all__ = [
     "rerender_plan",
     "shutter_subframe_plan",
     "what_if_stills_check",
+    # three-check-in contract (cth9191/animate model, 2026-12-09).
+    "checkin_plan",
+    "checkin_check",
+    "checkin_report",
+    "checkin_text",
+    "CHECKIN_GATES",
+    "CHECKIN_DECISIONS",
+    "CHECKIN_MIN_LOOK_FRAMES",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -2544,6 +2552,282 @@ def studio_review_report(plan):
     return result
 
 
+# --- three-check-in contract (cth9191/animate model, 2026-12-09) --------
+# Approve cheap things before animating: a piece ships only when
+# three gates pass in order -- story, then look, then storyboard.
+# The story gate certifies a numbered beat table whose facts all
+# come from an approved list; the look gate certifies 2+ full-size
+# style frames, each thumbs-upped; the storyboard gate certifies
+# one key frame per beat, each naming its sound and its
+# transition. An approval is a claim: the check re-derives every
+# finding from the stored beats, facts, frames and keyframes, so a
+# hand-edited plan cannot pass.
+CHECKIN_GATES = ("story", "look", "storyboard")
+CHECKIN_DECISIONS = ("pending", "approved", "rejected",
+                     "changes_requested")
+CHECKIN_MIN_LOOK_FRAMES = 2
+
+
+def _checkin_normalise_beats(beats):
+    rows = []
+    for i, raw in enumerate(beats or ()):
+        if isinstance(raw, dict):
+            rows.append({
+                "beat": int(raw.get("beat", i + 1)),
+                "title": str(raw.get("title", "")),
+                "facts": [str(f) for f in raw.get("facts", ())]})
+        else:
+            rows.append({"beat": i + 1, "title": str(raw),
+                         "facts": []})
+    return rows
+
+
+def _checkin_normalise_frames(look_frames):
+    rows = []
+    for raw in look_frames or ():
+        if isinstance(raw, dict):
+            rows.append({"frame": str(raw.get("frame", "")),
+                         "approved": bool(raw.get("approved", False))})
+        else:
+            rows.append({"frame": str(raw), "approved": False})
+    return rows
+
+
+def _checkin_normalise_keyframes(keyframes):
+    rows = []
+    for raw in keyframes or ():
+        if isinstance(raw, dict):
+            rows.append({
+                "beat": int(raw.get("beat", 0)),
+                "sound": str(raw.get("sound", "")),
+                "transition": str(raw.get("transition", ""))})
+    return rows
+
+
+def _checkin_findings(beats, approved_facts, look_frames, keyframes,
+                      decisions):
+    """All check-in findings, re-derived from the stored inputs."""
+    findings = []
+
+    def add(gate, code, message, hint, severity="error"):
+        findings.append({"gate": gate, "code": code,
+                         "message": message, "hint": hint,
+                         "severity": severity})
+
+    for gate in decisions:
+        if gate not in CHECKIN_GATES:
+            add(gate, "checkin-unknown-gate",
+                "unknown check-in gate %r (gates are %s)"
+                % (gate, ", ".join(CHECKIN_GATES)),
+                "drop the gate or rename it to story, look or "
+                "storyboard")
+    for gate, decision in decisions.items():
+        if gate not in CHECKIN_GATES:
+            continue
+        if decision not in CHECKIN_DECISIONS:
+            add(gate, "checkin-bad-decision",
+                "gate %s has decision %r (pending, approved, "
+                "rejected or changes_requested)"
+                % (gate, decision),
+                "set the gate to one of the four decisions")
+    approved = {g for g, d in decisions.items()
+                if d == "approved" and g in CHECKIN_GATES}
+    for i, gate in enumerate(CHECKIN_GATES):
+        decision = decisions.get(gate, "pending")
+        if decision == "pending":
+            add(gate, "checkin-not-approved",
+                "gate %s is still pending — approve it before "
+                "animating" % gate,
+                "run the %s check and record its decision" % gate)
+        elif decision in ("rejected", "changes_requested"):
+            add(gate, "checkin-gate-blocked",
+                "gate %s is %s — the piece cannot ship until it "
+                "is re-approved" % (gate, decision.replace("_", " ")),
+                "fix what the %s check asked for and re-approve "
+                "the gate" % gate)
+        if decision == "approved":
+            for earlier in CHECKIN_GATES[:i]:
+                if earlier not in approved:
+                    add(gate, "checkin-order",
+                        "gate %s is approved while the earlier gate "
+                        "%s is not approved — approve cheap things "
+                        "in order" % (gate, earlier),
+                        "approve %s first, then re-approve %s"
+                        % (earlier, gate))
+    if decisions.get("story") == "approved":
+        if not beats:
+            add("story", "checkin-missing-evidence",
+                "story gate approved with no beat table",
+                "write the numbered beat table before approving "
+                "the story gate")
+        else:
+            numbers = [b["beat"] for b in beats]
+            if sorted(numbers) != list(range(1, len(numbers) + 1)):
+                add("story", "checkin-beat-gap",
+                    "beat numbers %s are not 1..%d in order"
+                    % (numbers, len(numbers)),
+                    "number the beats 1, 2, 3 … with no gap")
+            for beat in beats:
+                if not beat["title"].strip():
+                    add("story", "checkin-beat-no-title",
+                        "beat %d has no title" % beat["beat"],
+                        "give every beat a one-line title")
+                for fact in beat["facts"]:
+                    if fact not in approved_facts:
+                        add("story", "checkin-unapproved-fact",
+                            "beat %d cites %r, which is not in the "
+                            "approved facts" % (beat["beat"], fact),
+                            "check the fact against a source and add "
+                            "it to the approved list, or cut it")
+    if decisions.get("look") == "approved":
+        if not look_frames:
+            add("look", "checkin-missing-evidence",
+                "look gate approved with no style frames",
+                "draw the style frames before approving the look "
+                "gate")
+        else:
+            if len(look_frames) < CHECKIN_MIN_LOOK_FRAMES:
+                add("look", "checkin-too-few-frames",
+                    "look gate approved with %d style frame(s) — "
+                    "at least %d" % (len(look_frames),
+                                     CHECKIN_MIN_LOOK_FRAMES),
+                    "draw %d full-size style frames and get a "
+                    "thumbs-up on each"
+                    % CHECKIN_MIN_LOOK_FRAMES)
+            for frame in look_frames:
+                if not frame["approved"]:
+                    add("look", "checkin-frame-unapproved",
+                        "style frame %r has no thumbs-up"
+                        % frame["frame"],
+                        "get a thumbs-up on the frame or redraw it")
+    if decisions.get("storyboard") == "approved":
+        if not keyframes:
+            add("storyboard", "checkin-missing-evidence",
+                "storyboard gate approved with no key frames",
+                "draw one key frame per beat before approving "
+                "the storyboard gate")
+        else:
+            known = {b["beat"] for b in beats}
+            keyed = set()
+            for frame in keyframes:
+                if frame["beat"] not in known:
+                    add("storyboard", "checkin-keyframe-unknown-beat",
+                        "key frame names beat %d, which has no beat "
+                        "in the story table" % frame["beat"],
+                        "point the key frame at a real beat")
+                else:
+                    keyed.add(frame["beat"])
+                if not frame["sound"].strip():
+                    add("storyboard", "checkin-keyframe-no-sound",
+                        "key frame for beat %d names no sound"
+                        % frame["beat"],
+                        "name the sound that plays on this key "
+                        "frame")
+                if not frame["transition"].strip():
+                    add("storyboard", "checkin-keyframe-no-transition",
+                        "key frame for beat %d names no transition"
+                        % frame["beat"],
+                        "name the transition out of this key frame")
+            for beat in beats:
+                if beat["beat"] not in keyed:
+                    add("storyboard", "checkin-keyframe-missing",
+                        "beat %d has no key frame"
+                        % beat["beat"],
+                        "draw one key frame for every beat")
+    return findings
+
+
+def checkin_plan(beats, approved_facts=(), look_frames=(),
+                 keyframes=(), decisions=None):
+    """Plan the three-check-in contract for one piece.
+
+    ``beats`` is a list of dicts {"beat": int, "title": str,
+    "facts": [str, ...]} or plain title strings (numbered in
+    order). ``approved_facts`` lists every name, date and number
+    allowed on screen. ``look_frames`` is a list of dicts
+    {"frame": str, "approved": bool} or plain frame names.
+    ``keyframes`` is a list of dicts {"beat": int, "sound": str,
+    "transition": str}. ``decisions`` maps each gate ("story",
+    "look", "storyboard") to pending / approved / rejected /
+    changes_requested; missing gates default to pending. The plan
+    derives the per-gate evidence and the findings. Errors block
+    shipping.
+    """
+    beats = _checkin_normalise_beats(beats)
+    facts = [str(f) for f in (approved_facts or ())]
+    frames = _checkin_normalise_frames(look_frames)
+    keys = _checkin_normalise_keyframes(keyframes)
+    dec = {g: "pending" for g in CHECKIN_GATES}
+    for gate, decision in (decisions or {}).items():
+        dec[str(gate)] = str(decision)
+    findings = _checkin_findings(beats, facts, frames, keys, dec)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"kind": "checkin", "beats": beats,
+            "approved_facts": facts, "look_frames": frames,
+            "keyframes": keys, "decisions": dec,
+            "gates": [{"gate": g, "decision": dec.get(g, "pending"),
+                       "approved": dec.get(g) == "approved"}
+                      for g in CHECKIN_GATES],
+            "findings": findings,
+            "errors": errors, "warnings": warnings,
+            "ok": errors == 0}
+
+
+def checkin_check(plan):
+    """Validate a :func:`checkin_plan` dict; findings are re-derived
+    from the stored beats, facts, frames, keyframes and decisions,
+    never trusted from the plan's own findings list."""
+    if not isinstance(plan, dict) or plan.get("kind") != "checkin":
+        raise ValueError("not a checkin_plan dict")
+    beats = _checkin_normalise_beats(plan.get("beats", ()))
+    facts = [str(f) for f in plan.get("approved_facts", ())]
+    frames = _checkin_normalise_frames(plan.get("look_frames", ()))
+    keys = _checkin_normalise_keyframes(plan.get("keyframes", ()))
+    dec = {str(g): str(d)
+           for g, d in (plan.get("decisions") or {}).items()}
+    for gate in CHECKIN_GATES:
+        dec.setdefault(gate, "pending")
+    findings = _checkin_findings(beats, facts, frames, keys, dec)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors, "warnings": warnings,
+            "findings": findings,
+            "gates": len(CHECKIN_GATES),
+            "approved_gates": sum(1 for g in CHECKIN_GATES
+                                  if dec.get(g) == "approved"),
+            "beats": len(beats), "frames": len(frames),
+            "keyframes": len(keys)}
+
+
+def checkin_report(plan):
+    """Gate result + per-code counts for one check-in plan."""
+    result = checkin_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = checkin_text(plan)
+    return result
+
+
+def checkin_text(plan):
+    """One-line summary + one line per finding."""
+    result = checkin_check(plan)
+    lines = ["check-in: %d/%d gates approved, %d beat(s), %d "
+             "frame(s), %d key frame(s), %d error(s), %d warning(s) "
+             "— %s"
+             % (result["approved_gates"], result["gates"],
+                result["beats"], result["frames"],
+                result["keyframes"], result["errors"],
+                result["warnings"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("%s [%s] %s"
+                     % (f["gate"], f["code"], f["message"]))
+    return "\n".join(lines)
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -2558,7 +2842,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      surface_detail=None, gait=None,
                      picture_sound=None, effort_budget=None,
                      arabic_kinetic=None, rtl_caption=None,
-                     tashkeel=None):
+                     tashkeel=None, checkin=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2705,6 +2989,16 @@ def check_storyboard(board, layers=(), shot_tests=None,
     every mark is in the 14-mark table — a leading mark, a double
     vocalisation, a vowel before its shadda, an unknown mark, or a
     mark on a non-letter blocks shipping before export.
+    ``checkin`` is a dict with a ``plan`` (a
+    :func:`checkin_plan` dict); when given, the three-check-in
+    contract gates shipping: story, look and storyboard must all
+    be approved in that order, the story beat table must be
+    numbered 1..N with a title per beat and every cited fact in
+    the approved list, the look gate needs at least 2 style frames
+    each thumbs-upped, and every beat needs a key frame naming its
+    sound and its transition — a pending, rejected or
+    changes-requested gate, an out-of-order approval, or any
+    missing evidence blocks shipping before a frame is animated.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2972,6 +3266,17 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "tashkeel", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if checkin is not None:
+        bundle = checkin
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "checkin must be a dict with a plan")
+        for finding in checkin_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "checkin", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2991,7 +3296,7 @@ def check_report(board, layers=(), shot_tests=None,
                  surface_detail=None, gait=None,
                  picture_sound=None, effort_budget=None,
                  arabic_kinetic=None, rtl_caption=None,
-                 tashkeel=None) -> dict:
+                 tashkeel=None, checkin=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -3020,7 +3325,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 effort_budget=effort_budget,
                                 arabic_kinetic=arabic_kinetic,
                                 rtl_caption=rtl_caption,
-                                tashkeel=tashkeel)
+                                tashkeel=tashkeel,
+                                checkin=checkin)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

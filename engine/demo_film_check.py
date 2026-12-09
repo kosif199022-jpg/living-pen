@@ -31,6 +31,10 @@ from film_check import (
     critic_plan,
     critic_report,
     critic_text,
+    checkin_check,
+    checkin_plan,
+    checkin_report,
+    checkin_text,
     render_oracle_check,
     render_oracle_plan,
     render_oracle_report,
@@ -936,6 +940,64 @@ def bad_tashkeel():
     return {"plan": plan}
 
 
+def good_checkin():
+    """A dua reel approved the cheap way: 3 beats, every cited fact
+    in the approved list, 2 thumbs-upped style frames, one key
+    frame per beat naming its sound and transition, all three
+    gates approved in order — 0 findings, SHIPS."""
+    plan = checkin_plan(
+        beats=[
+            {"beat": 1, "title": "dawn over the two characters",
+             "facts": ["dua: اللهم صل على محمد"]},
+            {"beat": 2, "title": "the dua line appears word by word",
+             "facts": ["dua: اللهم صل على محمد"]},
+            {"beat": 3, "title": "closing frame with @elkosif",
+             "facts": ["handle: @elkosif"]}],
+        approved_facts=["dua: اللهم صل على محمد",
+                        "handle: @elkosif"],
+        look_frames=[{"frame": "dawn cut-paper", "approved": True},
+                     {"frame": "dua line gold on ink", "approved": True}],
+        keyframes=[
+            {"beat": 1, "sound": "dawn ambience",
+             "transition": "fade in"},
+            {"beat": 2, "sound": "recitation",
+             "transition": "word-by-word reveal"},
+            {"beat": 3, "sound": "soft outro",
+             "transition": "fade out"}],
+        decisions={"story": "approved", "look": "approved",
+                   "storyboard": "approved"})
+    return {"plan": plan}
+
+
+def bad_checkin():
+    """Nine errors: the beat table skips 3, beat 2 has no title,
+    beat 4 cites an unchecked fact; the look gate is approved with
+    a single frame that has no thumbs-up; the storyboard gate is
+    approved with beat 4 key-frameless, beat 2 soundless, beat 1
+    transition-less, and a key frame for beat 9, which does not
+    exist."""
+    plan = checkin_plan(
+        beats=[
+            {"beat": 1, "title": "dawn over the two characters",
+             "facts": ["dua: اللهم صل على محمد"]},
+            {"beat": 2, "title": "",
+             "facts": ["dua: اللهم صل على محمد"]},
+            {"beat": 4, "title": "closing frame with @elkosif",
+             "facts": ["the moon is made of cheese"]}],
+        approved_facts=["dua: اللهم صل على محمد",
+                        "handle: @elkosif"],
+        look_frames=[{"frame": "dawn cut-paper", "approved": False}],
+        keyframes=[
+            {"beat": 1, "sound": "dawn ambience",
+             "transition": ""},
+            {"beat": 2, "sound": "", "transition": "cut"},
+            {"beat": 9, "sound": "recitation",
+             "transition": "fade out"}],
+        decisions={"story": "approved", "look": "approved",
+                   "storyboard": "approved"})
+    return {"plan": plan}
+
+
 def bad_arabic_shaping():
     """The same set with two lies planted: سلام is expected to shape
     to a single form, and the 20-char wrap is expected to take three
@@ -1755,6 +1817,61 @@ def _draw_tashkeel_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: every mark on its base, shadda "
                    "first.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_checkin_sheet(good, bad):
+    """One row per gate (decision + evidence) and the findings. The
+    good piece approved story, look and storyboard in order; the
+    bad piece skips beat 3, leaves beat 2 untitled, cites an
+    unchecked fact, approves the look on one unapproved frame, and
+    approves a storyboard with a missing, a soundless and a
+    transition-less key frame plus one for a beat that does not
+    exist."""
+    panel_w, panel_h = 540, 460
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - 3 gates approved in order, SHIPS"),
+             (bad, "BAD - 9 check-in errors"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = checkin_check(plan)
+        y = 44
+        for gate in ("story", "look", "storyboard"):
+            decision = plan["decisions"].get(gate, "pending")
+            if gate == "story":
+                evidence = "%d beats, %d approved fact(s)" % (
+                    len(plan["beats"]), len(plan["approved_facts"]))
+            elif gate == "look":
+                evidence = "%d frame(s), %d thumbs-up" % (
+                    len(plan["look_frames"]),
+                    sum(1 for f in plan["look_frames"]
+                        if f["approved"]))
+            else:
+                evidence = "%d key frame(s)" % len(plan["keyframes"])
+            d.text((ox + 16, y),
+                   "%s %s -- %s" % (gate.upper(), decision, evidence),
+                   fill=(40, 40, 40))
+            y += 20
+        y += 4
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s) -- BLOCKED" % result["errors"],
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: cheap things approved before "
+                   "animating.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -3281,6 +3398,50 @@ def main():
     tashkeel_sheet_path = os.path.join(
         OUT_DIR, "tashkeel_sheet.png")
     tash_sheet.save(tashkeel_sheet_path)
+    # Section 26: three-check-in contract — the good dua reel
+    # approved story, look and storyboard in order (0 findings);
+    # the bad piece plants nine errors: a beat gap, an untitled
+    # beat, an unchecked fact, too few look frames with no
+    # thumbs-up, and four key-frame errors.
+    check_good = good_checkin()
+    check_bad = bad_checkin()
+    print(checkin_text(check_good["plan"]))
+    print()
+    print(checkin_text(check_bad["plan"]))
+    assert checkin_check(check_good["plan"])["ok"] is True
+    assert checkin_check(check_good["plan"])["warnings"] == 0
+    assert checkin_check(check_good["plan"])["approved_gates"] == 3
+    assert checkin_check(check_good["plan"])["beats"] == 3
+    bad_check_result = checkin_check(check_bad["plan"])
+    assert bad_check_result["errors"] == 9
+    assert {f["code"] for f in bad_check_result["findings"]} == \
+        {"checkin-beat-gap", "checkin-beat-no-title",
+         "checkin-unapproved-fact", "checkin-too-few-frames",
+         "checkin-frame-unapproved", "checkin-keyframe-missing",
+         "checkin-keyframe-no-sound",
+         "checkin-keyframe-no-transition",
+         "checkin-keyframe-unknown-beat"}
+    check_wired = check_report(board, layers, checkin=check_good)
+    assert check_wired["passed"] and check_wired["errors"] == 0
+    check_wired_bad = check_report(board, layers, checkin=check_bad)
+    assert not check_wired_bad["passed"] \
+        and check_wired_bad["errors"] == 9
+    assert all(f["rule"] == "checkin"
+               for f in check_wired_bad["findings"])
+    check_reports = {
+        "good": checkin_report(check_good["plan"]),
+        "bad": checkin_report(check_bad["plan"]),
+    }
+    checkin_report_path = os.path.join(
+        OUT_DIR, "checkin_report.json")
+    with open(checkin_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(check_reports, fh, indent=2, ensure_ascii=False)
+    print("checkin report:", checkin_report_path)
+    check_sheet = _draw_checkin_sheet(check_good, check_bad)
+    checkin_sheet_path = os.path.join(
+        OUT_DIR, "checkin_sheet.png")
+    check_sheet.save(checkin_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -3304,7 +3465,9 @@ def main():
                  rtl_caption_report_path,
                  rtl_caption_sheet_path,
                  tashkeel_report_path,
-                 tashkeel_sheet_path):
+                 tashkeel_sheet_path,
+                 checkin_report_path,
+                 checkin_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
