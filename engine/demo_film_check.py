@@ -126,6 +126,15 @@ from film_check import (
     CARTOON_TIMING_EASES,
     CARTOON_TIMING_ANTICIPATION_DIST,
     CARTOON_TIMING_STILL_HOLD_WARN_S,
+    lip_sync_check,
+    lip_sync_coverage,
+    lip_sync_plan,
+    lip_sync_report,
+    lip_sync_text,
+    LIP_SYNC_GUARANTEES,
+    LIP_SYNC_VISEMES,
+    LIP_SYNC_VOWEL_VISEME,
+    LIP_SYNC_ARABIC_VOWEL,
     render_oracle_check,
     render_oracle_plan,
     render_oracle_report,
@@ -2467,6 +2476,161 @@ def warn_cartoon_timing():
     moves[0] = dict(moves[0], anticipation_t=None)
     plan["moves"] = moves
     plan = cartoon_timing_plan(plan)
+    return {"plan": plan}
+
+
+def _lip_sync_probe_letter_viseme(ch):
+    """A written letter -> viseme (the same table
+    characters_v23.viseme_track uses): b/m/p + Arabic ب/م
+    close the mouth, f/v/s/z + Arabic fricatives show teeth,
+    o/u/w + و round it, e/i/y + ي widen it, anything else
+    opens it."""
+    c = ch.casefold()
+    if c in set("bmpبم"):
+        return "closed"
+    if c in set("fvszفثذسزصش"):
+        return "teeth"
+    if c in set("ouwqوؤضظ"):
+        return "round"
+    if c in set("eiyjيىئجچ"):
+        return "wide"
+    return "open"
+
+
+def _lip_sync_probe_vowel(ch):
+    """The vowel a letter carries, normalised to a/i/u/e/o
+    (Arabic long vowels and harakat included); None for a
+    consonant."""
+    c = ch.casefold()
+    if c in LIP_SYNC_ARABIC_VOWEL:
+        return LIP_SYNC_ARABIC_VOWEL[c]
+    if c in LIP_SYNC_VOWEL_VISEME:
+        return c
+    return None
+
+
+def _lip_sync_probe_track(words, duration):
+    """Mouth segments + vowel intervals + silence gaps, all
+    generated from the spoken words — never hand-declared:
+    letters share each word's span evenly (the
+    characters_v23 viseme_track convention), repeated visemes
+    merge, and everything outside a word is closed. The gate
+    then checks this generated track against its own vowel ->
+    viseme table, so a wrong probe rule is caught by the
+    gate, not hidden by it."""
+    mouth, vowels, silence = [], [], []
+    cursor = 0.0
+    for w in words:
+        word, start, end = w["word"], w["start"], w["end"]
+        if start > cursor:
+            silence.append({"start": cursor, "end": start})
+            mouth.append({"start": cursor, "end": start,
+                          "viseme": "closed"})
+        letters = [c for c in word if c.isalpha()]
+        step = (end - start) / len(letters)
+        for k, ch in enumerate(letters):
+            a = start + k * step
+            b = end if k == len(letters) - 1 \
+                else start + (k + 1) * step
+            v = _lip_sync_probe_letter_viseme(ch)
+            if mouth and mouth[-1]["viseme"] == v \
+                    and abs(mouth[-1]["end"] - a) < 1e-9:
+                mouth[-1]["end"] = b
+            else:
+                mouth.append({"start": a, "end": b, "viseme": v})
+            vw = _lip_sync_probe_vowel(ch)
+            if vw is not None:
+                vowels.append({"start": a, "end": b, "vowel": vw})
+        cursor = end
+    if duration > cursor:
+        silence.append({"start": cursor, "end": duration})
+        mouth.append({"start": cursor, "end": duration,
+                      "viseme": "closed"})
+    return mouth, vowels, silence
+
+
+def good_lip_sync():
+    """A 1.6 s dua line — مرحبا + hello — whose mouth track,
+    vowel intervals and silence gaps are all generated from
+    the words by the probe above: 10 mouth segments, 3 vowels
+    (a at 0.60-0.70 s, e at 0.98-1.06 s, o at 1.22-1.30 s),
+    every change on a letter boundary, the mouth closed in
+    every silence gap, no shape held past 0.30 s, one 0.12 s
+    blink. 0 findings, lip_sync_ready=True, SHIPS."""
+    words = [{"word": "مرحبا", "start": 0.20, "end": 0.70},
+             {"word": "hello", "start": 0.90, "end": 1.30}]
+    mouth, vowels, silence = _lip_sync_probe_track(words, 1.6)
+    plan = lip_sync_plan({
+        "film": {"name": "dua-reel-v3"},
+        "character": {"name": "girl",
+                      "visemes": list(LIP_SYNC_VISEMES)},
+        "scene": {"fps": 24, "duration": 1.6, "frame_count": 38},
+        "words": words,
+        "vowels": vowels,
+        "mouth": mouth,
+        "silence": silence,
+        "blinks": [{"start": 0.45, "end": 0.57}],
+        "accepted": []})
+    return {"plan": plan, "words": words}
+
+
+def bad_lip_sync():
+    """Twelve errors + one warning: no film name, 37 frames
+    instead of 38, an unknown vowel "x", the vowels a and e
+    both mouthed as "round", the mouth open through the first
+    silence gap and round through the second, a "smile"
+    viseme that is not in the declared set, one mouth shape
+    held 0.86 s, a blink outside the 1.6 s scene, and two
+    invalid acceptances — one with no reason, one with a code
+    that matches no finding — plus a warning for two blinks
+    0.03 s apart. BLOCKED."""
+    plan = lip_sync_plan({
+        "film": {"name": ""},
+        "character": {"name": "girl",
+                      "visemes": list(LIP_SYNC_VISEMES)},
+        "scene": {"fps": 24, "duration": 1.6, "frame_count": 37},
+        "words": [{"word": "مرحبا", "start": 0.20, "end": 0.70},
+                  {"word": "hello", "start": 0.90, "end": 1.30}],
+        "vowels": [{"start": 0.60, "end": 0.70, "vowel": "a"},
+                   {"start": 0.98, "end": 1.06, "vowel": "e"},
+                   {"start": 1.22, "end": 1.30, "vowel": "x"}],
+        "mouth": [{"start": 0.0, "end": 0.20, "viseme": "open"},
+                  {"start": 0.20, "end": 1.06, "viseme": "round"},
+                  {"start": 1.06, "end": 1.30, "viseme": "smile"},
+                  {"start": 1.30, "end": 1.60, "viseme": "closed"}],
+        "silence": [{"start": 0.0, "end": 0.20},
+                    {"start": 0.70, "end": 0.90},
+                    {"start": 1.30, "end": 1.60}],
+        "blinks": [{"start": 0.40, "end": 0.52},
+                   {"start": 0.55, "end": 0.67},
+                   {"start": 1.70, "end": 1.82}],
+        "accepted": [{"code": "lip-sync-wrong-code",
+                      "reason": ""},
+                     {"code": "lip-sync-nonexistent",
+                      "reason": "ok"}]})
+    return {"plan": plan}
+
+
+def warn_lip_sync():
+    """Two warnings, still ships: the closing mouth shape is
+    held 0.70 s (past the 0.6 s warn line, under the 0.8 s
+    limit), and two blinks land 0.03 s apart.
+    lip_sync_ready=True."""
+    words = [{"word": "مرحبا", "start": 0.20, "end": 0.70},
+             {"word": "hello", "start": 0.90, "end": 1.30}]
+    mouth, vowels, silence = _lip_sync_probe_track(words, 2.0)
+    plan = lip_sync_plan({
+        "film": {"name": "dua-reel-v3"},
+        "character": {"name": "girl",
+                      "visemes": list(LIP_SYNC_VISEMES)},
+        "scene": {"fps": 24, "duration": 2.0, "frame_count": 48},
+        "words": words,
+        "vowels": vowels,
+        "mouth": mouth,
+        "silence": silence,
+        "blinks": [{"start": 0.45, "end": 0.57},
+                   {"start": 0.60, "end": 0.72}],
+        "accepted": []})
     return {"plan": plan}
 
 
@@ -5073,6 +5237,106 @@ def _draw_cartoon_timing_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: every key lands on the grid.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_lip_sync_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the film,
+    character/scene, vowels/mouth/silence/blinks and ready
+    lines, then the findings. The good line is generated from
+    its words by the probe; the bad panel plants twelve errors
+    and one warning. Panel height 780 fits all thirteen
+    findings plus the summary line."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - mouth follows the vowels, SHIPS"),
+             (bad, "BAD - 12 lip-sync errors + 1 warning, "
+              "BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = lip_sync_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s"
+                            % (plan["film"]["name"] or "unnamed"),
+                            62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in LIP_SYNC_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        scene = plan["scene"]
+        character = plan["character"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "character: %s, %d visemes"
+                   % (character.get("name") or "?",
+                      len(character.get("visemes") or [])),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "scene: %s fps, %s s, %s frames"
+                   % (scene.get("fps") or 0,
+                      scene.get("duration") or 0,
+                      scene.get("frame_count") or 0),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "vowels: %d, mouth: %d segments"
+                   % (len(plan["vowels"]), len(plan["mouth"])),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "silence: %d gaps, blinks: %d"
+                   % (len(plan["silence"]), len(plan["blinks"])),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "lip_sync_ready=%s"
+               % result["lip_sync_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: the mouth says what is spoken.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -7949,6 +8213,90 @@ def main():
     timing_sheet_path = os.path.join(
         OUT_DIR, "film_cartoon_timing_sheet.png")
     timing_sheet.save(timing_sheet_path)
+    # Section 45: the lip-sync gate (Keshin2D model) — every
+    # mouth segment uses a declared viseme and the track covers
+    # the whole scene, the mouth shape over each spoken vowel
+    # matches that vowel (a -> open, e/i -> wide, o/u ->
+    # round), every mouth-shape change lands on a phoneme
+    # boundary, the mouth is closed during silence, no single
+    # mouth shape is held past the frozen-mouth limit, and
+    # every blink is a short morph spaced from the next blink.
+    # The good line is generated from its words by the probe;
+    # the bad one plants twelve errors and one warning; a third
+    # case ships with two warnings — a 0.70 s hold and two
+    # blinks 0.03 s apart.
+    sync_good = good_lip_sync()
+    sync_bad = bad_lip_sync()
+    sync_warn = warn_lip_sync()
+    print(lip_sync_text(sync_good["plan"]))
+    print()
+    print(lip_sync_text(sync_bad["plan"]))
+    print()
+    print(lip_sync_text(sync_warn["plan"]))
+    assert len(sync_good["plan"]["mouth"]) == 10
+    assert len(sync_good["plan"]["vowels"]) == 3
+    sync_good_result = lip_sync_check(sync_good["plan"])
+    assert sync_good_result["ok"] is True
+    assert sync_good_result["warnings"] == 0
+    assert sync_good_result["lip_sync_ready"] is True
+    assert sync_good_result["vowels_present"] is True
+    assert sync_good_result["mouth_present"] is True
+    assert (sync_good_result["coverage"]["total"],
+            sync_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_sync_result = lip_sync_check(sync_bad["plan"])
+    assert bad_sync_result["errors"] == 12
+    assert bad_sync_result["warnings"] == 1
+    assert bad_sync_result["lip_sync_ready"] is False
+    assert bad_sync_result["vowels_present"] is True
+    assert bad_sync_result["mouth_present"] is True
+    assert {f["code"] for f in bad_sync_result["findings"]} == {
+        "lip-sync-no-film",
+        "lip-sync-frame-count",
+        "lip-sync-bad-viseme",
+        "lip-sync-unknown-vowel",
+        "lip-sync-vowel-mismatch",
+        "lip-sync-open-in-silence",
+        "lip-sync-frozen-mouth",
+        "lip-sync-blink-flutter",
+        "lip-sync-blink-outside",
+        "lip-sync-accept-no-reason",
+        "lip-sync-accept-unknown-code"}
+    warn_sync_result = lip_sync_check(sync_warn["plan"])
+    assert warn_sync_result["ok"] is True
+    assert warn_sync_result["warnings"] == 2
+    assert warn_sync_result["lip_sync_ready"] is True
+    assert warn_sync_result["vowels_present"] is True
+    assert warn_sync_result["mouth_present"] is True
+    assert warn_sync_result["waived"] == []
+    assert [f["code"] for f in warn_sync_result["findings"]] == [
+        "lip-sync-long-hold",
+        "lip-sync-blink-flutter"]
+    sync_wired = check_report(board, layers,
+                              lip_sync=sync_good)
+    assert sync_wired["passed"] \
+        and sync_wired["errors"] == 0
+    sync_wired_bad = check_report(
+        board, layers, lip_sync=sync_bad)
+    assert not sync_wired_bad["passed"] \
+        and sync_wired_bad["errors"] == 12
+    assert all(f["rule"] == "lip_sync"
+               for f in sync_wired_bad["findings"])
+    sync_reports = {
+        "good": lip_sync_report(sync_good["plan"]),
+        "bad": lip_sync_report(sync_bad["plan"]),
+        "warn": lip_sync_report(sync_warn["plan"]),
+    }
+    sync_report_path = os.path.join(
+        OUT_DIR, "film_lip_sync_report.json")
+    with open(sync_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sync_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("lip_sync report:", sync_report_path)
+    sync_sheet = _draw_lip_sync_sheet(sync_good, sync_bad)
+    sync_sheet_path = os.path.join(
+        OUT_DIR, "film_lip_sync_sheet.png")
+    sync_sheet.save(sync_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -8024,7 +8372,9 @@ def main():
                  seek_t_report_path,
                  seek_t_sheet_path,
                  timing_report_path,
-                 timing_sheet_path):
+                 timing_sheet_path,
+                 sync_report_path,
+                 sync_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
