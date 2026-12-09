@@ -4479,6 +4479,215 @@ def test_determinism_rejects_non_bundle():
             determinism={"plan": {"kind": "nope"}})
 
 
+def _segment_sync_good():
+    return {
+        "film": {"name": "dua-reel-v3", "duration_s": 30.0},
+        "fps": 30,
+        "segments": [
+            {"name": "intro", "start_s": 0.0,
+             "duration_s": 10.0, "measured_s": 10.0},
+            {"name": "verse", "start_s": 10.0,
+             "duration_s": 10.0, "measured_s": 10.0},
+            {"name": "outro", "start_s": 20.0,
+             "duration_s": 10.0, "measured_s": 10.0}],
+        "done": True, "last_frame_s": 30.0,
+        "accepted": []}
+
+
+def _segment_sync_bad():
+    return {
+        "film": {"name": "", "duration_s": 30.0},
+        "fps": 30,
+        "segments": [
+            {"name": "intro", "start_s": 0.0,
+             "duration_s": 5.0, "measured_s": 5.3},
+            {"name": "verse", "start_s": 4.5,
+             "duration_s": 10.0, "measured_s": 9.0},
+            {"name": "outro", "start_s": 16.0,
+             "duration_s": 12.0, "measured_s": None}],
+        "done": False, "last_frame_s": 26.0,
+        "accepted": [{"code": "segment_sync-wrong-code",
+                      "reason": ""},
+                     {"code": "segment_sync-nonexistent",
+                      "reason": "ok"}]}
+
+
+def test_segment_sync_good_ready():
+    from film_check import (segment_sync_check,
+                            segment_sync_coverage,
+                            segment_sync_plan,
+                            segment_sync_report,
+                            segment_sync_text)
+    plan = segment_sync_plan(_segment_sync_good())
+    result = segment_sync_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["segment_sync_ready"] is True
+    assert result["done"] is True
+    assert result["waived"] == []
+    assert result["audio_s"] == 30.0
+    assert result["total_declared_s"] == 30.0
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+    assert segment_sync_coverage()["total"] == 6
+    report = segment_sync_report(plan)
+    assert report["segment_sync_ready"] is True
+    assert report["by_code"] == {}
+    assert "segment_sync_ready=True" in segment_sync_text(plan)
+
+
+def test_segment_sync_bad_blocks_twelve_errors():
+    from film_check import (segment_sync_check,
+                            segment_sync_plan)
+    plan = segment_sync_plan(_segment_sync_bad())
+    result = segment_sync_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 12
+    assert result["warnings"] == 0
+    assert result["segment_sync_ready"] is False
+    assert result["done"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "segment_sync-no-film",
+        "segment_sync-segment-drift",
+        "segment_sync-no-measured",
+        "segment_sync-total-drift",
+        "segment_sync-overlap",
+        "segment_sync-gap",
+        "segment_sync-uncovered-tail",
+        "segment_sync-not-done",
+        "segment_sync-early-end",
+        "segment_sync-accept-no-reason",
+        "segment_sync-accept-unknown-code"}
+    # The check re-derives findings: the plan's own list is not
+    # trusted — tampering with it must not change the check.
+    plan["findings"] = []
+    assert segment_sync_check(plan)["errors"] == 12
+
+
+def test_segment_sync_warn_ships_ready():
+    from film_check import (segment_sync_check,
+                            segment_sync_plan)
+    d = _segment_sync_good()
+    d["segments"][0] = dict(d["segments"][0], measured_s=10.03)
+    d["segments"][1] = dict(d["segments"][1], name="")
+    result = segment_sync_check(segment_sync_plan(d))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 2
+    assert result["segment_sync_ready"] is True
+    assert result["done"] is True
+    assert result["waived"] == []
+    assert [f["code"] for f in result["findings"]] == [
+        "segment_sync-segment-drift-warn",
+        "segment_sync-unnamed-segment"]
+
+
+def test_segment_sync_no_audio_blocks():
+    from film_check import (segment_sync_check,
+                            segment_sync_plan)
+    d = _segment_sync_good()
+    d["film"] = {"name": "dua-reel-v3", "duration_s": None}
+    result = segment_sync_check(segment_sync_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["segment_sync_ready"] is False
+    assert result["findings"][0]["code"] == "segment_sync-no-audio"
+
+
+def test_segment_sync_gap_blocks():
+    from film_check import (segment_sync_check,
+                            segment_sync_plan)
+    d = {"film": {"name": "dua-reel-v3", "duration_s": 10.0},
+         "fps": 30,
+         "segments": [
+             {"name": "intro", "start_s": 0.0,
+              "duration_s": 4.0, "measured_s": 4.0},
+             {"name": "verse", "start_s": 5.0,
+              "duration_s": 5.0, "measured_s": 5.0}],
+         "done": True, "last_frame_s": 10.0,
+         "accepted": []}
+    result = segment_sync_check(segment_sync_plan(d))
+    assert result["ok"] is False
+    # The gap also shortens the declared total, so the total
+    # drift fires alongside it.
+    assert result["errors"] == 2
+    assert {f["code"] for f in result["findings"]} == {
+        "segment_sync-gap", "segment_sync-total-drift"}
+
+
+def test_segment_sync_overlap_blocks():
+    from film_check import (segment_sync_check,
+                            segment_sync_plan)
+    d = {"film": {"name": "dua-reel-v3", "duration_s": 10.0},
+         "fps": 30,
+         "segments": [
+             {"name": "intro", "start_s": 0.0,
+              "duration_s": 5.0, "measured_s": 5.0},
+             {"name": "verse", "start_s": 4.0,
+              "duration_s": 6.0, "measured_s": 6.0}],
+         "done": True, "last_frame_s": 10.0,
+         "accepted": []}
+    result = segment_sync_check(segment_sync_plan(d))
+    assert result["ok"] is False
+    # The overlap also lengthens the declared total, so the
+    # total drift fires alongside it.
+    assert result["errors"] == 2
+    assert {f["code"] for f in result["findings"]} == {
+        "segment_sync-overlap", "segment_sync-total-drift"}
+
+
+def test_segment_sync_not_done_blocks():
+    from film_check import (segment_sync_check,
+                            segment_sync_plan)
+    d = _segment_sync_good()
+    d["done"] = False
+    result = segment_sync_check(segment_sync_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["segment_sync_ready"] is False
+    assert result["findings"][0]["code"] == "segment_sync-not-done"
+
+
+def test_segment_sync_acceptance_waives_but_not_ready():
+    from film_check import (segment_sync_check,
+                            segment_sync_plan)
+    d = _segment_sync_good()
+    d["done"] = False
+    d["accepted"] = [{"code": "segment_sync-not-done",
+                      "reason": "animation finished visually, "
+                      "the done flag was never wired"}]
+    result = segment_sync_check(segment_sync_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["segment_sync-not-done"]
+    # Acceptance waives the error but never the done signal:
+    # the scene still never signalled done, so the film is not
+    # ready.
+    assert result["segment_sync_ready"] is False
+    assert result["done"] is False
+
+
+def test_segment_sync_wired_good_passes_bad_blocks():
+    from film_check import segment_sync_plan
+    plan = segment_sync_plan(_segment_sync_good())
+    report = check_report(_rel_board(),
+                          segment_sync={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = segment_sync_plan(_segment_sync_bad())
+    report = check_report(_rel_board(),
+                          segment_sync={"plan": bad})
+    assert not report["passed"] and report["errors"] == 12
+    assert all(f["rule"] == "segment_sync"
+               for f in report["findings"])
+
+
+def test_segment_sync_rejects_non_bundle():
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            segment_sync={"segments": []})
+    _raises(ValueError, "not a segment_sync_plan dict",
+            check_report, _rel_board(),
+            segment_sync={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

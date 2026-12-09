@@ -87,6 +87,15 @@ from film_check import (
     determinism_text,
     DETERMINISM_GUARANTEES,
     DETERMINISM_FRAME_HASH_ALGO,
+    segment_sync_check,
+    segment_sync_coverage,
+    segment_sync_plan,
+    segment_sync_report,
+    segment_sync_text,
+    SEGMENT_SYNC_GUARANTEES,
+    SEGMENT_SYNC_TOTAL_TOL_S,
+    SEGMENT_SYNC_SEGMENT_TOL_S,
+    SEGMENT_SYNC_SEGMENT_WARN_S,
     render_oracle_check,
     render_oracle_plan,
     render_oracle_report,
@@ -2111,6 +2120,68 @@ def warn_determinism():
                              {"name": "python",
                               "version": "3.12"}]}
     plan = determinism_plan(plan)
+    return {"plan": plan}
+
+def good_segment_sync():
+    """A dua reel in three segments, each declared and measured
+    at 10.0 s, covering the 30.0 s of narration with no gaps and
+    no overlaps, the scene signalling done with its last frame
+    at 30.0 s. 0 findings, segment_sync_ready=True, SHIPS."""
+    plan = segment_sync_plan({
+        "film": {"name": "dua-reel-v3", "duration_s": 30.0},
+        "fps": 30,
+        "segments": [
+            {"name": "intro", "start_s": 0.0,
+             "duration_s": 10.0, "measured_s": 10.0},
+            {"name": "verse", "start_s": 10.0,
+             "duration_s": 10.0, "measured_s": 10.0},
+            {"name": "outro", "start_s": 20.0,
+             "duration_s": 10.0, "measured_s": 10.0}],
+        "done": True, "last_frame_s": 30.0,
+        "accepted": []})
+    return {"plan": plan}
+
+
+def bad_segment_sync():
+    """Twelve errors: no film name, the intro drifts by 0.30 s
+    and the verse by 1.00 s, the outro carries no measured
+    duration, the segments sum to 27.0 s against 30.0 s of
+    audio, the verse starts 0.50 s before the intro ends, 1.50 s
+    of audio sit uncovered between the verse and the outro, the
+    last segment ends at 28.0 s, the scene never signalled done,
+    the last frame sits at 26.0 s, and two invalid acceptances —
+    one with no reason, one with a code that matches no finding.
+    BLOCKED."""
+    plan = segment_sync_plan({
+        "film": {"name": "", "duration_s": 30.0},
+        "fps": 30,
+        "segments": [
+            {"name": "intro", "start_s": 0.0,
+             "duration_s": 5.0, "measured_s": 5.3},
+            {"name": "verse", "start_s": 4.5,
+             "duration_s": 10.0, "measured_s": 9.0},
+            {"name": "outro", "start_s": 16.0,
+             "duration_s": 12.0, "measured_s": None}],
+        "done": False, "last_frame_s": 26.0,
+        "accepted": [{"code": "segment_sync-wrong-code",
+                      "reason": ""},
+                     {"code": "segment_sync-nonexistent",
+                      "reason": "ok"}]})
+    return {"plan": plan}
+
+
+def warn_segment_sync():
+    """Two warnings, still ships: the intro drifts by 0.03 s
+    (inside the 0.05 s error band, above the 0.02 s watch
+    band) and the middle segment has no name.
+    segment_sync_ready=True."""
+    bundle = good_segment_sync()
+    plan = bundle["plan"]
+    plan["segments"] = [
+        dict(s, measured_s=10.03) if s["name"] == "intro"
+        else dict(s, name="") if s["name"] == "verse" else s
+        for s in plan["segments"]]
+    plan = segment_sync_plan(plan)
     return {"plan": plan}
 
 def bad_arabic_shaping():
@@ -4290,6 +4361,99 @@ def _draw_determinism_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: the same inputs draw the same "
                    "frames.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_segment_sync_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the film, audio,
+    segments, total, done and last-frame lines, then the
+    findings. The good dua reel ships clean; the bad panel
+    plants twelve errors. Panel height 720 fits all twelve
+    findings plus the summary line."""
+    panel_w, panel_h = 540, 720
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - segments sum to the audio, SHIPS"),
+             (bad, "BAD - 12 segment-sync errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = segment_sync_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s"
+                            % (plan["film"]["name"] or "unnamed"),
+                            62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in SEGMENT_SYNC_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        segments = plan["segments"]
+        spans = ", ".join(
+            "%s %.2f-%.2f"
+            % (s["name"] or "?",
+               s["start_s"] if s["start_s"] is not None else 0.0,
+               (s["start_s"] or 0.0)
+               + (s["duration_s"] or 0.0))
+            for s in segments)
+        d.text((ox + 16, y),
+               _replay_clip("segments: %d (%s)"
+                            % (len(segments), spans), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "total: %.2f s declared, %.2f s audio"
+               % (result["total_declared_s"],
+                  result["audio_s"]
+                  if result["audio_s"] is not None else 0.0),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "done: %s, last frame %.2f s"
+               % (result["done"],
+                  plan["last_frame_s"]
+                  if plan["last_frame_s"] is not None else 0.0),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "segment_sync_ready=%s"
+               % result["segment_sync_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: the visuals stay locked to the "
+                   "narration.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -6819,6 +6983,89 @@ def main():
     determinism_sheet_path = os.path.join(
         OUT_DIR, "film_determinism_sheet.png")
     determinism_sheet.save(determinism_sheet_path)
+    # Section 41: the segment-duration sync gate (explainer-video
+    # model) — the narration is split into segments and the
+    # visuals stay locked to them: every segment is declared
+    # with a name and a positive duration, the declared durations
+    # sum to the measured audio duration within 0.10 s, every
+    # segment carries a measured duration matching its declared
+    # duration within 0.05 s, the segments cover the whole audio
+    # with no gaps and no overlaps, and the scene signals done
+    # with its last frame reaching the audio end. The good dua
+    # reel ships clean; the bad one plants twelve errors; a third
+    # case ships with two warnings — a 0.03 s drift and an
+    # unnamed segment.
+    segment_sync_good = good_segment_sync()
+    segment_sync_bad = bad_segment_sync()
+    segment_sync_warn = warn_segment_sync()
+    print(segment_sync_text(segment_sync_good["plan"]))
+    print()
+    print(segment_sync_text(segment_sync_bad["plan"]))
+    print()
+    print(segment_sync_text(segment_sync_warn["plan"]))
+    segment_sync_good_result = segment_sync_check(
+        segment_sync_good["plan"])
+    assert segment_sync_good_result["ok"] is True
+    assert segment_sync_good_result["warnings"] == 0
+    assert segment_sync_good_result["segment_sync_ready"] is True
+    assert segment_sync_good_result["done"] is True
+    assert (segment_sync_good_result["coverage"]["total"],
+            segment_sync_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_segment_sync_result = segment_sync_check(
+        segment_sync_bad["plan"])
+    assert bad_segment_sync_result["errors"] == 12
+    assert bad_segment_sync_result["warnings"] == 0
+    assert bad_segment_sync_result["segment_sync_ready"] is False
+    assert bad_segment_sync_result["done"] is False
+    assert {f["code"] for f in bad_segment_sync_result["findings"]} == {
+        "segment_sync-no-film",
+        "segment_sync-segment-drift",
+        "segment_sync-no-measured",
+        "segment_sync-total-drift",
+        "segment_sync-overlap",
+        "segment_sync-gap",
+        "segment_sync-uncovered-tail",
+        "segment_sync-not-done",
+        "segment_sync-early-end",
+        "segment_sync-accept-no-reason",
+        "segment_sync-accept-unknown-code"}
+    warn_segment_sync_result = segment_sync_check(
+        segment_sync_warn["plan"])
+    assert warn_segment_sync_result["ok"] is True
+    assert warn_segment_sync_result["warnings"] == 2
+    assert warn_segment_sync_result["segment_sync_ready"] is True
+    assert warn_segment_sync_result["done"] is True
+    assert warn_segment_sync_result["waived"] == []
+    assert [f["code"] for f in warn_segment_sync_result["findings"]] == [
+        "segment_sync-segment-drift-warn",
+        "segment_sync-unnamed-segment"]
+    segment_sync_wired = check_report(board, layers,
+                                      segment_sync=segment_sync_good)
+    assert segment_sync_wired["passed"] \
+        and segment_sync_wired["errors"] == 0
+    segment_sync_wired_bad = check_report(
+        board, layers, segment_sync=segment_sync_bad)
+    assert not segment_sync_wired_bad["passed"] \
+        and segment_sync_wired_bad["errors"] == 12
+    assert all(f["rule"] == "segment_sync"
+               for f in segment_sync_wired_bad["findings"])
+    segment_sync_reports = {
+        "good": segment_sync_report(segment_sync_good["plan"]),
+        "bad": segment_sync_report(segment_sync_bad["plan"]),
+        "warn": segment_sync_report(segment_sync_warn["plan"]),
+    }
+    segment_sync_report_path = os.path.join(
+        OUT_DIR, "film_segment_sync_report.json")
+    with open(segment_sync_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(segment_sync_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("segment_sync report:", segment_sync_report_path)
+    segment_sync_sheet = _draw_segment_sync_sheet(segment_sync_good,
+                                                  segment_sync_bad)
+    segment_sync_sheet_path = os.path.join(
+        OUT_DIR, "film_segment_sync_sheet.png")
+    segment_sync_sheet.save(segment_sync_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -6886,7 +7133,9 @@ def main():
                  style_kit_report_path,
                  style_kit_sheet_path,
                  determinism_report_path,
-                 determinism_sheet_path):
+                 determinism_sheet_path,
+                 segment_sync_report_path,
+                 segment_sync_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

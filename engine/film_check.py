@@ -304,6 +304,16 @@ __all__ = [
     "determinism_coverage",
     "DETERMINISM_GUARANTEES",
     "DETERMINISM_FRAME_HASH_ALGO",
+    # segment-duration sync gate (explainer-video model, 2026-12-09).
+    "segment_sync_plan",
+    "segment_sync_check",
+    "segment_sync_report",
+    "segment_sync_text",
+    "segment_sync_coverage",
+    "SEGMENT_SYNC_GUARANTEES",
+    "SEGMENT_SYNC_TOTAL_TOL_S",
+    "SEGMENT_SYNC_SEGMENT_TOL_S",
+    "SEGMENT_SYNC_SEGMENT_WARN_S",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -6208,6 +6218,414 @@ def determinism_coverage():
                  "the Pen yet"}]}
 
 
+# --- segment-duration sync gate (explainer-video model, from scratch) ------
+SEGMENT_SYNC_GUARANTEES = (
+    ("segments", "every narration segment is declared with a "
+     "name and a positive duration"),
+    ("total", "the declared segment durations sum to the "
+     "measured audio duration within 0.10 s"),
+    ("measured", "every segment carries a measured duration "
+     "that matches its declared duration within 0.05 s"),
+    ("coverage", "segments cover the whole audio with no gaps "
+     "and no overlaps, from 0 to the audio end"),
+    ("done", "the scene signals done and its last frame "
+     "reaches the audio end"),
+    ("accepted", "a finding is waived only with its exact code "
+     "and a reason"),
+)
+
+SEGMENT_SYNC_TOTAL_TOL_S = 0.10
+SEGMENT_SYNC_SEGMENT_TOL_S = 0.05
+SEGMENT_SYNC_SEGMENT_WARN_S = 0.02
+
+
+def _segment_sync_num(value, default=None):
+    """A float, or *default* when the value is missing or not a
+    number."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _segment_sync_raw_findings(d):
+    """Raw findings before acceptance is applied, plus whether
+    the scene signalled done, the measured audio duration and
+    the declared segment total (acceptance waives by exact code,
+    so the raw list decides which codes are real)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    fps = _segment_sync_num(d.get("fps"), 30.0)
+    if fps is None or fps <= 0:
+        fps = 30.0
+    frame = 1.0 / fps
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    if not str(film.get("name", "") or "").strip():
+        add("segment_sync-no-film", "error",
+            "no film name is declared",
+            "name the film this check reads", "segments")
+    audio_s = _segment_sync_num(film.get("duration_s"))
+    if audio_s is None or audio_s <= 0:
+        add("segment_sync-no-audio", "error",
+            "no measured audio duration is declared",
+            "measure the narration audio and declare its "
+            "duration in seconds", "total")
+        audio_s = None
+    segments = d.get("segments")
+    segments = segments if isinstance(segments, list) else []
+    if not segments:
+        add("segment_sync-no-segments", "error",
+            "no narration segments are declared",
+            "split the narration into segments with a name, "
+            "a start and a duration each", "segments")
+    total_declared = 0.0
+    timed = []
+    for i, entry in enumerate(segments):
+        entry = entry if isinstance(entry, dict) else {}
+        name = str(entry.get("name", "") or "").strip()
+        if not name:
+            add("segment_sync-unnamed-segment", "warning",
+                "segment %d has no name" % (i + 1,),
+                "name every segment so a drift names what "
+                "slipped", "segments")
+        duration = _segment_sync_num(entry.get("duration_s"))
+        if duration is None or duration <= 0:
+            add("segment_sync-no-duration", "error",
+                "segment %r has no positive declared duration"
+                % (name or (i + 1),),
+                "declare a positive duration for every "
+                "segment", "segments")
+            continue
+        total_declared += duration
+        start = _segment_sync_num(entry.get("start_s"))
+        if start is None or start < 0:
+            add("segment_sync-no-start", "error",
+                "segment %r has no start time"
+                % (name or (i + 1),),
+                "declare where every segment starts, in "
+                "seconds", "coverage")
+            continue
+        timed.append({"name": name or (i + 1), "start": start,
+                      "duration": duration})
+        measured = _segment_sync_num(entry.get("measured_s"))
+        if measured is None:
+            add("segment_sync-no-measured", "error",
+                "segment %r carries no measured duration"
+                % (name or (i + 1),),
+                "measure the segment from the rendered frames "
+                "or the audio and record it", "measured")
+        else:
+            drift = abs(measured - duration)
+            if drift > SEGMENT_SYNC_SEGMENT_TOL_S:
+                add("segment_sync-segment-drift", "error",
+                    "segment %r drifts by %.2f s (declared "
+                    "%.2f s, measured %.2f s)"
+                    % (name or (i + 1), drift, duration,
+                       measured),
+                    "re-time the segment to its measured "
+                    "duration or re-render it", "measured")
+            elif drift > SEGMENT_SYNC_SEGMENT_WARN_S:
+                add("segment_sync-segment-drift-warn", "warning",
+                    "segment %r drifts by %.2f s (declared "
+                    "%.2f s, measured %.2f s)"
+                    % (name or (i + 1), drift, duration,
+                       measured),
+                    "watch the drift; re-time the segment if "
+                    "it grows", "measured")
+    if audio_s is not None and segments:
+        if abs(total_declared - audio_s) > SEGMENT_SYNC_TOTAL_TOL_S:
+            add("segment_sync-total-drift", "error",
+                "segment durations sum to %.2f s but the audio "
+                "is %.2f s (drift %.2f s)"
+                % (total_declared, audio_s,
+                   abs(total_declared - audio_s)),
+                "make the segments sum to the audio duration",
+                "total")
+    if timed:
+        if timed[0]["start"] > frame:
+            add("segment_sync-late-start", "error",
+                "the first segment starts at %.2f s, not 0"
+                % timed[0]["start"],
+                "start the first segment at 0", "coverage")
+        for prev, cur in zip(timed, timed[1:]):
+            prev_end = prev["start"] + prev["duration"]
+            if cur["start"] < prev_end - frame:
+                add("segment_sync-overlap", "error",
+                    "segment %r starts at %.2f s, %.2f s "
+                    "before segment %r ends"
+                    % (cur["name"], cur["start"],
+                       prev_end - cur["start"], prev["name"]),
+                    "move the segment to start where the "
+                    "previous one ends", "coverage")
+            elif cur["start"] > prev_end + frame:
+                add("segment_sync-gap", "error",
+                    "%.2f s of audio sit uncovered between "
+                    "segment %r and segment %r"
+                    % (cur["start"] - prev_end, prev["name"],
+                       cur["name"]),
+                    "close the gap or declare the silence as "
+                    "its own segment", "coverage")
+        if audio_s is not None:
+            last_end = timed[-1]["start"] + timed[-1]["duration"]
+            if abs(last_end - audio_s) > frame:
+                add("segment_sync-uncovered-tail", "error",
+                    "the last segment ends at %.2f s but the "
+                    "audio ends at %.2f s"
+                    % (last_end, audio_s),
+                    "extend the segments to the audio end",
+                    "coverage")
+    done = bool(d.get("done", False))
+    if not done:
+        add("segment_sync-not-done", "error",
+            "the scene never signalled done",
+            "signal done only when the animation has "
+            "finished", "done")
+    last_frame = _segment_sync_num(d.get("last_frame_s"))
+    if last_frame is None:
+        add("segment_sync-no-last-frame", "warning",
+            "no last rendered frame time is recorded",
+            "record the last frame time so the check can "
+            "prove the render reaches the audio end", "done")
+    elif audio_s is not None and last_frame < audio_s - frame:
+        add("segment_sync-early-end", "error",
+            "the last rendered frame is at %.2f s but the "
+            "audio ends at %.2f s"
+            % (last_frame, audio_s),
+            "render through the end of the audio", "done")
+    return findings, done, audio_s, total_declared
+
+
+def _segment_sync_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives the done signal itself —
+    ``segment_sync_ready`` still needs the scene to have
+    signalled done."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("segment_sync-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("segment_sync-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "render" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _segment_sync_evaluate(d):
+    """Final findings, waived codes, done signal, audio duration
+    and declared total for a segment-sync dict (shared by the
+    plan and the check, so the check re-derives them instead of
+    trusting the plan's own list)."""
+    raw, done, audio_s, total_declared = \
+        _segment_sync_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _segment_sync_apply_accepted(raw, accepted)
+    return final, waived, done, audio_s, total_declared
+
+
+def _segment_sync_findings(d):
+    """Final findings for a segment-sync dict (plan/check
+    shape)."""
+    return _segment_sync_evaluate(d)[0]
+
+
+def _segment_sync_normalise(d):
+    """Normalise a raw segment-sync dict into the plan's stored
+    shape; findings are computed from this shape, never from the
+    raw dict, so the check can re-derive them."""
+    if not isinstance(d, dict):
+        raise ValueError("segment_sync must be a dict")
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    segments = []
+    for entry in d.get("segments", []) or []:
+        entry = entry if isinstance(entry, dict) else {}
+        segments.append({
+            "name": entry.get("name"),
+            "start_s": _segment_sync_num(entry.get("start_s")),
+            "duration_s": _segment_sync_num(
+                entry.get("duration_s")),
+            "measured_s": _segment_sync_num(
+                entry.get("measured_s"))})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {
+        "film": {"name": film.get("name"),
+                 "duration_s": _segment_sync_num(
+                     film.get("duration_s"))},
+        "fps": _segment_sync_num(d.get("fps"), 30.0),
+        "segments": segments,
+        "done": bool(d.get("done", False)),
+        "last_frame_s": _segment_sync_num(
+            d.get("last_frame_s")),
+        "accepted": accepted}
+
+
+def segment_sync_plan(d):
+    """Plan the segment-duration sync gate for a narrated film
+    (explainer-video model: the narration is split into segments
+    and the page reads ``__AUDIO_DURATION`` for the total and
+    ``__SEGMENT_DURATIONS`` per segment, then sets ``__done``
+    when the animation finishes — model + contract only, no code
+    copied).
+
+    ``d`` is a dict: {"film": {"name", "duration_s"} (the
+    measured audio duration), "fps" (default 30), "segments":
+    [{"name", "start_s", "duration_s", "measured_s"}], "done"
+    (the scene signalled done), "last_frame_s", "accepted":
+    [{"code", "reason"}]}. A segment's measured duration must
+    match its declared duration within 0.05 s (warning above
+    0.02 s); the declared durations must sum to the audio
+    duration within 0.10 s; segments must cover the whole audio
+    with no gaps and no overlaps, from 0 to the audio end, within
+    one frame; the scene must signal done and its last frame must
+    reach the audio end. Errors block accepting the film. A
+    finding is waived only when an acceptance names its exact
+    code with a reason; ``segment_sync_ready`` is true only when
+    there are no errors AND the scene signalled done — auto
+    checks alone never accept a film whose animation never
+    finished.
+    """
+    normalised = _segment_sync_normalise(d)
+    findings, waived, done, audio_s, total_declared = \
+        _segment_sync_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "segment_sync", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "segment_sync_ready": errors == 0 and done,
+        "done": done, "audio_s": audio_s,
+        "total_declared_s": total_declared})
+    return normalised
+
+
+def segment_sync_check(plan):
+    """Validate a :func:`segment_sync_plan` dict; findings are
+    re-derived from the stored segment-sync dict, never trusted
+    from the plan's own findings list."""
+    if not isinstance(plan, dict) or plan.get("kind") != "segment_sync":
+        raise ValueError("not a segment_sync_plan dict")
+    findings, waived, done, audio_s, total_declared = \
+        _segment_sync_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "segment_sync_ready": errors == 0 and done,
+            "done": done, "audio_s": audio_s,
+            "total_declared_s": total_declared,
+            "coverage": segment_sync_coverage()}
+
+
+def segment_sync_report(plan):
+    """Gate result + per-code counts for one segment-sync plan."""
+    result = segment_sync_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = segment_sync_text(plan)
+    return result
+
+
+def segment_sync_text(plan):
+    """One-line summary + one line per finding."""
+    result = segment_sync_check(plan)
+    lines = ["segment_sync: %d error(s), %d warning(s), "
+             "segment_sync_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["segment_sync_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def segment_sync_coverage():
+    """The six segment-sync guarantees, all enforced by this
+    gate, plus the honest pipeline coverage behind them: the gate
+    checks that every narration segment is declared with a name
+    and a positive duration, that the declared durations sum to
+    the measured audio duration within 0.10 s, that every
+    segment carries a measured duration matching its declared
+    duration within 0.05 s, that the segments cover the whole
+    audio with no gaps and no overlaps from 0 to the audio end,
+    that the scene signalled done with its last frame reaching
+    the audio end, and that a finding is waived only with its
+    exact code and a reason. It does not measure the audio or
+    the segments itself (the durations are declared, not
+    re-measured — measuring is the film_audio / film_render
+    job) and it does not render the scene (the done signal is
+    declared, not observed)."""
+    return {"total": len(SEGMENT_SYNC_GUARANTEES),
+            "enforced": len(SEGMENT_SYNC_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in SEGMENT_SYNC_GUARANTEES],
+            "pipeline": [
+                {"stage": "segments", "status": "covered",
+                 "note": "every narration segment is declared "
+                 "with a name and a positive duration"},
+                {"stage": "total", "status": "covered",
+                 "note": "the declared segment durations sum "
+                 "to the measured audio duration within 0.10 s"},
+                {"stage": "measured", "status": "covered",
+                 "note": "every segment carries a measured "
+                 "duration matching its declared duration "
+                 "within 0.05 s"},
+                {"stage": "coverage", "status": "covered",
+                 "note": "segments cover the whole audio with "
+                 "no gaps and no overlaps, from 0 to the audio "
+                 "end"},
+                {"stage": "done", "status": "covered",
+                 "note": "the scene signalled done and its "
+                 "last frame reaches the audio end"},
+                {"stage": "accepted", "status": "covered",
+                 "note": "a finding is waived only with its "
+                 "exact code and a reason"},
+                {"stage": "measure", "status": "new",
+                 "note": "the gate trusts declared durations; "
+                 "measuring the audio and the segments is the "
+                 "film_audio / film_render job"},
+                {"stage": "observe", "status": "new",
+                 "note": "the gate trusts the declared done "
+                 "signal; observing the scene finish is not in "
+                 "the Pen yet"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -6231,7 +6649,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      export_check=None,
                      two_view_agreement=None,
                      style_kit_review=None,
-                     determinism=None):
+                     determinism=None,
+                     segment_sync=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -6546,6 +6965,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
     be pinned, and the render's closure hash must match the
     current inputs — ``determinism_ready`` is true only when
     there are no errors AND two renders were verified identical.
+    ``segment_sync`` is a dict with a ``plan`` (a
+    :func:`segment_sync_plan` dict); when given, the
+    segment-duration sync gate applies: every narration segment
+    must be declared with a name and a positive duration, the
+    declared durations must sum to the measured audio duration
+    within 0.10 s, every segment must carry a measured duration
+    matching its declared duration within 0.05 s, the segments
+    must cover the whole audio with no gaps and no overlaps from
+    0 to the audio end, and the scene must signal done with its
+    last frame reaching the audio end — ``segment_sync_ready``
+    is true only when there are no errors AND the scene
+    signalled done.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -6988,6 +7419,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if segment_sync is not None:
+        bundle = segment_sync
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "segment_sync must be a dict with a plan")
+        for finding in segment_sync_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "segment_sync", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -7016,7 +7459,8 @@ def check_report(board, layers=(), shot_tests=None,
                  export_check=None,
                  two_view_agreement=None,
                  style_kit_review=None,
-                 determinism=None) -> dict:
+                 determinism=None,
+                 segment_sync=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -7060,7 +7504,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 export_check=export_check,
                                 two_view_agreement=two_view_agreement,
                                 style_kit_review=style_kit_review,
-                                determinism=determinism)
+                                determinism=determinism,
+                                segment_sync=segment_sync)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
