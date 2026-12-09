@@ -236,6 +236,20 @@ __all__ = [
     "CHECKIN_GATES",
     "CHECKIN_DECISIONS",
     "CHECKIN_MIN_LOOK_FRAMES",
+    # film publish gate (kanvis-video model, 2026-12-09).
+    "film_publish_gate_plan",
+    "film_publish_gate_check",
+    "film_publish_gate_report",
+    "film_publish_gate_text",
+    "film_publish_gate_coverage",
+    "FILM_PUBLISH_GATE_GUARANTEES",
+    "FILM_PUBLISH_FPS",
+    "FILM_PUBLISH_CONTAINERS",
+    "FILM_PUBLISH_LUFS_MIN",
+    "FILM_PUBLISH_LUFS_MAX",
+    "FILM_PUBLISH_ASPECTS",
+    "FILM_PUBLISH_MIN_SHORT_SIDE",
+    "FILM_PUBLISH_BLOCKED_LICENCES",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -2828,6 +2842,406 @@ def checkin_text(plan):
     return "\n".join(lines)
 
 
+# --- film publish gate (kanvis-video model, 2026-12-09) ------------------
+# kanvis-video's publish gate: quality-check.mjs auto-checks
+# (resolution, FPS, duration, audio tracks, licence status) plus a
+# human visual review; `publish_ready` is true only when the auto
+# checks pass AND the visual review passed. The Pen's gate checks
+# the declared master, never re-decodes the media file — FFprobe /
+# full-decode verification stays outside this gate.
+FILM_PUBLISH_FPS = frozenset((24, 25, 30, 60))
+FILM_PUBLISH_CONTAINERS = frozenset(("mp4",))
+FILM_PUBLISH_LUFS_MIN = -16.0
+FILM_PUBLISH_LUFS_MAX = -14.0
+FILM_PUBLISH_ASPECTS = ((9, 16), (16, 9))
+FILM_PUBLISH_MIN_SHORT_SIDE = 720
+FILM_PUBLISH_BLOCKED_LICENCES = frozenset((
+    "", "unknown", "unlicensed", "none", "copyleft",
+    "gpl", "gpl-2.0", "gpl-3.0", "agpl", "agpl-3.0"))
+FILM_PUBLISH_GATE_GUARANTEES = (
+    ("format", "the master declares its container, resolution, "
+     "fps and duration, inside the platform's limits"),
+    ("audio", "the audio tracks are present and named, and "
+     "loudness is declared inside -16..-14 LUFS"),
+    ("licence", "every asset names a licence/source; nothing "
+     "unlicensed or copyleft-embedded ships"),
+    ("captions", "spoken words have captions timed inside the "
+     "film"),
+    ("visual", "a human looked at the final render and approved "
+     "it — auto checks alone never publish"),
+    ("review", "every blocked finding from the other gates is "
+     "resolved or explicitly waived with a reason"),
+)
+
+
+def _film_publish_gate_num(value, default=None):
+    """A float, or *default* when the value is missing or not a number."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _film_publish_gate_findings(film):
+    """Findings for a normalised publish-gate film dict (shared by
+    the plan and the check, so the check re-derives them instead of
+    trusting the plan's own list)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    title = film.get("title", "")
+    if not isinstance(title, str) or not title.strip():
+        add("publish-no-title", "error", "film has no title",
+            "name the film in 'title'", "format")
+    duration = _film_publish_gate_num(film.get("duration_s"), 0.0) or 0.0
+    if duration <= 0:
+        add("publish-bad-duration", "error",
+            "duration_s is %s, not a positive number" % (duration,),
+            "give the film its rendered duration in seconds", "format")
+    width = _film_publish_gate_num(film.get("width"))
+    height = _film_publish_gate_num(film.get("height"))
+    if width is None or height is None or width <= 0 or height <= 0:
+        add("publish-no-resolution", "error",
+            "master has no width/height",
+            "declare the master resolution in 'width'/'height'",
+            "format")
+    else:
+        ratio = width / height
+        ok_aspect = any(
+            abs(ratio - (w / h)) < 0.01
+            for w, h in FILM_PUBLISH_ASPECTS)
+        if not ok_aspect:
+            add("publish-bad-aspect", "error",
+                "master is %dx%d, neither 9:16 nor 16:9"
+                % (int(width), int(height)),
+                "render a 9:16 vertical or a 16:9 master", "format")
+        if min(width, height) < FILM_PUBLISH_MIN_SHORT_SIDE:
+            add("publish-below-hd", "warning",
+                "master short side is %d px, below %d p HD"
+                % (int(min(width, height)),
+                   FILM_PUBLISH_MIN_SHORT_SIDE),
+                "render at least %d p on the short side"
+                % FILM_PUBLISH_MIN_SHORT_SIDE, "format")
+    fps = _film_publish_gate_num(film.get("fps"))
+    if fps is None:
+        add("publish-no-fps", "error", "master declares no fps",
+            "declare the master frame rate in 'fps'", "format")
+    elif fps not in FILM_PUBLISH_FPS:
+        add("publish-bad-fps", "error",
+            "fps is %s, not one of 24/25/30/60" % (fps,),
+            "render at 24, 25, 30 or 60 fps", "format")
+    container = str(film.get("container", "") or "").lower()
+    if container not in FILM_PUBLISH_CONTAINERS:
+        add("publish-bad-container", "error",
+            "container %r is not mp4" % (film.get("container"),),
+            "export the master as mp4", "format")
+    tracks = film.get("audio_tracks", []) or []
+    if not tracks:
+        add("publish-no-audio", "error", "film has no audio tracks",
+            "declare at least one audio track (voiceover/music/sfx)",
+            "audio")
+    for ti, track in enumerate(tracks):
+        track = track if isinstance(track, dict) else {}
+        kind = track.get("kind") or "track %d" % ti
+        if not track.get("kind"):
+            add("publish-audio-no-kind", "warning",
+                "audio track %d names no kind" % ti,
+                "name each track voiceover, music or sfx", "audio")
+        loudness = _film_publish_gate_num(track.get("loudness_lufs"))
+        if loudness is None:
+            add("publish-audio-no-loudness", "error",
+                "audio track %r declares no loudness" % (kind,),
+                "measure the track loudness in LUFS", "audio")
+        elif loudness < FILM_PUBLISH_LUFS_MIN \
+                or loudness > FILM_PUBLISH_LUFS_MAX:
+            add("publish-loudness-outside", "warning",
+                "audio track %r is %.1f LUFS, outside -16..-14"
+                % (kind, loudness),
+                "mix the track to -16..-14 LUFS; platforms "
+                "normalise anyway", "audio")
+    for asset in film.get("assets", []) or []:
+        asset = asset if isinstance(asset, dict) else {}
+        name = asset.get("name") or "asset"
+        licence = str(asset.get("licence", "") or "").strip().lower()
+        if not licence:
+            add("publish-asset-no-licence", "error",
+                "asset %r names no licence" % (name,),
+                "declare every asset's licence in 'licence'",
+                "licence")
+        elif licence in FILM_PUBLISH_BLOCKED_LICENCES:
+            add("publish-asset-blocked-licence", "error",
+                "asset %r is %r — unlicensed or copyleft, must not "
+                "ship" % (name, asset.get("licence")),
+                "use a licensed asset or the reference's own audio "
+                "with its source named", "licence")
+        if str(asset.get("kind", "") or "") == "reference-audio" \
+                and not str(asset.get("source", "") or "").strip():
+            add("publish-asset-no-source", "error",
+                "reference-audio asset %r names no source"
+                % (name,),
+                "name the reference (creator/handle) in 'source'",
+                "licence")
+    if film.get("has_words"):
+        captions = film.get("captions", []) or []
+        if not captions:
+            add("publish-words-no-captions", "error",
+                "film has spoken words but no captions",
+                "add captions timed to the spoken words",
+                "captions")
+        for cap in captions:
+            cap = cap if isinstance(cap, dict) else {}
+            cstart = _film_publish_gate_num(cap.get("start_s"))
+            cend = _film_publish_gate_num(cap.get("end_s"))
+            if cstart is None or cend is None or cend <= cstart \
+                    or cstart < 0 \
+                    or (duration > 0 and cend > duration):
+                add("publish-caption-outside", "error",
+                    "caption %s-%s s sits outside the %.2f s film"
+                    % (cap.get("start_s"), cap.get("end_s"), duration),
+                    "keep every caption inside 0..duration_s",
+                    "captions")
+    review = film.get("visual_review")
+    publish = bool(film.get("publish", False))
+    visual_approved = False
+    if review is None:
+        if publish:
+            add("publish-visual-missing", "error",
+                "publish requested with no human visual review",
+                "a human must look at the final render and approve "
+                "it before publishing", "visual")
+        else:
+            add("publish-visual-pending", "warning",
+                "no human visual review yet — auto checks alone "
+                "never publish",
+                "look at the final render and approve it before "
+                "publishing", "visual")
+    else:
+        review = review if isinstance(review, dict) else {}
+        visual_approved = bool(review.get("approved", False))
+        if not visual_approved:
+            add("publish-visual-not-approved", "error",
+                "human visual review did not approve the render",
+                "fix what the reviewer flagged and re-review",
+                "visual")
+        elif not str(review.get("reviewer", "") or "").strip():
+            add("publish-visual-no-reviewer", "warning",
+                "visual review approved but names no reviewer",
+                "record who approved the render", "visual")
+    waivers = film.get("waivers", []) or []
+    waived = set()
+    for w in waivers:
+        w = w if isinstance(w, dict) else {}
+        code = w.get("code")
+        if not code:
+            add("publish-waiver-no-code", "error",
+                "a waiver names no finding code",
+                "waive by the finding's code", "review")
+            continue
+        if not str(w.get("reason", "") or "").strip():
+            add("publish-waiver-no-reason", "error",
+                "waiver for %r gives no reason" % (code,),
+                "every waiver needs a reason", "review")
+        else:
+            waived.add(code)
+    other_codes = set()
+    for other in film.get("other_gate_findings", []) or []:
+        other = other if isinstance(other, dict) else {}
+        if other.get("severity") == "error" and other.get("code"):
+            other_codes.add(other["code"])
+    for code in sorted(other_codes):
+        if code not in waived:
+            add("publish-unresolved-finding", "error",
+                "other gate blocked %r and it is not waived" % (code,),
+                "fix the finding or waive it with a reason",
+                "review")
+    for code in sorted(waived):
+        if code not in other_codes:
+            add("publish-waiver-unknown-code", "warning",
+                "waiver for %r matches no blocked finding" % (code,),
+                "waive only codes the other gates actually raised",
+                "review")
+    return findings
+
+
+def _film_publish_gate_normalise(film):
+    """Normalise a raw film dict into the plan's stored shape;
+    findings are computed from this shape, never from the raw dict,
+    so the check can re-derive them."""
+    if not isinstance(film, dict):
+        raise ValueError("film must be a dict")
+    tracks = []
+    for t in film.get("audio_tracks", []) or []:
+        t = t if isinstance(t, dict) else {}
+        tracks.append({
+            "kind": t.get("kind"),
+            "loudness_lufs": _film_publish_gate_num(
+                t.get("loudness_lufs"))})
+    assets = []
+    for a in film.get("assets", []) or []:
+        a = a if isinstance(a, dict) else {}
+        assets.append({
+            "name": a.get("name"),
+            "kind": a.get("kind"),
+            "licence": a.get("licence"),
+            "source": a.get("source")})
+    captions = []
+    for c in film.get("captions", []) or []:
+        c = c if isinstance(c, dict) else {}
+        captions.append({
+            "start_s": _film_publish_gate_num(c.get("start_s")),
+            "end_s": _film_publish_gate_num(c.get("end_s"))})
+    review = film.get("visual_review")
+    if isinstance(review, dict):
+        review = {"approved": bool(review.get("approved", False)),
+                  "reviewer": review.get("reviewer"),
+                  "notes": review.get("notes")}
+    else:
+        review = None
+    others = []
+    for o in film.get("other_gate_findings", []) or []:
+        o = o if isinstance(o, dict) else {}
+        others.append({"code": o.get("code"),
+                       "severity": o.get("severity")})
+    waivers = []
+    for w in film.get("waivers", []) or []:
+        w = w if isinstance(w, dict) else {}
+        waivers.append({"code": w.get("code"),
+                        "reason": w.get("reason")})
+    return {
+        "title": str(film.get("title", "")),
+        "duration_s": _film_publish_gate_num(
+            film.get("duration_s"), 0.0) or 0.0,
+        "width": _film_publish_gate_num(film.get("width")),
+        "height": _film_publish_gate_num(film.get("height")),
+        "fps": _film_publish_gate_num(film.get("fps")),
+        "container": film.get("container"),
+        "audio_tracks": tracks,
+        "assets": assets,
+        "has_words": bool(film.get("has_words", False)),
+        "captions": captions,
+        "visual_review": review,
+        "other_gate_findings": others,
+        "waivers": waivers,
+        "publish": bool(film.get("publish", False))}
+
+
+def film_publish_gate_plan(film, publish=None):
+    """Plan the publish gate for a rendered film (kanvis-video
+    model: auto checks + human visual review).
+
+    ``film`` is a dict: {"title", "duration_s", "width", "height",
+    "fps" (24/25/30/60), "container" ("mp4"), "audio_tracks":
+    [{"kind": voiceover/music/sfx, "loudness_lufs"}],
+    "assets": [{"name", "kind", "licence", "source"}],
+    "has_words": bool, "captions": [{"start_s", "end_s"}],
+    "visual_review": {"approved": bool, "reviewer", "notes"},
+    "other_gate_findings": [{"code", "severity"}], "waivers":
+    [{"code", "reason"}], "publish": bool}. ``publish`` here
+    overrides the film's own flag. Errors block publishing;
+    warnings do not. ``publish_ready`` is true only when there are
+    no errors AND a human approved the final render — auto checks
+    alone never publish.
+    """
+    normalised = _film_publish_gate_normalise(film)
+    if publish is not None:
+        normalised["publish"] = bool(publish)
+    findings = _film_publish_gate_findings(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    review = normalised["visual_review"]
+    visual_approved = bool(review and review.get("approved", False))
+    normalised.update({
+        "kind": "film_publish_gate", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0,
+        "publish_ready": errors == 0 and visual_approved})
+    return normalised
+
+
+def film_publish_gate_check(plan):
+    """Validate a :func:`film_publish_gate_plan` dict; findings are
+    re-derived from the stored film, never trusted from the plan's
+    own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "film_publish_gate":
+        raise ValueError("not a film_publish_gate_plan dict")
+    findings = _film_publish_gate_findings(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    review = plan.get("visual_review")
+    visual_approved = bool(review and review.get("approved", False))
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "publish_ready": errors == 0 and visual_approved,
+            "coverage": film_publish_gate_coverage()}
+
+
+def film_publish_gate_report(plan):
+    """Gate result + per-code counts for one publish-gate plan."""
+    result = film_publish_gate_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = film_publish_gate_text(plan)
+    return result
+
+
+def film_publish_gate_text(plan):
+    """One-line summary + one line per finding."""
+    result = film_publish_gate_check(plan)
+    lines = ["publish gate: %d error(s), %d warning(s), "
+             "publish_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["publish_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def film_publish_gate_coverage():
+    """The six publish-gate guarantees, all enforced by this gate,
+    plus the honest pipeline coverage behind them: the gate checks
+    the declared master, audio, licences, captions, visual review
+    and waivers; it does not re-decode the media file (FFprobe /
+    full-decode stays outside), and platform limits are declared,
+    not fetched live."""
+    return {"total": len(FILM_PUBLISH_GATE_GUARANTEES),
+            "enforced": len(FILM_PUBLISH_GATE_GUARANTEES),
+            "guarantees": [g[0] for g in FILM_PUBLISH_GATE_GUARANTEES],
+            "pipeline": [
+                {"stage": "format", "status": "covered",
+                 "note": "container, resolution, fps, duration and "
+                 "aspect are gated from the declared master"},
+                {"stage": "audio", "status": "covered",
+                 "note": "tracks present and named; loudness "
+                 "declared inside -16..-14 LUFS"},
+                {"stage": "licence", "status": "covered",
+                 "note": "every asset names a licence; unlicensed "
+                 "and copyleft assets block publishing"},
+                {"stage": "captions", "status": "covered",
+                 "note": "spoken words need captions inside the "
+                 "film"},
+                {"stage": "visual", "status": "covered",
+                 "note": "a human must approve the final render; "
+                 "auto checks alone never publish"},
+                {"stage": "review", "status": "covered",
+                 "note": "other gates' errors need a fix or a "
+                 "reasoned waiver"},
+                {"stage": "decode", "status": "new",
+                 "note": "the gate trusts the declared master; "
+                 "FFprobe/full-decode verification is not in the "
+                 "Pen yet"},
+                {"stage": "platform_limits", "status": "new",
+                 "note": "platform caps are declared, not fetched "
+                 "live"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -2846,7 +3260,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      lyric_align=None, motion_principles=None,
                      six_beat=None, style_crosswalk=None,
                      camera_moves=None, project_truth=None,
-                     lyric_story=None):
+                     lyric_story=None, publish_gate=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -3076,6 +3490,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
     A word without its own times, an unknown highlight, an even
     typing spread, or a final render without an approved look
     blocks shipping before a frame is typed.
+    ``publish_gate`` is a dict with a ``plan`` (a
+    :func:`film_publish_gate_plan` dict); when given, the publish
+    gate applies: the master declares its container, resolution,
+    fps and duration, audio tracks are present with loudness in
+    -16..-14 LUFS, every asset names a licence, spoken words have
+    captions inside the film, a human approved the final render,
+    and every blocked finding from the other gates is fixed or
+    waived with a reason — ``publish_ready`` is true only when
+    there are no errors AND the human review passed. A missing
+    title, a bad aspect, no audio, an unlicensed asset, words
+    without captions, or a publish without a human review blocks
+    publishing.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -3438,6 +3864,17 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "lyric_story", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if publish_gate is not None:
+        bundle = publish_gate
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "publish_gate must be a dict with a plan")
+        for finding in film_publish_gate_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "publish_gate", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -3461,7 +3898,7 @@ def check_report(board, layers=(), shot_tests=None,
                  lyric_align=None, motion_principles=None,
                  six_beat=None, style_crosswalk=None,
                  camera_moves=None, project_truth=None,
-                 lyric_story=None) -> dict:
+                 lyric_story=None, publish_gate=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -3498,7 +3935,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 style_crosswalk=style_crosswalk,
                                 camera_moves=camera_moves,
                                 project_truth=project_truth,
-                                lyric_story=lyric_story)
+                                lyric_story=lyric_story,
+                                publish_gate=publish_gate)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

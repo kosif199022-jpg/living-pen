@@ -3021,6 +3021,175 @@ def test_lyric_story_rejects_non_bundle():
             lyric_story={"plan": {"kind": "nope"}})
 
 
+def _publish_gate_good_film():
+    return {
+        "title": "dua-rajab", "duration_s": 8.0,
+        "width": 1080, "height": 1920, "fps": 30,
+        "container": "mp4",
+        "audio_tracks": [{"kind": "voiceover",
+                          "loudness_lufs": -14.0}],
+        "assets": [{"name": "dua.mp3", "kind": "reference-audio",
+                    "licence": "reference-audio",
+                    "source": "tiktok @oaun.11"}],
+        "has_words": True,
+        "captions": [{"start_s": 0.0, "end_s": 8.0}],
+        "visual_review": {"approved": True,
+                          "reviewer": "director"},
+        "other_gate_findings": [], "waivers": [],
+        "publish": True}
+
+
+def _publish_gate_bad_film():
+    return {
+        "title": "", "duration_s": 0,
+        "width": 1000, "height": 1000, "fps": 29,
+        "container": "mov",
+        "audio_tracks": [],
+        "assets": [{"name": "song.mp3", "licence": "unlicensed"},
+                   {"name": "ref.mp4", "kind": "reference-audio"}],
+        "has_words": True, "captions": [],
+        "visual_review": None,
+        "other_gate_findings": [
+            {"code": "lyric-story-word-overlap",
+             "severity": "error"}],
+        "waivers": [{"code": "other-code", "reason": "x"}],
+        "publish": True}
+
+
+def test_film_publish_gate_good_ships_ready():
+    from film_check import (film_publish_gate_check,
+                            film_publish_gate_coverage,
+                            film_publish_gate_plan,
+                            film_publish_gate_report,
+                            film_publish_gate_text)
+    plan = film_publish_gate_plan(_publish_gate_good_film())
+    result = film_publish_gate_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["publish_ready"] is True
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+    assert film_publish_gate_coverage()["total"] == 6
+    report = film_publish_gate_report(plan)
+    assert report["publish_ready"] is True
+    assert report["by_code"] == {}
+    assert "publish_ready=True" in film_publish_gate_text(plan)
+
+
+def test_film_publish_gate_bad_blocks_twelve_errors():
+    from film_check import (film_publish_gate_check,
+                            film_publish_gate_plan)
+    plan = film_publish_gate_plan(_publish_gate_bad_film())
+    result = film_publish_gate_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 12
+    assert result["warnings"] == 1
+    assert result["publish_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "publish-no-title", "publish-bad-duration",
+        "publish-bad-aspect", "publish-bad-fps",
+        "publish-bad-container", "publish-no-audio",
+        "publish-asset-blocked-licence", "publish-asset-no-licence",
+        "publish-asset-no-source", "publish-words-no-captions",
+        "publish-visual-missing", "publish-unresolved-finding",
+        "publish-waiver-unknown-code"}
+    # The check re-derives findings: the plan's own list is not
+    # trusted — tampering with it must not change the check.
+    plan["findings"] = []
+    assert film_publish_gate_check(plan)["errors"] == 12
+
+
+def test_film_publish_gate_warn_ships_ready():
+    from film_check import (film_publish_gate_check,
+                            film_publish_gate_plan)
+    film = _publish_gate_good_film()
+    film["audio_tracks"] = [{"kind": "voiceover",
+                             "loudness_lufs": -13.0}]
+    film["visual_review"] = {"approved": True}
+    film["other_gate_findings"] = [{"code": "x",
+                                    "severity": "error"}]
+    film["waivers"] = [{"code": "x",
+                        "reason": "approved by director"}]
+    film["publish"] = False
+    result = film_publish_gate_check(film_publish_gate_plan(film))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 2
+    assert result["publish_ready"] is True
+    assert [f["code"] for f in result["findings"]] == [
+        "publish-loudness-outside", "publish-visual-no-reviewer"]
+
+
+def test_film_publish_gate_visual_pending_warns_not_ready():
+    from film_check import (film_publish_gate_check,
+                            film_publish_gate_plan)
+    film = _publish_gate_good_film()
+    film["visual_review"] = None
+    film["publish"] = False
+    result = film_publish_gate_check(film_publish_gate_plan(film))
+    assert result["ok"] is True
+    assert result["warnings"] == 1
+    assert result["publish_ready"] is False
+    assert result["findings"][0]["code"] == "publish-visual-pending"
+
+
+def test_film_publish_gate_visual_missing_blocks_publish():
+    from film_check import (film_publish_gate_check,
+                            film_publish_gate_plan)
+    film = _publish_gate_good_film()
+    film["visual_review"] = None
+    film["publish"] = True
+    result = film_publish_gate_check(film_publish_gate_plan(film))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["publish_ready"] is False
+    assert result["findings"][0]["code"] == "publish-visual-missing"
+
+
+def test_film_publish_gate_waiver_needs_reason():
+    from film_check import (film_publish_gate_check,
+                            film_publish_gate_plan)
+    film = _publish_gate_good_film()
+    film["other_gate_findings"] = [{"code": "x",
+                                    "severity": "error"}]
+    film["waivers"] = [{"code": "x"}]
+    result = film_publish_gate_check(film_publish_gate_plan(film))
+    # A waiver without a reason is invalid, so it waives nothing:
+    # the finding stays unresolved as well.
+    assert result["errors"] == 2
+    assert result["publish_ready"] is False
+    assert [f["code"] for f in result["findings"]] == [
+        "publish-waiver-no-reason", "publish-unresolved-finding"]
+
+
+def test_film_publish_gate_wired_good_passes_bad_blocks():
+    from film_check import film_publish_gate_plan
+    good = film_publish_gate_plan(_publish_gate_good_film())
+    report = check_report(_rel_board(), publish_gate={"plan": good})
+    assert report["passed"] and report["errors"] == 0
+    assert report["warnings"] == 0
+    bad = film_publish_gate_plan(_publish_gate_bad_film())
+    report = check_report(_rel_board(), publish_gate={"plan": bad})
+    assert not report["passed"] and report["errors"] == 12
+    assert report["warnings"] == 1
+    assert all(f["rule"] == "publish_gate"
+               for f in report["findings"])
+    assert any("publish-visual-missing" in f["message"]
+               for f in report["findings"])
+    assert any("publish-asset-blocked-licence" in f["message"]
+               for f in report["findings"])
+
+
+def test_film_publish_gate_rejects_non_bundle():
+    from film_check import film_publish_gate_plan
+    plan = film_publish_gate_plan(_publish_gate_good_film())
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            publish_gate={"film": {}})
+    _raises(ValueError, "not a film_publish_gate_plan dict",
+            check_report, _rel_board(),
+            publish_gate={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

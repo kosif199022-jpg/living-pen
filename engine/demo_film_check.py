@@ -35,6 +35,12 @@ from film_check import (
     checkin_plan,
     checkin_report,
     checkin_text,
+    film_publish_gate_check,
+    film_publish_gate_coverage,
+    film_publish_gate_plan,
+    film_publish_gate_report,
+    film_publish_gate_text,
+    FILM_PUBLISH_GATE_GUARANTEES,
     render_oracle_check,
     render_oracle_plan,
     render_oracle_report,
@@ -1405,6 +1411,79 @@ def warn_lyric_story():
                 {"id": "w2", "text": "صل", "start_s": 1.0,
                  "end_s": 1.05}]}],
         "final_render": False})
+    return {"plan": plan}
+
+
+def good_film_publish_gate():
+    """A publish-ready dua reel: 1080x1920 @ 30 fps mp4, 8.0 s, one
+    voiceover track at -14 LUFS, the reference audio licensed with
+    its source named, captions for the spoken words, and a human
+    visual review approved by the director. 0 findings,
+    publish_ready=True, SHIPS."""
+    plan = film_publish_gate_plan({
+        "title": "dua-rajab", "duration_s": 8.0,
+        "width": 1080, "height": 1920, "fps": 30,
+        "container": "mp4",
+        "audio_tracks": [{"kind": "voiceover",
+                          "loudness_lufs": -14.0}],
+        "assets": [{"name": "dua.mp3", "kind": "reference-audio",
+                    "licence": "reference-audio",
+                    "source": "tiktok @oaun.11"}],
+        "has_words": True,
+        "captions": [{"start_s": 0.0, "end_s": 8.0}],
+        "visual_review": {"approved": True,
+                          "reviewer": "director"},
+        "other_gate_findings": [], "waivers": [],
+        "publish": True})
+    return {"plan": plan}
+
+
+def bad_film_publish_gate():
+    """Twelve errors + one warning: no title, zero duration, a
+    1000x1000 master (neither 9:16 nor 16:9), 29 fps, a mov
+    container, no audio tracks, an unlicensed asset, a second asset
+    with no licence at all, a reference-audio asset with no source,
+    spoken words with no captions, a publish requested with no
+    human visual review, and an unresolved finding from another
+    gate — plus a waiver for a code no gate raised. BLOCKED."""
+    plan = film_publish_gate_plan({
+        "title": "", "duration_s": 0,
+        "width": 1000, "height": 1000, "fps": 29,
+        "container": "mov",
+        "audio_tracks": [],
+        "assets": [{"name": "song.mp3", "licence": "unlicensed"},
+                   {"name": "ref.mp4", "kind": "reference-audio"}],
+        "has_words": True, "captions": [],
+        "visual_review": None,
+        "other_gate_findings": [
+            {"code": "lyric-story-word-overlap",
+             "severity": "error"}],
+        "waivers": [{"code": "other-code", "reason": "x"}],
+        "publish": True})
+    return {"plan": plan}
+
+
+def warn_film_publish_gate():
+    """Two warnings, still ships: the voiceover sits at -13 LUFS
+    (outside -16..-14) and the approved visual review names no
+    reviewer — while the one blocked finding from another gate is
+    waived with a reason. publish_ready=True."""
+    plan = film_publish_gate_plan({
+        "title": "dua-rajab", "duration_s": 8.0,
+        "width": 1080, "height": 1920, "fps": 30,
+        "container": "mp4",
+        "audio_tracks": [{"kind": "voiceover",
+                          "loudness_lufs": -13.0}],
+        "assets": [{"name": "dua.mp3", "kind": "reference-audio",
+                    "licence": "reference-audio",
+                    "source": "tiktok @oaun.11"}],
+        "has_words": True,
+        "captions": [{"start_s": 0.0, "end_s": 8.0}],
+        "visual_review": {"approved": True},
+        "other_gate_findings": [{"code": "x", "severity": "error"}],
+        "waivers": [{"code": "x",
+                     "reason": "approved by director"}],
+        "publish": False})
     return {"plan": plan}
 
 
@@ -2784,6 +2863,104 @@ def _draw_lyric_story_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: the story is typed and looked.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_film_publish_gate_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the master, audio,
+    assets, captions and visual-review lines, then the findings.
+    The good dua reel ships clean; the bad panel plants twelve
+    errors and one warning. Panel height 700 fits all thirteen
+    findings plus the summary line."""
+    panel_w, panel_h = 540, 700
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - publish-ready dua reel, SHIPS"),
+             (bad, "BAD - 12 publish errors + 1 warning, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = film_publish_gate_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               "%s -- %sx%s @ %s fps, %s, %.1f s"
+               % (plan["title"] or "(no title)",
+                  plan["width"], plan["height"], plan["fps"],
+                  plan["container"], plan["duration_s"]),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in FILM_PUBLISH_GATE_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        tracks = plan["audio_tracks"]
+        d.text((ox + 16, y),
+               "audio: %d track(s)%s"
+               % (len(tracks),
+                  "".join(" %s %.1f LUFS" % (t["kind"],
+                                             t["loudness_lufs"])
+                          for t in tracks
+                          if t["loudness_lufs"] is not None)),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "assets: %d (%s)"
+               % (len(plan["assets"]),
+                  ", ".join("%s:%s" % (a["name"], a["licence"])
+                            for a in plan["assets"]) or "none"),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "captions: %d, words=%s"
+               % (len(plan["captions"]), plan["has_words"]),
+               fill=(40, 40, 40))
+        y += 22
+        review = plan["visual_review"]
+        d.text((ox + 16, y),
+               "visual review: %s"
+               % ("approved by %s" % review["reviewer"]
+                  if review and review["approved"]
+                  and review["reviewer"]
+                  else "approved" if review and review["approved"]
+                  else "not approved" if review
+                  else "none"),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "publish_ready=%s" % result["publish_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: the film is ready to publish.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -4778,6 +4955,80 @@ def main():
     story_sheet_path = os.path.join(
         OUT_DIR, "lyric_story_sheet.png")
     story_sheet.save(story_sheet_path)
+    # Section 34: the film publish gate (kanvis-video model) — a
+    # rendered film publishes only when the auto checks pass AND a
+    # human approved the final render: the master declares its
+    # container, resolution, fps and duration, audio tracks are
+    # present with loudness in -16..-14 LUFS, every asset names a
+    # licence, spoken words have captions inside the film, and every
+    # blocked finding from the other gates is fixed or waived with
+    # a reason. The good dua reel ships clean; the bad one plants
+    # twelve errors and one warning; a third case ships with two
+    # warnings — -13 LUFS audio and an approved review with no
+    # reviewer named.
+    gate_good = good_film_publish_gate()
+    gate_bad = bad_film_publish_gate()
+    gate_warn = warn_film_publish_gate()
+    print(film_publish_gate_text(gate_good["plan"]))
+    print()
+    print(film_publish_gate_text(gate_bad["plan"]))
+    print()
+    print(film_publish_gate_text(gate_warn["plan"]))
+    gate_good_result = film_publish_gate_check(gate_good["plan"])
+    assert gate_good_result["ok"] is True
+    assert gate_good_result["warnings"] == 0
+    assert gate_good_result["publish_ready"] is True
+    assert (gate_good_result["coverage"]["total"],
+            gate_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_gate_result = film_publish_gate_check(gate_bad["plan"])
+    assert bad_gate_result["errors"] == 12
+    assert bad_gate_result["warnings"] == 1
+    assert bad_gate_result["publish_ready"] is False
+    assert {f["code"] for f in bad_gate_result["findings"]} == {
+        "publish-no-title",
+        "publish-bad-duration",
+        "publish-bad-aspect",
+        "publish-bad-fps",
+        "publish-bad-container",
+        "publish-no-audio",
+        "publish-asset-blocked-licence",
+        "publish-asset-no-licence",
+        "publish-asset-no-source",
+        "publish-words-no-captions",
+        "publish-visual-missing",
+        "publish-unresolved-finding",
+        "publish-waiver-unknown-code"}
+    warn_gate_result = film_publish_gate_check(gate_warn["plan"])
+    assert warn_gate_result["ok"] is True
+    assert warn_gate_result["warnings"] == 2
+    assert warn_gate_result["publish_ready"] is True
+    assert [f["code"] for f in warn_gate_result["findings"]] == [
+        "publish-loudness-outside",
+        "publish-visual-no-reviewer"]
+    gate_wired = check_report(board, layers,
+                              publish_gate=gate_good)
+    assert gate_wired["passed"] and gate_wired["errors"] == 0
+    gate_wired_bad = check_report(board, layers,
+                                  publish_gate=gate_bad)
+    assert not gate_wired_bad["passed"] \
+        and gate_wired_bad["errors"] == 12
+    assert all(f["rule"] == "publish_gate"
+               for f in gate_wired_bad["findings"])
+    gate_reports = {
+        "good": film_publish_gate_report(gate_good["plan"]),
+        "bad": film_publish_gate_report(gate_bad["plan"]),
+        "warn": film_publish_gate_report(gate_warn["plan"]),
+    }
+    gate_report_path = os.path.join(
+        OUT_DIR, "film_publish_gate_report.json")
+    with open(gate_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(gate_reports, fh, indent=2, ensure_ascii=False)
+    print("publish gate report:", gate_report_path)
+    gate_sheet = _draw_film_publish_gate_sheet(gate_good, gate_bad)
+    gate_sheet_path = os.path.join(
+        OUT_DIR, "film_publish_gate_sheet.png")
+    gate_sheet.save(gate_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -4831,7 +5082,9 @@ def main():
                  truth_report_path,
                  truth_sheet_path,
                  story_report_path,
-                 story_sheet_path):
+                 story_sheet_path,
+                 gate_report_path,
+                 gate_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
