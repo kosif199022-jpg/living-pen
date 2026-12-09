@@ -69,6 +69,10 @@ from film_typography import (arabic_copy_check, arabic_copy_plan,
 from film_character import (gait_solver_check, gait_solver_plan,
                             gait_solver_report, gait_solver_text,
                             gait_solve)
+from film_audio import (picture_sound_delay_check,
+                        picture_sound_delay_plan,
+                        picture_sound_delay_report,
+                        picture_sound_delay_text)
 from film_export import VERTICAL_9_16, frames_to_mp4
 from film_pipeline import (director_beats_check, director_beats_frame,
                            director_beats_plan, director_beats_report,
@@ -952,6 +956,48 @@ def bad_gait():
     return {"plan": plan, "samples": bad}
 
 
+def _picture_sound_events():
+    """Two Austerlitz events: a cannon seen firing 343 m away
+    (heard exactly 1.000 s later) and a gallop 68.6 m away, 34.3 m
+    to the side (heard 0.200 s later, panned halfway right)."""
+    return [
+        {"name": "cannon", "distance_m": 343.0, "picture_time_s": 2.0,
+         "lateral_m": 0.0, "level_db": 0.0},
+        {"name": "gallop", "distance_m": 68.6, "picture_time_s": 1.0,
+         "lateral_m": 34.3, "level_db": -6.0},
+    ]
+
+
+def _picture_sound_cues(plan):
+    """Cues placed exactly where the picture says: heard time, pan
+    and level all copied from the plan's derived values."""
+    return [{"name": event["name"],
+             "heard_time_s": event["heard_time_s"],
+             "pan": event["pan"],
+             "level_db": event["heard_level_db"]}
+            for event in plan["events"]]
+
+
+def good_picture_sound():
+    """Picture-derived sound placed right: the cannon's bang lands
+    1.000 s after its flash, the gallop 0.200 s after its picture,
+    both panned and levelled by the distance -- 0 findings."""
+    plan = picture_sound_delay_plan(_picture_sound_events())
+    return {"plan": plan, "cues": _picture_sound_cues(plan)}
+
+
+def bad_picture_sound():
+    """The same picture with a wrong mix: the cannon is heard 0.5 s
+    early (on the flash, not a second later), the gallop has no cue
+    at all, and a stray 'thunder' cue names no planned event:
+    3 errors."""
+    plan = picture_sound_delay_plan(_picture_sound_events())
+    cues = [{"name": "cannon", "heard_time_s": 2.5, "pan": 0.0,
+             "level_db": -50.7},
+            {"name": "thunder", "heard_time_s": 0.5}]
+    return {"plan": plan, "cues": cues}
+
+
 def bad_oracle():
     """A rendered hero frame where 4 invariants fail: the hero is
     cut at the frame edge, a pipe blocks 38% of the hero, the
@@ -1654,6 +1700,104 @@ def _draw_gait_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: no foot under the floor, hip "
                    "93.5..98.0, knees bent, pitch in range.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_picture_sound_sheet(good, bad):
+    """Two timelines, 0..4 s: a filled circle marks when each event
+    is SEEN, a diamond when its cue is HEARD, joined by the delay
+    the distance demands. Good: both diamonds land on their derived
+    times. Bad: the cannon's diamond sits 0.5 s early, the gallop
+    has no diamond, and a stray 'thunder' diamond names nothing."""
+    panel_w, panel_h = 540, 460
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    t_max = 4.0
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - bang 1.000 s after the flash, SHIPS"),
+             (bad, "BAD - cannon 0.5 s early, gallop missing, "
+                   "stray thunder"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        d.text((ox + 16, 34),
+               "343 m/s: delay = distance / 343, pan = lateral / "
+               "distance, level -6 dB per doubling",
+               fill=(40, 40, 40))
+        x0, x1 = ox + 60, ox + 516
+
+        def tx(t):
+            return x0 + (x1 - x0) * t / t_max
+
+        for row, label in ((90, "SEEN"), (190, "HEARD")):
+            d.line([(x0, row), (x1, row)], fill=(150, 150, 150),
+                   width=1)
+            d.text((ox + 16, row - 7), label, fill=(40, 40, 40))
+            for k in range(5):
+                gx = tx(k)
+                d.line([(gx, row - 4), (gx, row + 4)],
+                       fill=(180, 180, 180), width=1)
+                d.text((gx - 6, row + 10), "%d s" % k,
+                       fill=(120, 120, 120))
+        colours = {"cannon": (38, 120, 118), "gallop": (176, 124, 31),
+                   "thunder": (190, 40, 40)}
+        for event in plan["events"]:
+            colour = colours[event["name"]]
+            sx, hx = (tx(event["picture_time_s"]),
+                      tx(event["heard_time_s"]))
+            d.line([(sx, 90), (hx, 190)], fill=colour, width=2)
+            d.ellipse([sx - 6, 84, sx + 6, 96], fill=colour)
+            d.text((sx - 20, 64), event["name"], fill=colour)
+            d.text((sx - 20, 120), "%.0f m" % event["distance_m"],
+                   fill=(40, 40, 40))
+        placed = {c["name"]: c for c in bundle.get("cues", [])}
+        planned = [e["name"] for e in plan["events"]]
+        for event in plan["events"]:
+            cue = placed.get(event["name"])
+            hx = tx(event["heard_time_s"])
+            if cue is None:
+                d.ellipse([hx - 6, 184, hx + 6, 196],
+                          outline=(190, 40, 40), width=2)
+                d.text((hx - 24, 210), "no cue",
+                       fill=(190, 40, 40))
+                continue
+            hx = tx(float(cue["heard_time_s"]))
+            colour = colours[event["name"]]
+            d.polygon([(hx, 180), (hx + 7, 190), (hx, 200),
+                       (hx - 7, 190)], fill=colour)
+            on_time = abs(float(cue["heard_time_s"])
+                          - event["heard_time_s"]) <= 1.0 / plan["fps"]
+            d.text((hx - 24, 210),
+                   "%.2f s %s" % (cue["heard_time_s"],
+                                  "OK" if on_time else "EARLY"),
+                   fill=(46, 160, 67) if on_time else (190, 40, 40))
+        for name, cue in placed.items():
+            if name not in planned:
+                hx = tx(float(cue["heard_time_s"]))
+                d.polygon([(hx, 180), (hx + 7, 190), (hx, 200),
+                           (hx - 7, 190)], fill=(190, 40, 40))
+                d.text((hx - 24, 210), "stray: %s" % name,
+                       fill=(190, 40, 40))
+        result = picture_sound_delay_check(plan, bundle.get("cues"))
+        y = 268
+        for f in result["findings"]:
+            colour = (190, 40, 40) if f["severity"] == "error" \
+                else (176, 124, 31)
+            d.text((ox + 16, y),
+                   _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                72), fill=colour)
+            y += 18
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- BLOCKED"
+                   % (result["errors"], result["warnings"]),
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: every cue heard when the picture "
+                   "says it should be.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -2520,6 +2664,53 @@ def main():
     gait_sheet_path = os.path.join(OUT_DIR,
                                    "gait_solver_sheet.png")
     gait_sheet.save(gait_sheet_path)
+    # 21. Picture-derived sound (Austerlitz sound-from-picture
+    #    model): sound travels at 343 m/s, so a cannon seen 343 m
+    #    away is heard exactly 1.000 s after its flash. The good
+    #    mix places both cues where the picture says; the bad mix
+    #    hears the cannon 0.5 s early, drops the gallop, and adds a
+    #    stray 'thunder' cue.
+    sound_good = good_picture_sound()
+    sound_bad = bad_picture_sound()
+    print(picture_sound_delay_text(sound_good["plan"],
+                                   sound_good["cues"]))
+    print()
+    print(picture_sound_delay_text(sound_bad["plan"],
+                                   sound_bad["cues"]))
+    assert picture_sound_delay_check(
+        sound_good["plan"], sound_good["cues"])["ok"] is True
+    assert picture_sound_delay_check(
+        sound_good["plan"], sound_good["cues"])["warnings"] == 0
+    bad_sound_result = picture_sound_delay_check(
+        sound_bad["plan"], sound_bad["cues"])
+    assert bad_sound_result["errors"] == 3
+    assert {f["code"] for f in bad_sound_result["findings"]} == \
+        {"picture-sound-heard-time", "picture-sound-missing-cue",
+         "picture-sound-unknown-cue"}
+    sound_wired = check_report(board, layers,
+                               picture_sound=sound_good)
+    assert sound_wired["passed"] and sound_wired["errors"] == 0
+    sound_wired_bad = check_report(board, layers,
+                                   picture_sound=sound_bad)
+    assert not sound_wired_bad["passed"] \
+        and sound_wired_bad["errors"] == 3
+    assert all(f["rule"] == "picture_sound"
+               for f in sound_wired_bad["findings"])
+    sound_reports = {
+        "good": picture_sound_delay_report(sound_good["plan"],
+                                           sound_good["cues"]),
+        "bad": picture_sound_delay_report(sound_bad["plan"],
+                                          sound_bad["cues"]),
+    }
+    sound_report_path = os.path.join(OUT_DIR,
+                                     "picture_sound_report.json")
+    with open(sound_report_path, "w", encoding="utf-8") as fh:
+        json.dump(sound_reports, fh, indent=2, ensure_ascii=False)
+    print("picture sound report:", sound_report_path)
+    sound_sheet = _draw_picture_sound_sheet(sound_good, sound_bad)
+    sound_sheet_path = os.path.join(OUT_DIR,
+                                    "picture_sound_sheet.png")
+    sound_sheet.save(sound_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -2535,7 +2726,8 @@ def main():
                  shaping_report_path, shaping_sheet_path,
                  contract_report_path, contract_sheet_path,
                  detail_report_path, detail_sheet_path,
-                 gait_report_path, gait_sheet_path):
+                 gait_report_path, gait_sheet_path,
+                 sound_report_path, sound_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

@@ -37,6 +37,12 @@ v3 (song-as-code, walzer model, MIT — model + numbers only):
   and folds its tail back into the head so the loop repeats
   seamlessly, carrying the reverb tail across the wrap.
 
+v4 (picture-derived sound, Austerlitz model — record only, ideas +
+numbers, no code copied):
+- every seen event is heard late by distance / 343 m/s, panned by
+  its lateral offset and levelled by the inverse square, so the mix
+  is checked against the picture instead of the editor's guess.
+
 All audio is float64 mono in [-1, 1] at the given sample rate until
 it is written out.
 """
@@ -122,6 +128,17 @@ __all__ = [
     "SCORE_SOUNDS",
     "SCORE_SOUND_VELOCITY",
     "SCORE_CHORD_QUALITIES",
+    # v4: picture-derived sound (Austerlitz model).
+    "picture_sound_delay_plan",
+    "picture_sound_delay_check",
+    "picture_sound_delay_report",
+    "picture_sound_delay_text",
+    "SOUND_SPEED_M_S",
+    "PICTURE_SOUND_REF_DISTANCE_M",
+    "PICTURE_SOUND_LATE_WARN_S",
+    "PICTURE_SOUND_INAUDIBLE_DB",
+    "PICTURE_SOUND_PAN_TOL",
+    "PICTURE_SOUND_LEVEL_TOL_DB",
 ]
 
 # --- v2 numbers -----------------------------------------------------------
@@ -1465,3 +1482,322 @@ def song_score_render(score, sr=44100, seed=0, tail_s=0.3):
     if peak > 1.0:
         mix = mix / peak
     return mix
+
+
+# --- v4: picture-derived sound (Austerlitz model, no licence visible --
+# record only: ideas + numbers, no code copied) -------------------------
+# A gun seen firing 343 m away is heard exactly 1.000 s later: sound
+# travels at 343 m/s, so every picture event carries its own delay,
+# pan and level at the camera. The plan derives the heard time, the
+# pan (lateral offset over distance, clamped to [-1, 1]) and the heard
+# level (inverse square: -20*log10(d / ref)) for each event; the check
+# holds the placed audio cues to those derived values within one
+# frame, so a mix that puts the bang on the flash fails here rather
+# than shipping wrong.
+SOUND_SPEED_M_S = 343.0
+PICTURE_SOUND_REF_DISTANCE_M = 1.0
+PICTURE_SOUND_LATE_WARN_S = 2.0
+PICTURE_SOUND_INAUDIBLE_DB = -60.0
+PICTURE_SOUND_PAN_TOL = 0.05
+PICTURE_SOUND_LEVEL_TOL_DB = 1.0
+
+
+def _picture_sound_event(event):
+    """Derive one event's heard time, pan and heard level.
+
+    ``event`` carries ``distance_m``, ``picture_time_s`` and the
+    optional ``lateral_m`` (0) and ``level_db`` (0, the level at the
+    source). Returns the event dict with the derived fields added.
+    """
+    distance = float(event["distance_m"])
+    delay = distance / SOUND_SPEED_M_S
+    lateral = float(event.get("lateral_m", 0.0))
+    pan = max(-1.0, min(1.0, lateral / distance))
+    ref = float(event.get("_ref_distance_m",
+                          PICTURE_SOUND_REF_DISTANCE_M))
+    level = float(event.get("level_db", 0.0)) \
+        - 20.0 * math.log10(distance / ref)
+    out = dict(event)
+    out.update({"delay_s": round(delay, 6),
+                "heard_time_s": round(float(event["picture_time_s"])
+                                      + delay, 6),
+                "pan": round(pan, 6),
+                "heard_level_db": round(level, 6)})
+    return out
+
+
+def picture_sound_delay_plan(events, fps=30,
+                             ref_distance_m=PICTURE_SOUND_REF_DISTANCE_M):
+    """Plan picture-derived sound: when each seen event is heard.
+
+    ``events`` is a list of dicts with ``name``, ``distance_m`` (the
+    camera-to-event distance, metres, > 0) and ``picture_time_s``
+    (when the event is seen, >= 0), plus the optional ``lateral_m``
+    (side offset, |lateral| <= distance, 0 = dead ahead) and
+    ``level_db`` (the level at the source, 0 = reference). Each event
+    gains ``delay_s`` (distance / 343 m/s), ``heard_time_s``,
+    ``pan`` and ``heard_level_db``. A plan with ``ok`` False names
+    the broken input instead of raising, like
+    :func:`film_character.gait_solver_plan`; the check raises on it.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors,
+            "kind": "picture_sound_delay"}
+    if not isinstance(fps, (int, float)) or isinstance(fps, bool) \
+            or not 0.0 < fps <= 240.0:
+        errors.append("fps must be in (0, 240]")
+        return plan
+    if not isinstance(ref_distance_m, (int, float)) \
+            or isinstance(ref_distance_m, bool) \
+            or ref_distance_m <= 0:
+        errors.append("ref_distance_m must be a positive number")
+        return plan
+    if not isinstance(events, (list, tuple)) or not events:
+        errors.append("events must be a non-empty list of event dicts")
+        return plan
+    seen = set()
+    derived = []
+    for i, event in enumerate(events):
+        if not isinstance(event, dict):
+            errors.append("event %d is not a dict" % i)
+            return plan
+        name = event.get("name")
+        if not isinstance(name, str) or not name:
+            errors.append("event %d has no name" % i)
+            return plan
+        if name in seen:
+            errors.append("duplicate event name %r" % name)
+            return plan
+        seen.add(name)
+        distance = event.get("distance_m")
+        if not isinstance(distance, (int, float)) \
+                or isinstance(distance, bool) or distance <= 0:
+            errors.append("event %r: distance_m must be a positive "
+                          "number" % name)
+            return plan
+        when = event.get("picture_time_s")
+        if not isinstance(when, (int, float)) \
+                or isinstance(when, bool) or when < 0:
+            errors.append("event %r: picture_time_s must be a "
+                          "non-negative number" % name)
+            return plan
+        lateral = event.get("lateral_m", 0.0)
+        if not isinstance(lateral, (int, float)) \
+                or isinstance(lateral, bool) \
+                or abs(lateral) > distance:
+            errors.append("event %r: |lateral_m| must not exceed "
+                          "distance_m" % name)
+            return plan
+        level = event.get("level_db", 0.0)
+        if not isinstance(level, (int, float)) \
+                or isinstance(level, bool):
+            errors.append("event %r: level_db must be a number" % name)
+            return plan
+        work = dict(event)
+        work["_ref_distance_m"] = float(ref_distance_m)
+        derived.append(_picture_sound_event(work))
+    for event in derived:
+        event.pop("_ref_distance_m", None)
+    plan.update({"ok": True, "fps": float(fps),
+                 "ref_distance_m": float(ref_distance_m),
+                 "speed_of_sound_m_s": SOUND_SPEED_M_S,
+                 "events": derived,
+                 "local_only": True, "paid_routes": False})
+    return plan
+
+
+def _picture_sound_validate_plan(plan):
+    """Raise ValueError unless ``plan`` is a usable picture-sound plan."""
+    if not isinstance(plan, dict) or plan.get("kind") != \
+            "picture_sound_delay":
+        raise ValueError("not a picture_sound_delay_plan dict")
+    if not plan.get("ok"):
+        raise ValueError("picture sound plan is not ok: %s"
+                         % "; ".join(plan.get("errors") or ["?"]))
+    if not isinstance(plan.get("events"), list) or not plan["events"]:
+        raise ValueError("picture sound plan has no events")
+    for i, event in enumerate(plan["events"]):
+        if not isinstance(event, dict) \
+                or not all(k in event for k in (
+                    "name", "distance_m", "picture_time_s", "delay_s",
+                    "heard_time_s", "pan", "heard_level_db")):
+            raise ValueError("plan event %d is not a derived event" % i)
+
+
+def picture_sound_delay_check(plan, cues=None):
+    """Check picture-derived sound against the placed audio cues.
+
+    With no ``cues`` the plan's own derived values are re-checked
+    (delay = distance / 343, heard = seen + delay, pan and level
+    recomputed) and the late-arrival / inaudible warnings are
+    reported. With ``cues`` -- a list of ``{name, heard_time_s,
+    pan?, level_db?}`` dicts, e.g. from the mix -- every placed cue
+    is held to its event: heard time within one frame (1/fps), pan
+    within 0.05, level within 1.0 dB. Errors: a cue for an unknown
+    event (``picture-sound-unknown-cue``), a planned event with no
+    cue (``picture-sound-missing-cue``), a heard time / pan / level
+    off its derived value. Warnings: a delay over 2 s
+    (``picture-sound-late-arrival`` -- confirm the director wants
+    the sound that late) and a heard level under -60 dB
+    (``picture-sound-inaudible``). Returns ``ok``, counts, findings
+    (one per code), cue/event counts and the longest delay.
+    Structural problems (a plan that is not ok, a malformed cue)
+    raise ValueError.
+    """
+    _picture_sound_validate_plan(plan)
+    if cues is not None:
+        if not isinstance(cues, (list, tuple)):
+            raise ValueError("cues must be a list of cue dicts")
+        for i, cue in enumerate(cues):
+            if not isinstance(cue, dict) \
+                    or not isinstance(cue.get("name"), str) \
+                    or not isinstance(cue.get("heard_time_s"),
+                                      (int, float)) \
+                    or isinstance(cue.get("heard_time_s"), bool):
+                raise ValueError("cue %d is not a {name, heard_time_s} "
+                                 "dict" % i)
+            for key in ("pan", "level_db"):
+                if key in cue and (not isinstance(cue[key],
+                                                  (int, float))
+                                   or isinstance(cue[key], bool)):
+                    raise ValueError("cue %d: %s must be a number"
+                                     % (i, key))
+    findings = {}
+
+    def _add(severity, code, message, hint):
+        findings[code] = {"severity": severity, "code": code,
+                          "message": message, "hint": hint}
+
+    frame_s = 1.0 / float(plan["fps"])
+    events = plan["events"]
+    by_name = {}
+    for event in events:
+        by_name[event["name"]] = event
+        again = _picture_sound_event(
+            dict(event, _ref_distance_m=float(plan["ref_distance_m"])))
+        for key in ("delay_s", "heard_time_s", "pan",
+                    "heard_level_db"):
+            if abs(again[key] - event[key]) > 1e-6:
+                _add("error", "picture-sound-plan",
+                     "event %r: stored %s %.6f != derived %.6f"
+                     % (event["name"], key, event[key], again[key]),
+                     "Rebuild the plan with "
+                     "picture_sound_delay_plan; do not hand-edit it.")
+                break
+        if event["delay_s"] > PICTURE_SOUND_LATE_WARN_S:
+            _add("warning", "picture-sound-late-arrival",
+                 "event %r is %.1f m away, so its sound arrives "
+                 "%.2f s after the picture"
+                 % (event["name"], event["distance_m"],
+                    event["delay_s"]),
+                 "Confirm the director wants the sound that late; "
+                 "a close-up sound under a wide shot reads as a "
+                 "mistake.")
+        if event["heard_level_db"] < PICTURE_SOUND_INAUDIBLE_DB:
+            _add("warning", "picture-sound-inaudible",
+                 "event %r arrives at %.1f dB, under the %.0f dB "
+                 "audibility floor"
+                 % (event["name"], event["heard_level_db"],
+                    PICTURE_SOUND_INAUDIBLE_DB),
+                 "Raise the source level or move the camera closer; "
+                 "at this distance the event is felt, not heard.")
+    if cues is not None:
+        placed = {}
+        unknown = []
+        for cue in cues:
+            if cue["name"] not in by_name:
+                unknown.append(cue["name"])
+            elif cue["name"] in placed:
+                raise ValueError("duplicate cue for event %r"
+                                 % cue["name"])
+            else:
+                placed[cue["name"]] = cue
+        if unknown:
+            _add("error", "picture-sound-unknown-cue",
+                 "cues for unknown events: %s"
+                 % ", ".join(sorted(set(unknown))),
+                 "Drop the stray cues or add the events to the plan.")
+        missing = [name for name in by_name if name not in placed]
+        if missing:
+            _add("error", "picture-sound-missing-cue",
+                 "no cue placed for: %s" % ", ".join(missing),
+                 "Place one cue per planned event, at its derived "
+                 "heard time.")
+        bad_time = []
+        bad_pan = []
+        bad_level = []
+        for name, cue in placed.items():
+            event = by_name[name]
+            if abs(float(cue["heard_time_s"])
+                   - event["heard_time_s"]) > frame_s:
+                bad_time.append(
+                    "%s heard %.3f s, picture says %.3f s"
+                    % (name, cue["heard_time_s"],
+                       event["heard_time_s"]))
+            if "pan" in cue and abs(float(cue["pan"])
+                                    - event["pan"]) > PICTURE_SOUND_PAN_TOL:
+                bad_pan.append(
+                    "%s pan %.2f, picture says %.2f"
+                    % (name, cue["pan"], event["pan"]))
+            if "level_db" in cue and abs(
+                    float(cue["level_db"])
+                    - event["heard_level_db"]) > PICTURE_SOUND_LEVEL_TOL_DB:
+                bad_level.append(
+                    "%s level %.1f dB, picture says %.1f dB"
+                    % (name, cue["level_db"], event["heard_level_db"]))
+        if bad_time:
+            _add("error", "picture-sound-heard-time",
+                 "; ".join(bad_time),
+                 "Heard time is picture time + distance / 343 m/s; "
+                 "a bang on the flash is wrong by the whole delay.")
+        if bad_pan:
+            _add("error", "picture-sound-pan",
+                 "; ".join(bad_pan),
+                 "Pan is the lateral offset over the distance, "
+                 "clamped to [-1, 1].")
+        if bad_level:
+            _add("error", "picture-sound-level",
+                 "; ".join(bad_level),
+                 "Heard level falls 6 dB per doubling of distance "
+                 "from the reference.")
+    found = list(findings.values())
+    errors = sum(1 for f in found if f["severity"] == "error")
+    warnings = sum(1 for f in found if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors, "warnings": warnings,
+            "cues": len(cues) if cues is not None else 0,
+            "events": len(events), "findings": found,
+            "max_delay_s": round(max(e["delay_s"] for e in events), 6),
+            "max_heard_time_s": round(
+                max(e["heard_time_s"] for e in events), 6)}
+
+
+def picture_sound_delay_report(plan, cues=None):
+    """Report for picture-derived sound: findings, pass/fail, counts
+    and the longest delay."""
+    result = picture_sound_delay_check(plan, cues)
+    return {"plan": plan, "issues": result["findings"],
+            "passes": result["ok"], "errors": result["errors"],
+            "warnings": result["warnings"],
+            "cues": result["cues"], "events": result["events"],
+            "max_delay_s": result["max_delay_s"],
+            "max_heard_time_s": result["max_heard_time_s"]}
+
+
+def picture_sound_delay_text(plan, cues=None):
+    """Picture-derived sound as readable text — one line per event."""
+    rep = picture_sound_delay_report(plan, cues)
+    lines = ["picture sound: %d event(s), %.0f m/s, max delay %.3f s"
+             % (rep["events"], plan["speed_of_sound_m_s"],
+                rep["max_delay_s"])]
+    for event in plan["events"]:
+        lines.append("  %(name)s: %(distance_m).1f m, seen "
+                     "%(picture_time_s).2f s, heard "
+                     "%(heard_time_s).2f s (+%(delay_s).3f s), "
+                     "pan %(pan)+.2f, %(heard_level_db).1f dB" % event)
+    if rep["issues"]:
+        lines.append("fails: " + "; ".join(f["message"]
+                                           for f in rep["issues"]))
+    else:
+        lines.append("No findings: every cue is heard when the "
+                     "picture says it should be.")
+    return "\n".join(lines)

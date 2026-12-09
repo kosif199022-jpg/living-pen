@@ -30,6 +30,10 @@ from film_audio import (
     parse_chord_symbol,
     parse_note_name,
     parse_song_text,
+    picture_sound_delay_check,
+    picture_sound_delay_plan,
+    picture_sound_delay_report,
+    picture_sound_delay_text,
     scratch_voice_plan,
     sfx_cue_table,
     sfx_level_for_voice,
@@ -609,6 +613,110 @@ def test_song_score_text_mentions_layers():
     assert "100.0 BPM" in text and "4.8 s" in text
     assert "melody" in text and "drums" in text and "pad" in text
     assert "duck" in text  # the pad's effect is listed
+
+
+# ------------------------------------------- picture-derived sound (v4)
+def _picture_sound_events():
+    return [
+        {"name": "cannon", "distance_m": 343.0, "picture_time_s": 2.0,
+         "lateral_m": 0.0, "level_db": 0.0},
+        {"name": "gallop", "distance_m": 68.6, "picture_time_s": 1.0,
+         "lateral_m": 34.3, "level_db": -6.0},
+    ]
+
+
+def _picture_sound_cues(plan):
+    return [{"name": event["name"],
+             "heard_time_s": event["heard_time_s"],
+             "pan": event["pan"],
+             "level_db": event["heard_level_db"]}
+            for event in plan["events"]]
+
+
+def test_picture_sound_delay_math():
+    plan = picture_sound_delay_plan(_picture_sound_events())
+    assert plan["ok"] is True
+    cannon, gallop = plan["events"]
+    assert cannon["delay_s"] == 1.0 and cannon["heard_time_s"] == 3.0
+    assert cannon["pan"] == 0.0
+    assert abs(cannon["heard_level_db"] - -50.705882) < 1e-6
+    assert gallop["delay_s"] == 0.2 and gallop["heard_time_s"] == 1.2
+    assert gallop["pan"] == 0.5
+    assert abs(gallop["heard_level_db"] - -42.726482) < 1e-6
+    assert plan["speed_of_sound_m_s"] == 343.0
+
+
+def test_picture_sound_plan_rejects_bad():
+    assert picture_sound_delay_plan([])["ok"] is False
+    assert picture_sound_delay_plan(
+        [{"name": "x", "distance_m": -1, "picture_time_s": 0}])[
+            "ok"] is False
+    assert picture_sound_delay_plan(
+        [{"name": "x", "distance_m": 10, "picture_time_s": 0,
+          "lateral_m": 11}])["ok"] is False
+    assert picture_sound_delay_plan(
+        [{"name": "x", "distance_m": 10, "picture_time_s": 0},
+         {"name": "x", "distance_m": 10, "picture_time_s": 1}])[
+            "ok"] is False
+    try:
+        picture_sound_delay_check(
+            picture_sound_delay_plan(
+                [{"name": "x", "distance_m": -1,
+                  "picture_time_s": 0}]))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("not-ok plan accepted by the check")
+
+
+def test_picture_sound_check_good_and_bad():
+    plan = picture_sound_delay_plan(_picture_sound_events())
+    good = picture_sound_delay_check(plan, _picture_sound_cues(plan))
+    assert good["ok"] is True and good["errors"] == 0 \
+        and good["warnings"] == 0
+    assert good["max_delay_s"] == 1.0 \
+        and good["max_heard_time_s"] == 3.0
+    bad = picture_sound_delay_check(plan, [
+        {"name": "cannon", "heard_time_s": 2.5, "pan": 0.0,
+         "level_db": -50.7},
+        {"name": "thunder", "heard_time_s": 0.5}])
+    assert bad["errors"] == 3
+    assert {f["code"] for f in bad["findings"]} == \
+        {"picture-sound-heard-time", "picture-sound-missing-cue",
+         "picture-sound-unknown-cue"}
+
+
+def test_picture_sound_check_pan_level_and_warnings():
+    plan = picture_sound_delay_plan(_picture_sound_events())
+    cues = _picture_sound_cues(plan)
+    cues[1]["pan"] = -0.5
+    result = picture_sound_delay_check(plan, cues)
+    assert {f["code"] for f in result["findings"]} == \
+        {"picture-sound-pan"}
+    cues[1]["pan"] = 0.5
+    cues[1]["level_db"] = -30.0
+    result = picture_sound_delay_check(plan, cues)
+    assert {f["code"] for f in result["findings"]} == \
+        {"picture-sound-level"}
+    far = picture_sound_delay_plan(
+        [{"name": "far", "distance_m": 1200.0, "picture_time_s": 0.0}])
+    result = picture_sound_delay_check(far)
+    assert result["warnings"] == 2
+    assert {f["code"] for f in result["findings"]} == \
+        {"picture-sound-late-arrival", "picture-sound-inaudible"}
+
+
+def test_picture_sound_report_and_text():
+    plan = picture_sound_delay_plan(_picture_sound_events())
+    cues = _picture_sound_cues(plan)
+    report = picture_sound_delay_report(plan, cues)
+    assert report["passes"] is True and report["events"] == 2
+    text = picture_sound_delay_text(plan, cues)
+    assert "343 m/s" in text and "cannon" in text and "gallop" in text
+    assert "3.00 s" in text and "No findings" in text
+    bad_text = picture_sound_delay_text(
+        plan, [{"name": "cannon", "heard_time_s": 2.5}])
+    assert "fails:" in bad_text
 
 
 if __name__ == "__main__":

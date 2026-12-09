@@ -2540,7 +2540,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      kinetic_words=None, arabic_copy=None,
                      enhanced_lrc=None, whiteboard_paint=None,
                      arabic_shaping=None, shot_frame_contract=None,
-                     surface_detail=None, gait=None):
+                     surface_detail=None, gait=None,
+                     picture_sound=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2654,6 +2655,13 @@ def check_storyboard(board, layers=(), shot_tests=None,
     the ground, hip between 75% and 100% of the leg, knee flex in
     (0, 150], foot pitch within +/-45 deg, and hip-to-foot reach
     within the leg.
+    ``picture_sound`` is a dict with a ``plan`` (a
+    :func:`film_audio.picture_sound_delay_plan` dict) and optional
+    ``cues`` (a list of ``{name, heard_time_s, pan?, level_db?}``
+    dicts); when given, the picture-derived sound gates shipping:
+    every cue is heard at picture time + distance / 343 m/s, panned
+    by its lateral offset and levelled by the inverse square, within
+    one frame, 0.05 pan and 1.0 dB.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2860,6 +2868,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "gait", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if picture_sound is not None:
+        from film_audio import picture_sound_delay_check
+        bundle = picture_sound
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "picture_sound must be a dict with a plan and "
+                "optional cues")
+        for finding in picture_sound_delay_check(
+                bundle["plan"], bundle.get("cues"))["findings"]:
+            findings.append(Finding(
+                "picture_sound", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2876,7 +2897,8 @@ def check_report(board, layers=(), shot_tests=None,
                  arabic_copy=None, enhanced_lrc=None,
                  whiteboard_paint=None, arabic_shaping=None,
                  shot_frame_contract=None,
-                 surface_detail=None, gait=None) -> dict:
+                 surface_detail=None, gait=None,
+                 picture_sound=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2900,7 +2922,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 arabic_shaping=arabic_shaping,
                                 shot_frame_contract=shot_frame_contract,
                                 surface_detail=surface_detail,
-                                gait=gait)
+                                gait=gait,
+                                picture_sound=picture_sound)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

@@ -2311,6 +2311,50 @@ def test_gait_rejects_non_bundle():
             gait={"plan": {"kind": "nope"}})
 
 
+def test_picture_sound_wired_good_passes_bad_blocks():
+    from film_audio import picture_sound_delay_plan
+    plan = picture_sound_delay_plan([
+        {"name": "cannon", "distance_m": 343.0, "picture_time_s": 2.0,
+         "lateral_m": 0.0, "level_db": 0.0},
+        {"name": "gallop", "distance_m": 68.6, "picture_time_s": 1.0,
+         "lateral_m": 34.3, "level_db": -6.0},
+    ])
+    cues = [{"name": event["name"],
+             "heard_time_s": event["heard_time_s"],
+             "pan": event["pan"],
+             "level_db": event["heard_level_db"]}
+            for event in plan["events"]]
+    report = check_report(_rel_board(),
+                          picture_sound={"plan": plan, "cues": cues})
+    assert report["passed"] and report["errors"] == 0
+    bad = [{"name": "cannon", "heard_time_s": 2.5, "pan": 0.0,
+            "level_db": -50.7},
+           {"name": "thunder", "heard_time_s": 0.5}]
+    report = check_report(_rel_board(),
+                          picture_sound={"plan": plan, "cues": bad})
+    assert not report["passed"] and report["errors"] == 3
+    assert all(f["rule"] == "picture_sound"
+               for f in report["findings"])
+    assert any("picture-sound-heard-time" in f["message"]
+               for f in report["findings"])
+    assert any("picture-sound-missing-cue" in f["message"]
+               for f in report["findings"])
+    assert any("picture-sound-unknown-cue" in f["message"]
+               for f in report["findings"])
+
+
+def test_picture_sound_rejects_non_bundle():
+    from film_audio import picture_sound_delay_plan
+    plan = picture_sound_delay_plan([
+        {"name": "cannon", "distance_m": 343.0,
+         "picture_time_s": 2.0}])
+    _raises(ValueError, "must be a dict with a plan and optional",
+            check_report, _rel_board(), picture_sound={"cues": []})
+    _raises(ValueError, "not a picture_sound_delay_plan dict",
+            check_report, _rel_board(),
+            picture_sound={"plan": {"kind": "nope"}})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
