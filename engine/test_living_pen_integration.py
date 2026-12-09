@@ -25,9 +25,16 @@ import think_framework
 from risk_gate import CheckpointRequired, RiskLevel
 
 
+_ROSE_CLI = Path(__file__).with_name("rose.py")
+
+
+@unittest.skipUnless(_ROSE_CLI.exists(),
+                     "rose.py CLI is not shipped in this tree "
+                     "(skill subset); the registration check runs "
+                     "where rose.py exists")
 class PenCLIRegistrationTests(unittest.TestCase):
     def test_pen_cli_preserves_merged_commands(self):
-        cli = Path(__file__).with_name("rose.py")
+        cli = _ROSE_CLI
         for command in ("frame-exchange", "kosif-fusion", "native-wave2",
                         "workforce-verify"):
             with self.subTest(command=command):
