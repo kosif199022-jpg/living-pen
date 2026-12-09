@@ -135,6 +135,16 @@ from film_check import (
     LIP_SYNC_VISEMES,
     LIP_SYNC_VOWEL_VISEME,
     LIP_SYNC_ARABIC_VOWEL,
+    expression_sheet_check,
+    expression_sheet_coverage,
+    expression_sheet_plan,
+    expression_sheet_report,
+    expression_sheet_text,
+    EXPRESSION_SHEET_GUARANTEES,
+    EXPRESSION_SHEET_NAMES,
+    EXPRESSION_SHEET_VOWEL_BOXES,
+    EXPRESSION_SHEET_ALIGN_TOL,
+    EXPRESSION_SHEET_DISTINCT_TOL,
     render_oracle_check,
     render_oracle_plan,
     render_oracle_report,
@@ -2630,6 +2640,113 @@ def warn_lip_sync():
         "silence": silence,
         "blinks": [{"start": 0.45, "end": 0.57},
                    {"start": 0.60, "end": 0.72}],
+        "accepted": []})
+    return {"plan": plan}
+
+
+_EXPRESSION_SHEET_BASE = {"eye_x": 0.42, "eye_y": 0.30,
+                          "mouth_x": 0.50, "mouth_y": 0.62}
+
+
+def _expression_sheet_probe():
+    """The seven expression sheets, generated from the vowel
+    boxes — never hand-declared: each vowel mouth takes its
+    box's centre, the closed mouth is shut, the eyes-closed
+    sheet's eyes are shut and every other sheet's eyes are
+    open, and every sheet shares the same anchors. The gate
+    then checks these generated sheets against its own box
+    table, so a wrong probe centre is caught by the gate, not
+    hidden by it."""
+    sheets = [{"name": "eyes_closed", "eye_open": 0.0,
+               "mouth_open": 0.0, "mouth_width": 0.45,
+               **_EXPRESSION_SHEET_BASE},
+              {"name": "mouth_closed", "eye_open": 1.0,
+               "mouth_open": 0.0, "mouth_width": 0.45,
+               **_EXPRESSION_SHEET_BASE}]
+    for v in ("a", "e", "i", "o", "u"):
+        lo_o, hi_o, lo_w, hi_w = \
+            EXPRESSION_SHEET_VOWEL_BOXES[v]
+        sheets.append({"name": "mouth_" + v, "eye_open": 1.0,
+                       "mouth_open": (lo_o + hi_o) / 2.0,
+                       "mouth_width": (lo_w + hi_w) / 2.0,
+                       **_EXPRESSION_SHEET_BASE})
+    return sheets
+
+
+def good_expression_sheet():
+    """Seven sheets from the probe: every vowel mouth at its
+    box centre, the closed mouth shut, the eyes-closed
+    sheet's eyes shut and every other sheet's eyes open, all
+    anchors shared, and the track uses all seven sheets for
+    the vowels a/e/o. 0 findings,
+    expression_sheet_ready=True, SHIPS."""
+    sheets = _expression_sheet_probe()
+    plan = expression_sheet_plan({
+        "film": {"name": "dua-reel-v3"},
+        "character": {"name": "girl"},
+        "sheets": sheets,
+        "vowels": [{"vowel": "a"}, {"vowel": "e"},
+                   {"vowel": "o"}],
+        "used": list(EXPRESSION_SHEET_NAMES),
+        "accepted": []})
+    return {"plan": plan}
+
+
+def bad_expression_sheet():
+    """Twelve errors + one warning: no film name, the mouth_o
+    sheet missing, an unknown "mouth_smile" sheet, the
+    mouth_e anchors drifted 0.04, the mouth_i and mouth_e
+    mouths identical, the mouth_a mouth too closed for a, the
+    mouth_u mouth too wide for u, the mouth-closed sheet's
+    mouth open 0.30, the eyes-closed sheet's eyes open 0.60,
+    the mouth_a sheet's eyes open only 0.40, the track
+    needing the missing o vowel and an unknown "x" vowel —
+    plus a warning for the mouth_u sheet never being used.
+    BLOCKED."""
+    sheets = _expression_sheet_probe()
+    by = {s["name"]: s for s in sheets}
+    by["mouth_e"]["eye_x"] = 0.46
+    by["mouth_a"]["mouth_open"] = 0.50
+    by["mouth_a"]["mouth_width"] = 0.55
+    by["mouth_a"]["eye_open"] = 0.40
+    by["mouth_u"]["mouth_width"] = 0.85
+    by["mouth_e"]["mouth_open"] = 0.45
+    by["mouth_e"]["mouth_width"] = 0.85
+    by["mouth_i"]["mouth_open"] = 0.45
+    by["mouth_i"]["mouth_width"] = 0.85
+    by["mouth_closed"]["mouth_open"] = 0.30
+    by["eyes_closed"]["eye_open"] = 0.60
+    sheets = [s for s in sheets if s["name"] != "mouth_o"]
+    sheets.append({"name": "mouth_smile", "eye_open": 1.0,
+                   "mouth_open": 0.5, "mouth_width": 0.5,
+                   **_EXPRESSION_SHEET_BASE})
+    plan = expression_sheet_plan({
+        "film": {"name": ""},
+        "character": {"name": "girl"},
+        "sheets": sheets,
+        "vowels": [{"vowel": "a"}, {"vowel": "e"},
+                   {"vowel": "o"}, {"vowel": "x"}],
+        "used": ["eyes_closed", "mouth_closed", "mouth_a",
+                 "mouth_i", "mouth_e"],
+        "accepted": []})
+    return {"plan": plan}
+
+
+def warn_expression_sheet():
+    """Two warnings, still ships: the mouth_o mouth sits 0.02
+    from its vowel box edge, and the mouth_u sheet is never
+    used by the track. expression_sheet_ready=True."""
+    sheets = _expression_sheet_probe()
+    by = {s["name"]: s for s in sheets}
+    by["mouth_o"]["mouth_open"] = 0.78
+    plan = expression_sheet_plan({
+        "film": {"name": "dua-reel-v3"},
+        "character": {"name": "girl"},
+        "sheets": sheets,
+        "vowels": [{"vowel": "a"}, {"vowel": "e"},
+                   {"vowel": "o"}],
+        "used": ["eyes_closed", "mouth_closed", "mouth_a",
+                 "mouth_i", "mouth_e", "mouth_o"],
         "accepted": []})
     return {"plan": plan}
 
@@ -5237,6 +5354,99 @@ def _draw_cartoon_timing_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: every key lands on the grid.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_expression_sheet_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the film,
+    character/sheets, anchors/vowels/used and ready lines,
+    then the findings. The good line is generated from the
+    vowel boxes by the probe; the bad panel plants twelve
+    errors and one warning. Panel height 780 fits all thirteen
+    findings plus the summary line."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - seven sheets, one character, SHIPS"),
+             (bad, "BAD - 12 expression-sheet errors + 1 "
+              "warning, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = expression_sheet_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s"
+                            % (plan["film"]["name"] or "unnamed"),
+                            62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in EXPRESSION_SHEET_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        character = plan["character"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "character: %s, %d sheets"
+                   % (character.get("name") or "?",
+                      len(plan["sheets"])),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "anchors: eye (%.2f, %.2f), mouth (%.2f, %.2f)"
+                   % (_EXPRESSION_SHEET_BASE["eye_x"],
+                      _EXPRESSION_SHEET_BASE["eye_y"],
+                      _EXPRESSION_SHEET_BASE["mouth_x"],
+                      _EXPRESSION_SHEET_BASE["mouth_y"]),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "vowels: %d, used sheets: %d"
+                   % (len(plan["vowels"]), len(plan["used"])),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "expression_sheet_ready=%s"
+               % result["expression_sheet_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: one character, seven sheets.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -8297,6 +8507,91 @@ def main():
     sync_sheet_path = os.path.join(
         OUT_DIR, "film_lip_sync_sheet.png")
     sync_sheet.save(sync_sheet_path)
+    # Section 46: the expression-sheet gate (PachiPakuGen
+    # model) — all seven sheets present, each once, the eye
+    # and mouth anchors at the same place on every sheet,
+    # every vowel mouth different from the closed mouth and
+    # from every other vowel mouth, each vowel mouth inside
+    # its vowel's (open, width) box and the closed mouth shut,
+    # the eyes-closed sheet's eyes shut and every other
+    # sheet's eyes open, and every vowel the track needs
+    # covered with every sheet used. The good line is
+    # generated from the vowel boxes by the probe; the bad one
+    # plants twelve errors and one warning; a third case ships
+    # with two warnings — a mouth 0.02 from its box edge and
+    # an unused sheet.
+    expr_good = good_expression_sheet()
+    expr_bad = bad_expression_sheet()
+    expr_warn = warn_expression_sheet()
+    print(expression_sheet_text(expr_good["plan"]))
+    print()
+    print(expression_sheet_text(expr_bad["plan"]))
+    print()
+    print(expression_sheet_text(expr_warn["plan"]))
+    assert len(expr_good["plan"]["sheets"]) == 7
+    expr_good_result = expression_sheet_check(expr_good["plan"])
+    assert expr_good_result["ok"] is True
+    assert expr_good_result["warnings"] == 0
+    assert expr_good_result["expression_sheet_ready"] is True
+    assert expr_good_result["complete"] is True
+    assert expr_good_result["used_present"] is True
+    assert (expr_good_result["coverage"]["total"],
+            expr_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_expr_result = expression_sheet_check(expr_bad["plan"])
+    assert bad_expr_result["errors"] == 12
+    assert bad_expr_result["warnings"] == 1
+    assert bad_expr_result["expression_sheet_ready"] is False
+    assert bad_expr_result["complete"] is False
+    assert bad_expr_result["used_present"] is True
+    assert {f["code"] for f in bad_expr_result["findings"]} == {
+        "expression-sheet-no-film",
+        "expression-sheet-missing",
+        "expression-sheet-unknown",
+        "expression-sheet-anchor-drift",
+        "expression-sheet-not-distinct",
+        "expression-sheet-vowel-shape",
+        "expression-sheet-mouth-not-closed",
+        "expression-sheet-eyes-not-closed",
+        "expression-sheet-eyes-not-open",
+        "expression-sheet-vowel-uncovered",
+        "expression-sheet-unknown-vowel",
+        "expression-sheet-unused"}
+    warn_expr_result = expression_sheet_check(expr_warn["plan"])
+    assert warn_expr_result["ok"] is True
+    assert warn_expr_result["warnings"] == 2
+    assert warn_expr_result["expression_sheet_ready"] is True
+    assert warn_expr_result["complete"] is True
+    assert warn_expr_result["used_present"] is True
+    assert warn_expr_result["waived"] == []
+    assert [f["code"] for f in warn_expr_result["findings"]] == [
+        "expression-sheet-vowel-edge",
+        "expression-sheet-unused"]
+    expr_wired = check_report(board, layers,
+                              expression_sheet=expr_good)
+    assert expr_wired["passed"] \
+        and expr_wired["errors"] == 0
+    expr_wired_bad = check_report(
+        board, layers, expression_sheet=expr_bad)
+    assert not expr_wired_bad["passed"] \
+        and expr_wired_bad["errors"] == 12
+    assert all(f["rule"] == "expression_sheet"
+               for f in expr_wired_bad["findings"])
+    expr_reports = {
+        "good": expression_sheet_report(expr_good["plan"]),
+        "bad": expression_sheet_report(expr_bad["plan"]),
+        "warn": expression_sheet_report(expr_warn["plan"]),
+    }
+    expr_report_path = os.path.join(
+        OUT_DIR, "film_expression_sheet_report.json")
+    with open(expr_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(expr_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("expression_sheet report:", expr_report_path)
+    expr_sheet = _draw_expression_sheet_sheet(expr_good, expr_bad)
+    expr_sheet_path = os.path.join(
+        OUT_DIR, "film_expression_sheet_sheet.png")
+    expr_sheet.save(expr_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -8374,7 +8669,9 @@ def main():
                  timing_report_path,
                  timing_sheet_path,
                  sync_report_path,
-                 sync_sheet_path):
+                 sync_sheet_path,
+                 expr_report_path,
+                 expr_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
