@@ -390,6 +390,21 @@ __all__ = [
     "AVATAR_PACKAGE_FORMAT",
     "AVATAR_PACKAGE_VERSIONS",
     "AVATAR_PACKAGE_LANDMARKS",
+    # viseme-track gate (OpenFaceFX model, 2026-12-10).
+    "viseme_track_plan",
+    "viseme_track_check",
+    "viseme_track_report",
+    "viseme_track_text",
+    "viseme_track_coverage",
+    "VISEME_TRACK_GUARANTEES",
+    "VISEME_TRACK_VISEMES",
+    "VISEME_TRACK_FPS",
+    "VISEME_TRACK_MAX_SLOPE",
+    "VISEME_TRACK_SLOPE_WARN",
+    "VISEME_TRACK_RDP_TOL",
+    "VISEME_TRACK_RDP_WARN",
+    "VISEME_TRACK_SPAN_TOL_S",
+    "VISEME_TRACK_UNUSED_MAX",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -10034,6 +10049,503 @@ def avatar_package_coverage():
                  "characters_v23 job"}]}
 
 
+# --- viseme-track gate (OpenFaceFX model, 2026-12-10) ----------------------
+# OpenFaceFX turns audio + transcript into a 15-viseme (Oculus/Meta)
+# animation track: sparse [time, value] keyframes per viseme channel,
+# 60 fps, weights in [0, 1], written as track.json — phoneme to
+# viseme, Cohen-Massaro dominance blending so mouth shapes flow
+# into each other instead of switching, and Ramer-Douglas-Peucker
+# thinning into sparse engine-friendly curves. Model + contract
+# only, no code copied.
+VISEME_TRACK_GUARANTEES = (
+    ("vocabulary", "every channel names one of the fifteen "
+     "Oculus/Meta visemes, each once"),
+    ("range", "every keyframe weight is in 0..1 and every "
+     "keyframe time is inside the scene"),
+    ("ordered", "the keyframes on every channel run in "
+     "strictly increasing time"),
+    ("coverage", "the track declares its film, character and "
+     "duration, has at least one channel, and every channel "
+     "spans the whole scene"),
+    ("coarticulation", "mouth shapes flow into each other "
+     "instead of switching — no channel jumps faster than "
+     "the Cohen-Massaro slope limit"),
+    ("sparse", "no keyframe is redundant — RDP thinning "
+     "would have removed it"),
+)
+
+# The fifteen Oculus/Meta visemes, in OpenFaceFX order.
+VISEME_TRACK_VISEMES = ("sil", "PP", "FF", "TH", "DD", "kk", "CH",
+                        "SS", "nn", "RR", "aa", "E", "I", "O", "U")
+VISEME_TRACK_FPS = 60
+# A channel may not change faster than 15/s: 0 -> 1 takes at
+# least four frames at 60 fps (Cohen-Massaro dominance
+# blending); past 12/s warns.
+VISEME_TRACK_MAX_SLOPE = 15.0
+VISEME_TRACK_SLOPE_WARN = 12.0
+# A middle keyframe within 0.02 of the straight line between
+# its neighbours is redundant (RDP thinning would have
+# removed it); within 0.05 warns.
+VISEME_TRACK_RDP_TOL = 0.02
+VISEME_TRACK_RDP_WARN = 0.05
+# A channel spans the scene when its first keyframe is within
+# 0.05 s of the start and its last within 0.05 s of the end.
+VISEME_TRACK_SPAN_TOL_S = 0.05
+# A channel whose weight never rises past 0.05 never moves
+# the mouth.
+VISEME_TRACK_UNUSED_MAX = 0.05
+
+
+def _viseme_track_raw_findings(d):
+    """Raw findings before acceptance is applied, plus whether
+    the track is complete (film, character and duration
+    declared, at least one channel, every channel with
+    keyframes spanning the scene) and whether the track moves
+    at least one mouth (acceptance waives by exact code, so
+    the raw list decides which codes are real)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    if not str(film.get("name", "") or "").strip():
+        add("viseme-track-no-film", "error",
+            "no film name is declared",
+            "name the film this check reads", "coverage")
+    character = d.get("character")
+    character = character if isinstance(character, dict) else {}
+    if not str(character.get("name", "") or "").strip():
+        add("viseme-track-no-character", "error",
+            "no character name is declared",
+            "name the character whose track this is",
+            "coverage")
+    duration = _seek_t_num(d.get("duration"))
+    if duration is None or duration <= 0:
+        add("viseme-track-no-duration", "error",
+            "no usable scene duration is declared (%r)"
+            % (d.get("duration"),),
+            "declare the scene duration in seconds",
+            "coverage")
+        duration = None
+    raw_channels = d.get("channels")
+    raw_channels = raw_channels if isinstance(raw_channels,
+                                              list) else []
+    channels = []
+    for c in raw_channels:
+        c = c if isinstance(c, dict) else {}
+        keys = []
+        raw_keys = c.get("keyframes")
+        raw_keys = raw_keys if isinstance(raw_keys, list) else []
+        for k in raw_keys:
+            if isinstance(k, (list, tuple)) and len(k) == 2:
+                keys.append([_seek_t_num(k[0]),
+                             _seek_t_num(k[1])])
+            else:
+                keys.append([None, None])
+        channels.append({"viseme": c.get("viseme"),
+                         "keyframes": keys})
+    if not channels:
+        add("viseme-track-no-channels", "error",
+            "no viseme channel is declared",
+            "declare at least one of the fifteen visemes",
+            "coverage")
+    first = {}
+    for c in channels:
+        v = c["viseme"]
+        if v not in VISEME_TRACK_VISEMES:
+            add("viseme-track-unknown-viseme", "error",
+                "channel %r is not one of the fifteen visemes"
+                % (v,),
+                "name channels sil, PP, FF, TH, DD, kk, CH, "
+                "SS, nn, RR, aa, E, I, O, U", "vocabulary")
+        elif v in first:
+            add("viseme-track-duplicate", "error",
+                "the %s channel is declared twice" % v,
+                "declare each viseme channel once",
+                "vocabulary")
+        else:
+            first[v] = c
+    complete = bool(str(film.get("name", "") or "").strip()
+                    and str(character.get("name", "") or "")
+                    .strip() and duration is not None
+                    and channels)
+    used_present = False
+    for v, c in first.items():
+        keys = c["keyframes"]
+        if not keys:
+            add("viseme-track-no-keyframes", "error",
+                "the %s channel has no keyframes" % v,
+                "give every channel at least one keyframe",
+                "coverage")
+            complete = False
+            continue
+        for t, w in keys:
+            if t is None or w is None:
+                add("viseme-track-bad-keyframe", "error",
+                    "the %s channel has a keyframe that is "
+                    "not a [time, weight] pair" % v,
+                    "write every keyframe as [time, weight] "
+                    "numbers", "range")
+            elif not 0.0 <= w <= 1.0:
+                add("viseme-track-bad-weight", "error",
+                    "the %s channel has weight %.2f — outside "
+                    "0..1" % (v, w),
+                    "keep every weight in 0..1", "range")
+            elif duration is not None \
+                    and not 0.0 <= t <= duration:
+                add("viseme-track-bad-time", "error",
+                    "the %s channel has a keyframe at %.2f s "
+                    "— outside the %.2f s scene" % (v, t,
+                                                    duration),
+                    "keep every keyframe inside the scene",
+                    "range")
+        # A bad keyframe is an error of its own (waivable);
+        # completeness is structural only — film, character
+        # and duration declared, every channel with keyframes
+        # spanning the scene — so a bad value never touches
+        # it, the way the expression-sheet gate's completeness
+        # ignores bad numbers. The slope and thinning checks
+        # below need numbers, so they run only when the times
+        # and weights are usable; the span check still runs
+        # when the times are usable.
+        times_ok = all(t is not None for t, _ in keys)
+        weights_ok = all(w is not None for _, w in keys)
+        ordered = times_ok and all(
+            keys[i][0] < keys[i + 1][0]
+            for i in range(len(keys) - 1))
+        if times_ok and not ordered:
+            add("viseme-track-unordered", "error",
+                "the %s channel's keyframes do not run in "
+                "strictly increasing time" % v,
+                "sort every channel's keyframes by time",
+                "ordered")
+        if duration is not None and times_ok:
+            if keys[0][0] > VISEME_TRACK_SPAN_TOL_S \
+                    or keys[-1][0] < duration \
+                    - VISEME_TRACK_SPAN_TOL_S:
+                add("viseme-track-not-spanning", "error",
+                    "the %s channel runs %.2f-%.2f s but the "
+                    "scene is %.2f s — it does not span the "
+                    "scene" % (v, keys[0][0], keys[-1][0],
+                               duration),
+                    "start every channel at the scene start "
+                    "and end it at the scene end", "coverage")
+                complete = False
+        if weights_ok and any(w > VISEME_TRACK_UNUSED_MAX
+                              for _, w in keys):
+            used_present = True
+        if ordered and times_ok and weights_ok:
+            for (t0, w0), (t1, w1) in zip(keys, keys[1:]):
+                slope = abs(w1 - w0) / (t1 - t0)
+                if slope > VISEME_TRACK_MAX_SLOPE:
+                    add("viseme-track-hard-cut", "error",
+                        "the %s channel jumps %.2f in %.2f s "
+                        "(%.1f/s) — past the %.1f/s "
+                        "coarticulation limit"
+                        % (v, abs(w1 - w0), t1 - t0, slope,
+                           VISEME_TRACK_MAX_SLOPE),
+                        "let mouth shapes flow into each "
+                        "other — ramp over at least four "
+                        "frames", "coarticulation")
+                elif slope > VISEME_TRACK_SLOPE_WARN:
+                    add("viseme-track-steep", "warning",
+                        "the %s channel jumps %.2f in %.2f s "
+                        "(%.1f/s) — close to the %.1f/s "
+                        "coarticulation limit"
+                        % (v, abs(w1 - w0), t1 - t0, slope,
+                           VISEME_TRACK_MAX_SLOPE),
+                        "keep ramps clear of the slope limit",
+                        "coarticulation")
+            for i in range(1, len(keys) - 1):
+                t0, w0 = keys[i - 1]
+                t1, w1 = keys[i]
+                t2, w2 = keys[i + 1]
+                line = w0 + (w2 - w0) * (t1 - t0) / (t2 - t0)
+                dev = abs(w1 - line)
+                if dev <= VISEME_TRACK_RDP_TOL + 1e-9:
+                    add("viseme-track-redundant", "error",
+                        "the %s keyframe at %.2f s sits %.3f "
+                        "from its neighbours' line — RDP "
+                        "thinning would have removed it"
+                        % (v, t1, dev),
+                        "drop keyframes that add nothing to "
+                        "the curve", "sparse")
+                elif dev <= VISEME_TRACK_RDP_WARN + 1e-9:
+                    add("viseme-track-near-redundant", "warning",
+                        "the %s keyframe at %.2f s sits %.3f "
+                        "from its neighbours' line — nearly "
+                        "redundant" % (v, t1, dev),
+                        "keep keyframes clear of their "
+                        "neighbours' line", "sparse")
+        if weights_ok \
+                and max(w for _, w in keys) \
+                <= VISEME_TRACK_UNUSED_MAX:
+            add("viseme-track-unused", "warning",
+                "the %s channel never rises past %.2f — it "
+                "never moves the mouth"
+                % (v, VISEME_TRACK_UNUSED_MAX),
+                "drop channels that never move, or drive "
+                "them", "coverage")
+    return findings, complete, used_present
+
+
+def _viseme_track_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives completeness or use —
+    ``viseme_track_ready`` still needs a declared film,
+    character and duration, at least one channel spanning
+    the scene, and at least one keyframe that moves a
+    mouth."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("viseme-track-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("viseme-track-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "render" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _viseme_track_evaluate(d):
+    """Final findings, waived codes and the completeness/use
+    flags for a viseme-track dict (shared by the plan and
+    the check, so the check re-derives them instead of
+    trusting the plan's own list)."""
+    raw, complete, used_present = \
+        _viseme_track_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _viseme_track_apply_accepted(raw, accepted)
+    return final, waived, complete, used_present
+
+
+def _viseme_track_findings(d):
+    """Final findings for a viseme-track dict (plan/check
+    shape)."""
+    return _viseme_track_evaluate(d)[0]
+
+
+def _viseme_track_normalise(d):
+    """Normalise a raw viseme-track dict into the plan's
+    stored shape; findings are computed from this shape,
+    never from the raw dict, so the check can re-derive them.
+    A missing film, character, duration or channel stays an
+    empty dict, None or an empty list, so the missing-record
+    error still fires."""
+    if not isinstance(d, dict):
+        raise ValueError("viseme_track must be a dict")
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    character = d.get("character")
+    character = character if isinstance(character, dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    channels = []
+    for c in d.get("channels", []) or []:
+        c = c if isinstance(c, dict) else {}
+        keys = []
+        for k in c.get("keyframes", []) or []:
+            if isinstance(k, (list, tuple)) and len(k) == 2:
+                keys.append([_seek_t_num(k[0]),
+                             _seek_t_num(k[1])])
+            else:
+                keys.append([None, None])
+        channels.append({"viseme": c.get("viseme"),
+                         "keyframes": keys})
+    return {
+        "film": {"name": film.get("name")},
+        "character": {"name": character.get("name")},
+        "duration": _seek_t_num(d.get("duration")),
+        "channels": channels,
+        "accepted": accepted}
+
+
+def viseme_track_plan(d):
+    """Plan the viseme-track gate for a code-drawn scene
+    (OpenFaceFX model: audio + transcript become a 15-viseme
+    animation track — sparse [time, value] keyframes per
+    viseme channel at 60 fps, weights in [0, 1], written as
+    track.json; model + contract only, no code copied).
+
+    ``d`` is a dict: {"film": {"name"}, "character": {"name"},
+    "duration": seconds, "channels": [{"viseme", "keyframes":
+    [[time, weight], ...]}] (one channel per viseme — sil,
+    PP, FF, TH, DD, kk, CH, SS, nn, RR, aa, E, I, O, U),
+    "accepted": [{"code", "reason"}]}. Every channel must
+    name one of the fifteen visemes, each once; every weight
+    must be in 0..1 and every time inside the scene; the
+    keyframes on every channel must run in strictly
+    increasing time; the track must declare its film,
+    character and duration, have at least one channel, and
+    every channel must span the whole scene (first keyframe
+    within 0.05 s of the start, last within 0.05 s of the
+    end); no channel may jump faster than 15/s — mouth
+    shapes flow into each other (Cohen-Massaro dominance
+    blending), so 0 -> 1 takes at least four frames at
+    60 fps (past 12/s warns); and no keyframe may be
+    redundant — a middle keyframe within 0.02 of the
+    straight line between its neighbours is one RDP thinning
+    would have removed (within 0.05 warns). A channel whose
+    weight never rises past 0.05 never moves the mouth and
+    warns. Errors block accepting the film. A finding is
+    waived only when an acceptance names its exact code with
+    a reason; ``viseme_track_ready`` is true only when
+    there are no errors AND the film, character and duration
+    are declared AND at least one channel spans the scene
+    AND at least one keyframe moves a mouth — auto checks
+    alone never accept a film with no track or a flat track.
+
+    This gate checks the declared contract evidence; it does
+    not measure audio itself. The track measurements in the
+    demo are generated from the spoken words by a probe, not
+    hand-declared: the probe takes each letter's viseme from
+    its own table and ramps each cue over four frames, so a
+    wrong probe rule is caught by the gate's own viseme
+    table, not hidden by it.
+    """
+    normalised = _viseme_track_normalise(d)
+    findings, waived, complete, used_present = \
+        _viseme_track_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "viseme_track", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "viseme_track_ready": errors == 0 and complete
+        and used_present,
+        "complete": complete,
+        "used_present": used_present})
+    return normalised
+
+
+def viseme_track_check(plan):
+    """Validate a :func:`viseme_track_plan` dict; findings
+    are re-derived from the stored viseme-track dict, never
+    trusted from the plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "viseme_track":
+        raise ValueError("not a viseme_track_plan dict")
+    findings, waived, complete, used_present = \
+        _viseme_track_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "viseme_track_ready": errors == 0 and complete
+            and used_present,
+            "complete": complete,
+            "used_present": used_present,
+            "coverage": viseme_track_coverage()}
+
+
+def viseme_track_report(plan):
+    """Gate result + per-code counts for one viseme-track
+    plan."""
+    result = viseme_track_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = viseme_track_text(plan)
+    return result
+
+
+def viseme_track_text(plan):
+    """One-line summary + one line per finding."""
+    result = viseme_track_check(plan)
+    lines = ["viseme_track: %d error(s), %d warning(s), "
+             "viseme_track_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["viseme_track_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def viseme_track_coverage():
+    """The six viseme-track guarantees, all enforced by
+    this gate, plus the honest pipeline coverage behind them:
+    the gate checks that every channel names one of the
+    fifteen Oculus/Meta visemes, each once, that every weight
+    is in 0..1 and every time inside the scene, that the
+    keyframes on every channel run in strictly increasing
+    time, that the track declares its film, character and
+    duration, has at least one channel, and every channel
+    spans the whole scene, that no channel jumps faster than
+    the Cohen-Massaro slope limit, and that no keyframe is
+    redundant by RDP thinning. It does not measure audio
+    itself (the track measurements are declared, not read off
+    the waveform — aligning audio to phonemes is the
+    film_audio job) and it does not animate anything
+    (turning a track into a moving mouth is the
+    film_character / characters_v23 job)."""
+    return {"total": len(VISEME_TRACK_GUARANTEES),
+            "enforced": len(VISEME_TRACK_GUARANTEES),
+            "guarantees": [g[0] for g in VISEME_TRACK_GUARANTEES],
+            "pipeline": [
+                {"stage": "vocabulary", "status": "covered",
+                 "note": "every channel names one of the "
+                 "fifteen Oculus/Meta visemes, each once"},
+                {"stage": "range", "status": "covered",
+                 "note": "every weight is in 0..1 and every "
+                 "time inside the scene"},
+                {"stage": "ordered", "status": "covered",
+                 "note": "the keyframes on every channel run "
+                 "in strictly increasing time"},
+                {"stage": "coverage", "status": "covered",
+                 "note": "the track declares its film, "
+                 "character and duration, has at least one "
+                 "channel, and every channel spans the whole "
+                 "scene"},
+                {"stage": "coarticulation", "status": "covered",
+                 "note": "no channel jumps faster than the "
+                 "Cohen-Massaro slope limit"},
+                {"stage": "sparse", "status": "covered",
+                 "note": "no keyframe is redundant by RDP "
+                 "thinning"},
+                {"stage": "measure", "status": "new",
+                 "note": "the gate trusts declared track "
+                 "measurements; aligning audio to phonemes is "
+                 "the film_audio job"},
+                {"stage": "animate", "status": "new",
+                 "note": "the gate checks the viseme-track "
+                 "contract only; turning a track into a moving "
+                 "mouth is the film_character / characters_v23 "
+                 "job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -10064,7 +10576,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      cartoon_timing=None,
                      lip_sync=None,
                      expression_sheet=None,
-                     avatar_package=None):
+                     avatar_package=None,
+                     viseme_track=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -10465,6 +10978,20 @@ def check_storyboard(board, layers=(), shot_tests=None,
     itself — ``avatar_package_ready`` is true only when there
     are no errors AND all six expressions are present AND the
     film uses at least one expression.
+    ``viseme_track`` is a dict with a ``plan`` (a
+    :func:`viseme_track_plan` dict); when given, the
+    viseme-track gate applies: every channel names one of the
+    fifteen Oculus/Meta visemes, each once, every weight is
+    in 0..1 and every time inside the scene, the keyframes on
+    every channel run in strictly increasing time, the track
+    declares its film, character and duration, has at least
+    one channel, and every channel spans the whole scene, no
+    channel jumps faster than the Cohen-Massaro slope limit,
+    and no keyframe is redundant by RDP thinning —
+    ``viseme_track_ready`` is true only when there are no
+    errors AND the film, character and duration are declared
+    AND at least one channel spans the scene AND at least one
+    keyframe moves a mouth.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -10991,6 +11518,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if viseme_track is not None:
+        bundle = viseme_track
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "viseme_track must be a dict with a plan")
+        for finding in viseme_track_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "viseme_track", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -11026,7 +11565,8 @@ def check_report(board, layers=(), shot_tests=None,
                  cartoon_timing=None,
                  lip_sync=None,
                  expression_sheet=None,
-                 avatar_package=None) -> dict:
+                 avatar_package=None,
+                 viseme_track=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -11077,7 +11617,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 cartoon_timing=cartoon_timing,
                                 lip_sync=lip_sync,
                                 expression_sheet=expression_sheet,
-                                avatar_package=avatar_package)
+                                avatar_package=avatar_package,
+                                viseme_track=viseme_track)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
