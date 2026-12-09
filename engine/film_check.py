@@ -379,6 +379,17 @@ __all__ = [
     "EXPRESSION_SHEET_EYE_CLOSED_MAX",
     "EXPRESSION_SHEET_EYE_OPEN_MIN",
     "EXPRESSION_SHEET_MOUTH_CLOSED_MAX",
+    # avatar-package gate (PuruPuruPNGTuber model, 2026-12-10).
+    "avatar_package_plan",
+    "avatar_package_check",
+    "avatar_package_report",
+    "avatar_package_text",
+    "avatar_package_coverage",
+    "AVATAR_PACKAGE_GUARANTEES",
+    "AVATAR_PACKAGE_EXPRESSIONS",
+    "AVATAR_PACKAGE_FORMAT",
+    "AVATAR_PACKAGE_VERSIONS",
+    "AVATAR_PACKAGE_LANDMARKS",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -9429,6 +9440,600 @@ def expression_sheet_coverage():
                  "the film_character / characters_v23 job"}]}
 
 
+# --- avatar-package gate (PuruPuruPNGTuber model, 2026-12-10) --------------
+# PuruPuruPNGTuber turns a handful of PNGs into a moving avatar:
+# six expression PNGs (eyes-open/closed x mouth-closed/half/open),
+# front-hair + back-hair PNGs, optional items (body, hairpin,
+# ribbon), and a settings file with the face landmarks (face
+# centre, eyes, nose, mouth, chin, neck pivot) and hair-strand
+# lines — exported as one self-contained .purupuru package that
+# carries its images + settings and references no file outside
+# itself. Model + contract only, no code copied.
+AVATAR_PACKAGE_GUARANTEES = (
+    ("manifest", "the package declares a name, a supported "
+     "version and the purupuru format"),
+    ("expressions", "all six expression PNGs are present — "
+     "eyes-open/closed x mouth-closed/half/open — each once, "
+     "with no unknown expression"),
+    ("canvas", "every PNG in the package shares the declared "
+     "canvas size"),
+    ("hair", "front-hair and back-hair are present with files "
+     "declared"),
+    ("settings", "the face landmarks are declared — face "
+     "centre, both eyes, nose, mouth, chin and neck pivot — "
+     "inside the canvas and in face order"),
+    ("coverage", "every declared expression is used by a "
+     "scene, every used expression is declared, and the "
+     "package references no file outside itself"),
+)
+
+# The six canonical expressions, in PuruPuruPNGTuber order:
+# eyes-open/closed x mouth-closed/half/open.
+AVATAR_PACKAGE_EXPRESSIONS = ("eyes-open-mouth-closed",
+                              "eyes-open-mouth-half",
+                              "eyes-open-mouth-open",
+                              "eyes-closed-mouth-closed",
+                              "eyes-closed-mouth-half",
+                              "eyes-closed-mouth-open")
+AVATAR_PACKAGE_FORMAT = "purupuru"
+AVATAR_PACKAGE_VERSIONS = ("1",)
+# The landmarks every package settings file must declare.
+AVATAR_PACKAGE_LANDMARKS = ("face_centre", "eye_left",
+                            "eye_right", "nose", "mouth",
+                            "chin", "neck_pivot")
+
+
+def _avatar_package_point(value):
+    """A [x, y] landmark in 0..1, or None."""
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return None
+    x = _seek_t_num(value[0])
+    y = _seek_t_num(value[1])
+    if x is None or y is None:
+        return None
+    return (x, y)
+
+
+def _avatar_package_raw_findings(d):
+    """Raw findings before acceptance is applied, plus whether
+    the package is complete (all six expressions, each once)
+    and whether the film uses at least one expression
+    (acceptance waives by exact code, so the raw list decides
+    which codes are real)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    if not str(film.get("name", "") or "").strip():
+        add("avatar-package-no-film", "error",
+            "no film name is declared",
+            "name the film this check reads", "manifest")
+    package = d.get("package")
+    package = package if isinstance(package, dict) else {}
+    if not str(package.get("name", "") or "").strip():
+        add("avatar-package-no-name", "error",
+            "no package name is declared",
+            "name the avatar package", "manifest")
+    if package.get("format") != AVATAR_PACKAGE_FORMAT:
+        add("avatar-package-bad-format", "error",
+            "the package format is %r, not %r"
+            % (package.get("format"), AVATAR_PACKAGE_FORMAT),
+            "export the package in the purupuru format",
+            "manifest")
+    if str(package.get("version", "") or "") \
+            not in AVATAR_PACKAGE_VERSIONS:
+        add("avatar-package-bad-version", "error",
+            "the package version is %r, not one of %s"
+            % (package.get("version"),
+               ", ".join(AVATAR_PACKAGE_VERSIONS)),
+            "declare a supported package version", "manifest")
+    character = d.get("character")
+    character = character if isinstance(character, dict) else {}
+    if not str(character.get("name", "") or "").strip():
+        add("avatar-package-no-character", "error",
+            "no character name is declared",
+            "name the character this package draws",
+            "manifest")
+    canvas = d.get("canvas")
+    canvas = canvas if isinstance(canvas, dict) else {}
+    cw = _seek_t_num(canvas.get("width"))
+    ch = _seek_t_num(canvas.get("height"))
+    if cw is None or ch is None or cw <= 0 or ch <= 0:
+        add("avatar-package-no-canvas", "error",
+            "no usable canvas size is declared",
+            "declare the canvas width and height in pixels",
+            "canvas")
+        cw = ch = None
+    raw_exprs = d.get("expressions")
+    raw_exprs = raw_exprs if isinstance(raw_exprs, list) else []
+    exprs = []
+    for e in raw_exprs:
+        e = e if isinstance(e, dict) else {}
+        exprs.append({
+            "name": e.get("name"),
+            "file": e.get("file"),
+            "width": _seek_t_num(e.get("width")),
+            "height": _seek_t_num(e.get("height")),
+        })
+    by_name = {}
+    for e in exprs:
+        by_name.setdefault(e["name"], []).append(e)
+    missing = [n for n in AVATAR_PACKAGE_EXPRESSIONS
+               if n not in by_name]
+    for n in missing:
+        add("avatar-package-missing", "error",
+            "the %s expression PNG is missing" % n,
+            "draw all six expressions: eyes-open/closed x "
+            "mouth-closed/half/open", "expressions")
+    for e in exprs:
+        if e["name"] not in AVATAR_PACKAGE_EXPRESSIONS:
+            add("avatar-package-unknown", "error",
+                "expression %r is not one of the six "
+                "expression PNGs" % (e["name"],),
+                "name expressions eyes-open/closed-mouth-"
+                "closed/half/open", "expressions")
+    duplicates = [n for n, g in by_name.items() if len(g) > 1]
+    for n in duplicates:
+        add("avatar-package-duplicate", "error",
+            "the %s expression is declared %d times"
+            % (n, len(by_name[n])),
+            "declare each expression once", "expressions")
+    complete = not missing and not duplicates
+    for e in exprs:
+        if not str(e.get("file", "") or "").strip():
+            add("avatar-package-no-file", "error",
+                "the %s expression declares no file"
+                % (e["name"],),
+                "give every expression PNG a file",
+                "expressions")
+    hair = d.get("hair")
+    hair = hair if isinstance(hair, dict) else {}
+    hair_pngs = {}
+    for side in ("front", "back"):
+        h = hair.get(side)
+        # A missing side normalises to None (see
+        # _avatar_package_normalise), so the check re-derives
+        # the missing-hair error from the plan too.
+        h = h if isinstance(h, dict) else None
+        if h is None:
+            hair_pngs[side] = {"present": False,
+                               "file": None,
+                               "width": None, "height": None}
+            add("avatar-package-no-%s-hair" % side, "error",
+                "the %s-hair PNG is missing" % side,
+                "draw front-hair and back-hair PNGs", "hair")
+            continue
+        hair_pngs[side] = {
+            "present": True,
+            "file": h.get("file"),
+            "width": _seek_t_num(h.get("width")),
+            "height": _seek_t_num(h.get("height")),
+        }
+        if not str(h.get("file", "") or "").strip():
+            add("avatar-package-no-file", "error",
+                "the %s-hair PNG declares no file" % side,
+                "give every hair PNG a file", "hair")
+
+    def check_size(owner, width, height):
+        if width is None or height is None:
+            add("avatar-package-no-size", "error",
+                "%s declares no usable size" % owner,
+                "declare every PNG's width and height",
+                "canvas")
+        elif cw is not None and (width != cw or height != ch):
+            add("avatar-package-canvas-mismatch", "error",
+                "%s is %g x %g, not the %g x %g canvas"
+                % (owner, width, height, cw, ch),
+                "draw every PNG on the same canvas",
+                "canvas")
+
+    for e in exprs:
+        check_size("the %s expression" % e["name"],
+                   e["width"], e["height"])
+    for side in ("front", "back"):
+        if hair_pngs[side]["present"]:
+            check_size("the %s-hair PNG" % side,
+                       hair_pngs[side]["width"],
+                       hair_pngs[side]["height"])
+    settings = d.get("settings")
+    settings = settings if isinstance(settings, dict) else {}
+    points = {}
+    for name in AVATAR_PACKAGE_LANDMARKS:
+        points[name] = _avatar_package_point(
+            settings.get(name))
+        if points[name] is None:
+            add("avatar-package-no-landmark", "error",
+                "the %s landmark is not declared" % name,
+                "declare every face landmark in the "
+                "settings", "settings")
+    for name, pt in points.items():
+        if pt is None:
+            continue
+        if not (0.0 <= pt[0] <= 1.0 and 0.0 <= pt[1] <= 1.0):
+            add("avatar-package-landmark-range", "error",
+                "the %s landmark sits at (%.2f, %.2f) — "
+                "outside the 0..1 canvas"
+                % (name, pt[0], pt[1]),
+                "keep every landmark inside the canvas",
+                "settings")
+
+    def usable(*names):
+        return all(points[n] is not None for n in names)
+
+    if usable("eye_left", "eye_right") \
+            and points["eye_left"][0] >= points["eye_right"][0]:
+        add("avatar-package-eye-order", "error",
+            "the left eye (x %.2f) sits at or past the right "
+            "eye (x %.2f)"
+            % (points["eye_left"][0], points["eye_right"][0]),
+            "put the left eye left of the right eye",
+            "settings")
+    if usable("nose", "mouth", "chin") and not (
+            points["nose"][1] < points["mouth"][1]
+            < points["chin"][1]):
+        add("avatar-package-mouth-order", "error",
+            "the mouth (y %.2f) does not sit between the nose "
+            "(y %.2f) and the chin (y %.2f)"
+            % (points["mouth"][1], points["nose"][1],
+               points["chin"][1]),
+            "order the face nose, mouth, chin top to bottom",
+            "settings")
+    if usable("chin", "neck_pivot") and not (
+            points["neck_pivot"][1] > points["chin"][1]):
+        add("avatar-package-neck-order", "error",
+            "the neck pivot (y %.2f) does not sit below the "
+            "chin (y %.2f)"
+            % (points["neck_pivot"][1], points["chin"][1]),
+            "put the neck pivot below the chin", "settings")
+    items = d.get("items")
+    items = items if isinstance(items, list) else []
+    for it in items:
+        it = it if isinstance(it, dict) else {}
+        if not str(it.get("file", "") or "").strip():
+            add("avatar-package-item-no-file", "warning",
+                "the %s item declares no file — it is skipped"
+                % (it.get("name") or "unnamed item",),
+                "give every item a file, or drop it",
+                "coverage")
+    used = d.get("used")
+    used = used if isinstance(used, list) else []
+    used = [u for u in used if isinstance(u, str)]
+    for u in used:
+        if u not in AVATAR_PACKAGE_EXPRESSIONS:
+            add("avatar-package-used-unknown", "error",
+                "the film uses expression %r, which is not "
+                "one of the six expression PNGs" % (u,),
+                "use only the six expression PNGs",
+                "coverage")
+    used_present = any(u in AVATAR_PACKAGE_EXPRESSIONS
+                       for u in used)
+    first = {}
+    for n in AVATAR_PACKAGE_EXPRESSIONS:
+        if n in by_name:
+            first[n] = by_name[n][0]
+    for n in AVATAR_PACKAGE_EXPRESSIONS:
+        if n in first and n not in used:
+            add("avatar-package-unused", "warning",
+                "the %s expression is never used by the film"
+                % n,
+                "use every expression, or drop it from the "
+                "package", "coverage")
+    external = d.get("external")
+    external = external if isinstance(external, list) else []
+    external = [e for e in external if isinstance(e, str)]
+    for e in external:
+        add("avatar-package-external", "error",
+            "the package references %r outside itself"
+            % (e,),
+            "keep every file the package needs inside the "
+            "package", "coverage")
+    return findings, complete, used_present
+
+
+def _avatar_package_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives completeness or use —
+    ``avatar_package_ready`` still needs all six expressions
+    and at least one used expression."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("avatar-package-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("avatar-package-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "package" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _avatar_package_evaluate(d):
+    """Final findings, waived codes and the completeness/use
+    flags for an avatar-package dict (shared by the plan
+    and the check, so the check re-derives them instead of
+    trusting the plan's own list)."""
+    raw, complete, used_present = \
+        _avatar_package_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _avatar_package_apply_accepted(raw, accepted)
+    return final, waived, complete, used_present
+
+
+def _avatar_package_findings(d):
+    """Final findings for an avatar-package dict (plan/check
+    shape)."""
+    return _avatar_package_evaluate(d)[0]
+
+
+def _avatar_package_normalise(d):
+    """Normalise a raw avatar-package dict into the plan's
+    stored shape; findings are computed from this shape,
+    never from the raw dict, so the check can re-derive them.
+    A missing film, package, character or canvas stays an
+    empty dict, so the missing-record error still fires."""
+    if not isinstance(d, dict):
+        raise ValueError("avatar_package must be a dict")
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    package = d.get("package")
+    package = package if isinstance(package, dict) else {}
+    character = d.get("character")
+    character = character if isinstance(character, dict) else {}
+    canvas = d.get("canvas")
+    canvas = canvas if isinstance(canvas, dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    exprs = []
+    for e in d.get("expressions", []) or []:
+        e = e if isinstance(e, dict) else {}
+        exprs.append({
+            "name": e.get("name"),
+            "file": e.get("file"),
+            "width": _seek_t_num(e.get("width")),
+            "height": _seek_t_num(e.get("height")),
+        })
+    hair = d.get("hair")
+    hair = hair if isinstance(hair, dict) else {}
+    hair_out = {}
+    for side in ("front", "back"):
+        h = hair.get(side)
+        h = h if isinstance(h, dict) else {}
+        # An empty side stays None, so the check re-derives
+        # the missing-hair error from the plan.
+        if not h:
+            hair_out[side] = None
+            continue
+        hair_out[side] = {
+            "file": h.get("file"),
+            "width": _seek_t_num(h.get("width")),
+            "height": _seek_t_num(h.get("height")),
+        }
+    items = []
+    for it in d.get("items", []) or []:
+        it = it if isinstance(it, dict) else {}
+        items.append({"name": it.get("name"),
+                      "file": it.get("file")})
+    settings = d.get("settings")
+    settings = settings if isinstance(settings, dict) else {}
+    settings_out = {}
+    for name in AVATAR_PACKAGE_LANDMARKS:
+        pt = _avatar_package_point(settings.get(name))
+        settings_out[name] = list(pt) if pt is not None else None
+    settings_out["hair_strands"] = _seek_t_int(
+        settings.get("hair_strands"))
+    used = d.get("used")
+    used = used if isinstance(used, list) else []
+    used = [u for u in used if isinstance(u, str)]
+    external = d.get("external")
+    external = external if isinstance(external, list) else []
+    external = [e for e in external if isinstance(e, str)]
+    return {
+        "film": {"name": film.get("name")},
+        "package": {"name": package.get("name"),
+                    "version": package.get("version"),
+                    "format": package.get("format")},
+        "character": {"name": character.get("name")},
+        "canvas": {"width": _seek_t_num(canvas.get("width")),
+                   "height": _seek_t_num(canvas.get("height"))},
+        "expressions": exprs,
+        "hair": hair_out,
+        "items": items,
+        "settings": settings_out,
+        "used": used,
+        "external": external,
+        "accepted": accepted}
+
+
+def avatar_package_plan(d):
+    """Plan the avatar-package gate for a code-drawn scene
+    (PuruPuruPNGTuber model: a moving avatar is a
+    self-contained package — six expression PNGs, front-hair
+    + back-hair PNGs, optional items, and a settings file
+    with the face landmarks — exported as one .purupuru
+    package that references no file outside itself; model +
+    contract only, no code copied).
+
+    ``d`` is a dict: {"film": {"name"}, "package": {"name",
+    "version", "format"} (format is "purupuru", version is
+    "1"), "character": {"name"}, "canvas": {"width",
+    "height"} (pixels), "expressions": [{"name", "file",
+    "width", "height"}] (name is one of
+    eyes-open/closed-mouth-closed/half/open), "hair":
+    {"front": {"file", "width", "height"}, "back": {...}},
+    "items": [{"name", "file"}] (optional), "settings":
+    {"face_centre", "eye_left", "eye_right", "nose",
+    "mouth", "chin", "neck_pivot"} (each an [x, y] pair in
+    0..1 of the canvas) + "hair_strands", "used": [expression
+    names the film's scenes actually use], "external": [file
+    paths referenced from outside the package],
+    "accepted": [{"code", "reason"}]}. All six expressions
+    must be present, each once, with no unknown expression;
+    every PNG (expressions + hair) must share the declared
+    canvas size; front-hair and back-hair must be present
+    with files declared; every face landmark must be declared
+    inside the 0..1 canvas, with the left eye left of the
+    right eye, the mouth between the nose and the chin, and
+    the neck pivot below the chin; an item with no file warns
+    (it is skipped); every declared expression must be used
+    by a scene (an unused expression warns), every used
+    expression must be declared, and the package must
+    reference no file outside itself. Errors block accepting
+    the film. A finding is waived only when an acceptance
+    names its exact code with a reason;
+    ``avatar_package_ready`` is true only when there are no
+    errors AND all six expressions are present AND the film
+    uses at least one expression — auto checks alone never
+    accept a film with no package or no scene using it.
+
+    This gate checks the declared contract evidence; it does
+    not measure artwork itself. The package measurements in
+    the demo are generated from the canvas by a probe, not
+    hand-declared: the probe takes the declared canvas size,
+    so a wrong probe size is caught by the gate's own canvas
+    table, not hidden by it.
+    """
+    normalised = _avatar_package_normalise(d)
+    findings, waived, complete, used_present = \
+        _avatar_package_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "avatar_package", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "avatar_package_ready": errors == 0 and complete
+        and used_present,
+        "complete": complete,
+        "used_present": used_present})
+    return normalised
+
+
+def avatar_package_check(plan):
+    """Validate an :func:`avatar_package_plan` dict;
+    findings are re-derived from the stored avatar-package
+    dict, never trusted from the plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "avatar_package":
+        raise ValueError("not a avatar_package_plan dict")
+    findings, waived, complete, used_present = \
+        _avatar_package_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "avatar_package_ready": errors == 0 and complete
+            and used_present,
+            "complete": complete,
+            "used_present": used_present,
+            "coverage": avatar_package_coverage()}
+
+
+def avatar_package_report(plan):
+    """Gate result + per-code counts for one avatar-package
+    plan."""
+    result = avatar_package_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = avatar_package_text(plan)
+    return result
+
+
+def avatar_package_text(plan):
+    """One-line summary + one line per finding."""
+    result = avatar_package_check(plan)
+    lines = ["avatar_package: %d error(s), %d warning(s), "
+             "avatar_package_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["avatar_package_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def avatar_package_coverage():
+    """The six avatar-package guarantees, all enforced by
+    this gate, plus the honest pipeline coverage behind them:
+    the gate checks that the package declares a name, a
+    supported version and the purupuru format, that all six
+    expression PNGs are present, each once, that every PNG
+    shares the declared canvas size, that front-hair and
+    back-hair are present with files, that every face
+    landmark is declared inside the canvas and in face order,
+    and that every declared expression is used, every used
+    expression is declared, and the package references no file
+    outside itself. It does not measure artwork itself (the
+    package measurements are declared, not read off the PNG
+    files — reading PNG dimensions and pixels is the
+    film_character / delivery job) and it does not draw
+    anything (drawing the avatar from the package is the
+    film_character / characters_v23 job)."""
+    return {"total": len(AVATAR_PACKAGE_GUARANTEES),
+            "enforced": len(AVATAR_PACKAGE_GUARANTEES),
+            "guarantees": [g[0] for g in AVATAR_PACKAGE_GUARANTEES],
+            "pipeline": [
+                {"stage": "manifest", "status": "covered",
+                 "note": "the package declares a name, a "
+                 "supported version and the purupuru format"},
+                {"stage": "expressions", "status": "covered",
+                 "note": "all six expression PNGs are present, "
+                 "each once, with no unknown expression"},
+                {"stage": "canvas", "status": "covered",
+                 "note": "every PNG shares the declared "
+                 "canvas size"},
+                {"stage": "hair", "status": "covered",
+                 "note": "front-hair and back-hair are present "
+                 "with files declared"},
+                {"stage": "settings", "status": "covered",
+                 "note": "every face landmark is declared "
+                 "inside the canvas and in face order"},
+                {"stage": "coverage", "status": "covered",
+                 "note": "every declared expression is used, "
+                 "every used expression is declared, and the "
+                 "package references no file outside itself"},
+                {"stage": "measure", "status": "new",
+                 "note": "the gate trusts declared package "
+                 "measurements; reading PNG dimensions and "
+                 "pixels is the film_character / delivery job"},
+                {"stage": "draw", "status": "new",
+                 "note": "the gate checks the avatar-package "
+                 "contract only; drawing the avatar from the "
+                 "package is the film_character / "
+                 "characters_v23 job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -9458,7 +10063,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      seek_t_contract=None,
                      cartoon_timing=None,
                      lip_sync=None,
-                     expression_sheet=None):
+                     expression_sheet=None,
+                     avatar_package=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -9846,6 +10452,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
     is used — ``expression_sheet_ready`` is true only when
     there are no errors AND all seven sheets are present AND
     the track uses at least one sheet.
+    ``avatar_package`` is a dict with a ``plan`` (an
+    :func:`avatar_package_plan` dict); when given, the
+    avatar-package gate applies: the package declares a name,
+    a supported version and the purupuru format, all six
+    expression PNGs are present, each once, every PNG shares
+    the declared canvas size, front-hair and back-hair are
+    present with files declared, every face landmark is
+    declared inside the canvas and in face order, and every
+    declared expression is used, every used expression is
+    declared, and the package references no file outside
+    itself — ``avatar_package_ready`` is true only when there
+    are no errors AND all six expressions are present AND the
+    film uses at least one expression.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -10360,6 +10979,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if avatar_package is not None:
+        bundle = avatar_package
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "avatar_package must be a dict with a plan")
+        for finding in avatar_package_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "avatar_package", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -10394,7 +11025,8 @@ def check_report(board, layers=(), shot_tests=None,
                  seek_t_contract=None,
                  cartoon_timing=None,
                  lip_sync=None,
-                 expression_sheet=None) -> dict:
+                 expression_sheet=None,
+                 avatar_package=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -10444,7 +11076,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 seek_t_contract=seek_t_contract,
                                 cartoon_timing=cartoon_timing,
                                 lip_sync=lip_sync,
-                                expression_sheet=expression_sheet)
+                                expression_sheet=expression_sheet,
+                                avatar_package=avatar_package)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
