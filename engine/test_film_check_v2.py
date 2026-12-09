@@ -2311,6 +2311,46 @@ def test_gait_rejects_non_bundle():
             gait={"plan": {"kind": "nope"}})
 
 
+def test_effort_budget_wired_good_passes_bad_blocks():
+    from film_pipeline import effort_budget_plan
+    plan = effort_budget_plan(
+        "two-characters-dua",
+        [{"kind": "character", "count": 2},
+         {"kind": "background"},
+         {"kind": "text"},
+         {"kind": "camera"}],
+        duration=4.0)
+    report = check_report(_rel_board(), effort_budget={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = effort_budget_plan(
+        "crowd-finale",
+        [{"kind": "character", "count": 3},
+         {"kind": "effect", "count": 2},
+         {"kind": "text", "count": 4},
+         {"kind": "camera"},
+         {"kind": "hologram"}],
+        duration=10.0)
+    report = check_report(_rel_board(), effort_budget={"plan": bad})
+    assert not report["passed"] and report["errors"] == 2
+    assert all(f["rule"] == "effort_budget"
+               for f in report["findings"])
+    assert any("effort-over-budget" in f["message"]
+               for f in report["findings"])
+    assert any("effort-unknown-kind" in f["message"]
+               for f in report["findings"])
+
+
+def test_effort_budget_rejects_non_bundle():
+    from film_pipeline import effort_budget_plan
+    plan = effort_budget_plan("x", [{"kind": "character"}],
+                              duration=4.0)
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(), effort_budget={"samples": []})
+    _raises(ValueError, "not an effort_budget_plan dict",
+            check_report, _rel_board(),
+            effort_budget={"plan": {"kind": "nope"}})
+
+
 def test_picture_sound_wired_good_passes_bad_blocks():
     from film_audio import picture_sound_delay_plan
     plan = picture_sound_delay_plan([

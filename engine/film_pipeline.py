@@ -619,6 +619,12 @@ __all__ = [
     "surface_detail_bible_check",
     "surface_detail_bible_text",
     "surface_detail_bible_report",
+    # effort budget (CU): price a shot before any frame is drawn
+    # (headless-motion effort-budget model, 2026-12-09).
+    "effort_budget_plan",
+    "effort_budget_check",
+    "effort_budget_text",
+    "effort_budget_report",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -40060,3 +40066,290 @@ def surface_detail_bible_report(plan, swatches=None):
             "drifts": result["drifts"],
             "findings": result["findings"],
             "text": surface_detail_bible_text(plan, swatches)}
+
+
+# ---------------------------------------------------------------------------
+# effort budget (CU): price a shot before a single frame is drawn.
+# Model only (richardsondx/headless-motion effort-budget model, MIT --
+# no code copied): in that skill every scene carries an effort budget
+# in compute units (CU), so a plan that costs more than the machine
+# can render is refused up front instead of dying halfway through a
+# render -- the Saturday dua reel died out of memory after ~80 min
+# for exactly this reason. The Pen's version prices each element by
+# the seconds it is on screen, at a per-kind rate, scaled by the
+# frame's pixel count against the 1080x1920 reference: the same shot
+# at 2160x3840 costs four times the 1080x1920 price. A kind the
+# table never priced is counted at 0 CU and named in the plan, so
+# the check can block the shot until somebody prices it -- an
+# unpriced total is a lie, not a saving.
+# ---------------------------------------------------------------------------
+
+EFFORT_COST_TABLE = {
+    "character": 3.0,    # one drawn character, per second on screen
+    "background": 1.0,   # one painted background layer
+    "effect": 2.0,       # particles, grade, glow, grain
+    "text": 1.0,         # one lyric / caption line
+    "camera": 1.0,       # a moving camera (push, pan, orbit)
+    "audio": 0.5,        # one mixed audio track
+    "prop": 0.5,         # one held / set prop
+}
+EFFORT_BUDGET_DEFAULT_CU = 100.0
+EFFORT_BUDGET_WARN_FRACTION = 0.8
+EFFORT_REFERENCE_PIXELS = 1080 * 1920
+
+
+def effort_budget_plan(shot, elements, *, duration, fps=30, width=1080,
+                       height=1920, budget_cu=EFFORT_BUDGET_DEFAULT_CU,
+                       warn_fraction=EFFORT_BUDGET_WARN_FRACTION):
+    """Plan a render-effort budget for one shot.
+
+    ``elements`` is a list of dicts with ``kind`` (one of
+    :data:`EFFORT_COST_TABLE`) and optional ``seconds`` (default the
+    shot's ``duration``), ``cost_per_s`` (default the table rate for
+    the kind -- an explicit rate also prices a kind the table never
+    heard of) and ``count`` (default 1, e.g. two characters). Each
+    element costs ``cost_per_s * seconds * count`` CU, scaled by
+    ``(width * height) / EFFORT_REFERENCE_PIXELS``. ``budget_cu`` is
+    the cap the shot must fit inside; ``warn_fraction`` (in (0, 1))
+    is the utilisation that earns a warning while still under the
+    cap. A plan with ``ok`` False names the broken input instead of
+    raising, like :func:`surface_detail_bible_plan`; the check
+    raises on it. Unknown kinds are NOT refused here -- they are
+    counted at 0 CU and listed in ``unknown_kinds``, so the check
+    can block the shot until they are priced.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors}
+    if not isinstance(shot, str) or not shot.strip():
+        errors.append("shot must be a non-empty string")
+        return plan
+    shot = shot.strip()
+    if not isinstance(elements, (list, tuple)) or not elements:
+        errors.append("elements must be a non-empty list")
+        return plan
+    if not isinstance(duration, (int, float)) \
+            or isinstance(duration, bool) or duration <= 0:
+        errors.append("duration must be a positive number")
+        return plan
+    if not isinstance(fps, (int, float)) \
+            or isinstance(fps, bool) or fps <= 0:
+        errors.append("fps must be a positive number")
+        return plan
+    if not isinstance(width, int) or isinstance(width, bool) \
+            or width <= 0:
+        errors.append("width must be a positive int")
+        return plan
+    if not isinstance(height, int) or isinstance(height, bool) \
+            or height <= 0:
+        errors.append("height must be a positive int")
+        return plan
+    if not isinstance(budget_cu, (int, float)) \
+            or isinstance(budget_cu, bool) or budget_cu <= 0:
+        errors.append("budget_cu must be a positive number")
+        return plan
+    if not isinstance(warn_fraction, (int, float)) \
+            or isinstance(warn_fraction, bool) \
+            or not 0 < warn_fraction < 1:
+        errors.append("warn_fraction must be a number in (0, 1)")
+        return plan
+    resolution_factor = (width * height) / EFFORT_REFERENCE_PIXELS
+    normalized = []
+    unknown_kinds = []
+    for i, element in enumerate(elements):
+        if not isinstance(element, dict):
+            errors.append("element %d must be a dict" % i)
+            return plan
+        kind = element.get("kind")
+        if not isinstance(kind, str) or not kind.strip():
+            errors.append("element %d needs a non-empty kind" % i)
+            return plan
+        kind = kind.strip()
+        seconds = element.get("seconds", duration)
+        if not isinstance(seconds, (int, float)) \
+                or isinstance(seconds, bool) or seconds <= 0:
+            errors.append(
+                "element %d (%s): seconds must be a positive number"
+                % (i, kind))
+            return plan
+        count = element.get("count", 1)
+        if not isinstance(count, int) or isinstance(count, bool) \
+                or count < 1:
+            errors.append(
+                "element %d (%s): count must be a positive int"
+                % (i, kind))
+            return plan
+        cost_per_s = element.get("cost_per_s")
+        if cost_per_s is None:
+            if kind in EFFORT_COST_TABLE:
+                rate = EFFORT_COST_TABLE[kind]
+                priced = True
+            else:
+                # Unpriced on purpose: the rate stays None in the
+                # plan (not 0.0), so a rebuild re-derives the
+                # unknown kind instead of mistaking it for priced.
+                rate = 0.0
+                priced = False
+                if kind not in unknown_kinds:
+                    unknown_kinds.append(kind)
+        elif not isinstance(cost_per_s, (int, float)) \
+                or isinstance(cost_per_s, bool) or cost_per_s < 0:
+            errors.append(
+                "element %d (%s): cost_per_s must be a "
+                "non-negative number" % (i, kind))
+            return plan
+        else:
+            rate = float(cost_per_s)
+            priced = True
+        cu = rate * float(seconds) * count * resolution_factor
+        normalized.append({"kind": kind, "seconds": float(seconds),
+                           "cost_per_s": (float(rate) if priced
+                                          else None),
+                           "count": count, "cu": cu})
+    total_cu = sum(e["cu"] for e in normalized)
+    fingerprint = hashlib.sha256(json.dumps(
+        {"shot": shot,
+         "elements": [{k: e[k] for k in
+                       ("kind", "seconds", "cost_per_s", "count")}
+                      for e in normalized],
+         "duration": float(duration), "fps": float(fps),
+         "width": width, "height": height,
+         "budget_cu": float(budget_cu),
+         "warn_fraction": float(warn_fraction)},
+        sort_keys=True).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "fingerprint": fingerprint,
+                 "kind": "effort_budget", "shot": shot,
+                 "elements": normalized,
+                 "unknown_kinds": unknown_kinds,
+                 "duration": float(duration), "fps": float(fps),
+                 "width": width, "height": height,
+                 "resolution_factor": resolution_factor,
+                 "budget_cu": float(budget_cu),
+                 "warn_fraction": float(warn_fraction),
+                 "total_cu": total_cu,
+                 "utilization": total_cu / float(budget_cu),
+                 "remaining_cu": float(budget_cu) - total_cu,
+                 "local_only": True, "paid_routes": False})
+    return plan
+
+
+def _effort_budget_finding(code, severity, message, hint):
+    return {"code": code, "severity": severity, "message": message,
+            "hint": hint}
+
+
+def effort_budget_check(plan):
+    """Check a shot's effort budget against its cap.
+
+    Structural problems (a plan that is not ok, a fingerprint
+    mismatch, a non-dict plan) raise ValueError. Otherwise the
+    findings are: ``effort-over-budget`` (error -- the shot costs
+    more CU than its budget, so the render is refused before it
+    starts); ``effort-unknown-kind`` (error, one per unpriced kind
+    -- the total understates the true cost); ``effort-near-budget``
+    (warning -- utilisation at or past ``warn_fraction`` while still
+    under the cap). Returns ``ok`` (True only with zero errors),
+    error/warning counts, totals, utilisation, remaining CU, element
+    count, the per-element breakdown, and findings.
+    """
+    if not isinstance(plan, dict) or plan.get("kind") != "effort_budget":
+        raise ValueError("not an effort_budget_plan dict")
+    if not plan.get("ok") or "fingerprint" not in plan:
+        errors = plan.get("errors") or ["effort budget plan not ok"]
+        raise ValueError("effort budget plan not ok: "
+                         + "; ".join(errors))
+    expect = effort_budget_plan(
+        plan["shot"], plan["elements"], duration=plan["duration"],
+        fps=plan["fps"], width=plan["width"], height=plan["height"],
+        budget_cu=plan["budget_cu"],
+        warn_fraction=plan["warn_fraction"])
+    if not expect["ok"] or expect["fingerprint"] != plan["fingerprint"]:
+        raise ValueError(
+            "effort budget plan fingerprint mismatch: the embedded "
+            "inputs do not match the plan")
+    # Totals come from the re-derived plan, never from the embedded
+    # ones -- a hand-edited total_cu cannot smuggle an over-budget
+    # shot past the check.
+    total_cu = expect["total_cu"]
+    budget_cu = expect["budget_cu"]
+    utilization = expect["utilization"]
+    remaining_cu = expect["remaining_cu"]
+    findings = []
+    if total_cu > budget_cu:
+        findings.append(_effort_budget_finding(
+            "effort-over-budget", "error",
+            "shot %r costs %.1f CU against a %.1f CU budget "
+            "(%.0f%% over) -- the machine cannot render this shot "
+            "inside its budget"
+            % (expect["shot"], total_cu, budget_cu,
+               100.0 * (total_cu / budget_cu - 1.0)),
+            "cut elements, shorten the shot, drop the resolution, "
+            "or raise the budget deliberately -- do not just render "
+            "and hope"))
+    for kind in expect["unknown_kinds"]:
+        findings.append(_effort_budget_finding(
+            "effort-unknown-kind", "error",
+            "kind %r has no price in the cost table and no "
+            "cost_per_s, so it is counted at 0 CU -- the total "
+            "understates the true render cost" % kind,
+            "price the kind in EFFORT_COST_TABLE or give the "
+            "element an explicit cost_per_s"))
+    if total_cu <= budget_cu and utilization \
+            >= expect["warn_fraction"]:
+        findings.append(_effort_budget_finding(
+            "effort-near-budget", "warning",
+            "shot %r uses %.1f of its %.1f CU budget (%.0f%%) -- "
+            "one more element tips it over"
+            % (expect["shot"], total_cu, budget_cu,
+               100.0 * utilization),
+            "leave headroom for the render, or raise the budget "
+            "deliberately"))
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings,
+            "total_cu": total_cu,
+            "budget_cu": budget_cu,
+            "utilization": utilization,
+            "remaining_cu": remaining_cu,
+            "elements": len(expect["elements"]),
+            "breakdown": expect["elements"],
+            "findings": findings}
+
+
+def effort_budget_text(plan):
+    """One-line summary + one line per finding."""
+    result = effort_budget_check(plan)
+    lines = [f"shot {plan['shot']!r}: effort budget "
+             f"{result['total_cu']:.1f} / {result['budget_cu']:.1f} CU "
+             f"({100.0 * result['utilization']:.0f}%), "
+             f"{result['elements']} element(s), "
+             f"{result['errors']} error(s), "
+             f"{result['warnings']} warning(s) -- "
+             f"{'SHIPS' if result['ok'] else 'BLOCKED'}"]
+    for f in result["findings"]:
+        lines.append(f"  [{f['code']}] {f['message']}")
+    if not result["findings"]:
+        lines.append("No findings: the shot costs %.1f CU of its "
+                     "%.1f CU budget, every element priced."
+                     % (result["total_cu"], result["budget_cu"]))
+    return "\n".join(lines)
+
+
+def effort_budget_report(plan):
+    """Full effort budget report: pass/fail, totals, findings."""
+    result = effort_budget_check(plan)
+    return {"passed": result["ok"], "errors": result["errors"],
+            "warnings": result["warnings"],
+            "shot": plan["shot"],
+            "total_cu": result["total_cu"],
+            "budget_cu": result["budget_cu"],
+            "utilization": result["utilization"],
+            "remaining_cu": result["remaining_cu"],
+            "elements": result["elements"],
+            "breakdown": result["breakdown"],
+            "findings": result["findings"],
+            "text": effort_budget_text(plan)}

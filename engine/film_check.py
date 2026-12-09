@@ -2541,7 +2541,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      enhanced_lrc=None, whiteboard_paint=None,
                      arabic_shaping=None, shot_frame_contract=None,
                      surface_detail=None, gait=None,
-                     picture_sound=None):
+                     picture_sound=None, effort_budget=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2662,6 +2662,11 @@ def check_storyboard(board, layers=(), shot_tests=None,
     every cue is heard at picture time + distance / 343 m/s, panned
     by its lateral offset and levelled by the inverse square, within
     one frame, 0.05 pan and 1.0 dB.
+    ``effort_budget`` is a dict with a ``plan`` (a
+    :func:`film_pipeline.effort_budget_plan` dict); when given, the
+    render-effort budget gates shipping: the shot must cost no more
+    CU than its budget, every element kind must be priced, and a
+    shot at or past the warn fraction is flagged before it tips over.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2881,6 +2886,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "picture_sound", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if effort_budget is not None:
+        from film_pipeline import effort_budget_check
+        bundle = effort_budget
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "effort_budget must be a dict with a plan")
+        for finding in effort_budget_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "effort_budget", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2898,7 +2915,7 @@ def check_report(board, layers=(), shot_tests=None,
                  whiteboard_paint=None, arabic_shaping=None,
                  shot_frame_contract=None,
                  surface_detail=None, gait=None,
-                 picture_sound=None) -> dict:
+                 picture_sound=None, effort_budget=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2923,7 +2940,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 shot_frame_contract=shot_frame_contract,
                                 surface_detail=surface_detail,
                                 gait=gait,
-                                picture_sound=picture_sound)
+                                picture_sound=picture_sound,
+                                effort_budget=effort_budget)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

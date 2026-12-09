@@ -13847,6 +13847,206 @@ def test_surface_detail_bible_report_and_text():
     assert "BLOCKED" in bad["text"]
 
 
+def _effort_good_plan():
+    from film_pipeline import effort_budget_plan
+    return effort_budget_plan(
+        "two-characters-dua",
+        [{"kind": "character", "count": 2},
+         {"kind": "background"},
+         {"kind": "text"},
+         {"kind": "camera"}],
+        duration=4.0)
+
+
+def _effort_bad_plan():
+    from film_pipeline import effort_budget_plan
+    return effort_budget_plan(
+        "crowd-finale",
+        [{"kind": "character", "count": 3},
+         {"kind": "effect", "count": 2},
+         {"kind": "text", "count": 4},
+         {"kind": "camera"},
+         {"kind": "hologram"}],
+        duration=10.0)
+
+
+def test_effort_budget_plan_math():
+    from film_pipeline import effort_budget_plan
+    plan = _effort_good_plan()
+    assert plan["kind"] == "effort_budget"
+    assert plan["ok"] is True
+    # (2x3 + 1 + 1 + 1) CU/s x 4 s = 36 CU at 1080x1920.
+    assert plan["total_cu"] == 36.0
+    assert plan["utilization"] == 0.36
+    assert plan["remaining_cu"] == 64.0
+    assert plan["resolution_factor"] == 1.0
+    assert plan["unknown_kinds"] == []
+    assert [e["cu"] for e in plan["elements"]] == [24.0, 4.0, 4.0, 4.0]
+    assert _effort_good_plan()["fingerprint"] == plan["fingerprint"]
+    # The same shot at 2160x3840 costs four times as much.
+    big = effort_budget_plan(
+        "two-characters-dua",
+        [{"kind": "character", "count": 2},
+         {"kind": "background"},
+         {"kind": "text"},
+         {"kind": "camera"}],
+        duration=4.0, width=2160, height=3840)
+    assert big["total_cu"] == 144.0
+    # An explicit rate prices a kind the table never heard of, and a
+    # per-element seconds value overrides the shot duration.
+    priced = effort_budget_plan(
+        "x", [{"kind": "hologram", "cost_per_s": 5.0, "seconds": 2.0},
+              {"kind": "text", "seconds": 1.0}],
+        duration=10.0)
+    assert priced["unknown_kinds"] == []
+    assert priced["total_cu"] == 11.0
+
+
+def test_effort_budget_plan_rejects():
+    from film_pipeline import effort_budget_plan
+    good_elements = [{"kind": "character"}]
+    bad = effort_budget_plan("", good_elements, duration=4.0)
+    assert bad["ok"] is False
+    assert any("shot must be" in e for e in bad["errors"])
+    bad = effort_budget_plan("x", [], duration=4.0)
+    assert bad["ok"] is False
+    assert any("non-empty list" in e for e in bad["errors"])
+    bad = effort_budget_plan("x", good_elements, duration=0)
+    assert bad["ok"] is False
+    assert any("duration must be" in e for e in bad["errors"])
+    bad = effort_budget_plan("x", good_elements, duration=4.0,
+                             budget_cu=0)
+    assert bad["ok"] is False
+    assert any("budget_cu must be" in e for e in bad["errors"])
+    bad = effort_budget_plan("x", good_elements, duration=4.0,
+                             warn_fraction=1.0)
+    assert bad["ok"] is False
+    assert any("warn_fraction must be" in e for e in bad["errors"])
+    bad = effort_budget_plan("x", [{"kind": "character", "count": 0}],
+                             duration=4.0)
+    assert bad["ok"] is False
+    assert any("count must be" in e for e in bad["errors"])
+    bad = effort_budget_plan("x", [{"kind": "character", "seconds": 0}],
+                             duration=4.0)
+    assert bad["ok"] is False
+    assert any("seconds must be" in e for e in bad["errors"])
+    bad = effort_budget_plan(
+        "x", [{"kind": "character", "cost_per_s": -1.0}], duration=4.0)
+    assert bad["ok"] is False
+    assert any("cost_per_s must be" in e for e in bad["errors"])
+
+
+def test_effort_budget_check_good():
+    from film_pipeline import effort_budget_check
+    result = effort_budget_check(_effort_good_plan())
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["total_cu"] == 36.0
+    assert result["elements"] == 4
+
+
+def test_effort_budget_check_over_budget():
+    from film_pipeline import (effort_budget_check,
+                               effort_budget_plan)
+    plan = effort_budget_plan(
+        "crowd", [{"kind": "character", "count": 3},
+                  {"kind": "effect", "count": 2}],
+        duration=10.0)
+    result = effort_budget_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "effort-over-budget"
+    assert result["total_cu"] == 130.0
+    assert result["utilization"] == 1.3
+
+
+def test_effort_budget_check_near_budget():
+    from film_pipeline import (effort_budget_check,
+                               effort_budget_plan)
+    plan = effort_budget_plan("long-take", [{"kind": "character"}],
+                              duration=30.0)
+    result = effort_budget_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 1
+    assert result["findings"][0]["code"] == "effort-near-budget"
+    # Exactly at the warn fraction also warns.
+    edge = effort_budget_plan("edge", [{"kind": "character"}],
+                              duration=80.0 / 3.0)
+    assert effort_budget_check(edge)["warnings"] == 1
+    # Just under it stays silent.
+    under = effort_budget_plan("under", [{"kind": "character"}],
+                               duration=26.0)
+    assert effort_budget_check(under)["warnings"] == 0
+
+
+def test_effort_budget_check_unknown_kind():
+    from film_pipeline import (effort_budget_check,
+                               effort_budget_plan)
+    plan = effort_budget_plan("x", [{"kind": "hologram"}],
+                              duration=2.0)
+    assert plan["unknown_kinds"] == ["hologram"]
+    assert plan["elements"][0]["cost_per_s"] is None
+    assert plan["elements"][0]["cu"] == 0.0
+    result = effort_budget_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "effort-unknown-kind"
+    assert result["total_cu"] == 0.0
+    priced = effort_budget_plan(
+        "x", [{"kind": "hologram", "cost_per_s": 5.0}], duration=2.0)
+    assert effort_budget_check(priced)["ok"] is True
+
+
+def test_effort_budget_check_rejects():
+    import copy
+    from film_pipeline import (effort_budget_check,
+                               effort_budget_plan)
+    plan = _effort_good_plan()
+    try:
+        effort_budget_check({"kind": "nope"})
+        raise AssertionError("expected ValueError")
+    except ValueError as exc:
+        assert "not an effort_budget_plan dict" in str(exc)
+    bad_plan = effort_budget_plan("", [{"kind": "character"}],
+                                  duration=4.0)
+    assert bad_plan["ok"] is False
+    bad_plan["kind"] = "effort_budget"
+    try:
+        effort_budget_check(bad_plan)
+        raise AssertionError("expected ValueError")
+    except ValueError as exc:
+        assert "plan not ok" in str(exc)
+    tampered = copy.deepcopy(plan)
+    tampered["elements"][0]["cost_per_s"] = 0.5
+    try:
+        effort_budget_check(tampered)
+        raise AssertionError("expected ValueError")
+    except ValueError as exc:
+        assert "fingerprint mismatch" in str(exc)
+    # A hand-edited total is ignored: the check re-derives it.
+    edited = copy.deepcopy(plan)
+    edited["total_cu"] = 1.0
+    assert effort_budget_check(edited)["total_cu"] == 36.0
+
+
+def test_effort_budget_report_and_text():
+    from film_pipeline import (effort_budget_report,
+                               effort_budget_text)
+    report = effort_budget_report(_effort_good_plan())
+    assert report["passed"] is True
+    assert report["errors"] == 0 and report["warnings"] == 0
+    assert report["shot"] == "two-characters-dua"
+    assert report["total_cu"] == 36.0
+    assert "No findings" in report["text"]
+    assert "SHIPS" in effort_budget_text(_effort_good_plan())
+    bad = effort_budget_report(_effort_bad_plan())
+    assert bad["passed"] is False and bad["errors"] == 2
+    assert bad["total_cu"] == 180.0
+    assert "effort-over-budget" in bad["text"]
+    assert "effort-unknown-kind" in bad["text"]
+    assert "BLOCKED" in bad["text"]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

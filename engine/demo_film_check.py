@@ -77,6 +77,8 @@ from film_export import VERTICAL_9_16, frames_to_mp4
 from film_pipeline import (director_beats_check, director_beats_frame,
                            director_beats_plan, director_beats_report,
                            director_beats_text,
+                           effort_budget_check, effort_budget_plan,
+                           effort_budget_report, effort_budget_text,
                            kinetic_word_check, kinetic_word_frame,
                            kinetic_word_plan, kinetic_word_report,
                            kinetic_word_text, make_shot, make_storyboard,
@@ -998,6 +1000,38 @@ def bad_picture_sound():
     return {"plan": plan, "cues": cues}
 
 
+def _effort_budget_elements():
+    """The two characters + background + one lyric line + a moving
+    camera, 4 s at 1080x1920: (2x3 + 1 + 1 + 1) x 4 = 36 CU."""
+    return [{"kind": "character", "count": 2},
+            {"kind": "background"},
+            {"kind": "text"},
+            {"kind": "camera"}]
+
+
+def good_effort_budget():
+    """A two-character dua shot priced at 36 CU of a 100 CU budget
+    (36%) -- 0 findings, SHIPS."""
+    plan = effort_budget_plan("two-characters-dua",
+                              _effort_budget_elements(), duration=4.0)
+    return {"plan": plan}
+
+
+def bad_effort_budget():
+    """A 10 s crowd finale: 3 characters + 2 effects + 4 text lines
+    + camera = 180 CU against 100 (80% over), plus an unpriced
+    'hologram' element counted at 0 CU: 2 errors, BLOCKED."""
+    plan = effort_budget_plan(
+        "crowd-finale",
+        [{"kind": "character", "count": 3},
+         {"kind": "effect", "count": 2},
+         {"kind": "text", "count": 4},
+         {"kind": "camera"},
+         {"kind": "hologram"}],
+        duration=10.0)
+    return {"plan": plan}
+
+
 def bad_oracle():
     """A rendered hero frame where 4 invariants fail: the hero is
     cut at the frame edge, a pipe blocks 38% of the hero, the
@@ -1798,6 +1832,84 @@ def _draw_picture_sound_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: every cue heard when the picture "
                    "says it should be.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_effort_budget_sheet(good, bad):
+    """Two budget panels, 0..200 CU: one horizontal bar per element
+    kind, a black budget line at 100 CU. Good: every bar fits left
+    of the line (36 CU). Bad: the bars run past it (180 CU) and the
+    unpriced 'hologram' row is red."""
+    panel_w, panel_h = 540, 460
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    cu_max = 200.0
+    colours = {"character": (38, 120, 118),
+               "background": (176, 124, 31),
+               "effect": (90, 90, 180),
+               "text": (46, 160, 67),
+               "camera": (120, 120, 120),
+               "audio": (160, 80, 160),
+               "prop": (180, 140, 40)}
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - 36.0 of 100 CU (36%), SHIPS"),
+             (bad, "BAD - 180.0 of 100 CU (180%), BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        d.text((ox + 16, 34),
+               "CU = cost/s x seconds x count, scaled by pixels / "
+               "(1080x1920)",
+               fill=(40, 40, 40))
+        x0 = ox + 170
+        x1 = ox + 516
+        budget_x = x0 + (x1 - x0) * plan["budget_cu"] / cu_max
+        y = 70
+        rows = [(e["kind"], e["count"], e["cu"])
+                for e in plan["elements"]]
+        rows.append(("TOTAL", 1, plan["total_cu"]))
+        for kind, count, cu in rows:
+            is_total = kind == "TOTAL"
+            colour = (30, 30, 30) if is_total else colours.get(
+                kind, (190, 40, 40))
+            label = "%s x%d" % (kind, count) if not is_total else "TOTAL"
+            if kind in plan["unknown_kinds"]:
+                label += "  UNPRICED"
+            d.text((ox + 16, y), label, fill=colour)
+            bar_w = (x1 - x0) * cu / cu_max
+            if is_total:
+                d.rectangle([x0, y + 2, x0 + max(bar_w, 1), y + 12],
+                            outline=colour, width=2)
+            else:
+                d.rectangle([x0, y + 2, x0 + max(bar_w, 1), y + 12],
+                            fill=colour)
+            d.text((x0 + max(bar_w, 1) + 6, y),
+                   "%.1f CU" % cu, fill=colour)
+            y += 26
+        d.line([(budget_x, 66), (budget_x, y - 4)],
+               fill=(30, 30, 30), width=2)
+        d.text((budget_x - 34, y + 2), "budget 100 CU",
+               fill=(30, 30, 30))
+        y += 26
+        result = effort_budget_check(plan)
+        for f in result["findings"]:
+            colour = (190, 40, 40) if f["severity"] == "error" \
+                else (176, 124, 31)
+            d.text((ox + 16, y),
+                   _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                72), fill=colour)
+            y += 18
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- BLOCKED"
+                   % (result["errors"], result["warnings"]),
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: 36.0 CU of a 100 CU budget, every "
+                   "element priced.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -2711,6 +2823,42 @@ def main():
     sound_sheet_path = os.path.join(OUT_DIR,
                                     "picture_sound_sheet.png")
     sound_sheet.save(sound_sheet_path)
+    # Section 22: effort budget (CU) -- the good two-character shot
+    # costs 36 of its 100 CU; the bad crowd finale costs 180 CU and
+    # carries an unpriced 'hologram' element: 2 errors.
+    budget_good = good_effort_budget()
+    budget_bad = bad_effort_budget()
+    print(effort_budget_text(budget_good["plan"]))
+    print()
+    print(effort_budget_text(budget_bad["plan"]))
+    assert effort_budget_check(budget_good["plan"])["ok"] is True
+    assert effort_budget_check(budget_good["plan"])["warnings"] == 0
+    bad_budget_result = effort_budget_check(budget_bad["plan"])
+    assert bad_budget_result["errors"] == 2
+    assert {f["code"] for f in bad_budget_result["findings"]} == \
+        {"effort-over-budget", "effort-unknown-kind"}
+    budget_wired = check_report(board, layers,
+                                effort_budget=budget_good)
+    assert budget_wired["passed"] and budget_wired["errors"] == 0
+    budget_wired_bad = check_report(board, layers,
+                                    effort_budget=budget_bad)
+    assert not budget_wired_bad["passed"] \
+        and budget_wired_bad["errors"] == 2
+    assert all(f["rule"] == "effort_budget"
+               for f in budget_wired_bad["findings"])
+    budget_reports = {
+        "good": effort_budget_report(budget_good["plan"]),
+        "bad": effort_budget_report(budget_bad["plan"]),
+    }
+    budget_report_path = os.path.join(OUT_DIR,
+                                      "effort_budget_report.json")
+    with open(budget_report_path, "w", encoding="utf-8") as fh:
+        json.dump(budget_reports, fh, indent=2, ensure_ascii=False)
+    print("effort budget report:", budget_report_path)
+    budget_sheet = _draw_effort_budget_sheet(budget_good, budget_bad)
+    budget_sheet_path = os.path.join(OUT_DIR,
+                                     "effort_budget_sheet.png")
+    budget_sheet.save(budget_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -2727,7 +2875,8 @@ def main():
                  contract_report_path, contract_sheet_path,
                  detail_report_path, detail_sheet_path,
                  gait_report_path, gait_sheet_path,
-                 sound_report_path, sound_sheet_path):
+                 sound_report_path, sound_sheet_path,
+                 budget_report_path, budget_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
