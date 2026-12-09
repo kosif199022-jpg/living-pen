@@ -2540,7 +2540,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      kinetic_words=None, arabic_copy=None,
                      enhanced_lrc=None, whiteboard_paint=None,
                      arabic_shaping=None, shot_frame_contract=None,
-                     surface_detail=None):
+                     surface_detail=None, gait=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2647,6 +2647,13 @@ def check_storyboard(board, layers=(), shot_tests=None,
     gates shipping: every bible surface must be rendered, its
     sampled colour within tolerance of its base colour, and no
     rendered surface may be missing from the bible.
+    ``gait`` is a dict with a ``plan`` (a
+    :func:`film_character.gait_solver_plan` dict) and optional
+    ``samples`` (a list of :func:`film_character.gait_solve` dicts);
+    when given, the gait-solved walk gates shipping: no foot below
+    the ground, hip between 75% and 100% of the leg, knee flex in
+    (0, 150], foot pitch within +/-45 deg, and hip-to-foot reach
+    within the leg.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2840,6 +2847,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "surface_detail", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if gait is not None:
+        from film_character import gait_solver_check
+        bundle = gait
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "gait must be a dict with a plan and optional "
+                "samples")
+        for finding in gait_solver_check(
+                bundle["plan"], bundle.get("samples"))["findings"]:
+            findings.append(Finding(
+                "gait", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2856,7 +2876,7 @@ def check_report(board, layers=(), shot_tests=None,
                  arabic_copy=None, enhanced_lrc=None,
                  whiteboard_paint=None, arabic_shaping=None,
                  shot_frame_contract=None,
-                 surface_detail=None) -> dict:
+                 surface_detail=None, gait=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2879,7 +2899,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 whiteboard_paint=whiteboard_paint,
                                 arabic_shaping=arabic_shaping,
                                 shot_frame_contract=shot_frame_contract,
-                                surface_detail=surface_detail)
+                                surface_detail=surface_detail,
+                                gait=gait)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

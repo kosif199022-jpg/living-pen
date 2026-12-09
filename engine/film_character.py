@@ -6,6 +6,11 @@ sprites, built from the engine's own rules:
 - walk cycle: legs and arms swing on a sine phase (two steps per cycle),
   the body bobs on the same phase — the action line of the walk is the
   S-curve from ``gesture.sigmoid_action_line``.
+- gait solver: a walk *solved* from leg reach instead of posed by sine
+  swing — hip height from the stance leg's reach, two-bone knee IK,
+  heel peel (heel strike / flat / toe-off foot pitch), so a walk with
+  the wrong stride or a foot under the floor fails the check instead
+  of rendering wrong.
 - idle breathing: squash & stretch with area preserved, using
   ``squash_stretch.deform_axes`` — the body stretches tall on the
   in-breath and settles on the out-breath.
@@ -72,6 +77,23 @@ __all__ = [
     "bounded_profile_plan",
     "semantic_layer_plan",
     "drawing_order_plan",
+    # Gait solver (JDhruv14/line-art-animation study, MIT -- model
+    # only, no code copied): solved walk from leg reach.
+    "GAIT_STANCE_FRACTION",
+    "GAIT_HEEL_STRIKE_PITCH_DEG",
+    "GAIT_TOE_OFF_PITCH_DEG",
+    "GAIT_FOOT_CLEARANCE",
+    "GAIT_KNEE_SOFTNESS",
+    "GAIT_HIP_MIN_FRACTION",
+    "GAIT_HIP_WARN_FRACTION",
+    "GAIT_PITCH_LIMIT_DEG",
+    "GAIT_MAX_KNEE_FLEX_DEG",
+    "GAIT_FOOT_PITCH_KEYS",
+    "gait_solver_plan",
+    "gait_solve",
+    "gait_solver_check",
+    "gait_solver_report",
+    "gait_solver_text",
 ]
 
 # A plain, original walker: teal tunic, ochre head, dark legs.
@@ -2024,3 +2046,424 @@ def follow_through_text(plan):
             % (len(rep["children"]), ", ".join(rep["children"]),
                rep["delay_ms"], rep["strength"],
                rep["max_deviation"], verdict))
+
+
+# --- Gait solver: a walk solved from leg reach ---------------------------
+# Model only (JDhruv14/line-art-animation study, MIT -- no code copied):
+# in that repo a walk is *solved*, not posed -- the solver takes leg
+# length, stride and cadence and derives hip height from how far the
+# stance leg reaches, bends the knee with two-bone IK, and peels the
+# heel (heel strike -> flat -> toe-off) from the foot's pitch. This is
+# the Pen's version: ``draw_walker`` still poses a sprite by sine
+# swing, but a gait-solved walk is checked before it ships -- a stride
+# the legs cannot reach, a foot under the floor, a locked knee, or a
+# foot pitched past its limit is an error, never a silent bad frame.
+# Coordinates are y-up, ground at ``ground_y``, x forward, hip above
+# the feet; the solver is a pure function of phase in [0, 1).
+
+GAIT_STANCE_FRACTION = 0.6
+GAIT_HEEL_STRIKE_PITCH_DEG = 25.0
+GAIT_TOE_OFF_PITCH_DEG = -35.0
+GAIT_FOOT_CLEARANCE = 0.08
+GAIT_KNEE_SOFTNESS = 0.98
+GAIT_HIP_MIN_FRACTION = 0.75
+GAIT_HIP_WARN_FRACTION = 0.85
+GAIT_PITCH_LIMIT_DEG = 45.0
+GAIT_MAX_KNEE_FLEX_DEG = 150.0
+# Foot pitch (deg, + toe up) at local phase u: heel strike, flat,
+# toe-off, swing recovery, next strike.
+GAIT_FOOT_PITCH_KEYS = ((0.0, 25.0), (0.3, 0.0), (0.6, -35.0),
+                        (0.8, 5.0), (1.0, 25.0))
+
+
+def _gait_fingerprint(inputs):
+    """SHA-256 of the canonical plan inputs (plan tamper check)."""
+    import hashlib
+    import json
+
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode(
+        "utf-8")).hexdigest()
+
+
+def _gait_plan_inputs(plan):
+    return {"leg_length": float(plan["leg_length"]),
+            "thigh": float(plan["thigh"]),
+            "shin": float(plan["shin"]),
+            "stride_length": float(plan["stride_length"]),
+            "steps_per_second": float(plan["steps_per_second"]),
+            "ground_y": float(plan["ground_y"]),
+            "foot_lift": float(plan["foot_lift"])}
+
+
+def _gait_validate_plan(plan):
+    """Raise ValueError unless *plan* is a sound gait_solver_plan."""
+    if not isinstance(plan, dict) or plan.get("kind") != "gait_solver":
+        raise ValueError("not a gait_solver_plan dict")
+    if not plan.get("ok") or "fingerprint" not in plan:
+        errors = plan.get("errors") or ["gait solver plan not ok"]
+        raise ValueError("gait solver plan not ok: " + "; ".join(errors))
+    expect = gait_solver_plan(**_gait_plan_inputs(plan))
+    if not expect["ok"] or expect["fingerprint"] != plan["fingerprint"]:
+        raise ValueError(
+            "gait solver plan fingerprint mismatch: the embedded "
+            "inputs do not match the plan")
+    return plan
+
+
+def gait_solver_plan(leg_length=100.0, thigh=None, shin=None,
+                     stride_length=60.0, steps_per_second=2.0,
+                     ground_y=0.0, foot_lift=None):
+    """Plan a gait-solved walk.
+
+    ``leg_length`` is thigh + shin (defaults split the leg in half);
+    ``stride_length`` is the full heel-strike to heel-strike distance
+    of one leg and must be shorter than twice the leg length, or the
+    legs could never reach it. ``steps_per_second`` is the cadence
+    (two steps per cycle). ``foot_lift`` is the peak swing-foot
+    clearance and defaults to 8% of the leg length. A plan with
+    ``ok`` False names the broken input instead of raising, like
+    :func:`film_pipeline.surface_detail_bible_plan`; the check and
+    the solver raise on it.
+    """
+    errors = []
+    plan = {"ok": False, "errors": errors, "kind": "gait_solver"}
+    if not isinstance(leg_length, (int, float)) \
+            or isinstance(leg_length, bool) or leg_length <= 0:
+        errors.append("leg_length must be a positive number")
+        return plan
+    leg_length = float(leg_length)
+    if thigh is None:
+        thigh = leg_length / 2.0
+    if shin is None:
+        shin = leg_length - thigh
+    if not isinstance(thigh, (int, float)) \
+            or isinstance(thigh, bool) or thigh <= 0:
+        errors.append("thigh must be a positive number")
+        return plan
+    if not isinstance(shin, (int, float)) \
+            or isinstance(shin, bool) or shin <= 0:
+        errors.append("shin must be a positive number")
+        return plan
+    thigh, shin = float(thigh), float(shin)
+    if abs(thigh + shin - leg_length) > 1e-6:
+        errors.append("thigh + shin (%.3f) must equal leg_length "
+                      "(%.3f)" % (thigh + shin, leg_length))
+        return plan
+    if not isinstance(stride_length, (int, float)) \
+            or isinstance(stride_length, bool) or stride_length <= 0:
+        errors.append("stride_length must be a positive number")
+        return plan
+    stride_length = float(stride_length)
+    if stride_length >= 2.0 * leg_length:
+        errors.append("stride_length %.3f is unreachable: the legs "
+                      "can reach at most %.3f"
+                      % (stride_length, 2.0 * leg_length))
+        return plan
+    if not isinstance(steps_per_second, (int, float)) \
+            or isinstance(steps_per_second, bool) \
+            or not 0.0 < steps_per_second <= 6.0:
+        errors.append("steps_per_second must be in (0, 6]")
+        return plan
+    if not isinstance(ground_y, (int, float)) \
+            or isinstance(ground_y, bool):
+        errors.append("ground_y must be a number")
+        return plan
+    if foot_lift is None:
+        foot_lift = GAIT_FOOT_CLEARANCE * leg_length
+    if not isinstance(foot_lift, (int, float)) \
+            or isinstance(foot_lift, bool) or foot_lift < 0:
+        errors.append("foot_lift must be a non-negative number")
+        return plan
+    inputs = {"leg_length": leg_length, "thigh": thigh, "shin": shin,
+              "stride_length": stride_length,
+              "steps_per_second": float(steps_per_second),
+              "ground_y": float(ground_y),
+              "foot_lift": float(foot_lift)}
+    plan.update({"ok": True,
+                 "fingerprint": _gait_fingerprint(inputs),
+                 "kind": "gait_solver",
+                 "stance_fraction": GAIT_STANCE_FRACTION,
+                 "local_only": True, "paid_routes": False})
+    plan.update(inputs)
+    return plan
+
+
+def _gait_smoothstep(v):
+    """Smoothstep in [0, 1]: eases the swing foot out and in."""
+    v = max(0.0, min(1.0, float(v)))
+    return v * v * (3.0 - 2.0 * v)
+
+
+def _gait_foot_pitch(u):
+    """Foot pitch in degrees at local phase *u* in [0, 1].
+
+    Piecewise linear through :data:`GAIT_FOOT_PITCH_KEYS`: heel
+    strike toe-up (+25), flat at mid-stance (0), toe-off heel-up
+    (-35), then the swing recovers toward the next strike.
+    """
+    keys = GAIT_FOOT_PITCH_KEYS
+    if u <= keys[0][0]:
+        return float(keys[0][1])
+    for (u0, p0), (u1, p1) in zip(keys, keys[1:]):
+        if u <= u1:
+            f = (u - u0) / (u1 - u0) if u1 > u0 else 0.0
+            return p0 + (p1 - p0) * f
+    return float(keys[-1][1])
+
+
+def _gait_leg(plan, u):
+    """Solve one leg at local phase *u* in [0, 1].
+
+    Returns stance flag, foot position, knee position, foot pitch
+    and knee flex -- but not hip height, which is shared by both
+    legs and solved from the stance leg(s) in :func:`gait_solve`.
+    The foot's x is relative to the hip; y is absolute (ground at
+    ``ground_y``). The knee comes from two-bone IK with the knee
+    forward of the hip-to-foot line.
+    """
+    leg = float(plan["leg_length"])
+    thigh = float(plan["thigh"])
+    shin = float(plan["shin"])
+    stride = float(plan["stride_length"])
+    ground_y = float(plan["ground_y"])
+    stance = u < GAIT_STANCE_FRACTION
+    half = stride / 2.0
+    if stance:
+        # Planted: the hip travels over the foot, so the foot goes
+        # from +stride/2 ahead at heel strike to -stride/2 behind
+        # at toe-off.
+        fx = half - stride * (u / GAIT_STANCE_FRACTION)
+        fy = ground_y
+    else:
+        v = (u - GAIT_STANCE_FRACTION) / (1.0 - GAIT_STANCE_FRACTION)
+        fx = -half + stride * _gait_smoothstep(v)
+        fy = ground_y + float(plan["foot_lift"]) * math.sin(math.pi * v)
+    pitch = _gait_foot_pitch(u)
+    return {"u": round(float(u), 6), "stance": bool(stance),
+            "foot": (round(fx, 6), round(fy, 6)),
+            "pitch_deg": round(pitch, 6),
+            "knee": None, "knee_flex_deg": None, "reach": None}
+
+
+def gait_solve(plan, phase):
+    """Solve the walk at cycle *phase* in [0, 1).
+
+    The hip height comes from the stance leg's reach -- the hip sits
+    as high as the longest-reaching planted leg allows, with a 2%
+    knee softness so the knee is never locked straight:
+    ``h = 0.98 * sqrt(L^2 - d^2)`` where ``d`` is the furthest
+    stance foot from under the hip. The hip also descends early
+    enough for the swing foot to reach its next heel strike: the
+    hip is the lower of the stance height and the height the swing
+    foot allows (``fy + sqrt((0.98L)^2 - fx^2)``), which is the
+    weight transfer into the strike -- so the foot never snaps
+    forward at the strike and every solved pose is geometrically
+    possible. Each knee is placed by two-bone IK. Returns hip
+    height, hip y, and per-leg stance, foot, knee, pitch and flex.
+    A pure function: the same phase always solves the same pose.
+    """
+    _gait_validate_plan(plan)
+    phase = float(phase) % 1.0
+    leg = float(plan["leg_length"])
+    thigh = float(plan["thigh"])
+    shin = float(plan["shin"])
+    ground_y = float(plan["ground_y"])
+    legs = {}
+    for name, offset in (("left", 0.0), ("right", 0.5)):
+        legs[name] = _gait_leg(plan, (phase + offset) % 1.0)
+    reaches = [abs(leg_d["foot"][0]) for leg_d in legs.values()
+               if leg_d["stance"]]
+    d_max = max(reaches) if reaches else 0.0
+    hip_height = GAIT_KNEE_SOFTNESS * math.sqrt(
+        max(leg * leg - d_max * d_max, 0.0))
+    # Weight transfer: the swing foot must be able to reach its
+    # next heel strike at this hip height, so the hip descends
+    # toward the strike instead of the foot snapping forward.
+    reach_limit = GAIT_KNEE_SOFTNESS * leg
+    for leg_d in legs.values():
+        if leg_d["stance"]:
+            continue
+        fx, fy = leg_d["foot"]
+        allowed = (fy - ground_y) + math.sqrt(max(
+            reach_limit * reach_limit - fx * fx, 0.0))
+        hip_height = min(hip_height, allowed)
+    hip_y = ground_y + hip_height
+    for leg_d in legs.values():
+        fx, fy = leg_d["foot"]
+        dist = math.hypot(fx, hip_height - (fy - ground_y))
+        dist = min(dist, leg)
+        theta = math.atan2((fy - ground_y) - hip_height, fx)
+        cos_a = (thigh * thigh + dist * dist - shin * shin) \
+            / (2.0 * thigh * dist) if dist > 0 else 1.0
+        alpha = math.acos(max(-1.0, min(1.0, cos_a)))
+        kx = thigh * math.cos(theta + alpha)
+        ky = hip_height + thigh * math.sin(theta + alpha)
+        cos_i = (thigh * thigh + shin * shin - dist * dist) \
+            / (2.0 * thigh * shin)
+        interior = math.acos(max(-1.0, min(1.0, cos_i)))
+        leg_d["knee"] = (round(kx, 6), round(ground_y + ky, 6))
+        leg_d["knee_flex_deg"] = round(
+            180.0 - math.degrees(interior), 6)
+        leg_d["reach"] = round(dist, 6)
+    return {"phase": round(phase, 6),
+            "hip_height": round(hip_height, 6),
+            "hip_y": round(hip_y, 6),
+            "legs": legs}
+
+
+def _gait_finding(code, severity, phase, message, hint):
+    return {"code": code, "severity": severity, "phase": phase,
+            "message": message, "hint": hint}
+
+
+def _gait_check_sample(plan, sample, findings):
+    """Apply the per-sample gait rules; appends at most one finding
+    per code (worst value, first phase it appears at)."""
+    leg = float(plan["leg_length"])
+    ground_y = float(plan["ground_y"])
+    phase = sample["phase"]
+    hip = sample["hip_height"]
+    worst = {}
+    for name, leg_d in sample["legs"].items():
+        fx, fy = leg_d["foot"]
+        if fy < ground_y - 1e-6:
+            worst["gait-foot-below-ground"] = (
+                "error", "%s foot at y %.2f is below the ground "
+                "(%.2f) at phase %.2f" % (name, fy, ground_y, phase),
+                "lift the swing foot or shorten the stride so the "
+                "foot never goes under the floor")
+        pitch = leg_d["pitch_deg"]
+        if abs(pitch) > GAIT_PITCH_LIMIT_DEG:
+            worst["gait-foot-pitch"] = (
+                "error", "%s foot pitched %.1f deg at phase %.2f, "
+                "past the %.0f deg limit" % (name, pitch, phase,
+                                            GAIT_PITCH_LIMIT_DEG),
+                "keep the heel-peel pitch inside -45..+45 deg")
+        flex = leg_d["knee_flex_deg"]
+        if flex is not None and not 0.0 < flex <= GAIT_MAX_KNEE_FLEX_DEG:
+            worst["gait-knee-flex"] = (
+                "error", "%s knee flex %.1f deg at phase %.2f is "
+                "outside (0, %.0f]" % (name, flex, phase,
+                                       GAIT_MAX_KNEE_FLEX_DEG),
+                "a locked (0 deg) or over-bent knee means the "
+                "stride is unreachable for these legs")
+        reach = leg_d["reach"]
+        if reach is not None and reach > leg + 1e-6:
+            worst["gait-overreach"] = (
+                "error", "%s foot %.2f from the hip at phase %.2f "
+                "is further than the leg (%.2f)" % (name, reach,
+                                                    phase, leg),
+                "shorten the stride so the hip-to-foot distance "
+                "never exceeds the leg length")
+    if hip < GAIT_HIP_MIN_FRACTION * leg:
+        worst["gait-hip-too-low"] = (
+            "error", "hip %.2f at phase %.2f is below %.0f%% of the "
+            "leg (%.2f) -- the walker is crouching through the "
+            "stride" % (hip, phase, GAIT_HIP_MIN_FRACTION * 100,
+                        GAIT_HIP_MIN_FRACTION * leg),
+            "shorten the stride so the hip stays above 75% of the "
+            "leg length")
+    elif hip > leg + 1e-6:
+        worst["gait-hip-too-high"] = (
+            "error", "hip %.2f at phase %.2f is above the leg "
+            "length (%.2f)" % (hip, phase, leg),
+            "the hip can never sit higher than the leg is long")
+    elif hip < GAIT_HIP_WARN_FRACTION * leg:
+        worst["gait-hip-low"] = (
+            "warning", "hip %.2f at phase %.2f is below %.0f%% of "
+            "the leg (%.2f) -- a deep crouch" % (
+                hip, phase, GAIT_HIP_WARN_FRACTION * 100,
+                GAIT_HIP_WARN_FRACTION * leg),
+            "shorten the stride a little so the walk stays tall")
+    for code, (severity, message, hint) in worst.items():
+        if code not in findings:
+            findings[code] = _gait_finding(code, severity, phase,
+                                           message, hint)
+
+
+def gait_solver_check(plan, samples=None, phases=41):
+    """Check a gait-solved walk.
+
+    With no ``samples`` the walk is solved at *phases* evenly spaced
+    phases in [0, 1) and every sample is checked. With ``samples`` --
+    a list of :func:`gait_solve` dicts, e.g. from another solver --
+    those samples are checked instead, so a broken solver's output
+    fails here rather than rendering wrong. Rules: no foot below the
+    ground (``gait-foot-below-ground``); hip between 75% and 100%
+    of the leg (``gait-hip-too-low`` / ``gait-hip-too-high``, warning
+    below 85%); knee flex in (0, 150] (``gait-knee-flex``); foot
+    pitch within +/-45 deg (``gait-foot-pitch``); hip-to-foot reach
+    within the leg (``gait-overreach``). Returns ``ok``, counts,
+    findings (one per code), hip range and peak foot lift.
+    Structural problems (a plan that is not ok, a fingerprint
+    mismatch, a malformed sample) raise ValueError.
+    """
+    _gait_validate_plan(plan)
+    if samples is None:
+        if not isinstance(phases, int) or isinstance(phases, bool) \
+                or phases < 2:
+            raise ValueError("phases must be an int >= 2")
+        samples = [gait_solve(plan, i / float(phases))
+                   for i in range(phases)]
+    if not isinstance(samples, (list, tuple)) or not samples:
+        raise ValueError("samples must be a non-empty list of "
+                         "gait_solve dicts")
+    for i, sample in enumerate(samples):
+        if not isinstance(sample, dict) \
+                or "phase" not in sample \
+                or "hip_height" not in sample \
+                or not isinstance(sample.get("legs"), dict) \
+                or set(sample["legs"]) != {"left", "right"}:
+            raise ValueError("sample %d is not a gait_solve dict" % i)
+        for name, leg_d in sample["legs"].items():
+            if not isinstance(leg_d, dict) \
+                    or "foot" not in leg_d \
+                    or "pitch_deg" not in leg_d \
+                    or "knee_flex_deg" not in leg_d \
+                    or "reach" not in leg_d:
+                raise ValueError(
+                    "sample %d leg %r is not a solved leg" % (i, name))
+    findings = {}
+    hip_min = min(s["hip_height"] for s in samples)
+    hip_max = max(s["hip_height"] for s in samples)
+    max_lift = 0.0
+    for sample in samples:
+        for leg_d in sample["legs"].values():
+            max_lift = max(max_lift,
+                           leg_d["foot"][1] - float(plan["ground_y"]))
+        _gait_check_sample(plan, sample, findings)
+    found = list(findings.values())
+    errors = sum(1 for f in found if f["severity"] == "error")
+    warnings = sum(1 for f in found if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors, "warnings": warnings,
+            "samples": len(samples), "findings": found,
+            "hip_min": round(hip_min, 6), "hip_max": round(hip_max, 6),
+            "max_foot_lift": round(max_lift, 6)}
+
+
+def gait_solver_report(plan, samples=None, phases=41):
+    """Report for a gait-solved walk: findings, pass/fail, hip range
+    and peak foot lift."""
+    result = gait_solver_check(plan, samples, phases)
+    return {"plan": plan, "issues": result["findings"],
+            "passes": result["ok"], "errors": result["errors"],
+            "warnings": result["warnings"],
+            "samples": result["samples"],
+            "hip_min": result["hip_min"],
+            "hip_max": result["hip_max"],
+            "max_foot_lift": result["max_foot_lift"],
+            "leg_length": float(plan["leg_length"]),
+            "stride_length": float(plan["stride_length"]),
+            "steps_per_second": float(plan["steps_per_second"])}
+
+
+def gait_solver_text(plan, samples=None, phases=41):
+    """One-line summary of a gait-solved walk."""
+    rep = gait_solver_report(plan, samples, phases)
+    verdict = "passes" if rep["passes"] else \
+        "fails: " + "; ".join(f["message"] for f in rep["issues"])
+    return ("gait: leg %.0f, stride %.0f, %.1f steps/s, hip "
+            "%.1f..%.1f, peak lift %.1f, %d sample(s) -- %s"
+            % (rep["leg_length"], rep["stride_length"],
+               rep["steps_per_second"], rep["hip_min"], rep["hip_max"],
+               rep["max_foot_lift"], rep["samples"], verdict))

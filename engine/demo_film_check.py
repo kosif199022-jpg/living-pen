@@ -10,6 +10,7 @@ cinema rule fires), plus a rendered start/middle/end test frame —
 cinema Step 5: prove it with one frame before the full render. All
 code-only, deterministic, 540x960 demo scale.
 """
+import copy
 import hashlib
 import json
 import os
@@ -65,6 +66,9 @@ from film_typography import (arabic_copy_check, arabic_copy_plan,
                              arabic_shaping_conformance_plan,
                              arabic_shaping_conformance_report,
                              arabic_shaping_conformance_text)
+from film_character import (gait_solver_check, gait_solver_plan,
+                            gait_solver_report, gait_solver_text,
+                            gait_solve)
 from film_export import VERTICAL_9_16, frames_to_mp4
 from film_pipeline import (director_beats_check, director_beats_frame,
                            director_beats_plan, director_beats_report,
@@ -927,6 +931,27 @@ def bad_surface_detail_bible():
     return {"plan": plan, "swatches": swatches}
 
 
+def good_gait():
+    """A gait-solved walk: leg 100, stride 60, 2 steps/s -- the
+    solver samples 41 phases and every one passes."""
+    return {"plan": gait_solver_plan()}
+
+
+def bad_gait():
+    """The same walk with a broken solver's output: one sample's
+    foot under the floor, one foot pitched -60 deg, one knee locked
+    at 0 deg flex: 3 errors."""
+    plan = gait_solver_plan()
+    samples = [gait_solve(plan, ph)
+               for ph in (0.0, 0.25, 0.5, 0.75)]
+    bad = copy.deepcopy(samples)
+    foot = bad[0]["legs"]["left"]["foot"]
+    bad[0]["legs"]["left"]["foot"] = (foot[0], -5.0)
+    bad[1]["legs"]["left"]["pitch_deg"] = -60.0
+    bad[2]["legs"]["left"]["knee_flex_deg"] = 0.0
+    return {"plan": plan, "samples": bad}
+
+
 def bad_oracle():
     """A rendered hero frame where 4 invariants fail: the hero is
     cut at the frame edge, a pipe blocks 38% of the hero, the
@@ -1531,6 +1556,104 @@ def _draw_surface_detail_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: every surface base, texture and edge "
                    "as bibled.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_gait_pose(d, ox, oy, solve, scale=0.8, ground_y=170):
+    """One solved walk pose: hip dot, thigh/shin sticks for both
+    legs, foot-pitch ticks. Screen y is down; solve y is up from
+    the ground."""
+    import math
+
+    hip_x = ox + 50
+    hip_screen_y = oy + ground_y - solve["hip_height"] * scale
+    d.line([(ox + 6, oy + ground_y), (ox + 94, oy + ground_y)],
+           fill=(150, 150, 150), width=1)
+    colours = {"left": (38, 120, 118), "right": (176, 124, 31)}
+    for name in ("left", "right"):
+        leg = solve["legs"][name]
+        colour = colours[name]
+        fx, fy = leg["foot"]
+        kx, ky = leg["knee"]
+        foot = (hip_x + fx * scale, oy + ground_y - fy * scale)
+        knee = (hip_x + kx * scale, oy + ground_y - ky * scale)
+        hip = (hip_x, hip_screen_y)
+        d.line([hip, knee, foot], fill=colour, width=3)
+        d.ellipse([foot[0] - 3, foot[1] - 3, foot[0] + 3, foot[1] + 3],
+                  fill=colour)
+        pitch = math.radians(leg["pitch_deg"])
+        dx, dy = 8 * math.cos(pitch), -8 * math.sin(pitch)
+        d.line([(foot[0] - dx, foot[1] - dy),
+                (foot[0] + dx, foot[1] + dy)], fill=colour, width=2)
+    d.ellipse([hip_x - 4, hip_screen_y - 4, hip_x + 4,
+               hip_screen_y + 4], fill=(28, 28, 32))
+    d.text((ox + 6, oy + ground_y + 8),
+           "ph %.2f" % solve["phase"], fill=(40, 40, 40))
+
+
+def _draw_gait_sheet(good, bad):
+    """Five solved poses + the hip-height curve per walk; the good
+    walk passes all 41 samples, the bad solver's output has a foot
+    under the floor, a foot pitched -60 deg, and a locked knee."""
+    panel_w, panel_h = 540, 460
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - solved walk, hip 93.5..98.0, SHIPS"),
+             (bad, "BAD - foot under floor, pitch -60, knee locked"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        d.text((ox + 16, 34),
+               "leg %.0f, stride %.0f, %.1f steps/s, lift %.1f"
+               % (plan["leg_length"], plan["stride_length"],
+                  plan["steps_per_second"], plan["foot_lift"]),
+               fill=(40, 40, 40))
+        result = gait_solver_check(plan, bundle.get("samples"))
+        if bundle.get("samples") is None:
+            poses = [gait_solve(plan, ph)
+                     for ph in (0.0, 0.2, 0.4, 0.6, 0.8)]
+            samples = [gait_solve(plan, k / 40.0)
+                       for k in range(41)]
+        else:
+            poses = bundle["samples"]
+            samples = bundle["samples"]
+        for n, solve in enumerate(poses):
+            _draw_gait_pose(d, ox + 16 + n * 102, 56, solve)
+        y0, y1 = 268, 328
+        d.text((ox + 16, y0 - 16),
+               "hip height: %.1f .. %.1f (leg %.0f)"
+               % (result["hip_min"], result["hip_max"],
+                  plan["leg_length"]), fill=(40, 40, 40))
+        lo = 0.7 * plan["leg_length"]
+        hi = 1.0 * plan["leg_length"]
+        pts = []
+        for s in samples:
+            x = ox + 16 + 500 * s["phase"]
+            y = y1 - (s["hip_height"] - lo) / (hi - lo) * (y1 - y0)
+            pts.append((x, y))
+        d.line(pts, fill=(38, 120, 118), width=2)
+        d.line([(ox + 16, y1), (ox + 516, y1)], fill=(150, 150, 150),
+               width=1)
+        y = y1 + 12
+        for f in result["findings"]:
+            colour = (190, 40, 40) if f["severity"] == "error" \
+                else (176, 124, 31)
+            d.text((ox + 16, y),
+                   _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                72), fill=colour)
+            y += 18
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- BLOCKED"
+                   % (result["errors"], result["warnings"]),
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: no foot under the floor, hip "
+                   "93.5..98.0, knees bent, pitch in range.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -2358,6 +2481,45 @@ def main():
     detail_sheet_path = os.path.join(OUT_DIR,
                                      "surface_detail_sheet.png")
     detail_sheet.save(detail_sheet_path)
+    # 20. Gait solver (line-art-animation gait-solver model): a walk
+    #    solved from leg reach -- hip height from the stance leg,
+    #    two-bone knees, heel peel. The good walk passes all 41
+    #    samples; the bad solver's output has a foot under the
+    #    floor, a foot pitched -60 deg, and a locked knee.
+    gait_good = good_gait()
+    gait_bad = bad_gait()
+    print(gait_solver_text(gait_good["plan"]))
+    print()
+    print(gait_solver_text(gait_bad["plan"], gait_bad["samples"]))
+    assert gait_solver_check(gait_good["plan"])["ok"] is True
+    assert gait_solver_check(gait_good["plan"])["samples"] == 41
+    bad_gait_result = gait_solver_check(gait_bad["plan"],
+                                        gait_bad["samples"])
+    assert bad_gait_result["errors"] == 3
+    assert {f["code"] for f in bad_gait_result["findings"]} == \
+        {"gait-foot-below-ground", "gait-foot-pitch",
+         "gait-knee-flex"}
+    gait_wired = check_report(board, layers, gait=gait_good)
+    assert gait_wired["passed"] and gait_wired["errors"] == 0
+    gait_wired_bad = check_report(board, layers, gait=gait_bad)
+    assert not gait_wired_bad["passed"] \
+        and gait_wired_bad["errors"] == 3
+    assert all(f["rule"] == "gait"
+               for f in gait_wired_bad["findings"])
+    gait_reports = {
+        "good": gait_solver_report(gait_good["plan"]),
+        "bad": gait_solver_report(gait_bad["plan"],
+                                  gait_bad["samples"]),
+    }
+    gait_report_path = os.path.join(OUT_DIR,
+                                    "gait_solver_report.json")
+    with open(gait_report_path, "w", encoding="utf-8") as fh:
+        json.dump(gait_reports, fh, indent=2, ensure_ascii=False)
+    print("gait solver report:", gait_report_path)
+    gait_sheet = _draw_gait_sheet(gait_good, gait_bad)
+    gait_sheet_path = os.path.join(OUT_DIR,
+                                   "gait_solver_sheet.png")
+    gait_sheet.save(gait_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -2372,7 +2534,8 @@ def main():
                  paint_report_path, paint_sheet_path,
                  shaping_report_path, shaping_sheet_path,
                  contract_report_path, contract_sheet_path,
-                 detail_report_path, detail_sheet_path):
+                 detail_report_path, detail_sheet_path,
+                 gait_report_path, gait_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

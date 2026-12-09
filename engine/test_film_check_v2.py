@@ -2272,6 +2272,45 @@ def test_surface_detail_rejects_non_bundle():
             surface_detail={"plan": {"kind": "nope"}})
 
 
+def test_gait_wired_good_passes_bad_blocks():
+    import copy
+    from film_character import gait_solver_plan, gait_solve
+    plan = gait_solver_plan()
+    report = check_report(_rel_board(), gait={"plan": plan})
+    assert report["passed"] is True
+    assert report["errors"] == 0
+    samples = [gait_solve(plan, ph)
+               for ph in (0.0, 0.25, 0.5, 0.75)]
+    bad = copy.deepcopy(samples)
+    foot = bad[0]["legs"]["left"]["foot"]
+    bad[0]["legs"]["left"]["foot"] = (foot[0], -5.0)
+    bad[1]["legs"]["left"]["pitch_deg"] = -60.0
+    bad[2]["legs"]["left"]["knee_flex_deg"] = 0.0
+    report = check_report(
+        _rel_board(), gait={"plan": plan, "samples": bad})
+    assert report["passed"] is False
+    assert report["errors"] == 3
+    assert all(f["rule"] == "gait" for f in report["findings"])
+    assert any("gait-foot-below-ground" in f["message"]
+               for f in report["findings"])
+    assert any("gait-foot-pitch" in f["message"]
+               for f in report["findings"])
+    assert any("gait-knee-flex" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("lift the swing foot")
+               for f in report["findings"])
+
+
+def test_gait_rejects_non_bundle():
+    from film_character import gait_solver_plan
+    plan = gait_solver_plan()
+    _raises(ValueError, "must be a dict with a plan and optional",
+            check_report, _rel_board(), gait={"samples": []})
+    _raises(ValueError, "not a gait_solver_plan dict",
+            check_report, _rel_board(),
+            gait={"plan": {"kind": "nope"}})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
