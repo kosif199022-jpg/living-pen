@@ -324,6 +324,17 @@ __all__ = [
     "TWO_GATE_PREVIEW_HEIGHT",
     "TWO_GATE_FINAL_HEIGHTS",
     "TWO_GATE_VERDICTS",
+    # seek(t) contract gate (frame-motion model, 2026-12-09).
+    "seek_t_contract_plan",
+    "seek_t_contract_check",
+    "seek_t_contract_report",
+    "seek_t_contract_text",
+    "seek_t_contract_coverage",
+    "SEEK_T_GUARANTEES",
+    "SEEK_T_POP_TOL",
+    "SEEK_T_POP_WARN",
+    "SEEK_T_SEAM_VEL_TOL",
+    "SEEK_T_FORBIDDEN_SOURCES",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -7068,6 +7079,525 @@ def two_gate_approval_coverage():
                  "job"}]}
 
 
+SEEK_T_GUARANTEES = (
+    ("pure", "the scene is a pure function of time: seeking to "
+     "a, then b, then a again returns identical pixels"),
+    ("seeded", "every random draw is seeded from the declared "
+     "seed and the scene source carries no forbidden time or "
+     "state source"),
+    ("pops", "no frame-diff spike or single-frame flash above "
+     "the threshold except at a declared cut"),
+    ("loop", "a looping scene's seam matches in position AND "
+     "velocity"),
+    ("ready", "fonts and assets are loaded before the first "
+     "frame"),
+    ("frames", "fps is declared, the frame count equals "
+     "duration x fps, and every declared time lies inside the "
+     "scene"),
+)
+
+SEEK_T_POP_TOL = 0.30
+SEEK_T_POP_WARN = 0.15
+SEEK_T_SEAM_VEL_TOL = 0.10
+SEEK_T_FORBIDDEN_SOURCES = (
+    "Date", "Math.random", "setTimeout", "setInterval",
+    "requestAnimationFrame", "performance.now")
+
+
+def _seek_t_num(value, default=None):
+    """A float, or *default* when the value is missing or not a
+    number."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _seek_t_int(value, default=None):
+    """An int, or *default* when the value is missing or not a
+    whole number."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    if number != int(number):
+        return default
+    return int(number)
+
+
+def _seek_t_near_cut(t, cuts, fps):
+    """True when *t* sits on a declared cut (within half a
+    frame, or 0.02 s when fps is unknown) — a cut is the only
+    allowed discontinuity."""
+    if fps:
+        tol = 0.5 / fps
+    else:
+        tol = 0.02
+    return any(abs(t - c) <= tol for c in cuts)
+
+
+def _seek_t_raw_findings(d):
+    """Raw findings before acceptance is applied, plus whether
+    the pure re-seek proof holds and the scene is ready
+    (acceptance waives by exact code, so the raw list decides
+    which codes are real)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    if not str(film.get("name", "") or "").strip():
+        add("seek-t-no-film", "error",
+            "no film name is declared",
+            "name the film this check reads", "pure")
+    scene = d.get("scene")
+    scene = scene if isinstance(scene, dict) else {}
+    seed = scene.get("seed")
+    if seed is None:
+        add("seek-t-no-seed", "error",
+            "no seed is declared",
+            "declare the seed every random draw is seeded "
+            "from", "seeded")
+    for source in scene.get("forbidden_sources", []) or []:
+        add("seek-t-forbidden-source", "error",
+            "the scene source uses %s" % source,
+            "remove %s — seek(t) must be a pure function of "
+            "time, with no wall clock, timers or carried state"
+            % source, "seeded")
+    ready = bool(scene.get("ready", False))
+    if not ready:
+        add("seek-t-not-ready", "error",
+            "the scene is not ready",
+            "load fonts and assets, then set ready before the "
+            "first frame", "ready")
+    if not scene.get("fonts_loaded", False):
+        add("seek-t-fonts-not-loaded", "warning",
+            "the fonts are not loaded",
+            "load the fonts before the first frame — unloaded "
+            "fonts fall back and frames can differ between "
+            "machines", "ready")
+    fps = _seek_t_num(scene.get("fps"))
+    if fps is None or fps <= 0:
+        add("seek-t-no-fps", "error",
+            "no fps is declared",
+            "declare the frame rate — frame times come from "
+            "the frame clock", "frames")
+        fps = None
+    duration = _seek_t_num(scene.get("duration"))
+    if duration is None or duration <= 0:
+        add("seek-t-no-duration", "error",
+            "no duration is declared",
+            "declare the scene duration in seconds", "frames")
+        duration = None
+    frames = _seek_t_int(scene.get("frame_count"))
+    if frames is None:
+        add("seek-t-no-frame-count", "error",
+            "no frame count is declared",
+            "declare the frame count — it must equal duration "
+            "x fps", "frames")
+    elif fps is not None and duration is not None \
+            and frames != round(duration * fps):
+        add("seek-t-frame-count", "error",
+            "the frame count is %d, not %d (duration %.2f s "
+            "x %.2f fps)"
+            % (frames, round(duration * fps), duration, fps),
+            "declare the frame count that duration x fps "
+            "gives", "frames")
+    cuts = [_seek_t_num(c) for c in
+            scene.get("cuts", []) or []]
+    cuts = [c for c in cuts if c is not None]
+    if duration is not None:
+        for c in cuts:
+            if c < 0 or c > duration:
+                add("seek-t-cut-outside", "error",
+                    "the declared cut at %.2f s lies outside "
+                    "the scene (0 to %.2f s)" % (c, duration),
+                    "declare cuts only inside the scene",
+                    "frames")
+    pure = d.get("pure")
+    pure = pure if isinstance(pure, dict) else {}
+    identical = pure.get("identical")
+    identical = identical if isinstance(identical, bool) else None
+    pure_verified = identical is True
+    if identical is None:
+        add("seek-t-pure-unproven", "error",
+            "no seek(a, b, a) proof is declared",
+            "seek to a, then b, then a again, and record "
+            "whether the two a frames are pixel-identical",
+            "pure")
+    elif not identical:
+        add("seek-t-not-pure", "error",
+            "seek(a, b, a) returns different pixels for the "
+            "two a frames",
+            "make the scene a pure function of t: no Date, no "
+            "timers, no carried state, seeded random only",
+            "pure")
+    for pop in d.get("pops", []) or []:
+        pop = pop if isinstance(pop, dict) else {}
+        t = _seek_t_num(pop.get("t"))
+        diff = _seek_t_num(pop.get("diff"))
+        if t is None or diff is None:
+            continue
+        if duration is not None and (t < 0 or t > duration):
+            add("seek-t-time-outside", "error",
+                "the pop at %.2f s lies outside the scene "
+                "(0 to %.2f s)" % (t, duration),
+                "record pops only inside the scene", "frames")
+        elif _seek_t_near_cut(t, cuts, fps):
+            continue
+        elif diff > SEEK_T_POP_TOL:
+            add("seek-t-pop", "error",
+                "a frame-diff spike of %.2f at %.2f s%s"
+                % (diff, t,
+                   " (off beat)" if not pop.get("on_beat")
+                   else " (on beat)"),
+                "smooth the motion at %.2f s, or declare a cut "
+                "there" % t, "pops")
+        elif diff > SEEK_T_POP_WARN:
+            add("seek-t-pop-warn", "warning",
+                "a visible frame step of %.2f at %.2f s"
+                % (diff, t),
+                "check the motion at %.2f s — a step this "
+                "large reads as a pop" % t, "pops")
+    for flash in d.get("flashes", []) or []:
+        flash = flash if isinstance(flash, dict) else {}
+        t = _seek_t_num(flash.get("t"))
+        if t is None:
+            continue
+        if duration is not None and (t < 0 or t > duration):
+            add("seek-t-time-outside", "error",
+                "the flash at %.2f s lies outside the scene "
+                "(0 to %.2f s)" % (t, duration),
+                "record flashes only inside the scene",
+                "frames")
+        else:
+            add("seek-t-flash", "error",
+                "a single-frame flash at %.2f s" % t,
+                "find what flashes for one frame at %.2f s "
+                "and hold it" % t, "pops")
+    loop = bool(scene.get("loop", False))
+    seam = d.get("loop_seam")
+    seam = seam if isinstance(seam, dict) else {}
+    if loop:
+        if not seam:
+            add("seek-t-no-loop-seam", "error",
+                "the scene loops but no seam measurement is "
+                "declared",
+                "measure the loop seam: position and velocity "
+                "at the loop point", "loop")
+        else:
+            pos = _seek_t_num(seam.get("pos_diff"))
+            if pos is None:
+                add("seek-t-loop-pos-missing", "error",
+                    "the loop seam declares no position "
+                    "difference",
+                    "measure the position difference across "
+                    "the seam", "loop")
+            elif pos > SEEK_T_POP_TOL:
+                add("seek-t-loop-pos", "error",
+                    "the loop seam jumps %.2f in position"
+                    % pos,
+                    "close the seam: the last frame must meet "
+                    "the first", "loop")
+            vel_in = _seek_t_num(seam.get("vel_in"))
+            vel_out = _seek_t_num(seam.get("vel_out"))
+            if vel_in is None or vel_out is None:
+                add("seek-t-loop-vel-missing", "error",
+                    "the loop seam declares no velocity on "
+                    "one side",
+                    "measure the velocity into and out of the "
+                    "seam", "loop")
+            else:
+                denom = max(abs(vel_in), abs(vel_out), 1e-9)
+                if abs(vel_in - vel_out) / denom \
+                        > SEEK_T_SEAM_VEL_TOL:
+                    add("seek-t-loop-vel", "error",
+                        "the loop seam velocity jumps from "
+                        "%.2f to %.2f"
+                        % (vel_in, vel_out),
+                        "match the velocity across the seam — "
+                        "position alone still pops", "loop")
+    return findings, pure_verified, ready
+
+
+def _seek_t_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives the pure proof or the ready flag —
+    ``seek_t_ready`` still needs both."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("seek-t-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("seek-t-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "render" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _seek_t_evaluate(d):
+    """Final findings, waived codes, pure proof and ready flag
+    for a seek(t) dict (shared by the plan and the check, so the
+    check re-derives them instead of trusting the plan's own
+    list)."""
+    raw, pure_verified, ready = _seek_t_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _seek_t_apply_accepted(raw, accepted)
+    return final, waived, pure_verified, ready
+
+
+def _seek_t_findings(d):
+    """Final findings for a seek(t) dict (plan/check shape)."""
+    return _seek_t_evaluate(d)[0]
+
+
+def _seek_t_normalise(d):
+    """Normalise a raw seek(t) dict into the plan's stored
+    shape; findings are computed from this shape, never from the
+    raw dict, so the check can re-derive them. A missing scene,
+    pure record or loop seam stays an empty dict, so the
+    missing-record error still fires."""
+    if not isinstance(d, dict):
+        raise ValueError("seek_t_contract must be a dict")
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    scene = d.get("scene")
+    scene = scene if isinstance(scene, dict) else {}
+    pure = d.get("pure")
+    pure = pure if isinstance(pure, dict) else {}
+    identical = pure.get("identical")
+    identical = identical if isinstance(identical, bool) else None
+    seam = d.get("loop_seam")
+    seam = seam if isinstance(seam, dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    pops = []
+    for p in d.get("pops", []) or []:
+        p = p if isinstance(p, dict) else {}
+        pops.append({"t": _seek_t_num(p.get("t")),
+                     "diff": _seek_t_num(p.get("diff")),
+                     "on_beat": bool(p.get("on_beat", False))})
+    flashes = []
+    for f in d.get("flashes", []) or []:
+        f = f if isinstance(f, dict) else {}
+        flashes.append({"t": _seek_t_num(f.get("t"))})
+    cuts = [_seek_t_num(c) for c in
+            scene.get("cuts", []) or []]
+    cuts = [c for c in cuts if c is not None]
+    return {
+        "film": {"name": film.get("name")},
+        "scene": ({
+            "seed": scene.get("seed"),
+            "fps": _seek_t_num(scene.get("fps")),
+            "duration": _seek_t_num(scene.get("duration")),
+            "frame_count": _seek_t_int(
+                scene.get("frame_count")),
+            "ready": bool(scene.get("ready", False)),
+            "fonts_loaded": bool(
+                scene.get("fonts_loaded", False)),
+            "forbidden_sources": [
+                str(s) for s in
+                scene.get("forbidden_sources", []) or []],
+            "loop": bool(scene.get("loop", False)),
+            "cuts": cuts,
+        } if scene else {}),
+        "pure": ({
+            "a": _seek_t_num(pure.get("a")),
+            "b": _seek_t_num(pure.get("b")),
+            "identical": identical,
+        } if pure else {}),
+        "pops": pops,
+        "flashes": flashes,
+        "loop_seam": ({
+            "pos_diff": _seek_t_num(seam.get("pos_diff")),
+            "vel_in": _seek_t_num(seam.get("vel_in")),
+            "vel_out": _seek_t_num(seam.get("vel_out")),
+        } if seam else {}),
+        "accepted": accepted}
+
+
+def seek_t_contract_plan(d):
+    """Plan the seek(t) contract gate for a code-drawn scene
+    (frame-motion model: the scene is an HTML page whose
+    ``seek(t)`` draws the ENTIRE frame for exactly ``t``
+    seconds — no Date, no timers, no rAF loops, no state
+    carried from the last frame, seeded PRNG only, ``ready``
+    set only after fonts load; model + contract only, no code
+    copied).
+
+    ``d`` is a dict: {"film": {"name"}, "scene": {"seed",
+    "fps", "duration", "frame_count", "ready", "fonts_loaded",
+    "forbidden_sources": [str], "loop", "cuts": [seconds]},
+    "pure": {"a", "b", "identical"} (the seek(a, b, a) proof),
+    "pops": [{"t", "diff", "on_beat"}], "flashes": [{"t"}],
+    "loop_seam": {"pos_diff", "vel_in", "vel_out"},
+    "accepted": [{"code", "reason"}]}. Every frame must be a
+    pure function of its time: seek(a, b, a) returns identical
+    pixels, every random draw is seeded from the declared seed,
+    and the source carries no forbidden time or state source.
+    Frame-diff spikes and single-frame flashes above 0.30 are
+    errors except at a declared cut (a step above 0.15 is a
+    warning); a looping scene's seam must match in position AND
+    velocity, since position alone still pops. Fonts and assets
+    must be loaded before the first frame. Errors block
+    accepting the film. A finding is waived only when an
+    acceptance names its exact code with a reason;
+    ``seek_t_ready`` is true only when there are no errors AND
+    the seek(a, b, a) proof holds AND the scene is ready — auto
+    checks alone never accept a scene whose purity is unproven.
+
+    This gate checks the declared contract evidence; it does not
+    measure pixels itself. The pixel measurements live in
+    :func:`seek_gates` (re-render repeatability),
+    :func:`loop_seam` (seam position) and :func:`flash_audit`
+    (luminance flashes), and the two-render closure repeat lives
+    in the determinism gate — this gate's pure proof is the
+    in-session seek(a, b, a) re-seek, a different check from the
+    determinism gate's two renders of one closure.
+    """
+    normalised = _seek_t_normalise(d)
+    findings, waived, pure_verified, ready = \
+        _seek_t_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "seek_t_contract", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "seek_t_ready": errors == 0 and pure_verified and ready,
+        "pure_verified": pure_verified,
+        "ready": ready})
+    return normalised
+
+
+def seek_t_contract_check(plan):
+    """Validate a :func:`seek_t_contract_plan` dict; findings
+    are re-derived from the stored seek(t) dict, never trusted
+    from the plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "seek_t_contract":
+        raise ValueError("not a seek_t_contract_plan dict")
+    findings, waived, pure_verified, ready = \
+        _seek_t_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "seek_t_ready": errors == 0 and pure_verified and ready,
+            "pure_verified": pure_verified,
+            "ready": ready,
+            "coverage": seek_t_contract_coverage()}
+
+
+def seek_t_contract_report(plan):
+    """Gate result + per-code counts for one seek(t) plan."""
+    result = seek_t_contract_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = seek_t_contract_text(plan)
+    return result
+
+
+def seek_t_contract_text(plan):
+    """One-line summary + one line per finding."""
+    result = seek_t_contract_check(plan)
+    lines = ["seek_t_contract: %d error(s), %d warning(s), "
+             "seek_t_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["seek_t_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def seek_t_contract_coverage():
+    """The six seek(t) guarantees, all enforced by this gate,
+    plus the honest pipeline coverage behind them: the gate
+    checks that the scene is a pure function of time (seek(a,
+    b, a) returns identical pixels), that every random draw is
+    seeded from the declared seed and the scene source carries
+    no forbidden time or state source, that no frame-diff spike
+    or single-frame flash above the threshold appears except at
+    a declared cut, that a looping scene's seam matches in
+    position AND velocity, that fonts and assets are loaded
+    before the first frame, and that fps is declared, the frame
+    count equals duration x fps, and every declared time lies
+    inside the scene. It does not measure pixels itself (the
+    diffs, seam position and flashes are declared, not
+    re-measured — measuring is the seek_gates / loop_seam /
+    flash_audit job) and it does not scan the scene source
+    itself (the forbidden-source list is declared from a scan,
+    not produced by the gate)."""
+    return {"total": len(SEEK_T_GUARANTEES),
+            "enforced": len(SEEK_T_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in SEEK_T_GUARANTEES],
+            "pipeline": [
+                {"stage": "pure", "status": "covered",
+                 "note": "the scene is a pure function of "
+                 "time: seek(a, b, a) returns identical "
+                 "pixels"},
+                {"stage": "seeded", "status": "covered",
+                 "note": "every random draw is seeded from the "
+                 "declared seed and the scene source carries no "
+                 "forbidden time or state source"},
+                {"stage": "pops", "status": "covered",
+                 "note": "no frame-diff spike or single-frame "
+                 "flash above the threshold except at a "
+                 "declared cut"},
+                {"stage": "loop", "status": "covered",
+                 "note": "a looping scene's seam matches in "
+                 "position AND velocity"},
+                {"stage": "ready", "status": "covered",
+                 "note": "fonts and assets are loaded before "
+                 "the first frame"},
+                {"stage": "frames", "status": "covered",
+                 "note": "fps is declared, the frame count "
+                 "equals duration x fps, and every declared "
+                 "time lies inside the scene"},
+                {"stage": "measure", "status": "new",
+                 "note": "the gate trusts declared diffs, seam "
+                 "and flash measurements; measuring pixels is "
+                 "the seek_gates / loop_seam / flash_audit job"},
+                {"stage": "scan", "status": "new",
+                 "note": "the gate trusts the declared "
+                 "forbidden-source list; scanning the scene "
+                 "source is the author's job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -7093,7 +7623,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      style_kit_review=None,
                      determinism=None,
                      segment_sync=None,
-                     two_gate_approval=None):
+                     two_gate_approval=None,
+                     seek_t_contract=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -7431,6 +7962,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
     requested change addressed — ``two_gate_ready`` is true only
     when there are no errors AND the intent is approved AND the
     preview verdict is approved.
+    ``seek_t_contract`` is a dict with a ``plan`` (a
+    :func:`seek_t_contract_plan` dict); when given, the seek(t)
+    contract gate applies: every frame must be a pure function
+    of its time (seek(a, b, a) returns identical pixels), every
+    random draw is seeded from the declared seed, no frame-diff
+    spike or single-frame flash above the threshold appears
+    except at a declared cut, a looping scene's seam matches in
+    position AND velocity, fonts and assets are loaded before
+    the first frame, and fps is declared with the frame count
+    equal to duration x fps — ``seek_t_ready`` is true only
+    when there are no errors AND the seek(a, b, a) proof holds
+    AND the scene is ready.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -7897,6 +8440,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if seek_t_contract is not None:
+        bundle = seek_t_contract
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "seek_t_contract must be a dict with a plan")
+        for finding in seek_t_contract_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "seek_t_contract", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -7927,7 +8482,8 @@ def check_report(board, layers=(), shot_tests=None,
                  style_kit_review=None,
                  determinism=None,
                  segment_sync=None,
-                 two_gate_approval=None) -> dict:
+                 two_gate_approval=None,
+                 seek_t_contract=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -7973,7 +8529,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 style_kit_review=style_kit_review,
                                 determinism=determinism,
                                 segment_sync=segment_sync,
-                                two_gate_approval=two_gate_approval)
+                                two_gate_approval=two_gate_approval,
+                                seek_t_contract=seek_t_contract)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

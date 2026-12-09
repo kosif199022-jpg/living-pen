@@ -4907,6 +4907,230 @@ def test_two_gate_rejects_non_bundle():
             two_gate_approval={"plan": {"kind": "nope"}})
 
 
+def _seek_t_good():
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "scene": {"seed": 7, "fps": 30, "duration": 4.0,
+                  "frame_count": 120, "ready": True,
+                  "fonts_loaded": True, "forbidden_sources": [],
+                  "loop": True, "cuts": [2.0]},
+        "pure": {"a": 1.0, "b": 2.5, "identical": True},
+        "pops": [{"t": 2.0, "diff": 0.9, "on_beat": True}],
+        "flashes": [],
+        "loop_seam": {"pos_diff": 0.01, "vel_in": 1.0,
+                      "vel_out": 1.0},
+        "accepted": []}
+
+
+def _seek_t_bad():
+    return {
+        "film": {"name": ""},
+        "scene": {"seed": None, "fps": 30, "duration": 4.0,
+                  "frame_count": 119, "ready": False,
+                  "fonts_loaded": False,
+                  "forbidden_sources": ["Math.random", "Date"],
+                  "loop": True, "cuts": [2.0, 5.0]},
+        "pure": {"a": 1.0, "b": 2.5, "identical": False},
+        "pops": [{"t": 1.2, "diff": 0.42, "on_beat": False},
+                 {"t": 2.0, "diff": 0.9, "on_beat": True}],
+        "flashes": [{"t": 3.1}],
+        "loop_seam": {"pos_diff": 0.45, "vel_in": 1.0,
+                      "vel_out": 0.5},
+        "accepted": [{"code": "seek-t-wrong-code",
+                      "reason": ""},
+                     {"code": "seek-t-nonexistent",
+                      "reason": "ok"}]}
+
+
+def test_seek_t_good_ready():
+    from film_check import (seek_t_contract_check,
+                            seek_t_contract_coverage,
+                            seek_t_contract_plan,
+                            seek_t_contract_report,
+                            seek_t_contract_text)
+    plan = seek_t_contract_plan(_seek_t_good())
+    result = seek_t_contract_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["seek_t_ready"] is True
+    assert result["pure_verified"] is True
+    assert result["ready"] is True
+    assert result["waived"] == []
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+    assert seek_t_contract_coverage()["total"] == 6
+    report = seek_t_contract_report(plan)
+    assert report["seek_t_ready"] is True
+    assert report["by_code"] == {}
+    assert "seek_t_ready=True" in seek_t_contract_text(plan)
+
+
+def test_seek_t_bad_blocks_fourteen_errors():
+    from film_check import (seek_t_contract_check,
+                            seek_t_contract_plan)
+    plan = seek_t_contract_plan(_seek_t_bad())
+    result = seek_t_contract_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 14
+    assert result["warnings"] == 1
+    assert result["seek_t_ready"] is False
+    assert result["pure_verified"] is False
+    assert result["ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "seek-t-no-film",
+        "seek-t-no-seed",
+        "seek-t-forbidden-source",
+        "seek-t-not-ready",
+        "seek-t-fonts-not-loaded",
+        "seek-t-frame-count",
+        "seek-t-cut-outside",
+        "seek-t-not-pure",
+        "seek-t-pop",
+        "seek-t-flash",
+        "seek-t-loop-pos",
+        "seek-t-loop-vel",
+        "seek-t-accept-no-reason",
+        "seek-t-accept-unknown-code"}
+    # The check re-derives findings: the plan's own list is not
+    # trusted — tampering with it must not change the check.
+    plan["findings"] = []
+    assert seek_t_contract_check(plan)["errors"] == 14
+
+
+def test_seek_t_warn_ships_ready():
+    from film_check import (seek_t_contract_check,
+                            seek_t_contract_plan)
+    d = _seek_t_good()
+    d["scene"] = dict(d["scene"], fonts_loaded=False)
+    d["pops"] = list(d["pops"]) + [
+        {"t": 1.0, "diff": 0.20, "on_beat": True}]
+    result = seek_t_contract_check(seek_t_contract_plan(d))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 2
+    assert result["seek_t_ready"] is True
+    assert result["pure_verified"] is True
+    assert result["ready"] is True
+    assert result["waived"] == []
+    assert [f["code"] for f in result["findings"]] == [
+        "seek-t-fonts-not-loaded",
+        "seek-t-pop-warn"]
+
+
+def test_seek_t_no_seed_blocks():
+    from film_check import (seek_t_contract_check,
+                            seek_t_contract_plan)
+    d = _seek_t_good()
+    d["scene"] = dict(d["scene"], seed=None)
+    result = seek_t_contract_check(seek_t_contract_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["seek_t_ready"] is False
+    assert result["findings"][0]["code"] == "seek-t-no-seed"
+
+
+def test_seek_t_no_pure_blocks():
+    from film_check import (seek_t_contract_check,
+                            seek_t_contract_plan)
+    d = _seek_t_good()
+    del d["pure"]
+    result = seek_t_contract_check(seek_t_contract_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["seek_t_ready"] is False
+    assert result["findings"][0]["code"] == "seek-t-pure-unproven"
+
+
+def test_seek_t_not_ready_blocks():
+    from film_check import (seek_t_contract_check,
+                            seek_t_contract_plan)
+    d = _seek_t_good()
+    d["scene"] = dict(d["scene"], ready=False)
+    result = seek_t_contract_check(seek_t_contract_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["seek_t_ready"] is False
+    assert result["ready"] is False
+    assert result["findings"][0]["code"] == "seek-t-not-ready"
+
+
+def test_seek_t_loop_vel_blocks():
+    from film_check import (seek_t_contract_check,
+                            seek_t_contract_plan)
+    d = _seek_t_good()
+    d["loop_seam"] = dict(d["loop_seam"], vel_out=0.5)
+    result = seek_t_contract_check(seek_t_contract_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["seek_t_ready"] is False
+    assert result["findings"][0]["code"] == "seek-t-loop-vel"
+
+
+def test_seek_t_at_cut_pop_allowed():
+    from film_check import (seek_t_contract_check,
+                            seek_t_contract_plan)
+    d = _seek_t_good()
+    d["pops"] = list(d["pops"]) + [
+        {"t": 2.0, "diff": 1.0, "on_beat": False}]
+    result = seek_t_contract_check(seek_t_contract_plan(d))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["seek_t_ready"] is True
+
+
+def test_seek_t_loop_off_skips_seam():
+    from film_check import (seek_t_contract_check,
+                            seek_t_contract_plan)
+    d = _seek_t_good()
+    d["scene"] = dict(d["scene"], loop=False)
+    d["loop_seam"] = {"pos_diff": 9.9, "vel_in": 1.0,
+                      "vel_out": 0.0}
+    result = seek_t_contract_check(seek_t_contract_plan(d))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["seek_t_ready"] is True
+
+
+def test_seek_t_acceptance_waives_but_not_ready():
+    from film_check import (seek_t_contract_check,
+                            seek_t_contract_plan)
+    d = _seek_t_good()
+    d["pure"] = dict(d["pure"], identical=False)
+    d["accepted"] = [{"code": "seek-t-not-pure",
+                      "reason": "the re-seek ran on a machine "
+                      "with unloaded fonts; re-measured clean "
+                      "after the fonts loaded"}]
+    result = seek_t_contract_check(seek_t_contract_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["seek-t-not-pure"]
+    # Acceptance waives the error but never the pure proof: the
+    # re-seek still fails, so the scene is not ready.
+    assert result["seek_t_ready"] is False
+    assert result["pure_verified"] is False
+
+
+def test_seek_t_wired_good_passes_bad_blocks():
+    from film_check import seek_t_contract_plan
+    plan = seek_t_contract_plan(_seek_t_good())
+    report = check_report(_rel_board(),
+                          seek_t_contract={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = seek_t_contract_plan(_seek_t_bad())
+    report = check_report(_rel_board(),
+                          seek_t_contract={"plan": bad})
+    assert not report["passed"] and report["errors"] == 14
+    assert all(f["rule"] == "seek_t_contract"
+               for f in report["findings"])
+
+
+def test_seek_t_rejects_non_bundle():
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            seek_t_contract={"scene": {}})
+    _raises(ValueError, "not a seek_t_contract_plan dict",
+            check_report, _rel_board(),
+            seek_t_contract={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

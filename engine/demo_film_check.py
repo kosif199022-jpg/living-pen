@@ -105,6 +105,16 @@ from film_check import (
     TWO_GATE_PREVIEW_HEIGHT,
     TWO_GATE_FINAL_HEIGHTS,
     TWO_GATE_VERDICTS,
+    seek_t_contract_check,
+    seek_t_contract_coverage,
+    seek_t_contract_plan,
+    seek_t_contract_report,
+    seek_t_contract_text,
+    SEEK_T_GUARANTEES,
+    SEEK_T_POP_TOL,
+    SEEK_T_POP_WARN,
+    SEEK_T_SEAM_VEL_TOL,
+    SEEK_T_FORBIDDEN_SOURCES,
     render_oracle_check,
     render_oracle_plan,
     render_oracle_report,
@@ -2253,6 +2263,94 @@ def warn_two_gate_approval():
     plan["preview"] = dict(plan["preview"], reviewer="")
     plan = two_gate_approval_plan(plan)
     return {"plan": plan}
+
+
+def _seek_t_probe_frame(t, duration=4.0):
+    """One 64x64 frame from a pure function of t: a red disc
+    whose centre rides a sine of t — no state, no clock, no
+    random, so seek(a, b, a) must return identical pixels."""
+    img = Image.new("RGB", (64, 64), (245, 243, 238))
+    draw = ImageDraw.Draw(img)
+    x = 12 + int(40 * (0.5 + 0.5 * float(np.sin(
+        2 * np.pi * t / duration))))
+    draw.ellipse([x - 8, 24, x + 8, 40], fill=(190, 40, 40))
+    return img
+
+
+def good_seek_t_contract():
+    """A dua reel drawn by a pure seek(t): the re-seek proof is
+    measured, not declared — seek(1.0, 2.5, 1.0) on the real
+    sine-riding disc returns identical pixels for the two 1.0 s
+    frames and a different frame at 2.5 s. Seed 7, no forbidden
+    sources, ready with fonts loaded, 30 fps, 4.0 s, 120 frames,
+    one cut at 2.0 s where a 0.9 diff is allowed, loop seam
+    0.01 with matching velocity. 0 findings, seek_t_ready=True,
+    SHIPS."""
+    a, b = 1.0, 2.5
+    hash_a = hashlib.sha256(
+        _seek_t_probe_frame(a).tobytes()).hexdigest()
+    hash_b = hashlib.sha256(
+        _seek_t_probe_frame(b).tobytes()).hexdigest()
+    hash_a2 = hashlib.sha256(
+        _seek_t_probe_frame(a).tobytes()).hexdigest()
+    plan = seek_t_contract_plan({
+        "film": {"name": "dua-reel-v3"},
+        "scene": {"seed": 7, "fps": 30, "duration": 4.0,
+                  "frame_count": 120, "ready": True,
+                  "fonts_loaded": True, "forbidden_sources": [],
+                  "loop": True, "cuts": [2.0]},
+        "pure": {"a": a, "b": b,
+                 "identical": hash_a == hash_a2
+                 and hash_a != hash_b},
+        "pops": [{"t": 2.0, "diff": 0.9, "on_beat": True}],
+        "flashes": [],
+        "loop_seam": {"pos_diff": 0.01, "vel_in": 1.0,
+                      "vel_out": 1.0},
+        "accepted": []})
+    return {"plan": plan}
+
+
+def bad_seek_t_contract():
+    """Fourteen errors + one warning: no film name, no seed, the
+    source uses Math.random and Date, the scene is not ready and
+    its fonts are not loaded, 119 frames instead of 120, a cut
+    declared at 5.0 s outside the 4.0 s scene, the re-seek proof
+    fails, a 0.42 spike at 1.2 s off beat, a flash at 3.1 s, a
+    loop seam that jumps 0.45 in position and from velocity 1.0
+    to 0.5, and two invalid acceptances — one with no reason,
+    one with a code that matches no finding. BLOCKED."""
+    plan = seek_t_contract_plan({
+        "film": {"name": ""},
+        "scene": {"seed": None, "fps": 30, "duration": 4.0,
+                  "frame_count": 119, "ready": False,
+                  "fonts_loaded": False,
+                  "forbidden_sources": ["Math.random", "Date"],
+                  "loop": True, "cuts": [2.0, 5.0]},
+        "pure": {"a": 1.0, "b": 2.5, "identical": False},
+        "pops": [{"t": 1.2, "diff": 0.42, "on_beat": False},
+                 {"t": 2.0, "diff": 0.9, "on_beat": True}],
+        "flashes": [{"t": 3.1}],
+        "loop_seam": {"pos_diff": 0.45, "vel_in": 1.0,
+                      "vel_out": 0.5},
+        "accepted": [{"code": "seek-t-wrong-code",
+                      "reason": ""},
+                     {"code": "seek-t-nonexistent",
+                      "reason": "ok"}]})
+    return {"plan": plan}
+
+
+def warn_seek_t_contract():
+    """Two warnings, still ships: the fonts are not loaded, and
+    a visible frame step of 0.20 at 1.0 s sits in the warn band
+    (above 0.15, below the 0.30 spike line). seek_t_ready=True."""
+    bundle = good_seek_t_contract()
+    plan = bundle["plan"]
+    plan["scene"] = dict(plan["scene"], fonts_loaded=False)
+    plan["pops"] = list(plan["pops"]) + [
+        {"t": 1.0, "diff": 0.20, "on_beat": True}]
+    plan = seek_t_contract_plan(plan)
+    return {"plan": plan}
+
 
 def bad_arabic_shaping():
     """The same set with two lies planted: سلام is expected to shape
@@ -4621,6 +4719,138 @@ def _draw_two_gate_approval_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: a human approved both gates.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_seek_t_contract_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the scene, pure,
+    pops, loop, ready and frames lines, then the findings. The
+    good dua reel ships clean; the bad panel plants fourteen
+    errors and one warning. Panel height 780 fits all fifteen
+    findings plus the summary line."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - pure seek(t), SHIPS"),
+             (bad, "BAD - 14 seek(t) errors + 1 warning, "
+              "BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = seek_t_contract_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s"
+                            % (plan["film"]["name"] or "unnamed"),
+                            62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in SEEK_T_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        scene = plan["scene"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "scene: seed %s, %s fps, %s s, %s frames"
+                   % (scene.get("seed") if scene.get("seed")
+                      is not None else "?",
+                      scene.get("fps") or 0,
+                      scene.get("duration") or 0,
+                      scene.get("frame_count") or 0),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        pure = plan["pure"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "pure: seek(%.2f, %.2f, %.2f) identical=%s"
+                   % (pure.get("a") or 0.0, pure.get("b") or 0.0,
+                      pure.get("a") or 0.0,
+                      pure.get("identical")),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "pops: %d, flashes: %d, cuts: %s"
+                   % (len(plan["pops"]), len(plan["flashes"]),
+                      ", ".join("%.1f" % c
+                                for c in scene.get("cuts", []))
+                      or "none"),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        seam = plan["loop_seam"]
+        if scene.get("loop"):
+            d.text((ox + 16, y),
+                   _replay_clip(
+                       "loop: pos %.2f, vel %.2f -> %.2f"
+                       % (seam.get("pos_diff") or 0.0,
+                          seam.get("vel_in") or 0.0,
+                          seam.get("vel_out") or 0.0),
+                       62),
+                   fill=(40, 40, 40))
+        else:
+            d.text((ox + 16, y), "loop: off",
+                   fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "ready: %s, fonts: %s"
+                   % (scene.get("ready"),
+                      scene.get("fonts_loaded")),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        expected = None
+        if scene.get("fps") and scene.get("duration"):
+            expected = round(scene["fps"] * scene["duration"])
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "frames: %s of %s expected"
+                   % (scene.get("frame_count") or 0,
+                      expected if expected is not None else "?"),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "seek_t_ready=%s"
+               % result["seek_t_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: every frame is a pure "
+                   "function of its time.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -7320,6 +7550,95 @@ def main():
     two_gate_sheet_path = os.path.join(
         OUT_DIR, "film_two_gate_approval_sheet.png")
     two_gate_sheet.save(two_gate_sheet_path)
+    # Section 43: the seek(t) contract gate (frame-motion model)
+    # — every frame is a pure function of its time: seek(a, b, a)
+    # returns identical pixels, every random draw is seeded from
+    # the declared seed, no frame-diff spike or single-frame
+    # flash above the threshold appears except at a declared cut,
+    # a looping scene's seam matches in position AND velocity,
+    # fonts and assets are loaded before the first frame, and fps
+    # is declared with the frame count equal to duration x fps.
+    # The good dua reel ships clean with a measured re-seek
+    # proof; the bad one plants fourteen errors and one warning;
+    # a third case ships with two warnings — unloaded fonts and
+    # a visible frame step in the warn band.
+    seek_t_good = good_seek_t_contract()
+    seek_t_bad = bad_seek_t_contract()
+    seek_t_warn = warn_seek_t_contract()
+    print(seek_t_contract_text(seek_t_good["plan"]))
+    print()
+    print(seek_t_contract_text(seek_t_bad["plan"]))
+    print()
+    print(seek_t_contract_text(seek_t_warn["plan"]))
+    seek_t_good_result = seek_t_contract_check(
+        seek_t_good["plan"])
+    assert seek_t_good_result["ok"] is True
+    assert seek_t_good_result["warnings"] == 0
+    assert seek_t_good_result["seek_t_ready"] is True
+    assert seek_t_good_result["pure_verified"] is True
+    assert seek_t_good_result["ready"] is True
+    assert (seek_t_good_result["coverage"]["total"],
+            seek_t_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_seek_t_result = seek_t_contract_check(
+        seek_t_bad["plan"])
+    assert bad_seek_t_result["errors"] == 14
+    assert bad_seek_t_result["warnings"] == 1
+    assert bad_seek_t_result["seek_t_ready"] is False
+    assert bad_seek_t_result["pure_verified"] is False
+    assert bad_seek_t_result["ready"] is False
+    assert {f["code"] for f in bad_seek_t_result["findings"]} == {
+        "seek-t-no-film",
+        "seek-t-no-seed",
+        "seek-t-forbidden-source",
+        "seek-t-not-ready",
+        "seek-t-fonts-not-loaded",
+        "seek-t-frame-count",
+        "seek-t-cut-outside",
+        "seek-t-not-pure",
+        "seek-t-pop",
+        "seek-t-flash",
+        "seek-t-loop-pos",
+        "seek-t-loop-vel",
+        "seek-t-accept-no-reason",
+        "seek-t-accept-unknown-code"}
+    warn_seek_t_result = seek_t_contract_check(
+        seek_t_warn["plan"])
+    assert warn_seek_t_result["ok"] is True
+    assert warn_seek_t_result["warnings"] == 2
+    assert warn_seek_t_result["seek_t_ready"] is True
+    assert warn_seek_t_result["pure_verified"] is True
+    assert warn_seek_t_result["ready"] is True
+    assert warn_seek_t_result["waived"] == []
+    assert [f["code"] for f in warn_seek_t_result["findings"]] == [
+        "seek-t-fonts-not-loaded",
+        "seek-t-pop-warn"]
+    seek_t_wired = check_report(board, layers,
+                                seek_t_contract=seek_t_good)
+    assert seek_t_wired["passed"] \
+        and seek_t_wired["errors"] == 0
+    seek_t_wired_bad = check_report(
+        board, layers, seek_t_contract=seek_t_bad)
+    assert not seek_t_wired_bad["passed"] \
+        and seek_t_wired_bad["errors"] == 14
+    assert all(f["rule"] == "seek_t_contract"
+               for f in seek_t_wired_bad["findings"])
+    seek_t_reports = {
+        "good": seek_t_contract_report(seek_t_good["plan"]),
+        "bad": seek_t_contract_report(seek_t_bad["plan"]),
+        "warn": seek_t_contract_report(seek_t_warn["plan"]),
+    }
+    seek_t_report_path = os.path.join(
+        OUT_DIR, "film_seek_t_contract_report.json")
+    with open(seek_t_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(seek_t_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("seek_t_contract report:", seek_t_report_path)
+    seek_t_sheet = _draw_seek_t_contract_sheet(seek_t_good,
+                                               seek_t_bad)
+    seek_t_sheet_path = os.path.join(
+        OUT_DIR, "film_seek_t_contract_sheet.png")
+    seek_t_sheet.save(seek_t_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -7391,7 +7710,9 @@ def main():
                  segment_sync_report_path,
                  segment_sync_sheet_path,
                  two_gate_report_path,
-                 two_gate_sheet_path):
+                 two_gate_sheet_path,
+                 seek_t_report_path,
+                 seek_t_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
