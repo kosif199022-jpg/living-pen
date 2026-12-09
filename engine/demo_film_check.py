@@ -60,6 +60,10 @@ from whiteboard_doodle import (whiteboard_paint_check,
                                whiteboard_paint_text)
 from film_typography import (arabic_copy_check, arabic_copy_plan,
                              arabic_copy_report, arabic_copy_text,
+                             ARABIC_KINETIC_FORBIDDEN_MOTIONS,
+                             ARABIC_KINETIC_MIN_WORD_S,
+                             arabic_kinetic_check, arabic_kinetic_plan,
+                             arabic_kinetic_report, arabic_kinetic_text,
                              ARABIC_SHAPING_LINE_BREAK_PROBES,
                              ARABIC_SHAPING_WORD_PROBES,
                              arabic_shaping_conformance_check,
@@ -844,6 +848,35 @@ def good_arabic_shaping():
     return arabic_shaping_conformance_plan()
 
 
+def good_arabic_kinetic():
+    """A dua line, four whole words: rise, pop, fade, and a single
+    highlight on محمد -- every word holds >= 0.35 s, 0 findings."""
+    plan = arabic_kinetic_plan([{"text": "اللهم صل على محمد", "words": [
+        {"word": "اللهم", "start_s": 0.0, "end_s": 1.0,
+         "motion": "rise"},
+        {"word": "صل", "start_s": 1.0, "end_s": 1.8, "motion": "pop"},
+        {"word": "على", "start_s": 1.8, "end_s": 2.6, "motion": "fade"},
+        {"word": "محمد", "start_s": 2.6, "end_s": 3.6,
+         "motion": "highlight", "highlight": True}]}])
+    return {"plan": plan}
+
+
+def bad_arabic_kinetic():
+    """One line, five errors: a letter-split, an Arabic slide from
+    the left, a 0.2 s word, an orphan ؟, and two words whose logical
+    order was swapped after planning."""
+    plan = arabic_kinetic_plan([{"text": "يا رب اغفر ؟", "words": [
+        {"word": "يا", "start_s": 0.0, "end_s": 0.9,
+         "motion": "letter-split"},
+        {"word": "رب", "start_s": 0.9, "end_s": 1.7,
+         "motion": "slide", "direction": "left"},
+        {"word": "اغفر", "start_s": 1.7, "end_s": 1.9, "motion": "pop"},
+        {"word": "؟", "start_s": 1.9, "end_s": 2.6, "motion": "fade"}]}])
+    words = plan["lines"][0]["words"]
+    words[1]["logical_index"], words[2]["logical_index"] = 2, 1
+    return {"plan": plan}
+
+
 def bad_arabic_shaping():
     """The same set with two lies planted: سلام is expected to shape
     to a single form, and the 20-char wrap is expected to take three
@@ -1452,6 +1485,82 @@ def _draw_arabic_shaping_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: forms, ligatures, tashkeel and wraps "
                    "all conform.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_arabic_kinetic_sheet(good, bad):
+    """Word timeline bars: each word is one unbroken bar with its
+    motion; a letter-split word shatters into one bar per letter,
+    a wrong-side slide points left, an orphan punctuation mark
+    floats alone. Findings listed under the bad panel."""
+    panel_w, panel_h = 540, 460
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    x0, x1 = 16, panel_w - 16
+    t_max = 4.0
+
+    def tx(t):
+        return x0 + (x1 - x0) * t / t_max
+
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - 4 words, whole-word motion, SHIPS"),
+             (bad, "BAD - letter-split + wrong slide + short word + "
+                   "orphan ? + reordered"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = arabic_kinetic_check(plan)
+        y = 44
+        for line in plan["lines"]:
+            for row in line["words"]:
+                word = row["word"]
+                motion = row["motion"]
+                failed = (motion in ARABIC_KINETIC_FORBIDDEN_MOTIONS
+                          or row["script"] == "punct"
+                          or row["duration_s"]
+                          < ARABIC_KINETIC_MIN_WORD_S
+                          or (motion == "slide"
+                              and row["script"] == "arabic"
+                              and row["direction"] != "right"))
+                colour = (190, 40, 40) if failed else (46, 160, 67)
+                _draw_mixed(d, ox + 16, y,
+                            "W%d %s - %s %.2f-%.2fs"
+                            % (row["index"], word, motion,
+                               row["start_s"], row["end_s"]),
+                            font_small, colour)
+                y += 20
+                bx0, bx1 = tx(row["start_s"]), tx(row["end_s"])
+                if motion in ARABIC_KINETIC_FORBIDDEN_MOTIONS:
+                    # Shattered: one bar per letter, not one per word.
+                    n = max(1, len(word))
+                    step = (bx1 - bx0) / n
+                    for k in range(n):
+                        d.rectangle([ox + bx0 + k * step + 1, y,
+                                     ox + bx0 + (k + 1) * step - 1,
+                                     y + 12], fill=colour)
+                else:
+                    d.rectangle([ox + bx0, y, ox + bx1, y + 12],
+                                fill=colour)
+                    if row["highlight"]:
+                        d.rectangle([ox + bx0, y, ox + bx1, y + 12],
+                                    outline=(255, 200, 60), width=2)
+                y += 22
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 26
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s) -- BLOCKED" % result["errors"],
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: whole words, right-side slides, "
+                   "readable holds.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -2859,6 +2968,47 @@ def main():
     budget_sheet_path = os.path.join(OUT_DIR,
                                      "effort_budget_sheet.png")
     budget_sheet.save(budget_sheet_path)
+    # Section 23: Arabic word-level kinetic type -- the good dua line
+    # animates four whole words; the bad line splits a word into
+    # letters, slides an Arabic word from the left, rushes a word,
+    # orphans a ؟, and reorders two words: 5 errors.
+    kinetic_good = good_arabic_kinetic()
+    kinetic_bad = bad_arabic_kinetic()
+    print(arabic_kinetic_text(kinetic_good["plan"]))
+    print()
+    print(arabic_kinetic_text(kinetic_bad["plan"]))
+    assert arabic_kinetic_check(kinetic_good["plan"])["ok"] is True
+    assert arabic_kinetic_check(kinetic_good["plan"])["warnings"] == 0
+    bad_kinetic_result = arabic_kinetic_check(kinetic_bad["plan"])
+    assert bad_kinetic_result["errors"] == 5
+    assert {f["code"] for f in bad_kinetic_result["findings"]} == \
+        {"kinetic-letter-split", "kinetic-wrong-slide-side",
+         "kinetic-short-word", "kinetic-orphan-punctuation",
+         "kinetic-out-of-order"}
+    kinetic_wired = check_report(board, layers,
+                                 arabic_kinetic=kinetic_good)
+    assert kinetic_wired["passed"] and kinetic_wired["errors"] == 0
+    kinetic_wired_bad = check_report(board, layers,
+                                     arabic_kinetic=kinetic_bad)
+    assert not kinetic_wired_bad["passed"] \
+        and kinetic_wired_bad["errors"] == 5
+    assert all(f["rule"] == "arabic_kinetic"
+               for f in kinetic_wired_bad["findings"])
+    kinetic_reports = {
+        "good": arabic_kinetic_report(kinetic_good["plan"]),
+        "bad": arabic_kinetic_report(kinetic_bad["plan"]),
+    }
+    arabic_kinetic_report_path = os.path.join(
+        OUT_DIR, "arabic_kinetic_report.json")
+    with open(arabic_kinetic_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(kinetic_reports, fh, indent=2, ensure_ascii=False)
+    print("arabic kinetic report:", arabic_kinetic_report_path)
+    kinetic_sheet = _draw_arabic_kinetic_sheet(kinetic_good,
+                                               kinetic_bad)
+    arabic_kinetic_sheet_path = os.path.join(
+        OUT_DIR, "arabic_kinetic_sheet.png")
+    kinetic_sheet.save(arabic_kinetic_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -2876,7 +3026,9 @@ def main():
                  detail_report_path, detail_sheet_path,
                  gait_report_path, gait_sheet_path,
                  sound_report_path, sound_sheet_path,
-                 budget_report_path, budget_sheet_path):
+                 budget_report_path, budget_sheet_path,
+                 arabic_kinetic_report_path,
+                 arabic_kinetic_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

@@ -2351,6 +2351,48 @@ def test_effort_budget_rejects_non_bundle():
             effort_budget={"plan": {"kind": "nope"}})
 
 
+def test_arabic_kinetic_wired_good_passes_bad_blocks():
+    from film_typography import arabic_kinetic_plan
+    plan = arabic_kinetic_plan([{"text": "اللهم صل على محمد", "words": [
+        {"word": "اللهم", "start_s": 0.0, "end_s": 1.0,
+         "motion": "rise"},
+        {"word": "صل", "start_s": 1.0, "end_s": 1.8, "motion": "pop"},
+        {"word": "على", "start_s": 1.8, "end_s": 2.6, "motion": "fade"},
+        {"word": "محمد", "start_s": 2.6, "end_s": 3.6,
+         "motion": "highlight", "highlight": True}]}])
+    report = check_report(_rel_board(), arabic_kinetic={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = arabic_kinetic_plan([{"text": "يا رب اغفر ؟", "words": [
+        {"word": "يا", "start_s": 0.0, "end_s": 0.9,
+         "motion": "letter-split"},
+        {"word": "رب", "start_s": 0.9, "end_s": 1.7,
+         "motion": "slide", "direction": "left"},
+        {"word": "اغفر", "start_s": 1.7, "end_s": 1.9, "motion": "pop"},
+        {"word": "؟", "start_s": 1.9, "end_s": 2.6, "motion": "fade"}]}])
+    words = bad["lines"][0]["words"]
+    words[1]["logical_index"], words[2]["logical_index"] = 2, 1
+    report = check_report(_rel_board(), arabic_kinetic={"plan": bad})
+    assert not report["passed"] and report["errors"] == 5
+    assert all(f["rule"] == "arabic_kinetic"
+               for f in report["findings"])
+    assert any("kinetic-letter-split" in f["message"]
+               for f in report["findings"])
+    assert any("kinetic-out-of-order" in f["message"]
+               for f in report["findings"])
+
+
+def test_arabic_kinetic_rejects_non_bundle():
+    from film_typography import arabic_kinetic_plan
+    plan = arabic_kinetic_plan([{"text": "سلام", "words": [
+        {"word": "سلام", "start_s": 0.0, "end_s": 1.0,
+         "motion": "fade"}]}])
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(), arabic_kinetic={"samples": []})
+    _raises(ValueError, "not an arabic_kinetic_plan dict",
+            check_report, _rel_board(),
+            arabic_kinetic={"plan": {"kind": "nope"}})
+
+
 def test_picture_sound_wired_good_passes_bad_blocks():
     from film_audio import picture_sound_delay_plan
     plan = picture_sound_delay_plan([

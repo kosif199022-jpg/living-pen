@@ -60,6 +60,18 @@ subtitles, lemomo-opuscar readcheck, open-video-edit captions):
   per-word durations — rounding each duration separately drifts up
   to 9 ms per syllable). Gaps between words are preserved: no sweep
   while nobody sings.
+- Arabic word-level kinetic type (alfaris/full-production-studio
+  arabic-motion-typography + arabic-captions, MIT — model + rules
+  only, no code copied; licence verified live 2026-12-09): Arabic
+  kinetic text animates by WORD, never split into letters — a
+  letter-split disconnects the joins and reverses the order.
+  Highlights run word by word, one at a time; punctuation stays
+  attached to its word (the ffmpeg default-caption bug — a Latin
+  term jumps to the end of the sentence, the question mark lands
+  mid-sentence — is caught here as a word-order / orphan-punctuation
+  error before export). A slide enters from the reading-start side:
+  from the right for Arabic, from the left for Latin. Word timings
+  come from the transcript, never an even split.
 
 All functions are pure Python (no rendering). Arabic text is never
 split into letters: paging and wrapping work on whole words.
@@ -167,6 +179,15 @@ __all__ = [
     "caption_qc_plan",
     "kinetic_phrase_check",
     "subtitle_format_loss_plan",
+    "arabic_kinetic_plan",
+    "arabic_kinetic_check",
+    "arabic_kinetic_report",
+    "arabic_kinetic_text",
+    "ARABIC_KINETIC_MOTIONS",
+    "ARABIC_KINETIC_FORBIDDEN_MOTIONS",
+    "ARABIC_KINETIC_MIN_WORD_S",
+    "ARABIC_KINETIC_ENTER_S",
+    "ARABIC_KINETIC_EXIT_S",
 ]
 
 MAX_CHARS_PER_LINE = 42
@@ -1911,4 +1932,249 @@ def arabic_shaping_conformance_text(plan):
     for f in result["findings"]:
         lines.append("probe %d [%s] %s"
                      % (f["probe"], f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+# --------------------------------------- Arabic word-level kinetic type
+# alfaris/full-production-studio arabic-motion-typography +
+# arabic-captions (MIT — model + rules only, no code copied; licence
+# verified live 2026-12-09): Arabic kinetic text animates by WORD,
+# never split into letters. Highlights run word by word, one at a
+# time; punctuation stays attached to its word; a slide enters from
+# the reading-start side (right for Arabic, left for Latin); word
+# timings come from the transcript, never an even split.
+
+# Whole-word motions only. Anything that splits a word into letters
+# disconnects the joins and reverses the order, so it is an error.
+ARABIC_KINETIC_MOTIONS = ("fade", "rise", "pop", "slide", "highlight",
+                          "underline-sweep", "scale-in")
+ARABIC_KINETIC_FORBIDDEN_MOTIONS = ("letter-split", "letter-stagger",
+                                    "letter-rotate", "typewriter-letter",
+                                    "char-fade", "letter-pop")
+ARABIC_KINETIC_MIN_WORD_S = 0.35   # a word stays readable >= 0.35 s
+ARABIC_KINETIC_ENTER_S = 0.25      # entrance, matches kinetic phrases
+ARABIC_KINETIC_EXIT_S = 0.15       # exit, faster than the entrance
+
+
+def _kinetic_word_script(word):
+    """'arabic' / 'latin' / 'mixed' / 'punct' / 'other' for one word."""
+    has_ar = any(_is_arabic_letter(ch) for ch in word)
+    has_la = any(ch.isalpha() and not _is_arabic_letter(ch)
+                 for ch in word)
+    if has_ar and has_la:
+        return "mixed"
+    if has_ar:
+        return "arabic"
+    if has_la:
+        return "latin"
+    if any(unicodedata.category(ch).startswith("P") for ch in word):
+        return "punct"
+    return "other"
+
+
+def _kinetic_slide_side(script):
+    """Reading-start side a slide enters from: right for Arabic."""
+    return "right" if script in ("arabic", "mixed") else "left"
+
+
+def _arabic_kinetic_line_findings(rows, line_index, enter_s, exit_s):
+    """Findings for one line's word rows; re-derived from the raw
+    fields every time, so a hand-edited derived value cannot pass."""
+    findings = []
+
+    def add(code, message, hint, severity="error"):
+        findings.append({"line": line_index, "code": code,
+                         "severity": severity, "message": message,
+                         "hint": hint})
+
+    if not rows:
+        add("kinetic-missing-timings",
+            "line has no word timings",
+            "give every word its transcript start_s/end_s; "
+            "never derive timings from an even split")
+        return findings
+    in_order = [r.get("logical_index", i) for i, r in enumerate(rows)]
+    if in_order != list(range(len(rows))):
+        add("kinetic-out-of-order",
+            "words are not in logical order %s" % (in_order,),
+            "keep the words in spoken (logical) order; a Latin term "
+            "or a question mark that jumped place blocks shipping")
+    prev_start = None
+    for pos, row in enumerate(rows):
+        word = str(row.get("word", ""))
+        start = float(row.get("start_s", 0.0))
+        end = float(row.get("end_s", 0.0))
+        motion = str(row.get("motion", "fade"))
+        script = _kinetic_word_script(word)
+        if prev_start is not None and start <= prev_start:
+            add("kinetic-out-of-order",
+                "word %d %r starts at %.2fs, not after the previous "
+                "word" % (pos, word, start),
+                "word starts must increase in logical order")
+            break
+        prev_start = start
+        if motion in ARABIC_KINETIC_FORBIDDEN_MOTIONS:
+            add("kinetic-letter-split",
+                "word %d %r uses %r" % (pos, word, motion),
+                "animate the whole word, never split it into "
+                "letters — splitting disconnects the joins")
+        elif motion not in ARABIC_KINETIC_MOTIONS:
+            add("kinetic-unknown-motion",
+                "word %d %r uses unknown motion %r" % (pos, word, motion),
+                "use one of %s" % (", ".join(ARABIC_KINETIC_MOTIONS),))
+        if script == "punct":
+            add("kinetic-orphan-punctuation",
+                "word %d %r is punctuation on its own"
+                % (pos, word),
+                "keep punctuation attached to its word, or it lands "
+                "mid-sentence on export")
+            continue
+        duration = end - start
+        if duration < ARABIC_KINETIC_MIN_WORD_S:
+            add("kinetic-short-word",
+                "word %d %r is on screen %.2fs, under %.2fs"
+                % (pos, word, duration, ARABIC_KINETIC_MIN_WORD_S),
+                "cut words, do not speed the line up")
+            continue
+        hold = duration - float(enter_s) - float(exit_s)
+        if hold < ARABIC_KINETIC_MIN_WORD_S:
+            add("kinetic-short-hold",
+                "word %d %r holds %.2fs, under %.2fs"
+                % (pos, word, hold, ARABIC_KINETIC_MIN_WORD_S),
+                "the readable hold is duration minus entrance "
+                "(%.2fs) and exit (%.2fs)"
+                % (float(enter_s), float(exit_s)))
+        if motion == "slide":
+            side = _kinetic_slide_side(script)
+            if str(row.get("direction", side)) != side:
+                add("kinetic-wrong-slide-side",
+                    "word %d %r slides from the %s, not the %s"
+                    % (pos, word, row.get("direction"), side),
+                    "a slide enters from the reading-start side: "
+                    "right for Arabic, left for Latin")
+    highlighted = [r for r in rows if r.get("highlight")]
+    for a, b in zip(highlighted, highlighted[1:]):
+        a_end = float(a.get("end_s", 0.0)) - float(exit_s)
+        b_start = float(b.get("start_s", 0.0)) + float(enter_s)
+        if b_start < a_end:
+            add("kinetic-highlight-overlap",
+                "highlights %r and %r overlap"
+                % (a.get("word"), b.get("word")),
+                "highlight one word at a time")
+    return findings
+
+
+def arabic_kinetic_plan(lines,
+                        enter_s=ARABIC_KINETIC_ENTER_S,
+                        exit_s=ARABIC_KINETIC_EXIT_S):
+    """Plan word-level kinetic animation for Arabic lyric/caption lines.
+
+    ``lines`` is a list of dicts: {"text": ..., "words": [{"word": ...,
+    "start_s": ..., "end_s": ..., "motion": "rise", "highlight": bool,
+    "direction": "right"}]}. A line without word timings records a
+    kinetic-missing-timings error — timings come from the transcript,
+    never an even split. Motion defaults to "fade"; direction defaults
+    to the reading-start side (right for Arabic, left for Latin).
+    The plan derives per word: logical_index, script, direction,
+    hold_s (duration minus entrance and exit). Errors block shipping;
+    warnings do not. A single dict or string is accepted as a
+    one-line plan.
+    """
+    if isinstance(lines, (str, dict)):
+        lines = [lines]
+    if float(enter_s) < 0 or float(exit_s) < 0:
+        raise ValueError("enter_s and exit_s must be >= 0")
+    enter = float(enter_s)
+    exit_ = float(exit_s)
+    rows_out, findings = [], []
+    for i, raw in enumerate(lines):
+        if isinstance(raw, dict):
+            text = str(raw.get("text", ""))
+            words_raw = raw.get("words")
+        else:
+            text, words_raw = str(raw), None
+        rows = []
+        if words_raw:
+            for pos, w in enumerate(words_raw):
+                word = str(w.get("word", ""))
+                start = w.get("start_s")
+                end = w.get("end_s")
+                if start is None or end is None:
+                    findings.append(
+                        {"line": i, "code": "kinetic-missing-timings",
+                         "severity": "error",
+                         "message": "word %d %r has no start_s/end_s"
+                         % (pos, word),
+                         "hint": "give every word its transcript "
+                         "start_s/end_s; never derive timings from "
+                         "an even split"})
+                    continue
+                script = _kinetic_word_script(word)
+                direction = w.get("direction")
+                if direction is None:
+                    direction = _kinetic_slide_side(script)
+                rows.append({
+                    "index": pos, "logical_index": pos, "word": word,
+                    "script": script,
+                    "start_s": float(start), "end_s": float(end),
+                    "duration_s": float(end) - float(start),
+                    "motion": str(w.get("motion", "fade")),
+                    "direction": str(direction),
+                    "highlight": bool(w.get("highlight", False)),
+                    "hold_s": float(end) - float(start) - enter - exit_,
+                })
+        line_findings = _arabic_kinetic_line_findings(
+            rows, i, enter, exit_)
+        findings.extend(line_findings)
+        rows_out.append({"index": i, "text": text, "words": rows,
+                         "findings": line_findings})
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"kind": "arabic_kinetic", "enter_s": enter, "exit_s": exit_,
+            "lines": rows_out, "findings": findings,
+            "words": sum(len(r["words"]) for r in rows_out),
+            "errors": errors, "warnings": warnings, "ok": errors == 0}
+
+
+def arabic_kinetic_check(plan):
+    """Validate an :func:`arabic_kinetic_plan` dict; findings are
+    re-derived from the stored word rows, never trusted from the
+    plan's own findings list."""
+    if not isinstance(plan, dict) or plan.get("kind") != "arabic_kinetic":
+        raise ValueError("not an arabic_kinetic_plan dict")
+    enter = float(plan.get("enter_s", ARABIC_KINETIC_ENTER_S))
+    exit_ = float(plan.get("exit_s", ARABIC_KINETIC_EXIT_S))
+    findings = []
+    for line in plan.get("lines", []):
+        findings.extend(_arabic_kinetic_line_findings(
+            line.get("words", []), line.get("index", 0), enter, exit_))
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    words = sum(len(line.get("words", []))
+                for line in plan.get("lines", []))
+    return {"ok": errors == 0, "errors": errors, "warnings": warnings,
+            "findings": findings, "words": words,
+            "lines": len(plan.get("lines", []))}
+
+
+def arabic_kinetic_report(plan):
+    """Gate result + per-code counts for one arabic-kinetic plan."""
+    result = arabic_kinetic_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = arabic_kinetic_text(plan)
+    return result
+
+
+def arabic_kinetic_text(plan):
+    """One-line summary + one line per finding."""
+    result = arabic_kinetic_check(plan)
+    lines = ["arabic kinetic: %d word(s), %d error(s), %d warning(s) — %s"
+             % (result["words"], result["errors"], result["warnings"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("line %d [%s] %s"
+                     % (f["line"], f["code"], f["message"]))
     return "\n".join(lines)

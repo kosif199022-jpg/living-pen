@@ -22,6 +22,11 @@ from film_typography import (
     arabic_copy_plan,
     arabic_copy_report,
     arabic_copy_text,
+    ARABIC_KINETIC_FORBIDDEN_MOTIONS,
+    arabic_kinetic_check,
+    arabic_kinetic_plan,
+    arabic_kinetic_report,
+    arabic_kinetic_text,
     ARABIC_SHAPING_TARGETS,
     arabic_shaping_conformance_check,
     arabic_shaping_conformance_plan,
@@ -914,6 +919,116 @@ def test_arabic_shaping_report_counts_by_code():
         "line-break-count": 1}
     assert report["probes"] == 3
     assert report["passed"] == 0
+
+
+def _kinetic_dua_line():
+    return {"text": "اللهم صل على محمد", "words": [
+        {"word": "اللهم", "start_s": 0.0, "end_s": 1.0,
+         "motion": "rise"},
+        {"word": "صل", "start_s": 1.0, "end_s": 1.8, "motion": "pop"},
+        {"word": "على", "start_s": 1.8, "end_s": 2.6, "motion": "fade"},
+        {"word": "محمد", "start_s": 2.6, "end_s": 3.6,
+         "motion": "highlight", "highlight": True}]}
+
+
+def test_arabic_kinetic_good_line_ships():
+    plan = arabic_kinetic_plan([_kinetic_dua_line()])
+    result = arabic_kinetic_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["words"] == 4 and result["lines"] == 1
+    assert "SHIPS" in arabic_kinetic_text(plan)
+    report = arabic_kinetic_report(plan)
+    assert report["by_code"] == {}
+    # Directions derive from the script: Arabic slides from the right.
+    words = plan["lines"][0]["words"]
+    assert words[0]["direction"] == "right"
+    assert words[0]["script"] == "arabic"
+    assert words[3]["hold_s"] == 3.6 - 2.6 - 0.25 - 0.15
+
+
+def test_arabic_kinetic_letter_split_is_an_error():
+    for motion in ARABIC_KINETIC_FORBIDDEN_MOTIONS:
+        plan = arabic_kinetic_plan([{"text": "سلام", "words": [
+            {"word": "سلام", "start_s": 0.0, "end_s": 1.0,
+             "motion": motion}]}])
+        result = arabic_kinetic_check(plan)
+        assert result["errors"] == 1, motion
+        assert result["findings"][0]["code"] == "kinetic-letter-split"
+
+
+def test_arabic_kinetic_unknown_motion_and_short_word():
+    plan = arabic_kinetic_plan([{"text": "سلام", "words": [
+        {"word": "سلام", "start_s": 0.0, "end_s": 1.0,
+         "motion": "spin"}]}])
+    assert [f["code"] for f in arabic_kinetic_check(plan)["findings"]] \
+        == ["kinetic-unknown-motion"]
+    plan = arabic_kinetic_plan([{"text": "سلام", "words": [
+        {"word": "سلام", "start_s": 0.0, "end_s": 0.2,
+         "motion": "fade"}]}])
+    assert [f["code"] for f in arabic_kinetic_check(plan)["findings"]] \
+        == ["kinetic-short-word"]
+
+
+def test_arabic_kinetic_short_hold():
+    plan = arabic_kinetic_plan([{"text": "سلام", "words": [
+        {"word": "سلام", "start_s": 0.0, "end_s": 0.5,
+         "motion": "fade"}]}])
+    findings = arabic_kinetic_check(plan)["findings"]
+    assert [f["code"] for f in findings] == ["kinetic-short-hold"]
+
+
+def test_arabic_kinetic_wrong_slide_side():
+    plan = arabic_kinetic_plan([{"text": "سلام", "words": [
+        {"word": "سلام", "start_s": 0.0, "end_s": 1.0,
+         "motion": "slide", "direction": "left"}]}])
+    assert [f["code"] for f in arabic_kinetic_check(plan)["findings"]] \
+        == ["kinetic-wrong-slide-side"]
+    plan = arabic_kinetic_plan([{"text": "Claude Code", "words": [
+        {"word": "Claude", "start_s": 0.0, "end_s": 1.0,
+         "motion": "slide", "direction": "left"},
+        {"word": "Code", "start_s": 1.0, "end_s": 2.0,
+         "motion": "slide", "direction": "right"}]}])
+    findings = arabic_kinetic_check(plan)["findings"]
+    assert [f["code"] for f in findings] \
+        == ["kinetic-wrong-slide-side"]
+
+
+def test_arabic_kinetic_orphan_punctuation_and_order():
+    plan = arabic_kinetic_plan([{"text": "يا رب ؟", "words": [
+        {"word": "يا", "start_s": 0.0, "end_s": 1.0, "motion": "fade"},
+        {"word": "رب", "start_s": 1.0, "end_s": 2.0, "motion": "fade"},
+        {"word": "؟", "start_s": 2.0, "end_s": 3.0, "motion": "fade"}]}])
+    assert [f["code"] for f in arabic_kinetic_check(plan)["findings"]] \
+        == ["kinetic-orphan-punctuation"]
+    plan = arabic_kinetic_plan([_kinetic_dua_line()])
+    words = plan["lines"][0]["words"]
+    words[1]["logical_index"], words[2]["logical_index"] = 2, 1
+    findings = arabic_kinetic_check(plan)["findings"]
+    assert [f["code"] for f in findings] == ["kinetic-out-of-order"]
+
+
+def test_arabic_kinetic_missing_timings_and_highlight_overlap():
+    plan = arabic_kinetic_plan([{"text": "بلا توقيت"}])
+    assert [f["code"] for f in arabic_kinetic_check(plan)["findings"]] \
+        == ["kinetic-missing-timings"]
+    plan = arabic_kinetic_plan([{"text": "نور على نور", "words": [
+        {"word": "نور", "start_s": 0.0, "end_s": 1.6,
+         "motion": "highlight", "highlight": True},
+        {"word": "على", "start_s": 1.0, "end_s": 1.8, "motion": "fade"},
+        {"word": "نور", "start_s": 1.1, "end_s": 3.0,
+         "motion": "highlight", "highlight": True}]}])
+    assert [f["code"] for f in arabic_kinetic_check(plan)["findings"]] \
+        == ["kinetic-highlight-overlap"]
+
+
+def test_arabic_kinetic_check_rejects_wrong_kind():
+    try:
+        arabic_kinetic_check({"kind": "nope"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")
 
 
 if __name__ == "__main__":
