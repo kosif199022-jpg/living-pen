@@ -72,7 +72,9 @@ from film_typography import (arabic_copy_check, arabic_copy_plan,
                              arabic_shaping_conformance_text,
                              rtl_caption_check, rtl_caption_ffmpeg_text,
                              rtl_caption_plan, rtl_caption_report,
-                             rtl_caption_text)
+                             rtl_caption_text, tashkeel_check,
+                             tashkeel_plan, tashkeel_report,
+                             tashkeel_text)
 from film_character import (gait_solver_check, gait_solver_plan,
                             gait_solver_report, gait_solver_text,
                             gait_solve)
@@ -905,6 +907,35 @@ def bad_rtl_caption():
     return {"plan": plan}
 
 
+def good_tashkeel():
+    """A fully vocalised dua line in canonical mark order (shadda
+    first, then the vowel): 15 marks, 4 shadda+vowel ligatures
+    (U+FC60 x3, U+FC62 x1), 0 findings, SHIPS. Written with explicit
+    escapes because a typed literal easily lands the vowel before
+    its shadda — which is exactly what the check catches."""
+    text = ("الل\u0651\u064eه\u064fم\u0651\u064e "
+            "ص\u064eل\u0651\u0650 "
+            "ع\u064eل\u064eى "
+            "م\u064fح\u064eم\u0651\u064eد\u064d")
+    plan = tashkeel_plan([{"text": text}])
+    return {"plan": plan}
+
+
+def bad_tashkeel():
+    """Six lines, six errors: a mark at a word start, two vowels on
+    one base, a vowel before its shadda, an unlisted combining mark
+    (U+0659 ZWARAKAY), two shaddas on one base, and a mark on a
+    Latin letter."""
+    plan = tashkeel_plan([
+        {"text": "\u064bالسلام"},
+        {"text": "م\u064f\u0650حمد"},
+        {"text": "م\u064e\u0651"},
+        {"text": "م\u0659"},
+        {"text": "م\u0651\u0651"},
+        {"text": "A\u064e"}])
+    return {"plan": plan}
+
+
 def bad_arabic_shaping():
     """The same set with two lies planted: سلام is expected to shape
     to a single form, and the 20-char wrap is expected to take three
@@ -1641,6 +1672,89 @@ def _draw_rtl_caption_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: shaped, ordered, within the line "
                    "limit.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_tashkeel_sheet(good, bad):
+    """Per word, the marks on each base letter and the shadda+vowel
+    ligatures the line carries; the bad panel lists the six findings
+    — a leading mark, a double vocalisation, a vowel before its
+    shadda, an unknown mark, a double shadda, and a mark on a Latin
+    letter."""
+    panel_w, panel_h = 540, 460
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - 15 marks, 4 ligatures, SHIPS"),
+             (bad, "BAD - one of each mark error (6)"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = tashkeel_check(plan)
+        y = 44
+        for line in plan["lines"]:
+            _draw_mixed(d, ox + 16, y,
+                        "L%d %s" % (line["index"], line["text"]),
+                        font_small, (40, 40, 40))
+            y += 20
+            if i == 0:
+                # Good panel: one row per word, bases with marks only.
+                for word in line["words"]:
+                    marked = [b for b in word["bases"] if b["marks"]]
+                    if not marked:
+                        continue
+                    marks = "; ".join(
+                        "%s: %s" % (b["char"] or "?",
+                                    ", ".join(b["marks"]))
+                        for b in marked)
+                    _draw_mixed(d, ox + 16, y,
+                                _replay_clip("  %s -> %s"
+                                             % (word["word"], marks),
+                                             72),
+                                font_small, (40, 40, 40))
+                    y += 20
+                if line["ligatures"]:
+                    counts = {}
+                    for lig in line["ligatures"]:
+                        counts[lig["ligature_cp"]] = \
+                            counts.get(lig["ligature_cp"], 0) + 1
+                    ligs = ", ".join(
+                        "%s x%d" % (cp, n)
+                        for cp, n in sorted(counts.items()))
+                    d.text((ox + 16, y),
+                           "  ligatures: " + ligs,
+                           fill=(46, 160, 67))
+                    y += 20
+            else:
+                # Bad panel: one compact marks row per line.
+                marked = [b for w in line["words"]
+                          for b in w["bases"] if b["marks"]]
+                marks = "; ".join(
+                    "%s: %s" % (b["char"] or "?",
+                                ", ".join(b["marks"]))
+                    for b in marked)
+                if marks:
+                    _draw_mixed(d, ox + 16, y,
+                                _replay_clip("  " + marks, 72),
+                                font_small, (40, 40, 40))
+                    y += 20
+            y += 2
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s) -- BLOCKED" % result["errors"],
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: every mark on its base, shadda "
+                   "first.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -3127,6 +3241,46 @@ def main():
     rtl_caption_sheet_path = os.path.join(
         OUT_DIR, "rtl_caption_sheet.png")
     rtl_sheet.save(rtl_caption_sheet_path)
+    # Section 25: tashkeel (Arabic diacritics) — the good dua line
+    # carries 15 marks in canonical order with 4 shadda+vowel
+    # ligatures; the bad track plants one of each of the six
+    # mark-level errors: 6 errors.
+    tash_good = good_tashkeel()
+    tash_bad = bad_tashkeel()
+    print(tashkeel_text(tash_good["plan"]))
+    print()
+    print(tashkeel_text(tash_bad["plan"]))
+    assert tashkeel_check(tash_good["plan"])["ok"] is True
+    assert tashkeel_check(tash_good["plan"])["warnings"] == 0
+    assert tashkeel_check(tash_good["plan"])["marks"] == 15
+    assert tashkeel_check(tash_good["plan"])["ligatures"] == 4
+    bad_tash_result = tashkeel_check(tash_bad["plan"])
+    assert bad_tash_result["errors"] == 6
+    assert {f["code"] for f in bad_tash_result["findings"]} == \
+        {"tashkeel-leading-mark", "tashkeel-double-vocalisation",
+         "tashkeel-shadda-after-vowel", "tashkeel-unknown-mark",
+         "tashkeel-double-shadda", "tashkeel-mark-on-non-letter"}
+    tash_wired = check_report(board, layers, tashkeel=tash_good)
+    assert tash_wired["passed"] and tash_wired["errors"] == 0
+    tash_wired_bad = check_report(board, layers, tashkeel=tash_bad)
+    assert not tash_wired_bad["passed"] \
+        and tash_wired_bad["errors"] == 6
+    assert all(f["rule"] == "tashkeel"
+               for f in tash_wired_bad["findings"])
+    tash_reports = {
+        "good": tashkeel_report(tash_good["plan"]),
+        "bad": tashkeel_report(tash_bad["plan"]),
+    }
+    tashkeel_report_path = os.path.join(
+        OUT_DIR, "tashkeel_report.json")
+    with open(tashkeel_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(tash_reports, fh, indent=2, ensure_ascii=False)
+    print("tashkeel report:", tashkeel_report_path)
+    tash_sheet = _draw_tashkeel_sheet(tash_good, tash_bad)
+    tashkeel_sheet_path = os.path.join(
+        OUT_DIR, "tashkeel_sheet.png")
+    tash_sheet.save(tashkeel_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -3148,7 +3302,9 @@ def main():
                  arabic_kinetic_report_path,
                  arabic_kinetic_sheet_path,
                  rtl_caption_report_path,
-                 rtl_caption_sheet_path):
+                 rtl_caption_sheet_path,
+                 tashkeel_report_path,
+                 tashkeel_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

@@ -2557,7 +2557,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      arabic_shaping=None, shot_frame_contract=None,
                      surface_detail=None, gait=None,
                      picture_sound=None, effort_budget=None,
-                     arabic_kinetic=None, rtl_caption=None):
+                     arabic_kinetic=None, rtl_caption=None,
+                     tashkeel=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2696,6 +2697,14 @@ def check_storyboard(board, layers=(), shot_tests=None,
     its word, and the rendered text must be the shaped visual
     string — a raw logical dump or a shuffled render blocks
     shipping before export.
+    ``tashkeel`` is a dict with a ``plan`` (a
+    :func:`film_typography.tashkeel_plan` dict); when given, the
+    tashkeel rules gate shipping: every diacritic sits on its own
+    Arabic base letter in canonical order (shadda first, then the
+    vowel), at most one vocalisation and one shadda per base, and
+    every mark is in the 14-mark table — a leading mark, a double
+    vocalisation, a vowel before its shadda, an unknown mark, or a
+    mark on a non-letter blocks shipping before export.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2951,6 +2960,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "rtl_caption", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if tashkeel is not None:
+        from film_typography import tashkeel_check
+        bundle = tashkeel
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "tashkeel must be a dict with a plan")
+        for finding in tashkeel_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "tashkeel", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2969,7 +2990,8 @@ def check_report(board, layers=(), shot_tests=None,
                  shot_frame_contract=None,
                  surface_detail=None, gait=None,
                  picture_sound=None, effort_budget=None,
-                 arabic_kinetic=None, rtl_caption=None) -> dict:
+                 arabic_kinetic=None, rtl_caption=None,
+                 tashkeel=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2997,7 +3019,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 picture_sound=picture_sound,
                                 effort_budget=effort_budget,
                                 arabic_kinetic=arabic_kinetic,
-                                rtl_caption=rtl_caption)
+                                rtl_caption=rtl_caption,
+                                tashkeel=tashkeel)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

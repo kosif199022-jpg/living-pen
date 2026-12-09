@@ -34,6 +34,16 @@ from film_typography import (
     rtl_caption_report,
     rtl_caption_text,
     rtl_visual_order,
+    SHADDA_LIGATURES,
+    TASHKEEL_EXTENSION_MARKS,
+    TASHKEEL_MARKS,
+    is_tashkeel_mark,
+    shadda_ligature,
+    tashkeel_check,
+    tashkeel_mark_name,
+    tashkeel_plan,
+    tashkeel_report,
+    tashkeel_text,
     ARABIC_SHAPING_TARGETS,
     arabic_shaping_conformance_check,
     arabic_shaping_conformance_plan,
@@ -1147,6 +1157,123 @@ def test_rtl_caption_check_rejects_wrong_kind_and_lies():
     plan["findings"] = []
     plan["errors"] = 0
     assert rtl_caption_check(plan)["errors"] == 1
+
+
+def _tashkeel_dua_line():
+    # Canonical mark order (shadda first, then the vowel) — written
+    # with explicit escapes: a typed literal easily lands the vowel
+    # before its shadda.
+    return ("الل\u0651\u064eه\u064fم\u0651\u064e "
+            "ص\u064eل\u0651\u0650 "
+            "ع\u064eل\u064eى "
+            "م\u064fح\u064eم\u0651\u064eد\u064d")
+
+
+def test_tashkeel_table_has_fourteen_marks():
+    assert len(TASHKEEL_MARKS) == 14
+    assert TASHKEEL_MARKS[0x064E] == ("FATHA", "vowel")
+    assert TASHKEEL_MARKS[0x0651] == ("SHADDA", "shadda")
+    assert TASHKEEL_MARKS[0x0670] == ("SUPERSCRIPT ALEF", "alef")
+    assert TASHKEEL_MARKS[0x0657] == ("INVERTED DAMMA", "vowel")
+    # arabicgo also names Noon Ghunna: U+0658, a combining mark
+    # (not the letter U+06BA), kept as a recognised extension.
+    assert TASHKEEL_EXTENSION_MARKS[0x0658] == ("NOON GHUNNA", "ghunna")
+    assert is_tashkeel_mark("\u064e") is True
+    assert is_tashkeel_mark("\u0658") is True
+    assert is_tashkeel_mark("A") is False
+    assert is_tashkeel_mark("\u0640") is False
+    assert tashkeel_mark_name("\u0651") == "SHADDA"
+    assert tashkeel_mark_name("x") is None
+
+
+def test_tashkeel_shadda_ligature_table():
+    assert len(SHADDA_LIGATURES) == 6
+    assert shadda_ligature("\u064c") == "\ufc5e"
+    assert shadda_ligature("\u064d") == "\ufc5f"
+    assert shadda_ligature("\u064e") == "\ufc60"
+    assert shadda_ligature("\u064f") == "\ufc61"
+    assert shadda_ligature("\u0650") == "\ufc62"
+    assert shadda_ligature("\u0670") == "\ufc63"
+    # Fathatan has no ligature; neither do sukun, maddah or hamza.
+    assert shadda_ligature("\u064b") is None
+    assert shadda_ligature("\u0652") is None
+    assert shadda_ligature("\u0653") is None
+    assert shadda_ligature("A") is None
+
+
+def test_tashkeel_good_vocalised_line_ships():
+    plan = tashkeel_plan([{"text": _tashkeel_dua_line()}])
+    result = tashkeel_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["marks"] == 15 and result["ligatures"] == 4
+    assert result["lines"] == 1
+    assert "SHIPS" in tashkeel_text(plan)
+    report = tashkeel_report(plan)
+    assert report["by_code"] == {}
+    ligatures = plan["lines"][0]["ligatures"]
+    assert sorted(l["ligature_cp"] for l in ligatures) == \
+        ["U+FC60", "U+FC60", "U+FC60", "U+FC62"]
+
+
+def test_tashkeel_leading_mark_is_an_error():
+    plan = tashkeel_plan([{"text": "\u064bالسلام"}])
+    assert [f["code"] for f in tashkeel_check(plan)["findings"]] \
+        == ["tashkeel-leading-mark"]
+
+
+def test_tashkeel_double_vocalisation_is_an_error():
+    plan = tashkeel_plan([{"text": "م\u064f\u0650حمد"}])
+    assert [f["code"] for f in tashkeel_check(plan)["findings"]] \
+        == ["tashkeel-double-vocalisation"]
+    # Sukun plus a vowel on one base contradicts itself too.
+    plan = tashkeel_plan([{"text": "م\u064e\u0652"}])
+    assert [f["code"] for f in tashkeel_check(plan)["findings"]] \
+        == ["tashkeel-double-vocalisation"]
+
+
+def test_tashkeel_shadda_after_vowel_is_an_error():
+    # Vowel before shadda: the U+FC5E–U+FC63 ligatures are defined
+    # for shadda-then-vowel, so this order breaks them.
+    plan = tashkeel_plan([{"text": "م\u064e\u0651"}])
+    assert [f["code"] for f in tashkeel_check(plan)["findings"]] \
+        == ["tashkeel-shadda-after-vowel"]
+    # Shadda first is the canonical order and ships.
+    plan = tashkeel_plan([{"text": "م\u0651\u064e"}])
+    assert tashkeel_check(plan)["errors"] == 0
+
+
+def test_tashkeel_unknown_mark_and_double_shadda():
+    plan = tashkeel_plan([{"text": "م\u0659"}])
+    assert [f["code"] for f in tashkeel_check(plan)["findings"]] \
+        == ["tashkeel-unknown-mark"]
+    plan = tashkeel_plan([{"text": "م\u0651\u0651"}])
+    assert [f["code"] for f in tashkeel_check(plan)["findings"]] \
+        == ["tashkeel-double-shadda"]
+
+
+def test_tashkeel_mark_on_non_letter_is_an_error():
+    plan = tashkeel_plan([{"text": "A\u064e"}])
+    assert [f["code"] for f in tashkeel_check(plan)["findings"]] \
+        == ["tashkeel-mark-on-non-letter"]
+    plan = tashkeel_plan([{"text": "5\u064e"}])
+    assert [f["code"] for f in tashkeel_check(plan)["findings"]] \
+        == ["tashkeel-mark-on-non-letter"]
+
+
+def test_tashkeel_check_rejects_wrong_kind_and_lies():
+    try:
+        tashkeel_check({"kind": "nope"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")
+    # A hand-edited plan findings list cannot pass: the check
+    # re-derives from the stored line texts.
+    plan = tashkeel_plan([{"text": "م\u064f\u0650حمد"}])
+    plan["findings"] = []
+    plan["errors"] = 0
+    assert tashkeel_check(plan)["errors"] == 1
 
 
 if __name__ == "__main__":

@@ -2416,6 +2416,41 @@ def test_rtl_caption_rejects_non_bundle():
             rtl_caption={"plan": {"kind": "nope"}})
 
 
+def test_tashkeel_wired_good_passes_bad_blocks():
+    from film_typography import tashkeel_plan
+    good_text = ("الل\u0651\u064eه\u064fم\u0651\u064e "
+                 "ص\u064eل\u0651\u0650 "
+                 "ع\u064eل\u064eى "
+                 "م\u064fح\u064eم\u0651\u064eد\u064d")
+    plan = tashkeel_plan([{"text": good_text}])
+    report = check_report(_rel_board(), tashkeel={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = tashkeel_plan([
+        {"text": "\u064bالسلام"},
+        {"text": "م\u064f\u0650حمد"},
+        {"text": "م\u064e\u0651"},
+        {"text": "م\u0659"},
+        {"text": "م\u0651\u0651"},
+        {"text": "A\u064e"}])
+    report = check_report(_rel_board(), tashkeel={"plan": bad})
+    assert not report["passed"] and report["errors"] == 6
+    assert all(f["rule"] == "tashkeel" for f in report["findings"])
+    assert any("tashkeel-leading-mark" in f["message"]
+               for f in report["findings"])
+    assert any("tashkeel-unknown-mark" in f["message"]
+               for f in report["findings"])
+
+
+def test_tashkeel_rejects_non_bundle():
+    from film_typography import tashkeel_plan
+    plan = tashkeel_plan([{"text": "سلام"}])
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(), tashkeel={"lines": []})
+    _raises(ValueError, "not a tashkeel_plan dict",
+            check_report, _rel_board(),
+            tashkeel={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

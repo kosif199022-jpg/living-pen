@@ -209,6 +209,16 @@ __all__ = [
     "rtl_caption_ffmpeg_text",
     "rtl_visual_order",
     "RTL_MAX_SWITCHES",
+    "TASHKEEL_MARKS",
+    "TASHKEEL_EXTENSION_MARKS",
+    "SHADDA_LIGATURES",
+    "is_tashkeel_mark",
+    "tashkeel_mark_name",
+    "shadda_ligature",
+    "tashkeel_plan",
+    "tashkeel_check",
+    "tashkeel_report",
+    "tashkeel_text",
 ]
 
 MAX_CHARS_PER_LINE = 42
@@ -2484,6 +2494,332 @@ def rtl_caption_text(plan):
     result = rtl_caption_check(plan)
     lines = ["rtl caption: %d word(s), %d error(s), %d warning(s) — %s"
              % (result["words"], result["errors"], result["warnings"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("line %d [%s] %s"
+                     % (f["line"], f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+# --- tashkeel (Arabic diacritics) -------------------------------------------
+# Model: AmmrFX/arabicgo (MIT, verified live 2026-12-09) — a Go Quranic
+# shaping library with a complete tashkeel engine: 14 diacritical marks,
+# shadda+vowel ligatures combined into single presentation-form
+# characters (6 combos, U+FC5E–U+FC63), Lam-Alef and Allah ligatures,
+# Arabic-Indic numeral conversion and a simplified Unicode BiDi. The
+# Go code is not embedded — the Pen is Python, and the tables and rules
+# below are re-implemented from the model, cross-checked against the
+# Pen's own arabic_shape.py, which keeps tashkeel with its base letter
+# when shaping (and whose _is_diacritic only covers U+064B–U+0655 +
+# U+0670, so it misses subscript alef and inverted damma — this table
+# is the complete one). arabicgo also names Noon Ghunna among its
+# marks: that is U+0658 ARABIC MARK NOON GHUNNA, a combining mark (not
+# the letter U+06BA), kept here as a recognised extension so Quranic
+# text using it is not flagged unknown. The check re-derives every
+# finding from the stored line texts, so a hand-edited plan cannot pass.
+#
+# Why this gates shipping: a vocalised dua line is only readable when
+# every mark sits on its own base letter in canonical order. A mark at
+# a word start has no letter to sit on; two vowels on one letter
+# contradict each other; a vowel written before its shadda breaks the
+# shadda+vowel ligature (the presentation forms U+FC5E–U+FC63 are
+# defined for shadda-then-vowel); an unlisted combining mark is a
+# font gamble; a mark on a Latin letter or a digit is nonsense.
+
+# code point -> (name, kind); kind "vowel"/"tanween"/"sukun" is one
+# vocalisation — at most one per base letter. "shadda" may sit with
+# exactly one vocalisation; "maddah"/"hamza"/"alef"/"ghunna" are their
+# own classes and may coexist with a vocalisation.
+TASHKEEL_MARKS = {
+    0x064B: ("FATHATAN", "tanween"),
+    0x064C: ("DAMMATAN", "tanween"),
+    0x064D: ("KASRATAN", "tanween"),
+    0x064E: ("FATHA", "vowel"),
+    0x064F: ("DAMMA", "vowel"),
+    0x0650: ("KASRA", "vowel"),
+    0x0651: ("SHADDA", "shadda"),
+    0x0652: ("SUKUN", "sukun"),
+    0x0653: ("MADDAH", "maddah"),
+    0x0654: ("HAMZA ABOVE", "hamza"),
+    0x0655: ("HAMZA BELOW", "hamza"),
+    0x0656: ("SUBSCRIPT ALEF", "alef"),
+    0x0657: ("INVERTED DAMMA", "vowel"),
+    0x0670: ("SUPERSCRIPT ALEF", "alef"),
+}
+
+# Recognised Quranic mark outside the arabicgo 14 (see the note above).
+TASHKEEL_EXTENSION_MARKS = {
+    0x0658: ("NOON GHUNNA", "ghunna"),
+}
+
+# (shadda, vowel) -> presentation-form ligature code point. Only the
+# six vowels with a defined isolated form exist: fathatan has none.
+SHADDA_LIGATURES = {
+    (0x0651, 0x064C): 0xFC5E,  # shadda + dammatan
+    (0x0651, 0x064D): 0xFC5F,  # shadda + kasratan
+    (0x0651, 0x064E): 0xFC60,  # shadda + fatha
+    (0x0651, 0x064F): 0xFC61,  # shadda + damma
+    (0x0651, 0x0650): 0xFC62,  # shadda + kasra
+    (0x0651, 0x0670): 0xFC63,  # shadda + superscript alef
+}
+
+_TASHKEEL_VOCALISATION_KINDS = ("vowel", "tanween", "sukun")
+
+# Combining-mark ranges a stray mark can hide in (Arabic marks block,
+# superscript alef, Quranic annotation signs). A mark here that is in
+# neither table is tashkeel-unknown-mark.
+_TASHKEEL_UNKNOWN_RANGES = (
+    (0x064B, 0x065F), (0x0670, 0x0670), (0x06D6, 0x06DC),
+    (0x06DF, 0x06E8), (0x06EA, 0x06ED),
+)
+
+
+def is_tashkeel_mark(ch):
+    """True for a diacritic in the 14-mark table or the extension."""
+    cp = ord(ch)
+    return cp in TASHKEEL_MARKS or cp in TASHKEEL_EXTENSION_MARKS
+
+
+def tashkeel_mark_name(ch):
+    """'FATHA', 'SHADDA', ... for a known mark; None otherwise."""
+    entry = (TASHKEEL_MARKS.get(ord(ch))
+             or TASHKEEL_EXTENSION_MARKS.get(ord(ch)))
+    return entry[0] if entry else None
+
+
+def shadda_ligature(vowel_ch):
+    """The presentation-form ligature character for shadda + this
+    vowel, or None when the pair has no ligature (fathatan, sukun,
+    maddah, hamza, subscript alef, inverted damma, or a non-vowel)."""
+    cp = SHADDA_LIGATURES.get((0x0651, ord(vowel_ch)))
+    return chr(cp) if cp is not None else None
+
+
+def _tashkeel_mark_kind(ch):
+    """Table kind for a known mark, 'unknown' for an unlisted
+    combining mark in the Arabic mark ranges, else None."""
+    entry = (TASHKEEL_MARKS.get(ord(ch))
+             or TASHKEEL_EXTENSION_MARKS.get(ord(ch)))
+    if entry is not None:
+        return entry[1]
+    if unicodedata.category(ch) in ("Mn", "Me") or any(
+            lo <= ord(ch) <= hi for lo, hi in _TASHKEEL_UNKNOWN_RANGES):
+        return "unknown"
+    return None
+
+
+def _tashkeel_word_rows(word):
+    """Scan one word: per base letter, its marks in order, plus the
+    shadda+vowel ligatures the word carries. Tatweel (U+0640) is
+    transparent — it stretches the previous letter, it is not a base
+    and it does not reset the base a mark attaches to."""
+    bases = []  # {"char", "index", "marks": [(char, kind, pos)]}
+    current = None
+    for pos, ch in enumerate(word):
+        if ch == "\u0640":
+            continue
+        kind = _tashkeel_mark_kind(ch)
+        if kind is not None:
+            if current is None:
+                bases.append({"char": None, "index": pos,
+                              "marks": [(ch, kind, pos)]})
+                current = bases[-1]
+            else:
+                current["marks"].append((ch, kind, pos))
+            continue
+        current = {"char": ch, "index": pos, "marks": []}
+        bases.append(current)
+    ligatures = []
+    for base in bases:
+        if base["char"] is None:
+            continue
+        kinds = [kind for _, kind, _ in base["marks"]]
+        if "shadda" not in kinds:
+            continue
+        for ch, kind, _ in base["marks"]:
+            if kind in ("vowel", "tanween", "alef"):
+                lig = shadda_ligature(ch)
+                if lig is not None:
+                    ligatures.append({
+                        "base": base["char"], "vowel": ch,
+                        "ligature": lig,
+                        "ligature_cp": "U+%04X" % ord(lig)})
+    return bases, ligatures
+
+
+def _tashkeel_line_findings(text, line_index):
+    """Findings for one caption line, re-derived from the raw text
+    every time, so a hand-edited derived value cannot pass."""
+    findings = []
+
+    def add(code, message, hint):
+        findings.append({"line": line_index, "code": code,
+                         "severity": "error", "message": message,
+                         "hint": hint})
+
+    text = str(text)
+    if not text.strip():
+        add("tashkeel-empty-line", "caption line is empty",
+            "drop the empty line or give it its caption text")
+        return findings
+    for word in text.split():
+        bases, _ = _tashkeel_word_rows(word)
+        for base in bases:
+            if base["char"] is None:
+                for ch, kind, _ in base["marks"]:
+                    name = tashkeel_mark_name(ch) or "U+%04X" % ord(ch)
+                    if kind == "unknown":
+                        add("tashkeel-unknown-mark",
+                            "mark U+%04X at the start of word %r is "
+                            "not in the 14-mark tashkeel table"
+                            % (ord(ch), word),
+                            "check the mark against the tashkeel "
+                            "table — an unlisted combining mark is a "
+                            "font gamble")
+                    else:
+                        add("tashkeel-leading-mark",
+                            "mark %s at the start of word %r has no "
+                            "base letter" % (name, word),
+                            "a tashkeel mark sits on a letter — move "
+                            "it after its base letter")
+                continue
+            if not _is_arabic_letter(base["char"]):
+                for ch, kind, _ in base["marks"]:
+                    if kind == "unknown":
+                        continue
+                    name = tashkeel_mark_name(ch) or "U+%04X" % ord(ch)
+                    add("tashkeel-mark-on-non-letter",
+                        "mark %s sits on %r, which is not an Arabic "
+                        "letter" % (name, base["char"]),
+                        "tashkeel belongs on Arabic letters only — "
+                        "drop the mark or fix the base letter")
+                continue
+            kinds = [kind for _, kind, _ in base["marks"]]
+            vocalisations = [k for k in kinds
+                             if k in _TASHKEEL_VOCALISATION_KINDS]
+            if len(vocalisations) > 1:
+                add("tashkeel-double-vocalisation",
+                    "base %r carries two vocalisations in word %r"
+                    % (base["char"], word),
+                    "one base letter takes one vocalisation — keep "
+                    "the one the recitation needs and drop the other")
+            if kinds.count("shadda") > 1:
+                add("tashkeel-double-shadda",
+                    "base %r carries two shaddas in word %r"
+                    % (base["char"], word),
+                    "one shadda per base letter — drop the duplicate")
+            if "shadda" in kinds and vocalisations:
+                first_vowel = next(
+                    i for i, k in enumerate(kinds)
+                    if k in _TASHKEEL_VOCALISATION_KINDS)
+                first_shadda = kinds.index("shadda")
+                if first_vowel < first_shadda:
+                    add("tashkeel-shadda-after-vowel",
+                        "base %r has its vowel before its shadda in "
+                        "word %r" % (base["char"], word),
+                        "canonical order is shadda first, then the "
+                        "vowel — that is the order the U+FC5E–U+FC63 "
+                        "ligatures are defined for")
+            for ch, kind, _ in base["marks"]:
+                if kind == "unknown":
+                    add("tashkeel-unknown-mark",
+                        "mark U+%04X on base %r is not in the "
+                        "14-mark tashkeel table" % (ord(ch),
+                                                    base["char"]),
+                        "check the mark against the tashkeel table — "
+                        "an unlisted combining mark is a font gamble")
+    return findings
+
+
+def tashkeel_plan(lines):
+    """Plan tashkeel validation for a track of caption lines.
+
+    ``lines`` is a list of dicts {"text": ...} or plain strings. The
+    plan derives per line: per-word base letters with their marks in
+    order, the shadda+vowel ligatures the line carries (U+FC5E–
+    U+FC63), and the findings. Errors block shipping. A single dict
+    or string is accepted as a one-line plan.
+    """
+    if isinstance(lines, (str, dict)):
+        lines = [lines]
+    rows_out, findings = [], []
+    for i, raw in enumerate(lines):
+        text = str(raw.get("text", "")) if isinstance(raw, dict) \
+            else str(raw)
+        line_findings = _tashkeel_line_findings(text, i)
+        findings.extend(line_findings)
+        words_out = []
+        ligatures = []
+        for word in text.split():
+            bases, word_ligatures = _tashkeel_word_rows(word)
+            ligatures.extend(word_ligatures)
+            words_out.append({
+                "word": word,
+                "bases": [{"char": b["char"],
+                           "marks": [tashkeel_mark_name(c)
+                                     or "U+%04X" % ord(c)
+                                     for c, _, _ in b["marks"]]}
+                          for b in bases]})
+        rows_out.append({
+            "index": i, "text": text, "words": words_out,
+            "marks": sum(len(b["marks"]) for w in words_out
+                         for b in w["bases"]),
+            "ligatures": ligatures,
+            "findings": line_findings,
+        })
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"kind": "tashkeel", "lines": rows_out,
+            "findings": findings,
+            "marks": sum(r["marks"] for r in rows_out),
+            "ligatures": sum(len(r["ligatures"]) for r in rows_out),
+            "errors": errors, "warnings": warnings, "ok": errors == 0}
+
+
+def tashkeel_check(plan):
+    """Validate a :func:`tashkeel_plan` dict; findings are re-derived
+    from the stored line texts, never trusted from the plan's own
+    findings list."""
+    if not isinstance(plan, dict) or plan.get("kind") != "tashkeel":
+        raise ValueError("not a tashkeel_plan dict")
+    findings = []
+    for line in plan.get("lines", []):
+        findings.extend(_tashkeel_line_findings(
+            line.get("text", ""), line.get("index", 0)))
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    marks = 0
+    ligatures = 0
+    for line in plan.get("lines", []):
+        for word in str(line.get("text", "")).split():
+            bases, word_ligatures = _tashkeel_word_rows(word)
+            ligatures += len(word_ligatures)
+            marks += sum(len(b["marks"]) for b in bases)
+    return {"ok": errors == 0, "errors": errors, "warnings": warnings,
+            "findings": findings, "marks": marks,
+            "ligatures": ligatures,
+            "lines": len(plan.get("lines", []))}
+
+
+def tashkeel_report(plan):
+    """Gate result + per-code counts for one tashkeel plan."""
+    result = tashkeel_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = tashkeel_text(plan)
+    return result
+
+
+def tashkeel_text(plan):
+    """One-line summary + one line per finding."""
+    result = tashkeel_check(plan)
+    lines = ["tashkeel: %d mark(s), %d ligature(s) in %d line(s), "
+             "%d error(s), %d warning(s) — %s"
+             % (result["marks"], result["ligatures"],
+                result["lines"], result["errors"],
+                result["warnings"],
                 "SHIPS" if result["ok"] else "BLOCKED")]
     for f in result["findings"]:
         lines.append("line %d [%s] %s"
