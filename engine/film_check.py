@@ -335,6 +335,18 @@ __all__ = [
     "SEEK_T_POP_WARN",
     "SEEK_T_SEAM_VEL_TOL",
     "SEEK_T_FORBIDDEN_SOURCES",
+    # cartoon timing gate (animeStudio model, 2026-12-09).
+    "cartoon_timing_plan",
+    "cartoon_timing_check",
+    "cartoon_timing_report",
+    "cartoon_timing_text",
+    "cartoon_timing_coverage",
+    "CARTOON_TIMING_GUARANTEES",
+    "CARTOON_TIMING_GRIDS",
+    "CARTOON_TIMING_GRID_STEPS",
+    "CARTOON_TIMING_EASES",
+    "CARTOON_TIMING_ANTICIPATION_DIST",
+    "CARTOON_TIMING_STILL_HOLD_WARN_S",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -7598,6 +7610,550 @@ def seek_t_contract_coverage():
                  "source is the author's job"}]}
 
 
+# --- cartoon timing gate (animeStudio model, 2026-12-09) -------------------
+CARTOON_TIMING_GUARANTEES = (
+    ("grid", "a timing grid is declared (ones, twos, threes "
+     "or mixed) with fps, duration and a frame count equal "
+     "to duration x fps"),
+    ("keys", "every key pose time lands on a grid step"),
+    ("holds", "every hold is a whole number of grid steps, "
+     "at least one step long"),
+    ("smears", "every smear is exactly one step long and "
+     "sits strictly between two keys"),
+    ("spacing", "every consecutive key pair declares a "
+     "spacing with a valid ease"),
+    ("anticipation", "every move travelling at least 0.4 of "
+     "the frame declares an anticipation beat"),
+)
+
+CARTOON_TIMING_GRIDS = ("ones", "twos", "threes", "mixed")
+CARTOON_TIMING_GRID_STEPS = {"ones": 1, "twos": 2, "threes": 3}
+CARTOON_TIMING_EASES = ("linear", "ease-in", "ease-out",
+                        "ease-in-out", "snap")
+CARTOON_TIMING_ANTICIPATION_DIST = 0.4
+CARTOON_TIMING_STILL_HOLD_WARN_S = 2.0
+
+
+def _cartoon_timing_on_step(t, step, tol):
+    """True when *t* sits on a grid step of *step* seconds
+    (within *tol* seconds — a quarter of a frame, enough for
+    float noise, too tight for a real off-grid time)."""
+    if t is None or step is None or step <= 0:
+        return True
+    return abs(t / step - round(t / step)) * step <= tol
+
+
+def _cartoon_timing_raw_findings(d):
+    """Raw findings before acceptance is applied, plus whether
+    any key pose is declared (acceptance waives by exact code,
+    so the raw list decides which codes are real)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    if not str(film.get("name", "") or "").strip():
+        add("cartoon-timing-no-film", "error",
+            "no film name is declared",
+            "name the film this check reads", "grid")
+    scene = d.get("scene")
+    scene = scene if isinstance(scene, dict) else {}
+    grid = scene.get("grid")
+    if grid not in CARTOON_TIMING_GRIDS:
+        add("cartoon-timing-no-grid", "error",
+            "no timing grid is declared (ones, twos, threes "
+            "or mixed)",
+            "declare the timing grid the keys are timed on",
+            "grid")
+    fps = _seek_t_num(scene.get("fps"))
+    if fps is None or fps <= 0:
+        add("cartoon-timing-no-fps", "error",
+            "no fps is declared",
+            "declare the frame rate — the grid step is "
+            "frames per drawing over fps", "grid")
+        fps = None
+    duration = _seek_t_num(scene.get("duration"))
+    if duration is None or duration <= 0:
+        add("cartoon-timing-no-duration", "error",
+            "no duration is declared",
+            "declare the scene duration in seconds", "grid")
+        duration = None
+    frames = _seek_t_int(scene.get("frame_count"))
+    if frames is None:
+        add("cartoon-timing-no-frame-count", "error",
+            "no frame count is declared",
+            "declare the frame count — it must equal duration "
+            "x fps", "grid")
+    elif fps is not None and duration is not None \
+            and frames != round(duration * fps):
+        add("cartoon-timing-frame-count", "error",
+            "the frame count is %d, not %d (duration %.2f s "
+            "x %.2f fps)"
+            % (frames, round(duration * fps), duration, fps),
+            "declare the frame count that duration x fps "
+            "gives", "grid")
+    step_s = None
+    if grid in CARTOON_TIMING_GRID_STEPS and fps:
+        step_s = CARTOON_TIMING_GRID_STEPS[grid] / fps
+    tol = 0.25 / fps if fps else 0.02
+
+    def time_outside(t):
+        return duration is not None and (t < 0 or t > duration)
+
+    keys = []
+    for k in d.get("keys", []) or []:
+        k = k if isinstance(k, dict) else {}
+        keys.append({"t": _seek_t_num(k.get("t")),
+                     "pose": k.get("pose"),
+                     "step_frames": _seek_t_int(
+                         k.get("step_frames"))})
+    key_times = [k["t"] for k in keys if k["t"] is not None]
+    if not keys:
+        add("cartoon-timing-no-keys", "error",
+            "no key poses are declared",
+            "declare the key poses with their times", "keys")
+    for k in keys:
+        t = k["t"]
+        if t is None:
+            continue
+        if time_outside(t):
+            add("cartoon-timing-time-outside", "error",
+                "the key at %.2f s lies outside the scene "
+                "(0 to %.2f s)" % (t, duration),
+                "declare keys only inside the scene", "grid")
+            continue
+        if grid == "mixed":
+            step_frames = k["step_frames"]
+            if step_frames not in (1, 2, 3):
+                add("cartoon-timing-no-key-step", "error",
+                    "the key at %.2f s declares no step (a "
+                    "mixed grid needs step_frames of 1, 2 or "
+                    "3)" % t,
+                    "declare step_frames on every key in a "
+                    "mixed grid", "keys")
+                continue
+            step = step_frames / fps if fps else None
+        else:
+            step = step_s
+        if step and not _cartoon_timing_on_step(t, step, tol):
+            add("cartoon-timing-key-off-grid", "error",
+                "the key at %.2f s is not on the %s grid "
+                "(step %.3f s)" % (t, grid, step),
+                "move the key onto a grid step, or declare "
+                "the grid it sits on", "keys")
+    for h in d.get("holds", []) or []:
+        h = h if isinstance(h, dict) else {}
+        start = _seek_t_num(h.get("start"))
+        hold_dur = _seek_t_num(h.get("duration"))
+        moving = bool(h.get("moving", False))
+        if start is None or hold_dur is None:
+            continue
+        if time_outside(start):
+            add("cartoon-timing-time-outside", "error",
+                "the hold at %.2f s lies outside the scene "
+                "(0 to %.2f s)" % (start, duration),
+                "declare holds only inside the scene", "grid")
+            continue
+        if step_s and not _cartoon_timing_on_step(
+                start, step_s, tol):
+            add("cartoon-timing-hold-off-grid", "error",
+                "the hold at %.2f s starts off the grid "
+                "(step %.3f s)" % (start, step_s),
+                "start the hold on a grid step", "holds")
+        if step_s is None:
+            continue
+        if hold_dur < step_s - tol:
+            add("cartoon-timing-hold-short", "error",
+                "the hold at %.2f s lasts %.3f s — shorter "
+                "than one %s step (%.3f s)"
+                % (start, hold_dur, grid, step_s),
+                "a hold lasts at least one whole grid step",
+                "holds")
+        elif not _cartoon_timing_on_step(hold_dur, step_s, tol):
+            add("cartoon-timing-hold-not-whole", "error",
+                "the hold at %.2f s lasts %.3f s — not a "
+                "whole number of %s steps"
+                % (start, hold_dur, grid),
+                "hold for a whole number of grid steps",
+                "holds")
+        if not moving and hold_dur > \
+                CARTOON_TIMING_STILL_HOLD_WARN_S:
+            add("cartoon-timing-still-hold", "warning",
+                "the hold at %.2f s is still for %.1f s — a "
+                "moving hold (breathing, line boil) keeps it "
+                "alive" % (start, hold_dur),
+                "give a long hold a moving hold, or cut it "
+                "shorter", "holds")
+    for s in d.get("smears", []) or []:
+        s = s if isinstance(s, dict) else {}
+        t = _seek_t_num(s.get("t"))
+        smear_dur = _seek_t_num(s.get("duration"))
+        if t is None:
+            continue
+        if time_outside(t):
+            add("cartoon-timing-time-outside", "error",
+                "the smear at %.2f s lies outside the scene "
+                "(0 to %.2f s)" % (t, duration),
+                "declare smears only inside the scene", "grid")
+            continue
+        if smear_dur is None:
+            smear_dur = step_s
+        if step_s and smear_dur is not None \
+                and abs(smear_dur - step_s) > tol:
+            add("cartoon-timing-smear-length", "error",
+                "the smear at %.2f s lasts %.3f s — a smear "
+                "is exactly one step (%.3f s)"
+                % (t, smear_dur, step_s),
+                "a smear replaces one in-between: one step, "
+                "no more", "smears")
+        if step_s and not _cartoon_timing_on_step(t, step_s, tol):
+            add("cartoon-timing-smear-off-grid", "error",
+                "the smear at %.2f s is not on a grid step "
+                "(step %.3f s)" % (t, step_s),
+                "place the smear on a grid step between two "
+                "keys", "smears")
+        if key_times and not any(
+                key_times[i] < t < key_times[i + 1]
+                for i in range(len(key_times) - 1)):
+            add("cartoon-timing-smear-unplaced", "error",
+                "the smear at %.2f s sits on no in-between — "
+                "a smear lives strictly between two keys" % t,
+                "place the smear between two consecutive "
+                "keys", "smears")
+    for i in range(len(key_times) - 1):
+        a, b = key_times[i], key_times[i + 1]
+        match = None
+        for sp in d.get("spacings", []) or []:
+            sp = sp if isinstance(sp, dict) else {}
+            f = _seek_t_num(sp.get("from"))
+            to = _seek_t_num(sp.get("to"))
+            if f is not None and to is not None \
+                    and abs(f - a) <= tol and abs(to - b) <= tol:
+                match = sp
+                break
+        if match is None:
+            add("cartoon-timing-no-spacing", "error",
+                "no spacing is declared between the keys at "
+                "%.2f s and %.2f s" % (a, b),
+                "declare the spacing and its ease for every "
+                "key pair", "spacing")
+        else:
+            ease = match.get("ease")
+            if ease not in CARTOON_TIMING_EASES:
+                add("cartoon-timing-bad-ease", "error",
+                    "the spacing from %.2f s to %.2f s "
+                    "declares ease %r — use one of %s"
+                    % (a, b, ease,
+                       ", ".join(CARTOON_TIMING_EASES)),
+                    "declare a valid ease (linear, ease-in, "
+                    "ease-out, ease-in-out or snap)",
+                    "spacing")
+    for m in d.get("moves", []) or []:
+        m = m if isinstance(m, dict) else {}
+        dist = _seek_t_num(m.get("distance"))
+        if dist is None:
+            continue
+        frm = _seek_t_num(m.get("from"))
+        to = _seek_t_num(m.get("to"))
+        if dist >= CARTOON_TIMING_ANTICIPATION_DIST \
+                and not m.get("anticipation"):
+            add("cartoon-timing-no-anticipation", "error",
+                "the move from %.2f s to %.2f s travels %.2f "
+                "of the frame with no anticipation beat"
+                % (frm or 0.0, to or 0.0, dist),
+                "declare an anticipation beat before a move "
+                "this large, or shorten the move",
+                "anticipation")
+        elif m.get("anticipation") \
+                and m.get("anticipation_t") is None:
+            add("cartoon-timing-anticipation-no-time", "warning",
+                "the move from %.2f s to %.2f s declares an "
+                "anticipation beat with no time"
+                % (frm or 0.0, to or 0.0),
+                "record when the anticipation beat lands",
+                "anticipation")
+    return findings, len(keys) > 0
+
+
+def _cartoon_timing_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives the keys themselves —
+    ``cartoon_timing_ready`` still needs at least one key."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("cartoon-timing-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("cartoon-timing-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "render" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _cartoon_timing_evaluate(d):
+    """Final findings, waived codes and the keys flag for a
+    cartoon-timing dict (shared by the plan and the check, so
+    the check re-derives them instead of trusting the plan's
+    own list)."""
+    raw, keys_present = _cartoon_timing_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _cartoon_timing_apply_accepted(raw, accepted)
+    return final, waived, keys_present
+
+
+def _cartoon_timing_findings(d):
+    """Final findings for a cartoon-timing dict (plan/check
+    shape)."""
+    return _cartoon_timing_evaluate(d)[0]
+
+
+def _cartoon_timing_normalise(d):
+    """Normalise a raw cartoon-timing dict into the plan's
+    stored shape; findings are computed from this shape, never
+    from the raw dict, so the check can re-derive them. A
+    missing scene or film stays an empty dict, so the
+    missing-record error still fires."""
+    if not isinstance(d, dict):
+        raise ValueError("cartoon_timing must be a dict")
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    scene = d.get("scene")
+    scene = scene if isinstance(scene, dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    keys = []
+    for k in d.get("keys", []) or []:
+        k = k if isinstance(k, dict) else {}
+        keys.append({"t": _seek_t_num(k.get("t")),
+                     "pose": k.get("pose"),
+                     "step_frames": _seek_t_int(
+                         k.get("step_frames"))})
+    holds = []
+    for h in d.get("holds", []) or []:
+        h = h if isinstance(h, dict) else {}
+        holds.append({"start": _seek_t_num(h.get("start")),
+                      "duration": _seek_t_num(h.get("duration")),
+                      "moving": bool(h.get("moving", False))})
+    smears = []
+    for s in d.get("smears", []) or []:
+        s = s if isinstance(s, dict) else {}
+        smears.append({"t": _seek_t_num(s.get("t")),
+                       "duration": _seek_t_num(
+                           s.get("duration"))})
+    spacings = []
+    for sp in d.get("spacings", []) or []:
+        sp = sp if isinstance(sp, dict) else {}
+        spacings.append({"from": _seek_t_num(sp.get("from")),
+                         "to": _seek_t_num(sp.get("to")),
+                         "ease": sp.get("ease")})
+    moves = []
+    for m in d.get("moves", []) or []:
+        m = m if isinstance(m, dict) else {}
+        moves.append({"from": _seek_t_num(m.get("from")),
+                      "to": _seek_t_num(m.get("to")),
+                      "distance": _seek_t_num(m.get("distance")),
+                      "anticipation": bool(
+                          m.get("anticipation", False)),
+                      "anticipation_t": _seek_t_num(
+                          m.get("anticipation_t"))})
+    return {
+        "film": {"name": film.get("name")},
+        "scene": ({
+            "grid": scene.get("grid"),
+            "fps": _seek_t_num(scene.get("fps")),
+            "duration": _seek_t_num(scene.get("duration")),
+            "frame_count": _seek_t_int(
+                scene.get("frame_count")),
+        } if scene else {}),
+        "keys": keys,
+        "holds": holds,
+        "smears": smears,
+        "spacings": spacings,
+        "moves": moves,
+        "accepted": accepted}
+
+
+def cartoon_timing_plan(d):
+    """Plan the cartoon timing gate for a code-drawn scene
+    (animeStudio model: the timing register is tv / adventure /
+    film, keys are held on ones, twos or threes, smears are
+    single frames between keys, holds move, and big moves open
+    with an anticipation beat; model + contract only, no code
+    copied).
+
+    ``d`` is a dict: {"film": {"name"}, "scene": {"grid",
+    "fps", "duration", "frame_count"}, "keys": [{"t", "pose",
+    "step_frames"}] (step_frames of 1, 2 or 3 is required on
+    every key only when the grid is "mixed"), "holds":
+    [{"start", "duration", "moving"}], "smears": [{"t",
+    "duration"}], "spacings": [{"from", "to", "ease"}] (ease
+    is one of linear, ease-in, ease-out, ease-in-out, snap),
+    "moves": [{"from", "to", "distance", "anticipation",
+    "anticipation_t"}] (distance is a fraction of the frame
+    width), "accepted": [{"code", "reason"}]}. The grid is
+    ones (a new drawing every frame), twos (every second
+    frame) or threes (every third frame); every key pose time
+    must land on a grid step, every hold must last a whole
+    number of steps and at least one step, every smear must
+    last exactly one step and sit strictly between two keys,
+    every consecutive key pair must declare a spacing with a
+    valid ease, and every move travelling at least 0.4 of the
+    frame must declare an anticipation beat. A still hold
+    longer than 2.0 s warns (a moving hold — breathing, line
+    boil — keeps it alive), and an anticipation beat with no
+    time warns. Errors block accepting the film. A finding is
+    waived only when an acceptance names its exact code with
+    a reason; ``cartoon_timing_ready`` is true only when
+    there are no errors AND at least one key pose is
+    declared — auto checks alone never accept a film with no
+    keys.
+
+    This gate checks the declared contract evidence; it does
+    not measure pixels itself. The key times in the demo are
+    measured, not declared: a probe render draws a disc that
+    steps only every second frame, and the change frames are
+    read back off the rendered frames.
+    """
+    normalised = _cartoon_timing_normalise(d)
+    findings, waived, keys_present = \
+        _cartoon_timing_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "cartoon_timing", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "cartoon_timing_ready": errors == 0 and keys_present,
+        "keys_present": keys_present})
+    return normalised
+
+
+def cartoon_timing_check(plan):
+    """Validate a :func:`cartoon_timing_plan` dict; findings
+    are re-derived from the stored cartoon-timing dict, never
+    trusted from the plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "cartoon_timing":
+        raise ValueError("not a cartoon_timing_plan dict")
+    findings, waived, keys_present = \
+        _cartoon_timing_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "cartoon_timing_ready": errors == 0 and keys_present,
+            "keys_present": keys_present,
+            "coverage": cartoon_timing_coverage()}
+
+
+def cartoon_timing_report(plan):
+    """Gate result + per-code counts for one cartoon-timing
+    plan."""
+    result = cartoon_timing_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = cartoon_timing_text(plan)
+    return result
+
+
+def cartoon_timing_text(plan):
+    """One-line summary + one line per finding."""
+    result = cartoon_timing_check(plan)
+    lines = ["cartoon_timing: %d error(s), %d warning(s), "
+             "cartoon_timing_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["cartoon_timing_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def cartoon_timing_coverage():
+    """The six cartoon-timing guarantees, all enforced by this
+    gate, plus the honest pipeline coverage behind them: the
+    gate checks that a timing grid is declared with fps,
+    duration and a frame count equal to duration x fps, that
+    every key pose time lands on a grid step, that every hold
+    lasts a whole number of grid steps and at least one step,
+    that every smear lasts exactly one step and sits strictly
+    between two keys, that every consecutive key pair declares
+    a spacing with a valid ease, and that every move
+    travelling at least 0.4 of the frame declares an
+    anticipation beat. It does not measure pixels itself (the
+    key, hold, smear and spacing times are declared, not
+    re-measured — measuring when a pose actually changes on
+    the rendered frames is the probe/render job) and it does
+    not draw anything (the poses, smears and moving holds are
+    the motion-tracks / film_motion job)."""
+    return {"total": len(CARTOON_TIMING_GUARANTEES),
+            "enforced": len(CARTOON_TIMING_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in CARTOON_TIMING_GUARANTEES],
+            "pipeline": [
+                {"stage": "grid", "status": "covered",
+                 "note": "a timing grid is declared with fps, "
+                 "duration and a frame count equal to duration "
+                 "x fps"},
+                {"stage": "keys", "status": "covered",
+                 "note": "every key pose time lands on a grid "
+                 "step"},
+                {"stage": "holds", "status": "covered",
+                 "note": "every hold lasts a whole number of "
+                 "grid steps and at least one step"},
+                {"stage": "smears", "status": "covered",
+                 "note": "every smear lasts exactly one step "
+                 "and sits strictly between two keys"},
+                {"stage": "spacing", "status": "covered",
+                 "note": "every consecutive key pair declares "
+                 "a spacing with a valid ease"},
+                {"stage": "anticipation", "status": "covered",
+                 "note": "every move travelling at least 0.4 "
+                 "of the frame declares an anticipation beat"},
+                {"stage": "measure", "status": "new",
+                 "note": "the gate trusts declared key, hold, "
+                 "smear and spacing times; measuring when a "
+                 "pose actually changes on the rendered frames "
+                 "is the probe/render job"},
+                {"stage": "draw", "status": "new",
+                 "note": "the gate checks the timing contract "
+                 "only; drawing the poses, smears and moving "
+                 "holds is the motion-tracks / film_motion "
+                 "job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -7624,7 +8180,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      determinism=None,
                      segment_sync=None,
                      two_gate_approval=None,
-                     seek_t_contract=None):
+                     seek_t_contract=None,
+                     cartoon_timing=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -7974,6 +8531,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
     equal to duration x fps — ``seek_t_ready`` is true only
     when there are no errors AND the seek(a, b, a) proof holds
     AND the scene is ready.
+    ``cartoon_timing`` is a dict with a ``plan`` (a
+    :func:`cartoon_timing_plan` dict); when given, the cartoon
+    timing gate applies: a timing grid (ones, twos, threes or
+    mixed) is declared with fps, duration and a frame count
+    equal to duration x fps, every key pose time lands on a
+    grid step, every hold lasts a whole number of steps and at
+    least one step, every smear lasts exactly one step and sits
+    strictly between two keys, every consecutive key pair
+    declares a spacing with a valid ease, and every move
+    travelling at least 0.4 of the frame declares an
+    anticipation beat — ``cartoon_timing_ready`` is true only
+    when there are no errors AND at least one key pose is
+    declared.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -8452,6 +9022,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if cartoon_timing is not None:
+        bundle = cartoon_timing
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "cartoon_timing must be a dict with a plan")
+        for finding in cartoon_timing_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "cartoon_timing", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -8483,7 +9065,8 @@ def check_report(board, layers=(), shot_tests=None,
                  determinism=None,
                  segment_sync=None,
                  two_gate_approval=None,
-                 seek_t_contract=None) -> dict:
+                 seek_t_contract=None,
+                 cartoon_timing=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -8530,7 +9113,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 determinism=determinism,
                                 segment_sync=segment_sync,
                                 two_gate_approval=two_gate_approval,
-                                seek_t_contract=seek_t_contract)
+                                seek_t_contract=seek_t_contract,
+                                cartoon_timing=cartoon_timing)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
