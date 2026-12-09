@@ -5994,6 +5994,389 @@ def test_expression_sheet_rejects_non_bundle():
             expression_sheet={"plan": {"kind": "nope"}})
 
 
+def _viseme_track_good():
+    def channel(cues):
+        keys = [[0.0, 0.0]]
+        for t in cues:
+            keys += [[round(t - 0.08, 6), 0.0],
+                     [round(t, 6), 0.9],
+                     [round(t + 0.08, 6), 0.0]]
+        keys.append([1.6, 0.0])
+        merged = []
+        for t, v in keys:
+            if merged and abs(merged[-1][0] - t) < 1e-9:
+                merged[-1][1] = max(merged[-1][1], v)
+            else:
+                merged.append([t, v])
+        return merged
+
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "character": {"name": "girl"},
+        "duration": 1.6,
+        "channels": [
+            {"viseme": "PP", "keyframes": channel([0.08, 0.56])},
+            {"viseme": "RR", "keyframes": channel([0.24])},
+            {"viseme": "aa",
+             "keyframes": channel([0.40, 0.72, 0.88])},
+            {"viseme": "E", "keyframes": channel([1.04])},
+            {"viseme": "DD", "keyframes": channel([1.20, 1.36])},
+            {"viseme": "O", "keyframes": channel([1.52])},
+            {"viseme": "sil", "keyframes": [
+                [0.0, 1.0], [0.3, 0.0], [1.3, 0.0], [1.6, 1.0]]},
+        ],
+        "accepted": []}
+
+
+def _viseme_track_bad():
+    d = _viseme_track_good()
+    d["film"] = {"name": ""}
+    d["character"] = {"name": ""}
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    by["sil"]["keyframes"][-1][1] = 1.5
+    by["DD"]["keyframes"][-1][0] = 2.0
+    rr = by["RR"]["keyframes"]
+    rr[1], rr[2] = rr[2], rr[1]
+    by["E"]["keyframes"][0][0] = 0.4
+    by["E"]["keyframes"].insert(1, [0.68, 0.0])
+    by["O"]["keyframes"] = by["O"]["keyframes"][:-1]
+    by["PP"]["keyframes"][1][0] = 0.02
+    d["channels"].append({"viseme": "XX", "keyframes":
+                          [[0.0, 0.5], [1.6, 0.5]]})
+    d["channels"].append({"viseme": "aa", "keyframes":
+                          [list(k) for k in
+                           by["aa"]["keyframes"]]})
+    d["channels"].append({"viseme": "I", "keyframes": []})
+    d["channels"].append({"viseme": "U", "keyframes":
+                          [[0.0, 0.0], [0.75, 0.0],
+                           [0.82, 0.9], [1.6, 0.0]]})
+    return d
+
+
+def test_viseme_track_good_ready():
+    from film_check import (viseme_track_check,
+                            viseme_track_coverage,
+                            viseme_track_plan,
+                            viseme_track_report,
+                            viseme_track_text)
+    plan = viseme_track_plan(_viseme_track_good())
+    result = viseme_track_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["ok"] is True
+    assert result["viseme_track_ready"] is True
+    assert result["complete"] is True
+    assert result["used_present"] is True
+    assert viseme_track_coverage()["total"] == 6
+    report = viseme_track_report(plan)
+    assert report["viseme_track_ready"] is True
+    assert report["by_code"] == {}
+    assert "viseme_track_ready=True" in \
+        viseme_track_text(plan)
+
+
+def test_viseme_track_bad_blocks_twelve_errors():
+    from film_check import (viseme_track_check,
+                            viseme_track_plan)
+    plan = viseme_track_plan(_viseme_track_bad())
+    result = viseme_track_check(plan)
+    assert result["errors"] == 12
+    assert result["warnings"] == 1
+    assert result["ok"] is False
+    assert result["viseme_track_ready"] is False
+    assert result["complete"] is False
+    assert result["used_present"] is True
+    assert {f["code"] for f in result["findings"]} == {
+        "viseme-track-no-film",
+        "viseme-track-no-character",
+        "viseme-track-unknown-viseme",
+        "viseme-track-duplicate",
+        "viseme-track-bad-weight",
+        "viseme-track-bad-time",
+        "viseme-track-unordered",
+        "viseme-track-not-spanning",
+        "viseme-track-hard-cut",
+        "viseme-track-redundant",
+        "viseme-track-no-keyframes",
+        "viseme-track-steep"}
+
+
+def test_viseme_track_warn_ships_ready():
+    from film_check import (viseme_track_check,
+                            viseme_track_plan)
+    d = _viseme_track_good()
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    by["O"]["keyframes"][1][0] = 1.45
+    by["E"]["keyframes"].insert(1, [0.5, 0.03])
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    assert result["ok"] is True
+    assert result["viseme_track_ready"] is True
+    assert [f["code"] for f in result["findings"]] == [
+        "viseme-track-near-redundant",
+        "viseme-track-steep"]
+
+
+def test_viseme_track_no_channels_blocks():
+    from film_check import (viseme_track_check,
+                            viseme_track_plan)
+    d = _viseme_track_good()
+    d["channels"] = []
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "viseme-track-no-channels"
+    assert result["viseme_track_ready"] is False
+    assert result["complete"] is False
+    d = _viseme_track_good()
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    by["E"]["keyframes"] = []
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "viseme-track-no-keyframes"
+    assert result["viseme_track_ready"] is False
+
+
+def test_viseme_track_unknown_viseme_blocks():
+    from film_check import (viseme_track_check,
+                            viseme_track_plan)
+    d = _viseme_track_good()
+    d["channels"] = list(d["channels"]) + [
+        {"viseme": "XX", "keyframes": [[0.0, 0.0], [1.6, 0.0]]}]
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "viseme-track-unknown-viseme"
+    assert result["viseme_track_ready"] is False
+    d = _viseme_track_good()
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    d["channels"].append({"viseme": "aa", "keyframes":
+                          [list(k) for k in
+                           by["aa"]["keyframes"]]})
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "viseme-track-duplicate"
+    assert result["viseme_track_ready"] is False
+
+
+def test_viseme_track_bad_weight_blocks():
+    from film_check import (viseme_track_check,
+                            viseme_track_plan)
+    d = _viseme_track_good()
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    by["sil"]["keyframes"][-1][1] = 1.5
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "viseme-track-bad-weight"
+    assert result["viseme_track_ready"] is False
+    d = _viseme_track_good()
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    by["DD"]["keyframes"][-1][0] = 2.0
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "viseme-track-bad-time"
+    assert result["viseme_track_ready"] is False
+
+
+def test_viseme_track_unordered_blocks():
+    from film_check import (viseme_track_check,
+                            viseme_track_plan)
+    d = _viseme_track_good()
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    rr = by["RR"]["keyframes"]
+    rr[1], rr[2] = rr[2], rr[1]
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "viseme-track-unordered"
+    assert result["viseme_track_ready"] is False
+
+
+def test_viseme_track_not_spanning_blocks():
+    from film_check import (viseme_track_check,
+                            viseme_track_plan)
+    d = _viseme_track_good()
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    by["E"]["keyframes"][0][0] = 0.4
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "viseme-track-not-spanning"
+    assert result["viseme_track_ready"] is False
+    assert result["complete"] is False
+    d = _viseme_track_good()
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    by["O"]["keyframes"] = by["O"]["keyframes"][:-1]
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "viseme-track-not-spanning"
+    assert result["viseme_track_ready"] is False
+
+
+def test_viseme_track_hard_cut_blocks():
+    from film_check import (viseme_track_check,
+                            viseme_track_plan)
+    d = _viseme_track_good()
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    by["PP"]["keyframes"][1][0] = 0.02
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "viseme-track-hard-cut"
+    assert result["viseme_track_ready"] is False
+    # A 0.9 ramp over 0.07 s warns but still ships.
+    d = _viseme_track_good()
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    by["O"]["keyframes"][1][0] = 1.45
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "viseme-track-steep"
+    assert result["viseme_track_ready"] is True
+
+
+def test_viseme_track_redundant_blocks():
+    from film_check import (viseme_track_check,
+                            viseme_track_plan)
+    d = _viseme_track_good()
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    by["E"]["keyframes"].insert(1, [0.68, 0.0])
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "viseme-track-redundant"
+    assert result["viseme_track_ready"] is False
+    # A keyframe 0.03 from its neighbours' line warns but
+    # still ships.
+    d = _viseme_track_good()
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    by["E"]["keyframes"].insert(1, [0.5, 0.03])
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "viseme-track-near-redundant"
+    assert result["viseme_track_ready"] is True
+
+
+def test_viseme_track_no_duration_blocks():
+    from film_check import (viseme_track_check,
+                            viseme_track_plan)
+    d = _viseme_track_good()
+    d["duration"] = None
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "viseme-track-no-duration"
+    assert result["viseme_track_ready"] is False
+    assert result["complete"] is False
+
+
+def test_viseme_track_acceptance_waives_but_completeness_gates_ready():
+    from film_check import (viseme_track_check,
+                            viseme_track_plan)
+    d = _viseme_track_good()
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    by["sil"]["keyframes"][-1][1] = 1.5
+    d["accepted"] = [{"code": "viseme-track-bad-weight",
+                      "reason": "the sil is held open for the "
+                      "title card — the weight is the "
+                      "performance"}]
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["viseme-track-bad-weight"]
+    assert result["viseme_track_ready"] is True
+    # Acceptance waives the error but never completeness: a
+    # track missing a channel span is not ready even with
+    # the finding waived.
+    d = _viseme_track_good()
+    d["channels"] = [dict(c, keyframes=[list(k) for k in
+                                        c["keyframes"]])
+                     for c in d["channels"]]
+    by = {c["viseme"]: c for c in d["channels"]}
+    by["E"]["keyframes"][0][0] = 0.4
+    d["accepted"] = [{"code": "viseme-track-not-spanning",
+                      "reason": "the e starts late in this "
+                      "shot by design"}]
+    result = viseme_track_check(viseme_track_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["viseme-track-not-spanning"]
+    assert result["viseme_track_ready"] is False
+    assert result["complete"] is False
+
+
+def test_viseme_track_wired_good_passes_bad_blocks():
+    from film_check import viseme_track_plan
+    plan = viseme_track_plan(_viseme_track_good())
+    report = check_report(_rel_board(),
+                          viseme_track={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = viseme_track_plan(_viseme_track_bad())
+    report = check_report(_rel_board(),
+                          viseme_track={"plan": bad})
+    assert not report["passed"] and report["errors"] == 12
+    assert all(f["rule"] == "viseme_track"
+               for f in report["findings"])
+
+
+def test_viseme_track_rejects_non_bundle():
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            viseme_track={"channels": []})
+    _raises(ValueError, "not a viseme_track_plan dict",
+            check_report, _rel_board(),
+            viseme_track={"plan": {"kind": "nope"}})
+
+
 def _avatar_package_good():
     from film_check import AVATAR_PACKAGE_EXPRESSIONS
     return {
