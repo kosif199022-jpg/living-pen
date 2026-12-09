@@ -844,3 +844,178 @@ def render_word_timeline_reel(plan, out_dir,
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,
             "network_routes": False}
+
+
+# --- Shared reel helpers (moved from film_pipeline.py ---------
+# 2026-12-10, painting-reveal extraction: the caption/font/colour/
+# ink helpers several reel families share -- the painting,
+# easing helpers several reel families share -- the painting,
+# anatomy and evidence-wall reels -- live here now, next to
+# _scene_json_number, so the reel clusters can import them
+# without a film_pipeline cycle. film_pipeline re-exports them.
+
+# The cel-story ink colours the painting cluster also draws with
+# (moved here 2026-12-10 so both clusters share one definition).
+_CEL_SAFE = (120, 120, 120)
+_CEL_INK = (24, 18, 24)
+_FONT_CACHE = {}
+_FONT_CACHE_BOLD = {}
+
+
+def _cached_font(size):
+    """DejaVuSans at ``size`` (clamped to >= 1), cached per size."""
+    from PIL import ImageFont
+
+    size = max(1, int(round(size)))
+    if size not in _FONT_CACHE:
+        try:
+            _FONT_CACHE[size] = ImageFont.truetype(_READING_FONT_FALLBACK, size)
+        except (OSError, ValueError):
+            _FONT_CACHE[size] = ImageFont.load_default()
+    return _FONT_CACHE[size]
+
+
+def _cached_font_bold(size, bold=False):
+    """DejaVuSans (or DejaVuSans-Bold) at ``size``, cached per (size, bold)."""
+    from PIL import ImageFont
+
+    size = max(1, int(round(size)))
+    key = (size, bold)
+    if key not in _FONT_CACHE_BOLD:
+        path = _READING_FONT_FALLBACK_BOLD \
+            if bold else _READING_FONT_FALLBACK
+        try:
+            _FONT_CACHE_BOLD[key] = ImageFont.truetype(path, size)
+        except (OSError, ValueError):
+            _FONT_CACHE_BOLD[key] = ImageFont.load_default()
+    return _FONT_CACHE_BOLD[key]
+
+
+def _scene_json_colour(value):
+    """Normalise a colour to an ``(r, g, b)`` tuple, or ``None``.
+
+    Accepts a 3-item ``[r, g, b]`` list/tuple of ints 0-255 or a
+    ``"#RRGGBB"`` string; anything else is not a colour.
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        if len(text) == 7 and text.startswith("#"):
+            try:
+                return tuple(int(text[i:i + 2], 16) for i in (1, 3, 5))
+            except ValueError:
+                return None
+        return None
+    if isinstance(value, (list, tuple)) and len(value) == 3:
+        if all(isinstance(c, int) and not isinstance(c, bool)
+               and 0 <= c <= 255 for c in value):
+            return tuple(value)
+    return None
+
+
+def _smoothstep(x):
+    """Smoothstep easing: 0 at the ends, 1 in the middle.
+
+    Single canonical copy (audit 2026-12-07): the walkthrough, doodle,
+    evidence-wall and PR sections each carried a byte-identical copy
+    (_walkthrough_smoothstep, _doodle_smoothstep, _ew_smoothstep,
+    _pr_smoothstep); all call sites now use this one. Moved
+    here from film_pipeline.py 2026-12-10 (painting-reveal
+    extraction); film_pipeline re-exports it.
+    """
+    x = max(0.0, min(1.0, float(x)))
+    return x * x * (3.0 - 2.0 * x)
+
+
+def _anatomy_wrap_caption(word_times, font, max_w):
+    """Greedy-wrap caption words into lines at most ``max_w`` wide.
+
+    Returns a list of (first, last) word-index spans, one per
+    line. A single word wider than ``max_w`` still gets its
+    own line -- the plan refuses it there instead of drawing
+    off the frame.
+    """
+    lines = []
+    start = 0
+    width = 0.0
+    space = font.getlength(" ")
+    for wi, entry in enumerate(word_times):
+        w = font.getlength(entry["word"])
+        add = w if wi == start else width + space + w
+        if wi > start and add > max_w:
+            lines.append((start, wi - 1))
+            start = wi
+            width = w
+        else:
+            width = add
+    lines.append((start, len(word_times) - 1))
+    return lines
+
+
+def _draw_reel_captions_chip(img, draw, shot, t, cover_s, width,
+                              height, gold, ink, dim, chip):
+    """Draw wrapped word-by-word captions on the top paper margin
+    (anatomy / evidence-wall / painting-reveal reel family).
+
+    The spoken word is ``gold``, words already spoken are ``ink``, words
+    still to come are ``dim``. When ``chip`` is an RGB tuple, each caption
+    line first gets a rounded paper chip (alpha 215) on an overlay that is
+    composited under the text. Nothing is drawn before ``cover_s``.
+
+    Returns ``(img, draw)``: the draw object is re-created after the chip
+    overlay is composited, so callers must use the returned pair.
+    """
+    from PIL import Image, ImageDraw
+    if t < cover_s:
+        return img, draw
+    size = max(16, round(height * 0.027))
+    font = _cached_font_bold(size, bold=True)
+    entries = shot["word_times"]
+    spoken = -1
+    for wi, entry in enumerate(entries):
+        if entry["t0"] <= t < entry["t1"]:
+            spoken = wi
+        elif t >= entry["t1"]:
+            spoken = wi
+    line_h = int(size * 1.3)
+    space = draw.textlength(" ", font=font)
+    nlines = len(shot["caption_lines"])
+    if chip is not None:
+        cap_overlay = Image.new("RGBA", (width, height),
+                                (0, 0, 0, 0))
+        cap_draw = ImageDraw.Draw(cap_overlay)
+        for li, (first, last) in enumerate(shot["caption_lines"]):
+            total = 0.0
+            for wi in range(first, last + 1):
+                total += draw.textlength(entries[wi]["word"],
+                                         font=font)
+            total += space * max(0, last - first)
+            x = shot["caption"]["x_px"] - total / 2.0
+            cy_cap = shot["caption"]["y_px"] \
+                + (li - (nlines - 1) / 2.0) * line_h
+            cap_draw.rounded_rectangle(
+                [x - 10, cy_cap - 4, x + total + 10,
+                 cy_cap + size + 6],
+                radius=8, fill=chip + (215,))
+        img = Image.alpha_composite(img, cap_overlay)
+        draw = ImageDraw.Draw(img)
+    for li, (first, last) in enumerate(shot["caption_lines"]):
+        total = 0.0
+        for wi in range(first, last + 1):
+            total += draw.textlength(entries[wi]["word"],
+                                     font=font)
+        total += space * max(0, last - first)
+        x = shot["caption"]["x_px"] - total / 2.0
+        cy_cap = shot["caption"]["y_px"] \
+            + (li - (nlines - 1) / 2.0) * line_h
+        for wi in range(first, last + 1):
+            if wi == spoken:
+                colour = gold
+            elif wi < spoken:
+                colour = ink
+            else:
+                colour = dim
+            draw.text((x, cy_cap), entries[wi]["word"],
+                      font=font, fill=colour)
+            x += draw.textlength(entries[wi]["word"],
+                                 font=font) + space
+    return img, draw
