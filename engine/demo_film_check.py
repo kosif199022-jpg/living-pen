@@ -96,6 +96,15 @@ from film_check import (
     SEGMENT_SYNC_TOTAL_TOL_S,
     SEGMENT_SYNC_SEGMENT_TOL_S,
     SEGMENT_SYNC_SEGMENT_WARN_S,
+    two_gate_approval_check,
+    two_gate_approval_coverage,
+    two_gate_approval_plan,
+    two_gate_approval_report,
+    two_gate_approval_text,
+    TWO_GATE_APPROVAL_GUARANTEES,
+    TWO_GATE_PREVIEW_HEIGHT,
+    TWO_GATE_FINAL_HEIGHTS,
+    TWO_GATE_VERDICTS,
     render_oracle_check,
     render_oracle_plan,
     render_oracle_report,
@@ -2182,6 +2191,67 @@ def warn_segment_sync():
         else dict(s, name="") if s["name"] == "verse" else s
         for s in plan["segments"]]
     plan = segment_sync_plan(plan)
+    return {"plan": plan}
+
+def good_two_gate_approval():
+    """A dua reel approved twice: the intent approved by Mina at
+    0.0 s, a 720p preview rendered at 10.0 s and approved by Mina
+    at 12.0 s, the 720p final rendered at 20.0 s. 0 findings,
+    two_gate_ready=True, SHIPS."""
+    plan = two_gate_approval_plan({
+        "film": {"name": "dua-reel-v3"},
+        "intent": {"approved": True, "reviewer": "mina",
+                   "approved_at": 0.0},
+        "preview": {"height": 720, "rendered_at": 10.0,
+                    "verdict": "approved", "reviewer": "mina",
+                    "verdict_at": 12.0, "changes_requested": []},
+        "final": {"height": 720, "rendered_at": 20.0,
+                  "justification_1080": "",
+                  "changes_addressed": []},
+        "accepted": []})
+    return {"plan": plan}
+
+
+def bad_two_gate_approval():
+    """Eight errors + two warnings: no film name, the approved
+    intent names no reviewer and was approved at 5.0 s, after
+    the preview started at 2.0 s, the preview is 1080p with no
+    named reviewer, the final is 1080p with no justification,
+    the preview asked for two changes and the final addresses
+    only one, the final was rendered at 2.5 s, before the
+    preview verdict at 3.0 s, and two invalid acceptances — one
+    with no reason, one with a code that matches no finding.
+    BLOCKED."""
+    plan = two_gate_approval_plan({
+        "film": {"name": ""},
+        "intent": {"approved": True, "reviewer": "",
+                   "approved_at": 5.0},
+        "preview": {"height": 1080, "rendered_at": 2.0,
+                    "verdict": "changes_requested",
+                    "reviewer": "", "verdict_at": 3.0,
+                    "changes_requested": ["fix the opening "
+                                          "title",
+                                          "slow the pan"]},
+        "final": {"height": 1080, "rendered_at": 2.5,
+                  "justification_1080": "",
+                  "changes_addressed": ["fix the opening "
+                                        "title"]},
+        "accepted": [{"code": "two_gate-wrong-code",
+                      "reason": ""},
+                     {"code": "two_gate-nonexistent",
+                      "reason": "ok"}]})
+    return {"plan": plan}
+
+
+def warn_two_gate_approval():
+    """Two warnings, still ships: the approved intent names no
+    reviewer, and the approved preview verdict names no
+    reviewer either. two_gate_ready=True."""
+    bundle = good_two_gate_approval()
+    plan = bundle["plan"]
+    plan["intent"] = dict(plan["intent"], reviewer="")
+    plan["preview"] = dict(plan["preview"], reviewer="")
+    plan = two_gate_approval_plan(plan)
     return {"plan": plan}
 
 def bad_arabic_shaping():
@@ -4454,6 +4524,103 @@ def _draw_segment_sync_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: the visuals stay locked to the "
                    "narration.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_two_gate_approval_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the film, intent,
+    preview, final and readiness lines, then the findings. The
+    good dua reel ships clean; the bad panel plants eight
+    errors and two warnings. Panel height 720 fits all ten
+    findings plus the summary line."""
+    panel_w, panel_h = 540, 720
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - intent + preview approved, SHIPS"),
+             (bad, "BAD - 8 two-gate errors + 2 warnings, "
+              "BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = two_gate_approval_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s"
+                            % (plan["film"]["name"] or "unnamed"),
+                            62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in TWO_GATE_APPROVAL_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        intent = plan["intent"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "intent: %s by %s at %.1f s"
+                   % ("approved" if intent.get("approved") else
+                      "not approved",
+                      intent.get("reviewer") or "?",
+                      intent.get("approved_at") or 0.0),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        preview = plan["preview"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "preview: %d p, %s by %s at %.1f s"
+                   % (preview.get("height") or 0,
+                      preview.get("verdict") or "?",
+                      preview.get("reviewer") or "?",
+                      preview.get("verdict_at") or 0.0),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        final = plan["final"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "final: %d p, rendered at %.1f s"
+                   % (final.get("height") or 0,
+                      final.get("rendered_at") or 0.0),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "two_gate_ready=%s"
+               % result["two_gate_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: a human approved both gates.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -7066,6 +7233,93 @@ def main():
     segment_sync_sheet_path = os.path.join(
         OUT_DIR, "film_segment_sync_sheet.png")
     segment_sync_sheet.save(segment_sync_sheet_path)
+    # Section 42: the two-gate approval gate (ai-explainer-videos
+    # model) — a film renders only after a human approves its
+    # intent, and ships only after a human approves its 720p
+    # preview: the intent must be approved by a named human
+    # before any render starts, a 720p preview must carry a
+    # recorded human verdict before the final render, the final
+    # is 720p unless 1080p was justified in writing, a rejected
+    # preview never proceeds to a final render and a
+    # changes-requested preview is re-rendered with every
+    # requested change addressed. The good dua reel ships clean;
+    # the bad one plants eight errors and two warnings; a third
+    # case ships with two warnings — an approved intent and an
+    # approved preview verdict that name no reviewer.
+    two_gate_good = good_two_gate_approval()
+    two_gate_bad = bad_two_gate_approval()
+    two_gate_warn = warn_two_gate_approval()
+    print(two_gate_approval_text(two_gate_good["plan"]))
+    print()
+    print(two_gate_approval_text(two_gate_bad["plan"]))
+    print()
+    print(two_gate_approval_text(two_gate_warn["plan"]))
+    two_gate_good_result = two_gate_approval_check(
+        two_gate_good["plan"])
+    assert two_gate_good_result["ok"] is True
+    assert two_gate_good_result["warnings"] == 0
+    assert two_gate_good_result["two_gate_ready"] is True
+    assert two_gate_good_result["intent_approved"] is True
+    assert two_gate_good_result["preview_verdict"] == "approved"
+    assert (two_gate_good_result["coverage"]["total"],
+            two_gate_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_two_gate_result = two_gate_approval_check(
+        two_gate_bad["plan"])
+    assert bad_two_gate_result["errors"] == 8
+    assert bad_two_gate_result["warnings"] == 2
+    assert bad_two_gate_result["two_gate_ready"] is False
+    assert bad_two_gate_result["intent_approved"] is True
+    assert bad_two_gate_result["preview_verdict"] == \
+        "changes_requested"
+    assert {f["code"] for f in bad_two_gate_result["findings"]} == {
+        "two_gate-no-film",
+        "two_gate-intent-unnamed",
+        "two_gate-preview-not-720",
+        "two_gate-preview-unreviewed",
+        "two_gate-final-not-720-unjustified",
+        "two_gate-intent-late",
+        "two_gate-changes-unaddressed",
+        "two_gate-final-before-preview",
+        "two_gate-accept-no-reason",
+        "two_gate-accept-unknown-code"}
+    warn_two_gate_result = two_gate_approval_check(
+        two_gate_warn["plan"])
+    assert warn_two_gate_result["ok"] is True
+    assert warn_two_gate_result["warnings"] == 2
+    assert warn_two_gate_result["two_gate_ready"] is True
+    assert warn_two_gate_result["intent_approved"] is True
+    assert warn_two_gate_result["preview_verdict"] == "approved"
+    assert warn_two_gate_result["waived"] == []
+    assert [f["code"] for f in warn_two_gate_result["findings"]] == [
+        "two_gate-intent-unnamed",
+        "two_gate-preview-unreviewed"]
+    two_gate_wired = check_report(board, layers,
+                                  two_gate_approval=two_gate_good)
+    assert two_gate_wired["passed"] \
+        and two_gate_wired["errors"] == 0
+    two_gate_wired_bad = check_report(
+        board, layers, two_gate_approval=two_gate_bad)
+    assert not two_gate_wired_bad["passed"] \
+        and two_gate_wired_bad["errors"] == 8
+    assert all(f["rule"] == "two_gate_approval"
+               for f in two_gate_wired_bad["findings"])
+    two_gate_reports = {
+        "good": two_gate_approval_report(two_gate_good["plan"]),
+        "bad": two_gate_approval_report(two_gate_bad["plan"]),
+        "warn": two_gate_approval_report(two_gate_warn["plan"]),
+    }
+    two_gate_report_path = os.path.join(
+        OUT_DIR, "film_two_gate_approval_report.json")
+    with open(two_gate_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(two_gate_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("two_gate_approval report:", two_gate_report_path)
+    two_gate_sheet = _draw_two_gate_approval_sheet(two_gate_good,
+                                                   two_gate_bad)
+    two_gate_sheet_path = os.path.join(
+        OUT_DIR, "film_two_gate_approval_sheet.png")
+    two_gate_sheet.save(two_gate_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -7135,7 +7389,9 @@ def main():
                  determinism_report_path,
                  determinism_sheet_path,
                  segment_sync_report_path,
-                 segment_sync_sheet_path):
+                 segment_sync_sheet_path,
+                 two_gate_report_path,
+                 two_gate_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

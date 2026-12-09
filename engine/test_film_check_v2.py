@@ -4688,6 +4688,225 @@ def test_segment_sync_rejects_non_bundle():
             segment_sync={"plan": {"kind": "nope"}})
 
 
+def _two_gate_good():
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "intent": {"approved": True, "reviewer": "mina",
+                   "approved_at": 0.0},
+        "preview": {"height": 720, "rendered_at": 10.0,
+                    "verdict": "approved", "reviewer": "mina",
+                    "verdict_at": 12.0, "changes_requested": []},
+        "final": {"height": 720, "rendered_at": 20.0,
+                  "justification_1080": "",
+                  "changes_addressed": []},
+        "accepted": []}
+
+
+def _two_gate_bad():
+    return {
+        "film": {"name": ""},
+        "intent": {"approved": True, "reviewer": "",
+                   "approved_at": 5.0},
+        "preview": {"height": 1080, "rendered_at": 2.0,
+                    "verdict": "changes_requested",
+                    "reviewer": "", "verdict_at": 3.0,
+                    "changes_requested": ["fix the opening "
+                                          "title",
+                                          "slow the pan"]},
+        "final": {"height": 1080, "rendered_at": 2.5,
+                  "justification_1080": "",
+                  "changes_addressed": ["fix the opening "
+                                        "title"]},
+        "accepted": [{"code": "two_gate-wrong-code",
+                      "reason": ""},
+                     {"code": "two_gate-nonexistent",
+                      "reason": "ok"}]}
+
+
+def test_two_gate_good_ready():
+    from film_check import (two_gate_approval_check,
+                            two_gate_approval_coverage,
+                            two_gate_approval_plan,
+                            two_gate_approval_report,
+                            two_gate_approval_text)
+    plan = two_gate_approval_plan(_two_gate_good())
+    result = two_gate_approval_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["two_gate_ready"] is True
+    assert result["intent_approved"] is True
+    assert result["preview_verdict"] == "approved"
+    assert result["waived"] == []
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+    assert two_gate_approval_coverage()["total"] == 6
+    report = two_gate_approval_report(plan)
+    assert report["two_gate_ready"] is True
+    assert report["by_code"] == {}
+    assert "two_gate_ready=True" in two_gate_approval_text(plan)
+
+
+def test_two_gate_bad_blocks_eight_errors():
+    from film_check import (two_gate_approval_check,
+                            two_gate_approval_plan)
+    plan = two_gate_approval_plan(_two_gate_bad())
+    result = two_gate_approval_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 8
+    assert result["warnings"] == 2
+    assert result["two_gate_ready"] is False
+    assert result["intent_approved"] is True
+    assert result["preview_verdict"] == "changes_requested"
+    assert {f["code"] for f in result["findings"]} == {
+        "two_gate-no-film",
+        "two_gate-intent-unnamed",
+        "two_gate-preview-not-720",
+        "two_gate-preview-unreviewed",
+        "two_gate-final-not-720-unjustified",
+        "two_gate-intent-late",
+        "two_gate-changes-unaddressed",
+        "two_gate-final-before-preview",
+        "two_gate-accept-no-reason",
+        "two_gate-accept-unknown-code"}
+    # The check re-derives findings: the plan's own list is not
+    # trusted — tampering with it must not change the check.
+    plan["findings"] = []
+    assert two_gate_approval_check(plan)["errors"] == 8
+
+
+def test_two_gate_warn_ships_ready():
+    from film_check import (two_gate_approval_check,
+                            two_gate_approval_plan)
+    d = _two_gate_good()
+    d["intent"] = dict(d["intent"], reviewer="")
+    d["preview"] = dict(d["preview"], reviewer="")
+    result = two_gate_approval_check(two_gate_approval_plan(d))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 2
+    assert result["two_gate_ready"] is True
+    assert result["intent_approved"] is True
+    assert result["preview_verdict"] == "approved"
+    assert result["waived"] == []
+    assert [f["code"] for f in result["findings"]] == [
+        "two_gate-intent-unnamed",
+        "two_gate-preview-unreviewed"]
+
+
+def test_two_gate_no_intent_blocks():
+    from film_check import (two_gate_approval_check,
+                            two_gate_approval_plan)
+    d = _two_gate_good()
+    del d["intent"]
+    result = two_gate_approval_check(two_gate_approval_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["two_gate_ready"] is False
+    assert result["findings"][0]["code"] == "two_gate-no-intent"
+
+
+def test_two_gate_no_preview_blocks():
+    from film_check import (two_gate_approval_check,
+                            two_gate_approval_plan)
+    d = _two_gate_good()
+    del d["preview"]
+    result = two_gate_approval_check(two_gate_approval_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["two_gate_ready"] is False
+    assert result["findings"][0]["code"] == "two_gate-no-preview"
+
+
+def test_two_gate_no_final_blocks():
+    from film_check import (two_gate_approval_check,
+                            two_gate_approval_plan)
+    d = _two_gate_good()
+    del d["final"]
+    result = two_gate_approval_check(two_gate_approval_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["two_gate_ready"] is False
+    assert result["findings"][0]["code"] == "two_gate-no-final"
+
+
+def test_two_gate_rejected_proceeds_blocks():
+    from film_check import (two_gate_approval_check,
+                            two_gate_approval_plan)
+    d = _two_gate_good()
+    d["preview"] = dict(d["preview"], verdict="rejected")
+    result = two_gate_approval_check(two_gate_approval_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["two_gate_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "two_gate-rejected-proceeds"
+
+
+def test_two_gate_unapproved_intent_blocks():
+    from film_check import (two_gate_approval_check,
+                            two_gate_approval_plan)
+    d = _two_gate_good()
+    d["intent"] = dict(d["intent"], approved=False)
+    result = two_gate_approval_check(two_gate_approval_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["two_gate_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "two_gate-intent-unapproved"
+
+
+def test_two_gate_1080_justified_ships():
+    from film_check import (two_gate_approval_check,
+                            two_gate_approval_plan)
+    d = _two_gate_good()
+    d["final"] = dict(d["final"], height=1080,
+                      justification_1080="the owner asked for "
+                      "the cinema cut")
+    result = two_gate_approval_check(two_gate_approval_plan(d))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["two_gate_ready"] is True
+
+
+def test_two_gate_acceptance_waives_but_not_ready():
+    from film_check import (two_gate_approval_check,
+                            two_gate_approval_plan)
+    d = _two_gate_good()
+    d["intent"] = dict(d["intent"], approved=False)
+    d["accepted"] = [{"code": "two_gate-intent-unapproved",
+                      "reason": "the intent was approved on a "
+                      "call, the record was never written"}]
+    result = two_gate_approval_check(two_gate_approval_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["two_gate-intent-unapproved"]
+    # Acceptance waives the error but never the approvals: the
+    # intent is still not approved, so the film is not ready.
+    assert result["two_gate_ready"] is False
+    assert result["intent_approved"] is False
+
+
+def test_two_gate_wired_good_passes_bad_blocks():
+    from film_check import two_gate_approval_plan
+    plan = two_gate_approval_plan(_two_gate_good())
+    report = check_report(_rel_board(),
+                          two_gate_approval={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = two_gate_approval_plan(_two_gate_bad())
+    report = check_report(_rel_board(),
+                          two_gate_approval={"plan": bad})
+    assert not report["passed"] and report["errors"] == 8
+    assert all(f["rule"] == "two_gate_approval"
+               for f in report["findings"])
+
+
+def test_two_gate_rejects_non_bundle():
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            two_gate_approval={"intent": {}})
+    _raises(ValueError, "not a two_gate_approval_plan dict",
+            check_report, _rel_board(),
+            two_gate_approval={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

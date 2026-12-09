@@ -314,6 +314,16 @@ __all__ = [
     "SEGMENT_SYNC_TOTAL_TOL_S",
     "SEGMENT_SYNC_SEGMENT_TOL_S",
     "SEGMENT_SYNC_SEGMENT_WARN_S",
+    # two-gate approval gate (ai-explainer-videos model, 2026-12-09).
+    "two_gate_approval_plan",
+    "two_gate_approval_check",
+    "two_gate_approval_report",
+    "two_gate_approval_text",
+    "two_gate_approval_coverage",
+    "TWO_GATE_APPROVAL_GUARANTEES",
+    "TWO_GATE_PREVIEW_HEIGHT",
+    "TWO_GATE_FINAL_HEIGHTS",
+    "TWO_GATE_VERDICTS",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -6626,6 +6636,438 @@ def segment_sync_coverage():
                  "the Pen yet"}]}
 
 
+# --- two-gate approval gate (ai-explainer-videos model, from scratch) --------
+
+TWO_GATE_APPROVAL_GUARANTEES = (
+    ("intent", "an intent record exists and is approved by a "
+     "named human before any render starts"),
+    ("preview", "a 720p preview render exists and carries a "
+     "recorded human verdict"),
+    ("resolution", "the final render is 720p unless 1080p was "
+     "justified in writing"),
+    ("verdict", "a rejected preview never proceeds to a final "
+     "render, and a changes-requested preview is re-rendered "
+     "with every requested change addressed"),
+    ("order", "approvals happen in order: the intent is approved "
+     "before the first render, the preview verdict comes before "
+     "the final render"),
+    ("accepted", "a finding is waived only with its exact code "
+     "and a reason"),
+)
+
+TWO_GATE_PREVIEW_HEIGHT = 720
+TWO_GATE_FINAL_HEIGHTS = (720, 1080)
+TWO_GATE_VERDICTS = ("approved", "changes_requested", "rejected")
+
+
+def _two_gate_num(value, default=None):
+    """A float, or *default* when the value is missing or not a
+    number."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _two_gate_raw_findings(d):
+    """Raw findings before acceptance is applied, plus whether
+    the intent is approved and what the preview verdict is
+    (acceptance waives by exact code, so the raw list decides
+    which codes are real)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    if not str(film.get("name", "") or "").strip():
+        add("two_gate-no-film", "error",
+            "no film name is declared",
+            "name the film this check reads", "intent")
+    intent = d.get("intent")
+    intent = intent if isinstance(intent, dict) else {}
+    if not intent:
+        add("two_gate-no-intent", "error",
+            "no intent record is declared",
+            "write the intent down and get it approved before "
+            "any render starts", "intent")
+    intent_approved = bool(intent.get("approved", False))
+    if intent and not intent_approved:
+        add("two_gate-intent-unapproved", "error",
+            "the intent is not approved",
+            "get a human to approve the intent before "
+            "rendering", "intent")
+    if intent_approved and not str(
+            intent.get("reviewer", "") or "").strip():
+        add("two_gate-intent-unnamed", "warning",
+            "the approved intent names no reviewer",
+            "record who approved the intent", "intent")
+    intent_at = _two_gate_num(intent.get("approved_at"))
+    preview = d.get("preview")
+    preview = preview if isinstance(preview, dict) else {}
+    if not preview:
+        add("two_gate-no-preview", "error",
+            "no 720p preview render is declared",
+            "render a 720p preview and record a human verdict "
+            "on it before the final render", "preview")
+    preview_height = _two_gate_num(preview.get("height"))
+    if preview and preview_height is None:
+        add("two_gate-preview-no-height", "error",
+            "the preview declares no height",
+            "record the preview height — the verdict gate "
+            "needs a 720p preview", "preview")
+    elif preview and preview_height != TWO_GATE_PREVIEW_HEIGHT:
+        add("two_gate-preview-not-720", "error",
+            "the preview is %d p, not 720p"
+            % int(preview_height),
+            "render the preview at 720p — the cheap verdict "
+            "comes before the expensive render", "preview")
+    verdict = str(preview.get("verdict", "") or "").strip()
+    if preview and not verdict:
+        add("two_gate-preview-no-verdict", "error",
+            "the preview carries no human verdict",
+            "watch the preview and record approved, "
+            "changes_requested or rejected", "preview")
+    elif preview and verdict not in TWO_GATE_VERDICTS:
+        add("two_gate-preview-bad-verdict", "error",
+            "the preview verdict is %r, not approved, "
+            "changes_requested or rejected" % verdict,
+            "record one of the three verdicts", "preview")
+    if preview and verdict and not str(
+            preview.get("reviewer", "") or "").strip():
+        add("two_gate-preview-unreviewed", "warning",
+            "the preview verdict names no reviewer",
+            "record who watched the preview", "preview")
+    preview_at = _two_gate_num(preview.get("rendered_at"))
+    verdict_at = _two_gate_num(preview.get("verdict_at"))
+    final = d.get("final")
+    final = final if isinstance(final, dict) else {}
+    if not final:
+        add("two_gate-no-final", "error",
+            "no final render is declared",
+            "render the final only after the preview verdict",
+            "resolution")
+    final_height = _two_gate_num(final.get("height"))
+    if final and final_height is None:
+        add("two_gate-final-no-height", "error",
+            "the final render declares no height",
+            "record the final height — 720p, or 1080p with a "
+            "written justification", "resolution")
+    elif final and final_height not in TWO_GATE_FINAL_HEIGHTS:
+        add("two_gate-final-bad-height", "error",
+            "the final render is %d p, not 720p or 1080p"
+            % int(final_height),
+            "render the final at 720p, or at 1080p with a "
+            "written justification", "resolution")
+    elif final and final_height == 1080 \
+            and not str(final.get("justification_1080", "")
+                        or "").strip():
+        add("two_gate-final-not-720-unjustified", "error",
+            "the final render is 1080p with no written "
+            "justification",
+            "justify 1080p in writing, or render the final "
+            "at 720p", "resolution")
+    final_at = _two_gate_num(final.get("rendered_at"))
+    first_render_at = None
+    for t in (preview_at, final_at):
+        if t is not None and (first_render_at is None
+                              or t < first_render_at):
+            first_render_at = t
+    if intent_approved and intent_at is not None \
+            and first_render_at is not None \
+            and intent_at > first_render_at:
+        add("two_gate-intent-late", "error",
+            "the intent was approved at %.1f s, after the "
+            "first render started at %.1f s"
+            % (intent_at, first_render_at),
+            "approve the intent before any render starts",
+            "order")
+    if verdict == "rejected" and final:
+        add("two_gate-rejected-proceeds", "error",
+            "the preview was rejected but a final render "
+            "exists",
+            "do not render a final from a rejected preview — "
+            "fix the intent and re-render the preview",
+            "verdict")
+    if verdict == "changes_requested":
+        requested = [str(c) for c in
+                     preview.get("changes_requested", []) or []]
+        addressed = [str(c) for c in
+                     final.get("changes_addressed", []) or []]
+        missing = [c for c in requested if c not in addressed]
+        if missing:
+            add("two_gate-changes-unaddressed", "error",
+                "the preview asked for %d change(s) the final "
+                "does not address: %s"
+                % (len(missing), ", ".join(missing)),
+                "address every requested change in the final "
+                "render, or record a new preview verdict",
+                "verdict")
+    if final_at is not None and verdict_at is not None \
+            and final_at < verdict_at:
+        add("two_gate-final-before-preview", "error",
+            "the final was rendered at %.1f s, before the "
+            "preview verdict at %.1f s"
+            % (final_at, verdict_at),
+            "wait for the preview verdict before rendering "
+            "the final", "order")
+    return findings, intent_approved, verdict
+
+
+def _two_gate_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives the approvals themselves —
+    ``two_gate_ready`` still needs an approved intent and an
+    approved preview verdict."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("two_gate-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("two_gate-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "render" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _two_gate_evaluate(d):
+    """Final findings, waived codes, intent approval and preview
+    verdict for a two-gate dict (shared by the plan and the
+    check, so the check re-derives them instead of trusting the
+    plan's own list)."""
+    raw, intent_approved, verdict = _two_gate_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _two_gate_apply_accepted(raw, accepted)
+    return final, waived, intent_approved, verdict
+
+
+def _two_gate_findings(d):
+    """Final findings for a two-gate dict (plan/check shape)."""
+    return _two_gate_evaluate(d)[0]
+
+
+def _two_gate_normalise(d):
+    """Normalise a raw two-gate dict into the plan's stored
+    shape; findings are computed from this shape, never from the
+    raw dict, so the check can re-derive them. A missing intent,
+    preview or final stays an empty dict, so the missing-record
+    error still fires."""
+    if not isinstance(d, dict):
+        raise ValueError("two_gate_approval must be a dict")
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    intent = d.get("intent")
+    intent = intent if isinstance(intent, dict) else {}
+    preview = d.get("preview")
+    preview = preview if isinstance(preview, dict) else {}
+    final = d.get("final")
+    final = final if isinstance(final, dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {
+        "film": {"name": film.get("name")},
+        "intent": ({
+            "approved": bool(intent.get("approved", False)),
+            "reviewer": intent.get("reviewer"),
+            "approved_at": _two_gate_num(
+                intent.get("approved_at")),
+        } if intent else {}),
+        "preview": ({
+            "height": _two_gate_num(preview.get("height")),
+            "rendered_at": _two_gate_num(
+                preview.get("rendered_at")),
+            "verdict": preview.get("verdict"),
+            "reviewer": preview.get("reviewer"),
+            "verdict_at": _two_gate_num(
+                preview.get("verdict_at")),
+            "changes_requested": [
+                str(c) for c in
+                preview.get("changes_requested", []) or []],
+        } if preview else {}),
+        "final": ({
+            "height": _two_gate_num(final.get("height")),
+            "rendered_at": _two_gate_num(
+                final.get("rendered_at")),
+            "justification_1080": final.get(
+                "justification_1080"),
+            "changes_addressed": [
+                str(c) for c in
+                final.get("changes_addressed", []) or []],
+        } if final else {}),
+        "accepted": accepted}
+
+
+def two_gate_approval_plan(d):
+    """Plan the two-gate approval gate for a film
+    (ai-explainer-videos model: the agent writes an intent file,
+    a human approves it, the agent renders a 720p preview, a
+    human gives a verdict on it, and the 1080p final is rendered
+    only when justified — model + contract only, no code
+    copied).
+
+    ``d`` is a dict: {"film": {"name"}, "intent": {"approved",
+    "reviewer", "approved_at"} (seconds on the project clock),
+    "preview": {"height", "rendered_at", "verdict" (approved /
+    changes_requested / rejected), "reviewer", "verdict_at",
+    "changes_requested": [str]}, "final": {"height",
+    "rendered_at", "justification_1080", "changes_addressed":
+    [str]}, "accepted": [{"code", "reason"}]}. Gate one: the
+    intent must be approved by a named human before any render
+    starts. Gate two: a 720p preview must carry a recorded human
+    verdict before the final render — a rejected preview never
+    proceeds to a final, and a changes-requested preview is
+    re-rendered only with every requested change addressed. The
+    final is 720p unless 1080p was justified in writing. Errors
+    block accepting the film. A finding is waived only when an
+    acceptance names its exact code with a reason;
+    ``two_gate_ready`` is true only when there are no errors AND
+    the intent is approved AND the preview verdict is approved —
+    auto checks alone never accept a film no human approved.
+    """
+    normalised = _two_gate_normalise(d)
+    findings, waived, intent_approved, verdict = \
+        _two_gate_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "two_gate_approval", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "two_gate_ready": errors == 0 and intent_approved
+        and verdict == "approved",
+        "intent_approved": intent_approved,
+        "preview_verdict": verdict})
+    return normalised
+
+
+def two_gate_approval_check(plan):
+    """Validate a :func:`two_gate_approval_plan` dict; findings
+    are re-derived from the stored two-gate dict, never trusted
+    from the plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "two_gate_approval":
+        raise ValueError("not a two_gate_approval_plan dict")
+    findings, waived, intent_approved, verdict = \
+        _two_gate_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "two_gate_ready": errors == 0 and intent_approved
+            and verdict == "approved",
+            "intent_approved": intent_approved,
+            "preview_verdict": verdict,
+            "coverage": two_gate_approval_coverage()}
+
+
+def two_gate_approval_report(plan):
+    """Gate result + per-code counts for one two-gate plan."""
+    result = two_gate_approval_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = two_gate_approval_text(plan)
+    return result
+
+
+def two_gate_approval_text(plan):
+    """One-line summary + one line per finding."""
+    result = two_gate_approval_check(plan)
+    lines = ["two_gate_approval: %d error(s), %d warning(s), "
+             "two_gate_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["two_gate_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def two_gate_approval_coverage():
+    """The six two-gate guarantees, all enforced by this gate,
+    plus the honest pipeline coverage behind them: the gate
+    checks that an intent record exists and is approved by a
+    named human before any render starts, that a 720p preview
+    render exists and carries a recorded human verdict, that the
+    final render is 720p unless 1080p was justified in writing,
+    that a rejected preview never proceeds to a final render and
+    a changes-requested preview is re-rendered with every
+    requested change addressed, that approvals happen in order
+    (intent before the first render, preview verdict before the
+    final render), and that a finding is waived only with its
+    exact code and a reason. It does not verify that a human
+    actually watched the preview (the verdict is declared, not
+    observed) and it does not render or measure heights itself
+    (the heights are declared, not re-measured — measuring is
+    the film_render job)."""
+    return {"total": len(TWO_GATE_APPROVAL_GUARANTEES),
+            "enforced": len(TWO_GATE_APPROVAL_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in TWO_GATE_APPROVAL_GUARANTEES],
+            "pipeline": [
+                {"stage": "intent", "status": "covered",
+                 "note": "an intent record exists and is "
+                 "approved by a named human before any render "
+                 "starts"},
+                {"stage": "preview", "status": "covered",
+                 "note": "a 720p preview render exists and "
+                 "carries a recorded human verdict"},
+                {"stage": "resolution", "status": "covered",
+                 "note": "the final render is 720p unless "
+                 "1080p was justified in writing"},
+                {"stage": "verdict", "status": "covered",
+                 "note": "a rejected preview never proceeds to "
+                 "a final render, and a changes-requested "
+                 "preview is re-rendered with every requested "
+                 "change addressed"},
+                {"stage": "order", "status": "covered",
+                 "note": "approvals happen in order: the intent "
+                 "is approved before the first render, the "
+                 "preview verdict comes before the final "
+                 "render"},
+                {"stage": "accepted", "status": "covered",
+                 "note": "a finding is waived only with its "
+                 "exact code and a reason"},
+                {"stage": "watch", "status": "new",
+                 "note": "the gate trusts the declared verdict; "
+                 "verifying a human actually watched the "
+                 "preview is not in the Pen yet"},
+                {"stage": "measure", "status": "new",
+                 "note": "the gate trusts declared heights; "
+                 "measuring the renders is the film_render "
+                 "job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -6650,7 +7092,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      two_view_agreement=None,
                      style_kit_review=None,
                      determinism=None,
-                     segment_sync=None):
+                     segment_sync=None,
+                     two_gate_approval=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -6977,6 +7420,17 @@ def check_storyboard(board, layers=(), shot_tests=None,
     last frame reaching the audio end — ``segment_sync_ready``
     is true only when there are no errors AND the scene
     signalled done.
+    ``two_gate_approval`` is a dict with a ``plan`` (a
+    :func:`two_gate_approval_plan` dict); when given, the
+    two-gate approval gate applies: an intent record must be
+    approved by a named human before any render starts, a 720p
+    preview must carry a recorded human verdict before the final
+    render, the final is 720p unless 1080p was justified in
+    writing, a rejected preview never proceeds to a final render
+    and a changes-requested preview is re-rendered with every
+    requested change addressed — ``two_gate_ready`` is true only
+    when there are no errors AND the intent is approved AND the
+    preview verdict is approved.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -7431,6 +7885,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if two_gate_approval is not None:
+        bundle = two_gate_approval
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "two_gate_approval must be a dict with a plan")
+        for finding in two_gate_approval_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "two_gate_approval", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -7460,7 +7926,8 @@ def check_report(board, layers=(), shot_tests=None,
                  two_view_agreement=None,
                  style_kit_review=None,
                  determinism=None,
-                 segment_sync=None) -> dict:
+                 segment_sync=None,
+                 two_gate_approval=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -7505,7 +7972,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 two_view_agreement=two_view_agreement,
                                 style_kit_review=style_kit_review,
                                 determinism=determinism,
-                                segment_sync=segment_sync)
+                                segment_sync=segment_sync,
+                                two_gate_approval=two_gate_approval)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
