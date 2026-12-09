@@ -5994,6 +5994,346 @@ def test_expression_sheet_rejects_non_bundle():
             expression_sheet={"plan": {"kind": "nope"}})
 
 
+def _avatar_package_good():
+    from film_check import AVATAR_PACKAGE_EXPRESSIONS
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "package": {"name": "girl-v1", "version": "1",
+                    "format": "purupuru"},
+        "character": {"name": "girl"},
+        "canvas": {"width": 512, "height": 768},
+        "expressions": [{"name": n,
+                         "file": "assets/%s.png" % n,
+                         "width": 512, "height": 768}
+                        for n in AVATAR_PACKAGE_EXPRESSIONS],
+        "hair": {"front": {"file": "assets/front-hair.png",
+                           "width": 512, "height": 768},
+                 "back": {"file": "assets/back-hair.png",
+                          "width": 512, "height": 768}},
+        "items": [{"name": "body", "file": "assets/body.png"},
+                  {"name": "ribbon",
+                   "file": "assets/ribbon.png"}],
+        "settings": {"face_centre": [0.50, 0.42],
+                     "eye_left": [0.38, 0.40],
+                     "eye_right": [0.62, 0.40],
+                     "nose": [0.50, 0.52],
+                     "mouth": [0.50, 0.64],
+                     "chin": [0.50, 0.80],
+                     "neck_pivot": [0.50, 0.92],
+                     "hair_strands": 8},
+        "used": ["eyes-open-mouth-closed", "eyes-open-mouth-half",
+                 "eyes-open-mouth-open", "eyes-closed-mouth-closed",
+                 "eyes-closed-mouth-half", "eyes-closed-mouth-open"],
+        "external": [],
+        "accepted": []}
+
+
+def _avatar_package_bad():
+    d = _avatar_package_good()
+    d["film"] = {"name": ""}
+    d["expressions"] = [dict(e) for e in d["expressions"]]
+    d["expressions"] = [e for e in d["expressions"]
+                        if e["name"] != "eyes-closed-mouth-open"]
+    d["expressions"].append({"name": "eyes-open-mouth-smile",
+                            "file": "assets/smile.png",
+                            "width": 512, "height": 768})
+    d["expressions"].append(dict(d["expressions"][0]))
+    by = {e["name"]: e for e in d["expressions"]}
+    by["eyes-open-mouth-half"]["width"] = 500
+    d["hair"] = {"front": dict(d["hair"]["front"]),
+                 "back": dict(d["hair"]["back"])}
+    d["hair"]["front"]["file"] = ""
+    d["hair"]["back"]["height"] = 700
+    d["settings"] = dict(d["settings"])
+    del d["settings"]["nose"]
+    d["settings"]["eye_left"] = [0.38, 1.20]
+    d["settings"]["neck_pivot"] = [0.50, 0.70]
+    d["used"] = ["eyes-open-mouth-closed", "eyes-open-mouth-half",
+                 "eyes-open-mouth-open", "eyes-closed-mouth-closed",
+                 "eyes-open-mouth-grin"]
+    d["external"] = ["C:/avatars/other.png"]
+    return d
+
+
+def test_avatar_package_good_ready():
+    from film_check import (avatar_package_check,
+                            avatar_package_coverage,
+                            avatar_package_plan,
+                            avatar_package_report,
+                            avatar_package_text)
+    plan = avatar_package_plan(_avatar_package_good())
+    result = avatar_package_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["avatar_package_ready"] is True
+    assert result["complete"] is True
+    assert result["used_present"] is True
+    assert result["waived"] == []
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+    assert avatar_package_coverage()["total"] == 6
+    report = avatar_package_report(plan)
+    assert report["avatar_package_ready"] is True
+    assert report["by_code"] == {}
+    assert "avatar_package_ready=True" in \
+        avatar_package_text(plan)
+
+
+def test_avatar_package_bad_blocks_twelve_errors():
+    from film_check import (avatar_package_check,
+                            avatar_package_plan)
+    plan = avatar_package_plan(_avatar_package_bad())
+    result = avatar_package_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 12
+    assert result["warnings"] == 1
+    assert result["avatar_package_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "avatar-package-no-film",
+        "avatar-package-missing",
+        "avatar-package-unknown",
+        "avatar-package-duplicate",
+        "avatar-package-canvas-mismatch",
+        "avatar-package-no-file",
+        "avatar-package-no-landmark",
+        "avatar-package-landmark-range",
+        "avatar-package-neck-order",
+        "avatar-package-used-unknown",
+        "avatar-package-external",
+        "avatar-package-unused"}
+    assert sum(1 for f in result["findings"]
+               if f["code"] == "avatar-package-canvas-mismatch") == 2
+
+
+def test_avatar_package_warn_ships_ready():
+    from film_check import (avatar_package_check,
+                            avatar_package_plan)
+    d = _avatar_package_good()
+    d["items"] = [dict(i) for i in d["items"]]
+    d["items"][1]["file"] = ""
+    d["used"] = [u for u in d["used"]
+                 if u != "eyes-closed-mouth-half"]
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["ok"] is True
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    assert result["avatar_package_ready"] is True
+    assert [f["code"] for f in result["findings"]] == [
+        "avatar-package-item-no-file",
+        "avatar-package-unused"]
+
+
+def test_avatar_package_missing_expression_blocks():
+    from film_check import (avatar_package_check,
+                            avatar_package_plan)
+    d = _avatar_package_good()
+    d["expressions"] = [e for e in d["expressions"]
+                        if e["name"] != "eyes-closed-mouth-open"]
+    d["used"] = [u for u in d["used"]
+                 if u != "eyes-closed-mouth-open"]
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-missing"
+    assert result["avatar_package_ready"] is False
+    assert result["complete"] is False
+
+
+def test_avatar_package_canvas_mismatch_blocks():
+    from film_check import (avatar_package_check,
+                            avatar_package_plan)
+    d = _avatar_package_good()
+    d["expressions"] = [dict(e) for e in d["expressions"]]
+    by = {e["name"]: e for e in d["expressions"]}
+    by["eyes-open-mouth-half"]["width"] = 500
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-canvas-mismatch"
+    assert result["avatar_package_ready"] is False
+    # A PNG with no size at all is a different error.
+    d = _avatar_package_good()
+    d["expressions"] = [dict(e) for e in d["expressions"]]
+    by = {e["name"]: e for e in d["expressions"]}
+    by["eyes-open-mouth-half"]["width"] = None
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-no-size"
+    assert result["avatar_package_ready"] is False
+
+
+def test_avatar_package_no_hair_blocks():
+    from film_check import (avatar_package_check,
+                            avatar_package_plan)
+    d = _avatar_package_good()
+    d["hair"] = {"back": dict(d["hair"]["back"])}
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-no-front-hair"
+    assert result["avatar_package_ready"] is False
+    # A hair PNG with no file is a different error.
+    d = _avatar_package_good()
+    d["hair"] = {"front": dict(d["hair"]["front"]),
+                 "back": dict(d["hair"]["back"])}
+    d["hair"]["back"]["file"] = ""
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-no-file"
+    assert result["avatar_package_ready"] is False
+
+
+def test_avatar_package_landmark_blocks():
+    from film_check import (avatar_package_check,
+                            avatar_package_plan)
+
+    def check(settings):
+        d = _avatar_package_good()
+        d["settings"] = dict(d["settings"])
+        d["settings"].update(settings)
+        return avatar_package_check(avatar_package_plan(d))
+
+    d = _avatar_package_good()
+    d["settings"] = dict(d["settings"])
+    del d["settings"]["nose"]
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-no-landmark"
+    result = check({"eye_left": [0.38, 1.20]})
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-landmark-range"
+    result = check({"mouth": [0.50, 0.50]})
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-mouth-order"
+    result = check({"neck_pivot": [0.50, 0.70]})
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-neck-order"
+    result = check({"eye_left": [0.70, 0.40]})
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-eye-order"
+
+
+def test_avatar_package_bad_format_blocks():
+    from film_check import (avatar_package_check,
+                            avatar_package_plan)
+    d = _avatar_package_good()
+    d["package"] = dict(d["package"])
+    d["package"]["format"] = "zip"
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-bad-format"
+    assert result["avatar_package_ready"] is False
+    d = _avatar_package_good()
+    d["package"] = dict(d["package"])
+    d["package"]["version"] = "2"
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-bad-version"
+    d = _avatar_package_good()
+    d["package"] = dict(d["package"])
+    d["package"]["name"] = ""
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-no-name"
+
+
+def test_avatar_package_external_blocks():
+    from film_check import (avatar_package_check,
+                            avatar_package_plan)
+    d = _avatar_package_good()
+    d["external"] = ["C:/avatars/other.png"]
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-external"
+    assert result["avatar_package_ready"] is False
+    d = _avatar_package_good()
+    d["used"] = list(d["used"]) + ["eyes-open-mouth-grin"]
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-used-unknown"
+
+
+def test_avatar_package_item_no_file_warns():
+    from film_check import (avatar_package_check,
+                            avatar_package_plan)
+    d = _avatar_package_good()
+    d["items"] = [dict(i) for i in d["items"]]
+    d["items"][1]["file"] = ""
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "avatar-package-item-no-file"
+    assert result["avatar_package_ready"] is True
+
+
+def test_avatar_package_acceptance_waives_but_completeness_gates_ready():
+    from film_check import (avatar_package_check,
+                            avatar_package_plan)
+    d = _avatar_package_good()
+    d["expressions"] = [dict(e) for e in d["expressions"]]
+    by = {e["name"]: e for e in d["expressions"]}
+    by["eyes-open-mouth-half"]["width"] = 500
+    d["accepted"] = [{"code": "avatar-package-canvas-mismatch",
+                      "reason": "the half-open mouth is a "
+                      "cropped variant for this shot only"}]
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["avatar-package-canvas-mismatch"]
+    assert result["avatar_package_ready"] is True
+    # Acceptance waives the error but never completeness: a
+    # film missing an expression is not ready even with the
+    # finding waived.
+    d = _avatar_package_good()
+    d["expressions"] = [e for e in d["expressions"]
+                        if e["name"] != "eyes-closed-mouth-open"]
+    d["used"] = [u for u in d["used"]
+                 if u != "eyes-closed-mouth-open"]
+    d["accepted"] = [{"code": "avatar-package-missing",
+                      "reason": "the closed-eyes open-mouth "
+                      "shot is never used in this reel"}]
+    result = avatar_package_check(avatar_package_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["avatar-package-missing"]
+    assert result["avatar_package_ready"] is False
+    assert result["complete"] is False
+
+
+def test_avatar_package_wired_good_passes_bad_blocks():
+    from film_check import avatar_package_plan
+    plan = avatar_package_plan(_avatar_package_good())
+    report = check_report(_rel_board(),
+                          avatar_package={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = avatar_package_plan(_avatar_package_bad())
+    report = check_report(_rel_board(),
+                          avatar_package={"plan": bad})
+    assert not report["passed"] and report["errors"] == 12
+    assert all(f["rule"] == "avatar_package"
+               for f in report["findings"])
+
+
+def test_avatar_package_rejects_non_bundle():
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            avatar_package={"expressions": []})
+    _raises(ValueError, "not a avatar_package_plan dict",
+            check_report, _rel_board(),
+            avatar_package={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [
