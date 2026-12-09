@@ -363,6 +363,22 @@ __all__ = [
     "LIP_SYNC_BLINK_MIN_S",
     "LIP_SYNC_BLINK_MAX_S",
     "LIP_SYNC_BLINK_GAP_S",
+    # expression-sheet gate (PachiPakuGen model, 2026-12-09).
+    "expression_sheet_plan",
+    "expression_sheet_check",
+    "expression_sheet_report",
+    "expression_sheet_text",
+    "expression_sheet_coverage",
+    "EXPRESSION_SHEET_GUARANTEES",
+    "EXPRESSION_SHEET_NAMES",
+    "EXPRESSION_SHEET_VOWEL_BOXES",
+    "EXPRESSION_SHEET_ALIGN_TOL",
+    "EXPRESSION_SHEET_ALIGN_WARN",
+    "EXPRESSION_SHEET_DISTINCT_TOL",
+    "EXPRESSION_SHEET_EDGE_WARN",
+    "EXPRESSION_SHEET_EYE_CLOSED_MAX",
+    "EXPRESSION_SHEET_EYE_OPEN_MIN",
+    "EXPRESSION_SHEET_MOUTH_CLOSED_MAX",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -8842,6 +8858,577 @@ def lip_sync_coverage():
                  "blinks is the characters_v23 / film_motion "
                  "job"}]}
 
+
+# --- expression-sheet gate (PachiPakuGen model, 2026-12-09) ----------------
+# PachiPakuGen turns one standing-character illustration into
+# SpriTalk animation materials from seven expression sheets
+# prepared first: eyes-closed, mouth-closed, and one mouth per
+# vowel — a/i/u/e/o. The seven sheets are the minimal
+# lip-sync/blink input set: the blink reads the eyes-closed
+# sheet, the mouth reads the five vowel sheets, and the
+# mouth-closed sheet is the rest pose. Model + contract only,
+# no code copied.
+EXPRESSION_SHEET_GUARANTEES = (
+    ("complete", "all seven sheets are present — eyes-closed, "
+     "mouth-closed, and one mouth per vowel a/i/u/e/o — with "
+     "no unknown or duplicated sheet"),
+    ("aligned", "the eye and mouth anchors sit at the same "
+     "place on every sheet, so the character never drifts "
+     "when the expression changes"),
+    ("distinct", "every vowel mouth differs from the closed "
+     "mouth and from every other vowel mouth"),
+    ("vowel_shape", "each vowel sheet's mouth shape matches "
+     "its vowel — a widest open, e mid-open and wide, i wide, "
+     "o round and open, u small and round — and the closed "
+     "mouth is shut"),
+    ("blink", "the eyes-closed sheet's eyes are shut and "
+     "every other sheet's eyes are open"),
+    ("coverage", "every vowel the track needs has a sheet, "
+     "and every sheet is used by the track"),
+)
+
+# The seven canonical sheets, in PachiPakuGen order.
+EXPRESSION_SHEET_NAMES = ("eyes_closed", "mouth_closed",
+                          "mouth_a", "mouth_i", "mouth_u",
+                          "mouth_e", "mouth_o")
+# Vowel -> mouth box (open_min, open_max, width_min, width_max),
+# all in 0..1 of the mouth's own size: a opens widest, e is
+# mid-open and wide, i is wide and shallow, o is round and
+# open, u is small and round. The box centres sit at least
+# 0.15 apart in (open, width) from every other vowel and from
+# the closed mouth, so two vowels never share a shape.
+EXPRESSION_SHEET_VOWEL_BOXES = {
+    "a": (0.70, 1.00, 0.50, 0.90),
+    "e": (0.40, 0.70, 0.60, 1.00),
+    "i": (0.20, 0.50, 0.70, 1.00),
+    "o": (0.40, 0.80, 0.30, 0.60),
+    "u": (0.05, 0.35, 0.30, 0.60),
+}
+EXPRESSION_SHEET_ALIGN_TOL = 0.02
+EXPRESSION_SHEET_ALIGN_WARN = 0.01
+EXPRESSION_SHEET_DISTINCT_TOL = 0.15
+EXPRESSION_SHEET_EDGE_WARN = 0.05
+EXPRESSION_SHEET_EYE_CLOSED_MAX = 0.10
+EXPRESSION_SHEET_EYE_OPEN_MIN = 0.70
+EXPRESSION_SHEET_MOUTH_CLOSED_MAX = 0.10
+
+
+def _expression_sheet_vowel(name):
+    """The vowel a mouth sheet draws, or None (eyes_closed and
+    mouth_closed draw no vowel)."""
+    if not isinstance(name, str):
+        return None
+    if name.startswith("mouth_"):
+        v = name[len("mouth_"):]
+        if v in EXPRESSION_SHEET_VOWEL_BOXES:
+            return v
+    return None
+
+
+def _expression_sheet_raw_findings(d):
+    """Raw findings before acceptance is applied, plus whether
+    the set is complete (all seven sheets, each once) and
+    whether the track uses at least one sheet (acceptance
+    waives by exact code, so the raw list decides which codes
+    are real)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    if not str(film.get("name", "") or "").strip():
+        add("expression-sheet-no-film", "error",
+            "no film name is declared",
+            "name the film this check reads", "complete")
+    character = d.get("character")
+    character = character if isinstance(character, dict) else {}
+    if not str(character.get("name", "") or "").strip():
+        add("expression-sheet-no-character", "error",
+            "no character name is declared",
+            "name the character whose sheets these are",
+            "complete")
+    raw_sheets = d.get("sheets")
+    raw_sheets = raw_sheets if isinstance(raw_sheets, list) else []
+    sheets = []
+    for s in raw_sheets:
+        s = s if isinstance(s, dict) else {}
+        sheets.append({
+            "name": s.get("name"),
+            "eye_open": _seek_t_num(s.get("eye_open")),
+            "mouth_open": _seek_t_num(s.get("mouth_open")),
+            "mouth_width": _seek_t_num(s.get("mouth_width")),
+            "eye_x": _seek_t_num(s.get("eye_x")),
+            "eye_y": _seek_t_num(s.get("eye_y")),
+            "mouth_x": _seek_t_num(s.get("mouth_x")),
+            "mouth_y": _seek_t_num(s.get("mouth_y")),
+        })
+    by_name = {}
+    for s in sheets:
+        by_name.setdefault(s["name"], []).append(s)
+    missing = [n for n in EXPRESSION_SHEET_NAMES
+               if n not in by_name]
+    for n in missing:
+        add("expression-sheet-missing", "error",
+            "the %s sheet is missing" % n,
+            "draw all seven sheets: eyes-closed, "
+            "mouth-closed and one mouth per vowel",
+            "complete")
+    for s in sheets:
+        if s["name"] not in EXPRESSION_SHEET_NAMES:
+            add("expression-sheet-unknown", "error",
+                "sheet %r is not one of the seven expression "
+                "sheets" % (s["name"],),
+                "name sheets eyes_closed, mouth_closed, "
+                "mouth_a, mouth_i, mouth_u, mouth_e, "
+                "mouth_o", "complete")
+    duplicates = [n for n, g in by_name.items() if len(g) > 1]
+    for n in duplicates:
+        add("expression-sheet-duplicate", "error",
+            "the %s sheet is declared %d times"
+            % (n, len(by_name[n])),
+            "declare each sheet once", "complete")
+    complete = not missing and not duplicates
+
+    def bad_number(sheet, field, guarantee):
+        v = sheet[field]
+        if v is None or not 0.0 <= v <= 1.0:
+            add("expression-sheet-bad-number", "error",
+                "the %s sheet has no usable %s (%r)"
+                % (sheet["name"], field, v),
+                "measure every sheet value in 0..1",
+                guarantee)
+            return True
+        return False
+
+    def usable(sheet, *fields):
+        return all(sheet[f] is not None
+                   and 0.0 <= sheet[f] <= 1.0 for f in fields)
+
+    first = {}
+    for n in EXPRESSION_SHEET_NAMES:
+        if n in by_name:
+            first[n] = by_name[n][0]
+    for s in sheets:
+        bad_number(s, "eye_open", "blink")
+        bad_number(s, "mouth_open", "vowel_shape")
+        bad_number(s, "mouth_width", "vowel_shape")
+        bad_number(s, "eye_x", "aligned")
+        bad_number(s, "eye_y", "aligned")
+        bad_number(s, "mouth_x", "aligned")
+        bad_number(s, "mouth_y", "aligned")
+    reference = first.get("eyes_closed") \
+        or next(iter(first.values()), None)
+    if reference is not None \
+            and usable(reference, "eye_x", "eye_y",
+                       "mouth_x", "mouth_y"):
+        for n, s in first.items():
+            if s is reference:
+                continue
+            if not usable(s, "eye_x", "eye_y",
+                          "mouth_x", "mouth_y"):
+                continue
+            drift = max(abs(s[f] - reference[f])
+                        for f in ("eye_x", "eye_y",
+                                  "mouth_x", "mouth_y"))
+            if drift > EXPRESSION_SHEET_ALIGN_TOL:
+                add("expression-sheet-anchor-drift", "error",
+                    "the %s sheet's anchors drift %.3f from "
+                    "the eyes-closed sheet — past the %.2f "
+                    "limit" % (n, drift,
+                               EXPRESSION_SHEET_ALIGN_TOL),
+                    "draw every sheet on the same anchors",
+                    "aligned")
+            elif drift > EXPRESSION_SHEET_ALIGN_WARN:
+                add("expression-sheet-anchor-near", "warning",
+                    "the %s sheet's anchors drift %.3f — "
+                    "close to the %.2f limit"
+                    % (n, drift, EXPRESSION_SHEET_ALIGN_TOL),
+                    "keep every sheet on the same anchors",
+                    "aligned")
+    mouths = []
+    for n, s in first.items():
+        if n.startswith("mouth_") and usable(
+                s, "mouth_open", "mouth_width"):
+            mouths.append((n, s["mouth_open"],
+                           s["mouth_width"]))
+    for i, (n1, o1, w1) in enumerate(mouths):
+        for n2, o2, w2 in mouths[i + 1:]:
+            dist = ((o1 - o2) ** 2 + (w1 - w2) ** 2) ** 0.5
+            if dist < EXPRESSION_SHEET_DISTINCT_TOL:
+                add("expression-sheet-not-distinct", "error",
+                    "the %s and %s mouths sit %.2f apart in "
+                    "(open, width) — under the %.2f minimum"
+                    % (n1, n2, dist,
+                       EXPRESSION_SHEET_DISTINCT_TOL),
+                    "draw each vowel mouth visibly different "
+                    "from the closed mouth and from every "
+                    "other vowel", "distinct")
+    for n, s in first.items():
+        v = _expression_sheet_vowel(n)
+        if v is None or not usable(s, "mouth_open",
+                                   "mouth_width"):
+            continue
+        lo_o, hi_o, lo_w, hi_w = \
+            EXPRESSION_SHEET_VOWEL_BOXES[v]
+        o, w = s["mouth_open"], s["mouth_width"]
+        if not (lo_o <= o <= hi_o and lo_w <= w <= hi_w):
+            add("expression-sheet-vowel-shape", "error",
+                "the %s mouth is (open %.2f, width %.2f), "
+                "outside the %s box (open %.2f-%.2f, width "
+                "%.2f-%.2f)"
+                % (n, o, w, v, lo_o, hi_o, lo_w, hi_w),
+                "draw the %s mouth inside its vowel box"
+                % v, "vowel_shape")
+        elif min(o - lo_o, hi_o - o, w - lo_w, hi_w - w) \
+                < EXPRESSION_SHEET_EDGE_WARN - 1e-9:
+            add("expression-sheet-vowel-edge", "warning",
+                "the %s mouth sits within %.2f of its vowel "
+                "box edge" % (n, EXPRESSION_SHEET_EDGE_WARN),
+                "keep vowel mouths clear of their box edges",
+                "vowel_shape")
+    closed = first.get("mouth_closed")
+    if closed is not None and usable(closed, "mouth_open"):
+        if closed["mouth_open"] > EXPRESSION_SHEET_MOUTH_CLOSED_MAX:
+            add("expression-sheet-mouth-not-closed", "error",
+                "the mouth-closed sheet's mouth is open %.2f "
+                "— past the %.2f limit"
+                % (closed["mouth_open"],
+                   EXPRESSION_SHEET_MOUTH_CLOSED_MAX),
+                "shut the mouth on the mouth-closed sheet",
+                "vowel_shape")
+    eyes_closed = first.get("eyes_closed")
+    if eyes_closed is not None and usable(eyes_closed,
+                                          "eye_open"):
+        if eyes_closed["eye_open"] \
+                > EXPRESSION_SHEET_EYE_CLOSED_MAX:
+            add("expression-sheet-eyes-not-closed", "error",
+                "the eyes-closed sheet's eyes are open %.2f "
+                "— past the %.2f limit"
+                % (eyes_closed["eye_open"],
+                   EXPRESSION_SHEET_EYE_CLOSED_MAX),
+                "shut the eyes on the eyes-closed sheet",
+                "blink")
+    for n, s in first.items():
+        if n == "eyes_closed" \
+                or n not in EXPRESSION_SHEET_NAMES:
+            continue
+        if not usable(s, "eye_open"):
+            continue
+        if s["eye_open"] < EXPRESSION_SHEET_EYE_OPEN_MIN:
+            add("expression-sheet-eyes-not-open", "error",
+                "the %s sheet's eyes are open %.2f — under "
+                "the %.2f minimum"
+                % (n, s["eye_open"],
+                   EXPRESSION_SHEET_EYE_OPEN_MIN),
+                "keep the eyes open on every sheet but "
+                "eyes-closed", "blink")
+    vowels = []
+    for v in d.get("vowels", []) or []:
+        v = v if isinstance(v, dict) else {}
+        vowels.append({"vowel": v.get("vowel"),
+                       "key": _lip_sync_vowel_key(
+                           v.get("vowel"))})
+    for v in vowels:
+        if v["key"] is None:
+            add("expression-sheet-unknown-vowel", "error",
+                "the track needs vowel %r, which is not a "
+                "vowel (a, e, i, o, u)"
+                % (v["vowel"],),
+                "declare only the five vowels", "coverage")
+        elif "mouth_%s" % v["key"] not in first:
+            add("expression-sheet-vowel-uncovered", "error",
+                "the track needs the %s vowel but the "
+                "mouth_%s sheet is missing"
+                % (v["key"], v["key"]),
+                "draw the mouth_%s sheet" % v["key"],
+                "coverage")
+    used = d.get("used")
+    used = used if isinstance(used, list) else []
+    used = [u for u in used if isinstance(u, str)]
+    for u in used:
+        if u not in EXPRESSION_SHEET_NAMES:
+            add("expression-sheet-used-unknown", "error",
+                "the track uses sheet %r, which is not one "
+                "of the seven expression sheets" % (u,),
+                "use only the seven expression sheets",
+                "coverage")
+    used_present = any(u in EXPRESSION_SHEET_NAMES
+                       for u in used)
+    for n in EXPRESSION_SHEET_NAMES:
+        if n in first and n not in used:
+            add("expression-sheet-unused", "warning",
+                "the %s sheet is never used by the track"
+                % n,
+                "use every sheet, or drop it from the set",
+                "coverage")
+    return findings, complete, used_present
+
+
+def _expression_sheet_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives completeness or use —
+    ``expression_sheet_ready`` still needs all seven sheets
+    and at least one used sheet."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("expression-sheet-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("expression-sheet-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "render" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _expression_sheet_evaluate(d):
+    """Final findings, waived codes and the completeness/use
+    flags for an expression-sheet dict (shared by the plan
+    and the check, so the check re-derives them instead of
+    trusting the plan's own list)."""
+    raw, complete, used_present = \
+        _expression_sheet_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _expression_sheet_apply_accepted(raw, accepted)
+    return final, waived, complete, used_present
+
+
+def _expression_sheet_findings(d):
+    """Final findings for an expression-sheet dict (plan/check
+    shape)."""
+    return _expression_sheet_evaluate(d)[0]
+
+
+def _expression_sheet_normalise(d):
+    """Normalise a raw expression-sheet dict into the plan's
+    stored shape; findings are computed from this shape,
+    never from the raw dict, so the check can re-derive them.
+    A missing film, character or sheet stays an empty dict or
+    an empty list, so the missing-record error still fires."""
+    if not isinstance(d, dict):
+        raise ValueError("expression_sheet must be a dict")
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    character = d.get("character")
+    character = character if isinstance(character, dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    sheets = []
+    for s in d.get("sheets", []) or []:
+        s = s if isinstance(s, dict) else {}
+        sheets.append({
+            "name": s.get("name"),
+            "eye_open": _seek_t_num(s.get("eye_open")),
+            "mouth_open": _seek_t_num(s.get("mouth_open")),
+            "mouth_width": _seek_t_num(s.get("mouth_width")),
+            "eye_x": _seek_t_num(s.get("eye_x")),
+            "eye_y": _seek_t_num(s.get("eye_y")),
+            "mouth_x": _seek_t_num(s.get("mouth_x")),
+            "mouth_y": _seek_t_num(s.get("mouth_y")),
+        })
+    vowels = []
+    for v in d.get("vowels", []) or []:
+        v = v if isinstance(v, dict) else {}
+        vowels.append({"vowel": v.get("vowel")})
+    used = d.get("used")
+    used = used if isinstance(used, list) else []
+    used = [u for u in used if isinstance(u, str)]
+    return {
+        "film": {"name": film.get("name")},
+        "character": {"name": character.get("name")},
+        "sheets": sheets,
+        "vowels": vowels,
+        "used": used,
+        "accepted": accepted}
+
+
+def expression_sheet_plan(d):
+    """Plan the expression-sheet gate for a code-drawn scene
+    (PachiPakuGen model: one standing-character illustration
+    is turned into SpriTalk animation materials from seven
+    expression sheets — eyes-closed, mouth-closed, and one
+    mouth per vowel a/i/u/e/o; model + contract only, no code
+    copied).
+
+    ``d`` is a dict: {"film": {"name"}, "character": {"name"},
+    "sheets": [{"name", "eye_open", "mouth_open",
+    "mouth_width", "eye_x", "eye_y", "mouth_x", "mouth_y"}]
+    (every value in 0..1 of the frame; "name" is one of
+    eyes_closed, mouth_closed, mouth_a, mouth_i, mouth_u,
+    mouth_e, mouth_o), "vowels": [{"vowel"}] (the vowels the
+    lip-sync track needs — a, e, i, o or u, an Arabic long
+    vowel or haraka maps to a/i/u), "used": [sheet names the
+    lip-sync track actually uses], "accepted": [{"code",
+    "reason"}]}. All seven sheets must be present, each once,
+    with no unknown sheet; the eye and mouth anchors must sit
+    at the same place on every sheet (drift past 0.02 is an
+    error, past 0.01 warns); every vowel mouth must differ
+    from the closed mouth and from every other vowel mouth by
+    at least 0.15 in (open, width); each vowel mouth must fall
+    inside its vowel's (open, width) box (a widest open, e
+    mid-open and wide, i wide, o round and open, u small and
+    round — sitting within 0.05 of a box edge warns) and the
+    mouth-closed sheet's mouth must be shut (open at most
+    0.10); the eyes-closed sheet's eyes must be shut (open at
+    most 0.10) and every other sheet's eyes open (at least
+    0.70); every vowel the track needs must have a sheet, and
+    every sheet must be used by the track (an unused sheet
+    warns). Errors block accepting the film. A finding is
+    waived only when an acceptance names its exact code with
+    a reason; ``expression_sheet_ready`` is true only when
+    there are no errors AND all seven sheets are present AND
+    the track uses at least one sheet — auto checks alone
+    never accept a film with no sheets or no track.
+
+    This gate checks the declared contract evidence; it does
+    not measure artwork itself. The sheet measurements in the
+    demo are generated from the vowel boxes by a probe, not
+    hand-declared: the probe takes each vowel box's centre,
+    so a wrong probe centre is caught by the gate's own box
+    table, not hidden by it.
+    """
+    normalised = _expression_sheet_normalise(d)
+    findings, waived, complete, used_present = \
+        _expression_sheet_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "expression_sheet", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "expression_sheet_ready": errors == 0 and complete
+        and used_present,
+        "complete": complete,
+        "used_present": used_present})
+    return normalised
+
+
+def expression_sheet_check(plan):
+    """Validate an :func:`expression_sheet_plan` dict;
+    findings are re-derived from the stored expression-sheet
+    dict, never trusted from the plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "expression_sheet":
+        raise ValueError("not a expression_sheet_plan dict")
+    findings, waived, complete, used_present = \
+        _expression_sheet_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "expression_sheet_ready": errors == 0 and complete
+            and used_present,
+            "complete": complete,
+            "used_present": used_present,
+            "coverage": expression_sheet_coverage()}
+
+
+def expression_sheet_report(plan):
+    """Gate result + per-code counts for one expression-sheet
+    plan."""
+    result = expression_sheet_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = expression_sheet_text(plan)
+    return result
+
+
+def expression_sheet_text(plan):
+    """One-line summary + one line per finding."""
+    result = expression_sheet_check(plan)
+    lines = ["expression_sheet: %d error(s), %d warning(s), "
+             "expression_sheet_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["expression_sheet_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def expression_sheet_coverage():
+    """The six expression-sheet guarantees, all enforced by
+    this gate, plus the honest pipeline coverage behind them:
+    the gate checks that all seven sheets are present, each
+    once, that the anchors sit at the same place on every
+    sheet, that every vowel mouth differs from the closed
+    mouth and from every other vowel mouth, that each vowel
+    mouth falls inside its vowel's (open, width) box and the
+    closed mouth is shut, that the eyes-closed sheet's eyes
+    are shut and every other sheet's eyes are open, and that
+    every vowel the track needs has a sheet and every sheet
+    is used. It does not measure artwork itself (the sheet
+    measurements are declared, not read off the drawings —
+    measuring mouth geometry from artwork is the
+    film_character / characters_v23 job) and it does not draw
+    anything (drawing the seven sheets is the film_character
+    / characters_v23 job)."""
+    return {"total": len(EXPRESSION_SHEET_GUARANTEES),
+            "enforced": len(EXPRESSION_SHEET_GUARANTEES),
+            "guarantees": [g[0] for g in EXPRESSION_SHEET_GUARANTEES],
+            "pipeline": [
+                {"stage": "complete", "status": "covered",
+                 "note": "all seven sheets are present, each "
+                 "once, with no unknown sheet"},
+                {"stage": "aligned", "status": "covered",
+                 "note": "the eye and mouth anchors sit at the "
+                 "same place on every sheet"},
+                {"stage": "distinct", "status": "covered",
+                 "note": "every vowel mouth differs from the "
+                 "closed mouth and from every other vowel "
+                 "mouth"},
+                {"stage": "vowel_shape", "status": "covered",
+                 "note": "each vowel mouth falls inside its "
+                 "vowel's (open, width) box and the closed "
+                 "mouth is shut"},
+                {"stage": "blink", "status": "covered",
+                 "note": "the eyes-closed sheet's eyes are "
+                 "shut and every other sheet's eyes are open"},
+                {"stage": "coverage", "status": "covered",
+                 "note": "every vowel the track needs has a "
+                 "sheet and every sheet is used"},
+                {"stage": "measure", "status": "new",
+                 "note": "the gate trusts declared sheet "
+                 "measurements; measuring mouth geometry from "
+                 "artwork is the film_character / "
+                 "characters_v23 job"},
+                {"stage": "draw", "status": "new",
+                 "note": "the gate checks the expression-sheet "
+                 "contract only; drawing the seven sheets is "
+                 "the film_character / characters_v23 job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -8870,7 +9457,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      two_gate_approval=None,
                      seek_t_contract=None,
                      cartoon_timing=None,
-                     lip_sync=None):
+                     lip_sync=None,
+                     expression_sheet=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -9245,6 +9833,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
     spaced from the next blink — ``lip_sync_ready`` is true
     only when there are no errors AND at least one vowel and
     at least one mouth segment are declared.
+    ``expression_sheet`` is a dict with a ``plan`` (an
+    :func:`expression_sheet_plan` dict); when given, the
+    expression-sheet gate applies: all seven sheets are
+    present, each once, the eye and mouth anchors sit at the
+    same place on every sheet, every vowel mouth differs from
+    the closed mouth and from every other vowel mouth, each
+    vowel mouth falls inside its vowel's (open, width) box
+    and the closed mouth is shut, the eyes-closed sheet's
+    eyes are shut and every other sheet's eyes are open, and
+    every vowel the track needs has a sheet and every sheet
+    is used — ``expression_sheet_ready`` is true only when
+    there are no errors AND all seven sheets are present AND
+    the track uses at least one sheet.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -9747,6 +10348,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if expression_sheet is not None:
+        bundle = expression_sheet
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "expression_sheet must be a dict with a plan")
+        for finding in expression_sheet_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "expression_sheet", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -9780,7 +10393,8 @@ def check_report(board, layers=(), shot_tests=None,
                  two_gate_approval=None,
                  seek_t_contract=None,
                  cartoon_timing=None,
-                 lip_sync=None) -> dict:
+                 lip_sync=None,
+                 expression_sheet=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -9829,7 +10443,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 two_gate_approval=two_gate_approval,
                                 seek_t_contract=seek_t_contract,
                                 cartoon_timing=cartoon_timing,
-                                lip_sync=lip_sync)
+                                lip_sync=lip_sync,
+                                expression_sheet=expression_sheet)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
