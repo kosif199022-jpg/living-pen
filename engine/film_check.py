@@ -347,6 +347,22 @@ __all__ = [
     "CARTOON_TIMING_EASES",
     "CARTOON_TIMING_ANTICIPATION_DIST",
     "CARTOON_TIMING_STILL_HOLD_WARN_S",
+    # lip-sync gate (Keshin2D model, 2026-12-09).
+    "lip_sync_plan",
+    "lip_sync_check",
+    "lip_sync_report",
+    "lip_sync_text",
+    "lip_sync_coverage",
+    "LIP_SYNC_GUARANTEES",
+    "LIP_SYNC_VISEMES",
+    "LIP_SYNC_VOWEL_VISEME",
+    "LIP_SYNC_ARABIC_VOWEL",
+    "LIP_SYNC_BOUNDARY_TOL_S",
+    "LIP_SYNC_HOLD_WARN_S",
+    "LIP_SYNC_MAX_HOLD_S",
+    "LIP_SYNC_BLINK_MIN_S",
+    "LIP_SYNC_BLINK_MAX_S",
+    "LIP_SYNC_BLINK_GAP_S",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -8154,6 +8170,678 @@ def cartoon_timing_coverage():
                  "job"}]}
 
 
+# --- lip-sync gate (Keshin2D vowel-driven lip-sync model, 2026-12-09) ---
+LIP_SYNC_GUARANTEES = (
+    ("visemes", "every mouth segment uses a viseme from the "
+     "character's declared set, and the mouth track covers "
+     "the whole scene with no gaps or overlaps"),
+    ("vowel_match", "the mouth shape over each spoken vowel "
+     "matches that vowel (a -> open, e/i -> wide, o/u -> "
+     "round)"),
+    ("boundaries", "every mouth-shape change lands on a "
+     "phoneme boundary — a letter of a spoken word, a vowel "
+     "edge or a silence edge"),
+    ("silence", "the mouth is closed during silence"),
+    ("hold", "no single mouth shape is held past the "
+     "frozen-mouth limit"),
+    ("blink", "every blink is a short closed-eye morph, "
+     "spaced from the next blink"),
+)
+
+# The Pen's viseme set (characters_v23.VISEMES): the five
+# visible mouth shapes a drawn character can hold.
+LIP_SYNC_VISEMES = ("closed", "open", "wide", "round", "teeth")
+# Keshin2D vowel -> mouth shape: a opens, e/i widen, o/u round.
+LIP_SYNC_VOWEL_VISEME = {"a": "open", "e": "wide", "i": "wide",
+                         "o": "round", "u": "round"}
+# Arabic vowel letters and harakat, normalised to a/i/u.
+LIP_SYNC_ARABIC_VOWEL = {"َ": "a", "ِ": "i", "ُ": "u", "ا": "a",
+                         "ى": "i", "ي": "i", "و": "u", "ؤ": "u",
+                         "إ": "i", "أ": "a", "آ": "a"}
+LIP_SYNC_BOUNDARY_TOL_S = 0.05
+LIP_SYNC_HOLD_WARN_S = 0.6
+LIP_SYNC_MAX_HOLD_S = 0.8
+LIP_SYNC_BLINK_MIN_S = 0.08
+LIP_SYNC_BLINK_MAX_S = 0.5
+LIP_SYNC_BLINK_GAP_S = 0.3
+
+
+def _lip_sync_vowel_key(vowel):
+    """Normalise a vowel label to one of a/e/i/o/u, or None
+    when the label names no vowel (an Arabic long vowel or
+    haraka maps to its short vowel; a bare letter maps to
+    itself)."""
+    if not isinstance(vowel, str):
+        return None
+    v = vowel.strip().casefold()
+    if v in LIP_SYNC_ARABIC_VOWEL:
+        return LIP_SYNC_ARABIC_VOWEL[v]
+    if len(v) == 1 and v in LIP_SYNC_VOWEL_VISEME:
+        return v
+    return None
+
+
+def _lip_sync_letter_bounds(words):
+    """Phoneme boundary times from the spoken words: letters
+    share each word's span evenly (the characters_v23
+    viseme_track convention), so every letter start — and
+    every word end — is a boundary a mouth change may land
+    on. Words without letters contribute no bounds."""
+    bounds = []
+    for w in words or []:
+        w = w if isinstance(w, dict) else {}
+        start = _seek_t_num(w.get("start"))
+        end = _seek_t_num(w.get("end"))
+        word = w.get("word")
+        if start is None or end is None or end <= start \
+                or not isinstance(word, str):
+            continue
+        letters = [c for c in word if c.isalpha()]
+        if not letters:
+            continue
+        step = (end - start) / len(letters)
+        bounds.extend(start + k * step
+                      for k in range(len(letters)))
+        bounds.append(end)
+    return sorted(bounds)
+
+
+def _lip_sync_raw_findings(d):
+    """Raw findings before acceptance is applied, plus
+    whether any vowel and any mouth segment is declared
+    (acceptance waives by exact code, so the raw list
+    decides which codes are real)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    if not str(film.get("name", "") or "").strip():
+        add("lip-sync-no-film", "error",
+            "no film name is declared",
+            "name the film this check reads", "visemes")
+    character = d.get("character")
+    character = character if isinstance(character, dict) else {}
+    if not str(character.get("name", "") or "").strip():
+        add("lip-sync-no-character", "error",
+            "no character name is declared",
+            "name the character whose mouth this checks",
+            "visemes")
+    declared = character.get("visemes")
+    declared = declared if isinstance(declared, list) else []
+    declared = [v for v in declared if isinstance(v, str)]
+    if not declared:
+        add("lip-sync-no-visemes", "error",
+            "no viseme set is declared for the character",
+            "declare the character's visemes (closed, open, "
+            "wide, round, teeth)", "visemes")
+    for v in declared:
+        if v not in LIP_SYNC_VISEMES:
+            add("lip-sync-bad-viseme-set", "error",
+                "the declared viseme set names %r, which is "
+                "not a viseme (closed, open, wide, round, "
+                "teeth)" % v,
+                "declare only the five visemes", "visemes")
+    scene = d.get("scene")
+    scene = scene if isinstance(scene, dict) else {}
+    fps = _seek_t_num(scene.get("fps"))
+    if fps is None or fps <= 0:
+        add("lip-sync-no-fps", "error",
+            "no fps is declared",
+            "declare the frame rate", "visemes")
+        fps = None
+    duration = _seek_t_num(scene.get("duration"))
+    if duration is None or duration <= 0:
+        add("lip-sync-no-duration", "error",
+            "no duration is declared",
+            "declare the scene duration in seconds", "visemes")
+        duration = None
+    frames = _seek_t_int(scene.get("frame_count"))
+    if frames is None:
+        add("lip-sync-no-frame-count", "error",
+            "no frame count is declared",
+            "declare the frame count — it must equal duration "
+            "x fps", "visemes")
+    elif fps is not None and duration is not None \
+            and frames != round(duration * fps):
+        add("lip-sync-frame-count", "error",
+            "the frame count is %d, not %d (duration %.2f s "
+            "x %.2f fps)"
+            % (frames, round(duration * fps), duration, fps),
+            "declare the frame count that duration x fps "
+            "gives", "visemes")
+    tol = LIP_SYNC_BOUNDARY_TOL_S
+
+    def time_outside(t):
+        return duration is not None and (t < 0 or t > duration)
+
+    mouth = []
+    for m in d.get("mouth", []) or []:
+        m = m if isinstance(m, dict) else {}
+        mouth.append({"start": _seek_t_num(m.get("start")),
+                      "end": _seek_t_num(m.get("end")),
+                      "viseme": m.get("viseme")})
+    if not mouth:
+        add("lip-sync-no-mouth", "error",
+            "no mouth track is declared",
+            "declare the mouth segments with their visemes",
+            "visemes")
+    mouth.sort(key=lambda s: (s["start"] is None,
+                              s["start"] or 0.0))
+    for m in mouth:
+        start, end = m["start"], m["end"]
+        if start is None or end is None or end <= start:
+            add("lip-sync-bad-segment", "error",
+                "a mouth segment has no usable start/end "
+                "(start %r, end %r)" % (start, end),
+                "declare every mouth segment with start < end",
+                "visemes")
+            continue
+        if time_outside(start) or time_outside(end):
+            add("lip-sync-time-outside", "error",
+                "the mouth segment at %.2f s lies outside the "
+                "scene (0 to %.2f s)" % (start, duration),
+                "declare mouth segments only inside the "
+                "scene", "visemes")
+        if m["viseme"] not in declared:
+            add("lip-sync-bad-viseme", "error",
+                "the mouth segment at %.2f s uses viseme %r, "
+                "which the character does not declare"
+                % (start, m["viseme"]),
+                "use only the character's declared visemes",
+                "visemes")
+    good_spans = [m for m in mouth
+                  if m["start"] is not None
+                  and m["end"] is not None
+                  and m["end"] > m["start"]]
+    if good_spans and duration is not None:
+        if abs(good_spans[0]["start"]) > tol:
+            add("lip-sync-mouth-gap", "error",
+                "the mouth track starts at %.2f s, not 0.00 s"
+                % good_spans[0]["start"],
+                "cover the whole scene from 0.00 s", "visemes")
+        for prev, cur in zip(good_spans, good_spans[1:]):
+            gap = cur["start"] - prev["end"]
+            if gap > tol:
+                add("lip-sync-mouth-gap", "error",
+                    "the mouth track has a gap of %.2f s "
+                    "after %.2f s" % (gap, prev["end"]),
+                    "cover the whole scene with no gaps",
+                    "visemes")
+            elif gap < -tol:
+                add("lip-sync-mouth-overlap", "error",
+                    "the mouth segments overlap by %.2f s "
+                    "at %.2f s" % (-gap, cur["start"]),
+                    "mouth segments must follow one another "
+                    "with no overlap", "visemes")
+        if abs(good_spans[-1]["end"] - duration) > tol:
+            add("lip-sync-mouth-gap", "error",
+                "the mouth track ends at %.2f s, not %.2f s"
+                % (good_spans[-1]["end"], duration),
+                "cover the whole scene to its end", "visemes")
+
+    vowels = []
+    for v in d.get("vowels", []) or []:
+        v = v if isinstance(v, dict) else {}
+        vowels.append({"start": _seek_t_num(v.get("start")),
+                       "end": _seek_t_num(v.get("end")),
+                       "vowel": v.get("vowel"),
+                       "key": _lip_sync_vowel_key(
+                           v.get("vowel"))})
+    if not vowels:
+        add("lip-sync-no-vowels", "error",
+            "no vowels are declared",
+            "declare the spoken vowels with their times",
+            "vowel_match")
+    vowels.sort(key=lambda v: (v["start"] is None,
+                               v["start"] or 0.0))
+    prev_end = None
+    for v in vowels:
+        start, end = v["start"], v["end"]
+        if start is None or end is None or end <= start:
+            add("lip-sync-vowel-span", "error",
+                "a vowel has no usable start/end (start %r, "
+                "end %r)" % (start, end),
+                "declare every vowel with start < end",
+                "vowel_match")
+            continue
+        if time_outside(start) or time_outside(end):
+            add("lip-sync-vowel-outside", "error",
+                "the vowel at %.2f s lies outside the scene "
+                "(0 to %.2f s)" % (start, duration),
+                "declare vowels only inside the scene",
+                "vowel_match")
+        if prev_end is not None and start < prev_end - 1e-9:
+            add("lip-sync-vowel-overlap", "error",
+                "the vowel at %.2f s overlaps the previous "
+                "vowel (ends %.2f s)" % (start, prev_end),
+                "vowels must follow one another with no "
+                "overlap", "vowel_match")
+        prev_end = end if prev_end is None else max(prev_end, end)
+        if v["key"] is None:
+            add("lip-sync-unknown-vowel", "error",
+                "the vowel at %.2f s is %r, which names no "
+                "vowel (a, e, i, o, u — or an Arabic long "
+                "vowel / haraka)" % (start, v["vowel"]),
+                "declare the vowel as a, e, i, o or u (Arabic "
+                "ا/ي/و and َ/ِ/ُ map to a/i/u)",
+                "vowel_match")
+    silence = []
+    for s in d.get("silence", []) or []:
+        s = s if isinstance(s, dict) else {}
+        silence.append({"start": _seek_t_num(s.get("start")),
+                        "end": _seek_t_num(s.get("end"))})
+    for v in vowels:
+        start, end = v["start"], v["end"]
+        if start is None or end is None or end <= start:
+            continue
+        for s in silence:
+            if s["start"] is None or s["end"] is None:
+                continue
+            if start < s["end"] and end > s["start"]:
+                add("lip-sync-vowel-in-silence", "error",
+                    "the vowel at %.2f s overlaps silence "
+                    "(%.2f s to %.2f s)"
+                    % (start, s["start"], s["end"]),
+                    "vowels belong to speech, not to silence",
+                    "silence")
+                break
+    for v in vowels:
+        if v["key"] is None:
+            continue
+        start, end = v["start"], v["end"]
+        if start is None or end is None or end <= start:
+            continue
+        mid = (start + end) / 2.0
+        held = None
+        for m in good_spans:
+            if m["start"] <= mid < m["end"]:
+                held = m["viseme"]
+                break
+        if held is None and good_spans:
+            held = good_spans[-1]["viseme"]
+        if held is None:
+            continue
+        expected = LIP_SYNC_VOWEL_VISEME[v["key"]]
+        if held != expected:
+            add("lip-sync-vowel-mismatch", "error",
+                "the vowel %r at %.2f s is mouthed %r, not %r"
+                % (v["key"], mid, held, expected),
+                "mouth the vowel with its own shape (a open, "
+                "e/i wide, o/u round)", "vowel_match")
+    bounds = _lip_sync_letter_bounds(d.get("words", []) or [])
+    for v in vowels:
+        for edge in (v["start"], v["end"]):
+            if edge is not None:
+                bounds.append(edge)
+    for s in silence:
+        for edge in (s["start"], s["end"]):
+            if edge is not None:
+                bounds.append(edge)
+    for prev, m in zip(good_spans, good_spans[1:]):
+        if m["viseme"] == prev["viseme"]:
+            continue
+        t = m["start"]
+        if not bounds or min(abs(t - b) for b in bounds) > tol:
+            add("lip-sync-change-off-boundary", "error",
+                "the mouth changes at %.2f s, which is no "
+                "phoneme boundary (a letter, vowel edge or "
+                "silence edge)" % t,
+                "change the mouth shape only when the sound "
+                "changes", "boundaries")
+    for s in silence:
+        start, end = s["start"], s["end"]
+        if start is None or end is None or end <= start:
+            continue
+        for m in good_spans:
+            if m["start"] < end and m["end"] > start \
+                    and m["viseme"] != "closed":
+                add("lip-sync-open-in-silence", "error",
+                    "the mouth is %r during silence "
+                    "(%.2f s to %.2f s)"
+                    % (m["viseme"], start, end),
+                    "close the mouth when nobody is speaking",
+                    "silence")
+                break
+    for m in good_spans:
+        held = m["end"] - m["start"]
+        if held > LIP_SYNC_MAX_HOLD_S:
+            add("lip-sync-frozen-mouth", "error",
+                "the mouth holds %r for %.2f s, past the "
+                "%.2f s frozen-mouth limit"
+                % (m["viseme"], held, LIP_SYNC_MAX_HOLD_S),
+                "move the mouth at least every %.2f s"
+                % LIP_SYNC_MAX_HOLD_S, "hold")
+        elif held > LIP_SYNC_HOLD_WARN_S:
+            add("lip-sync-long-hold", "warning",
+                "the mouth holds %r for %.2f s, past the "
+                "%.2f s warn line"
+                % (m["viseme"], held, LIP_SYNC_HOLD_WARN_S),
+                "keep a single mouth shape under %.2f s"
+                % LIP_SYNC_HOLD_WARN_S, "hold")
+    blinks = []
+    for b in d.get("blinks", []) or []:
+        b = b if isinstance(b, dict) else {}
+        blinks.append({"start": _seek_t_num(b.get("start")),
+                       "end": _seek_t_num(b.get("end"))})
+    blinks.sort(key=lambda b: (b["start"] is None,
+                               b["start"] or 0.0))
+    prev_end = None
+    for b in blinks:
+        start, end = b["start"], b["end"]
+        if start is None or end is None or end <= start:
+            add("lip-sync-blink-span", "error",
+                "a blink has no usable start/end (start %r, "
+                "end %r)" % (start, end),
+                "declare every blink with start < end",
+                "blink")
+            continue
+        if time_outside(start) or time_outside(end):
+            add("lip-sync-blink-outside", "error",
+                "the blink at %.2f s lies outside the scene "
+                "(0 to %.2f s)" % (start, duration),
+                "declare blinks only inside the scene",
+                "blink")
+        held = end - start
+        if held < LIP_SYNC_BLINK_MIN_S \
+                or held > LIP_SYNC_BLINK_MAX_S:
+            add("lip-sync-blink-duration", "error",
+                "the blink at %.2f s lasts %.2f s — blinks "
+                "run %.2f s to %.2f s"
+                % (start, held, LIP_SYNC_BLINK_MIN_S,
+                   LIP_SYNC_BLINK_MAX_S),
+                "keep a blink inside %.2f s to %.2f s"
+                % (LIP_SYNC_BLINK_MIN_S, LIP_SYNC_BLINK_MAX_S),
+                "blink")
+        if prev_end is not None \
+                and start - prev_end < LIP_SYNC_BLINK_GAP_S:
+            add("lip-sync-blink-flutter", "warning",
+                "two blinks land %.2f s apart — under the "
+                "%.2f s gap" % (start - prev_end,
+                                LIP_SYNC_BLINK_GAP_S),
+                "space blinks at least %.2f s apart"
+                % LIP_SYNC_BLINK_GAP_S, "blink")
+        prev_end = end if prev_end is None else max(prev_end, end)
+    return findings, len(vowels) > 0, len(mouth) > 0
+
+
+def _lip_sync_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives the vowels or the mouth themselves
+    — ``lip_sync_ready`` still needs at least one of each."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("lip-sync-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("lip-sync-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "render" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _lip_sync_evaluate(d):
+    """Final findings, waived codes and the vowels/mouth flags
+    for a lip-sync dict (shared by the plan and the check, so
+    the check re-derives them instead of trusting the plan's
+    own list)."""
+    raw, vowels_present, mouth_present = \
+        _lip_sync_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _lip_sync_apply_accepted(raw, accepted)
+    return final, waived, vowels_present, mouth_present
+
+
+def _lip_sync_findings(d):
+    """Final findings for a lip-sync dict (plan/check shape)."""
+    return _lip_sync_evaluate(d)[0]
+
+
+def _lip_sync_normalise(d):
+    """Normalise a raw lip-sync dict into the plan's stored
+    shape; findings are computed from this shape, never from
+    the raw dict, so the check can re-derive them. A missing
+    film, character or scene stays an empty dict, so the
+    missing-record error still fires."""
+    if not isinstance(d, dict):
+        raise ValueError("lip_sync must be a dict")
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    character = d.get("character")
+    character = character if isinstance(character, dict) else {}
+    scene = d.get("scene")
+    scene = scene if isinstance(scene, dict) else {}
+    visemes = character.get("visemes")
+    visemes = list(visemes) if isinstance(visemes, list) else []
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    words = []
+    for w in d.get("words", []) or []:
+        w = w if isinstance(w, dict) else {}
+        words.append({"word": w.get("word"),
+                      "start": _seek_t_num(w.get("start")),
+                      "end": _seek_t_num(w.get("end"))})
+    vowels = []
+    for v in d.get("vowels", []) or []:
+        v = v if isinstance(v, dict) else {}
+        vowels.append({"start": _seek_t_num(v.get("start")),
+                       "end": _seek_t_num(v.get("end")),
+                       "vowel": v.get("vowel")})
+    mouth = []
+    for m in d.get("mouth", []) or []:
+        m = m if isinstance(m, dict) else {}
+        mouth.append({"start": _seek_t_num(m.get("start")),
+                      "end": _seek_t_num(m.get("end")),
+                      "viseme": m.get("viseme")})
+    silence = []
+    for s in d.get("silence", []) or []:
+        s = s if isinstance(s, dict) else {}
+        silence.append({"start": _seek_t_num(s.get("start")),
+                        "end": _seek_t_num(s.get("end"))})
+    blinks = []
+    for b in d.get("blinks", []) or []:
+        b = b if isinstance(b, dict) else {}
+        blinks.append({"start": _seek_t_num(b.get("start")),
+                       "end": _seek_t_num(b.get("end"))})
+    return {
+        "film": {"name": film.get("name")},
+        "character": {"name": character.get("name"),
+                      "visemes": visemes},
+        "scene": ({
+            "fps": _seek_t_num(scene.get("fps")),
+            "duration": _seek_t_num(scene.get("duration")),
+            "frame_count": _seek_t_int(
+                scene.get("frame_count")),
+        } if scene else {}),
+        "words": words,
+        "vowels": vowels,
+        "mouth": mouth,
+        "silence": silence,
+        "blinks": blinks,
+        "accepted": accepted}
+
+
+def lip_sync_plan(d):
+    """Plan the lip-sync gate for a code-drawn scene
+    (Keshin2D model: the mouth shape is chosen by vowel —
+    a/i/u/e/o — with per-vowel tuning, and eyes blink as a
+    short morph; model + contract only, no code copied).
+
+    ``d`` is a dict: {"film": {"name"}, "character": {"name",
+    "visemes"} (the character's declared mouth shapes, from
+    closed, open, wide, round, teeth), "scene": {"fps",
+    "duration", "frame_count"}, "words": [{"word", "start",
+    "end"}] (the spoken words; letters share each word's span
+    evenly, the characters_v23 viseme_track convention),
+    "vowels": [{"start", "end", "vowel"}] (vowel is a, e, i,
+    o or u — an Arabic long vowel or haraka maps to a/i/u),
+    "mouth": [{"start", "end", "viseme"}], "silence":
+    [{"start", "end"}], "blinks": [{"start", "end"}],
+    "accepted": [{"code", "reason"}]}. Every mouth segment
+    must use a declared viseme and the track must cover the
+    whole scene with no gaps or overlaps; the mouth shape over
+    each vowel's midpoint must match that vowel (a -> open,
+    e/i -> wide, o/u -> round); every mouth-shape change must
+    land on a phoneme boundary (a letter of a spoken word, a
+    vowel edge or a silence edge, within 0.05 s); the mouth
+    must be closed during silence and no vowel may overlap
+    silence; a single mouth shape held longer than 0.8 s is a
+    frozen mouth (past 0.6 s warns); a blink must last 0.08 s
+    to 0.5 s and sit at least 0.3 s from the next blink.
+    Errors block accepting the film. A finding is waived only
+    when an acceptance names its exact code with a reason;
+    ``lip_sync_ready`` is true only when there are no errors
+    AND at least one vowel and at least one mouth segment are
+    declared — auto checks alone never accept a film with no
+    speech or no mouth.
+
+    This gate checks the declared contract evidence; it does
+    not measure audio itself. The mouth track and vowel times
+    in the demo are generated from the spoken words by a
+    probe, not hand-declared: letters share each word's span
+    evenly and map to visemes by the written-letter rules, so
+    a wrong probe rule is caught by the gate's own vowel ->
+    viseme table, not hidden by it.
+    """
+    normalised = _lip_sync_normalise(d)
+    findings, waived, vowels_present, mouth_present = \
+        _lip_sync_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "lip_sync", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "lip_sync_ready": errors == 0 and vowels_present
+        and mouth_present,
+        "vowels_present": vowels_present,
+        "mouth_present": mouth_present})
+    return normalised
+
+
+def lip_sync_check(plan):
+    """Validate a :func:`lip_sync_plan` dict; findings are
+    re-derived from the stored lip-sync dict, never trusted
+    from the plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "lip_sync":
+        raise ValueError("not a lip_sync_plan dict")
+    findings, waived, vowels_present, mouth_present = \
+        _lip_sync_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "lip_sync_ready": errors == 0 and vowels_present
+            and mouth_present,
+            "vowels_present": vowels_present,
+            "mouth_present": mouth_present,
+            "coverage": lip_sync_coverage()}
+
+
+def lip_sync_report(plan):
+    """Gate result + per-code counts for one lip-sync plan."""
+    result = lip_sync_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = lip_sync_text(plan)
+    return result
+
+
+def lip_sync_text(plan):
+    """One-line summary + one line per finding."""
+    result = lip_sync_check(plan)
+    lines = ["lip_sync: %d error(s), %d warning(s), "
+             "lip_sync_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["lip_sync_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def lip_sync_coverage():
+    """The six lip-sync guarantees, all enforced by this
+    gate, plus the honest pipeline coverage behind them: the
+    gate checks that every mouth segment uses a declared
+    viseme and the track covers the whole scene, that the
+    mouth shape over each spoken vowel matches that vowel
+    (a -> open, e/i -> wide, o/u -> round), that every
+    mouth-shape change lands on a phoneme boundary, that the
+    mouth is closed during silence, that no single mouth
+    shape is held past the frozen-mouth limit, and that every
+    blink is a short morph spaced from the next blink. It
+    does not measure audio itself (the vowel times are
+    declared, not recognised from a waveform — recognising
+    vowels from audio is the aligner / wave_align job) and
+    it does not draw anything (the mouth shapes and blinks
+    are the characters_v23 / film_motion job)."""
+    return {"total": len(LIP_SYNC_GUARANTEES),
+            "enforced": len(LIP_SYNC_GUARANTEES),
+            "guarantees": [g[0] for g in LIP_SYNC_GUARANTEES],
+            "pipeline": [
+                {"stage": "visemes", "status": "covered",
+                 "note": "every mouth segment uses a declared "
+                 "viseme and the track covers the whole scene "
+                 "with no gaps or overlaps"},
+                {"stage": "vowel_match", "status": "covered",
+                 "note": "the mouth shape over each spoken "
+                 "vowel matches that vowel (a open, e/i wide, "
+                 "o/u round)"},
+                {"stage": "boundaries", "status": "covered",
+                 "note": "every mouth-shape change lands on a "
+                 "phoneme boundary"},
+                {"stage": "silence", "status": "covered",
+                 "note": "the mouth is closed during silence"},
+                {"stage": "hold", "status": "covered",
+                 "note": "no single mouth shape is held past "
+                 "the frozen-mouth limit"},
+                {"stage": "blink", "status": "covered",
+                 "note": "every blink is a short closed-eye "
+                 "morph, spaced from the next blink"},
+                {"stage": "measure", "status": "new",
+                 "note": "the gate trusts declared vowel and "
+                 "mouth times; recognising vowels from audio "
+                 "is the aligner / wave_align job"},
+                {"stage": "draw", "status": "new",
+                 "note": "the gate checks the lip-sync "
+                 "contract only; drawing the mouth shapes and "
+                 "blinks is the characters_v23 / film_motion "
+                 "job"}]}
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -8181,7 +8869,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      segment_sync=None,
                      two_gate_approval=None,
                      seek_t_contract=None,
-                     cartoon_timing=None):
+                     cartoon_timing=None,
+                     lip_sync=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -8544,6 +9233,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
     anticipation beat — ``cartoon_timing_ready`` is true only
     when there are no errors AND at least one key pose is
     declared.
+    ``lip_sync`` is a dict with a ``plan`` (a
+    :func:`lip_sync_plan` dict); when given, the lip-sync
+    gate applies: every mouth segment uses a declared viseme
+    and the track covers the whole scene, the mouth shape
+    over each spoken vowel matches that vowel (a -> open,
+    e/i -> wide, o/u -> round), every mouth-shape change
+    lands on a phoneme boundary, the mouth is closed during
+    silence, no single mouth shape is held past the
+    frozen-mouth limit, and every blink is a short morph
+    spaced from the next blink — ``lip_sync_ready`` is true
+    only when there are no errors AND at least one vowel and
+    at least one mouth segment are declared.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -9034,6 +9735,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if lip_sync is not None:
+        bundle = lip_sync
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "lip_sync must be a dict with a plan")
+        for finding in lip_sync_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "lip_sync", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -9066,7 +9779,8 @@ def check_report(board, layers=(), shot_tests=None,
                  segment_sync=None,
                  two_gate_approval=None,
                  seek_t_contract=None,
-                 cartoon_timing=None) -> dict:
+                 cartoon_timing=None,
+                 lip_sync=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -9114,7 +9828,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 segment_sync=segment_sync,
                                 two_gate_approval=two_gate_approval,
                                 seek_t_contract=seek_t_contract,
-                                cartoon_timing=cartoon_timing)
+                                cartoon_timing=cartoon_timing,
+                                lip_sync=lip_sync)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
