@@ -2539,7 +2539,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      critic=None, render_oracle=None,
                      kinetic_words=None, arabic_copy=None,
                      enhanced_lrc=None, whiteboard_paint=None,
-                     arabic_shaping=None, shot_frame_contract=None):
+                     arabic_shaping=None, shot_frame_contract=None,
+                     surface_detail=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2639,6 +2640,13 @@ def check_storyboard(board, layers=(), shot_tests=None,
     gates shipping: every probe frame is a uint8 RGB array at the
     shot's declared geometry, and the same ``t`` always draws the
     same picture, in any order and on a fresh draw.
+    ``surface_detail`` is a dict with a ``plan`` (a
+    :func:`film_pipeline.surface_detail_bible_plan` dict) and an
+    optional ``swatches`` dict of surface name -> RGB triple sampled
+    from the rendered frame; when given, the surface detail bible
+    gates shipping: every bible surface must be rendered, its
+    sampled colour within tolerance of its base colour, and no
+    rendered surface may be missing from the bible.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2819,6 +2827,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "shot_frame_contract", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if surface_detail is not None:
+        from film_pipeline import surface_detail_bible_check
+        bundle = surface_detail
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "surface_detail must be a dict with a plan and "
+                "optional swatches")
+        for finding in surface_detail_bible_check(
+                bundle["plan"], bundle.get("swatches"))["findings"]:
+            findings.append(Finding(
+                "surface_detail", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2834,7 +2855,8 @@ def check_report(board, layers=(), shot_tests=None,
                  render_oracle=None, kinetic_words=None,
                  arabic_copy=None, enhanced_lrc=None,
                  whiteboard_paint=None, arabic_shaping=None,
-                 shot_frame_contract=None) -> dict:
+                 shot_frame_contract=None,
+                 surface_detail=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2856,7 +2878,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 enhanced_lrc=enhanced_lrc,
                                 whiteboard_paint=whiteboard_paint,
                                 arabic_shaping=arabic_shaping,
-                                shot_frame_contract=shot_frame_contract)
+                                shot_frame_contract=shot_frame_contract,
+                                surface_detail=surface_detail)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

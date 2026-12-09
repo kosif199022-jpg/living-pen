@@ -13680,6 +13680,173 @@ def test_shot_frame_contract_report_and_text():
     assert "BLOCKED" in bad["text"]
 
 
+def _detail_good_plan():
+    from film_pipeline import (surface_detail_bible_plan,
+                               TWO_CHARACTER_SURFACES)
+    return surface_detail_bible_plan("two-characters",
+                                     TWO_CHARACTER_SURFACES)
+
+
+def _detail_good_swatches():
+    from film_pipeline import TWO_CHARACTER_SURFACES
+    return {s["name"]: tuple(s["base"])
+            for s in TWO_CHARACTER_SURFACES}
+
+
+def _detail_bad_swatches():
+    swatches = _detail_good_swatches()
+    del swatches["girl-boots"]
+    swatches["boy-scarf"] = (255, 0, 0)
+    swatches["background"] = (245, 243, 238)
+    return swatches
+
+
+def test_surface_detail_bible_plan_valid():
+    from film_pipeline import TWO_CHARACTER_SURFACES
+    plan = _detail_good_plan()
+    assert plan["kind"] == "surface_detail_bible"
+    assert plan["ok"] is True
+    assert plan["surface_count"] == 6
+    assert [s["name"] for s in plan["surfaces"]] == \
+        [s["name"] for s in TWO_CHARACTER_SURFACES]
+    assert plan["tolerance"] == 32.0
+    again = _detail_good_plan()
+    assert again["fingerprint"] == plan["fingerprint"]
+
+
+def test_surface_detail_bible_plan_rejects():
+    from film_pipeline import surface_detail_bible_plan
+    bad = surface_detail_bible_plan("", [{"name": "a", "base": (1, 2, 3),
+                                          "texture": "flat",
+                                          "edge": "hard"}])
+    assert bad["ok"] is False
+    assert any("shot must be" in e for e in bad["errors"])
+    bad = surface_detail_bible_plan("x", [])
+    assert bad["ok"] is False
+    assert any("non-empty list" in e for e in bad["errors"])
+    bad = surface_detail_bible_plan(
+        "x", [{"name": "a", "base": (1, 2, 3), "texture": "flat",
+               "edge": "hard"},
+              {"name": "a", "base": (4, 5, 6), "texture": "flat",
+               "edge": "hard"}])
+    assert bad["ok"] is False
+    assert any("duplicate surface" in e for e in bad["errors"])
+    bad = surface_detail_bible_plan(
+        "x", [{"name": "a", "base": (1, 2, 300), "texture": "flat",
+               "edge": "hard"}])
+    assert bad["ok"] is False
+    assert any("RGB triple" in e for e in bad["errors"])
+    bad = surface_detail_bible_plan(
+        "x", [{"name": "a", "base": (1, 2, 3), "texture": "nope",
+               "edge": "hard"}])
+    assert bad["ok"] is False
+    assert any("unknown texture" in e for e in bad["errors"])
+    bad = surface_detail_bible_plan(
+        "x", [{"name": "a", "base": (1, 2, 3), "texture": "flat",
+               "edge": "nope"}])
+    assert bad["ok"] is False
+    assert any("unknown edge" in e for e in bad["errors"])
+    bad = surface_detail_bible_plan(
+        "x", [{"name": "a", "base": (1, 2, 3), "texture": "flat",
+               "edge": "hard"}], tolerance=-1)
+    assert bad["ok"] is False
+    assert any("tolerance" in e for e in bad["errors"])
+
+
+def test_surface_detail_bible_check_good():
+    from film_pipeline import surface_detail_bible_check
+    plan = _detail_good_plan()
+    result = surface_detail_bible_check(plan, _detail_good_swatches())
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["surfaces"] == 6 and result["checked"] == 6
+    assert result["drifts"]["girl-coat"] == 0.0
+    assert result["findings"] == []
+
+
+def test_surface_detail_bible_check_plan_only():
+    from film_pipeline import surface_detail_bible_check
+    plan = _detail_good_plan()
+    result = surface_detail_bible_check(plan)
+    assert result["ok"] is True
+    assert result["surfaces"] == 6 and result["checked"] == 0
+
+
+def test_surface_detail_bible_check_bad_swatches():
+    from film_pipeline import surface_detail_bible_check
+    plan = _detail_good_plan()
+    result = surface_detail_bible_check(plan, _detail_bad_swatches())
+    assert result["ok"] is False
+    assert result["errors"] == 2 and result["warnings"] == 1
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"surface-not-rendered", "surface-colour-drift",
+                     "surface-unlisted"}
+    drift = next(f for f in result["findings"]
+                 if f["code"] == "surface-colour-drift")
+    assert drift["surface"] == "boy-scarf"
+    assert "127.0" in drift["message"]
+    assert result["drifts"]["boy-scarf"] == 127.0
+
+
+def test_surface_detail_bible_check_tolerance_boundary():
+    from film_pipeline import surface_detail_bible_check
+    plan = _detail_good_plan()
+    swatches = _detail_good_swatches()
+    swatches["boy-scarf"] = (128, 32, 0)  # drift exactly 32.0
+    result = surface_detail_bible_check(plan, swatches)
+    assert result["ok"] is True
+    assert result["drifts"]["boy-scarf"] == 32.0
+    swatches["boy-scarf"] = (128, 33, 0)  # drift 33.0 > 32.0
+    result = surface_detail_bible_check(plan, swatches)
+    assert result["ok"] is False
+    assert result["errors"] == 1
+
+
+def test_surface_detail_bible_check_bad_swatch():
+    from film_pipeline import surface_detail_bible_check
+    plan = _detail_good_plan()
+    swatches = _detail_good_swatches()
+    swatches["girl-coat"] = (1, 2)  # not a triple
+    result = surface_detail_bible_check(plan, swatches)
+    assert result["ok"] is False
+    assert {f["code"] for f in result["findings"]} == \
+        {"surface-bad-swatch"}
+
+
+def test_surface_detail_bible_check_rejects():
+    from film_pipeline import surface_detail_bible_check
+    _remake_refuses("not a surface_detail_bible_plan dict",
+                    surface_detail_bible_check, {"kind": "nope"})
+    plan = _detail_good_plan()
+    bad = dict(plan, ok=False, errors=["shot must be a non-empty "
+                                       "string"])
+    _remake_refuses("surface detail bible plan not ok",
+                    surface_detail_bible_check, bad)
+    _remake_refuses("swatches must be a dict",
+                    surface_detail_bible_check, plan, ["x"])
+
+
+def test_surface_detail_bible_report_and_text():
+    from film_pipeline import (surface_detail_bible_plan,
+                               surface_detail_bible_report,
+                               surface_detail_bible_text)
+    plan = _detail_good_plan()
+    report = surface_detail_bible_report(plan,
+                                         _detail_good_swatches())
+    assert report["passed"] is True
+    assert report["errors"] == 0 and report["warnings"] == 0
+    assert report["shot"] == "two-characters"
+    assert report["surfaces"] == 6
+    assert "No findings" in report["text"]
+    assert "SHIPS" in surface_detail_bible_text(
+        plan, _detail_good_swatches())
+    bad = surface_detail_bible_report(plan, _detail_bad_swatches())
+    assert bad["passed"] is False and bad["errors"] == 2
+    assert bad["warnings"] == 1
+    assert "surface-colour-drift" in bad["text"]
+    assert "BLOCKED" in bad["text"]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

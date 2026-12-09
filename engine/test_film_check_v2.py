@@ -2226,6 +2226,52 @@ def test_shot_frame_contract_rejects_non_bundle():
                                  "draw": lambda t: None})
 
 
+def test_surface_detail_wired_good_passes_bad_blocks():
+    from film_pipeline import (surface_detail_bible_plan,
+                               TWO_CHARACTER_SURFACES)
+    plan = surface_detail_bible_plan("two-characters",
+                                     TWO_CHARACTER_SURFACES)
+    good_swatches = {s["name"]: tuple(s["base"])
+                     for s in TWO_CHARACTER_SURFACES}
+    report = check_report(
+        _rel_board(),
+        surface_detail={"plan": plan, "swatches": good_swatches})
+    assert report["passed"] is True
+    assert report["errors"] == 0
+    bad_swatches = dict(good_swatches)
+    del bad_swatches["girl-boots"]
+    bad_swatches["boy-scarf"] = (255, 0, 0)
+    bad_swatches["background"] = (245, 243, 238)
+    report = check_report(
+        _rel_board(),
+        surface_detail={"plan": plan, "swatches": bad_swatches})
+    assert report["passed"] is False
+    assert report["errors"] == 2
+    assert report["warnings"] == 1
+    assert all(f["rule"] == "surface_detail"
+               for f in report["findings"])
+    assert any("surface-not-rendered" in f["message"]
+               for f in report["findings"])
+    assert any("surface-colour-drift" in f["message"]
+               for f in report["findings"])
+    assert any("surface-unlisted" in f["message"]
+               for f in report["findings"])
+    assert any(f["hint"].startswith("render every bible surface")
+               for f in report["findings"])
+
+
+def test_surface_detail_rejects_non_bundle():
+    from film_pipeline import (surface_detail_bible_plan,
+                               TWO_CHARACTER_SURFACES)
+    plan = surface_detail_bible_plan("two-characters",
+                                     TWO_CHARACTER_SURFACES)
+    _raises(ValueError, "must be a dict with a plan and optional",
+            check_report, _rel_board(), surface_detail={"swatches": {}})
+    _raises(ValueError, "not a surface_detail_bible_plan dict",
+            check_report, _rel_board(),
+            surface_detail={"plan": {"kind": "nope"}})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

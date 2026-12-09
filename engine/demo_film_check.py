@@ -81,6 +81,11 @@ from film_pipeline import (director_beats_check, director_beats_frame,
                            shot_frame_contract_plan,
                            shot_frame_contract_report,
                            shot_frame_contract_text,
+                           surface_detail_bible_check,
+                           surface_detail_bible_plan,
+                           surface_detail_bible_report,
+                           surface_detail_bible_text,
+                           TWO_CHARACTER_SURFACES,
                            state_replay_check,
                            state_replay_frame, state_replay_plan,
                            state_replay_report, state_replay_text)
@@ -897,6 +902,31 @@ def bad_shot_frame_contract():
             "cold_draw": _make_bad_shot_draw()}
 
 
+def good_surface_detail_bible():
+    """The two characters under their detail bible: 6 surfaces, each
+    with base colour, texture pass and edge treatment, and swatches
+    sampled from the render that match the bible exactly."""
+    plan = surface_detail_bible_plan("two-characters",
+                                     TWO_CHARACTER_SURFACES)
+    swatches = {s["name"]: tuple(s["base"])
+                for s in TWO_CHARACTER_SURFACES}
+    return {"plan": plan, "swatches": swatches}
+
+
+def bad_surface_detail_bible():
+    """The same bible with a render that forgot the red boots, dyed
+    the maroon scarf bright red, and drew an unlisted background:
+    2 errors + 1 warning."""
+    plan = surface_detail_bible_plan("two-characters",
+                                     TWO_CHARACTER_SURFACES)
+    swatches = {s["name"]: tuple(s["base"])
+                for s in TWO_CHARACTER_SURFACES}
+    del swatches["girl-boots"]
+    swatches["boy-scarf"] = (255, 0, 0)
+    swatches["background"] = (245, 243, 238)
+    return {"plan": plan, "swatches": swatches}
+
+
 def bad_oracle():
     """A rendered hero frame where 4 invariants fail: the hero is
     cut at the frame edge, a pipe blocks 38% of the hero, the
@@ -1377,6 +1407,130 @@ def _draw_shot_frame_contract_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: same t, same picture, declared size.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _surface_chip(base, texture, edge, w=96, h=28):
+    """One surface as a swatch: base colour, texture pass overlay,
+    edge treatment as the border."""
+    from PIL import Image, ImageDraw
+    chip = Image.new("RGB", (w, h), tuple(base))
+    d = ImageDraw.Draw(chip)
+    dark = tuple(int(c * 0.65) for c in base)
+    light = tuple(min(255, int(c * 1.3) + 20) for c in base)
+    if texture == "hatch":
+        for x in range(-h, w, 6):
+            d.line([(x, h), (x + h, 0)], fill=dark)
+    elif texture == "stipple":
+        for y in range(4, h, 8):
+            for x in range(4 + (y // 8 % 2) * 4, w, 8):
+                d.ellipse([x, y, x + 2, y + 2], fill=dark)
+    elif texture == "gradient":
+        for x in range(w):
+            mix = x / max(1, w - 1)
+            col = tuple(int(dark[i] + (light[i] - dark[i]) * mix)
+                        for i in range(3))
+            d.line([(x, 0), (x, h)], fill=col)
+    elif texture == "fabric":
+        for x in range(-h, w, 8):
+            d.line([(x, h), (x + h, 0)], fill=light)
+            d.line([(x + h, 0), (x + 2 * h, h)], fill=dark)
+    elif texture == "leather":
+        for i in range(12):
+            x, y = (i * 13) % (w - 3), (i * 29) % (h - 3)
+            d.ellipse([x, y, x + 2, y + 2], fill=dark)
+    elif texture == "wood":
+        for y in range(5, h, 6):
+            d.line([(0, y), (w, y)], fill=dark)
+    elif texture == "metal":
+        d.polygon([(0, h), (w // 2, 0), (w // 2 + 12, 0), (12, h)],
+                  fill=light)
+    elif texture == "paper":
+        for i in range(8):
+            x, y = (i * 17) % (w - 2), (i * 23) % (h - 2)
+            d.point((x, y), fill=light)
+    elif texture == "fur":
+        for x in range(4, w, 6):
+            d.line([(x, 6), (x, h - 6)], fill=dark)
+    if edge == "hard":
+        d.rectangle([0, 0, w - 1, h - 1], outline=(0, 0, 0))
+    elif edge == "soft":
+        d.rectangle([0, 0, w - 1, h - 1], outline=(128, 128, 128))
+    elif edge == "ink":
+        d.rectangle([0, 0, w - 1, h - 1], outline=(0, 0, 0), width=3)
+    elif edge == "feathered":
+        d.rectangle([0, 0, w - 1, h - 1], outline=(200, 200, 200))
+    elif edge == "torn":
+        for i in range(0, w, 8):
+            d.line([(i, 0), (i + 4, 0)], fill=(0, 0, 0), width=2)
+            d.line([(i, h - 1), (i + 4, h - 1)], fill=(0, 0, 0),
+                   width=2)
+    return chip
+
+
+def _draw_surface_detail_sheet(good, bad):
+    """Six bible surfaces as chips (base + texture + edge), the
+    sampled status per surface, then the findings. The good render
+    matches the bible on every surface; the bad render forgot the
+    boots, dyed the scarf bright red, and drew an unlisted
+    background."""
+    panel_w, panel_h = 540, 460
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - every surface as bibled, colours on target"),
+             (bad, "BAD - boots missing, scarf dyed red, extra "
+                   "background"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        d.text((ox + 16, 34),
+               "%d surfaces, tolerance %.1f, %d swatches sampled"
+               % (plan["surface_count"], plan["tolerance"],
+                  len(bundle["swatches"])),
+               fill=(40, 40, 40))
+        result = surface_detail_bible_check(plan, bundle["swatches"])
+        by_surface = {f["surface"]: f for f in result["findings"]}
+        y = 58
+        for surface in plan["surfaces"]:
+            chip = _surface_chip(surface["base"], surface["texture"],
+                                 surface["edge"])
+            sheet.paste(chip, (ox + 16, y))
+            d.text((ox + 124, y + 2), surface["name"],
+                   fill=(30, 30, 30))
+            d.text((ox + 124, y + 15),
+                   "%s / %s" % (surface["texture"], surface["edge"]),
+                   fill=(40, 40, 40))
+            finding = by_surface.get(surface["name"])
+            if finding is None:
+                d.text((ox + 400, y + 8), "OK", fill=(46, 160, 67))
+            elif finding["code"] == "surface-colour-drift":
+                drift = result["drifts"][surface["name"]]
+                d.text((ox + 400, y + 8), "drift %.1f" % drift,
+                       fill=(190, 40, 40))
+            else:
+                d.text((ox + 400, y + 8), "NOT RENDERED",
+                       fill=(190, 40, 40))
+            y += 40
+        y += 6
+        for f in result["findings"]:
+            colour = (190, 40, 40) if f["severity"] == "error" \
+                else (176, 124, 31)
+            d.text((ox + 16, y),
+                   _replay_clip("[%s] %s" % (f["code"], f["message"]), 72),
+                   fill=colour)
+            y += 18
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- BLOCKED"
+                   % (result["errors"], result["warnings"]),
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: every surface base, texture and edge "
+                   "as bibled.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -2156,6 +2310,54 @@ def main():
     contract_sheet_path = os.path.join(OUT_DIR,
                                        "shot_frame_contract_sheet.png")
     contract_sheet.save(contract_sheet_path)
+    # 19. Surface detail bible (claude-animation-skill detail-bible
+    #    model): every surface declares base colour, texture pass
+    #    and edge treatment. The good two-characters bible passes
+    #    all 6 surfaces; the bad render forgot the boots, dyed the
+    #    scarf bright red, and drew an unlisted background.
+    detail_good = good_surface_detail_bible()
+    detail_bad = bad_surface_detail_bible()
+    print(surface_detail_bible_text(detail_good["plan"],
+                                    detail_good["swatches"]))
+    print()
+    print(surface_detail_bible_text(detail_bad["plan"],
+                                    detail_bad["swatches"]))
+    assert surface_detail_bible_check(
+        detail_good["plan"], detail_good["swatches"])["ok"] is True
+    assert surface_detail_bible_check(
+        detail_good["plan"], detail_good["swatches"])["checked"] == 6
+    bad_detail_result = surface_detail_bible_check(
+        detail_bad["plan"], detail_bad["swatches"])
+    assert bad_detail_result["errors"] == 2
+    assert bad_detail_result["warnings"] == 1
+    assert {f["code"] for f in bad_detail_result["findings"]} == \
+        {"surface-not-rendered", "surface-colour-drift",
+         "surface-unlisted"}
+    detail_wired = check_report(board, layers,
+                                surface_detail=detail_good)
+    assert detail_wired["passed"] and detail_wired["errors"] == 0
+    detail_wired_bad = check_report(board, layers,
+                                    surface_detail=detail_bad)
+    assert not detail_wired_bad["passed"] \
+        and detail_wired_bad["errors"] == 2
+    assert detail_wired_bad["warnings"] == 1
+    assert all(f["rule"] == "surface_detail"
+               for f in detail_wired_bad["findings"])
+    detail_reports = {
+        "good": surface_detail_bible_report(
+            detail_good["plan"], detail_good["swatches"]),
+        "bad": surface_detail_bible_report(
+            detail_bad["plan"], detail_bad["swatches"]),
+    }
+    detail_report_path = os.path.join(OUT_DIR,
+                                      "surface_detail_report.json")
+    with open(detail_report_path, "w", encoding="utf-8") as fh:
+        json.dump(detail_reports, fh, indent=2, ensure_ascii=False)
+    print("surface detail report:", detail_report_path)
+    detail_sheet = _draw_surface_detail_sheet(detail_good, detail_bad)
+    detail_sheet_path = os.path.join(OUT_DIR,
+                                     "surface_detail_sheet.png")
+    detail_sheet.save(detail_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -2169,7 +2371,8 @@ def main():
                  lrc_report_path, lrc_sheet_path,
                  paint_report_path, paint_sheet_path,
                  shaping_report_path, shaping_sheet_path,
-                 contract_report_path, contract_sheet_path):
+                 contract_report_path, contract_sheet_path,
+                 detail_report_path, detail_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

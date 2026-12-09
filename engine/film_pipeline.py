@@ -612,6 +612,13 @@ __all__ = [
     "shot_frame_contract_check",
     "shot_frame_contract_text",
     "shot_frame_contract_report",
+    # surface detail bible: every surface declares base colour,
+    # texture pass and edge treatment (claude-animation-skill
+    # detail-bible model, 2026-12-09).
+    "surface_detail_bible_plan",
+    "surface_detail_bible_check",
+    "surface_detail_bible_text",
+    "surface_detail_bible_report",
 ]
 
 # Valid transitions between shots (see film_composite for the pixels).
@@ -39805,3 +39812,251 @@ def shot_frame_contract_report(plan, draw_frame, cold_draw_frame=None):
             "proof": result["proof"],
             "text": shot_frame_contract_text(plan, draw_frame,
                                              cold_draw_frame)}
+
+
+# --- surface detail bible (claude-animation-skill "detail bible" model) ---
+SURFACE_TEXTURES = ("flat", "hatch", "stipple", "gradient", "fabric",
+                    "leather", "wood", "metal", "skin", "paper", "fur")
+SURFACE_EDGES = ("hard", "soft", "ink", "feathered", "torn")
+SURFACE_COLOUR_TOLERANCE = 32.0
+
+# The two characters' canonical surfaces: every surface the Pen draws
+# for them is named here with its base colour, its texture pass and
+# its edge treatment, so a shot can be checked against the bible
+# instead of against a vague "looks right".
+TWO_CHARACTER_SURFACES = (
+    {"name": "girl-coat", "base": (128, 0, 32), "texture": "fabric",
+     "edge": "ink", "notes": "burgundy coat, long brown braid girl"},
+    {"name": "girl-boots", "base": (200, 30, 30), "texture": "leather",
+     "edge": "ink", "notes": "red boots"},
+    {"name": "girl-braid", "base": (101, 67, 50), "texture": "hatch",
+     "edge": "soft", "notes": "long brown braid"},
+    {"name": "boy-coat", "base": (128, 128, 128), "texture": "fabric",
+     "edge": "ink", "notes": "grey coat"},
+    {"name": "boy-scarf", "base": (128, 0, 0), "texture": "fabric",
+     "edge": "soft", "notes": "maroon scarf"},
+    {"name": "boy-glasses", "base": (20, 20, 20), "texture": "metal",
+     "edge": "hard", "notes": "black glasses"},
+)
+
+
+def surface_detail_bible_plan(shot, surfaces, *,
+                              tolerance=SURFACE_COLOUR_TOLERANCE):
+    """Plan a surface detail bible for one shot.
+
+    Model only (buildwithhanif/claude-animation-skill study, MIT --
+    no code copied): in that skill a drawing is finished surface by
+    surface from a detail bible -- every surface declares its base
+    colour, then its texture pass, then its edge treatment, so the
+    same coat is never flat in one shot and hatched in the next.
+    This plan is the Pen's version for one shot: ``surfaces`` is a
+    list of dicts with ``name``, ``base`` (an RGB triple of ints
+    0-255), ``texture`` (one of :data:`SURFACE_TEXTURES`) and
+    ``edge`` (one of :data:`SURFACE_EDGES`), plus an optional
+    ``notes`` string. ``tolerance`` is the largest Euclidean RGB
+    distance a rendered swatch may drift from its base colour before
+    the check calls it a different colour. A plan with ``ok`` False
+    names the broken input instead of raising, like
+    :func:`shot_frame_contract_plan`; the check raises on it.
+    """
+    import hashlib
+    import json
+
+    errors = []
+    plan = {"ok": False, "errors": errors}
+    if not isinstance(shot, str) or not shot.strip():
+        errors.append("shot must be a non-empty string")
+        return plan
+    shot = shot.strip()
+    if not isinstance(surfaces, (list, tuple)) or not surfaces:
+        errors.append("surfaces must be a non-empty list")
+        return plan
+    if not isinstance(tolerance, (int, float)) \
+            or isinstance(tolerance, bool) or tolerance < 0:
+        errors.append("tolerance must be a non-negative number")
+        return plan
+    seen = set()
+    normalized = []
+    for i, surface in enumerate(surfaces):
+        if not isinstance(surface, dict):
+            errors.append("surface %d must be a dict" % i)
+            return plan
+        name = surface.get("name")
+        if not isinstance(name, str) or not name.strip():
+            errors.append("surface %d needs a non-empty name" % i)
+            return plan
+        name = name.strip()
+        if name in seen:
+            errors.append("duplicate surface name %r" % name)
+            return plan
+        seen.add(name)
+        base = surface.get("base")
+        if not isinstance(base, (list, tuple)) or len(base) != 3 \
+                or any(not isinstance(c, int)
+                       or isinstance(c, bool) or c < 0 or c > 255
+                       for c in base):
+            errors.append(
+                "surface %r: base must be an RGB triple of ints "
+                "0-255" % name)
+            return plan
+        texture = surface.get("texture")
+        if texture not in SURFACE_TEXTURES:
+            errors.append(
+                "surface %r: unknown texture %r (known: %s)"
+                % (name, texture, ", ".join(SURFACE_TEXTURES)))
+            return plan
+        edge = surface.get("edge")
+        if edge not in SURFACE_EDGES:
+            errors.append(
+                "surface %r: unknown edge %r (known: %s)"
+                % (name, edge, ", ".join(SURFACE_EDGES)))
+            return plan
+        normalized.append({"name": name,
+                           "base": [int(c) for c in base],
+                           "texture": texture, "edge": edge,
+                           "notes": surface.get("notes") or ""})
+    fingerprint = hashlib.sha256(json.dumps(
+        {"shot": shot, "surfaces": normalized,
+         "tolerance": float(tolerance)},
+        sort_keys=True).encode("utf-8")).hexdigest()
+    plan.update({"ok": True, "fingerprint": fingerprint,
+                 "kind": "surface_detail_bible", "shot": shot,
+                 "surfaces": normalized,
+                 "tolerance": float(tolerance),
+                 "surface_count": len(normalized),
+                 "local_only": True, "paid_routes": False})
+    return plan
+
+
+def _surface_detail_finding(code, severity, surface, message, hint):
+    return {"code": code, "severity": severity, "surface": surface,
+            "message": message, "hint": hint}
+
+
+def surface_detail_bible_check(plan, swatches=None):
+    """Check a surface detail bible against rendered swatches.
+
+    ``swatches`` is an optional dict of surface name -> RGB triple
+    sampled from the rendered frame. With no swatches the check only
+    confirms the bible itself is well-formed. With swatches, every
+    bible surface must be present in the render
+    (``surface-not-rendered``); its sampled colour must sit within
+    the plan's ``tolerance`` of its base colour
+    (``surface-colour-drift`` -- the coat that was burgundy in the
+    bible must not come back bright red); a swatch that is not an
+    RGB triple is ``surface-bad-swatch``; a rendered surface the
+    bible never named is ``surface-unlisted`` (a warning -- the
+    render drew something the bible did not plan). Structural
+    problems (a plan that is not ok, a fingerprint mismatch, a
+    non-dict swatch map) raise ValueError. Returns ``ok`` (True
+    only with zero errors), error/warning counts, surfaces planned
+    and swatches checked, findings, and the measured drift per
+    surface.
+    """
+    import math
+
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "surface_detail_bible":
+        raise ValueError("not a surface_detail_bible_plan dict")
+    if not plan.get("ok") or "fingerprint" not in plan:
+        errors = plan.get("errors") or \
+            ["surface detail bible plan not ok"]
+        raise ValueError("surface detail bible plan not ok: "
+                         + "; ".join(errors))
+    expect = surface_detail_bible_plan(
+        plan["shot"], plan["surfaces"], tolerance=plan["tolerance"])
+    if not expect["ok"] or expect["fingerprint"] \
+            != plan["fingerprint"]:
+        raise ValueError(
+            "surface detail bible plan fingerprint mismatch: "
+            "the embedded inputs do not match the plan")
+    findings = []
+    drifts = {}
+    if swatches is None:
+        return {"ok": True, "errors": 0, "warnings": 0,
+                "surfaces": plan["surface_count"], "checked": 0,
+                "findings": findings, "drifts": drifts}
+    if not isinstance(swatches, dict):
+        raise ValueError("swatches must be a dict of surface name "
+                         "-> RGB triple")
+    known = {surface["name"] for surface in plan["surfaces"]}
+    for surface in plan["surfaces"]:
+        name = surface["name"]
+        if name not in swatches:
+            findings.append(_surface_detail_finding(
+                "surface-not-rendered", "error", name,
+                "surface %r is in the bible but was not rendered "
+                "(no swatch sampled)" % name,
+                "render every bible surface, or remove it from the "
+                "bible"))
+            continue
+        rgb = swatches[name]
+        if not isinstance(rgb, (list, tuple)) or len(rgb) != 3 \
+                or any(not isinstance(c, int)
+                       or isinstance(c, bool) or c < 0 or c > 255
+                       for c in rgb):
+            findings.append(_surface_detail_finding(
+                "surface-bad-swatch", "error", name,
+                "surface %r: swatch %r is not an RGB triple of "
+                "ints 0-255" % (name, rgb),
+                "sample one RGB triple per surface from the "
+                "rendered frame"))
+            continue
+        drift = math.dist(surface["base"], rgb)
+        drifts[name] = drift
+        if drift > plan["tolerance"]:
+            findings.append(_surface_detail_finding(
+                "surface-colour-drift", "error", name,
+                "surface %r drifted %.1f from its base %s to %s "
+                "(tolerance %.1f) -- a different colour than the "
+                "bible promised"
+                % (name, drift, tuple(surface["base"]),
+                   tuple(rgb), plan["tolerance"]),
+                "re-render the surface from its bible base colour, "
+                "or change the bible"))
+    for name in swatches:
+        if name not in known:
+            findings.append(_surface_detail_finding(
+                "surface-unlisted", "warning", name,
+                "surface %r was rendered but is not in the bible"
+                % name,
+                "add the surface to the bible (base, texture, "
+                "edge) or stop drawing it"))
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings,
+            "surfaces": plan["surface_count"],
+            "checked": len(swatches),
+            "findings": findings, "drifts": drifts}
+
+
+def surface_detail_bible_text(plan, swatches=None):
+    """One-line summary + one line per finding."""
+    result = surface_detail_bible_check(plan, swatches)
+    lines = [f"shot {plan['shot']!r}: surface detail bible "
+             f"{result['surfaces']} surfaces, "
+             f"{result['checked']} swatches checked, "
+             f"{result['errors']} error(s), "
+             f"{result['warnings']} warning(s) -- "
+             f"{'SHIPS' if result['ok'] else 'BLOCKED'}"]
+    for f in result["findings"]:
+        lines.append(f"  [{f['code']}] {f['message']}")
+    if not result["findings"]:
+        lines.append("No findings: every surface base, texture "
+                     "and edge as bibled, colours on target.")
+    return "\n".join(lines)
+
+
+def surface_detail_bible_report(plan, swatches=None):
+    """Full surface detail bible report: pass/fail, drifts, findings."""
+    result = surface_detail_bible_check(plan, swatches)
+    return {"passed": result["ok"], "errors": result["errors"],
+            "warnings": result["warnings"],
+            "shot": plan["shot"],
+            "surfaces": result["surfaces"],
+            "checked": result["checked"],
+            "drifts": result["drifts"],
+            "findings": result["findings"],
+            "text": surface_detail_bible_text(plan, swatches)}
