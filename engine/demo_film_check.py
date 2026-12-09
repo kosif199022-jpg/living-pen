@@ -64,6 +64,15 @@ from film_check import (
     EXPORT_OPENING_HOLD_MAX_S,
     EXPORT_GENERATED_MAX_SHARE,
     EXPORT_PREVIOUS_SIMILARITY_MAX,
+    two_view_agreement_check,
+    two_view_agreement_coverage,
+    two_view_agreement_plan,
+    two_view_agreement_report,
+    two_view_agreement_text,
+    TWO_VIEW_AGREEMENT_GUARANTEES,
+    TWO_VIEW_WARN_DEG,
+    TWO_VIEW_MAX_DEG,
+    TWO_VIEW_RMS_MAX_DEG,
     render_oracle_check,
     render_oracle_plan,
     render_oracle_report,
@@ -1833,6 +1842,90 @@ def warn_export_check():
                       "reason": "quiet master, director "
                       "approved"}],
         "upload": True})
+    return {"plan": plan}
+
+
+def good_two_view_agreement():
+    """A wolf gallop read from both cameras: front and side agree
+    within 2 deg on every bone, whole-clip RMS 1.55 deg, the
+    review film approved by the director. 0 findings,
+    motion_ready=True, SHIPS."""
+    plan = two_view_agreement_plan({
+        "motion": {"name": "wolf-gallop", "duration_s": 5.0,
+                   "fps": 30,
+                   "views": {
+                       "front": {"frames": 5,
+                                 "bones": {
+                                     "hip": [0, 10, 20, 30, 40],
+                                     "knee": [0, 5, 10, 15, 20],
+                                     "ankle": [0, 2, 4, 6, 8]}},
+                       "side": {"frames": 5,
+                                "bones": {
+                                    "hip": [2, 11, 22, 31, 42],
+                                    "knee": [1, 7, 11, 17, 21],
+                                    "ankle": [2, 3, 5, 8, 9]}}}},
+        "review": {"film": "two-view-review.mp4",
+                   "status": "approved", "reviewer": "director"},
+        "previous": {},
+        "accepted": []})
+    return {"plan": plan}
+
+
+def bad_two_view_agreement():
+    """Nine errors + one warning: front has 5 frames but side has
+    4, the side reads an extra tail bone, the hip disagrees by
+    12 deg and the knee by 21 deg, the whole-clip RMS is 14.26
+    deg, no review film exists, the motion failed the check and
+    was not regenerated, and two invalid acceptances — one with
+    no reason, one with a code that matches no finding. The ankle
+    disagrees by 6 deg — a warning, never a block. BLOCKED."""
+    plan = two_view_agreement_plan({
+        "motion": {"name": "wolf-gallop", "duration_s": 5.0,
+                   "fps": 30,
+                   "views": {
+                       "front": {"frames": 5,
+                                 "bones": {
+                                     "hip": [0, 10, 20, 30, 40],
+                                     "knee": [0, 5, 10, 15, 20],
+                                     "ankle": [0, 2, 4, 6, 8]}},
+                       "side": {"frames": 4,
+                                "bones": {
+                                    "hip": [12, 21, 32, 42],
+                                    "knee": [21, 26, 31, 36],
+                                    "ankle": [6, 7, 10, 11],
+                                    "tail": [0, 0, 0, 0]}}}},
+        "review": None,
+        "previous": {"decision": "fail", "regenerated": False},
+        "accepted": [{"code": "two-view-bone-disagreement",
+                      "reason": ""},
+                     {"code": "two-view-nonexistent",
+                      "reason": "ok"}]})
+    return {"plan": plan}
+
+
+def warn_two_view_agreement():
+    """Two warnings, still ships: the hip disagrees by 6 deg on
+    one frame (warn above 5 deg, error above 10) while the
+    whole-clip RMS stays at 2.03 deg, and the review film is
+    approved without naming a reviewer. motion_ready=True."""
+    plan = two_view_agreement_plan({
+        "motion": {"name": "wolf-gallop", "duration_s": 5.0,
+                   "fps": 30,
+                   "views": {
+                       "front": {"frames": 5,
+                                 "bones": {
+                                     "hip": [0, 10, 20, 30, 40],
+                                     "knee": [0, 5, 10, 15, 20],
+                                     "ankle": [0, 2, 4, 6, 8]}},
+                       "side": {"frames": 5,
+                                "bones": {
+                                    "hip": [6, 11, 21, 31, 41],
+                                    "knee": [1, 7, 11, 17, 21],
+                                    "ankle": [2, 3, 5, 8, 9]}}}},
+        "review": {"film": "two-view-review.mp4",
+                   "status": "approved", "reviewer": ""},
+        "previous": {},
+        "accepted": []})
     return {"plan": plan}
 
 def bad_arabic_shaping():
@@ -3683,6 +3776,104 @@ def _draw_export_check_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: the export is measured, fresh "
                    "and reviewed.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_two_view_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the motion, views,
+    worst bone, RMS, review and motion_ready lines, then the
+    findings. The good wolf gallop ships clean; the bad panel
+    plants nine errors and one warning. Panel height 700 fits all
+    ten findings plus the summary line."""
+    panel_w, panel_h = 540, 700
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - wolf gallop, both views agree, SHIPS"),
+             (bad, "BAD - 9 two-view errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = two_view_agreement_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("motion: %s"
+                            % (plan["motion"]["name"] or "unnamed"),
+                            62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in TWO_VIEW_AGREEMENT_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        front = plan["motion"]["views"]["front"]
+        side = plan["motion"]["views"]["side"]
+        d.text((ox + 16, y),
+               "views: front %s frames / side %s frames"
+               % (("%g" % front["frames"])
+                  if front["frames"] is not None else "?",
+                  ("%g" % side["frames"])
+                  if side["frames"] is not None else "?"),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "worst bone: %s at %.1f deg"
+               % (result["worst_bone"] or "none",
+                  result["worst_deg"] or 0.0),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "whole-clip RMS: %.2f deg (max 3.00)"
+               % (result["rms_deg"] or 0.0,),
+               fill=(40, 40, 40))
+        y += 22
+        review = plan["review"]
+        d.text((ox + 16, y),
+               "review: %s, %s"
+               % (review["film"] or "no film",
+                  "approved by %s" % review["reviewer"]
+                  if review["status"] == "approved"
+                  and review["reviewer"]
+                  else "approved" if review["status"] == "approved"
+                  else review["status"] if review["status"]
+                  else "no review"),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "motion_ready=%s" % result["motion_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: both views draw the same "
+                   "motion.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -5983,6 +6174,77 @@ def main():
     export_sheet_path = os.path.join(
         OUT_DIR, "film_export_check_sheet.png")
     export_sheet.save(export_sheet_path)
+    # Section 38: the two-view agreement gate (video2rig model) —
+    # a character motion is accepted only when its front and side
+    # readings draw the same joint angles, the whole-clip RMS sits
+    # within 3 deg, the worst bone is named, a failed take was
+    # regenerated, and a human approved the review film. The good
+    # wolf gallop ships clean; the bad one plants nine errors and
+    # one warning; a third case ships with two warnings — one bone
+    # at 6 deg and an approved review with no reviewer named.
+    two_view_good = good_two_view_agreement()
+    two_view_bad = bad_two_view_agreement()
+    two_view_warn = warn_two_view_agreement()
+    print(two_view_agreement_text(two_view_good["plan"]))
+    print()
+    print(two_view_agreement_text(two_view_bad["plan"]))
+    print()
+    print(two_view_agreement_text(two_view_warn["plan"]))
+    two_view_good_result = two_view_agreement_check(
+        two_view_good["plan"])
+    assert two_view_good_result["ok"] is True
+    assert two_view_good_result["warnings"] == 0
+    assert two_view_good_result["motion_ready"] is True
+    assert (two_view_good_result["coverage"]["total"],
+            two_view_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_two_view_result = two_view_agreement_check(
+        two_view_bad["plan"])
+    assert bad_two_view_result["errors"] == 9
+    assert bad_two_view_result["warnings"] == 1
+    assert bad_two_view_result["motion_ready"] is False
+    assert {f["code"] for f in bad_two_view_result["findings"]} == {
+        "two-view-frame-mismatch",
+        "two-view-bone-mismatch",
+        "two-view-bone-disagreement",
+        "two-view-bone-warning",
+        "two-view-rms-high",
+        "two-view-no-review-film",
+        "two-view-fail-not-regenerated",
+        "two-view-accept-no-reason",
+        "two-view-accept-unknown-code"}
+    warn_two_view_result = two_view_agreement_check(
+        two_view_warn["plan"])
+    assert warn_two_view_result["ok"] is True
+    assert warn_two_view_result["warnings"] == 2
+    assert warn_two_view_result["motion_ready"] is True
+    assert warn_two_view_result["waived"] == []
+    assert [f["code"] for f in warn_two_view_result["findings"]] == [
+        "two-view-bone-warning", "two-view-review-no-reviewer"]
+    two_view_wired = check_report(board, layers,
+                                  two_view_agreement=two_view_good)
+    assert two_view_wired["passed"] and two_view_wired["errors"] == 0
+    two_view_wired_bad = check_report(board, layers,
+                                      two_view_agreement=two_view_bad)
+    assert not two_view_wired_bad["passed"] \
+        and two_view_wired_bad["errors"] == 9
+    assert all(f["rule"] == "two_view_agreement"
+               for f in two_view_wired_bad["findings"])
+    two_view_reports = {
+        "good": two_view_agreement_report(two_view_good["plan"]),
+        "bad": two_view_agreement_report(two_view_bad["plan"]),
+        "warn": two_view_agreement_report(two_view_warn["plan"]),
+    }
+    two_view_report_path = os.path.join(
+        OUT_DIR, "film_two_view_agreement_report.json")
+    with open(two_view_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(two_view_reports, fh, indent=2, ensure_ascii=False)
+    print("two-view agreement report:", two_view_report_path)
+    two_view_sheet = _draw_two_view_sheet(two_view_good,
+                                          two_view_bad)
+    two_view_sheet_path = os.path.join(
+        OUT_DIR, "film_two_view_agreement_sheet.png")
+    two_view_sheet.save(two_view_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

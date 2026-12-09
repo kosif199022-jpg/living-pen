@@ -278,6 +278,16 @@ __all__ = [
     "EXPORT_OPENING_HOLD_MAX_S",
     "EXPORT_GENERATED_MAX_SHARE",
     "EXPORT_PREVIOUS_SIMILARITY_MAX",
+    # two-view agreement gate (video2rig model, 2026-12-09).
+    "two_view_agreement_plan",
+    "two_view_agreement_check",
+    "two_view_agreement_report",
+    "two_view_agreement_text",
+    "two_view_agreement_coverage",
+    "TWO_VIEW_AGREEMENT_GUARANTEES",
+    "TWO_VIEW_WARN_DEG",
+    "TWO_VIEW_MAX_DEG",
+    "TWO_VIEW_RMS_MAX_DEG",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -4698,6 +4708,469 @@ def export_check_coverage():
                  "verified by this gate"}]}
 
 
+# --- two-view agreement gate (video2rig model, 2026-12-09) -----------
+# video2rig's `check`: before a fitted motion is accepted, the
+# generator must have drawn the same motion in both views (front |
+# side) — `check` says in seconds whether the two views agree and
+# a FAIL means generate the clip again; `review` makes a film of
+# the video next to the fit through the same camera and from a
+# three-quarter view. The Pen renders its character motion from
+# code, so the same idea gates a motion's two camera readings:
+# the per-bone joint angles read from the front view must agree
+# with the ones read from the side view, the whole-clip fit must
+# sit inside the trained-reader benchmark (~3 deg; the old point
+# tracker managed only ~21 deg), the worst bone is named, a
+# failed take is regenerated, and a human approved the review
+# film. AGPL-3.0 source (RECORD ONLY, DO-NOT-EMBED): model +
+# contract only, no code copied; the motion source there is a
+# paid AI video model and the reader training needs an NVIDIA
+# RTX 30+ GPU, both outside the Pen's local-free rule.
+
+TWO_VIEW_AGREEMENT_GUARANTEES = (
+    ("views", "both views are present with the same frame count "
+     "and the same bone set"),
+    ("agreement", "every bone's worst per-frame disagreement "
+     "between the two views is at most 10 deg (warns above "
+     "5 deg)"),
+    ("fit", "the whole-clip RMS disagreement over all bones and "
+     "frames is at most 3 deg"),
+    ("worst-bone", "the worst bone is named with its worst "
+     "disagreement, never just a number"),
+    ("regenerate", "a motion that failed the check is accepted "
+     "only after it was regenerated — a failed take never ships "
+     "as-is"),
+    ("review", "the review film (video next to the fit, plus a "
+     "three-quarter view) exists and a human approved it"),
+)
+
+TWO_VIEW_WARN_DEG = 5.0
+TWO_VIEW_MAX_DEG = 10.0
+TWO_VIEW_RMS_MAX_DEG = 3.0
+
+
+def _two_view_num(value, default=None):
+    """A float, or *default* when the value is missing or not a
+    number."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _two_view_series(view, bone):
+    """The per-frame angle list for *bone* in *view*, or None when
+    the view, the bone or a value in the series is missing."""
+    if not isinstance(view, dict):
+        return None
+    bones = view.get("bones")
+    if not isinstance(bones, dict):
+        return None
+    series = bones.get(bone)
+    if not isinstance(series, list):
+        return None
+    nums = [_two_view_num(v) for v in series]
+    if any(v is None for v in nums):
+        return None
+    return nums
+
+
+def _two_view_raw_findings(motion):
+    """Raw findings before acceptance is applied, plus whether the
+    review film was approved by a human, the worst bone with its
+    worst disagreement, the whole-clip RMS disagreement and the
+    frame count (acceptance waives by exact code, so the raw list
+    decides which codes are real)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    motion = motion if isinstance(motion, dict) else {}
+    review_approved = False
+    worst_bone = None
+    worst_deg = None
+    rms_deg = None
+    frames = None
+    take = motion.get("motion")
+    take = take if isinstance(take, dict) else {}
+    if not str(take.get("name", "") or "").strip():
+        add("two-view-no-motion", "error",
+            "no motion name is declared",
+            "name the motion this check reads", "views")
+    views = take.get("views")
+    views = views if isinstance(views, dict) else {}
+    front = views.get("front")
+    side = views.get("side")
+    front = front if isinstance(front, dict) else None
+    side = side if isinstance(side, dict) else None
+    # A view with neither a frame count nor any bone is missing,
+    # not empty: the normaliser always builds both view dicts, so
+    # a missing view arrives as an empty one.
+    if front is not None and front.get("frames") is None \
+            and not front.get("bones"):
+        front = None
+    if side is not None and side.get("frames") is None \
+            and not side.get("bones"):
+        side = None
+    if front is None:
+        add("two-view-missing-view", "error",
+            "the front view reading is missing",
+            "read the motion from the front camera too",
+            "views")
+    if side is None:
+        add("two-view-missing-view", "error",
+            "the side view reading is missing",
+            "read the motion from the side camera too",
+            "views")
+    if front is not None and side is not None:
+        front_frames = _two_view_num(front.get("frames"))
+        side_frames = _two_view_num(side.get("frames"))
+        if front_frames is None or side_frames is None:
+            add("two-view-frame-mismatch", "error",
+                "a view does not declare its frame count",
+                "record the frame count of each view reading",
+                "views")
+        elif front_frames != side_frames:
+            add("two-view-frame-mismatch", "error",
+                "front has %d frames but side has %d"
+                % (int(front_frames), int(side_frames)),
+                "read both views over the same frames",
+                "views")
+        front_bones = front.get("bones")
+        front_bones = front_bones \
+            if isinstance(front_bones, dict) else {}
+        side_bones = side.get("bones")
+        side_bones = side_bones \
+            if isinstance(side_bones, dict) else {}
+        only = sorted(set(front_bones) ^ set(side_bones))
+        if only:
+            add("two-view-bone-mismatch", "error",
+                "bones %s are not in both views"
+                % (", ".join(only),),
+                "read the same bone set from both cameras",
+                "views")
+        common = sorted(set(front_bones) & set(side_bones))
+        if not common:
+            add("two-view-no-bones", "error",
+                "no bone is read in both views",
+                "read at least one bone from both cameras",
+                "views")
+        squared = []
+        count = 0
+        for bone in common:
+            front_series = _two_view_series(front, bone)
+            side_series = _two_view_series(side, bone)
+            if front_series is None or side_series is None:
+                add("two-view-bone-unreadable", "error",
+                    "bone %r has no numeric angle series in a "
+                    "view" % (bone,),
+                    "record one angle per frame for every bone",
+                    "views")
+                continue
+            n = min(len(front_series), len(side_series))
+            if n == 0:
+                add("two-view-bone-unreadable", "error",
+                    "bone %r has an empty angle series"
+                    % (bone,),
+                    "record one angle per frame for every bone",
+                    "views")
+                continue
+            diffs = [abs(front_series[i] - side_series[i])
+                     for i in range(n)]
+            worst = max(diffs)
+            squared.extend(d * d for d in diffs)
+            count += len(diffs)
+            if worst_deg is None or worst > worst_deg:
+                worst_deg = worst
+                worst_bone = bone
+            if worst > TWO_VIEW_MAX_DEG:
+                add("two-view-bone-disagreement", "error",
+                    "bone %r disagrees by %.1f deg between the "
+                    "views (max %.1f deg)"
+                    % (bone, worst, TWO_VIEW_MAX_DEG),
+                    "re-render the motion so both views draw "
+                    "the same joint angles", "agreement")
+            elif worst > TWO_VIEW_WARN_DEG:
+                add("two-view-bone-warning", "warning",
+                    "bone %r disagrees by %.1f deg between the "
+                    "views (warn above %.1f deg)"
+                    % (bone, worst, TWO_VIEW_WARN_DEG),
+                    "watch this bone — it is close to the "
+                    "agreement limit", "agreement")
+        if count:
+            rms_deg = (sum(squared) / count) ** 0.5
+            if rms_deg > TWO_VIEW_RMS_MAX_DEG:
+                add("two-view-rms-high", "error",
+                    "whole-clip RMS disagreement is %.1f deg "
+                    "(max %.1f deg)"
+                    % (rms_deg, TWO_VIEW_RMS_MAX_DEG),
+                    "re-render the motion — the two views do "
+                    "not fit the same rig", "fit")
+        frames = front_frames
+    review = motion.get("review")
+    review = review if isinstance(review, dict) else {}
+    film = str(review.get("film", "") or "").strip()
+    if not film:
+        add("two-view-no-review-film", "error",
+            "no review film is declared (video next to the fit, "
+            "plus a three-quarter view)",
+            "render the review film before accepting the "
+            "motion", "review")
+    else:
+        status = review.get("status")
+        if status != "approved":
+            add("two-view-review-not-approved", "error",
+                "the review film is not approved by a human "
+                "(status %r)" % (status,),
+                "have a human watch the review film and "
+                "approve it", "review")
+        else:
+            review_approved = True
+            if not str(review.get("reviewer", "") or "").strip():
+                add("two-view-review-no-reviewer", "warning",
+                    "the review film is approved but no reviewer "
+                    "is named",
+                    "record who approved the review film",
+                    "review")
+    previous = motion.get("previous")
+    previous = previous if isinstance(previous, dict) else {}
+    if previous.get("decision") == "fail" \
+            and not previous.get("regenerated"):
+        add("two-view-fail-not-regenerated", "error",
+            "the motion failed the two-view check and was not "
+            "regenerated",
+            "generate the clip again — a failed take never "
+            "ships as-is", "regenerate")
+    return findings, review_approved, worst_bone, worst_deg, \
+        rms_deg, frames
+
+
+def _two_view_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives the review approval itself —
+    ``motion_ready`` still needs an approved review film."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("two-view-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("two-view-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "motion" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _two_view_evaluate(motion):
+    """Final findings, waived codes, review approval, worst bone,
+    RMS and frame count for a motion dict (shared by the plan and
+    the check, so the check re-derives them instead of trusting
+    the plan's own list)."""
+    raw, review_approved, worst_bone, worst_deg, rms_deg, frames = \
+        _two_view_raw_findings(motion)
+    accepted = motion.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _two_view_apply_accepted(raw, accepted)
+    return final, waived, review_approved, worst_bone, worst_deg, \
+        rms_deg, frames
+
+
+def _two_view_findings(motion):
+    """Final findings for a motion dict (plan/check shape)."""
+    return _two_view_evaluate(motion)[0]
+
+
+def _two_view_normalise(motion):
+    """Normalise a raw motion dict into the plan's stored shape;
+    findings are computed from this shape, never from the raw
+    dict, so the check can re-derive them."""
+    if not isinstance(motion, dict):
+        raise ValueError("motion must be a dict")
+    take = motion.get("motion")
+    take = take if isinstance(take, dict) else {}
+    raw_views = take.get("views")
+    raw_views = raw_views if isinstance(raw_views, dict) else {}
+    views = {}
+    for name in ("front", "side"):
+        view = raw_views.get(name)
+        view = view if isinstance(view, dict) else {}
+        bones = view.get("bones")
+        bones = bones if isinstance(bones, dict) else {}
+        views[name] = {
+            "frames": _two_view_num(view.get("frames")),
+            "bones": {b: [_two_view_num(v) for v in s]
+                      if isinstance(s, list) else None
+                      for b, s in bones.items()}}
+    review = motion.get("review")
+    review = review if isinstance(review, dict) else {}
+    previous = motion.get("previous")
+    previous = previous if isinstance(previous, dict) else {}
+    accepted = []
+    for a in motion.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {
+        "motion": {"name": take.get("name"),
+                   "duration_s": _two_view_num(
+                       take.get("duration_s")),
+                   "fps": _two_view_num(take.get("fps")),
+                   "views": views},
+        "review": {"film": review.get("film"),
+                   "status": review.get("status"),
+                   "reviewer": review.get("reviewer")},
+        "previous": {"decision": previous.get("decision"),
+                     "regenerated": bool(
+                         previous.get("regenerated", False))},
+        "accepted": accepted}
+
+
+def two_view_agreement_plan(motion, regenerate=None):
+    """Plan the two-view agreement gate for a character motion
+    (video2rig model: `check` says whether the generator drew the
+    same motion in both views, and a FAIL means generate the clip
+    again; `review` films the video next to the fit).
+
+    ``motion`` is a dict: {"motion": {"name", "duration_s", "fps",
+    "views": {"front": {"frames", "bones": {bone: [deg per
+    frame]}}, "side": {...}}}, "review": {"film", "status":
+    approved/not_checked/rejected, "reviewer"}, "previous":
+    {"decision": fail/pass, "regenerated": bool}, "accepted":
+    [{"code", "reason"}]}. ``regenerate`` here overrides the
+    motion's own previous-regenerated flag. Errors block accepting
+    the motion; a per-bone disagreement between 5 and 10 deg is a
+    warning. A finding is waived only when an acceptance names its
+    exact code with a reason; ``motion_ready`` is true only when
+    there are no errors AND a human approved the review film —
+    auto checks alone never accept a motion.
+    """
+    normalised = _two_view_normalise(motion)
+    if regenerate is not None:
+        normalised["previous"]["regenerated"] = bool(regenerate)
+    findings, waived, review_approved, worst_bone, worst_deg, \
+        rms_deg, frames = _two_view_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "two_view_agreement", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "motion_ready": errors == 0 and review_approved,
+        "worst_bone": worst_bone, "worst_deg": worst_deg,
+        "rms_deg": rms_deg, "frames": frames})
+    return normalised
+
+
+def two_view_agreement_check(plan):
+    """Validate a :func:`two_view_agreement_plan` dict; findings
+    are re-derived from the stored motion, never trusted from the
+    plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "two_view_agreement":
+        raise ValueError("not a two_view_agreement_plan dict")
+    findings, waived, review_approved, worst_bone, worst_deg, \
+        rms_deg, frames = _two_view_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "motion_ready": errors == 0 and review_approved,
+            "worst_bone": worst_bone, "worst_deg": worst_deg,
+            "rms_deg": rms_deg, "frames": frames,
+            "coverage": two_view_agreement_coverage()}
+
+
+def two_view_agreement_report(plan):
+    """Gate result + per-code counts for one two-view plan."""
+    result = two_view_agreement_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = two_view_agreement_text(plan)
+    return result
+
+
+def two_view_agreement_text(plan):
+    """One-line summary + one line per finding."""
+    result = two_view_agreement_check(plan)
+    lines = ["two-view agreement: %d error(s), %d warning(s), "
+             "motion_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["motion_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def two_view_agreement_coverage():
+    """The six two-view agreement guarantees, all enforced by
+    this gate, plus the honest pipeline coverage behind them: the
+    gate checks that both views are present with the same frames
+    and bones, that every bone agrees within 10 deg (warns above
+    5), that the whole-clip RMS sits within 3 deg, that the worst
+    bone is named, that a failed take was regenerated, and that
+    the review film was approved by a human. It does not read
+    joints from a video itself (readings are declared, not
+    re-measured) and it does not render the two camera views from
+    the motion track (views are declared readings)."""
+    return {"total": len(TWO_VIEW_AGREEMENT_GUARANTEES),
+            "enforced": len(TWO_VIEW_AGREEMENT_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in TWO_VIEW_AGREEMENT_GUARANTEES],
+            "pipeline": [
+                {"stage": "views", "status": "covered",
+                 "note": "both views are present with the same "
+                 "frame count and the same bone set"},
+                {"stage": "agreement", "status": "covered",
+                 "note": "every bone's worst per-frame "
+                 "disagreement between the views is at most "
+                 "10 deg, warning above 5 deg"},
+                {"stage": "fit", "status": "covered",
+                 "note": "the whole-clip RMS disagreement over "
+                 "all bones and frames is at most 3 deg"},
+                {"stage": "worst-bone", "status": "covered",
+                 "note": "the worst bone is named with its "
+                 "worst disagreement"},
+                {"stage": "regenerate", "status": "covered",
+                 "note": "a motion that failed the check is "
+                 "accepted only after it was regenerated"},
+                {"stage": "review", "status": "covered",
+                 "note": "the review film exists and a human "
+                 "approved it"},
+                {"stage": "measure", "status": "new",
+                 "note": "the gate trusts declared joint "
+                 "readings; reading joints from the video "
+                 "itself is not in the Pen yet"},
+                {"stage": "render", "status": "new",
+                 "note": "the two views are declared readings; "
+                 "rendering both cameras from the same motion "
+                 "track is not verified by this gate"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -4718,7 +5191,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      camera_moves=None, project_truth=None,
                      lyric_story=None, publish_gate=None,
                      motif_review=None, ship_gate=None,
-                     export_check=None):
+                     export_check=None,
+                     two_view_agreement=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -5002,6 +5476,16 @@ def check_storyboard(board, layers=(), shot_tests=None,
     errors AND the human approved the sheet. Taste issues (a long
     opening hold, too many generated shots, an episode too close
     to the previous ones) are listed as warnings and never block.
+    ``two_view_agreement`` is a dict with a ``plan`` (a
+    :func:`two_view_agreement_plan` dict); when given, the
+    two-view agreement gate applies: the front and side readings
+    of a character motion must draw the same joint angles (every
+    bone's worst per-frame disagreement at most 10 deg, warning
+    above 5 deg), the whole-clip RMS disagreement must sit at
+    most 3 deg, the worst bone is named, a motion that failed the
+    check is accepted only after it was regenerated, and a human
+    approved the review film — ``motion_ready`` is true only when
+    there are no errors AND the human approved the review film.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -5408,6 +5892,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "export_check", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if two_view_agreement is not None:
+        bundle = two_view_agreement
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "two_view_agreement must be a dict with a plan")
+        for finding in two_view_agreement_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "two_view_agreement", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -5433,7 +5929,8 @@ def check_report(board, layers=(), shot_tests=None,
                  camera_moves=None, project_truth=None,
                  lyric_story=None, publish_gate=None,
                  motif_review=None, ship_gate=None,
-                 export_check=None) -> dict:
+                 export_check=None,
+                 two_view_agreement=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -5474,7 +5971,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 publish_gate=publish_gate,
                                 motif_review=motif_review,
                                 ship_gate=ship_gate,
-                                export_check=export_check)
+                                export_check=export_check,
+                                two_view_agreement=two_view_agreement)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

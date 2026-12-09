@@ -3848,6 +3848,204 @@ def test_export_check_rejects_non_bundle():
             export_check={"plan": {"kind": "nope"}})
 
 
+def _two_view_good_motion():
+    return {
+        "motion": {"name": "wolf-gallop", "duration_s": 5.0,
+                   "fps": 30,
+                   "views": {
+                       "front": {"frames": 5,
+                                 "bones": {
+                                     "hip": [0, 10, 20, 30, 40],
+                                     "knee": [0, 5, 10, 15, 20],
+                                     "ankle": [0, 2, 4, 6, 8]}},
+                       "side": {"frames": 5,
+                                "bones": {
+                                    "hip": [2, 11, 22, 31, 42],
+                                    "knee": [1, 7, 11, 17, 21],
+                                    "ankle": [2, 3, 5, 8, 9]}}}},
+        "review": {"film": "two-view-review.mp4",
+                   "status": "approved", "reviewer": "director"},
+        "previous": {},
+        "accepted": []}
+
+
+def _two_view_bad_motion():
+    return {
+        "motion": {"name": "wolf-gallop", "duration_s": 5.0,
+                   "fps": 30,
+                   "views": {
+                       "front": {"frames": 5,
+                                 "bones": {
+                                     "hip": [0, 10, 20, 30, 40],
+                                     "knee": [0, 5, 10, 15, 20],
+                                     "ankle": [0, 2, 4, 6, 8]}},
+                       "side": {"frames": 4,
+                                "bones": {
+                                    "hip": [12, 21, 32, 42],
+                                    "knee": [21, 26, 31, 36],
+                                    "ankle": [6, 7, 10, 11],
+                                    "tail": [0, 0, 0, 0]}}}},
+        "review": None,
+        "previous": {"decision": "fail", "regenerated": False},
+        "accepted": [{"code": "two-view-bone-disagreement",
+                      "reason": ""},
+                     {"code": "two-view-nonexistent",
+                      "reason": "ok"}]}
+
+
+def test_two_view_agreement_good_motion_ready():
+    from film_check import (two_view_agreement_check,
+                            two_view_agreement_coverage,
+                            two_view_agreement_plan,
+                            two_view_agreement_report,
+                            two_view_agreement_text)
+    plan = two_view_agreement_plan(_two_view_good_motion())
+    result = two_view_agreement_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["motion_ready"] is True
+    assert result["waived"] == []
+    assert result["worst_bone"] == "ankle"
+    assert result["worst_deg"] == 2.0
+    assert abs(result["rms_deg"] - 1.55) < 0.01
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+    assert two_view_agreement_coverage()["total"] == 6
+    report = two_view_agreement_report(plan)
+    assert report["motion_ready"] is True
+    assert report["by_code"] == {}
+    assert "motion_ready=True" in two_view_agreement_text(plan)
+
+
+def test_two_view_agreement_bad_blocks_nine_errors():
+    from film_check import (two_view_agreement_check,
+                            two_view_agreement_plan)
+    plan = two_view_agreement_plan(_two_view_bad_motion())
+    result = two_view_agreement_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 9
+    assert result["warnings"] == 1
+    assert result["motion_ready"] is False
+    assert result["worst_bone"] == "knee"
+    assert result["worst_deg"] == 21.0
+    assert abs(result["rms_deg"] - 14.26) < 0.01
+    assert {f["code"] for f in result["findings"]} == {
+        "two-view-frame-mismatch", "two-view-bone-mismatch",
+        "two-view-bone-disagreement", "two-view-bone-warning",
+        "two-view-rms-high", "two-view-no-review-film",
+        "two-view-fail-not-regenerated",
+        "two-view-accept-no-reason",
+        "two-view-accept-unknown-code"}
+    # The check re-derives findings: the plan's own list is not
+    # trusted — tampering with it must not change the check.
+    plan["findings"] = []
+    assert two_view_agreement_check(plan)["errors"] == 9
+
+
+def test_two_view_agreement_warn_ships_ready():
+    from film_check import (two_view_agreement_check,
+                            two_view_agreement_plan)
+    motion = _two_view_good_motion()
+    motion["motion"]["views"]["side"]["bones"]["hip"] = \
+        [6, 11, 21, 31, 41]
+    motion["review"] = {"film": "two-view-review.mp4",
+                        "status": "approved", "reviewer": ""}
+    result = two_view_agreement_check(
+        two_view_agreement_plan(motion))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 2
+    assert result["motion_ready"] is True
+    assert result["waived"] == []
+    assert [f["code"] for f in result["findings"]] == [
+        "two-view-bone-warning", "two-view-review-no-reviewer"]
+
+
+def test_two_view_agreement_missing_view_blocks():
+    from film_check import (two_view_agreement_check,
+                            two_view_agreement_plan)
+    motion = _two_view_good_motion()
+    del motion["motion"]["views"]["side"]
+    result = two_view_agreement_check(
+        two_view_agreement_plan(motion))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["motion_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "two-view-missing-view"
+
+
+def test_two_view_agreement_rms_blocks():
+    from film_check import (two_view_agreement_check,
+                            two_view_agreement_plan)
+    motion = _two_view_good_motion()
+    motion["motion"]["views"]["side"] = {
+        "frames": 5,
+        "bones": {"hip": [4, 14, 24, 34, 44],
+                  "knee": [4, 9, 14, 19, 24],
+                  "ankle": [4, 6, 8, 10, 12]}}
+    result = two_view_agreement_check(
+        two_view_agreement_plan(motion))
+    assert result["ok"] is False
+    assert result["errors"] == 1 and result["warnings"] == 0
+    assert result["motion_ready"] is False
+    assert result["findings"][0]["code"] == "two-view-rms-high"
+    assert result["rms_deg"] == 4.0
+
+
+def test_two_view_agreement_fail_must_regenerate():
+    from film_check import (two_view_agreement_check,
+                            two_view_agreement_plan)
+    motion = _two_view_good_motion()
+    motion["previous"] = {"decision": "fail",
+                          "regenerated": False}
+    result = two_view_agreement_check(
+        two_view_agreement_plan(motion))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["motion_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "two-view-fail-not-regenerated"
+    motion["previous"] = {"decision": "fail",
+                          "regenerated": True}
+    result = two_view_agreement_check(
+        two_view_agreement_plan(motion))
+    assert result["ok"] is True and result["errors"] == 0
+    assert result["motion_ready"] is True
+    motion["previous"] = {"decision": "fail",
+                          "regenerated": False}
+    result = two_view_agreement_check(
+        two_view_agreement_plan(motion, regenerate=True))
+    assert result["ok"] is True and result["errors"] == 0
+    assert result["motion_ready"] is True
+
+
+def test_two_view_agreement_wired_good_passes_bad_blocks():
+    from film_check import two_view_agreement_plan
+    good = two_view_agreement_plan(_two_view_good_motion())
+    report = check_report(_rel_board(),
+                          two_view_agreement={"plan": good})
+    assert report["passed"] and report["errors"] == 0
+    assert report["warnings"] == 0
+    bad = two_view_agreement_plan(_two_view_bad_motion())
+    report = check_report(_rel_board(),
+                          two_view_agreement={"plan": bad})
+    assert not report["passed"] and report["errors"] == 9
+    assert report["warnings"] == 1
+    assert all(f["rule"] == "two_view_agreement"
+               for f in report["findings"])
+
+
+def test_two_view_agreement_rejects_non_bundle():
+    from film_check import two_view_agreement_plan
+    plan = two_view_agreement_plan(_two_view_good_motion())
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            two_view_agreement={"motion": {}})
+    _raises(ValueError, "not a two_view_agreement_plan dict",
+            check_report, _rel_board(),
+            two_view_agreement={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [
