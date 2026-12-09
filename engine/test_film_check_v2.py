@@ -5417,6 +5417,272 @@ def test_cartoon_timing_rejects_non_bundle():
             cartoon_timing={"plan": {"kind": "nope"}})
 
 
+def _lip_sync_good():
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "character": {"name": "girl",
+                      "visemes": ["closed", "open", "wide", "round",
+                                  "teeth"]},
+        "scene": {"fps": 24, "duration": 1.6, "frame_count": 38},
+        "words": [{"word": "مرحبا", "start": 0.20, "end": 0.70},
+                  {"word": "hello", "start": 0.90, "end": 1.30}],
+        "vowels": [{"start": 0.60, "end": 0.70, "vowel": "a"},
+                   {"start": 0.98, "end": 1.06, "vowel": "e"},
+                   {"start": 1.22, "end": 1.30, "vowel": "o"}],
+        "mouth": [{"start": 0.0, "end": 0.30, "viseme": "closed"},
+                  {"start": 0.30, "end": 0.50, "viseme": "open"},
+                  {"start": 0.50, "end": 0.60, "viseme": "closed"},
+                  {"start": 0.60, "end": 0.70, "viseme": "open"},
+                  {"start": 0.70, "end": 0.90, "viseme": "closed"},
+                  {"start": 0.90, "end": 0.98, "viseme": "open"},
+                  {"start": 0.98, "end": 1.06, "viseme": "wide"},
+                  {"start": 1.06, "end": 1.22, "viseme": "open"},
+                  {"start": 1.22, "end": 1.30, "viseme": "round"},
+                  {"start": 1.30, "end": 1.60, "viseme": "closed"}],
+        "silence": [{"start": 0.0, "end": 0.20},
+                    {"start": 0.70, "end": 0.90},
+                    {"start": 1.30, "end": 1.60}],
+        "blinks": [{"start": 0.45, "end": 0.57}],
+        "accepted": []}
+
+
+def _lip_sync_bad():
+    d = _lip_sync_good()
+    d["film"] = {"name": ""}
+    d["scene"] = {"fps": 24, "duration": 1.6, "frame_count": 37}
+    d["vowels"] = [{"start": 0.60, "end": 0.70, "vowel": "a"},
+                   {"start": 0.98, "end": 1.06, "vowel": "e"},
+                   {"start": 1.22, "end": 1.30, "vowel": "x"}]
+    d["mouth"] = [{"start": 0.0, "end": 0.20, "viseme": "open"},
+                  {"start": 0.20, "end": 1.06, "viseme": "round"},
+                  {"start": 1.06, "end": 1.30, "viseme": "smile"},
+                  {"start": 1.30, "end": 1.60, "viseme": "closed"}]
+    d["blinks"] = [{"start": 0.40, "end": 0.52},
+                   {"start": 0.55, "end": 0.67},
+                   {"start": 1.70, "end": 1.82}]
+    d["accepted"] = [{"code": "lip-sync-wrong-code", "reason": ""},
+                     {"code": "lip-sync-nonexistent", "reason": "ok"}]
+    return d
+
+
+def test_lip_sync_good_ready():
+    from film_check import (lip_sync_check,
+                            lip_sync_coverage,
+                            lip_sync_plan,
+                            lip_sync_report,
+                            lip_sync_text)
+    plan = lip_sync_plan(_lip_sync_good())
+    result = lip_sync_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["lip_sync_ready"] is True
+    assert result["vowels_present"] is True
+    assert result["mouth_present"] is True
+    assert result["waived"] == []
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+    assert lip_sync_coverage()["total"] == 6
+    report = lip_sync_report(plan)
+    assert report["lip_sync_ready"] is True
+    assert report["by_code"] == {}
+    assert "lip_sync_ready=True" in lip_sync_text(plan)
+
+
+def test_lip_sync_bad_blocks_twelve_errors():
+    from film_check import (lip_sync_check,
+                            lip_sync_plan)
+    plan = lip_sync_plan(_lip_sync_bad())
+    result = lip_sync_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 12
+    assert result["warnings"] == 1
+    assert result["lip_sync_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "lip-sync-no-film",
+        "lip-sync-frame-count",
+        "lip-sync-bad-viseme",
+        "lip-sync-unknown-vowel",
+        "lip-sync-vowel-mismatch",
+        "lip-sync-open-in-silence",
+        "lip-sync-frozen-mouth",
+        "lip-sync-blink-flutter",
+        "lip-sync-blink-outside",
+        "lip-sync-accept-no-reason",
+        "lip-sync-accept-unknown-code"}
+    assert sum(1 for f in result["findings"]
+               if f["code"] == "lip-sync-vowel-mismatch") == 2
+    assert sum(1 for f in result["findings"]
+               if f["code"] == "lip-sync-open-in-silence") == 2
+
+
+def test_lip_sync_warn_ships_ready():
+    from film_check import (lip_sync_check,
+                            lip_sync_plan)
+    d = _lip_sync_good()
+    d["scene"] = {"fps": 24, "duration": 2.0, "frame_count": 48}
+    d["mouth"] = [dict(m) for m in d["mouth"]]
+    d["mouth"][-1] = {"start": 1.30, "end": 2.00,
+                      "viseme": "closed"}
+    d["silence"] = [dict(s) for s in d["silence"]]
+    d["silence"][-1] = {"start": 1.30, "end": 2.00}
+    d["blinks"] = [{"start": 0.45, "end": 0.57},
+                   {"start": 0.60, "end": 0.72}]
+    result = lip_sync_check(lip_sync_plan(d))
+    assert result["ok"] is True
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    assert result["lip_sync_ready"] is True
+    assert [f["code"] for f in result["findings"]] == [
+        "lip-sync-long-hold",
+        "lip-sync-blink-flutter"]
+
+
+def test_lip_sync_no_vowels_blocks():
+    from film_check import (lip_sync_check,
+                            lip_sync_plan)
+    d = _lip_sync_good()
+    d["vowels"] = []
+    result = lip_sync_check(lip_sync_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "lip-sync-no-vowels"
+    assert result["lip_sync_ready"] is False
+    assert result["vowels_present"] is False
+
+
+def test_lip_sync_no_mouth_blocks():
+    from film_check import (lip_sync_check,
+                            lip_sync_plan)
+    d = _lip_sync_good()
+    d["mouth"] = []
+    result = lip_sync_check(lip_sync_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "lip-sync-no-mouth"
+    assert result["lip_sync_ready"] is False
+    assert result["mouth_present"] is False
+
+
+def test_lip_sync_vowel_mismatch_blocks():
+    from film_check import (lip_sync_check,
+                            lip_sync_plan)
+    d = _lip_sync_good()
+    d["mouth"] = [dict(m) for m in d["mouth"]]
+    d["mouth"][3] = {"start": 0.60, "end": 0.70,
+                     "viseme": "round"}
+    result = lip_sync_check(lip_sync_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "lip-sync-vowel-mismatch"
+    assert result["lip_sync_ready"] is False
+
+
+def test_lip_sync_change_off_boundary_blocks():
+    from film_check import (lip_sync_check,
+                            lip_sync_plan)
+    d = _lip_sync_good()
+    d["mouth"] = [dict(m) for m in d["mouth"]]
+    d["mouth"][-1] = {"start": 1.30, "end": 1.45,
+                      "viseme": "closed"}
+    d["mouth"].append({"start": 1.45, "end": 1.60,
+                       "viseme": "open"})
+    result = lip_sync_check(lip_sync_plan(d))
+    assert result["errors"] == 2
+    assert {f["code"] for f in result["findings"]} == {
+        "lip-sync-change-off-boundary",
+        "lip-sync-open-in-silence"}
+    assert result["lip_sync_ready"] is False
+
+
+def test_lip_sync_open_in_silence_blocks():
+    from film_check import (lip_sync_check,
+                            lip_sync_plan)
+    d = _lip_sync_good()
+    d["mouth"] = [dict(m) for m in d["mouth"]]
+    d["mouth"][0] = {"start": 0.0, "end": 0.30, "viseme": "open"}
+    result = lip_sync_check(lip_sync_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "lip-sync-open-in-silence"
+    assert result["lip_sync_ready"] is False
+
+
+def test_lip_sync_frozen_mouth_blocks():
+    from film_check import (lip_sync_check,
+                            lip_sync_plan)
+    d = _lip_sync_good()
+    d["scene"] = {"fps": 24, "duration": 2.4, "frame_count": 58}
+    d["mouth"] = [dict(m) for m in d["mouth"]]
+    d["mouth"][-1] = {"start": 1.30, "end": 2.40,
+                      "viseme": "closed"}
+    d["silence"] = [dict(s) for s in d["silence"]]
+    d["silence"][-1] = {"start": 1.30, "end": 2.40}
+    result = lip_sync_check(lip_sync_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "lip-sync-frozen-mouth"
+    assert result["lip_sync_ready"] is False
+
+
+def test_lip_sync_blink_duration_blocks():
+    from film_check import (lip_sync_check,
+                            lip_sync_plan)
+    d = _lip_sync_good()
+    d["blinks"] = [{"start": 0.45, "end": 1.05}]
+    result = lip_sync_check(lip_sync_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "lip-sync-blink-duration"
+    assert result["lip_sync_ready"] is False
+
+
+def test_lip_sync_acceptance_waives_but_vowels_gate_ready():
+    from film_check import (lip_sync_check,
+                            lip_sync_plan)
+    d = _lip_sync_good()
+    d["mouth"] = [dict(m) for m in d["mouth"]]
+    d["mouth"][3] = {"start": 0.60, "end": 0.70,
+                     "viseme": "round"}
+    d["accepted"] = [{"code": "lip-sync-vowel-mismatch",
+                      "reason": "the a is sung, not spoken — "
+                      "the round mouth is the performance"}]
+    result = lip_sync_check(lip_sync_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["lip-sync-vowel-mismatch"]
+    assert result["lip_sync_ready"] is True
+    # Acceptance waives the error but never the vowels: a film
+    # with no vowels is not ready even with the finding waived.
+    d = _lip_sync_good()
+    d["vowels"] = []
+    d["accepted"] = [{"code": "lip-sync-no-vowels",
+                      "reason": "the line is hummed, not sung"}]
+    result = lip_sync_check(lip_sync_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["lip-sync-no-vowels"]
+    assert result["lip_sync_ready"] is False
+    assert result["vowels_present"] is False
+
+
+def test_lip_sync_wired_good_passes_bad_blocks():
+    from film_check import lip_sync_plan
+    plan = lip_sync_plan(_lip_sync_good())
+    report = check_report(_rel_board(),
+                          lip_sync={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = lip_sync_plan(_lip_sync_bad())
+    report = check_report(_rel_board(),
+                          lip_sync={"plan": bad})
+    assert not report["passed"] and report["errors"] == 12
+    assert all(f["rule"] == "lip_sync"
+               for f in report["findings"])
+
+
+def test_lip_sync_rejects_non_bundle():
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            lip_sync={"scene": {}})
+    _raises(ValueError, "not a lip_sync_plan dict",
+            check_report, _rel_board(),
+            lip_sync={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [
