@@ -696,6 +696,395 @@ def apply_style(name, img, **kw):
 
 
 # ---------------------------------------------------------------------------
+# 39-STYLE CROSSWALK (animation-styles model, MIT — model + style
+# names only, no code copied). The studied repo redraws one 5-second
+# film in 39 code-drawn styles across 10 families; this table maps
+# every one of those 39 onto what the Pen can actually render today:
+#   covered — the Pen renders the style (an image recipe, a drawn
+#             parameter set, a module, or a planner in this file or
+#             film_pipeline.py);
+#   partial — a related Pen renderer covers the technique in part
+#             (a frame, a parameter set, or a rule), not the whole
+#             look;
+#   new     — nothing in the Pen renders it. A name in a prompt list,
+#             a lesson word, or an atlas-index entry is NOT coverage:
+#             style_atlas_index.py indexes names only, by its own
+#             docstring, and prompts_v28.py holds prompt text, not
+#             renderers.
+# Counts: 9 covered / 11 partial / 19 new (39 total), each grounded
+# by a grep over the engine at build time (2026-12-09). A film picks
+# its styles from this catalogue; a new style ships only with a
+# written recipe note (how the Pen will draw it), and the one primary
+# style must be declared.
+# ---------------------------------------------------------------------------
+
+ANIMATION_STYLE_FAMILIES = (
+    "drawn on a board", "hand-drawn and painted", "cartoon",
+    "paper and puppets", "print and craft", "graphic and explainer",
+    "3D look", "cinema eras", "screens and science", "abstract",
+)
+
+# slug -> {"family", "name", "status", "pen_source", "note"}.
+# pen_source names the Pen code that renders the style (or the
+# nearest related code for a partial/new style); None means nothing
+# in the Pen touches the style at all.
+ANIMATION_STYLES_39 = {
+    "whiteboard": {"family": "drawn on a board", "name": "Whiteboard",
+                   "status": "covered", "pen_source": "whiteboard_doodle.py",
+                   "note": "draw-script module: one drawable idea per scene"},
+    "chalkboard": {"family": "drawn on a board", "name": "Chalkboard",
+                   "status": "covered",
+                   "pen_source": "film_styles.STYLES['chalkboard']",
+                   "note": "image recipe in this module"},
+    "notepad-doodle": {"family": "drawn on a board",
+                       "name": "Notepad doodle", "status": "partial",
+                       "pen_source": "film_styles.THEME_FRAMES['notebook']"
+                       " + DRAWN_STYLES['sketchbook']",
+                       "note": "notebook frame + sketchbook params; "
+                               "no notepad-doodle draw recipe"},
+    "blueprint": {"family": "drawn on a board", "name": "Blueprint",
+                  "status": "partial",
+                  "pen_source": "film_styles.THEME_FRAMES['blueprint']",
+                  "note": "frame only; no blueprint draw recipe"},
+    "pencil-sketch": {"family": "hand-drawn and painted",
+                      "name": "Pencil sketch", "status": "covered",
+                      "pen_source": "film_pipeline._HANDDRAW_STYLES['pencil']",
+                      "note": "hand-draw params + renderer "
+                              "(handdraw_narration_plan)"},
+    "urban-sketch": {"family": "hand-drawn and painted",
+                     "name": "Urban sketch", "status": "partial",
+                     "pen_source": "film_pipeline._HANDDRAW_STYLES "
+                     "pencil/ink_sketch",
+                     "note": "pencil + ink-sketch params render the "
+                             "sketch; no dedicated urban recipe"},
+    "crayon-book": {"family": "hand-drawn and painted",
+                    "name": "Crayon book", "status": "covered",
+                    "pen_source": "film_pipeline._HANDDRAW_STYLES['crayon']",
+                    "note": "hand-draw params + renderer"},
+    "watercolour": {"family": "hand-drawn and painted",
+                    "name": "Watercolour", "status": "covered",
+                    "pen_source": "film_styles.STYLES['watercolor']",
+                    "note": "image recipe in this module"},
+    "one-line": {"family": "hand-drawn and painted", "name": "One line",
+                 "status": "new", "pen_source": None,
+                 "note": "no one-line drawing renderer (the 'one_line' "
+                         "hits are guidance-spec text fields)"},
+    "cel-line-boil": {"family": "hand-drawn and painted",
+                      "name": "Cel line boil", "status": "partial",
+                      "pen_source": "film_pipeline crosshatch branch",
+                      "note": "the ink line boils on 2s in the "
+                              "crosshatch renderer; no dedicated "
+                              "cel-boil style"},
+    "flat-vector": {"family": "cartoon", "name": "Flat vector",
+                    "status": "partial",
+                    "pen_source": "DRAWN_STYLES cut-paper/isometric flat "
+                    "palettes + prompts_v28 flat-vector prompt entry",
+                    "note": "flat colour exists as a palette; "
+                            "no flat-vector renderer"},
+    "80s-cel-anime": {"family": "cartoon", "name": "80s cel anime",
+                      "status": "new", "pen_source": None,
+                      "note": "nothing in the Pen"},
+    "stick-figure": {"family": "cartoon", "name": "Stick figure",
+                     "status": "covered",
+                     "pen_source": "whiteboard_doodle.py 'stick' drawable",
+                     "note": "drawable kind in the whiteboard module"},
+    "cut-out-collage": {"family": "paper and puppets",
+                        "name": "Cut-out collage", "status": "partial",
+                        "pen_source": "DRAWN_STYLES['cut-paper']",
+                        "note": "torn-edge + layers params; collage "
+                                "assembly is not a recipe"},
+    "red-papercut": {"family": "paper and puppets",
+                     "name": "Red papercut", "status": "new",
+                     "pen_source": None,
+                     "note": "nearest: DRAWN_STYLES['cut-paper'] — a "
+                             "different craft (folded cut vs torn collage)"},
+    "paper-pop-up": {"family": "paper and puppets",
+                     "name": "Paper pop-up", "status": "new",
+                     "pen_source": None, "note": "nothing in the Pen"},
+    "shadow-puppet": {"family": "paper and puppets",
+                      "name": "Shadow puppet", "status": "new",
+                      "pen_source": None,
+                      "note": "style_atlas_index entry 3 is index-only, "
+                              "not a renderer"},
+    "woodcut": {"family": "print and craft", "name": "Woodcut",
+                "status": "partial",
+                "pen_source": "living_pen/creative_recipes.py 'woodcut'",
+                "note": "recipe tuple (parchment/toon palette); "
+                        "no dedicated woodcut renderer"},
+    "engraving": {"family": "print and craft", "name": "Engraving",
+                  "status": "new", "pen_source": None,
+                  "note": "only the word in a Blender scene label"},
+    "silkscreen-poster": {"family": "print and craft",
+                          "name": "Silkscreen poster", "status": "partial",
+                          "pen_source": "film_styles riso print params",
+                          "note": "riso two-colour print covers the print "
+                                  "half; atlas entry 80 is index-only"},
+    "ukiyo-e": {"family": "print and craft", "name": "Ukiyo-e",
+                "status": "covered",
+                "pen_source": "film_styles.STYLES['ukiyoe']",
+                "note": "image recipe in this module"},
+    "art-deco": {"family": "print and craft", "name": "Art deco",
+                 "status": "new", "pen_source": None,
+                 "note": "only a style word in pen_director.py + atlas "
+                         "entry 51 (index-only)"},
+    "stained-glass": {"family": "print and craft",
+                      "name": "Stained glass", "status": "new",
+                      "pen_source": None,
+                      "note": "atlas 'Cathedral Glass' entry 25 is "
+                              "index-only"},
+    "memphis-diorama": {"family": "graphic and explainer",
+                        "name": "Memphis diorama", "status": "new",
+                        "pen_source": None,
+                        "note": "atlas entry 67 index-only"},
+    "sticker-explainer": {"family": "graphic and explainer",
+                           "name": "Sticker explainer", "status": "new",
+                           "pen_source": None, "note": "nothing in the Pen"},
+    "math-diagram": {"family": "graphic and explainer",
+                     "name": "Math diagram", "status": "covered",
+                     "pen_source": "DRAWN_STYLES['math'] + film_pipeline "
+                     "math branch",
+                     "note": "grid/axis/precise-line params + renderer"},
+    "low-poly-island": {"family": "3D look", "name": "Low-poly island",
+                        "status": "new", "pen_source": None,
+                        "note": "atlas entry 40 index-only + a low-poly "
+                                "prompt entry in prompts_v28 (no renderer)"},
+    "brick-toy": {"family": "3D look", "name": "Brick toy",
+                  "status": "new", "pen_source": None,
+                  "note": "nothing in the Pen"},
+    "glass-product": {"family": "3D look", "name": "Glass product",
+                      "status": "partial",
+                      "pen_source": "LOOK_SPECS['C'] clean-glass",
+                      "note": "a colour grade only; no glass renderer"},
+    "claymation": {"family": "3D look", "name": "Claymation",
+                   "status": "new", "pen_source": None,
+                   "note": "atlas entry 18 index-only"},
+    "lidar-survey": {"family": "3D look", "name": "Lidar survey",
+                     "status": "new", "pen_source": None,
+                     "note": "nothing in the Pen"},
+    "silent-film": {"family": "cinema eras", "name": "Silent film",
+                    "status": "partial",
+                    "pen_source": "film_pipeline.newsreel_plan + "
+                    "THEME_FRAMES['35mm-film']",
+                    "note": "newsreel planner + 35mm frame; no "
+                            "silent-film treatment"},
+    "newsreel": {"family": "cinema eras", "name": "Newsreel",
+                 "status": "covered",
+                 "pen_source": "film_pipeline.newsreel_plan",
+                 "note": "old-newsreel piece planner"},
+    "pixel-art-rpg": {"family": "screens and science",
+                      "name": "Pixel art RPG", "status": "partial",
+                      "pen_source": "DRAWN_STYLES['pixel'] + film_pipeline "
+                      "pixel branch",
+                      "note": "pixel params + renderer; no RPG "
+                              "game-screen treatment"},
+    "microscope": {"family": "screens and science", "name": "Microscope",
+                   "status": "new", "pen_source": None,
+                   "note": "nothing in the Pen"},
+    "hologram-hud": {"family": "screens and science",
+                     "name": "Hologram HUD", "status": "new",
+                     "pen_source": None,
+                     "note": "'hologram' is only a priced element kind "
+                             "in demo_film_check, not a look"},
+    "circuit-board": {"family": "screens and science",
+                      "name": "Circuit board", "status": "new",
+                      "pen_source": None, "note": "nothing in the Pen"},
+    "liquid-motion": {"family": "abstract", "name": "Liquid motion",
+                      "status": "new", "pen_source": None,
+                      "note": "nothing in the Pen"},
+    "generative-abstract": {"family": "abstract",
+                            "name": "Generative abstract",
+                            "status": "new", "pen_source": None,
+                            "note": "nothing in the Pen"},
+}
+ANIMATION_STYLE_SLUGS = tuple(ANIMATION_STYLES_39)
+ANIMATION_STYLE_COUNT = 39
+
+
+def style_crosswalk_coverage():
+    """Catalogue totals + per-family breakdown, derived from the table.
+
+    Returns ``{"total", "covered", "partial", "new", "by_family"}``
+    where ``by_family[family]`` is ``{"covered", "partial", "new",
+    "styles"}``. The counts are computed from
+    ``ANIMATION_STYLES_39`` every call, never stored.
+    """
+    by_family = {}
+    for family in ANIMATION_STYLE_FAMILIES:
+        by_family[family] = {"covered": 0, "partial": 0, "new": 0,
+                             "styles": []}
+    totals = {"covered": 0, "partial": 0, "new": 0}
+    for slug, entry in ANIMATION_STYLES_39.items():
+        status = entry["status"]
+        totals[status] += 1
+        by_family[entry["family"]][status] += 1
+        by_family[entry["family"]]["styles"].append(slug)
+    return {"total": len(ANIMATION_STYLES_39),
+            "covered": totals["covered"], "partial": totals["partial"],
+            "new": totals["new"], "by_family": by_family}
+
+
+def _style_crosswalk_normalise(styles, primary, recipes):
+    if isinstance(styles, str) or not isinstance(styles, (list, tuple)):
+        raise ValueError("styles must be a list of style slugs")
+    rows = []
+    for slug in styles:
+        if not isinstance(slug, str) or not slug.strip():
+            raise ValueError(
+                "every style must be a non-empty slug string")
+        rows.append(slug.strip())
+    if primary is not None and (not isinstance(primary, str)
+                                or not primary.strip()):
+        raise ValueError("primary must be a style slug or None")
+    primary = primary.strip() if isinstance(primary, str) else None
+    if recipes is None:
+        recipes = {}
+    if not isinstance(recipes, dict):
+        raise ValueError("recipes must be a dict slug -> recipe note")
+    clean = {}
+    for key, value in recipes.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise ValueError(
+                "recipes must map slug strings to note strings")
+        clean[key.strip()] = value
+    return rows, primary, clean
+
+
+def _style_crosswalk_findings(styles, primary, recipes):
+    findings = []
+
+    def add(severity, code, message, hint=""):
+        findings.append({"severity": severity, "code": code,
+                         "message": message, "hint": hint})
+
+    if not styles:
+        add("error", "style-crosswalk-empty",
+            "no styles: pick at least one of the 39",
+            "pick the film's primary style from ANIMATION_STYLES_39")
+        return findings
+    for slug in styles:
+        if slug not in ANIMATION_STYLES_39:
+            add("error", "style-crosswalk-unknown-style",
+                "unknown style %r" % slug,
+                "rename it to one of the 39 catalogue slugs or drop it")
+    seen = set()
+    for slug in styles:
+        if slug in seen:
+            add("error", "style-crosswalk-duplicate-style",
+                "style %r is listed %d times"
+                % (slug, styles.count(slug)),
+                "list each style once")
+        seen.add(slug)
+    if primary is None:
+        add("error", "style-crosswalk-no-primary",
+            "no primary style declared",
+            "name the film's one primary style")
+    elif primary not in styles:
+        add("error", "style-crosswalk-primary-not-listed",
+            "primary style %r is not in the film's styles" % primary,
+            "add the primary to styles or pick a listed one")
+    for slug in dict.fromkeys(styles):
+        entry = ANIMATION_STYLES_39.get(slug)
+        if entry is None:
+            continue
+        if entry["status"] == "new" \
+                and not (recipes.get(slug) or "").strip():
+            add("error", "style-crosswalk-new-no-recipe",
+                "new style %r has no recipe" % slug,
+                "write one line saying how the Pen will draw %r, "
+                "or drop it" % slug)
+    if primary in ANIMATION_STYLES_39:
+        status = ANIMATION_STYLES_39[primary]["status"]
+        if status == "partial":
+            add("warning", "style-crosswalk-primary-partial",
+                "primary style %r is partial" % primary,
+                "the Pen renders only part of this look; finish the "
+                "renderer or pick a covered primary")
+        elif status == "new":
+            add("warning", "style-crosswalk-primary-new",
+                "primary style %r is new" % primary,
+                "the Pen has no renderer for it yet; the recipe note "
+                "is a promise, not a renderer — build it before "
+                "the shoot")
+    return findings
+
+
+def style_crosswalk_plan(styles, primary=None, recipes=None):
+    """Plan a film's styles on the 39-style crosswalk.
+
+    ``styles`` is the film's list of catalogue slugs (at least one);
+    ``primary`` is the one primary style (must be listed);
+    ``recipes`` maps each *new* style the film uses to a one-line
+    recipe note saying how the Pen will draw it. The plan derives
+    the findings: every style is one of the 39, each appears once,
+    the primary is declared and listed, every new style carries a
+    recipe note, and a partial or new primary is flagged as a
+    warning. Errors block shipping.
+    """
+    rows, primary, clean = _style_crosswalk_normalise(
+        styles, primary, recipes)
+    findings = _style_crosswalk_findings(rows, primary, clean)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"kind": "style_crosswalk", "styles": rows,
+            "primary": primary, "recipes": clean,
+            "findings": findings, "errors": errors,
+            "warnings": warnings, "ok": errors == 0}
+
+
+def style_crosswalk_check(plan):
+    """Validate a :func:`style_crosswalk_plan` dict; findings are
+    re-derived from the stored styles, primary and recipes, never
+    trusted from the plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "style_crosswalk":
+        raise ValueError("not a style_crosswalk_plan dict")
+    rows, primary, clean = _style_crosswalk_normalise(
+        plan.get("styles", ()), plan.get("primary"),
+        plan.get("recipes"))
+    findings = _style_crosswalk_findings(rows, primary, clean)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    chosen = {"covered": [], "partial": [], "new": []}
+    for slug in dict.fromkeys(rows):
+        entry = ANIMATION_STYLES_39.get(slug)
+        if entry is not None:
+            chosen[entry["status"]].append(slug)
+    return {"ok": errors == 0, "errors": errors, "warnings": warnings,
+            "findings": findings, "styles": rows, "primary": primary,
+            "coverage": style_crosswalk_coverage(), "chosen": chosen}
+
+
+def style_crosswalk_report(plan):
+    """Check result + per-code counts for one crosswalk plan."""
+    result = style_crosswalk_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = style_crosswalk_text(plan)
+    return result
+
+
+def style_crosswalk_text(plan):
+    """One-line summary + one line per finding."""
+    result = style_crosswalk_check(plan)
+    coverage = result["coverage"]
+    lines = ["style crosswalk: %d style(s) — %d covered, %d partial, "
+             "%d new (catalogue %d covered / %d partial / %d new "
+             "of 39), %d error(s), %d warning(s) — %s"
+             % (len(result["styles"]),
+                len(result["chosen"]["covered"]),
+                len(result["chosen"]["partial"]),
+                len(result["chosen"]["new"]),
+                coverage["covered"], coverage["partial"],
+                coverage["new"], result["errors"], result["warnings"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
 # GUIDANCE-SPEC: a style as a 12-section text spec (lumreels model, MIT —
 # model only, no code copied). A spec is a plain dict: frontmatter + the
 # 12 sections below. `build_guidance_spec` validates it (never guesses:

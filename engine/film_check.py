@@ -2844,7 +2844,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      arabic_kinetic=None, rtl_caption=None,
                      tashkeel=None, checkin=None,
                      lyric_align=None, motion_principles=None,
-                     six_beat=None):
+                     six_beat=None, style_crosswalk=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -3029,6 +3029,15 @@ def check_storyboard(board, layers=(), shot_tests=None,
     action and aftermath overlaps the leave, and the main action is
     at least as long as its lead-in beats — a missing beat, a gap
     or a dead seam blocks shipping before a frame is animated.
+    ``style_crosswalk`` is a dict with a ``plan`` (a
+    :func:`film_styles.style_crosswalk_plan` dict); when given, the
+    39-style crosswalk gates shipping: every style the film uses
+    is one of the 39 catalogue slugs, each appears once, the one
+    primary style is declared and listed, and every *new* style
+    (one the Pen has no renderer for) carries a recipe note saying
+    how the Pen will draw it — an unknown style, a duplicate, a
+    missing primary, or a new style without a recipe blocks
+    shipping before a frame is animated.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -3343,6 +3352,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "six_beat", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if style_crosswalk is not None:
+        from film_styles import style_crosswalk_check
+        bundle = style_crosswalk
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "style_crosswalk must be a dict with a plan")
+        for finding in style_crosswalk_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "style_crosswalk", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -3364,7 +3385,7 @@ def check_report(board, layers=(), shot_tests=None,
                  arabic_kinetic=None, rtl_caption=None,
                  tashkeel=None, checkin=None,
                  lyric_align=None, motion_principles=None,
-                 six_beat=None) -> dict:
+                 six_beat=None, style_crosswalk=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -3397,7 +3418,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 checkin=checkin,
                                 lyric_align=lyric_align,
                                 motion_principles=motion_principles,
-                                six_beat=six_beat)
+                                six_beat=six_beat,
+                                style_crosswalk=style_crosswalk)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

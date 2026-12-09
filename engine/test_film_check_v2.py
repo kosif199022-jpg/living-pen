@@ -2759,6 +2759,46 @@ def test_six_beat_rejects_non_bundle():
             six_beat={"plan": {"kind": "nope"}})
 
 
+def _style_crosswalk_good_kwargs():
+    return {"styles": ["chalkboard", "watercolour"],
+            "primary": "chalkboard"}
+
+
+def _style_crosswalk_bad_kwargs():
+    return {"styles": ["chalkboard", "hologram-hud",
+                       "hologram-hud", "no-such-style"],
+            "primary": None}
+
+
+def test_style_crosswalk_wired_good_passes_bad_blocks():
+    from film_styles import style_crosswalk_plan
+    good = style_crosswalk_plan(**_style_crosswalk_good_kwargs())
+    report = check_report(_rel_board(), style_crosswalk={"plan": good})
+    assert report["passed"] and report["errors"] == 0
+    assert report["warnings"] == 0
+    bad = style_crosswalk_plan(**_style_crosswalk_bad_kwargs())
+    report = check_report(_rel_board(), style_crosswalk={"plan": bad})
+    assert not report["passed"] and report["errors"] == 4
+    assert report["warnings"] == 0
+    assert all(f["rule"] == "style_crosswalk"
+               for f in report["findings"])
+    assert any("style-crosswalk-unknown-style" in f["message"]
+               for f in report["findings"])
+    assert any("style-crosswalk-new-no-recipe" in f["message"]
+               for f in report["findings"])
+
+
+def test_style_crosswalk_rejects_non_bundle():
+    from film_styles import style_crosswalk_plan
+    plan = style_crosswalk_plan(**_style_crosswalk_good_kwargs())
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            style_crosswalk={"styles": []})
+    _raises(ValueError, "not a style_crosswalk_plan dict",
+            check_report, _rel_board(),
+            style_crosswalk={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

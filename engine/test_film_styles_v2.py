@@ -13,7 +13,9 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_styles import (  # noqa: E402
-    BACKDROPS, CARD_FIDELITY_MIN, CARD_INPUT_TYPES, DRAWN_STYLES,
+    ANIMATION_STYLE_COUNT, ANIMATION_STYLE_FAMILIES,
+    ANIMATION_STYLES_39, BACKDROPS, CARD_FIDELITY_MIN,
+    CARD_INPUT_TYPES, DRAWN_STYLES,
     GOLDEN_PRESET, DAY_PRESET, LOOK_SPECS, SEMANTIC_VOCABULARY,
     STYLES, TAXONOMY_CARD_COUNT, THEME_FRAMES, apply_registered_style,
     apply_style, backdrop_params, build_guidance_spec,
@@ -21,7 +23,10 @@ from film_styles import (  # noqa: E402
     frame_image, get_registered_style, guidance_spec_check,
     guidance_spec_report, guidance_spec_text, list_registered_styles,
     look_preset, look_spec, register_style, render_backdrop,
-    riso_check, riso_plan, riso_render, taxonomy_index,
+    riso_check, riso_plan, riso_render,
+    style_crosswalk_check, style_crosswalk_coverage,
+    style_crosswalk_plan, style_crosswalk_report,
+    style_crosswalk_text, taxonomy_index,
     taxonomy_lookup, theme_frame, _test_image,
 )
 
@@ -477,6 +482,118 @@ def test_guidance_spec_long_content_rule():
     spec["long_content"]["repeat_scenes"] = ["title card"]
     assert guidance_spec_check(spec)["ok"] is True
     assert build_guidance_spec(spec)["frontmatter"]["duration_s"] == 12.0
+
+
+def test_crosswalk_catalogue_counts_and_families():
+    assert ANIMATION_STYLE_COUNT == 39
+    assert len(ANIMATION_STYLES_39) == 39
+    assert len(ANIMATION_STYLE_FAMILIES) == 10
+    for slug, entry in ANIMATION_STYLES_39.items():
+        assert entry["family"] in ANIMATION_STYLE_FAMILIES
+        assert entry["name"] and isinstance(entry["name"], str)
+        assert entry["status"] in ("covered", "partial", "new")
+        assert "pen_source" in entry and "note" in entry
+        assert entry["note"] and isinstance(entry["note"], str)
+        if entry["status"] == "covered":
+            assert entry["pen_source"], slug
+        if entry["status"] == "new":
+            assert entry["pen_source"] is None, slug
+    coverage = style_crosswalk_coverage()
+    assert (coverage["total"], coverage["covered"],
+            coverage["partial"], coverage["new"]) == (39, 9, 11, 19)
+    assert sum(len(f["styles"])
+               for f in coverage["by_family"].values()) == 39
+
+
+def test_crosswalk_good_plan_ships():
+    plan = style_crosswalk_plan(["chalkboard", "watercolour"],
+                                primary="chalkboard")
+    assert plan["kind"] == "style_crosswalk"
+    result = style_crosswalk_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["chosen"] == {"covered": ["chalkboard",
+                                            "watercolour"],
+                                "partial": [], "new": []}
+    assert result["primary"] == "chalkboard"
+
+
+def test_crosswalk_bad_plan_blocks_with_four_errors():
+    plan = style_crosswalk_plan(
+        ["chalkboard", "hologram-hud", "hologram-hud", "no-such-style"],
+        primary=None)
+    result = style_crosswalk_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 4 and result["warnings"] == 0
+    assert {f["code"] for f in result["findings"]} == \
+        {"style-crosswalk-unknown-style",
+         "style-crosswalk-duplicate-style",
+         "style-crosswalk-new-no-recipe",
+         "style-crosswalk-no-primary"}
+    # The check re-derives: a hand-edited findings list is ignored.
+    tampered = dict(plan, findings=[], errors=0, ok=True)
+    assert style_crosswalk_check(tampered)["errors"] == 4
+
+
+def test_crosswalk_new_style_needs_recipe_and_primary_warns():
+    bare = style_crosswalk_plan(["hologram-hud"],
+                                primary="hologram-hud")
+    result = style_crosswalk_check(bare)
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "style-crosswalk-new-no-recipe"
+    with_recipe = style_crosswalk_plan(
+        ["hologram-hud"], primary="hologram-hud",
+        recipes={"hologram-hud": "thin cyan lines on a dark plate"})
+    result = style_crosswalk_check(with_recipe)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "style-crosswalk-primary-new"
+    partial = style_crosswalk_plan(["pixel-art-rpg"],
+                                   primary="pixel-art-rpg")
+    result = style_crosswalk_check(partial)
+    assert result["ok"] is True and result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "style-crosswalk-primary-partial"
+    empty = style_crosswalk_plan([], primary=None)
+    assert style_crosswalk_check(empty)["errors"] == 1
+    assert style_crosswalk_check(empty)["findings"][0]["code"] == \
+        "style-crosswalk-empty"
+    unlisted = style_crosswalk_plan(["chalkboard"],
+                                    primary="watercolour")
+    assert style_crosswalk_check(unlisted)["findings"][0]["code"] == \
+        "style-crosswalk-primary-not-listed"
+
+
+def test_crosswalk_rejects_bad_input_and_wrong_kind():
+    for bad in (lambda: style_crosswalk_plan("chalkboard"),
+                lambda: style_crosswalk_plan(["chalkboard"],
+                                             primary=123),
+                lambda: style_crosswalk_plan(["chalkboard"],
+                                             recipes="notes"),
+                lambda: style_crosswalk_check({"kind": "nope"}),
+                lambda: style_crosswalk_check("not a plan")):
+        try:
+            bad()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("expected ValueError from %r" % (bad,))
+
+
+def test_crosswalk_report_and_text():
+    good = style_crosswalk_plan(["chalkboard", "watercolour"],
+                                primary="chalkboard")
+    report = style_crosswalk_report(good)
+    assert report["ok"] is True and report["by_code"] == {}
+    assert "SHIPS" in report["text"]
+    assert "9 covered / 11 partial / 19 new of 39" in report["text"]
+    bad = style_crosswalk_plan(["no-such-style"], primary="no-such-style")
+    report = style_crosswalk_report(bad)
+    assert report["errors"] == 1
+    assert report["by_code"] == {"style-crosswalk-unknown-style": 1}
+    assert "BLOCKED" in report["text"]
 
 
 if __name__ == "__main__":

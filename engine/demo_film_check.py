@@ -87,6 +87,9 @@ from motion_tracks import (MOTION_PRINCIPLES,
                            motion_principles_plan,
                            motion_principles_report,
                            motion_principles_text)
+from film_styles import (ANIMATION_STYLES_39,
+                         style_crosswalk_check, style_crosswalk_plan,
+                         style_crosswalk_report, style_crosswalk_text)
 from film_character import (gait_solver_check, gait_solver_plan,
                             gait_solver_report, gait_solver_text,
                             gait_solve)
@@ -1148,6 +1151,34 @@ def bad_six_beat():
     return {"plan": plan}
 
 
+def good_style_crosswalk():
+    """A dua short in chalkboard with a watercolour accent: both
+    styles are covered by the Pen and the primary is declared —
+    0 findings, SHIPS."""
+    plan = style_crosswalk_plan(
+        ["chalkboard", "watercolour"], primary="chalkboard")
+    return {"plan": plan}
+
+
+def bad_style_crosswalk():
+    """Four errors: an unknown style, a duplicated new style with
+    no recipe note, and no primary declared."""
+    plan = style_crosswalk_plan(
+        ["chalkboard", "hologram-hud", "hologram-hud", "no-such-style"],
+        primary=None)
+    return {"plan": plan}
+
+
+def warn_style_crosswalk():
+    """One warning, still ships: the primary is a new style with a
+    written recipe, so the look is a promise, not a renderer."""
+    plan = style_crosswalk_plan(
+        ["hologram-hud"], primary="hologram-hud",
+        recipes={"hologram-hud": "thin cyan lines on a dark plate, "
+                                 "glow via film_lighting"})
+    return {"plan": plan}
+
+
 def bad_arabic_shaping():
     """The same set with two lies planted: سلام is expected to shape
     to a single form, and the 20-char wrap is expected to take three
@@ -2181,6 +2212,66 @@ def _draw_six_beat_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: all six beats in place.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+_CROSSWALK_STATUS_FILL = {
+    "covered": (46, 160, 67), "partial": (180, 140, 20),
+    "new": (190, 40, 40), "unknown": (120, 120, 120),
+}
+
+
+def _draw_style_crosswalk_sheet(good, bad):
+    """The film's styles with their crosswalk status (green covered,
+    amber partial, red new, grey unknown) plus the catalogue totals
+    and the findings. The good dua short uses chalkboard +
+    watercolour, both covered; the bad panel plants four errors."""
+    panel_w, panel_h = 540, 460
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - chalkboard + watercolour, SHIPS"),
+             (bad, "BAD - 4 style-crosswalk errors"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = style_crosswalk_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "catalogue: %d covered / %d partial / %d new of %d"
+               % (coverage["covered"], coverage["partial"],
+                  coverage["new"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y), "film styles:", fill=(40, 40, 40))
+        y += 24
+        for slug in plan["styles"]:
+            entry = ANIMATION_STYLES_39.get(slug)
+            status = entry["status"] if entry is not None else "unknown"
+            fill = _CROSSWALK_STATUS_FILL[status]
+            d.rectangle([ox + 16, y + 3, ox + 28, y + 15], fill=fill)
+            d.text((ox + 36, y),
+                   "%s -- %s" % (slug, status),
+                   fill=(40, 40, 40))
+            y += 22
+        y += 6
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- BLOCKED"
+                   % (result["errors"], result["warnings"]),
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: every style is in the catalogue.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -3903,6 +3994,66 @@ def main():
     six_beat_sheet_path = os.path.join(
         OUT_DIR, "six_beat_sheet.png")
     six_sheet.save(six_beat_sheet_path)
+    # Section 30: the 39-style crosswalk — a film ships only when
+    # every style it uses is one of the 39 catalogue slugs, each
+    # appears once, the one primary style is declared and listed,
+    # and every new style carries a recipe note. The good dua short
+    # uses chalkboard + watercolour (both covered); the bad one
+    # plants four errors (unknown style, duplicate, new style
+    # without a recipe, no primary); a third case ships with one
+    # warning — a new primary with a written recipe.
+    cross_good = good_style_crosswalk()
+    cross_bad = bad_style_crosswalk()
+    cross_warn = warn_style_crosswalk()
+    print(style_crosswalk_text(cross_good["plan"]))
+    print()
+    print(style_crosswalk_text(cross_bad["plan"]))
+    print()
+    print(style_crosswalk_text(cross_warn["plan"]))
+    cross_good_result = style_crosswalk_check(cross_good["plan"])
+    assert cross_good_result["ok"] is True
+    assert cross_good_result["warnings"] == 0
+    assert (cross_good_result["coverage"]["total"],
+            cross_good_result["coverage"]["covered"],
+            cross_good_result["coverage"]["partial"],
+            cross_good_result["coverage"]["new"]) == (39, 9, 11, 19)
+    bad_cross_result = style_crosswalk_check(cross_bad["plan"])
+    assert bad_cross_result["errors"] == 4
+    assert bad_cross_result["warnings"] == 0
+    assert {f["code"] for f in bad_cross_result["findings"]} == \
+        {"style-crosswalk-unknown-style",
+         "style-crosswalk-duplicate-style",
+         "style-crosswalk-new-no-recipe",
+         "style-crosswalk-no-primary"}
+    warn_cross_result = style_crosswalk_check(cross_warn["plan"])
+    assert warn_cross_result["ok"] is True
+    assert warn_cross_result["warnings"] == 1
+    assert warn_cross_result["findings"][0]["code"] == \
+        "style-crosswalk-primary-new"
+    cross_wired = check_report(board, layers,
+                               style_crosswalk=cross_good)
+    assert cross_wired["passed"] and cross_wired["errors"] == 0
+    cross_wired_bad = check_report(board, layers,
+                                   style_crosswalk=cross_bad)
+    assert not cross_wired_bad["passed"] \
+        and cross_wired_bad["errors"] == 4
+    assert all(f["rule"] == "style_crosswalk"
+               for f in cross_wired_bad["findings"])
+    cross_reports = {
+        "good": style_crosswalk_report(cross_good["plan"]),
+        "bad": style_crosswalk_report(cross_bad["plan"]),
+        "warn": style_crosswalk_report(cross_warn["plan"]),
+    }
+    cross_report_path = os.path.join(
+        OUT_DIR, "style_crosswalk_report.json")
+    with open(cross_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(cross_reports, fh, indent=2, ensure_ascii=False)
+    print("style crosswalk report:", cross_report_path)
+    cross_sheet = _draw_style_crosswalk_sheet(cross_good, cross_bad)
+    cross_sheet_path = os.path.join(
+        OUT_DIR, "style_crosswalk_sheet.png")
+    cross_sheet.save(cross_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -3948,7 +4099,9 @@ def main():
                  motion_principles_report_path,
                  motion_principles_sheet_path,
                  six_beat_report_path,
-                 six_beat_sheet_path):
+                 six_beat_sheet_path,
+                 cross_report_path,
+                 cross_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
