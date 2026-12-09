@@ -44,6 +44,20 @@ Motion-language additions (from the film/animation repo studies):
   centre is two squares at 45 degrees, inner radius 0.42 x outer.
   From the M-Alkassem/khatt study (MIT, 2026-12-08) — model and
   numbers only; all functions written from scratch here.
+- the 12 principles of animation (``MOTION_PRINCIPLES`` /
+  ``motion_principles_plan`` / ``motion_principles_check``): Disney's
+  twelve (Johnston & Thomas, "The Illusion of Life", 1981), as the
+  Pen's motion rules — squash & stretch keeps volume (sx*sy ~ 1), a
+  big move needs an anticipation counter-move, one focus per beat,
+  the method (straight-ahead / pose-to-pose) is declared, trailing
+  parts follow through, main moves ease in and out, spatial moves
+  travel on arcs, a secondary action never competes with the focus,
+  timing fits the mass, exaggeration stays above 1.0, and the appeal
+  note is written down. Model from the iart-ai/motion-design-skills
+  ``animation-principles`` skill (MIT, studied 2026-12-09) — model
+  and numbers only, all functions written from scratch here; the
+  same twelve also live as PRINCIPLE-01..12 in the Director's
+  rule registry (pen_director.py).
 """
 import hashlib
 import math
@@ -66,7 +80,17 @@ __all__ = ["sample", "scalar", "spring_closed_form", "om_spring",
            "ARC_CHORD_TOLERANCE_PX", "RING_GAP_EM", "RING_MAX_REPEATS",
            "RING_MIN_RADIUS_EM", "STAR_INNER_RATIO", "MIRROR_GAP_EM",
            "MARGIN_EM", "arc_warp_plan", "ring_text_plan", "star_points",
-           "arc_warp_check"]
+           "arc_warp_check",
+           "MOTION_PRINCIPLES", "MOTION_PRINCIPLE_METHODS",
+           "MOTION_PRINCIPLE_SQUASH_TOL",
+           "MOTION_PRINCIPLE_MIN_DURATION_S",
+           "MOTION_PRINCIPLE_MAX_DURATION_S",
+           "MOTION_PRINCIPLE_BIG_MOVE_PX",
+           "MOTION_PRINCIPLE_BIG_TURN_DEG",
+           "MOTION_PRINCIPLE_SCALE_MIN",
+           "MOTION_PRINCIPLE_SCALE_MAX",
+           "motion_principles_plan", "motion_principles_check",
+           "motion_principles_report", "motion_principles_text"]
 
 
 def _spring_params(stiffness, damping, mass):
@@ -1830,6 +1854,326 @@ def _arc_warp_demo(out_dir):
           "arc check:", arc_ok["ok"], "ring check:", ring_ok["ok"])
     return 0 if (report["deterministic"] and arc_ok["ok"]
                  and ring_ok["ok"]) else 1
+
+
+# ---------------------------------------------------------------------------
+# The 12 principles of animation.
+#
+# Disney's twelve (Johnston & Thomas, "The Illusion of Life", 1981),
+# as the Pen's motion rules. Model from the iart-ai/motion-design-skills
+# ``animation-principles`` skill (MIT, studied 2026-12-09) — the
+# principles themselves are the classic public list; the numbers below
+# are the Pen's own thresholds, measured against its motion kit
+# (springs, easing presets, tween plans). A motion plan ships only
+# when every principle it claims is honoured: the check re-derives
+# every finding from the stored moves, so a hand-edited plan cannot
+# pass. The same twelve live as PRINCIPLE-01..12 in the Director's
+# rule registry (pen_director.py).
+# ---------------------------------------------------------------------------
+MOTION_PRINCIPLES = (
+    {"id": "squash-stretch",
+     "name": "Squash & stretch",
+     "title": "السحق والتمدد: الحجم ثابت والشكل يتنفس",
+     "check": "an impact move declares squash (sx, sy) with sx*sy ~ 1"},
+    {"id": "anticipation",
+     "name": "Anticipation",
+     "title": "الترقب: حركة مضادة صغيرة قبل الحركة الكبيرة",
+     "check": "a big move is preceded by an anticipation counter-move"},
+    {"id": "staging",
+     "name": "Staging",
+     "title": "الإخراج: تركيز واحد واضح في كل إيقاع",
+     "check": "exactly one focus move per beat"},
+    {"id": "straight-ahead-pose-to-pose",
+     "name": "Straight ahead & pose to pose",
+     "title": "الرسم المباشر أو الوضعية: الطريقة معلنة",
+     "check": "the method is declared: straight-ahead or pose-to-pose"},
+    {"id": "follow-through-overlapping",
+     "name": "Follow through & overlapping action",
+     "title": "المتابعة والتداخل: الأجزاء التابعة تتأخر قليلا",
+     "check": "trailing parts carry a follow-through lag"},
+    {"id": "slow-in-slow-out",
+     "name": "Slow in & slow out",
+     "title": "البطء في الدخول والخروج: لا حركة خطية",
+     "check": "main moves ease in and out, never linear"},
+    {"id": "arcs",
+     "name": "Arcs",
+     "title": "الأقواس: الحركة المكانية تسير على قوس",
+     "check": "spatial moves travel on an arc, not a straight line"},
+    {"id": "secondary-action",
+     "name": "Secondary action",
+     "title": "الفعل الثانوي: يدعم ولا ينافس",
+     "check": "a secondary move is never the focus"},
+    {"id": "timing",
+     "name": "Timing",
+     "title": "التوقيت: المدة تناسب الكتلة والمسافة",
+     "check": "duration in range and heavier means not faster"},
+    {"id": "exaggeration",
+     "name": "Exaggeration",
+     "title": "المبالغة: فوق الحقيقي بقليل، لا تحته",
+     "check": "a declared exaggeration factor stays above 1.0"},
+    {"id": "solid-drawing",
+     "name": "Solid drawing",
+     "title": "الرسم المتين: لا مقياس سالب ولا حجم منكسر",
+     "check": "scale factors stay positive and bounded"},
+    {"id": "appeal",
+     "name": "Appeal",
+     "title": "الجاذبية: ما الذي يجعل اللقطة محبوبة مكتوب",
+     "check": "an appeal note is written down for the shot"},
+)
+
+MOTION_PRINCIPLE_METHODS = ("straight-ahead", "pose-to-pose")
+MOTION_PRINCIPLE_SQUASH_TOL = 0.05
+MOTION_PRINCIPLE_MIN_DURATION_S = 0.08
+MOTION_PRINCIPLE_MAX_DURATION_S = 4.0
+MOTION_PRINCIPLE_BIG_MOVE_PX = 100.0
+MOTION_PRINCIPLE_BIG_TURN_DEG = 90.0
+MOTION_PRINCIPLE_SCALE_MIN = 0.2
+MOTION_PRINCIPLE_SCALE_MAX = 3.0
+_MOTION_PRINCIPLE_KINDS = ("move", "impact", "turn", "idle")
+
+
+def _motion_principles_normalise_moves(moves):
+    rows = []
+    for i, raw in enumerate(moves or ()):
+        raw = raw if isinstance(raw, dict) else {}
+        squash = raw.get("squash")
+        if squash is not None:
+            try:
+                squash = (float(squash[0]), float(squash[1]))
+            except (TypeError, ValueError, IndexError):
+                squash = None
+        exaggeration = raw.get("exaggeration")
+        if exaggeration is not None:
+            try:
+                exaggeration = float(exaggeration)
+            except (TypeError, ValueError):
+                exaggeration = None
+        rows.append({
+            "name": str(raw.get("name", "move %d" % (i + 1))),
+            "beat": int(raw.get("beat", 1)),
+            "focus": bool(raw.get("focus", False)),
+            "secondary": bool(raw.get("secondary", False)),
+            "kind": str(raw.get("kind", "move")),
+            "dx": float(raw.get("dx", 0.0)),
+            "dy": float(raw.get("dy", 0.0)),
+            "drot": float(raw.get("drot", 0.0)),
+            "duration_s": float(raw.get("duration_s", 0.5)),
+            "mass": float(raw.get("mass", 1.0)),
+            "ease": str(raw.get("ease", "ease-in-out")),
+            "path": str(raw.get("path", "arc")),
+            "anticipation_s": float(raw.get("anticipation_s", 0.0)),
+            "method": str(raw.get("method", "")),
+            "squash": squash,
+            "trailing": bool(raw.get("trailing", False)),
+            "follow_lag_s": float(raw.get("follow_lag_s", 0.0)),
+            "exaggeration": exaggeration,
+        })
+    return rows
+
+
+def _motion_principles_findings(moves, appeal_note):
+    findings = []
+
+    def add(severity, code, message, hint=""):
+        findings.append({"severity": severity, "code": code,
+                         "message": message, "hint": hint})
+
+    if not moves:
+        add("error", "principle-empty-plan",
+            "no moves: twelve principles cannot be checked on an empty plan",
+            "add at least one move with a beat, a duration and a method")
+        return findings
+    for m in moves:
+        name = m["name"]
+        if m["kind"] not in _MOTION_PRINCIPLE_KINDS:
+            add("error", "principle-unknown-kind",
+                "%s: unknown kind %r (move / impact / turn / idle)"
+                % (name, m["kind"]),
+                "declare the move kind so the principles know what to check")
+        if m["kind"] == "impact" and m["squash"] is None:
+            add("error", "principle-no-squash",
+                "%s: an impact move with no squash declared — the "
+                "landing reads as a dead stop" % name,
+                "declare squash (sx, sy) with sx*sy ~ 1")
+        if m["squash"] is not None:
+            sx, sy = m["squash"]
+            if sx <= 0 or sy <= 0 or sx > MOTION_PRINCIPLE_SCALE_MAX \
+                    or sy > MOTION_PRINCIPLE_SCALE_MAX \
+                    or sx < MOTION_PRINCIPLE_SCALE_MIN \
+                    or sy < MOTION_PRINCIPLE_SCALE_MIN:
+                add("error", "principle-volume-break",
+                    "%s: squash (%.2f, %.2f) breaks the drawing — "
+                    "scale must stay in [%.1f, %.1f]"
+                    % (name, sx, sy, MOTION_PRINCIPLE_SCALE_MIN,
+                       MOTION_PRINCIPLE_SCALE_MAX),
+                    "keep the scale positive and inside the drawing range")
+            elif abs(sx * sy - 1.0) > MOTION_PRINCIPLE_SQUASH_TOL:
+                add("error", "principle-squash-volume",
+                    "%s: squash (%.2f, %.2f) changes the volume "
+                    "(sx*sy = %.2f, must stay within %.2f of 1.0)"
+                    % (name, sx, sy, sx * sy, MOTION_PRINCIPLE_SQUASH_TOL),
+                    "squash one axis and stretch the other by the same factor")
+        big = (abs(m["dx"]) + abs(m["dy"])
+               >= MOTION_PRINCIPLE_BIG_MOVE_PX
+               or abs(m["drot"]) >= MOTION_PRINCIPLE_BIG_TURN_DEG)
+        if big and m["anticipation_s"] <= 0:
+            add("error", "principle-no-anticipation",
+                "%s: a big move (dx %.0f, dy %.0f, drot %.0f) with no "
+                "anticipation counter-move — it will read as a teleport"
+                % (name, m["dx"], m["dy"], m["drot"]),
+                "add a small counter-move (anticipation_s > 0) before it")
+        if m["method"] not in MOTION_PRINCIPLE_METHODS:
+            add("error", "principle-no-method",
+                "%s: no animation method declared "
+                "(straight-ahead / pose-to-pose)" % name,
+                "declare how the move was built so it can be re-drawn")
+        if m["trailing"] and m["follow_lag_s"] <= 0:
+            add("error", "principle-no-follow-through",
+                "%s: trailing parts stop dead with the body — no "
+                "follow-through lag" % name,
+                "give the trailing parts a follow_lag_s > 0")
+        if m["kind"] != "idle" and m["ease"] == "linear":
+            add("error", "principle-linear-ease",
+                "%s: a linear ease moves like a machine, not a body"
+                % name,
+                "ease in and out (ease-in-out, ease-out, or a spring)")
+        displaced = abs(m["dx"]) + abs(m["dy"]) > 0 \
+            or abs(m["drot"]) > 0
+        if m["kind"] in ("move", "turn") and displaced \
+                and m["path"] == "straight":
+            add("error", "principle-straight-path",
+                "%s: a spatial move on a straight line — living things "
+                "move on arcs" % name,
+                "bend the path into an arc")
+        if m["secondary"] and m["focus"]:
+            add("error", "principle-secondary-competes",
+                "%s: a secondary action marked as the focus — it now "
+                "competes with the main action" % name,
+                "a secondary move supports; only one focus per beat")
+        if m["duration_s"] < MOTION_PRINCIPLE_MIN_DURATION_S \
+                or m["duration_s"] > MOTION_PRINCIPLE_MAX_DURATION_S:
+            add("error", "principle-timing",
+                "%s: duration %.2f s is outside [%.2f, %.2f] s"
+                % (name, m["duration_s"],
+                   MOTION_PRINCIPLE_MIN_DURATION_S,
+                   MOTION_PRINCIPLE_MAX_DURATION_S),
+                "a move the eye cannot see, or one that outstays its beat")
+        if m["exaggeration"] is not None and m["exaggeration"] <= 1.0:
+            add("error", "principle-exaggeration",
+                "%s: exaggeration %.2f does not exaggerate — it must "
+                "stay above 1.0" % (name, m["exaggeration"]),
+                "exaggerate a little past the truth, or do not claim it")
+    beats = {}
+    for m in moves:
+        beats.setdefault(m["beat"], 0)
+        if m["focus"]:
+            beats[m["beat"]] += 1
+    for beat in sorted(beats):
+        if beats[beat] != 1:
+            add("error", "principle-staging",
+                "beat %d: %d focus move(s) — staging needs exactly one"
+                % (beat, beats[beat]),
+                "pick the one thing the eye must follow in this beat")
+    moving = [m for m in moves
+              if abs(m["dx"]) + abs(m["dy"]) > 0 or abs(m["drot"]) > 0]
+    for i in range(len(moving)):
+        for j in range(i + 1, len(moving)):
+            a, b = moving[i], moving[j]
+            disp_a = abs(a["dx"]) + abs(a["dy"]) + abs(a["drot"])
+            disp_b = abs(b["dx"]) + abs(b["dy"]) + abs(b["drot"])
+            if disp_a <= 0 or disp_b <= 0:
+                continue
+            if abs(disp_a - disp_b) > 0.1 * max(disp_a, disp_b):
+                continue
+            if a["mass"] > b["mass"] and a["duration_s"] < b["duration_s"]:
+                add("error", "principle-timing-mass",
+                    "%s (mass %.1f) is faster (%.2f s) than %s "
+                    "(mass %.1f, %.2f s) over the same distance — heavy "
+                    "things do not hurry past light ones"
+                    % (a["name"], a["mass"], a["duration_s"],
+                       b["name"], b["mass"], b["duration_s"]),
+                    "give the heavier move at least the lighter one's time")
+            elif b["mass"] > a["mass"] \
+                    and b["duration_s"] < a["duration_s"]:
+                add("error", "principle-timing-mass",
+                    "%s (mass %.1f) is faster (%.2f s) than %s "
+                    "(mass %.1f, %.2f s) over the same distance — heavy "
+                    "things do not hurry past light ones"
+                    % (b["name"], b["mass"], b["duration_s"],
+                       a["name"], a["mass"], a["duration_s"]),
+                    "give the heavier move at least the lighter one's time")
+    if not str(appeal_note or "").strip():
+        add("warning", "principle-no-appeal",
+            "no appeal note: nothing written down about what makes "
+            "this shot lovable",
+            "write one line — the charm the shot must keep")
+    return findings
+
+
+def motion_principles_plan(moves, appeal_note=""):
+    """Plan a shot's motion against the 12 principles of animation.
+
+    ``moves`` is a list of dicts: name, beat (int), focus (bool),
+    secondary (bool), kind (move / impact / turn / idle), dx / dy /
+    drot (px / degrees), duration_s, mass, ease, path (arc /
+    straight), anticipation_s, method (straight-ahead /
+    pose-to-pose), squash (sx, sy), trailing (bool), follow_lag_s,
+    exaggeration (factor > 1.0). ``appeal_note`` is one line about
+    what makes the shot lovable. The plan derives the findings.
+    Errors block shipping.
+    """
+    rows = _motion_principles_normalise_moves(moves)
+    note = str(appeal_note or "")
+    findings = _motion_principles_findings(rows, note)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"kind": "motion_principles", "moves": rows,
+            "appeal_note": note, "findings": findings,
+            "errors": errors, "warnings": warnings,
+            "ok": errors == 0}
+
+
+def motion_principles_check(plan):
+    """Validate a :func:`motion_principles_plan` dict; findings are
+    re-derived from the stored moves and appeal note, never trusted
+    from the plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "motion_principles":
+        raise ValueError("not a motion_principles_plan dict")
+    rows = _motion_principles_normalise_moves(plan.get("moves", ()))
+    note = str(plan.get("appeal_note", "") or "")
+    findings = _motion_principles_findings(rows, note)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors, "warnings": warnings,
+            "findings": findings,
+            "principles": len(MOTION_PRINCIPLES),
+            "moves": len(rows),
+            "beats": len({m["beat"] for m in rows})}
+
+
+def motion_principles_report(plan):
+    """Check result + per-code counts for one motion-principles plan."""
+    result = motion_principles_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = motion_principles_text(plan)
+    return result
+
+
+def motion_principles_text(plan):
+    """One-line summary + one line per finding."""
+    result = motion_principles_check(plan)
+    lines = ["motion principles: %d move(s) over %d beat(s), "
+             "%d error(s), %d warning(s) — %s"
+             % (result["moves"], result["beats"], result["errors"],
+                result["warnings"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":

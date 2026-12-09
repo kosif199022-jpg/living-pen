@@ -82,6 +82,11 @@ from film_typography import (arabic_copy_check, arabic_copy_plan,
                              rtl_caption_text, tashkeel_check,
                              tashkeel_plan, tashkeel_report,
                              tashkeel_text)
+from motion_tracks import (MOTION_PRINCIPLES,
+                           motion_principles_check,
+                           motion_principles_plan,
+                           motion_principles_report,
+                           motion_principles_text)
 from film_character import (gait_solver_check, gait_solver_plan,
                             gait_solver_report, gait_solver_text,
                             gait_solve)
@@ -1050,6 +1055,52 @@ def bad_lyric_align():
     return {"plan": plan}
 
 
+def good_motion_principles():
+    """A two-beat leap that ships: the leap anticipates and arcs,
+    the landing squashes volume-preserving with follow-through,
+    the scarf is a secondary action that never competes — 0
+    findings, SHIPS."""
+    plan = motion_principles_plan([
+        {"name": "leap", "beat": 1, "focus": True, "kind": "move",
+         "dx": 120, "dy": -80, "duration_s": 0.6, "mass": 1.0,
+         "ease": "ease-out", "path": "arc", "anticipation_s": 0.15,
+         "method": "pose-to-pose", "exaggeration": 1.3},
+        {"name": "land", "beat": 2, "focus": True, "kind": "impact",
+         "duration_s": 0.3, "mass": 1.0, "ease": "ease-in-out",
+         "path": "arc", "anticipation_s": 0.1,
+         "method": "pose-to-pose", "squash": (1.25, 0.8),
+         "trailing": True, "follow_lag_s": 0.12},
+        {"name": "scarf", "beat": 2, "secondary": True, "kind": "move",
+         "dx": 30, "duration_s": 0.4, "mass": 0.3, "ease": "ease-out",
+         "path": "arc", "anticipation_s": 0.05,
+         "method": "straight-ahead", "trailing": True,
+         "follow_lag_s": 0.2}],
+        appeal_note="the braid flies, the landing is soft")
+    return {"plan": plan}
+
+
+def bad_motion_principles():
+    """Thirteen errors + one warning: a big jump with no
+    anticipation, no method, linear ease on a straight path and a
+    0.05 s duration; a landing that doubles the volume; a heavy move
+    faster than a light one over the same distance; two focuses in
+    beat 1; and no appeal note."""
+    plan = motion_principles_plan([
+        {"name": "jump", "beat": 1, "focus": True, "kind": "move",
+         "dx": 150, "duration_s": 0.05, "mass": 1.0, "ease": "linear",
+         "path": "straight"},
+        {"name": "land", "beat": 1, "focus": True, "kind": "impact",
+         "duration_s": 0.5, "mass": 2.0, "ease": "ease-in-out",
+         "path": "arc", "squash": (1.5, 1.5)},
+        {"name": "heavy", "beat": 2, "focus": True, "kind": "move",
+         "dx": 150, "duration_s": 0.2, "mass": 3.0,
+         "ease": "ease-in-out", "path": "arc"},
+        {"name": "light", "beat": 2, "kind": "move", "dx": 150,
+         "duration_s": 0.6, "mass": 0.5, "ease": "ease-in-out",
+         "path": "arc", "method": "pose-to-pose"}])
+    return {"plan": plan}
+
+
 def bad_arabic_shaping():
     """The same set with two lies planted: سلام is expected to shape
     to a single form, and the 20-char wrap is expected to take three
@@ -1987,6 +2038,51 @@ def _draw_lyric_align_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: every timing declares its source.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_motion_principles_sheet(good, bad):
+    """The 12 principles with a tick for the good leap (all
+    honoured), and the findings for the bad one. The good panel
+    lists each principle by its short name; the bad panel plants
+    thirteen errors and one warning."""
+    panel_w, panel_h = 540, 460
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - 12 principles honoured, SHIPS"),
+             (bad, "BAD - 13 principle errors + 1 warning"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = motion_principles_check(plan)
+        y = 44
+        if i == 0:
+            for p in MOTION_PRINCIPLES:
+                d.text((ox + 16, y),
+                       "OK  %s" % p["name"], fill=(46, 160, 67))
+                y += 22
+            y += 6
+            d.text((ox + 16, y),
+                   "appeal: %s" % plan["appeal_note"],
+                   fill=(40, 40, 40))
+            y += 22
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- BLOCKED"
+                   % (result["errors"], result["warnings"]),
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: all 12 principles honoured.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -3606,6 +3702,62 @@ def main():
         and align_wired_bad["errors"] == 5
     assert all(f["rule"] == "lyric_align"
                for f in align_wired_bad["findings"])
+    # Section 28: the 12 principles of animation — a shot ships
+    # only when every principle it claims is honoured. The good leap
+    # anticipates, arcs, squashes volume-preserving with follow-
+    # through, and keeps the scarf secondary; the bad shot plants
+    # thirteen errors (no anticipation, no method, linear ease,
+    # straight path, too-fast duration, doubled volume, heavy faster
+    # than light, two focuses in one beat) plus one missing-appeal
+    # warning.
+    principles_good = good_motion_principles()
+    principles_bad = bad_motion_principles()
+    print(motion_principles_text(principles_good["plan"]))
+    print()
+    print(motion_principles_text(principles_bad["plan"]))
+    assert motion_principles_check(
+        principles_good["plan"])["ok"] is True
+    assert motion_principles_check(
+        principles_good["plan"])["warnings"] == 0
+    assert motion_principles_check(
+        principles_good["plan"])["moves"] == 3
+    assert motion_principles_check(
+        principles_good["plan"])["beats"] == 2
+    bad_principles_result = motion_principles_check(
+        principles_bad["plan"])
+    assert bad_principles_result["errors"] == 13
+    assert bad_principles_result["warnings"] == 1
+    assert {f["code"] for f in bad_principles_result["findings"]} == \
+        {"principle-no-anticipation", "principle-no-method",
+         "principle-linear-ease", "principle-straight-path",
+         "principle-timing", "principle-squash-volume",
+         "principle-staging", "principle-timing-mass",
+         "principle-no-appeal"}
+    principles_wired = check_report(
+        board, layers, motion_principles=principles_good)
+    assert principles_wired["passed"] \
+        and principles_wired["errors"] == 0
+    principles_wired_bad = check_report(
+        board, layers, motion_principles=principles_bad)
+    assert not principles_wired_bad["passed"] \
+        and principles_wired_bad["errors"] == 13
+    assert all(f["rule"] == "motion_principles"
+               for f in principles_wired_bad["findings"])
+    principles_reports = {
+        "good": motion_principles_report(principles_good["plan"]),
+        "bad": motion_principles_report(principles_bad["plan"]),
+    }
+    motion_principles_report_path = os.path.join(
+        OUT_DIR, "motion_principles_report.json")
+    with open(motion_principles_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(principles_reports, fh, indent=2, ensure_ascii=False)
+    print("motion principles report:", motion_principles_report_path)
+    principles_sheet = _draw_motion_principles_sheet(
+        principles_good, principles_bad)
+    motion_principles_sheet_path = os.path.join(
+        OUT_DIR, "motion_principles_sheet.png")
+    principles_sheet.save(motion_principles_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -3647,7 +3799,9 @@ def main():
                  checkin_report_path,
                  checkin_sheet_path,
                  lyric_align_report_path,
-                 lyric_align_sheet_path):
+                 lyric_align_sheet_path,
+                 motion_principles_report_path,
+                 motion_principles_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

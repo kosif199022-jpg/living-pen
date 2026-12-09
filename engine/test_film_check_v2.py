@@ -2650,6 +2650,55 @@ def test_lyric_align_rejects_non_bundle():
             lyric_align={"plan": {"kind": "nope"}})
 
 
+def _motion_principles_good_kwargs():
+    return {"moves": [
+        {"name": "leap", "beat": 1, "focus": True, "kind": "move",
+         "dx": 120, "dy": -80, "duration_s": 0.6, "mass": 1.0,
+         "ease": "ease-out", "path": "arc", "anticipation_s": 0.15,
+         "method": "pose-to-pose", "exaggeration": 1.3},
+        {"name": "land", "beat": 2, "focus": True, "kind": "impact",
+         "duration_s": 0.3, "mass": 1.0, "ease": "ease-in-out",
+         "path": "arc", "anticipation_s": 0.1,
+         "method": "pose-to-pose", "squash": (1.25, 0.8),
+         "trailing": True, "follow_lag_s": 0.12}],
+        "appeal_note": "the braid flies, the landing is soft"}
+
+
+def test_motion_principles_wired_good_passes_bad_blocks():
+    from motion_tracks import motion_principles_plan
+    good = motion_principles_plan(**_motion_principles_good_kwargs())
+    report = check_report(_rel_board(),
+                          motion_principles={"plan": good})
+    assert report["passed"] and report["errors"] == 0
+    assert report["warnings"] == 0
+    kwargs = _motion_principles_good_kwargs()
+    kwargs["moves"][0] = dict(kwargs["moves"][0], ease="linear",
+                              path="straight", anticipation_s=0.0)
+    kwargs["moves"][1] = dict(kwargs["moves"][1], squash=(1.5, 1.5))
+    kwargs["appeal_note"] = ""
+    bad = motion_principles_plan(**kwargs)
+    report = check_report(_rel_board(),
+                          motion_principles={"plan": bad})
+    assert not report["passed"] and report["errors"] == 4
+    assert report["warnings"] == 1
+    assert all(f["rule"] == "motion_principles"
+               for f in report["findings"])
+    assert any("principle-no-anticipation" in f["message"]
+               for f in report["findings"])
+    assert any("principle-squash-volume" in f["message"]
+               for f in report["findings"])
+
+
+def test_motion_principles_rejects_non_bundle():
+    from motion_tracks import motion_principles_plan
+    plan = motion_principles_plan(**_motion_principles_good_kwargs())
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(), motion_principles={"moves": []})
+    _raises(ValueError, "not a motion_principles_plan dict",
+            check_report, _rel_board(),
+            motion_principles={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

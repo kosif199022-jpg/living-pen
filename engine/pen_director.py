@@ -61,6 +61,14 @@ Rule sources actually read (rule ids are traceable to these files):
   rules. All four are conditional checks (firefly / gemini / openai /
   guard modes): they run only when the prompt declares its platform or
   carries the guard inputs, so the prose default is unchanged.
+- 2026-12-09 expansion (motion-design-skills study, MIT): the 12
+  principles of animation (Disney's twelve, Johnston & Thomas, "The
+  Illusion of Life", 1981) as PRINCIPLE-01..12, figure kind only —
+  the Pen's characters move, so a character shot is directed with its
+  motion in mind. Registry 102 -> 114 rules. The executable form of
+  the same twelve lives in motion_tracks.py
+  (motion_principles_plan / motion_principles_check), wired into
+  film_check.py as the opt-in `motion_principles` bundle.
 - AHLFORS-* : teach/math-physics/ahlfors-complex-analysis.md
   (Ahlfors, Complex Analysis, 2nd ed. — stereographic projection,
   conformal maps and Mobius transformations).
@@ -522,6 +530,51 @@ RULES = {
     "ARTIN-35": ("artin-algebra-galois-theory.md",
                  "جذور الوحدة وكثيرات الحدود الدوائرية",
                  ("landscape", "still_life")),
+    # --- The 12 principles of animation (Disney's twelve, Johnston &
+    # Thomas, "The Illusion of Life", 1981) — model from the
+    # iart-ai/motion-design-skills `animation-principles` skill (MIT,
+    # studied 2026-12-09). They apply to the figure kind: the Pen's
+    # characters move, so a character shot is directed with its motion
+    # in mind. Registry 102 -> 114. The executable form of the same
+    # twelve lives in motion_tracks.py (motion_principles_plan /
+    # motion_principles_check), wired into film_check.py as the
+    # opt-in `motion_principles` bundle.
+    "PRINCIPLE-01": ("motion-design-skills/animation-principles.md",
+                     "السحق والتمدد: الحجم ثابت والشكل يتنفس",
+                     ("figure",)),
+    "PRINCIPLE-02": ("motion-design-skills/animation-principles.md",
+                     "الترقب: حركة مضادة صغيرة قبل الحركة الكبيرة",
+                     ("figure",)),
+    "PRINCIPLE-03": ("motion-design-skills/animation-principles.md",
+                     "الإخراج: تركيز واحد واضح في كل إيقاع",
+                     ("figure",)),
+    "PRINCIPLE-04": ("motion-design-skills/animation-principles.md",
+                     "الرسم المباشر أو الوضعية: الطريقة معلنة",
+                     ("figure",)),
+    "PRINCIPLE-05": ("motion-design-skills/animation-principles.md",
+                     "المتابعة والتداخل: الأجزاء التابعة تتأخر قليلا",
+                     ("figure",)),
+    "PRINCIPLE-06": ("motion-design-skills/animation-principles.md",
+                     "البطء في الدخول والخروج: لا حركة خطية",
+                     ("figure",)),
+    "PRINCIPLE-07": ("motion-design-skills/animation-principles.md",
+                     "الأقواس: الحركة المكانية تسير على قوس",
+                     ("figure",)),
+    "PRINCIPLE-08": ("motion-design-skills/animation-principles.md",
+                     "الفعل الثانوي: يدعم ولا ينافس",
+                     ("figure",)),
+    "PRINCIPLE-09": ("motion-design-skills/animation-principles.md",
+                     "التوقيت: المدة تناسب الكتلة والمسافة",
+                     ("figure",)),
+    "PRINCIPLE-10": ("motion-design-skills/animation-principles.md",
+                     "المبالغة: فوق الحقيقي بقليل، لا تحته",
+                     ("figure",)),
+    "PRINCIPLE-11": ("motion-design-skills/animation-principles.md",
+                     "الرسم المتين: لا مقياس سالب ولا حجم منكسر",
+                     ("figure",)),
+    "PRINCIPLE-12": ("motion-design-skills/animation-principles.md",
+                     "الجاذبية: ما الذي يجعل اللقطة محبوبة مكتوب",
+                     ("figure",)),
 }
 
 # Which rule ids a kind applies, in fixed order (deterministic output).

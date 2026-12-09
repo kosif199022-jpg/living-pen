@@ -27,6 +27,13 @@ from motion_tracks import (
     RING_GAP_EM, RING_MAX_REPEATS, RING_MIN_RADIUS_EM,
     STAR_INNER_RATIO, MIRROR_GAP_EM, MARGIN_EM,
     arc_warp_plan, ring_text_plan, star_points, arc_warp_check,
+    MOTION_PRINCIPLES, MOTION_PRINCIPLE_METHODS,
+    MOTION_PRINCIPLE_SQUASH_TOL, MOTION_PRINCIPLE_MIN_DURATION_S,
+    MOTION_PRINCIPLE_MAX_DURATION_S, MOTION_PRINCIPLE_BIG_MOVE_PX,
+    MOTION_PRINCIPLE_BIG_TURN_DEG, MOTION_PRINCIPLE_SCALE_MIN,
+    MOTION_PRINCIPLE_SCALE_MAX,
+    motion_principles_plan, motion_principles_check,
+    motion_principles_report, motion_principles_text,
     _glyph_advance,
 )
 
@@ -802,6 +809,228 @@ def test_khatt_constants_match_study():
     assert STAR_INNER_RATIO == 0.42
     assert MIRROR_GAP_EM == 0.08
     assert MARGIN_EM == 0.45
+
+
+def _principles_good_moves():
+    return [
+        {"name": "leap", "beat": 1, "focus": True, "kind": "move",
+         "dx": 120, "dy": -80, "duration_s": 0.6, "mass": 1.0,
+         "ease": "ease-out", "path": "arc", "anticipation_s": 0.15,
+         "method": "pose-to-pose", "exaggeration": 1.3},
+        {"name": "land", "beat": 2, "focus": True, "kind": "impact",
+         "duration_s": 0.3, "mass": 1.0, "ease": "ease-in-out",
+         "path": "arc", "anticipation_s": 0.1,
+         "method": "pose-to-pose", "squash": (1.25, 0.8),
+         "trailing": True, "follow_lag_s": 0.12},
+        {"name": "scarf", "beat": 2, "secondary": True, "kind": "move",
+         "dx": 30, "duration_s": 0.4, "mass": 0.3, "ease": "ease-out",
+         "path": "arc", "anticipation_s": 0.05,
+         "method": "straight-ahead", "trailing": True,
+         "follow_lag_s": 0.2},
+    ]
+
+
+def _principles_bad_moves():
+    return [
+        {"name": "jump", "beat": 1, "focus": True, "kind": "move",
+         "dx": 150, "duration_s": 0.05, "mass": 1.0, "ease": "linear",
+         "path": "straight"},
+        {"name": "land", "beat": 1, "focus": True, "kind": "impact",
+         "duration_s": 0.5, "mass": 2.0, "ease": "ease-in-out",
+         "path": "arc", "squash": (1.5, 1.5)},
+        {"name": "heavy", "beat": 2, "focus": True, "kind": "move",
+         "dx": 150, "duration_s": 0.2, "mass": 3.0,
+         "ease": "ease-in-out", "path": "arc"},
+        {"name": "light", "beat": 2, "kind": "move", "dx": 150,
+         "duration_s": 0.6, "mass": 0.5, "ease": "ease-in-out",
+         "path": "arc", "method": "pose-to-pose"},
+    ]
+
+
+def test_motion_principles_twelve_registered():
+    assert len(MOTION_PRINCIPLES) == 12
+    ids = [p["id"] for p in MOTION_PRINCIPLES]
+    assert len(set(ids)) == 12
+    for p in MOTION_PRINCIPLES:
+        assert p["name"] and p["title"] and p["check"]
+    assert MOTION_PRINCIPLE_METHODS == ("straight-ahead", "pose-to-pose")
+    assert MOTION_PRINCIPLE_SQUASH_TOL == 0.05
+    assert MOTION_PRINCIPLE_MIN_DURATION_S == 0.08
+    assert MOTION_PRINCIPLE_MAX_DURATION_S == 4.0
+    assert MOTION_PRINCIPLE_BIG_MOVE_PX == 100.0
+    assert MOTION_PRINCIPLE_BIG_TURN_DEG == 90.0
+    assert MOTION_PRINCIPLE_SCALE_MIN == 0.2
+    assert MOTION_PRINCIPLE_SCALE_MAX == 3.0
+
+
+def test_motion_principles_good_plan_ships():
+    plan = motion_principles_plan(
+        _principles_good_moves(),
+        appeal_note="the braid flies, the landing is soft")
+    assert plan["kind"] == "motion_principles"
+    assert plan["ok"] is True
+    assert plan["errors"] == 0 and plan["warnings"] == 0
+    result = motion_principles_check(plan)
+    assert result["ok"] is True
+    assert result["moves"] == 3 and result["beats"] == 2
+    assert result["principles"] == 12
+    assert "SHIPS" in motion_principles_text(plan)
+
+
+def test_motion_principles_bad_plan_blocks():
+    plan = motion_principles_plan(_principles_bad_moves())
+    result = motion_principles_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 13
+    assert result["warnings"] == 1
+    assert {f["code"] for f in result["findings"]} == {
+        "principle-no-anticipation", "principle-no-method",
+        "principle-linear-ease", "principle-straight-path",
+        "principle-timing", "principle-squash-volume",
+        "principle-staging", "principle-timing-mass",
+        "principle-no-appeal"}
+    assert "BLOCKED" in motion_principles_text(plan)
+
+
+def test_motion_principles_squash_volume():
+    base = {"name": "land", "beat": 1, "focus": True, "kind": "impact",
+            "duration_s": 0.3, "method": "pose-to-pose",
+            "ease": "ease-in-out", "path": "arc"}
+    no_squash = motion_principles_check(
+        motion_principles_plan([dict(base)],
+                               appeal_note="soft"))
+    assert any(f["code"] == "principle-no-squash"
+               for f in no_squash["findings"])
+    for squash in ((1.0, 1.0), (1.25, 0.8), (0.8, 1.25)):
+        ok = motion_principles_check(motion_principles_plan(
+            [dict(base, squash=squash)], appeal_note="soft"))
+        assert ok["errors"] == 0, squash
+    doubled = motion_principles_check(motion_principles_plan(
+        [dict(base, squash=(1.5, 1.5))], appeal_note="soft"))
+    assert any(f["code"] == "principle-squash-volume"
+               for f in doubled["findings"])
+    broken = motion_principles_check(motion_principles_plan(
+        [dict(base, squash=(0.0, 1.0))], appeal_note="soft"))
+    assert any(f["code"] == "principle-volume-break"
+               for f in broken["findings"])
+
+
+def test_motion_principles_anticipation_arcs_and_method():
+    base = {"name": "step", "beat": 1, "focus": True, "kind": "move",
+            "duration_s": 0.5, "method": "pose-to-pose",
+            "ease": "ease-in-out", "path": "arc",
+            "anticipation_s": 0.1}
+    small = motion_principles_check(motion_principles_plan(
+        [dict(base, dx=20, anticipation_s=0.0)], appeal_note="calm"))
+    assert small["errors"] == 0
+    big = motion_principles_check(motion_principles_plan(
+        [dict(base, dx=150, anticipation_s=0.0)], appeal_note="calm"))
+    assert any(f["code"] == "principle-no-anticipation"
+               for f in big["findings"])
+    straight = motion_principles_check(motion_principles_plan(
+        [dict(base, dx=50, path="straight")], appeal_note="calm"))
+    assert any(f["code"] == "principle-straight-path"
+               for f in straight["findings"])
+    no_method = motion_principles_check(motion_principles_plan(
+        [dict(base, dx=50, method="")], appeal_note="calm"))
+    assert any(f["code"] == "principle-no-method"
+               for f in no_method["findings"])
+    linear = motion_principles_check(motion_principles_plan(
+        [dict(base, dx=50, ease="linear")], appeal_note="calm"))
+    assert any(f["code"] == "principle-linear-ease"
+               for f in linear["findings"])
+
+
+def test_motion_principles_staging_and_secondary():
+    one = {"name": "a", "beat": 1, "focus": True, "kind": "move",
+           "dx": 10, "duration_s": 0.5, "method": "pose-to-pose",
+           "ease": "ease-in-out", "path": "arc"}
+    two = dict(one, name="b")
+    staged = motion_principles_check(motion_principles_plan(
+        [one, two], appeal_note="one focus"))
+    assert any(f["code"] == "principle-staging"
+               for f in staged["findings"])
+    none_focus = motion_principles_check(motion_principles_plan(
+        [dict(one, focus=False)], appeal_note="none"))
+    assert any(f["code"] == "principle-staging"
+               for f in none_focus["findings"])
+    competing = motion_principles_check(motion_principles_plan(
+        [dict(one, secondary=True)], appeal_note="competes"))
+    assert any(f["code"] == "principle-secondary-competes"
+               for f in competing["findings"])
+
+
+def test_motion_principles_timing_and_mass():
+    base = {"name": "m", "beat": 1, "focus": True, "kind": "move",
+            "dx": 100, "method": "pose-to-pose", "ease": "ease-in-out",
+            "path": "arc", "anticipation_s": 0.1}
+    fast = motion_principles_check(motion_principles_plan(
+        [dict(base, duration_s=0.05)], appeal_note="fast"))
+    assert any(f["code"] == "principle-timing"
+               for f in fast["findings"])
+    slow = motion_principles_check(motion_principles_plan(
+        [dict(base, duration_s=5.0)], appeal_note="slow"))
+    assert any(f["code"] == "principle-timing"
+               for f in slow["findings"])
+    heavy_fast = motion_principles_check(motion_principles_plan(
+        [dict(base, name="heavy", mass=3.0, duration_s=0.2),
+         dict(base, name="light", beat=2, focus=True, mass=0.5,
+              duration_s=0.6)], appeal_note="mass"))
+    assert any(f["code"] == "principle-timing-mass"
+               for f in heavy_fast["findings"])
+    heavy_slow = motion_principles_check(motion_principles_plan(
+        [dict(base, name="heavy", mass=3.0, duration_s=0.6),
+         dict(base, name="light", beat=2, focus=True, mass=0.5,
+              duration_s=0.2)], appeal_note="mass"))
+    assert heavy_slow["errors"] == 0
+
+
+def test_motion_principles_exaggeration_and_follow_through():
+    base = {"name": "m", "beat": 1, "focus": True, "kind": "move",
+            "dx": 10, "duration_s": 0.5, "method": "pose-to-pose",
+            "ease": "ease-in-out", "path": "arc"}
+    flat = motion_principles_check(motion_principles_plan(
+        [dict(base, exaggeration=1.0)], appeal_note="flat"))
+    assert any(f["code"] == "principle-exaggeration"
+               for f in flat["findings"])
+    bold = motion_principles_check(motion_principles_plan(
+        [dict(base, exaggeration=1.4)], appeal_note="bold"))
+    assert bold["errors"] == 0
+    no_lag = motion_principles_check(motion_principles_plan(
+        [dict(base, trailing=True, follow_lag_s=0.0)],
+        appeal_note="dead"))
+    assert any(f["code"] == "principle-no-follow-through"
+               for f in no_lag["findings"])
+
+
+def test_motion_principles_check_rederives_and_empty():
+    plan = motion_principles_plan(_principles_bad_moves())
+    tampered = dict(plan)
+    tampered["findings"] = []
+    tampered["errors"] = 0
+    assert motion_principles_check(tampered)["errors"] == 13
+    empty = motion_principles_check(
+        motion_principles_plan([], appeal_note="nothing"))
+    assert empty["errors"] == 1
+    assert empty["findings"][0]["code"] == "principle-empty-plan"
+    try:
+        motion_principles_check({"kind": "nope"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("wrong kind must raise ValueError")
+
+
+def test_motion_principles_report_and_text():
+    good = motion_principles_plan(
+        _principles_good_moves(), appeal_note="the braid flies")
+    report = motion_principles_report(good)
+    assert report["ok"] is True and report["by_code"] == {}
+    assert report["text"].startswith("motion principles: 3 move(s)")
+    bad = motion_principles_report(
+        motion_principles_plan(_principles_bad_moves()))
+    assert bad["by_code"]["principle-no-anticipation"] == 3
+    assert bad["by_code"]["principle-no-method"] == 3
 
 
 if __name__ == "__main__":

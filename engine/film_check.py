@@ -2843,7 +2843,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      picture_sound=None, effort_budget=None,
                      arabic_kinetic=None, rtl_caption=None,
                      tashkeel=None, checkin=None,
-                     lyric_align=None):
+                     lyric_align=None, motion_principles=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -3009,6 +3009,16 @@ def check_storyboard(board, layers=(), shot_tests=None,
     even split, and word spans never overlap or run zero-length —
     an undeclared source, an unreported placed word, or a placed
     word filling word by word blocks shipping before render.
+    ``motion_principles`` is a dict with a ``plan`` (a
+    :func:`motion_tracks.motion_principles_plan` dict); when given,
+    the 12 principles of animation gate shipping: an impact move
+    declares volume-preserving squash, a big move is preceded by an
+    anticipation counter-move, each beat has exactly one focus, the
+    method is declared, trailing parts follow through, main moves
+    ease in and out on arcs, a secondary action never competes with
+    the focus, timing fits the mass, and the appeal note is written
+    down — any violated principle blocks shipping before a frame is
+    animated.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -3299,6 +3309,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "lyric_align", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if motion_principles is not None:
+        from motion_tracks import motion_principles_check
+        bundle = motion_principles
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "motion_principles must be a dict with a plan")
+        for finding in motion_principles_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "motion_principles", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -3319,7 +3341,7 @@ def check_report(board, layers=(), shot_tests=None,
                  picture_sound=None, effort_budget=None,
                  arabic_kinetic=None, rtl_caption=None,
                  tashkeel=None, checkin=None,
-                 lyric_align=None) -> dict:
+                 lyric_align=None, motion_principles=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -3350,7 +3372,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 rtl_caption=rtl_caption,
                                 tashkeel=tashkeel,
                                 checkin=checkin,
-                                lyric_align=lyric_align)
+                                lyric_align=lyric_align,
+                                motion_principles=motion_principles)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

@@ -210,6 +210,25 @@ def test_rules_registry_is_traceable():
         assert source.endswith(".md") and title and kinds
 
 
+def test_motion_principles_in_director_registry():
+    # The 12 principles of animation (motion-design-skills study,
+    # MIT, 2026-12-09): registry 102 -> 114, figure kind only.
+    assert len(RULES) == 114
+    for n in range(1, 13):
+        rid = "PRINCIPLE-%02d" % n
+        assert rid in RULES, rid
+        source, title, kinds = RULES[rid]
+        assert source == "motion-design-skills/animation-principles.md"
+        assert title and kinds == ("figure",)
+    from pen_director import KIND_RULES
+    for n in range(1, 13):
+        assert "PRINCIPLE-%02d" % n in KIND_RULES["figure"]
+    assert "PRINCIPLE-01" not in KIND_RULES["portrait"]
+    d = direct("a dancer mid-leap", kind="figure")
+    assert "PRINCIPLE-01" in d["rules_applied"]
+    assert "PRINCIPLE-12" in d["rules_applied"]
+
+
 def test_negated_contradiction_does_not_fail():
     # Regression: "no caricature" / "never flat black" must not count as
     # the contradicting phrases "caricature" / "flat black".
