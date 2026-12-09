@@ -2699,6 +2699,66 @@ def test_motion_principles_rejects_non_bundle():
             motion_principles={"plan": {"kind": "nope"}})
 
 
+def _six_beat_good_kwargs():
+    return {"beats": [
+        {"id": "come-in", "start_s": 0.0, "end_s": 0.8,
+         "action": "a soft light slides in"},
+        {"id": "get-ready", "start_s": 0.8, "end_s": 1.4,
+         "action": "calligraphy settles"},
+        {"id": "main-action", "start_s": 1.4, "end_s": 3.2,
+         "action": "dua line written"},
+        {"id": "result-grows", "start_s": 1.5, "end_s": 3.3,
+         "action": "light grows"},
+        {"id": "finish-leave", "start_s": 3.2, "end_s": 4.2,
+         "action": "scene dims away"},
+        {"id": "aftermath", "start_s": 3.5, "end_s": 6.0,
+         "action": "glow remains"}], "duration": 6.0}
+
+
+def _six_beat_bad_kwargs():
+    return {"beats": [
+        {"id": "come-in", "start_s": 0.2, "end_s": 0.8,
+         "action": "a soft light slides in"},
+        {"id": "get-ready", "start_s": 0.8, "end_s": 1.4,
+         "action": ""},
+        {"id": "main-action", "start_s": 1.4, "end_s": 1.9,
+         "action": "dua line written"},
+        {"id": "result-grows", "start_s": 2.5, "end_s": 3.0,
+         "action": "light grows"},
+        {"id": "finish-leave", "start_s": 2.0, "end_s": 3.0,
+         "action": "scene slides away"},
+        {"id": "twist", "start_s": 3.0, "end_s": 3.1,
+         "action": "a twist"}], "duration": 5.0}
+
+
+def test_six_beat_wired_good_passes_bad_blocks():
+    from film_pipeline import six_beat_plan
+    good = six_beat_plan(**_six_beat_good_kwargs())
+    report = check_report(_rel_board(), six_beat={"plan": good})
+    assert report["passed"] and report["errors"] == 0
+    assert report["warnings"] == 0
+    bad = six_beat_plan(**_six_beat_bad_kwargs())
+    report = check_report(_rel_board(), six_beat={"plan": bad})
+    assert not report["passed"] and report["errors"] == 7
+    assert report["warnings"] == 1
+    assert all(f["rule"] == "six_beat"
+               for f in report["findings"])
+    assert any("six-beat-missing-beat" in f["message"]
+               for f in report["findings"])
+    assert any("six-beat-no-overlap" in f["message"]
+               for f in report["findings"])
+
+
+def test_six_beat_rejects_non_bundle():
+    from film_pipeline import six_beat_plan
+    plan = six_beat_plan(**_six_beat_good_kwargs())
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(), six_beat={"beats": []})
+    _raises(ValueError, "not a six_beat_plan dict",
+            check_report, _rel_board(),
+            six_beat={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

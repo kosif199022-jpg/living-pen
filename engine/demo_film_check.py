@@ -112,6 +112,8 @@ from film_pipeline import (director_beats_check, director_beats_frame,
                            shot_frame_contract_plan,
                            shot_frame_contract_report,
                            shot_frame_contract_text,
+                           six_beat_check, six_beat_plan,
+                           six_beat_report, six_beat_text, SIX_BEATS,
                            surface_detail_bible_check,
                            surface_detail_bible_plan,
                            surface_detail_bible_report,
@@ -1101,6 +1103,51 @@ def bad_motion_principles():
     return {"plan": plan}
 
 
+def good_six_beat():
+    """A six-second dua short that ships: light comes in, the
+    calligraphy gets ready, the dua line is written, the light
+    grows while the writing runs, the scene dims and leaves, and a
+    gentle glow remains to the end — 0 findings, SHIPS."""
+    plan = six_beat_plan([
+        {"id": "come-in", "start_s": 0.0, "end_s": 0.8,
+         "action": "a soft light slides in from the right"},
+        {"id": "get-ready", "start_s": 0.8, "end_s": 1.4,
+         "action": "the calligraphy settles in the centre"},
+        {"id": "main-action", "start_s": 1.4, "end_s": 3.2,
+         "action": "the dua line is written word by word"},
+        {"id": "result-grows", "start_s": 1.5, "end_s": 3.3,
+         "action": "the light around the words grows"},
+        {"id": "finish-leave", "start_s": 3.2, "end_s": 4.2,
+         "action": "the scene dims and slides away"},
+        {"id": "aftermath", "start_s": 3.5, "end_s": 6.0,
+         "action": "a gentle glow remains on the dark screen"}],
+        6.0)
+    return {"plan": plan}
+
+
+def bad_six_beat():
+    """Seven errors + one warning: come-in starts late, get-ready
+    names no action, the main action is shorter than its lead-in,
+    the result never overlaps the action, finish-leave starts after
+    a dead gap, the aftermath is missing, and an unknown seventh
+    beat flashes past in 0.1 s."""
+    plan = six_beat_plan([
+        {"id": "come-in", "start_s": 0.2, "end_s": 0.8,
+         "action": "a soft light slides in"},
+        {"id": "get-ready", "start_s": 0.8, "end_s": 1.4,
+         "action": ""},
+        {"id": "main-action", "start_s": 1.4, "end_s": 1.9,
+         "action": "the dua line is written"},
+        {"id": "result-grows", "start_s": 2.5, "end_s": 3.0,
+         "action": "the light grows"},
+        {"id": "finish-leave", "start_s": 2.0, "end_s": 3.0,
+         "action": "the scene slides away"},
+        {"id": "twist", "start_s": 3.0, "end_s": 3.1,
+         "action": "a twist"}],
+        5.0)
+    return {"plan": plan}
+
+
 def bad_arabic_shaping():
     """The same set with two lies planted: سلام is expected to shape
     to a single form, and the 20-char wrap is expected to take three
@@ -2083,6 +2130,57 @@ def _draw_motion_principles_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: all 12 principles honoured.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_six_beat_sheet(good, bad):
+    """The six beats as a timeline: the good dua short lists each
+    beat with its window and action (result overlaps the action,
+    aftermath overlaps the leave); the bad panel plants seven
+    errors and one warning."""
+    panel_w, panel_h = 540, 460
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - six beats, SHIPS"),
+             (bad, "BAD - 7 six-beat errors + 1 warning"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = six_beat_check(plan)
+        y = 44
+        if i == 0:
+            duration = plan["duration"]
+            for b in SIX_BEATS:
+                beat = next(x for x in plan["beats"]
+                            if x["id"] == b["id"])
+                x0 = ox + 16 + int(380 * beat["start_s"] / duration)
+                x1 = ox + 16 + int(380 * beat["end_s"] / duration)
+                d.rectangle([x0, y, max(x1, x0 + 4), y + 14],
+                            fill=(46, 160, 67))
+                d.text((ox + 16, y + 20),
+                       "%s %.1f-%.1f s: %s"
+                       % (b["id"], beat["start_s"], beat["end_s"],
+                          beat["action"]),
+                       fill=(40, 40, 40))
+                y += 44
+            y += 2
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- BLOCKED"
+                   % (result["errors"], result["warnings"]),
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: all six beats in place.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -3758,6 +3856,53 @@ def main():
     motion_principles_sheet_path = os.path.join(
         OUT_DIR, "motion_principles_sheet.png")
     principles_sheet.save(motion_principles_sheet_path)
+    # Section 29: the six-beat story template — a short film ships
+    # only when all six beats are present exactly once in order,
+    # every beat names its action, come-in starts at 0.0 s and
+    # aftermath ends at the duration, sequential beats abut, the
+    # result overlaps the action and the aftermath overlaps the
+    # leave. The good dua short is clean; the bad one plants seven
+    # errors (late start, no action, short main action, no overlap,
+    # dead gap, missing aftermath, unknown beat) plus one short-beat
+    # warning.
+    six_good = good_six_beat()
+    six_bad = bad_six_beat()
+    print(six_beat_text(six_good["plan"]))
+    print()
+    print(six_beat_text(six_bad["plan"]))
+    assert six_beat_check(six_good["plan"])["ok"] is True
+    assert six_beat_check(six_good["plan"])["warnings"] == 0
+    assert six_beat_check(six_good["plan"])["beats"] == 6
+    assert six_beat_check(six_good["plan"])["duration"] == 6.0
+    bad_six_result = six_beat_check(six_bad["plan"])
+    assert bad_six_result["errors"] == 7
+    assert bad_six_result["warnings"] == 1
+    assert {f["code"] for f in bad_six_result["findings"]} == \
+        {"six-beat-gap", "six-beat-no-action",
+         "six-beat-main-action-short", "six-beat-no-overlap",
+         "six-beat-missing-beat", "six-beat-unknown-beat",
+         "six-beat-short-beat"}
+    six_wired = check_report(board, layers, six_beat=six_good)
+    assert six_wired["passed"] and six_wired["errors"] == 0
+    six_wired_bad = check_report(board, layers, six_beat=six_bad)
+    assert not six_wired_bad["passed"] \
+        and six_wired_bad["errors"] == 7
+    assert all(f["rule"] == "six_beat"
+               for f in six_wired_bad["findings"])
+    six_reports = {
+        "good": six_beat_report(six_good["plan"]),
+        "bad": six_beat_report(six_bad["plan"]),
+    }
+    six_beat_report_path = os.path.join(
+        OUT_DIR, "six_beat_report.json")
+    with open(six_beat_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(six_reports, fh, indent=2, ensure_ascii=False)
+    print("six-beat report:", six_beat_report_path)
+    six_sheet = _draw_six_beat_sheet(six_good, six_bad)
+    six_beat_sheet_path = os.path.join(
+        OUT_DIR, "six_beat_sheet.png")
+    six_sheet.save(six_beat_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -3801,7 +3946,9 @@ def main():
                  lyric_align_report_path,
                  lyric_align_sheet_path,
                  motion_principles_report_path,
-                 motion_principles_sheet_path):
+                 motion_principles_sheet_path,
+                 six_beat_report_path,
+                 six_beat_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

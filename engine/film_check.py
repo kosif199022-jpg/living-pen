@@ -2843,7 +2843,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      picture_sound=None, effort_budget=None,
                      arabic_kinetic=None, rtl_caption=None,
                      tashkeel=None, checkin=None,
-                     lyric_align=None, motion_principles=None):
+                     lyric_align=None, motion_principles=None,
+                     six_beat=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -3019,6 +3020,15 @@ def check_storyboard(board, layers=(), shot_tests=None,
     the focus, timing fits the mass, and the appeal note is written
     down — any violated principle blocks shipping before a frame is
     animated.
+    ``six_beat`` is a dict with a ``plan`` (a
+    :func:`film_pipeline.six_beat_plan` dict); when given, the
+    six-beat story template gates shipping: all six beats are
+    present exactly once in order, every beat names its action,
+    come-in starts at 0.0 s and aftermath ends at the film's
+    duration, sequential beats abut, result-grows overlaps the main
+    action and aftermath overlaps the leave, and the main action is
+    at least as long as its lead-in beats — a missing beat, a gap
+    or a dead seam blocks shipping before a frame is animated.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -3321,6 +3331,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "motion_principles", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if six_beat is not None:
+        from film_pipeline import six_beat_check
+        bundle = six_beat
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "six_beat must be a dict with a plan")
+        for finding in six_beat_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "six_beat", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -3341,7 +3363,8 @@ def check_report(board, layers=(), shot_tests=None,
                  picture_sound=None, effort_budget=None,
                  arabic_kinetic=None, rtl_caption=None,
                  tashkeel=None, checkin=None,
-                 lyric_align=None, motion_principles=None) -> dict:
+                 lyric_align=None, motion_principles=None,
+                 six_beat=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -3373,7 +3396,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 tashkeel=tashkeel,
                                 checkin=checkin,
                                 lyric_align=lyric_align,
-                                motion_principles=motion_principles)
+                                motion_principles=motion_principles,
+                                six_beat=six_beat)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

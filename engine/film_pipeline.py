@@ -143,6 +143,12 @@ __all__ = [
     "code_soundtrack_plan",
     "shared_world_plan",
     "determinism_source_scan_plan",
+    "SIX_BEATS",
+    "SIX_BEAT_IDS",
+    "six_beat_plan",
+    "six_beat_check",
+    "six_beat_report",
+    "six_beat_text",
     "data_block_variant_plan",
     "finish_package_plan",
     "reel_script_lint_plan",
@@ -19365,6 +19371,266 @@ def prove_frame_determinism(plan, draw_frame,
             "fingerprint": plan["fingerprint"],
             "local_only": True, "paid_routes": False,
             "network_routes": False}
+
+
+# --- six-beat story template (animation-styles six-beat structure) --------
+# Model only (deenukhan/animation-styles study, MIT -- no code copied):
+# every short film in that catalogue follows the same six beats, one
+# 5-second chai film redrawn 39 times: something comes in, it gets
+# ready, the main action, the result grows, it finishes and leaves,
+# the aftermath. The Pen's version is the same skeleton for a 9:16
+# short (dua reel, lyric video, explainer): the result grows DURING
+# the main action and the aftermath overlaps the leave, so the film
+# never has a dead seam between beats.
+SIX_BEATS = (
+    {"id": "come-in", "name": "Come in",
+     "title": "الدخول: شيء يدخل المشهد",
+     "role": "something comes in (the subject enters the frame)"},
+    {"id": "get-ready", "name": "Get ready",
+     "title": "الاستعداد: يستعد للفعل",
+     "role": "it gets ready (anticipation before the action)"},
+    {"id": "main-action", "name": "Main action",
+     "title": "الفعل الرئيسي: الحدث نفسه",
+     "role": "the main action (the heart of the film)"},
+    {"id": "result-grows", "name": "Result grows",
+     "title": "النتيجة تكبر: الأثر ينمو أثناء الفعل",
+     "role": "the result grows (overlaps the main action)"},
+    {"id": "finish-leave", "name": "Finish and leave",
+     "title": "الانتهاء والمغادرة: ينتهي ويغادر",
+     "role": "it finishes and leaves (the subject exits)"},
+    {"id": "aftermath", "name": "Aftermath",
+     "title": "ما بعد الحدث: الأثر يبقى",
+     "role": "the aftermath (overlaps the leave, ends the film)"},
+)
+SIX_BEAT_IDS = tuple(b["id"] for b in SIX_BEATS)
+SIX_BEAT_MIN_BEAT_S = 0.3
+SIX_BEAT_EPS_S = 1e-9
+
+
+def _six_beat_normalise_beats(beats):
+    rows = []
+    for i, raw in enumerate(beats or ()):
+        raw = raw if isinstance(raw, dict) else {}
+        try:
+            start = float(raw.get("start_s"))
+            end = float(raw.get("end_s"))
+        except (TypeError, ValueError):
+            raise ValueError(
+                "beat %d: start_s and end_s must be numbers"
+                % (i + 1))
+        rows.append({
+            "id": str(raw.get("id", "beat %d" % (i + 1))),
+            "start_s": start,
+            "end_s": end,
+            "action": str(raw.get("action", "")),
+        })
+    return rows
+
+
+def _six_beat_findings(beats, duration):
+    findings = []
+
+    def add(severity, code, message, hint=""):
+        findings.append({"severity": severity, "code": code,
+                         "message": message, "hint": hint})
+
+    if not beats:
+        add("error", "six-beat-empty-plan",
+            "no beats: a six-beat story needs all six beats",
+            "add one beat per id in SIX_BEATS, in order")
+        return findings
+    ids = [b["id"] for b in beats]
+    for beat_id in ids:
+        if beat_id not in SIX_BEAT_IDS:
+            add("error", "six-beat-unknown-beat",
+                "unknown beat %r (one of %s)"
+                % (beat_id, ", ".join(SIX_BEAT_IDS)),
+                "rename it to one of the six beats or drop it")
+    for beat_id in SIX_BEAT_IDS:
+        if ids.count(beat_id) > 1:
+            add("error", "six-beat-duplicate-beat",
+                "beat %r appears %d times"
+                % (beat_id, ids.count(beat_id)),
+                "keep each of the six beats exactly once")
+        if beat_id not in ids:
+            add("error", "six-beat-missing-beat",
+                "beat %r is missing" % beat_id,
+                "add the %s beat with its action and window"
+                % beat_id)
+    known = [b for b in beats if b["id"] in SIX_BEAT_IDS]
+    order = [SIX_BEAT_IDS.index(b["id"]) for b in known]
+    if order != sorted(order):
+        add("error", "six-beat-out-of-order",
+            "beats are not in six-beat order "
+            "(come-in, get-ready, main-action, result-grows, "
+            "finish-leave, aftermath)",
+            "reorder the beats to follow the six-beat story")
+    for b in beats:
+        if not b["action"].strip():
+            add("error", "six-beat-no-action",
+                "beat %r names no action" % b["id"],
+                "write one line saying what happens in this beat")
+        if b["start_s"] < 0.0 or b["end_s"] > duration + SIX_BEAT_EPS_S \
+                or b["end_s"] <= b["start_s"]:
+            add("error", "six-beat-bad-window",
+                "beat %r window %.3f..%.3f s is outside 0..%.3f s "
+                "or empty" % (b["id"], b["start_s"], b["end_s"],
+                              duration),
+                "keep every beat inside the film with end after start")
+        if b["end_s"] - b["start_s"] < SIX_BEAT_MIN_BEAT_S:
+            add("warning", "six-beat-short-beat",
+                "beat %r lasts %.2f s, under %.1f s"
+                % (b["id"], b["end_s"] - b["start_s"],
+                   SIX_BEAT_MIN_BEAT_S),
+                "a beat shorter than %.1f s flashes past; give it "
+                "room or fold it into its neighbour"
+                % SIX_BEAT_MIN_BEAT_S)
+    by_id = {}
+    for b in known:
+        by_id.setdefault(b["id"], b)
+    if "come-in" in by_id and by_id["come-in"]["start_s"] > SIX_BEAT_EPS_S:
+        add("error", "six-beat-gap",
+            "the film starts at %.3f s, but come-in must start at 0.0 s"
+            % by_id["come-in"]["start_s"],
+            "start come-in at 0.0 s so nothing precedes the story")
+    if "aftermath" in by_id \
+            and by_id["aftermath"]["end_s"] < duration - SIX_BEAT_EPS_S:
+        add("error", "six-beat-gap",
+            "aftermath ends at %.3f s, before the film ends at %.3f s"
+            % (by_id["aftermath"]["end_s"], duration),
+            "let the aftermath run to the end of the film")
+    for first, second in (("come-in", "get-ready"),
+                          ("get-ready", "main-action"),
+                          ("main-action", "finish-leave")):
+        if first in by_id and second in by_id:
+            prev_end = by_id[first]["end_s"]
+            nxt_start = by_id[second]["start_s"]
+            if nxt_start > prev_end + SIX_BEAT_EPS_S:
+                add("error", "six-beat-gap",
+                    "%s starts at %.3f s, %.3f s after %s ends "
+                    "(dead time between beats)"
+                    % (second, nxt_start, nxt_start - prev_end, first),
+                    "start %s when %s ends so the story never stalls"
+                    % (second, first))
+            elif nxt_start < prev_end - SIX_BEAT_EPS_S:
+                add("error", "six-beat-overlap",
+                    "%s starts at %.3f s, before %s ends at %.3f s"
+                    % (second, nxt_start, first, prev_end),
+                    "sequential beats abut; only result-grows and "
+                    "aftermath are allowed to overlap")
+    if "main-action" in by_id and "result-grows" in by_id:
+        action = by_id["main-action"]
+        result = by_id["result-grows"]
+        if result["start_s"] >= action["end_s"] \
+                or result["end_s"] <= action["start_s"]:
+            add("error", "six-beat-no-overlap",
+                "result-grows %.3f..%.3f s never overlaps "
+                "main-action %.3f..%.3f s"
+                % (result["start_s"], result["end_s"],
+                   action["start_s"], action["end_s"]),
+                "let the result start growing while the action "
+                "is still running")
+    if "finish-leave" in by_id and "aftermath" in by_id:
+        leave = by_id["finish-leave"]
+        after = by_id["aftermath"]
+        if after["start_s"] >= leave["end_s"] \
+                or after["end_s"] <= leave["start_s"]:
+            add("error", "six-beat-no-overlap",
+                "aftermath %.3f..%.3f s never overlaps "
+                "finish-leave %.3f..%.3f s"
+                % (after["start_s"], after["end_s"],
+                   leave["start_s"], leave["end_s"]),
+                "let the aftermath begin while the subject is "
+                "still leaving")
+    if "main-action" in by_id:
+        action = by_id["main-action"]
+        action_len = action["end_s"] - action["start_s"]
+        for other in ("come-in", "get-ready"):
+            if other in by_id:
+                other_len = (by_id[other]["end_s"]
+                             - by_id[other]["start_s"])
+                if action_len < other_len:
+                    add("error", "six-beat-main-action-short",
+                        "main-action lasts %.2f s, shorter than %s "
+                        "(%.2f s)"
+                        % (action_len, other, other_len),
+                        "the main action is the heart of the film; "
+                        "give it at least as long as its lead-in")
+                    break
+    return findings
+
+
+def six_beat_plan(beats, duration):
+    """Plan a short film on the six-beat story template.
+
+    ``beats`` is a list of dicts: id (one of ``SIX_BEATS``),
+    start_s, end_s, action (one line saying what happens).
+    ``duration`` is the film length in seconds (0 < duration <= 120).
+    The plan derives the findings: all six beats present exactly
+    once in order, every beat names its action, come-in starts at
+    0.0 s and aftermath ends at the duration, sequential beats
+    abut (come-in -> get-ready -> main-action -> finish-leave),
+    result-grows overlaps the main action and aftermath overlaps
+    the leave, and the main action is at least as long as its
+    lead-in beats. Errors block shipping.
+    """
+    if not isinstance(duration, (int, float)) \
+            or isinstance(duration, bool) \
+            or not 0.0 < float(duration) <= 120.0:
+        raise ValueError("duration must be a number in (0, 120] s")
+    duration = float(duration)
+    rows = _six_beat_normalise_beats(beats)
+    findings = _six_beat_findings(rows, duration)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"kind": "six_beat", "beats": rows, "duration": duration,
+            "findings": findings, "errors": errors,
+            "warnings": warnings, "ok": errors == 0}
+
+
+def six_beat_check(plan):
+    """Validate a :func:`six_beat_plan` dict; findings are re-derived
+    from the stored beats and duration, never trusted from the plan's
+    own findings list."""
+    if not isinstance(plan, dict) or plan.get("kind") != "six_beat":
+        raise ValueError("not a six_beat_plan dict")
+    rows = _six_beat_normalise_beats(plan.get("beats", ()))
+    duration = plan.get("duration")
+    if not isinstance(duration, (int, float)) \
+            or isinstance(duration, bool) \
+            or not 0.0 < float(duration) <= 120.0:
+        raise ValueError("six_beat_plan duration must be in (0, 120] s")
+    duration = float(duration)
+    findings = _six_beat_findings(rows, duration)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors, "warnings": warnings,
+            "findings": findings, "beats": len(rows),
+            "duration": duration}
+
+
+def six_beat_report(plan):
+    """Check result + per-code counts for one six-beat plan."""
+    result = six_beat_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = six_beat_text(plan)
+    return result
+
+
+def six_beat_text(plan):
+    """One-line summary + one line per finding."""
+    result = six_beat_check(plan)
+    lines = ["six-beat story: %d beat(s) over %.1f s, "
+             "%d error(s), %d warning(s) — %s"
+             % (result["beats"], result["duration"], result["errors"],
+                result["warnings"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
 
 
 def _render_budget_shot_frames(shot, fps):

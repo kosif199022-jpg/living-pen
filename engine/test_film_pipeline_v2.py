@@ -14047,6 +14047,125 @@ def test_effort_budget_report_and_text():
     assert "BLOCKED" in bad["text"]
 
 
+def _six_beat_good_kwargs():
+    return {"beats": [
+        {"id": "come-in", "start_s": 0.0, "end_s": 0.8,
+         "action": "a soft light slides in"},
+        {"id": "get-ready", "start_s": 0.8, "end_s": 1.4,
+         "action": "calligraphy settles"},
+        {"id": "main-action", "start_s": 1.4, "end_s": 3.2,
+         "action": "dua line written"},
+        {"id": "result-grows", "start_s": 1.5, "end_s": 3.3,
+         "action": "light grows"},
+        {"id": "finish-leave", "start_s": 3.2, "end_s": 4.2,
+         "action": "scene dims away"},
+        {"id": "aftermath", "start_s": 3.5, "end_s": 6.0,
+         "action": "glow remains"}], "duration": 6.0}
+
+
+def _six_beat_bad_kwargs():
+    return {"beats": [
+        {"id": "come-in", "start_s": 0.2, "end_s": 0.8,
+         "action": "a soft light slides in"},
+        {"id": "get-ready", "start_s": 0.8, "end_s": 1.4,
+         "action": ""},
+        {"id": "main-action", "start_s": 1.4, "end_s": 1.9,
+         "action": "dua line written"},
+        {"id": "result-grows", "start_s": 2.5, "end_s": 3.0,
+         "action": "light grows"},
+        {"id": "finish-leave", "start_s": 2.0, "end_s": 3.0,
+         "action": "scene slides away"},
+        {"id": "twist", "start_s": 3.0, "end_s": 3.1,
+         "action": "a twist"}], "duration": 5.0}
+
+
+def test_six_beat_good_plan_ships():
+    from film_pipeline import six_beat_check, six_beat_plan
+    plan = six_beat_plan(**_six_beat_good_kwargs())
+    assert plan["ok"] is True
+    assert plan["errors"] == 0 and plan["warnings"] == 0
+    assert six_beat_check(plan)["ok"] is True
+
+
+def test_six_beat_bad_plan_blocks_with_seven_errors():
+    from film_pipeline import six_beat_check, six_beat_plan
+    plan = six_beat_plan(**_six_beat_bad_kwargs())
+    result = six_beat_check(plan)
+    assert result["errors"] == 7
+    assert result["warnings"] == 1
+    assert {f["code"] for f in result["findings"]} == \
+        {"six-beat-gap", "six-beat-no-action",
+         "six-beat-main-action-short", "six-beat-no-overlap",
+         "six-beat-missing-beat", "six-beat-unknown-beat",
+         "six-beat-short-beat"}
+
+
+def test_six_beat_check_rederives_findings():
+    import copy
+    from film_pipeline import six_beat_check, six_beat_plan
+    plan = six_beat_plan(**_six_beat_bad_kwargs())
+    edited = copy.deepcopy(plan)
+    edited["findings"] = []
+    edited["errors"] = 0
+    assert six_beat_check(edited)["errors"] == 7
+
+
+def test_six_beat_duplicate_order_and_window():
+    from film_pipeline import six_beat_check, six_beat_plan
+    beats = [dict(b) for b in _six_beat_good_kwargs()["beats"]]
+    beats[1] = dict(beats[1], id="come-in")
+    result = six_beat_check(six_beat_plan(beats, 6.0))
+    assert any(f["code"] == "six-beat-duplicate-beat"
+               for f in result["findings"])
+    assert any(f["code"] == "six-beat-missing-beat"
+               for f in result["findings"])
+    beats = [dict(b) for b in _six_beat_good_kwargs()["beats"]]
+    beats[0], beats[1] = beats[1], beats[0]
+    result = six_beat_check(six_beat_plan(beats, 6.0))
+    assert any(f["code"] == "six-beat-out-of-order"
+               for f in result["findings"])
+    beats = [dict(b) for b in _six_beat_good_kwargs()["beats"]]
+    beats[2] = dict(beats[2], end_s=1.4)
+    result = six_beat_check(six_beat_plan(beats, 6.0))
+    assert any(f["code"] == "six-beat-bad-window"
+               for f in result["findings"])
+
+
+def test_six_beat_report_and_text():
+    from film_pipeline import (six_beat_plan, six_beat_report,
+                               six_beat_text)
+    report = six_beat_report(six_beat_plan(**_six_beat_good_kwargs()))
+    assert report["ok"] is True and report["errors"] == 0
+    assert "SHIPS" in report["text"]
+    bad = six_beat_report(six_beat_plan(**_six_beat_bad_kwargs()))
+    assert bad["ok"] is False and bad["errors"] == 7
+    assert bad["by_code"]["six-beat-gap"] == 2
+    assert "BLOCKED" in bad["text"]
+    assert "six-beat-missing-beat" in bad["text"]
+    assert "BLOCKED" in six_beat_text(
+        six_beat_plan(**_six_beat_bad_kwargs()))
+
+
+def test_six_beat_empty_plan_reports_one_error():
+    from film_pipeline import six_beat_plan
+    plan = six_beat_plan([], 6.0)
+    assert plan["errors"] == 1
+    assert plan["findings"][0]["code"] == "six-beat-empty-plan"
+
+
+def test_six_beat_rejects_bad_duration():
+    from film_pipeline import six_beat_plan
+    for bad_duration in (0, -1.0, 121.0, "six"):
+        try:
+            six_beat_plan(_six_beat_good_kwargs()["beats"],
+                          bad_duration)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(
+                "duration %r must be rejected" % (bad_duration,))
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]
