@@ -34,6 +34,12 @@ from film_typography import (
     lyric_align_report,
     lyric_align_text,
     lyric_fill_frame,
+    LYRIC_STORY_PRESETS,
+    lyric_story_check,
+    lyric_story_coverage,
+    lyric_story_plan,
+    lyric_story_report,
+    lyric_story_text,
     RTL_MAX_SWITCHES,
     rtl_caption_check,
     rtl_caption_ffmpeg_text,
@@ -1480,6 +1486,217 @@ def test_lyric_align_bad_lift_raises_and_is_flagged():
     result = lyric_align_check(plan)
     assert result["errors"] == 1
     assert result["findings"][0]["code"] == "lyric_align-bad-lift"
+
+
+def _lyric_story_good_kwargs():
+    return {
+        "title": "dua-rajab", "duration_s": 6.0,
+        "preset": "vscode-dark",
+        "chunks": [
+            {"id": "c1", "start_s": 0.0, "end_s": 3.0, "words": [
+                {"id": "w1", "text": "اللهم", "start_s": 0.0,
+                 "end_s": 1.0},
+                {"id": "w2", "text": "صل", "start_s": 1.0,
+                 "end_s": 2.0}],
+             "highlights": ["w2"], "squiggles": ["w1"],
+             "events": [{"kind": "glitch", "at_s": 1.5}],
+             "zoom_outs": [{"start_s": 2.0, "end_s": 2.8}]},
+            {"id": "c2", "start_s": 3.0, "end_s": 6.0, "words": [
+                {"id": "w3", "text": "على", "start_s": 3.0,
+                 "end_s": 4.0},
+                {"id": "w4", "text": "محمد", "start_s": 4.0,
+                 "end_s": 5.0}]}],
+        "style": {"text_color": "#ffffff"},
+        "look": {"stills": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5],
+                 "preview_s": 8.0, "approved": True},
+        "final_render": True}
+
+
+def _lyric_story_bad_kwargs():
+    return {
+        "title": "", "duration_s": 6.0, "preset": "neon",
+        "chunks": [
+            {"id": "c1", "start_s": 0.0, "end_s": 3.0, "words": [
+                {"id": "w1", "text": "اللهم", "start_s": 0.0,
+                 "end_s": 1.0},
+                {"id": "w2", "text": "صل", "start_s": 0.8,
+                 "end_s": 2.0},
+                {"id": "w3", "text": "على", "start_s": 2.0,
+                 "end_s": 2.0},
+                {"text": "محمد", "start_s": 2.2, "end_s": 2.8}],
+             "highlights": ["wX"], "squiggles": ["wY"],
+             "events": [{"kind": "explode", "at_s": 1.0},
+                        {"kind": "glitch", "at_s": 9.0}],
+             "zoom_outs": [{"start_s": 5.0, "end_s": 7.0},
+                           {"start_s": 5.5, "end_s": 5.9}],
+             "typing": "even"},
+            {"id": "c2", "start_s": 2.5, "end_s": 4.0, "words": []},
+            {"id": "c3", "start_s": 5.0, "end_s": 7.0, "words": [
+                {"id": "w9", "text": "آمين", "start_s": 5.0,
+                 "end_s": 5.5}]}],
+        "style": {"font_family_x": "x"},
+        "final_render": True}
+
+
+def test_lyric_story_good_plan_ships():
+    plan = lyric_story_plan(_lyric_story_good_kwargs())
+    assert plan["ok"] is True
+    assert plan["errors"] == 0 and plan["warnings"] == 0
+    assert plan["words"] == 4 and plan["chunks"] and len(
+        plan["chunks"]) == 2
+    assert lyric_story_check(plan)["ok"] is True
+    assert "SHIPS" in lyric_story_text(plan)
+    assert lyric_story_report(plan)["by_code"] == {}
+    coverage = lyric_story_coverage()
+    assert (coverage["total"], coverage["enforced"]) == (6, 6)
+    assert len(coverage["guarantees"]) == 6
+    assert len(LYRIC_STORY_PRESETS) == 15
+    assert "vscode-dark" in [s for s, _ in LYRIC_STORY_PRESETS]
+
+
+def test_lyric_story_bad_plan_blocks_with_seventeen_errors():
+    plan = lyric_story_plan(_lyric_story_bad_kwargs())
+    result = lyric_story_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 17
+    assert result["warnings"] == 0
+    assert {f["code"] for f in result["findings"]} == {
+        "lyric-story-no-title",
+        "lyric-story-unknown-preset",
+        "lyric-story-word-overlap",
+        "lyric-story-word-bad-span",
+        "lyric-story-word-no-id",
+        "lyric-story-highlight-unknown-word",
+        "lyric-story-squiggle-unknown-word",
+        "lyric-story-event-unknown-kind",
+        "lyric-story-event-outside",
+        "lyric-story-zoom-outside",
+        "lyric-story-zoom-overlap",
+        "lyric-story-typing-even-spread",
+        "lyric-story-chunk-no-words",
+        "lyric-story-chunk-overlap",
+        "lyric-story-chunk-outside",
+        "lyric-story-style-unknown-key",
+        "lyric-story-look-missing"}
+    assert "BLOCKED" in lyric_story_text(plan)
+
+
+def test_lyric_story_warn_plan_ships_with_three_warnings():
+    plan = lyric_story_plan({
+        "title": "dua-rajab", "duration_s": 6.0,
+        "chunks": [
+            {"id": "c1", "start_s": 0.0, "end_s": 3.0, "words": [
+                {"id": "w1", "text": "اللهم", "start_s": 0.0,
+                 "end_s": 1.0},
+                {"id": "w2", "text": "صل", "start_s": 1.0,
+                 "end_s": 1.05}]}],
+        "final_render": False})
+    result = lyric_story_check(plan)
+    assert result["ok"] is True
+    assert result["warnings"] == 3
+    assert [f["code"] for f in result["findings"]] == [
+        "lyric-story-preset-default",
+        "lyric-story-word-very-short",
+        "lyric-story-look-pending"]
+
+
+def test_lyric_story_look_gate_blocks_final_without_look():
+    base = _lyric_story_good_kwargs()
+    no_look = dict(base)
+    no_look.pop("look")
+    result = lyric_story_check(lyric_story_plan(no_look))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "lyric-story-look-missing"
+    few = dict(base)
+    few["look"] = {"stills": [0.5, 1.5, 2.5], "preview_s": 8.0,
+                   "approved": True}
+    result = lyric_story_check(lyric_story_plan(few))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "lyric-story-look-few-stills"
+    short = dict(base)
+    short["look"] = {"stills": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5],
+                     "preview_s": 4.0, "approved": True}
+    result = lyric_story_check(lyric_story_plan(short))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "lyric-story-look-short-preview"
+    unapproved = dict(base)
+    unapproved["look"] = {"stills": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5],
+                          "preview_s": 8.0, "approved": False}
+    result = lyric_story_check(lyric_story_plan(unapproved))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "lyric-story-look-not-approved"
+    # The same story without a final render and without a look only
+    # warns: the gate is still ahead.
+    pending = dict(base)
+    pending.pop("look")
+    pending["final_render"] = False
+    result = lyric_story_check(lyric_story_plan(pending))
+    assert result["ok"] is True
+    assert [f["code"] for f in result["findings"]] == [
+        "lyric-story-look-pending"]
+
+
+def test_lyric_story_typing_even_spread_is_an_error():
+    base = _lyric_story_good_kwargs()
+    base["chunks"][0]["typing"] = "even"
+    result = lyric_story_check(lyric_story_plan(base))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "lyric-story-typing-even-spread"
+    base["chunks"][0]["typing"] = "sideways"
+    result = lyric_story_check(lyric_story_plan(base))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "lyric-story-typing-unknown"
+
+
+def test_lyric_story_marks_and_style_must_be_known():
+    base = _lyric_story_good_kwargs()
+    base["chunks"][0]["highlights"] = ["w1", "ghost"]
+    base["chunks"][0]["squiggles"] = ["ghost"]
+    base["style"] = {"text_color": "#fff", "mystery": 1}
+    base["preset"] = "neon"
+    result = lyric_story_check(lyric_story_plan(base))
+    assert result["errors"] == 4
+    assert {f["code"] for f in result["findings"]} == {
+        "lyric-story-highlight-unknown-word",
+        "lyric-story-squiggle-unknown-word",
+        "lyric-story-style-unknown-key",
+        "lyric-story-unknown-preset"}
+
+
+def test_lyric_story_check_rejects_wrong_kind_and_lies():
+    try:
+        lyric_story_check({"kind": "nope"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")
+    # A hand-edited findings list cannot pass the gate.
+    plan = lyric_story_plan(_lyric_story_bad_kwargs())
+    plan["findings"] = []
+    plan["errors"] = 0
+    assert lyric_story_check(plan)["errors"] == 17
+    # A hand-edited word span is re-derived, not trusted.
+    plan = lyric_story_plan(_lyric_story_good_kwargs())
+    plan["chunks"][0]["words"][0]["end_s"] = 0.0
+    result = lyric_story_check(plan)
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "lyric-story-word-bad-span"
+
+
+def test_lyric_story_plan_needs_a_dict():
+    try:
+        lyric_story_plan("not a story")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")
 
 
 if __name__ == "__main__":

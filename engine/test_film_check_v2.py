@@ -2940,6 +2940,87 @@ def test_project_truth_rejects_non_bundle():
             project_truth={"plan": {"kind": "nope"}})
 
 
+def _lyric_story_good_story():
+    return {
+        "title": "dua-rajab", "duration_s": 6.0,
+        "preset": "vscode-dark",
+        "chunks": [
+            {"id": "c1", "start_s": 0.0, "end_s": 3.0, "words": [
+                {"id": "w1", "text": "اللهم", "start_s": 0.0,
+                 "end_s": 1.0},
+                {"id": "w2", "text": "صل", "start_s": 1.0,
+                 "end_s": 2.0}],
+             "highlights": ["w2"], "squiggles": ["w1"],
+             "events": [{"kind": "glitch", "at_s": 1.5}],
+             "zoom_outs": [{"start_s": 2.0, "end_s": 2.8}]},
+            {"id": "c2", "start_s": 3.0, "end_s": 6.0, "words": [
+                {"id": "w3", "text": "على", "start_s": 3.0,
+                 "end_s": 4.0},
+                {"id": "w4", "text": "محمد", "start_s": 4.0,
+                 "end_s": 5.0}]}],
+        "style": {"text_color": "#ffffff"},
+        "look": {"stills": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5],
+                 "preview_s": 8.0, "approved": True},
+        "final_render": True}
+
+
+def _lyric_story_bad_story():
+    return {
+        "title": "", "duration_s": 6.0, "preset": "neon",
+        "chunks": [
+            {"id": "c1", "start_s": 0.0, "end_s": 3.0, "words": [
+                {"id": "w1", "text": "اللهم", "start_s": 0.0,
+                 "end_s": 1.0},
+                {"id": "w2", "text": "صل", "start_s": 0.8,
+                 "end_s": 2.0},
+                {"id": "w3", "text": "على", "start_s": 2.0,
+                 "end_s": 2.0},
+                {"text": "محمد", "start_s": 2.2, "end_s": 2.8}],
+             "highlights": ["wX"], "squiggles": ["wY"],
+             "events": [{"kind": "explode", "at_s": 1.0},
+                        {"kind": "glitch", "at_s": 9.0}],
+             "zoom_outs": [{"start_s": 5.0, "end_s": 7.0},
+                           {"start_s": 5.5, "end_s": 5.9}],
+             "typing": "even"},
+            {"id": "c2", "start_s": 2.5, "end_s": 4.0, "words": []},
+            {"id": "c3", "start_s": 5.0, "end_s": 7.0, "words": [
+                {"id": "w9", "text": "آمين", "start_s": 5.0,
+                 "end_s": 5.5}]}],
+        "style": {"font_family_x": "x"},
+        "final_render": True}
+
+
+def test_lyric_story_wired_good_passes_bad_blocks():
+    from film_typography import lyric_story_plan
+    good = lyric_story_plan(_lyric_story_good_story())
+    report = check_report(_rel_board(), lyric_story={"plan": good})
+    assert report["passed"] and report["errors"] == 0
+    assert report["warnings"] == 0
+    bad = lyric_story_plan(_lyric_story_bad_story())
+    report = check_report(_rel_board(), lyric_story={"plan": bad})
+    assert not report["passed"] and report["errors"] == 17
+    assert report["warnings"] == 0
+    assert all(f["rule"] == "lyric_story"
+               for f in report["findings"])
+    assert any("lyric-story-look-missing" in f["message"]
+               for f in report["findings"])
+    assert any("lyric-story-typing-even-spread" in f["message"]
+               for f in report["findings"])
+    assert any("lyric-story-word-overlap" in f["message"]
+               for f in report["findings"])
+
+
+def test_lyric_story_rejects_non_bundle():
+    from film_typography import lyric_story_plan
+    plan = lyric_story_plan(_lyric_story_good_story())
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            lyric_story={"story": {}})
+    _raises(ValueError, "not a lyric_story_plan dict",
+            check_report, _rel_board(),
+            lyric_story={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

@@ -2845,7 +2845,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      tashkeel=None, checkin=None,
                      lyric_align=None, motion_principles=None,
                      six_beat=None, style_crosswalk=None,
-                     camera_moves=None, project_truth=None):
+                     camera_moves=None, project_truth=None,
+                     lyric_story=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -3062,6 +3063,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
     shot, an unsnapshotted agent edit, a stale snapshot, a hash
     mismatch, or an undeclared export blocks shipping before a
     frame is rendered from the manifest.
+    ``lyric_story`` is a dict with a ``plan`` (a
+    :func:`film_typography.lyric_story_plan` dict); when given, the
+    lyric story contract gates shipping: every word has an id and
+    its own start/end inside its chunk, in order, never
+    overlapping, highlights and squiggles name real words, events
+    are known kinds inside their chunk, zoom windows sit inside
+    the film and never overlap, typing follows each word's own
+    timing (never an even spread), the preset is one of the 15
+    and style overrides use only known keys — and the final render
+    waits for the look gate: 6 stills, an 8 s preview, approved.
+    A word without its own times, an unknown highlight, an even
+    typing spread, or a final render without an approved look
+    blocks shipping before a frame is typed.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -3412,6 +3426,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "project_truth", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if lyric_story is not None:
+        from film_typography import lyric_story_check
+        bundle = lyric_story
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "lyric_story must be a dict with a plan")
+        for finding in lyric_story_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "lyric_story", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -3434,7 +3460,8 @@ def check_report(board, layers=(), shot_tests=None,
                  tashkeel=None, checkin=None,
                  lyric_align=None, motion_principles=None,
                  six_beat=None, style_crosswalk=None,
-                 camera_moves=None, project_truth=None) -> dict:
+                 camera_moves=None, project_truth=None,
+                 lyric_story=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -3470,7 +3497,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 six_beat=six_beat,
                                 style_crosswalk=style_crosswalk,
                                 camera_moves=camera_moves,
-                                project_truth=project_truth)
+                                project_truth=project_truth,
+                                lyric_story=lyric_story)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

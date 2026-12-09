@@ -228,6 +228,19 @@ __all__ = [
     "lyric_align_report",
     "lyric_align_text",
     "lyric_fill_frame",
+    "LYRIC_STORY_PRESETS",
+    "LYRIC_STORY_DEFAULT_PRESET",
+    "LYRIC_STORY_EVENT_KINDS",
+    "LYRIC_STORY_STYLE_KEYS",
+    "LYRIC_STORY_LOOK_STILLS",
+    "LYRIC_STORY_PREVIEW_MIN_S",
+    "LYRIC_STORY_WORD_MIN_S",
+    "LYRIC_STORY_GUARANTEES",
+    "lyric_story_plan",
+    "lyric_story_check",
+    "lyric_story_report",
+    "lyric_story_text",
+    "lyric_story_coverage",
 ]
 
 MAX_CHARS_PER_LINE = 42
@@ -3152,3 +3165,465 @@ def lyric_fill_frame(plan, line_index, t):
         out.append({"word": word, "fill": round(fill, 4),
                     "lift_px": round(lift, 4), "state": state})
     return {"line": line_index, "t": t, "words": out}
+
+
+# ------------------------------------------- Lyric story contract + look gate
+# Model: BalRpehh/lyric-code-video (STUDIED 212, MIT) — the story.json
+# contract (word ranges "w", "err" squiggles, "hl" highlights,
+# autocomplete/glitch/bug events, zoom-out windows, 15-preset style
+# objects) + its look check (render --preview: six stills + an 8 s
+# preview before the final render); contact-sheet QA after a code
+# render: alesha-pro/tools lyric-music-video (STUDIED 213, MIT);
+# delivery-probe pass criteria: iamaanahmad/agents-video-editing-skills
+# video-qa probe.py (STUDIED 214, MIT). Model + contracts only — no
+# code copied from any of the three repos. The Pen's own lyric timing
+# (beat_sync / lyric_align / arabic_kinetic) already supplies word
+# times; this family gates the story that carries them: every word
+# keeps its own start/end, typing follows each word's own timing
+# (never an even spread over the phrase), and the final render waits
+# for the look sheet + preview to be approved.
+LYRIC_STORY_PRESETS = (
+    ("vscode-dark", "VS Code dark"),
+    ("glitch", "glitch"),
+    ("light", "light"),
+    ("dracula", "Dracula"),
+    ("nord", "Nord"),
+    ("gruvbox", "Gruvbox"),
+    ("monokai", "Monokai"),
+    ("synthwave", "synthwave"),
+    ("cyberpunk", "cyberpunk"),
+    ("macos", "macOS window"),
+    ("pastel", "pastel"),
+    ("terminal", "terminal"),
+    ("matrix", "Matrix"),
+    ("amber-crt", "amber CRT"),
+    ("vim", "Vim"),
+)
+LYRIC_STORY_PRESET_SLUGS = frozenset(s for s, _ in LYRIC_STORY_PRESETS)
+LYRIC_STORY_DEFAULT_PRESET = "vscode-dark"
+LYRIC_STORY_EVENT_KINDS = frozenset(("autocomplete", "glitch", "bug"))
+LYRIC_STORY_STYLE_KEYS = frozenset((
+    "background", "text_color", "highlight_color", "font", "font_px",
+    "window", "caret_color", "line_spacing"))
+LYRIC_STORY_LOOK_STILLS = 6
+LYRIC_STORY_PREVIEW_MIN_S = 8.0
+LYRIC_STORY_WORD_MIN_S = 0.08
+LYRIC_STORY_GUARANTEES = (
+    ("words", "every word has an id and its own start/end inside "
+     "its chunk, in order, never overlapping"),
+    ("marks", "highlights and squiggles name real words of their "
+     "chunk"),
+    ("events", "events are known kinds inside their chunk; zoom "
+     "windows sit inside the film and never overlap"),
+    ("typing", "typing follows each word's own timing, never an "
+     "even spread over the phrase"),
+    ("style", "the preset is one of the 15 and style overrides use "
+     "only known keys"),
+    ("look", "the final render passes the look gate: 6 stills, an "
+     "8 s preview, approved"),
+)
+
+
+def _lyric_story_num(value, default=None):
+    """A float, or *default* when the value is missing or not a number."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _lyric_story_findings(story):
+    """Findings for a normalised lyric-story dict (shared by the plan
+    and the check, so the check re-derives them instead of trusting
+    the plan's own list)."""
+    findings = []
+
+    def add(code, severity, message, hint, chunk=None, word=None):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "chunk": chunk, "word": word})
+
+    title = story.get("title", "")
+    if not isinstance(title, str) or not title.strip():
+        add("lyric-story-no-title", "error", "story has no title",
+            "name the song/story in 'title'")
+    duration = _lyric_story_num(story.get("duration_s"), 0.0) or 0.0
+    if duration <= 0:
+        add("lyric-story-bad-duration", "error",
+            "duration_s is %s, not a positive number" % (duration,),
+            "give the story its song duration in seconds")
+    preset = story.get("preset")
+    if preset is None:
+        add("lyric-story-preset-default", "warning",
+            "no preset declared; using '%s'"
+            % LYRIC_STORY_DEFAULT_PRESET,
+            "declare one of the 15 presets in 'preset'")
+    elif preset not in LYRIC_STORY_PRESET_SLUGS:
+        add("lyric-story-unknown-preset", "error",
+            "preset %r is not one of the 15" % (preset,),
+            "pick one of the 15 preset slugs, e.g. 'vscode-dark'")
+    chunks = story.get("chunks", []) or []
+    if not chunks:
+        add("lyric-story-no-chunks", "error", "story has no chunks",
+            "split the lyrics into chunks with word ranges")
+    prev_chunk_end = None
+    for ci, chunk in enumerate(chunks):
+        cid = chunk.get("id") or "chunk %d" % ci
+        cstart = _lyric_story_num(chunk.get("start_s"))
+        cend = _lyric_story_num(chunk.get("end_s"))
+        if cstart is None or cend is None:
+            add("lyric-story-chunk-no-times", "error",
+                "chunk %r has no start_s/end_s" % (cid,),
+                "give every chunk its start_s/end_s",
+                chunk=cid)
+            cstart = cstart if cstart is not None else 0.0
+            cend = cend if cend is not None else 0.0
+        elif cstart < 0 or cend <= cstart or (
+                duration > 0 and cend > duration):
+            add("lyric-story-chunk-outside", "error",
+                "chunk %r spans %.2f-%.2f s, outside the %.2f s film"
+                % (cid, cstart, cend, duration),
+                "keep every chunk inside 0..duration_s",
+                chunk=cid)
+        if prev_chunk_end is not None and cstart < prev_chunk_end:
+            add("lyric-story-chunk-overlap", "error",
+                "chunk %r starts at %.2f s, before the previous "
+                "chunk ends at %.2f s" % (cid, cstart, prev_chunk_end),
+                "order chunks by time with no overlap",
+                chunk=cid)
+        prev_chunk_end = max(prev_chunk_end or 0.0, cend)
+        words = chunk.get("words", []) or []
+        if not words:
+            add("lyric-story-chunk-no-words", "error",
+                "chunk %r has no words" % (cid,),
+                "give every chunk its word ranges ('w')",
+                chunk=cid)
+        word_ids = set()
+        prev_word_end = None
+        for wi, w in enumerate(words):
+            wid = w.get("id")
+            if not wid:
+                add("lyric-story-word-no-id", "error",
+                    "chunk %r word %d has no id" % (cid, wi),
+                    "give every word an id; highlights and "
+                    "squiggles refer to words by id",
+                    chunk=cid)
+            elif wid in word_ids:
+                add("lyric-story-word-duplicate-id", "error",
+                    "chunk %r repeats word id %r" % (cid, wid),
+                    "give every word a unique id",
+                    chunk=cid, word=wid)
+            else:
+                word_ids.add(wid)
+            wstart = _lyric_story_num(w.get("start_s"))
+            wend = _lyric_story_num(w.get("end_s"))
+            if wstart is None or wend is None:
+                add("lyric-story-word-no-times", "error",
+                    "chunk %r word %r has no start_s/end_s"
+                    % (cid, wid),
+                    "give every word its transcript start_s/end_s; "
+                    "never derive timings from an even split",
+                    chunk=cid, word=wid)
+                continue
+            if wend <= wstart:
+                add("lyric-story-word-bad-span", "error",
+                    "chunk %r word %r spans %.2f-%.2f s"
+                    % (cid, wid, wstart, wend),
+                    "every word needs end_s after start_s",
+                    chunk=cid, word=wid)
+            elif wstart < cstart or wend > cend:
+                add("lyric-story-word-outside-chunk", "error",
+                    "chunk %r word %r spans %.2f-%.2f s, outside "
+                    "its chunk %.2f-%.2f s"
+                    % (cid, wid, wstart, wend, cstart, cend),
+                    "keep every word range inside its chunk",
+                    chunk=cid, word=wid)
+            if prev_word_end is not None and wstart < prev_word_end:
+                add("lyric-story-word-overlap", "error",
+                    "chunk %r word %r starts at %.2f s, before the "
+                    "previous word ends at %.2f s"
+                    % (cid, wid, wstart, prev_word_end),
+                    "order words by time with no overlap",
+                    chunk=cid, word=wid)
+            if wend > wstart and wend - wstart < LYRIC_STORY_WORD_MIN_S:
+                add("lyric-story-word-very-short", "warning",
+                    "chunk %r word %r lasts %.2f s, too fast to "
+                    "type and read" % (cid, wid, wend - wstart),
+                    "a word under %.2f s is unreadable; check the "
+                    "alignment" % LYRIC_STORY_WORD_MIN_S,
+                    chunk=cid, word=wid)
+            if prev_word_end is None or wend > prev_word_end:
+                prev_word_end = wend
+        for hid in chunk.get("highlights", []) or []:
+            if hid not in word_ids:
+                add("lyric-story-highlight-unknown-word", "error",
+                    "chunk %r highlights word %r, which is not one "
+                    "of its words" % (cid, hid),
+                    "highlight only words the chunk actually has",
+                    chunk=cid, word=hid)
+        for sid in chunk.get("squiggles", []) or []:
+            if sid not in word_ids:
+                add("lyric-story-squiggle-unknown-word", "error",
+                    "chunk %r squiggles word %r, which is not one "
+                    "of its words" % (cid, sid),
+                    "squiggle only words the chunk actually has",
+                    chunk=cid, word=sid)
+        typing = chunk.get("typing", "per-word")
+        if typing == "even":
+            add("lyric-story-typing-even-spread", "error",
+                "chunk %r types its words on an even spread over "
+                "the phrase" % (cid,),
+                "set typing to 'per-word' so each word types on "
+                "its own start/end",
+                chunk=cid)
+        elif typing != "per-word":
+            add("lyric-story-typing-unknown", "error",
+                "chunk %r typing %r is neither 'per-word' nor "
+                "'even'" % (cid, typing),
+                "declare typing 'per-word'",
+                chunk=cid)
+        for ev in chunk.get("events", []) or []:
+            kind = ev.get("kind")
+            at = _lyric_story_num(ev.get("at_s"))
+            if kind not in LYRIC_STORY_EVENT_KINDS:
+                add("lyric-story-event-unknown-kind", "error",
+                    "chunk %r event kind %r is not one of "
+                    "autocomplete/glitch/bug" % (cid, kind),
+                    "use autocomplete, glitch or bug",
+                    chunk=cid)
+            if at is None or at < cstart or at > cend:
+                add("lyric-story-event-outside", "error",
+                    "chunk %r event %r at %s s sits outside its "
+                    "chunk %.2f-%.2f s" % (cid, kind, at, cstart, cend),
+                    "place every event inside its chunk",
+                    chunk=cid)
+        prev_zoom_end = None
+        for z in chunk.get("zoom_outs", []) or []:
+            zstart = _lyric_story_num(z.get("start_s"))
+            zend = _lyric_story_num(z.get("end_s"))
+            if zstart is None or zend is None or zend <= zstart \
+                    or zstart < 0 or (duration > 0 and zend > duration):
+                add("lyric-story-zoom-outside", "error",
+                    "chunk %r zoom window %s-%s s sits outside the "
+                    "film" % (cid, z.get("start_s"), z.get("end_s")),
+                    "keep every zoom-out window inside 0..duration_s",
+                    chunk=cid)
+            elif prev_zoom_end is not None and zstart < prev_zoom_end:
+                add("lyric-story-zoom-overlap", "error",
+                    "chunk %r zoom window starts at %.2f s, before "
+                    "the previous one ends at %.2f s"
+                    % (cid, zstart, prev_zoom_end),
+                    "order zoom-out windows by time with no overlap",
+                    chunk=cid)
+            if zend is not None and (prev_zoom_end is None
+                                     or zend > prev_zoom_end):
+                prev_zoom_end = zend
+    for key in (story.get("style", {}) or {}):
+        if key not in LYRIC_STORY_STYLE_KEYS:
+            add("lyric-story-style-unknown-key", "error",
+                "style override %r is not a known style key" % (key,),
+                "override only %s"
+                % ", ".join(sorted(LYRIC_STORY_STYLE_KEYS)))
+    look = story.get("look")
+    final = bool(story.get("final_render", False))
+    if look is None:
+        if final:
+            add("lyric-story-look-missing", "error",
+                "final render requested with no look sheet — render "
+                "%d stills + a %.0f s preview first"
+                % (LYRIC_STORY_LOOK_STILLS, LYRIC_STORY_PREVIEW_MIN_S),
+                "run the look check (render --preview) and approve "
+                "it before the final render")
+        else:
+            add("lyric-story-look-pending", "warning",
+                "look sheet not rendered yet — render %d stills + "
+                "a %.0f s preview before the final render"
+                % (LYRIC_STORY_LOOK_STILLS, LYRIC_STORY_PREVIEW_MIN_S),
+                "run the look check before the final render")
+    else:
+        stills = look.get("stills", []) or []
+        if len(stills) < LYRIC_STORY_LOOK_STILLS:
+            add("lyric-story-look-few-stills", "error",
+                "look sheet has %d still(s), need %d"
+                % (len(stills), LYRIC_STORY_LOOK_STILLS),
+                "render %d stills across the film"
+                % LYRIC_STORY_LOOK_STILLS)
+        for t in stills:
+            tv = _lyric_story_num(t)
+            if tv is None or tv < 0 or (duration > 0 and tv > duration):
+                add("lyric-story-look-still-outside", "error",
+                    "look still at %s s sits outside the %.2f s film"
+                    % (t, duration),
+                    "place every look still inside 0..duration_s")
+        preview = _lyric_story_num(look.get("preview_s"))
+        if preview is None or preview < LYRIC_STORY_PREVIEW_MIN_S:
+            add("lyric-story-look-short-preview", "error",
+                "look preview is %s s, need at least %.0f s"
+                % (preview, LYRIC_STORY_PREVIEW_MIN_S),
+                "render a preview of at least %.0f s"
+                % LYRIC_STORY_PREVIEW_MIN_S)
+        if not look.get("approved", False):
+            add("lyric-story-look-not-approved", "error",
+                "look sheet + preview are not approved yet",
+                "approve the look sheet before the final render")
+    return findings
+
+
+def _lyric_story_normalise(story):
+    """Normalise a raw story.json-style dict into the plan's stored
+    shape; findings are computed from this shape, never from the raw
+    dict, so the check can re-derive them."""
+    if not isinstance(story, dict):
+        raise ValueError("story must be a dict")
+    chunks = []
+    for ci, raw in enumerate(story.get("chunks", []) or []):
+        raw = raw if isinstance(raw, dict) else {}
+        words = []
+        for w in raw.get("words", []) or []:
+            w = w if isinstance(w, dict) else {}
+            words.append({
+                "id": w.get("id"),
+                "text": str(w.get("text", "")),
+                "start_s": _lyric_story_num(w.get("start_s")),
+                "end_s": _lyric_story_num(w.get("end_s"))})
+        events = []
+        for e in raw.get("events", []) or []:
+            e = e if isinstance(e, dict) else {}
+            events.append({"kind": str(e.get("kind", "")),
+                           "at_s": _lyric_story_num(e.get("at_s"))})
+        zooms = []
+        for z in raw.get("zoom_outs", []) or []:
+            z = z if isinstance(z, dict) else {}
+            zooms.append({
+                "start_s": _lyric_story_num(z.get("start_s")),
+                "end_s": _lyric_story_num(z.get("end_s"))})
+        chunks.append({
+            "index": ci,
+            "id": str(raw.get("id", "chunk %d" % ci)),
+            "start_s": _lyric_story_num(raw.get("start_s")),
+            "end_s": _lyric_story_num(raw.get("end_s")),
+            "words": words,
+            "highlights": list(raw.get("highlights", []) or []),
+            "squiggles": list(raw.get("squiggles", []) or []),
+            "events": events,
+            "zoom_outs": zooms,
+            "typing": str(raw.get("typing", "per-word"))})
+    look = story.get("look")
+    if isinstance(look, dict):
+        look = {"stills": [_lyric_story_num(t) for t in
+                           look.get("stills", []) or []],
+                "preview_s": _lyric_story_num(look.get("preview_s")),
+                "approved": bool(look.get("approved", False))}
+    else:
+        look = None
+    return {
+        "title": str(story.get("title", "")),
+        "duration_s": _lyric_story_num(story.get("duration_s"), 0.0)
+        or 0.0,
+        "preset": story.get("preset"),
+        "chunks": chunks,
+        "style": dict(story.get("style", {}) or {}),
+        "look": look,
+        "final_render": bool(story.get("final_render", False))}
+
+
+def lyric_story_plan(story, final_render=None):
+    """Plan a lyric story contract (story.json) for a lyric video.
+
+    ``story`` is a dict: {"title", "duration_s", "preset" (one of the
+    15 slugs, default vscode-dark), "chunks": [{"id", "start_s",
+    "end_s", "words": [{"id", "text", "start_s", "end_s"}],
+    "highlights": [word ids], "squiggles": [word ids], "events":
+    [{"kind": autocomplete/glitch/bug, "at_s"}], "zoom_outs":
+    [{"start_s", "end_s"}], "typing": "per-word"}], "style":
+    {known override keys}, "look": {"stills": [times], "preview_s",
+    "approved": bool}, "final_render": bool}. ``final_render`` here
+    overrides the story's own flag. Errors block shipping; warnings
+    do not. A word's typing follows its own start/end — never an even
+    spread over the phrase — and the final render waits for the look
+    gate: 6 stills, an 8 s preview, approved.
+    """
+    normalised = _lyric_story_normalise(story)
+    if final_render is not None:
+        normalised["final_render"] = bool(final_render)
+    findings = _lyric_story_findings(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "lyric_story", "findings": findings,
+        "words": sum(len(c["words"]) for c in normalised["chunks"]),
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0})
+    return normalised
+
+
+def lyric_story_check(plan):
+    """Validate a :func:`lyric_story_plan` dict; findings are
+    re-derived from the stored story, never trusted from the plan's
+    own findings list."""
+    if not isinstance(plan, dict) or plan.get("kind") != "lyric_story":
+        raise ValueError("not a lyric_story_plan dict")
+    findings = _lyric_story_findings(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    words = sum(len(c.get("words", []))
+                for c in plan.get("chunks", []))
+    return {"ok": errors == 0, "errors": errors, "warnings": warnings,
+            "findings": findings, "words": words,
+            "chunks": len(plan.get("chunks", [])),
+            "coverage": lyric_story_coverage()}
+
+
+def lyric_story_report(plan):
+    """Gate result + per-code counts for one lyric-story plan."""
+    result = lyric_story_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = lyric_story_text(plan)
+    return result
+
+
+def lyric_story_text(plan):
+    """One-line summary + one line per finding."""
+    result = lyric_story_check(plan)
+    lines = ["lyric story: %d chunk(s), %d word(s), %d error(s), "
+             "%d warning(s) — %s"
+             % (result["chunks"], result["words"], result["errors"],
+                result["warnings"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def lyric_story_coverage():
+    """The six lyric-story guarantees, all enforced by this gate,
+    plus the honest pipeline coverage behind them: the story contract
+    and the look gate are covered; prepare (transcription) and the
+    render engine are only partial (the Pen aligns words and renders
+    per-frame, it does not transcribe audio or port engine.js);
+    the 15 presets are named but rendered only by recipe; tap-along
+    manual timing is not in the Pen at all."""
+    return {"total": len(LYRIC_STORY_GUARANTEES),
+            "enforced": len(LYRIC_STORY_GUARANTEES),
+            "guarantees": [g[0] for g in LYRIC_STORY_GUARANTEES],
+            "pipeline": [
+                {"stage": "prepare", "status": "partial",
+                 "note": "Pen aligns words (beat_sync/lyric_align); "
+                 "Whisper transcription stays outside"},
+                {"stage": "story_contract", "status": "covered",
+                 "note": "lyric_story_plan/check gates the story.json "
+                 "contract"},
+                {"stage": "look_gate", "status": "covered",
+                 "note": "6 stills + 8 s preview + approval gate the "
+                 "final render"},
+                {"stage": "engine", "status": "partial",
+                 "note": "Pen renders per-frame from plans; no JS "
+                 "engine.js port"},
+                {"stage": "presets", "status": "recipe",
+                 "note": "15 preset slugs named; style keys gated, "
+                 "presets not rendered"},
+                {"stage": "tap_along", "status": "new",
+                 "note": "no tap-along manual timing in the Pen"}]}

@@ -71,6 +71,8 @@ from film_typography import (arabic_copy_check, arabic_copy_plan,
                              lyric_align_check, lyric_align_plan,
                              lyric_align_report, lyric_align_text,
                              lyric_fill_frame,
+                             lyric_story_check, lyric_story_plan,
+                             lyric_story_report, lyric_story_text,
                              ARABIC_SHAPING_LINE_BREAK_PROBES,
                              ARABIC_SHAPING_WORD_PROBES,
                              arabic_shaping_conformance_check,
@@ -1320,6 +1322,89 @@ def warn_project_truth():
                        "timestamp": "2026-12-09T10:00:00Z",
                        "sha256": "a" * 64}],
         "export": {"format": "mp4", "loudness_lufs": -13.0}})
+    return {"plan": plan}
+
+
+def good_lyric_story():
+    """A two-chunk dua lyric story in the vscode-dark preset: every
+    word has its own start/end inside its chunk, one highlight and
+    one squiggle name real words, one glitch event sits inside its
+    chunk, one zoom-out window sits inside the film, the style
+    override uses a known key, and the final render passes the look
+    gate — 6 stills, an 8 s preview, approved. 0 findings, SHIPS."""
+    plan = lyric_story_plan({
+        "title": "dua-rajab", "duration_s": 6.0,
+        "preset": "vscode-dark",
+        "chunks": [
+            {"id": "c1", "start_s": 0.0, "end_s": 3.0, "words": [
+                {"id": "w1", "text": "اللهم", "start_s": 0.0,
+                 "end_s": 1.0},
+                {"id": "w2", "text": "صل", "start_s": 1.0,
+                 "end_s": 2.0}],
+             "highlights": ["w2"], "squiggles": ["w1"],
+             "events": [{"kind": "glitch", "at_s": 1.5}],
+             "zoom_outs": [{"start_s": 2.0, "end_s": 2.8}]},
+            {"id": "c2", "start_s": 3.0, "end_s": 6.0, "words": [
+                {"id": "w3", "text": "على", "start_s": 3.0,
+                 "end_s": 4.0},
+                {"id": "w4", "text": "محمد", "start_s": 4.0,
+                 "end_s": 5.0}]}],
+        "style": {"text_color": "#ffffff"},
+        "look": {"stills": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5],
+                 "preview_s": 8.0, "approved": True},
+        "final_render": True})
+    return {"plan": plan}
+
+
+def bad_lyric_story():
+    """Seventeen errors: no title, an unknown preset, overlapping
+    words, a zero-length word, a word with no id, a highlight and a
+    squiggle naming words that do not exist, an unknown event kind
+    and an event outside its chunk, a zoom window outside the film
+    and a second one overlapping it, even typing spread, a chunk
+    with no words overlapping the previous chunk, a chunk ending
+    past the film, an unknown style key, and a final render with
+    no look sheet at all. BLOCKED."""
+    plan = lyric_story_plan({
+        "title": "", "duration_s": 6.0, "preset": "neon",
+        "chunks": [
+            {"id": "c1", "start_s": 0.0, "end_s": 3.0, "words": [
+                {"id": "w1", "text": "اللهم", "start_s": 0.0,
+                 "end_s": 1.0},
+                {"id": "w2", "text": "صل", "start_s": 0.8,
+                 "end_s": 2.0},
+                {"id": "w3", "text": "على", "start_s": 2.0,
+                 "end_s": 2.0},
+                {"text": "محمد", "start_s": 2.2, "end_s": 2.8}],
+             "highlights": ["wX"], "squiggles": ["wY"],
+             "events": [{"kind": "explode", "at_s": 1.0},
+                        {"kind": "glitch", "at_s": 9.0}],
+             "zoom_outs": [{"start_s": 5.0, "end_s": 7.0},
+                           {"start_s": 5.5, "end_s": 5.9}],
+             "typing": "even"},
+            {"id": "c2", "start_s": 2.5, "end_s": 4.0, "words": []},
+            {"id": "c3", "start_s": 5.0, "end_s": 7.0, "words": [
+                {"id": "w9", "text": "آمين", "start_s": 5.0,
+                 "end_s": 5.5}]}],
+        "style": {"font_family_x": "x"},
+        "final_render": True})
+    return {"plan": plan}
+
+
+def warn_lyric_story():
+    """Three warnings, still ships: no preset declared (defaults to
+    vscode-dark), one word lasts 0.05 s (too fast to type and read),
+    and the look sheet is not rendered yet — the final render has
+    not been requested, so the look gate is still ahead."""
+    plan = lyric_story_plan({
+        "title": "dua-rajab", "duration_s": 6.0,
+        "chunks": [
+            {"id": "c1", "start_s": 0.0, "end_s": 3.0, "words": [
+                {"id": "w1", "text": "اللهم", "start_s": 0.0,
+                 "end_s": 1.0},
+                {"id": "w2", "text": "صل", "start_s": 1.0,
+                 "end_s": 1.05}]}],
+        "final_render": False})
     return {"plan": plan}
 
 
@@ -2590,6 +2675,115 @@ def _draw_project_truth_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: the manifest is the truth.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_lyric_story_sheet(good, bad):
+    """Each chunk as a timeline bar with its words, highlights (gold
+    dot) and squiggles (red mark), its events and zoom windows, the
+    look stills, then the findings. The good dua story ships clean;
+    the bad panel plants seventeen errors. Panel height 840 fits all
+    seventeen findings plus the summary line."""
+    panel_w, panel_h = 540, 840
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - lyric story + approved look, SHIPS"),
+             (bad, "BAD - 17 lyric-story errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = lyric_story_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               "story %r -- %s, %.1f s"
+               % (plan["title"] or "(no title)",
+                  plan["preset"] or "(no preset)",
+                  plan["duration_s"]),
+               fill=(40, 40, 40))
+        y += 26
+        total = plan["duration_s"] or 1.0
+        x0, bar_w = ox + 16, 400
+        for chunk in plan["chunks"]:
+            cstart = chunk["start_s"] or 0.0
+            cend = chunk["end_s"] or 0.0
+            x = x0 + bar_w * cstart / total
+            w = max(4.0, bar_w * (cend - cstart) / total)
+            d.rectangle([x, y + 3, x + w, y + 15],
+                        fill=(90, 140, 200))
+            for word in chunk["words"]:
+                ws = word["start_s"]
+                we = word["end_s"]
+                if ws is None or we is None:
+                    continue
+                wx = x0 + bar_w * ws / total
+                ww = max(3.0, bar_w * (we - ws) / total)
+                d.rectangle([wx, y + 18, wx + ww, y + 26],
+                            fill=(60, 180, 120))
+                if word["id"] in (chunk["highlights"] or []):
+                    d.ellipse([wx + ww / 2 - 3, y + 28,
+                               wx + ww / 2 + 3, y + 34],
+                              fill=(200, 160, 20))
+                if word["id"] in (chunk["squiggles"] or []):
+                    d.line([wx, y + 36, wx + ww, y + 36],
+                           fill=(190, 40, 40), width=2)
+            d.text((ox + 16, y + 40),
+                   "chunk %s (%.1f-%.1f s): %d word(s), %s typing"
+                   % (chunk["id"], cstart, cend,
+                      len(chunk["words"]), chunk["typing"]),
+                   fill=(40, 40, 40))
+            y += 62
+            for ev in chunk["events"]:
+                d.text((ox + 16, y),
+                       "event %s at %s s"
+                       % (ev["kind"], ev["at_s"]),
+                       fill=(40, 40, 40))
+                y += 22
+            for z in chunk["zoom_outs"]:
+                d.text((ox + 16, y),
+                       "zoom-out %s-%s s"
+                       % (z["start_s"], z["end_s"]),
+                       fill=(40, 40, 40))
+                y += 22
+        look = plan["look"]
+        if look is None:
+            d.text((ox + 16, y), "look: not rendered yet",
+                   fill=(40, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "look: %d still(s) %s, preview %s s, %s"
+                   % (len(look["stills"]),
+                      [t for t in look["stills"]],
+                      look["preview_s"],
+                      "approved" if look["approved"]
+                      else "NOT approved"),
+                   fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: the story is typed and looked.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -4509,6 +4703,81 @@ def main():
     truth_sheet_path = os.path.join(
         OUT_DIR, "project_truth_sheet.png")
     truth_sheet.save(truth_sheet_path)
+    # Section 33: the lyric story contract + look gate — a lyric video
+    # ships only when its story.json names every word with its own
+    # start/end inside its chunk, highlights and squiggles name real
+    # words, events are known kinds inside their chunk, zoom windows
+    # sit inside the film, typing follows each word's own timing
+    # (never an even spread), and the final render passes the look
+    # gate — 6 stills, an 8 s preview, approved. The good dua story
+    # ships clean; the bad one plants seventeen errors; a third case
+    # ships with three warnings — no preset, a 0.05 s word, and a
+    # look sheet not rendered yet.
+    story_good = good_lyric_story()
+    story_bad = bad_lyric_story()
+    story_warn = warn_lyric_story()
+    print(lyric_story_text(story_good["plan"]))
+    print()
+    print(lyric_story_text(story_bad["plan"]))
+    print()
+    print(lyric_story_text(story_warn["plan"]))
+    story_good_result = lyric_story_check(story_good["plan"])
+    assert story_good_result["ok"] is True
+    assert story_good_result["warnings"] == 0
+    assert (story_good_result["coverage"]["total"],
+            story_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_story_result = lyric_story_check(story_bad["plan"])
+    assert bad_story_result["errors"] == 17
+    assert bad_story_result["warnings"] == 0
+    assert {f["code"] for f in bad_story_result["findings"]} == {
+        "lyric-story-no-title",
+        "lyric-story-unknown-preset",
+        "lyric-story-word-overlap",
+        "lyric-story-word-bad-span",
+        "lyric-story-word-no-id",
+        "lyric-story-highlight-unknown-word",
+        "lyric-story-squiggle-unknown-word",
+        "lyric-story-event-unknown-kind",
+        "lyric-story-event-outside",
+        "lyric-story-zoom-outside",
+        "lyric-story-zoom-overlap",
+        "lyric-story-typing-even-spread",
+        "lyric-story-chunk-no-words",
+        "lyric-story-chunk-overlap",
+        "lyric-story-chunk-outside",
+        "lyric-story-style-unknown-key",
+        "lyric-story-look-missing"}
+    warn_story_result = lyric_story_check(story_warn["plan"])
+    assert warn_story_result["ok"] is True
+    assert warn_story_result["warnings"] == 3
+    assert [f["code"] for f in warn_story_result["findings"]] == [
+        "lyric-story-preset-default",
+        "lyric-story-word-very-short",
+        "lyric-story-look-pending"]
+    story_wired = check_report(board, layers,
+                               lyric_story=story_good)
+    assert story_wired["passed"] and story_wired["errors"] == 0
+    story_wired_bad = check_report(board, layers,
+                                   lyric_story=story_bad)
+    assert not story_wired_bad["passed"] \
+        and story_wired_bad["errors"] == 17
+    assert all(f["rule"] == "lyric_story"
+               for f in story_wired_bad["findings"])
+    story_reports = {
+        "good": lyric_story_report(story_good["plan"]),
+        "bad": lyric_story_report(story_bad["plan"]),
+        "warn": lyric_story_report(story_warn["plan"]),
+    }
+    story_report_path = os.path.join(
+        OUT_DIR, "lyric_story_report.json")
+    with open(story_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(story_reports, fh, indent=2, ensure_ascii=False)
+    print("lyric story report:", story_report_path)
+    story_sheet = _draw_lyric_story_sheet(story_good, story_bad)
+    story_sheet_path = os.path.join(
+        OUT_DIR, "lyric_story_sheet.png")
+    story_sheet.save(story_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -4560,7 +4829,9 @@ def main():
                  cam_report_path,
                  cam_sheet_path,
                  truth_report_path,
-                 truth_sheet_path):
+                 truth_sheet_path,
+                 story_report_path,
+                 story_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
