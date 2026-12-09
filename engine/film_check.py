@@ -2557,7 +2557,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      arabic_shaping=None, shot_frame_contract=None,
                      surface_detail=None, gait=None,
                      picture_sound=None, effort_budget=None,
-                     arabic_kinetic=None):
+                     arabic_kinetic=None, rtl_caption=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2689,6 +2689,13 @@ def check_storyboard(board, layers=(), shot_tests=None,
     animates whole (never split into letters), slides enter from the
     reading-start side, every word stays readable, punctuation stays
     attached to its word, and words stay in logical order.
+    ``rtl_caption`` is a dict with a ``plan`` (a
+    :func:`film_typography.rtl_caption_plan` dict); when given, the
+    RTL caption rules gate shipping: no bidi controls, no split
+    words, lines within the 42-char limit, punctuation attached to
+    its word, and the rendered text must be the shaped visual
+    string — a raw logical dump or a shuffled render blocks
+    shipping before export.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -2932,6 +2939,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "arabic_kinetic", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if rtl_caption is not None:
+        from film_typography import rtl_caption_check
+        bundle = rtl_caption
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "rtl_caption must be a dict with a plan")
+        for finding in rtl_caption_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "rtl_caption", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -2950,7 +2969,7 @@ def check_report(board, layers=(), shot_tests=None,
                  shot_frame_contract=None,
                  surface_detail=None, gait=None,
                  picture_sound=None, effort_budget=None,
-                 arabic_kinetic=None) -> dict:
+                 arabic_kinetic=None, rtl_caption=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -2977,7 +2996,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 gait=gait,
                                 picture_sound=picture_sound,
                                 effort_budget=effort_budget,
-                                arabic_kinetic=arabic_kinetic)
+                                arabic_kinetic=arabic_kinetic,
+                                rtl_caption=rtl_caption)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

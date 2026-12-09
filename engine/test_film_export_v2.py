@@ -23,7 +23,8 @@ from film_export import (  # noqa: E402
     export_doctor_report, export_doctor_text,
     export_preset, ffprobe_info, frames_to_mp4,
     loudnorm_apply_filter, loudnorm_measure_filter, reframe_plan,
-    render_time_estimate, tiktok_hd_downsample_command, tiktok_hd_plan,
+    render_time_estimate, rtl_drawtext_filter,
+    tiktok_hd_downsample_command, tiktok_hd_plan,
     verify_loop, verify_tiktok_hd, youtube_export_command, mux_audio,
 )
 from film_check import loop_plan, loopcheck  # noqa: E402
@@ -773,6 +774,30 @@ def test_export_doctor_text_names_apps_and_findings():
         plan, export_doctor_check(plan, bad)))
     assert "note: ffmpeg not found on PATH" in bad_text
     assert "local film apps present: none" in bad_text
+
+
+def test_rtl_drawtext_filter_burns_shaped_visual_text():
+    from film_typography import rtl_caption_ffmpeg_text
+    text = "اللهم صل على محمد"
+    filt = rtl_drawtext_filter(text)
+    assert filt.startswith("drawtext=text='")
+    assert rtl_caption_ffmpeg_text(text) in filt
+    assert "اللهم صل على محمد" not in filt  # never the raw logical text
+    assert "fontsize=60" in filt
+    assert "fontcolor=white" in filt
+    filt = rtl_drawtext_filter(text, fontfile="/usr/share/fonts/amiri.ttf",
+                               fontsize=72, x="100", y="1200")
+    assert "fontfile='/usr/share/fonts/amiri.ttf'" in filt
+    assert "fontsize=72" in filt and "x=100" in filt and "y=1200" in filt
+
+
+def test_rtl_drawtext_filter_latin_passes_through_and_escapes():
+    filt = rtl_drawtext_filter("Hello: world 50%")
+    assert "text='Hello\\: world 50\\%'" in filt
+    assert rtl_drawtext_filter("Plain line") == (
+        "drawtext=text='Plain line':fontsize=60:"
+        "x=(w-text_w)/2:y=h*0.62:fontcolor=white:borderw=2:"
+        "bordercolor=black")
 
 
 def test_export_doctor_live_probe_on_this_machine():

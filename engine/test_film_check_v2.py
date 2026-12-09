@@ -2381,6 +2381,41 @@ def test_arabic_kinetic_wired_good_passes_bad_blocks():
                for f in report["findings"])
 
 
+def test_rtl_caption_wired_good_passes_bad_blocks():
+    from film_typography import (rtl_caption_ffmpeg_text,
+                                 rtl_caption_plan)
+    text = "اللهم صل على محمد"
+    plan = rtl_caption_plan(
+        [{"text": text, "rendered_text": rtl_caption_ffmpeg_text(text)}])
+    report = check_report(_rel_board(), rtl_caption={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    mixed = "هل جربت تطبيق TikTok اليوم؟"
+    bad = rtl_caption_plan([
+        {"text": mixed, "rendered_text": mixed},
+        {"text": "يا رب اغفر ؟"},
+        {"text": "هذا سطر طويل جدا جدا جدا جدا جدا جدا جدا جدا جدا جدا"},
+        {"text": mixed,
+         "rendered_text": "هل جربت TikTok تطبيق اليوم؟"},
+        {"text": "السلام عليكم\u200f"}])
+    report = check_report(_rel_board(), rtl_caption={"plan": bad})
+    assert not report["passed"] and report["errors"] == 5
+    assert all(f["rule"] == "rtl_caption" for f in report["findings"])
+    assert any("rtl-unshaped-export" in f["message"]
+               for f in report["findings"])
+    assert any("rtl-order-mismatch" in f["message"]
+               for f in report["findings"])
+
+
+def test_rtl_caption_rejects_non_bundle():
+    from film_typography import rtl_caption_plan
+    plan = rtl_caption_plan([{"text": "سلام"}])
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(), rtl_caption={"lines": []})
+    _raises(ValueError, "not an rtl_caption_plan dict",
+            check_report, _rel_board(),
+            rtl_caption={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

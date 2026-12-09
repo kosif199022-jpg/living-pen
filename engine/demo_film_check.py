@@ -69,7 +69,10 @@ from film_typography import (arabic_copy_check, arabic_copy_plan,
                              arabic_shaping_conformance_check,
                              arabic_shaping_conformance_plan,
                              arabic_shaping_conformance_report,
-                             arabic_shaping_conformance_text)
+                             arabic_shaping_conformance_text,
+                             rtl_caption_check, rtl_caption_ffmpeg_text,
+                             rtl_caption_plan, rtl_caption_report,
+                             rtl_caption_text)
 from film_character import (gait_solver_check, gait_solver_plan,
                             gait_solver_report, gait_solver_text,
                             gait_solve)
@@ -877,6 +880,31 @@ def bad_arabic_kinetic():
     return {"plan": plan}
 
 
+def good_rtl_caption():
+    """A dua line burned as shaped visual text: the render matches
+    the expected visual order word for word, 0 findings."""
+    text = "اللهم صل على محمد"
+    plan = rtl_caption_plan(
+        [{"text": text,
+          "rendered_text": rtl_caption_ffmpeg_text(text)}])
+    return {"plan": plan}
+
+
+def bad_rtl_caption():
+    """Five lines, five errors: a raw logical dump (unshaped
+    export), an orphan ؟, a 60-char line, a shuffled render (order
+    mismatch), and a bidi control character."""
+    mixed = "هل جربت تطبيق TikTok اليوم؟"
+    plan = rtl_caption_plan([
+        {"text": mixed, "rendered_text": mixed},
+        {"text": "يا رب اغفر ؟"},
+        {"text": "هذا سطر طويل جدا جدا جدا جدا جدا جدا جدا جدا جدا جدا"},
+        {"text": mixed,
+         "rendered_text": "هل جربت TikTok تطبيق اليوم؟"},
+        {"text": "السلام عليكم\u200f"}])
+    return {"plan": plan}
+
+
 def bad_arabic_shaping():
     """The same set with two lies planted: سلام is expected to shape
     to a single form, and the 20-char wrap is expected to take three
@@ -1561,6 +1589,58 @@ def _draw_arabic_kinetic_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: whole words, right-side slides, "
                    "readable holds.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_rtl_caption_sheet(good, bad):
+    """Logical vs visual word order: the good panel lists each
+    line's words in the order they appear on screen (right-to-left
+    runs, Latin runs kept in order); the bad panel lists the five
+    findings — the raw dump, the orphan ؟, the long line, the
+    shuffled render and the bidi control."""
+    panel_w, panel_h = 540, 460
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - shaped visual text, order matches, SHIPS"),
+             (bad, "BAD - raw dump + orphan ? + long line + shuffle "
+                   "+ bidi control"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = rtl_caption_check(plan)
+        y = 44
+        for line in plan["lines"]:
+            _draw_mixed(d, ox + 16, y,
+                        "L%d %s" % (line["index"], line["text"]),
+                        font_small, (40, 40, 40))
+            y += 20
+            visual = " <- ".join(line["visual_words"])
+            _draw_mixed(d, ox + 16, y, "visual: " + visual,
+                        font_small, (46, 160, 67))
+            y += 20
+            if line["rendered_text"] is not None:
+                _draw_mixed(d, ox + 16, y,
+                            "rendered: " + str(line["rendered_text"]),
+                            font_small, (40, 40, 40))
+                y += 20
+            y += 6
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 26
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s) -- BLOCKED" % result["errors"],
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: shaped, ordered, within the line "
+                   "limit.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -3009,6 +3089,44 @@ def main():
     arabic_kinetic_sheet_path = os.path.join(
         OUT_DIR, "arabic_kinetic_sheet.png")
     kinetic_sheet.save(arabic_kinetic_sheet_path)
+    # Section 24: RTL captions + the ffmpeg caption-order fix -- the
+    # good dua line is burned as shaped visual text; the bad track
+    # dumps the raw logical string, orphans a ؟, runs a 60-char
+    # line, shuffles a render, and hides a bidi control: 5 errors.
+    rtl_good = good_rtl_caption()
+    rtl_bad = bad_rtl_caption()
+    print(rtl_caption_text(rtl_good["plan"]))
+    print()
+    print(rtl_caption_text(rtl_bad["plan"]))
+    assert rtl_caption_check(rtl_good["plan"])["ok"] is True
+    assert rtl_caption_check(rtl_good["plan"])["warnings"] == 0
+    bad_rtl_result = rtl_caption_check(rtl_bad["plan"])
+    assert bad_rtl_result["errors"] == 5
+    assert {f["code"] for f in bad_rtl_result["findings"]} == \
+        {"rtl-unshaped-export", "rtl-orphan-punctuation",
+         "rtl-line-too-long", "rtl-order-mismatch",
+         "rtl-bidi-control"}
+    rtl_wired = check_report(board, layers, rtl_caption=rtl_good)
+    assert rtl_wired["passed"] and rtl_wired["errors"] == 0
+    rtl_wired_bad = check_report(board, layers, rtl_caption=rtl_bad)
+    assert not rtl_wired_bad["passed"] \
+        and rtl_wired_bad["errors"] == 5
+    assert all(f["rule"] == "rtl_caption"
+               for f in rtl_wired_bad["findings"])
+    rtl_reports = {
+        "good": rtl_caption_report(rtl_good["plan"]),
+        "bad": rtl_caption_report(rtl_bad["plan"]),
+    }
+    rtl_caption_report_path = os.path.join(
+        OUT_DIR, "rtl_caption_report.json")
+    with open(rtl_caption_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(rtl_reports, fh, indent=2, ensure_ascii=False)
+    print("rtl caption report:", rtl_caption_report_path)
+    rtl_sheet = _draw_rtl_caption_sheet(rtl_good, rtl_bad)
+    rtl_caption_sheet_path = os.path.join(
+        OUT_DIR, "rtl_caption_sheet.png")
+    rtl_sheet.save(rtl_caption_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -3028,7 +3146,9 @@ def main():
                  sound_report_path, sound_sheet_path,
                  budget_report_path, budget_sheet_path,
                  arabic_kinetic_report_path,
-                 arabic_kinetic_sheet_path):
+                 arabic_kinetic_sheet_path,
+                 rtl_caption_report_path,
+                 rtl_caption_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

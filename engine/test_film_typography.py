@@ -27,6 +27,13 @@ from film_typography import (
     arabic_kinetic_plan,
     arabic_kinetic_report,
     arabic_kinetic_text,
+    RTL_MAX_SWITCHES,
+    rtl_caption_check,
+    rtl_caption_ffmpeg_text,
+    rtl_caption_plan,
+    rtl_caption_report,
+    rtl_caption_text,
+    rtl_visual_order,
     ARABIC_SHAPING_TARGETS,
     arabic_shaping_conformance_check,
     arabic_shaping_conformance_plan,
@@ -1029,6 +1036,117 @@ def test_arabic_kinetic_check_rejects_wrong_kind():
         pass
     else:
         raise AssertionError("expected ValueError")
+
+
+def _rtl_dua_line():
+    text = "اللهم صل على محمد"
+    return {"text": text, "rendered_text": rtl_caption_ffmpeg_text(text)}
+
+
+def test_rtl_caption_good_line_ships():
+    plan = rtl_caption_plan([_rtl_dua_line()])
+    result = rtl_caption_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["words"] == 4 and result["lines"] == 1
+    assert "SHIPS" in rtl_caption_text(plan)
+    report = rtl_caption_report(plan)
+    assert report["by_code"] == {}
+    line = plan["lines"][0]
+    assert line["base"] == "rtl"
+    assert line["visual_words"] == ["محمد", "على", "صل", "اللهم"]
+
+
+def test_rtl_visual_order_keeps_latin_runs_in_order():
+    words = "هل جربت تطبيق TikTok اليوم؟".split()
+    assert rtl_visual_order(words) == \
+        ["اليوم؟", "TikTok", "تطبيق", "جربت", "هل"]
+    assert rtl_visual_order(["Hello", "world"], base="ltr") == \
+        ["Hello", "world"]
+    assert rtl_visual_order(["سلام"]) == ["سلام"]
+
+
+def test_rtl_caption_ffmpeg_text_shapes_arabic_only():
+    shaped = rtl_caption_ffmpeg_text("اللهم صل على محمد")
+    assert shaped != "اللهم صل على محمد"
+    assert shaped == rtl_caption_ffmpeg_text("اللهم صل على محمد")
+    assert rtl_caption_ffmpeg_text("Hello world") == "Hello world"
+
+
+def test_rtl_caption_unshaped_export_is_an_error():
+    text = "هل جربت تطبيق TikTok اليوم؟"
+    plan = rtl_caption_plan([{"text": text, "rendered_text": text}])
+    assert [f["code"] for f in rtl_caption_check(plan)["findings"]] \
+        == ["rtl-unshaped-export"]
+
+
+def test_rtl_caption_order_mismatch_is_an_error():
+    text = "هل جربت تطبيق TikTok اليوم؟"
+    plan = rtl_caption_plan([{"text": text,
+                              "rendered_text":
+                                  "هل جربت TikTok تطبيق اليوم؟"}])
+    assert [f["code"] for f in rtl_caption_check(plan)["findings"]] \
+        == ["rtl-order-mismatch"]
+
+
+def test_rtl_caption_orphan_punctuation_bidi_and_long_line():
+    plan = rtl_caption_plan([{"text": "يا رب اغفر ؟"}])
+    assert [f["code"] for f in rtl_caption_check(plan)["findings"]] \
+        == ["rtl-orphan-punctuation"]
+    plan = rtl_caption_plan([{"text": "السلام عليكم\u200f"}])
+    assert [f["code"] for f in rtl_caption_check(plan)["findings"]] \
+        == ["rtl-bidi-control"]
+    long_line = "هذا سطر طويل جدا جدا جدا جدا جدا جدا جدا جدا جدا جدا"
+    assert len(long_line) > 50
+    plan = rtl_caption_plan([{"text": long_line}])
+    assert [f["code"] for f in rtl_caption_check(plan)["findings"]] \
+        == ["rtl-line-too-long"]
+    stretch = "يا رب اغفر لي ولوالدي وللمؤمنين يوم يقوم الحساب"
+    assert 42 < len(stretch) <= 50, len(stretch)
+    plan = rtl_caption_plan([{"text": stretch}])
+    findings = rtl_caption_check(plan)["findings"]
+    assert [f["code"] for f in findings] == ["rtl-long-line"]
+    assert findings[0]["severity"] == "warning"
+
+
+def test_rtl_caption_split_word_and_empty_line():
+    plan = rtl_caption_plan(["اللهم صل على", "محم د"],
+                            source_text="اللهم صل على محمد")
+    assert [f["code"] for f in rtl_caption_check(plan)["findings"]] \
+        == ["rtl-split-word"]
+    plan = rtl_caption_plan(["اللهم صل على محمد"],
+                            source_text="اللهم صل على محمد")
+    assert rtl_caption_check(plan)["errors"] == 0
+    plan = rtl_caption_plan([""])
+    assert [f["code"] for f in rtl_caption_check(plan)["findings"]] \
+        == ["rtl-empty-line"]
+
+
+def test_rtl_caption_many_switches_warns():
+    text = "قال TikTok ثم YouTube ثم Instagram اليوم"
+    plan = rtl_caption_plan([{"text": text}])
+    findings = rtl_caption_check(plan)["findings"]
+    assert [f["code"] for f in findings] == ["rtl-many-switches"]
+    assert findings[0]["severity"] == "warning"
+    # One embedded Latin term switches twice and does not warn.
+    plan = rtl_caption_plan(
+        [{"text": "هل جربت تطبيق TikTok اليوم؟"}])
+    assert rtl_caption_check(plan)["warnings"] == 0
+
+
+def test_rtl_caption_check_rejects_wrong_kind_and_lies():
+    try:
+        rtl_caption_check({"kind": "nope"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")
+    # A hand-edited plan findings list cannot pass: the check
+    # re-derives from the stored line texts.
+    plan = rtl_caption_plan([{"text": "يا رب اغفر ؟"}])
+    plan["findings"] = []
+    plan["errors"] = 0
+    assert rtl_caption_check(plan)["errors"] == 1
 
 
 if __name__ == "__main__":

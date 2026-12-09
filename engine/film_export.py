@@ -58,6 +58,9 @@ __all__ = [
     "tiktok_hd_plan",
     "tiktok_hd_downsample_command",
     "verify_tiktok_hd",
+    # RTL captions (alfaris/full-production-studio arabic-captions):
+    # burn the shaped visual string, never the raw logical text.
+    "rtl_drawtext_filter",
     # Loop verification (motion-launch-videos loopcheck model):
     # a looping reel is checked before it is encoded.
     "verify_loop",
@@ -224,6 +227,42 @@ def reframe_plan(master_w, master_h):
                               (ch - content_h) // 2),
                       "scale": round(scale, 6)}
     return plan
+
+
+def _drawtext_escape(value):
+    """Escape a drawtext value for an ffmpeg filter argument: the
+    filter parser splits on ``:`` and ``'``, ``\\`` escapes, and
+    ``%`` starts an expansion."""
+    return (str(value).replace("\\", "\\\\").replace("'", "\\'")
+            .replace(":", "\\:").replace("%", "\\%"))
+
+
+def rtl_drawtext_filter(text, fontfile=None, fontsize=60,
+                        x="(w-text_w)/2", y="h*0.62",
+                        fontcolor="white", borderw=2,
+                        bordercolor="black"):
+    """ffmpeg drawtext filter string for one caption line (does not
+    run it). The text is passed through
+    :func:`film_typography.rtl_caption_ffmpeg_text` first, so an
+    Arabic line is burned as shaped visual text — the fix for the
+    ffmpeg default-caption bug (raw logical text renders
+    disconnected and reversed, a Latin term jumps to the end and
+    the question mark lands mid-sentence). Latin-only lines pass
+    through unchanged. ``fontfile`` is required for Arabic: without
+    a font that carries the presentation forms, the shaped text
+    has nothing to draw with."""
+    from film_typography import rtl_caption_ffmpeg_text
+    safe = rtl_caption_ffmpeg_text(text)
+    parts = ["drawtext=text='%s'" % _drawtext_escape(safe),
+             "fontsize=%d" % int(fontsize),
+             "x=%s" % _drawtext_escape(x),
+             "y=%s" % _drawtext_escape(y),
+             "fontcolor=%s" % _drawtext_escape(fontcolor),
+             "borderw=%d" % int(borderw),
+             "bordercolor=%s" % _drawtext_escape(bordercolor)]
+    if fontfile is not None:
+        parts.insert(1, "fontfile='%s'" % _drawtext_escape(fontfile))
+    return ":".join(parts)
 
 
 def loudnorm_measure_filter(target_lufs=MASTER_LUFS):

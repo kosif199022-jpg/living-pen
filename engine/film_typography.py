@@ -72,6 +72,20 @@ subtitles, lemomo-opuscar readcheck, open-video-edit captions):
   error before export). A slide enters from the reading-start side:
   from the right for Arabic, from the left for Latin. Word timings
   come from the transcript, never an even split.
+- RTL captions + the ffmpeg caption-order fix (same alfaris
+  full-production-studio arabic-captions source, MIT — model + rules
+  only, no code copied; licence verified live 2026-12-09): ffmpeg's
+  drawtext/subtitles render the logical string as-is — no shaping,
+  no bidi — so an Arabic caption comes out disconnected and
+  reversed, a Latin term jumps to the end of the sentence and the
+  question mark lands mid-sentence. The fix is to burn the shaped
+  visual string instead: ``arabic_shape.shape`` turns the logical
+  text into presentation forms in visual order, which drawtext
+  renders correctly. The check below re-derives the expected visual
+  order from the logical words (runs laid right-to-left, Latin runs
+  kept in logical order, punctuation attached to its word) and
+  compares it with what the export actually burned in, so a raw
+  logical dump or a shuffled render blocks shipping before export.
 
 All functions are pure Python (no rendering). Arabic text is never
 split into letters: paging and wrapping work on whole words.
@@ -188,6 +202,13 @@ __all__ = [
     "ARABIC_KINETIC_MIN_WORD_S",
     "ARABIC_KINETIC_ENTER_S",
     "ARABIC_KINETIC_EXIT_S",
+    "rtl_caption_plan",
+    "rtl_caption_check",
+    "rtl_caption_report",
+    "rtl_caption_text",
+    "rtl_caption_ffmpeg_text",
+    "rtl_visual_order",
+    "RTL_MAX_SWITCHES",
 ]
 
 MAX_CHARS_PER_LINE = 42
@@ -2172,6 +2193,296 @@ def arabic_kinetic_text(plan):
     """One-line summary + one line per finding."""
     result = arabic_kinetic_check(plan)
     lines = ["arabic kinetic: %d word(s), %d error(s), %d warning(s) — %s"
+             % (result["words"], result["errors"], result["warnings"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("line %d [%s] %s"
+                     % (f["line"], f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+# ------------------------------------------- RTL captions + ffmpeg fix
+# ffmpeg's drawtext/subtitles render the logical string as-is: no
+# shaping, no bidi. An Arabic caption burned that way comes out
+# disconnected and reversed, a Latin term jumps to the end of the
+# sentence and the question mark lands mid-sentence. The fix is to
+# burn the shaped visual string instead (arabic_shape.shape turns
+# logical text into presentation forms in visual order, which
+# drawtext renders correctly). The check re-derives the expected
+# visual order from the logical words and compares it with what the
+# export actually burned in.
+RTL_BIDI_CONTROLS = frozenset(
+    "\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
+    "\u2066\u2067\u2068\u2069")
+RTL_MAX_SWITCHES = 2  # more script switches than this warns; one
+# embedded Latin term switches twice (Arabic -> Latin -> Arabic)
+
+
+def _rtl_base_direction(text):
+    """'rtl' when the first strong alphabetic character is Arabic."""
+    for ch in str(text):
+        if ch.isalpha():
+            return "rtl" if _is_arabic_letter(ch) else "ltr"
+    return "ltr"
+
+
+def _rtl_word_runs(words):
+    """Group consecutive words by script; a punctuation-only word
+    rides with the run before it (punctuation stays attached)."""
+    runs = []
+    for word in words:
+        script = _kinetic_word_script(word)
+        if script == "punct" and runs:
+            runs[-1].append(word)
+            continue
+        if runs and _kinetic_word_script(runs[-1][0]) == script:
+            runs[-1].append(word)
+        else:
+            runs.append([word])
+    return runs
+
+
+def rtl_visual_order(words, base="rtl"):
+    """Expected left-to-right visual word order for a caption line.
+
+    RTL base: runs are laid right-to-left (run order reversed);
+    inside an Arabic run the words run right-to-left too, while a
+    Latin/number run keeps its logical order. LTR base: identity.
+    """
+    words = [str(w) for w in words]
+    if base != "rtl" or not words:
+        return list(words)
+    visual = []
+    for run in reversed(_rtl_word_runs(words)):
+        if _kinetic_word_script(run[0]) == "arabic":
+            visual.extend(reversed(run))
+        else:
+            visual.extend(run)
+    return visual
+
+
+def rtl_caption_ffmpeg_text(text):
+    """The ffmpeg-safe string for one caption line: shaped visual
+    text for Arabic (presentation forms in visual order, which
+    drawtext renders correctly), unchanged for Latin-only lines.
+    This is the fix for the ffmpeg default-caption bug — never burn
+    the raw logical string."""
+    text = str(text)
+    if not any(_is_arabic_letter(ch) for ch in text):
+        return text
+    from arabic_shape import shape
+    shaped = shape(text)
+    if isinstance(shaped, dict):
+        return str(shaped.get("visual", text))
+    return str(shaped)
+
+
+def _rtl_caption_line_findings(text, rendered_text, line_index):
+    """Findings for one caption line, re-derived from the raw
+    fields every time, so a hand-edited derived value cannot pass."""
+    findings = []
+
+    def add(code, message, hint, severity="error"):
+        findings.append({"line": line_index, "code": code,
+                         "severity": severity, "message": message,
+                         "hint": hint})
+
+    text = str(text)
+    if not text.strip():
+        add("rtl-empty-line", "caption line is empty",
+            "drop the empty line or give it its caption text")
+        return findings
+    if any(ch in RTL_BIDI_CONTROLS for ch in text):
+        add("rtl-bidi-control",
+            "line contains a bidi control character",
+            "remove the explicit bidi controls — direction comes "
+            "from the first strong letter, never from controls")
+    if len(text) > MAX_CHARS_LAST_WORD_STRETCH:
+        add("rtl-line-too-long",
+            "line is %d chars, over the %d-char stretch limit"
+            % (len(text), MAX_CHARS_LAST_WORD_STRETCH),
+            "re-wrap with wrap_caption so the line fits %d chars"
+            % MAX_CHARS_PER_LINE)
+    elif len(text) > MAX_CHARS_PER_LINE:
+        add("rtl-long-line",
+            "line is %d chars, over the %d-char line limit"
+            % (len(text), MAX_CHARS_PER_LINE),
+            "re-wrap with wrap_caption unless this is the stretched "
+            "final line of its caption",
+            severity="warning")
+    words = text.split()
+    for pos, word in enumerate(words):
+        if _kinetic_word_script(word) == "punct":
+            add("rtl-orphan-punctuation",
+                "word %d %r is punctuation on its own"
+                % (pos, word),
+                "keep punctuation attached to its word — a lone "
+                "؟ lands mid-sentence in the render")
+            break
+    runs = _rtl_word_runs(words)
+    switches = len(runs) - 1
+    if switches > RTL_MAX_SWITCHES:
+        add("rtl-many-switches",
+            "line switches script %d times" % switches,
+            "a caption line reads best with at most %d script "
+            "switches (one embedded Latin term); split the line or "
+            "drop the extra Latin terms" % RTL_MAX_SWITCHES,
+            severity="warning")
+    if rendered_text is not None:
+        rendered = str(rendered_text)
+        if any(_is_arabic_letter(ch) for ch in text):
+            expected = rtl_caption_ffmpeg_text(text)
+            if rendered == text:
+                add("rtl-unshaped-export",
+                    "rendered text is the raw logical string",
+                    "burn rtl_caption_ffmpeg_text(text) instead — "
+                    "the raw string renders disconnected and "
+                    "reversed in ffmpeg drawtext")
+            elif rendered != expected:
+                add("rtl-order-mismatch",
+                    "rendered order %r does not match the expected "
+                    "visual order %r"
+                    % (rendered.split(), expected.split()),
+                    "re-render from rtl_caption_ffmpeg_text(text); "
+                    "a Latin term or a ؟ that jumped place blocks "
+                    "shipping")
+        elif rendered != text:
+            add("rtl-order-mismatch",
+                "Latin line rendered as %r, expected %r"
+                % (rendered, text),
+                "burn the caption text as written")
+    return findings
+
+
+def rtl_caption_plan(lines, source_text=None):
+    """Plan RTL-safe captions for a track of caption lines.
+
+    ``lines`` is a list of dicts: {"text": ..., "start_s": ...,
+    "end_s": ..., "rendered_text": ...} or plain strings. The
+    rendered_text is what the export actually burned in (read back
+    from the ASS/drawtext string); when it is missing, the order
+    checks are skipped and only the line rules run. ``source_text``
+    is the unwrapped caption the lines were wrapped from: when
+    given, the plan also checks no word was split across lines.
+    The plan derives per line: base direction, logical words,
+    expected visual order and the ffmpeg-safe string. Errors block
+    shipping; warnings do not. A single dict or string is accepted
+    as a one-line plan.
+    """
+    if isinstance(lines, (str, dict)):
+        lines = [lines]
+    rows_out, findings = [], []
+    for i, raw in enumerate(lines):
+        if isinstance(raw, dict):
+            text = str(raw.get("text", ""))
+            rendered = raw.get("rendered_text")
+            start = raw.get("start_s")
+            end = raw.get("end_s")
+        else:
+            text, rendered, start, end = str(raw), None, None, None
+        words = text.split()
+        base = _rtl_base_direction(text)
+        line_findings = _rtl_caption_line_findings(
+            text, rendered, i)
+        findings.extend(line_findings)
+        rows_out.append({
+            "index": i, "text": text,
+            "rendered_text": rendered,
+            "start_s": start, "end_s": end,
+            "base": base, "words": words,
+            "visual_words": rtl_visual_order(words, base),
+            "ffmpeg_text": rtl_caption_ffmpeg_text(text),
+            "findings": line_findings,
+        })
+    if source_text is not None:
+        source_words = str(source_text).split()
+        plan_words = [w for row in rows_out for w in row["words"]]
+        if plan_words != source_words:
+            bad = next((i for i, (a, b)
+                        in enumerate(zip(plan_words, source_words))
+                        if a != b),
+                       min(len(plan_words), len(source_words)))
+            line_no = 0
+            seen = 0
+            for row in rows_out:
+                seen += len(row["words"])
+                if bad < seen:
+                    line_no = row["index"]
+                    break
+            findings.append({
+                "line": line_no, "code": "rtl-split-word",
+                "severity": "error",
+                "message": "wrapped lines do not rejoin the source "
+                           "words at word %d" % bad,
+                "hint": "wrap with wrap_caption — words are never "
+                        "split across lines"})
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"kind": "rtl_caption", "lines": rows_out,
+            "source_text": source_text, "findings": findings,
+            "words": sum(len(r["words"]) for r in rows_out),
+            "errors": errors, "warnings": warnings, "ok": errors == 0}
+
+
+def rtl_caption_check(plan):
+    """Validate an :func:`rtl_caption_plan` dict; findings are
+    re-derived from the stored line texts and rendered texts,
+    never trusted from the plan's own findings list."""
+    if not isinstance(plan, dict) or plan.get("kind") != "rtl_caption":
+        raise ValueError("not an rtl_caption_plan dict")
+    findings = []
+    for line in plan.get("lines", []):
+        findings.extend(_rtl_caption_line_findings(
+            line.get("text", ""), line.get("rendered_text"),
+            line.get("index", 0)))
+    source_text = plan.get("source_text")
+    if source_text is not None:
+        source_words = str(source_text).split()
+        plan_words = [w for line in plan.get("lines", [])
+                      for w in str(line.get("text", "")).split()]
+        if plan_words != source_words:
+            bad = next((i for i, (a, b)
+                        in enumerate(zip(plan_words, source_words))
+                        if a != b),
+                       min(len(plan_words), len(source_words)))
+            line_no = 0
+            seen = 0
+            for line in plan.get("lines", []):
+                seen += len(str(line.get("text", "")).split())
+                if bad < seen:
+                    line_no = line.get("index", 0)
+                    break
+            findings.append({
+                "line": line_no, "code": "rtl-split-word",
+                "severity": "error",
+                "message": "wrapped lines do not rejoin the source "
+                           "words at word %d" % bad,
+                "hint": "wrap with wrap_caption — words are never "
+                        "split across lines"})
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    words = sum(len(str(line.get("text", "")).split())
+                for line in plan.get("lines", []))
+    return {"ok": errors == 0, "errors": errors, "warnings": warnings,
+            "findings": findings, "words": words,
+            "lines": len(plan.get("lines", []))}
+
+
+def rtl_caption_report(plan):
+    """Gate result + per-code counts for one rtl-caption plan."""
+    result = rtl_caption_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = rtl_caption_text(plan)
+    return result
+
+
+def rtl_caption_text(plan):
+    """One-line summary + one line per finding."""
+    result = rtl_caption_check(plan)
+    lines = ["rtl caption: %d word(s), %d error(s), %d warning(s) — %s"
              % (result["words"], result["errors"], result["warnings"],
                 "SHIPS" if result["ok"] else "BLOCKED")]
     for f in result["findings"]:
