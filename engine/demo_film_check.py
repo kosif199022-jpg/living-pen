@@ -115,6 +115,17 @@ from film_check import (
     SEEK_T_POP_WARN,
     SEEK_T_SEAM_VEL_TOL,
     SEEK_T_FORBIDDEN_SOURCES,
+    cartoon_timing_check,
+    cartoon_timing_coverage,
+    cartoon_timing_plan,
+    cartoon_timing_report,
+    cartoon_timing_text,
+    CARTOON_TIMING_GUARANTEES,
+    CARTOON_TIMING_GRIDS,
+    CARTOON_TIMING_GRID_STEPS,
+    CARTOON_TIMING_EASES,
+    CARTOON_TIMING_ANTICIPATION_DIST,
+    CARTOON_TIMING_STILL_HOLD_WARN_S,
     render_oracle_check,
     render_oracle_plan,
     render_oracle_report,
@@ -2349,6 +2360,113 @@ def warn_seek_t_contract():
     plan["pops"] = list(plan["pops"]) + [
         {"t": 1.0, "diff": 0.20, "on_beat": True}]
     plan = seek_t_contract_plan(plan)
+    return {"plan": plan}
+
+
+def _cartoon_timing_probe_frame(frame):
+    """One 64x64 frame from a cartoon-timed draw: a red disc whose
+    centre steps only every second frame (twos at 24 fps) — the
+    pose changes on frames 2, 4, 6, ... and never between."""
+    img = Image.new("RGB", (64, 64), (245, 243, 238))
+    draw = ImageDraw.Draw(img)
+    x = 12 + int(frame) // 2
+    draw.ellipse([x - 8, 24, x + 8, 40], fill=(190, 40, 40))
+    return img
+
+
+def good_cartoon_timing():
+    """A 4 s shot timed on twos, measured not declared: a probe
+    render draws a disc that steps only every second frame, and
+    the change frames are read back off the rendered frames —
+    47 key poses, every one on a grid step, a hold of two whole
+    steps, a smear of one step between two keys (the probe's
+    pose at 0.25 s is the smear itself, so 0.25 s is no key),
+    an ease on every key pair, and the big move opening with an
+    anticipation beat. 0 findings, cartoon_timing_ready=True,
+    SHIPS."""
+    fps = 24
+    frames = 96
+    hashes = [hashlib.sha256(
+        _cartoon_timing_probe_frame(f).tobytes()).hexdigest()
+        for f in range(frames)]
+    change_frames = [f for f in range(1, frames)
+                     if hashes[f] != hashes[f - 1]]
+    key_times = [0.0] + [f / fps for f in change_frames
+                         if f != 6]
+    eases = ["ease-out", "ease-in-out", "ease-in", "linear",
+             "snap"]
+    plan = cartoon_timing_plan({
+        "film": {"name": "dua-reel-v3"},
+        "scene": {"grid": "twos", "fps": fps, "duration": 4.0,
+                  "frame_count": frames},
+        "keys": [{"t": t, "pose": "pose-%d" % i}
+                 for i, t in enumerate(key_times)],
+        "holds": [{"start": 8 / fps, "duration": 4 / fps,
+                   "moving": True}],
+        "smears": [{"t": 6 / fps, "duration": 2 / fps}],
+        "spacings": [{"from": key_times[i],
+                      "to": key_times[i + 1],
+                      "ease": eases[i % len(eases)]}
+                     for i in range(len(key_times) - 1)],
+        "moves": [{"from": 0.5, "to": 1.0, "distance": 0.6,
+                   "anticipation": True,
+                   "anticipation_t": 10 / fps},
+                  {"from": 1.0, "to": 26 / fps, "distance": 0.2,
+                   "anticipation": False}],
+        "accepted": []})
+    return {"plan": plan, "change_frames": change_frames}
+
+
+def bad_cartoon_timing():
+    """Twelve errors + one warning: no film name, 95 frames
+    instead of 96, a key at 0.54 s off the twos grid, a hold of
+    0.10 s that is not a whole number of steps, a hold of 0.04 s
+    shorter than one step, a smear of two steps, a smear at
+    4.5 s outside the 4.0 s scene, a spacing with the ease
+    "bounce", a missing spacing, a big move with no
+    anticipation beat, and two invalid acceptances — one with no
+    reason, one with a code that matches no finding — plus a
+    warning for an anticipation beat with no time. BLOCKED."""
+    plan = cartoon_timing_plan({
+        "film": {"name": ""},
+        "scene": {"grid": "twos", "fps": 24, "duration": 4.0,
+                  "frame_count": 95},
+        "keys": [{"t": 0.0, "pose": "idle"},
+                 {"t": 0.5, "pose": "crouch"},
+                 {"t": 0.54, "pose": "off"},
+                 {"t": 1.0, "pose": "apex"}],
+        "holds": [{"start": 0.5, "duration": 0.10,
+                   "moving": False},
+                  {"start": 1.0, "duration": 0.04,
+                   "moving": False}],
+        "smears": [{"t": 0.75, "duration": 0.1667},
+                   {"t": 4.5, "duration": 0.0833}],
+        "spacings": [{"from": 0.0, "to": 0.5,
+                      "ease": "ease-out"},
+                     {"from": 0.5, "to": 0.54, "ease": "bounce"}],
+        "moves": [{"from": 0.0, "to": 0.5, "distance": 0.7,
+                   "anticipation": False},
+                  {"from": 0.5, "to": 1.0, "distance": 0.5,
+                   "anticipation": True}],
+        "accepted": [{"code": "cartoon-timing-wrong-code",
+                      "reason": ""},
+                     {"code": "cartoon-timing-nonexistent",
+                      "reason": "ok"}]})
+    return {"plan": plan}
+
+
+def warn_cartoon_timing():
+    """Two warnings, still ships: a still hold runs 2.5 s, and
+    the big move's anticipation beat names no time.
+    cartoon_timing_ready=True."""
+    bundle = good_cartoon_timing()
+    plan = bundle["plan"]
+    plan["holds"] = list(plan["holds"]) + [
+        {"start": 1.0, "duration": 2.5, "moving": False}]
+    moves = [dict(m) for m in plan["moves"]]
+    moves[0] = dict(moves[0], anticipation_t=None)
+    plan["moves"] = moves
+    plan = cartoon_timing_plan(plan)
     return {"plan": plan}
 
 
@@ -4851,6 +4969,110 @@ def _draw_seek_t_contract_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: every frame is a pure "
                    "function of its time.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_cartoon_timing_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the scene, keys,
+    holds/smears, spacings/moves and ready lines, then the
+    findings. The good shot is timed on twos with a measured
+    probe; the bad panel plants twelve errors and one warning.
+    Panel height 780 fits all thirteen findings plus the
+    summary line."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - timed on twos, SHIPS"),
+             (bad, "BAD - 12 cartoon-timing errors + 1 warning, "
+              "BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = cartoon_timing_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s"
+                            % (plan["film"]["name"] or "unnamed"),
+                            62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in CARTOON_TIMING_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        scene = plan["scene"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "scene: grid %s, %s fps, %s s, %s frames"
+                   % (scene.get("grid") or "?",
+                      scene.get("fps") or 0,
+                      scene.get("duration") or 0,
+                      scene.get("frame_count") or 0),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        key_times = [k["t"] for k in plan["keys"]
+                     if k.get("t") is not None]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "keys: %d on %s, first %.2f s, last %.2f s"
+                   % (len(key_times),
+                      scene.get("grid") or "?",
+                      key_times[0] if key_times else 0.0,
+                      key_times[-1] if key_times else 0.0),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "holds: %d, smears: %d"
+                   % (len(plan["holds"]), len(plan["smears"])),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "spacings: %d, moves: %d"
+                   % (len(plan["spacings"]), len(plan["moves"])),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "cartoon_timing_ready=%s"
+               % result["cartoon_timing_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: every key lands on the grid.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -7639,6 +7861,94 @@ def main():
     seek_t_sheet_path = os.path.join(
         OUT_DIR, "film_seek_t_contract_sheet.png")
     seek_t_sheet.save(seek_t_sheet_path)
+    # Section 44: the cartoon timing gate (animeStudio model)
+    # — a timing grid (ones, twos, threes or mixed) is declared
+    # with fps, duration and a frame count equal to duration x
+    # fps; every key pose time lands on a grid step, every hold
+    # lasts a whole number of steps and at least one step, every
+    # smear lasts exactly one step and sits strictly between two
+    # keys, every consecutive key pair declares a spacing with a
+    # valid ease, and every move travelling at least 0.4 of the
+    # frame declares an anticipation beat. The good shot is timed
+    # on twos with its key times measured from a real probe
+    # render; the bad one plants twelve errors and one warning;
+    # a third case ships with two warnings — a still 2.5 s hold
+    # and an anticipation beat with no time.
+    timing_good = good_cartoon_timing()
+    timing_bad = bad_cartoon_timing()
+    timing_warn = warn_cartoon_timing()
+    print(cartoon_timing_text(timing_good["plan"]))
+    print()
+    print(cartoon_timing_text(timing_bad["plan"]))
+    print()
+    print(cartoon_timing_text(timing_warn["plan"]))
+    assert len(timing_good["change_frames"]) == 47
+    assert len(timing_good["plan"]["keys"]) == 47
+    timing_good_result = cartoon_timing_check(
+        timing_good["plan"])
+    assert timing_good_result["ok"] is True
+    assert timing_good_result["warnings"] == 0
+    assert timing_good_result["cartoon_timing_ready"] is True
+    assert timing_good_result["keys_present"] is True
+    assert (timing_good_result["coverage"]["total"],
+            timing_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_timing_result = cartoon_timing_check(
+        timing_bad["plan"])
+    assert bad_timing_result["errors"] == 12
+    assert bad_timing_result["warnings"] == 1
+    assert bad_timing_result["cartoon_timing_ready"] is False
+    assert bad_timing_result["keys_present"] is True
+    assert {f["code"] for f in bad_timing_result["findings"]} == {
+        "cartoon-timing-no-film",
+        "cartoon-timing-frame-count",
+        "cartoon-timing-key-off-grid",
+        "cartoon-timing-hold-not-whole",
+        "cartoon-timing-hold-short",
+        "cartoon-timing-smear-length",
+        "cartoon-timing-time-outside",
+        "cartoon-timing-bad-ease",
+        "cartoon-timing-no-spacing",
+        "cartoon-timing-no-anticipation",
+        "cartoon-timing-anticipation-no-time",
+        "cartoon-timing-accept-no-reason",
+        "cartoon-timing-accept-unknown-code"}
+    warn_timing_result = cartoon_timing_check(
+        timing_warn["plan"])
+    assert warn_timing_result["ok"] is True
+    assert warn_timing_result["warnings"] == 2
+    assert warn_timing_result["cartoon_timing_ready"] is True
+    assert warn_timing_result["keys_present"] is True
+    assert warn_timing_result["waived"] == []
+    assert [f["code"] for f in warn_timing_result["findings"]] == [
+        "cartoon-timing-still-hold",
+        "cartoon-timing-anticipation-no-time"]
+    timing_wired = check_report(board, layers,
+                                cartoon_timing=timing_good)
+    assert timing_wired["passed"] \
+        and timing_wired["errors"] == 0
+    timing_wired_bad = check_report(
+        board, layers, cartoon_timing=timing_bad)
+    assert not timing_wired_bad["passed"] \
+        and timing_wired_bad["errors"] == 12
+    assert all(f["rule"] == "cartoon_timing"
+               for f in timing_wired_bad["findings"])
+    timing_reports = {
+        "good": cartoon_timing_report(timing_good["plan"]),
+        "bad": cartoon_timing_report(timing_bad["plan"]),
+        "warn": cartoon_timing_report(timing_warn["plan"]),
+    }
+    timing_report_path = os.path.join(
+        OUT_DIR, "film_cartoon_timing_report.json")
+    with open(timing_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(timing_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("cartoon_timing report:", timing_report_path)
+    timing_sheet = _draw_cartoon_timing_sheet(timing_good,
+                                              timing_bad)
+    timing_sheet_path = os.path.join(
+        OUT_DIR, "film_cartoon_timing_sheet.png")
+    timing_sheet.save(timing_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -7712,7 +8022,9 @@ def main():
                  two_gate_report_path,
                  two_gate_sheet_path,
                  seek_t_report_path,
-                 seek_t_sheet_path):
+                 seek_t_sheet_path,
+                 timing_report_path,
+                 timing_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
