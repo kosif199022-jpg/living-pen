@@ -140,6 +140,14 @@ from film_check import (
     expression_sheet_plan,
     expression_sheet_report,
     expression_sheet_text,
+    avatar_package_check,
+    avatar_package_coverage,
+    avatar_package_plan,
+    avatar_package_report,
+    avatar_package_text,
+    AVATAR_PACKAGE_EXPRESSIONS,
+    AVATAR_PACKAGE_GUARANTEES,
+    AVATAR_PACKAGE_LANDMARKS,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -2748,6 +2756,105 @@ def warn_expression_sheet():
         "used": ["eyes_closed", "mouth_closed", "mouth_a",
                  "mouth_i", "mouth_e", "mouth_o"],
         "accepted": []})
+    return {"plan": plan}
+
+
+_AVATAR_PACKAGE_CANVAS = {"width": 512, "height": 768}
+_AVATAR_PACKAGE_BASE = {"face_centre": [0.50, 0.42],
+                        "eye_left": [0.38, 0.40],
+                        "eye_right": [0.62, 0.40],
+                        "nose": [0.50, 0.52],
+                        "mouth": [0.50, 0.64],
+                        "chin": [0.50, 0.80],
+                        "neck_pivot": [0.50, 0.92],
+                        "hair_strands": 8}
+
+
+def _avatar_package_probe():
+    """The six expression PNGs + front/back hair, generated
+    from the canvas — never hand-declared: every PNG shares
+    the 512 x 768 canvas, the face landmarks sit in face
+    order, and the film uses all six expressions. The gate
+    then checks this generated package against its own
+    canvas table, so a wrong probe size is caught by the
+    gate, not hidden by it."""
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "package": {"name": "girl-v1", "version": "1",
+                    "format": "purupuru"},
+        "character": {"name": "girl"},
+        "canvas": dict(_AVATAR_PACKAGE_CANVAS),
+        "expressions": [{"name": n, "file": "assets/%s.png" % n,
+                         "width": 512, "height": 768}
+                        for n in AVATAR_PACKAGE_EXPRESSIONS],
+        "hair": {"front": {"file": "assets/front-hair.png",
+                           "width": 512, "height": 768},
+                 "back": {"file": "assets/back-hair.png",
+                          "width": 512, "height": 768}},
+        "items": [{"name": "body",
+                   "file": "assets/body.png"},
+                  {"name": "ribbon",
+                   "file": "assets/ribbon.png"}],
+        "settings": dict(_AVATAR_PACKAGE_BASE),
+        "used": list(AVATAR_PACKAGE_EXPRESSIONS),
+        "external": [],
+        "accepted": []}
+
+
+def good_avatar_package():
+    """Six expressions + hair + items from the probe: every
+    PNG on the 512 x 768 canvas, the landmarks in face order,
+    and the film uses all six expressions. 0 findings,
+    avatar_package_ready=True, SHIPS."""
+    plan = avatar_package_plan(_avatar_package_probe())
+    return {"plan": plan}
+
+
+def bad_avatar_package():
+    """Twelve errors + one warning: no film name, the
+    eyes-closed-mouth-open expression missing, an unknown
+    "eyes-open-mouth-smile" expression, the
+    eyes-open-mouth-closed expression twice, the
+    eyes-open-mouth-half PNG 500 wide on a 512 canvas, the
+    front-hair PNG with no file, the back-hair PNG 700 tall
+    on a 768 canvas, the nose landmark missing, the left eye
+    at y 1.20, the neck pivot above the chin, the film using
+    an unknown "eyes-open-mouth-grin" expression and the
+    package referencing a file outside itself — plus a
+    warning for the eyes-closed-mouth-half expression never
+    being used. BLOCKED."""
+    d = copy.deepcopy(_avatar_package_probe())
+    d["film"] = {"name": ""}
+    d["expressions"] = [e for e in d["expressions"]
+                        if e["name"] != "eyes-closed-mouth-open"]
+    d["expressions"].append({"name": "eyes-open-mouth-smile",
+                            "file": "assets/smile.png",
+                            "width": 512, "height": 768})
+    d["expressions"].append(dict(d["expressions"][0]))
+    by = {e["name"]: e for e in d["expressions"]}
+    by["eyes-open-mouth-half"]["width"] = 500
+    d["hair"]["front"]["file"] = ""
+    d["hair"]["back"]["height"] = 700
+    del d["settings"]["nose"]
+    d["settings"]["eye_left"] = [0.38, 1.20]
+    d["settings"]["neck_pivot"] = [0.50, 0.70]
+    d["used"] = ["eyes-open-mouth-closed", "eyes-open-mouth-half",
+                 "eyes-open-mouth-open", "eyes-closed-mouth-closed",
+                 "eyes-open-mouth-grin"]
+    d["external"] = ["C:/avatars/other.png"]
+    plan = avatar_package_plan(d)
+    return {"plan": plan}
+
+
+def warn_avatar_package():
+    """Two warnings, still ships: the ribbon item declares no
+    file, and the eyes-closed-mouth-half expression is never
+    used by the film. avatar_package_ready=True."""
+    d = copy.deepcopy(_avatar_package_probe())
+    d["items"][1]["file"] = ""
+    d["used"] = [u for u in d["used"]
+                 if u != "eyes-closed-mouth-half"]
+    plan = avatar_package_plan(d)
     return {"plan": plan}
 
 
@@ -5447,6 +5554,109 @@ def _draw_expression_sheet_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: one character, seven sheets.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_avatar_package_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the film,
+    character/package/canvas/landmarks/used and ready lines,
+    then the findings. The good line is generated from the
+    canvas by the probe; the bad panel plants twelve errors
+    and one warning. Panel height 780 fits all thirteen
+    findings plus the summary line."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - six expressions, one package, SHIPS"),
+             (bad, "BAD - 12 avatar-package errors + 1 "
+              "warning, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = avatar_package_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s"
+                            % (plan["film"]["name"] or "unnamed"),
+                            62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in AVATAR_PACKAGE_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        character = plan["character"]
+        package = plan["package"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "character: %s, package: %s v%s"
+                   % (character.get("name") or "?",
+                      package.get("name") or "?",
+                      package.get("version") or "?"),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        canvas = plan["canvas"]
+        hair = plan["hair"]
+        hair_n = sum(1 for side in ("front", "back")
+                     if hair.get(side))
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "canvas: %g x %g, %d expressions + %d hair"
+                   % (canvas.get("width") or 0,
+                      canvas.get("height") or 0,
+                      len(plan["expressions"]), hair_n),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        settings = plan["settings"]
+        landmarks = sum(1 for name in AVATAR_PACKAGE_LANDMARKS
+                        if settings.get(name) is not None)
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "landmarks: %d/7, used expressions: %d, "
+                   "external refs: %d"
+                   % (landmarks, len(plan["used"]),
+                      len(plan["external"])),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "avatar_package_ready=%s"
+               % result["avatar_package_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: one character, six expressions.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -8592,6 +8802,89 @@ def main():
     expr_sheet_path = os.path.join(
         OUT_DIR, "film_expression_sheet_sheet.png")
     expr_sheet.save(expr_sheet_path)
+    # Section 47: the avatar-package gate (PuruPuruPNGTuber
+    # model) — a character avatar is one self-contained
+    # package: six expression PNGs, front-hair + back-hair
+    # PNGs, optional items, and a settings file with the face
+    # landmarks, all on one canvas, referencing no file
+    # outside itself. The good line is generated from the
+    # canvas by the probe; the bad one plants twelve errors
+    # and one warning; a third case ships with two warnings —
+    # an item with no file and an unused expression.
+    pack_good = good_avatar_package()
+    pack_bad = bad_avatar_package()
+    pack_warn = warn_avatar_package()
+    print(avatar_package_text(pack_good["plan"]))
+    print()
+    print(avatar_package_text(pack_bad["plan"]))
+    print()
+    print(avatar_package_text(pack_warn["plan"]))
+    assert len(pack_good["plan"]["expressions"]) == 6
+    pack_good_result = avatar_package_check(pack_good["plan"])
+    assert pack_good_result["ok"] is True
+    assert pack_good_result["warnings"] == 0
+    assert pack_good_result["avatar_package_ready"] is True
+    assert pack_good_result["complete"] is True
+    assert pack_good_result["used_present"] is True
+    assert (pack_good_result["coverage"]["total"],
+            pack_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_pack_result = avatar_package_check(pack_bad["plan"])
+    assert bad_pack_result["errors"] == 12
+    assert bad_pack_result["warnings"] == 1
+    assert bad_pack_result["avatar_package_ready"] is False
+    assert bad_pack_result["complete"] is False
+    assert bad_pack_result["used_present"] is True
+    assert {f["code"] for f in bad_pack_result["findings"]} == {
+        "avatar-package-no-film",
+        "avatar-package-missing",
+        "avatar-package-unknown",
+        "avatar-package-duplicate",
+        "avatar-package-canvas-mismatch",
+        "avatar-package-no-file",
+        "avatar-package-no-landmark",
+        "avatar-package-landmark-range",
+        "avatar-package-neck-order",
+        "avatar-package-used-unknown",
+        "avatar-package-external",
+        "avatar-package-unused"}
+    assert sum(1 for f in bad_pack_result["findings"]
+               if f["code"] == "avatar-package-canvas-mismatch") == 2
+    warn_pack_result = avatar_package_check(pack_warn["plan"])
+    assert warn_pack_result["ok"] is True
+    assert warn_pack_result["warnings"] == 2
+    assert warn_pack_result["avatar_package_ready"] is True
+    assert warn_pack_result["complete"] is True
+    assert warn_pack_result["used_present"] is True
+    assert warn_pack_result["waived"] == []
+    assert [f["code"] for f in warn_pack_result["findings"]] == [
+        "avatar-package-item-no-file",
+        "avatar-package-unused"]
+    pack_wired = check_report(board, layers,
+                              avatar_package=pack_good)
+    assert pack_wired["passed"] \
+        and pack_wired["errors"] == 0
+    pack_wired_bad = check_report(
+        board, layers, avatar_package=pack_bad)
+    assert not pack_wired_bad["passed"] \
+        and pack_wired_bad["errors"] == 12
+    assert all(f["rule"] == "avatar_package"
+               for f in pack_wired_bad["findings"])
+    pack_reports = {
+        "good": avatar_package_report(pack_good["plan"]),
+        "bad": avatar_package_report(pack_bad["plan"]),
+        "warn": avatar_package_report(pack_warn["plan"]),
+    }
+    pack_report_path = os.path.join(
+        OUT_DIR, "film_avatar_package_report.json")
+    with open(pack_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(pack_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("avatar_package report:", pack_report_path)
+    pack_sheet = _draw_avatar_package_sheet(pack_good, pack_bad)
+    pack_sheet_path = os.path.join(
+        OUT_DIR, "film_avatar_package_sheet.png")
+    pack_sheet.save(pack_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
