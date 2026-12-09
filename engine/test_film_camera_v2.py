@@ -12,10 +12,13 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from film_camera import (  # noqa: E402
-    DOF_TABLE, MAX_STATIC_HOLD_FRAMES, PUNCH_IN_SCALE,
+    CAMERA_MOVES_17, DOF_TABLE, MAX_STATIC_HOLD_FRAMES, PUNCH_IN_SCALE,
     PUNCH_IN_SCALE_CUT, PUNCH_OUT_SCALE, PUSH_IN_FRACTION,
-    PUSH_IN_MAX_S, PUSH_IN_MIN_S, SLOW_PUSH_RANGE, ZOOM_ALTERNATION,
-    alternate_zoom, camera_transform, continuous_camera_ok,
+    PUSH_IN_MAX_S, PUSH_IN_MIN_S, SCENE_TRANSITIONS_10, SLOW_PUSH_RANGE,
+    ZOOM_ALTERNATION,
+    alternate_zoom, camera_moves_check, camera_moves_coverage,
+    camera_moves_plan, camera_moves_report, camera_moves_text,
+    camera_transform, continuous_camera_ok,
     creeping_hold_ok, dof_blur, ease_out_burst_scale, log_space_zoom,
     om_space_camera, om_space_focus, punch_in_scale, punch_scale,
     push_in_12pct, slow_push_scale, zoom_alternation,
@@ -281,6 +284,177 @@ def test_apply_move_is_camera_transform_alias():
     assert got.shape == f.shape
     assert not np.array_equal(got, f)
     assert np.array_equal(apply_move(f, {"kind": "static"}, 0.5, 1.0), f)
+
+
+def _moves_good_shots():
+    return [
+        {"id": "s1", "duration_s": 4.0, "moves": [
+            {"kind": "camera-push", "start_s": 0.0, "end_s": 4.0,
+             "params": {"zoom": 0.12}},
+            {"kind": "handheld", "start_s": 0.0, "end_s": 4.0,
+             "params": {"amplitude_px": 3.0}}]},
+        {"id": "s2", "duration_s": 3.0, "moves": [
+            {"kind": "rack-focus", "start_s": 0.0, "end_s": 3.0,
+             "params": {"from_layer": "foreground",
+                        "to_layer": "subject", "max_blur": 14.0}}]},
+    ]
+
+
+def _moves_bad_shots():
+    return [
+        {"id": "a", "duration_s": 4.0, "moves": [
+            {"kind": "no-such-move", "start_s": 0.0, "end_s": 1.0},
+            {"kind": "camera-push", "start_s": 0.5, "end_s": 1.5,
+             "params": {"zoom": 0.2}},
+            {"kind": "snap-zoom", "start_s": 1.0, "end_s": 2.0,
+             "params": {"factor": 1.5}},
+            {"kind": "dutch-tilt", "start_s": 2.0, "end_s": 3.0,
+             "params": {"angle_deg": 45.0}},
+            {"kind": "freeze-frame", "start_s": 2.5, "end_s": 3.5}],
+         "transition_out": {"kind": "no-such-transition",
+                            "duration_s": 3.0}},
+        {"id": "b", "duration_s": 2.0, "moves": [],
+         "transition_out": {"kind": "whip", "duration_s": 0.5}},
+    ]
+
+
+def test_camera_moves_coverage_counts():
+    cov = camera_moves_coverage()
+    assert (cov["total"], cov["rendered"], cov["partial"],
+            cov["recipe"], cov["transitions"]) == (17, 12, 2, 3, 10)
+    for slug, entry in CAMERA_MOVES_17.items():
+        assert entry["status"] in ("rendered", "partial", "recipe")
+        assert entry["family"] and entry["when"]
+        assert isinstance(entry["params"], dict)
+    assert len(SCENE_TRANSITIONS_10) == 10
+    for slug, entry in SCENE_TRANSITIONS_10.items():
+        assert entry["status"] == "recipe" and entry["when"]
+
+
+def test_camera_moves_good_plan_ships():
+    plan = camera_moves_plan(_moves_good_shots())
+    result = camera_moves_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["moves_used"] == ["camera-push", "handheld",
+                                    "rack-focus"]
+    assert result["transitions_used"] == []
+    assert "SHIPS" in camera_moves_text(plan)
+
+
+def test_camera_moves_bad_plan_blocked():
+    plan = camera_moves_plan(_moves_bad_shots())
+    result = camera_moves_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 7
+    assert result["warnings"] == 2
+    assert {f["code"] for f in result["findings"]
+            if f["severity"] == "error"} == {
+        "camera-move-unknown-kind",
+        "camera-move-param-out-of-range",
+        "camera-move-conflict",
+        "camera-transition-unknown-kind",
+        "camera-transition-duration",
+        "camera-transition-no-next"}
+    assert {f["code"] for f in result["findings"]
+            if f["severity"] == "warning"} == {
+        "camera-move-recipe-only", "camera-move-static-shot"}
+    assert sum(1 for f in result["findings"]
+               if f["code"] == "camera-move-conflict") == 2
+    assert "BLOCKED" in camera_moves_text(plan)
+
+
+def test_camera_moves_warn_plan_ships():
+    plan = camera_moves_plan([
+        {"id": "s1", "duration_s": 3.0, "moves": [
+            {"kind": "dolly-zoom", "start_s": 0.0, "end_s": 3.0,
+             "params": {"zoom": 1.5, "counter": 0.5}}],
+         "transition_out": {"kind": "whip", "duration_s": 0.5}},
+        {"id": "s2", "duration_s": 2.0, "moves": [
+            {"kind": "camera-push", "start_s": 0.0, "end_s": 2.0}]},
+    ])
+    result = camera_moves_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 2
+    assert [f["code"] for f in result["findings"]] == [
+        "camera-move-partial-render", "camera-transition-recipe-only"]
+
+
+def test_camera_moves_check_rederives():
+    plan = camera_moves_plan(_moves_bad_shots())
+    plan["findings"] = []
+    plan["errors"] = 0
+    plan["warnings"] = 0
+    result = camera_moves_check(plan)
+    assert result["errors"] == 7 and result["warnings"] == 2
+
+
+def test_camera_moves_duplicate_shot_empty_span_no_duration():
+    plan = camera_moves_plan([
+        {"id": "s", "duration_s": 0.0, "moves": [
+            {"kind": "camera-push", "start_s": 1.0, "end_s": 1.0}]},
+        {"id": "s", "duration_s": 2.0, "moves": []},
+    ])
+    result = camera_moves_check(plan)
+    assert {f["code"] for f in result["findings"]
+            if f["severity"] == "error"} >= {
+        "camera-shot-no-duration", "camera-move-empty-span",
+        "camera-move-duplicate-shot"}
+
+
+def test_camera_moves_missing_layer_and_bad_choice():
+    plan = camera_moves_plan([
+        {"id": "s1", "duration_s": 3.0, "moves": [
+            {"kind": "rack-focus", "start_s": 0.0, "end_s": 3.0,
+             "params": {"max_blur": 14.0}}]},
+        {"id": "s2", "duration_s": 3.0, "moves": [
+            {"kind": "crane", "start_s": 0.0, "end_s": 3.0,
+             "params": {"travel_frac": 0.5,
+                        "direction": "sideways"}}]},
+    ])
+    result = camera_moves_check(plan)
+    codes = {f["code"] for f in result["findings"]}
+    assert "camera-move-missing-param" in codes
+    assert "camera-move-param-out-of-range" in codes
+    assert result["errors"] == 3  # two missing layers + bad choice
+
+
+def test_camera_moves_focus_conflict_only_when_overlapping():
+    overlapping = camera_moves_plan([
+        {"id": "s", "duration_s": 4.0, "moves": [
+            {"kind": "rack-focus", "start_s": 0.0, "end_s": 3.0,
+             "params": {"from_layer": "foreground",
+                        "to_layer": "subject"}},
+            {"kind": "focus-pulse", "start_s": 2.0, "end_s": 4.0,
+             "params": {"pulses": 2}}]},
+    ])
+    assert camera_moves_check(overlapping)["errors"] == 1
+    sequenced = camera_moves_plan([
+        {"id": "s", "duration_s": 4.0, "moves": [
+            {"kind": "rack-focus", "start_s": 0.0, "end_s": 2.0,
+             "params": {"from_layer": "foreground",
+                        "to_layer": "subject"}},
+            {"kind": "focus-pulse", "start_s": 2.0, "end_s": 4.0,
+             "params": {"pulses": 2}}]},
+    ])
+    assert camera_moves_check(sequenced)["errors"] == 0
+
+
+def test_camera_moves_report_by_code():
+    report = camera_moves_report(camera_moves_plan(_moves_bad_shots()))
+    assert report["by_code"]["camera-move-conflict"] == 2
+    assert report["by_code"]["camera-move-unknown-kind"] == 1
+    assert report["text"].startswith("camera moves: 2 shot(s)")
+
+
+def test_camera_moves_check_rejects_wrong_kind():
+    for bad in ({}, {"kind": "style_crosswalk"}, {"kind": "camera_moves",
+                                                   "shots": "nope"}):
+        try:
+            camera_moves_check(bad)
+        except (ValueError, TypeError, AttributeError):
+            continue
+        raise AssertionError("expected a rejection for %r" % (bad,))
 
 
 if __name__ == "__main__":

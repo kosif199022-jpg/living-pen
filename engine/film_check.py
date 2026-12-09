@@ -2844,7 +2844,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      arabic_kinetic=None, rtl_caption=None,
                      tashkeel=None, checkin=None,
                      lyric_align=None, motion_principles=None,
-                     six_beat=None, style_crosswalk=None):
+                     six_beat=None, style_crosswalk=None,
+                     camera_moves=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -3038,6 +3039,16 @@ def check_storyboard(board, layers=(), shot_tests=None,
     how the Pen will draw it — an unknown style, a duplicate, a
     missing primary, or a new style without a recipe blocks
     shipping before a frame is animated.
+    ``camera_moves`` is a dict with a ``plan`` (a
+    :func:`film_camera.camera_moves_plan` dict); when given, the
+    17-move + 10-transition catalogue gates shipping: every move
+    is one of the 17 kinds with its parameters in range and inside
+    its shot, two scale moves / two focus moves / a freeze-frame
+    never overlap, and every transition is one of the 10 kinds
+    lasting 0.1-2.0 s and leading into a next shot — an unknown
+    move or transition, an out-of-range parameter, an overlapping
+    conflict, or a transition out of the last shot blocks shipping
+    before a frame is animated.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -3364,6 +3375,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "style_crosswalk", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if camera_moves is not None:
+        from film_camera import camera_moves_check
+        bundle = camera_moves
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "camera_moves must be a dict with a plan")
+        for finding in camera_moves_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "camera_moves", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -3385,7 +3408,8 @@ def check_report(board, layers=(), shot_tests=None,
                  arabic_kinetic=None, rtl_caption=None,
                  tashkeel=None, checkin=None,
                  lyric_align=None, motion_principles=None,
-                 six_beat=None, style_crosswalk=None) -> dict:
+                 six_beat=None, style_crosswalk=None,
+                 camera_moves=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -3419,7 +3443,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 lyric_align=lyric_align,
                                 motion_principles=motion_principles,
                                 six_beat=six_beat,
-                                style_crosswalk=style_crosswalk)
+                                style_crosswalk=style_crosswalk,
+                                camera_moves=camera_moves)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

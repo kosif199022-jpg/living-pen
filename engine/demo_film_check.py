@@ -90,6 +90,9 @@ from motion_tracks import (MOTION_PRINCIPLES,
 from film_styles import (ANIMATION_STYLES_39,
                          style_crosswalk_check, style_crosswalk_plan,
                          style_crosswalk_report, style_crosswalk_text)
+from film_camera import (CAMERA_MOVES_17, SCENE_TRANSITIONS_10,
+                         camera_moves_check, camera_moves_plan,
+                         camera_moves_report, camera_moves_text)
 from film_character import (gait_solver_check, gait_solver_plan,
                             gait_solver_report, gait_solver_text,
                             gait_solve)
@@ -1176,6 +1179,64 @@ def warn_style_crosswalk():
         ["hologram-hud"], primary="hologram-hud",
         recipes={"hologram-hud": "thin cyan lines on a dark plate, "
                                  "glow via film_lighting"})
+    return {"plan": plan}
+
+
+def good_camera_moves():
+    """A two-shot dua line: a slow push-in with a breathing handheld
+    over the first shot, then a rack-focus handing the eye from the
+    foreground to the subject — all rendered moves, 0 findings, SHIPS.
+    """
+    plan = camera_moves_plan([
+        {"id": "s1", "duration_s": 4.0, "moves": [
+            {"kind": "camera-push", "start_s": 0.0, "end_s": 4.0,
+             "params": {"zoom": 0.12}},
+            {"kind": "handheld", "start_s": 0.0, "end_s": 4.0,
+             "params": {"amplitude_px": 3.0}}]},
+        {"id": "s2", "duration_s": 3.0, "moves": [
+            {"kind": "rack-focus", "start_s": 0.0, "end_s": 3.0,
+             "params": {"from_layer": "foreground",
+                        "to_layer": "subject", "max_blur": 14.0}}]},
+    ])
+    return {"plan": plan}
+
+
+def bad_camera_moves():
+    """Seven errors: an unknown move, two overlapping scale moves, a
+    dutch-tilt past its angle range, a freeze-frame overlapping a
+    moving move, an unknown transition lasting 3 s, and a transition
+    out of the last shot — plus two warnings (recipe-only move, a
+    shot with no move at all). BLOCKED."""
+    plan = camera_moves_plan([
+        {"id": "a", "duration_s": 4.0, "moves": [
+            {"kind": "no-such-move", "start_s": 0.0, "end_s": 1.0},
+            {"kind": "camera-push", "start_s": 0.5, "end_s": 1.5,
+             "params": {"zoom": 0.2}},
+            {"kind": "snap-zoom", "start_s": 1.0, "end_s": 2.0,
+             "params": {"factor": 1.5}},
+            {"kind": "dutch-tilt", "start_s": 2.0, "end_s": 3.0,
+             "params": {"angle_deg": 45.0}},
+            {"kind": "freeze-frame", "start_s": 2.5, "end_s": 3.5}],
+         "transition_out": {"kind": "no-such-transition",
+                            "duration_s": 3.0}},
+        {"id": "b", "duration_s": 2.0, "moves": [],
+         "transition_out": {"kind": "whip", "duration_s": 0.5}},
+    ])
+    return {"plan": plan}
+
+
+def warn_camera_moves():
+    """Two warnings, still ships: a dolly-zoom (partial render — the
+    counter-parallax is not wired) and a whip transition (recipe
+    only)."""
+    plan = camera_moves_plan([
+        {"id": "s1", "duration_s": 3.0, "moves": [
+            {"kind": "dolly-zoom", "start_s": 0.0, "end_s": 3.0,
+             "params": {"zoom": 1.5, "counter": 0.5}}],
+         "transition_out": {"kind": "whip", "duration_s": 0.5}},
+        {"id": "s2", "duration_s": 2.0, "moves": [
+            {"kind": "camera-push", "start_s": 0.0, "end_s": 2.0}]},
+    ])
     return {"plan": plan}
 
 
@@ -2272,6 +2333,94 @@ def _draw_style_crosswalk_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: every style is in the catalogue.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+_CAMERA_MOVE_STATUS_FILL = {
+    "rendered": (46, 160, 67), "partial": (180, 140, 20),
+    "recipe": (190, 40, 40), "unknown": (120, 120, 120),
+}
+
+
+def _draw_camera_moves_sheet(good, bad):
+    """Each shot's moves as a timeline bar with its catalogue status
+    (green rendered, amber partial, red recipe, grey unknown) plus
+    the transition out, then the findings. The good dua line uses a
+    push-in + handheld and a rack-focus; the bad panel plants seven
+    errors and two warnings."""
+    panel_w, panel_h = 540, 520
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - push-in + handheld, rack-focus, SHIPS"),
+             (bad, "BAD - 7 camera-move errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = camera_moves_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "catalogue: %d rendered / %d partial / %d recipe of %d"
+               % (coverage["rendered"], coverage["partial"],
+                  coverage["recipe"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        for shot in plan["shots"]:
+            d.text((ox + 16, y),
+                   "shot %s (%.1f s):" % (shot["id"],
+                                          shot["duration_s"]),
+                   fill=(40, 40, 40))
+            y += 22
+            for move in shot["moves"]:
+                entry = CAMERA_MOVES_17.get(move["kind"])
+                status = entry["status"] if entry is not None \
+                    else "unknown"
+                fill = _CAMERA_MOVE_STATUS_FILL[status]
+                d.rectangle([ox + 16, y + 3, ox + 28, y + 15],
+                            fill=fill)
+                d.text((ox + 36, y),
+                       "%s %.1f-%.1f s -- %s"
+                       % (move["kind"], move["start_s"],
+                          move["end_s"], status),
+                       fill=(40, 40, 40))
+                y += 22
+            if not shot["moves"]:
+                d.text((ox + 36, y), "(no move -- static shot)",
+                       fill=(120, 120, 120))
+                y += 22
+            if shot["transition_out"] is not None:
+                trans = shot["transition_out"]
+                tentry = SCENE_TRANSITIONS_10.get(trans["kind"])
+                tstatus = tentry["status"] if tentry is not None \
+                    else "unknown"
+                d.rectangle([ox + 16, y + 3, ox + 28, y + 15],
+                            fill=_CAMERA_MOVE_STATUS_FILL[tstatus])
+                d.text((ox + 36, y),
+                       "-> %s %.1f s -- %s"
+                       % (trans["kind"], trans["duration_s"], tstatus),
+                       fill=(40, 40, 40))
+                y += 22
+        y += 6
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: every move renders.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -4054,6 +4203,70 @@ def main():
     cross_sheet_path = os.path.join(
         OUT_DIR, "style_crosswalk_sheet.png")
     cross_sheet.save(cross_sheet_path)
+    # Section 31: the 17-move + 10-transition catalogue — a film
+    # ships only when every move is one of the 17 kinds with its
+    # parameters in range and inside its shot, no two scale moves /
+    # two focus moves / freeze-frame overlap, and every transition
+    # is one of the 10 kinds lasting 0.1-2.0 s into a next shot.
+    # The good dua line uses a push-in + handheld and a rack-focus
+    # (all rendered); the bad one plants seven errors and two
+    # warnings; a third case ships with two warnings — a partial
+    # dolly-zoom and a recipe-only whip transition.
+    cam_good = good_camera_moves()
+    cam_bad = bad_camera_moves()
+    cam_warn = warn_camera_moves()
+    print(camera_moves_text(cam_good["plan"]))
+    print()
+    print(camera_moves_text(cam_bad["plan"]))
+    print()
+    print(camera_moves_text(cam_warn["plan"]))
+    cam_good_result = camera_moves_check(cam_good["plan"])
+    assert cam_good_result["ok"] is True
+    assert cam_good_result["warnings"] == 0
+    assert (cam_good_result["coverage"]["total"],
+            cam_good_result["coverage"]["rendered"],
+            cam_good_result["coverage"]["partial"],
+            cam_good_result["coverage"]["recipe"]) == (17, 12, 2, 3)
+    bad_cam_result = camera_moves_check(cam_bad["plan"])
+    assert bad_cam_result["errors"] == 7
+    assert bad_cam_result["warnings"] == 2
+    assert {f["code"] for f in bad_cam_result["findings"]
+            if f["severity"] == "error"} == {
+        "camera-move-unknown-kind",
+        "camera-move-param-out-of-range",
+        "camera-move-conflict",
+        "camera-transition-unknown-kind",
+        "camera-transition-duration",
+        "camera-transition-no-next"}
+    warn_cam_result = camera_moves_check(cam_warn["plan"])
+    assert warn_cam_result["ok"] is True
+    assert warn_cam_result["warnings"] == 2
+    assert [f["code"] for f in warn_cam_result["findings"]] == [
+        "camera-move-partial-render", "camera-transition-recipe-only"]
+    cam_wired = check_report(board, layers,
+                             camera_moves=cam_good)
+    assert cam_wired["passed"] and cam_wired["errors"] == 0
+    cam_wired_bad = check_report(board, layers,
+                                 camera_moves=cam_bad)
+    assert not cam_wired_bad["passed"] \
+        and cam_wired_bad["errors"] == 7
+    assert all(f["rule"] == "camera_moves"
+               for f in cam_wired_bad["findings"])
+    cam_reports = {
+        "good": camera_moves_report(cam_good["plan"]),
+        "bad": camera_moves_report(cam_bad["plan"]),
+        "warn": camera_moves_report(cam_warn["plan"]),
+    }
+    cam_report_path = os.path.join(
+        OUT_DIR, "camera_moves_report.json")
+    with open(cam_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(cam_reports, fh, indent=2, ensure_ascii=False)
+    print("camera moves report:", cam_report_path)
+    cam_sheet = _draw_camera_moves_sheet(cam_good, cam_bad)
+    cam_sheet_path = os.path.join(
+        OUT_DIR, "camera_moves_sheet.png")
+    cam_sheet.save(cam_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -4101,7 +4314,9 @@ def main():
                  six_beat_report_path,
                  six_beat_sheet_path,
                  cross_report_path,
-                 cross_sheet_path):
+                 cross_sheet_path,
+                 cam_report_path,
+                 cam_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

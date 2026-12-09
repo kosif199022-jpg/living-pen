@@ -2799,6 +2799,69 @@ def test_style_crosswalk_rejects_non_bundle():
             style_crosswalk={"plan": {"kind": "nope"}})
 
 
+def _camera_moves_good_shots():
+    return [
+        {"id": "s1", "duration_s": 4.0, "moves": [
+            {"kind": "camera-push", "start_s": 0.0, "end_s": 4.0,
+             "params": {"zoom": 0.12}},
+            {"kind": "handheld", "start_s": 0.0, "end_s": 4.0,
+             "params": {"amplitude_px": 3.0}}]},
+        {"id": "s2", "duration_s": 3.0, "moves": [
+            {"kind": "rack-focus", "start_s": 0.0, "end_s": 3.0,
+             "params": {"from_layer": "foreground",
+                        "to_layer": "subject", "max_blur": 14.0}}]},
+    ]
+
+
+def _camera_moves_bad_shots():
+    return [
+        {"id": "a", "duration_s": 4.0, "moves": [
+            {"kind": "no-such-move", "start_s": 0.0, "end_s": 1.0},
+            {"kind": "camera-push", "start_s": 0.5, "end_s": 1.5,
+             "params": {"zoom": 0.2}},
+            {"kind": "snap-zoom", "start_s": 1.0, "end_s": 2.0,
+             "params": {"factor": 1.5}},
+            {"kind": "dutch-tilt", "start_s": 2.0, "end_s": 3.0,
+             "params": {"angle_deg": 45.0}},
+            {"kind": "freeze-frame", "start_s": 2.5, "end_s": 3.5}],
+         "transition_out": {"kind": "no-such-transition",
+                            "duration_s": 3.0}},
+        {"id": "b", "duration_s": 2.0, "moves": [],
+         "transition_out": {"kind": "whip", "duration_s": 0.5}},
+    ]
+
+
+def test_camera_moves_wired_good_passes_bad_blocks():
+    from film_camera import camera_moves_plan
+    good = camera_moves_plan(_camera_moves_good_shots())
+    report = check_report(_rel_board(), camera_moves={"plan": good})
+    assert report["passed"] and report["errors"] == 0
+    assert report["warnings"] == 0
+    bad = camera_moves_plan(_camera_moves_bad_shots())
+    report = check_report(_rel_board(), camera_moves={"plan": bad})
+    assert not report["passed"] and report["errors"] == 7
+    assert report["warnings"] == 2
+    assert all(f["rule"] == "camera_moves"
+               for f in report["findings"])
+    assert any("camera-move-unknown-kind" in f["message"]
+               for f in report["findings"])
+    assert any("camera-move-conflict" in f["message"]
+               for f in report["findings"])
+    assert any("camera-transition-no-next" in f["message"]
+               for f in report["findings"])
+
+
+def test_camera_moves_rejects_non_bundle():
+    from film_camera import camera_moves_plan
+    plan = camera_moves_plan(_camera_moves_good_shots())
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            camera_moves={"shots": []})
+    _raises(ValueError, "not a camera_moves_plan dict",
+            check_report, _rel_board(),
+            camera_moves={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [
