@@ -53,6 +53,17 @@ from film_check import (
     ship_gate_report,
     ship_gate_text,
     SHIP_GATE_GUARANTEES,
+    export_check_check,
+    export_check_coverage,
+    export_check_plan,
+    export_check_report,
+    export_check_text,
+    EXPORT_CHECK_GUARANTEES,
+    EXPORT_AV_MAX_DRIFT_S,
+    EXPORT_TRUE_PEAK_MAX_DBTP,
+    EXPORT_OPENING_HOLD_MAX_S,
+    EXPORT_GENERATED_MAX_SHARE,
+    EXPORT_PREVIOUS_SIMILARITY_MAX,
     render_oracle_check,
     render_oracle_plan,
     render_oracle_report,
@@ -1700,6 +1711,128 @@ def warn_ship_gate():
                       "reason": "quiet master, director "
                       "approved"}],
         "ship": True})
+    return {"plan": plan}
+
+def good_export_check():
+    """A checked dua reel v3 export: audio and video both 8.0 s,
+    no black frames inside, -14.5 LUFS with -2.0 dBTP peak, the
+    chime SFX really in the mix, the film (mtime 2000) newer than
+    its input (1500), the recorded SHA-256 matching the file, both
+    beats with first and last frames in the sheet, the sheet read
+    and approved by the director, taste clean. 0 findings,
+    export_ready=True, SHIPS."""
+    plan = export_check_plan({
+        "file": {"path": "dua-reel-v3.mp4", "container": "mp4",
+                 "measured": {
+                     "duration_s": 8.0,
+                     "audio_duration_s": 8.0,
+                     "video_duration_s": 8.0,
+                     "black_frames_interior": 0,
+                     "black_frames_total": 0,
+                     "loudness_lufs": -14.5,
+                     "true_peak_dbtp": -2.0,
+                     "sfx_declared": ["chime"],
+                     "sfx_present": ["chime"],
+                     "sha256": "a" * 64,
+                     "recorded_sha256": "a" * 64,
+                     "mtime": 2000,
+                     "inputs": [{"path": "scene.py",
+                                 "mtime": 1500}]}},
+        "beats": [{"id": "b1", "start_s": 0.0, "end_s": 4.0,
+                   "first_frame": True, "last_frame": True},
+                  {"id": "b2", "start_s": 4.0, "end_s": 8.0,
+                   "first_frame": True, "last_frame": True}],
+        "sheet": {"read": True, "unconfirmed": [],
+                  "review": {"status": "approved",
+                             "reviewer": "director"}},
+        "taste": {"opening_hold_s": 3.0, "generated_share": 0.2,
+                  "previous_similarity": 0.4},
+        "accepted": [],
+        "upload": True})
+    return {"plan": plan}
+
+
+def bad_export_check():
+    """Thirteen errors + three warnings: audio 8.0 s vs video
+    7.4 s, 3 black frames inside, -13.0 LUFS with -0.2 dBTP peak,
+    the whoosh SFX missing from the mix, the film (mtime 1000)
+    older than its input (1500), the recorded SHA-256 not matching
+    the file, beat b2 missing its last frame and b3 its first, the
+    sheet unread and unapproved while uploading, and two invalid
+    acceptances — one with no reason, one with a code that matches
+    no finding. The three taste warnings (6.5 s opening hold, 0.7
+    generated share, 0.9 similarity) never block. BLOCKED."""
+    plan = export_check_plan({
+        "file": {"path": "dua-reel-v3.mp4", "container": "mp4",
+                 "measured": {
+                     "duration_s": 8.0,
+                     "audio_duration_s": 8.0,
+                     "video_duration_s": 7.4,
+                     "black_frames_interior": 3,
+                     "black_frames_total": 3,
+                     "loudness_lufs": -13.0,
+                     "true_peak_dbtp": -0.2,
+                     "sfx_declared": ["chime", "whoosh"],
+                     "sfx_present": ["chime"],
+                     "sha256": "a" * 64,
+                     "recorded_sha256": "b" * 64,
+                     "mtime": 1000,
+                     "inputs": [{"path": "scene.py",
+                                 "mtime": 1500}]}},
+        "beats": [{"id": "b1", "start_s": 0.0, "end_s": 3.0,
+                   "first_frame": True, "last_frame": True},
+                  {"id": "b2", "start_s": 3.0, "end_s": 6.0,
+                   "first_frame": True, "last_frame": False},
+                  {"id": "b3", "start_s": 6.0, "end_s": 8.0,
+                   "first_frame": False, "last_frame": True}],
+        "sheet": {"read": False, "unconfirmed": [],
+                  "review": None},
+        "taste": {"opening_hold_s": 6.5, "generated_share": 0.7,
+                  "previous_similarity": 0.9},
+        "accepted": [{"code": "export-black-frames",
+                      "reason": ""},
+                     {"code": "export-nonexistent",
+                      "reason": "ok"}],
+        "upload": True})
+    return {"plan": plan}
+
+
+def warn_export_check():
+    """Two warnings, still ships: the measured loudness is -16.2
+    LUFS (outside -16..-14) but it was accepted with its exact
+    code and a reason, the beat sheet was approved without naming
+    a reviewer, and the opening holds one picture for 6.0 s — a
+    taste warning that never blocks. export_ready=True."""
+    plan = export_check_plan({
+        "file": {"path": "dua-reel-v3.mp4", "container": "mp4",
+                 "measured": {
+                     "duration_s": 8.0,
+                     "audio_duration_s": 8.0,
+                     "video_duration_s": 8.0,
+                     "black_frames_interior": 0,
+                     "black_frames_total": 0,
+                     "loudness_lufs": -16.2,
+                     "true_peak_dbtp": -2.0,
+                     "sfx_declared": ["chime"],
+                     "sfx_present": ["chime"],
+                     "sha256": "a" * 64,
+                     "recorded_sha256": "a" * 64,
+                     "mtime": 2000,
+                     "inputs": [{"path": "scene.py",
+                                 "mtime": 1500}]}},
+        "beats": [{"id": "b1", "start_s": 0.0, "end_s": 4.0,
+                   "first_frame": True, "last_frame": True},
+                  {"id": "b2", "start_s": 4.0, "end_s": 8.0,
+                   "first_frame": True, "last_frame": True}],
+        "sheet": {"read": True, "unconfirmed": [],
+                  "review": {"status": "approved",
+                             "reviewer": ""}},
+        "taste": {"opening_hold_s": 6.0, "generated_share": 0.2,
+                  "previous_similarity": 0.4},
+        "accepted": [{"code": "export-loudness-out-of-range",
+                      "reason": "quiet master, director "
+                      "approved"}],
+        "upload": True})
     return {"plan": plan}
 
 def bad_arabic_shaping():
@@ -3413,6 +3546,146 @@ def _draw_ship_gate_sheet(good, bad):
                    "reviewed.",
                    fill=(46, 160, 67))
     return sheet
+
+def _draw_export_check_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the file, lengths,
+    black frames, loudness, SFX, freshness, checksum, beats,
+    sheet and taste lines, then the findings. The good dua reel
+    v3 export ships clean; the bad panel plants thirteen errors
+    and three taste warnings. Panel height 920 fits all sixteen
+    findings plus the summary line."""
+    panel_w, panel_h = 540, 920
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - checked dua reel v3 export, SHIPS"),
+             (bad, "BAD - 13 export errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = export_check_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        measured = plan["file"]["measured"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "file: %s (%s)"
+                   % (plan["file"]["path"],
+                      plan["file"]["container"] or "mp4"),
+                   62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in EXPORT_CHECK_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        d.text((ox + 16, y),
+               "A/V: %.2f s / %.2f s"
+               % (measured["audio_duration_s"],
+                  measured["video_duration_s"]),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "black frames inside: %d"
+               % (measured["black_frames_interior"],),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "loudness %.1f LUFS, peak %.1f dBTP"
+               % (measured["loudness_lufs"],
+                  measured["true_peak_dbtp"]),
+               fill=(40, 40, 40))
+        y += 22
+        declared = measured["sfx_declared"]
+        present = measured["sfx_present"]
+        d.text((ox + 16, y),
+               "sfx: %d/%d in the mix"
+               % (sum(1 for s in declared if s in present),
+                  len(declared)),
+               fill=(40, 40, 40))
+        y += 22
+        inputs = measured["inputs"]
+        newest = max((inp["mtime"] for inp in inputs),
+                     default=None)
+        d.text((ox + 16, y),
+               "fresh: film %s input %s"
+               % (measured["mtime"], newest),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "sha256: %s vs recorded %s"
+                   % (str(measured["sha256"])[:8],
+                      str(measured["recorded_sha256"])[:8]),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        beats = plan["beats"]
+        framed = sum(1 for b in beats
+                     if b["first_frame"] and b["last_frame"])
+        sheet_state = plan["sheet"]
+        review = sheet_state["review"]
+        d.text((ox + 16, y),
+               "beats: %d/%d with first+last frames"
+               % (framed, len(beats)),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "sheet: %s, %s"
+               % ("read" if sheet_state["read"] else "unread",
+                  "approved by %s" % review["reviewer"]
+                  if review and review["status"] == "approved"
+                  and review["reviewer"]
+                  else "approved" if review
+                  and review["status"] == "approved"
+                  else review["status"] if review
+                  else "no review"),
+               fill=(40, 40, 40))
+        y += 22
+        taste = plan["taste"]
+        d.text((ox + 16, y),
+               "taste: hold %.1f s, gen %.2f, sim %.2f"
+               % (taste["opening_hold_s"],
+                  taste["generated_share"],
+                  taste["previous_similarity"]),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "export_ready=%s" % result["export_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: the export is measured, fresh "
+                   "and reviewed.",
+                   fill=(46, 160, 67))
+    return sheet
+
 
 def _draw_shot_frame_contract_sheet(good, bad):
     """Three probe frames as thumbnails, the five probe hashes, then
@@ -5630,6 +5903,86 @@ def main():
     ship_sheet_path = os.path.join(
         OUT_DIR, "film_ship_gate_sheet.png")
     ship_sheet.save(ship_sheet_path)
+    # Section 37: the export check gate (script2film model) — an
+    # export uploads only when audio and video agree in length,
+    # no black frames sit inside, loudness and peak are in range,
+    # every declared SFX is really in the mix, the film is newer
+    # than its inputs, the recorded SHA-256 matches the file, the
+    # per-beat sheet holds the first and last frame of every beat
+    # and was read and approved by a human. The good dua reel v3
+    # export ships clean; the bad one plants thirteen errors and
+    # three taste warnings; a third case ships with two warnings —
+    # a loudness finding accepted with its exact code and reason,
+    # an approved sheet with no reviewer named, and a 6.0 s
+    # opening hold that never blocks.
+    export_good = good_export_check()
+    export_bad = bad_export_check()
+    export_warn = warn_export_check()
+    print(export_check_text(export_good["plan"]))
+    print()
+    print(export_check_text(export_bad["plan"]))
+    print()
+    print(export_check_text(export_warn["plan"]))
+    export_good_result = export_check_check(export_good["plan"])
+    assert export_good_result["ok"] is True
+    assert export_good_result["warnings"] == 0
+    assert export_good_result["export_ready"] is True
+    assert (export_good_result["coverage"]["total"],
+            export_good_result["coverage"]["enforced"]) == (8, 8)
+    bad_export_result = export_check_check(export_bad["plan"])
+    assert bad_export_result["errors"] == 13
+    assert bad_export_result["warnings"] == 3
+    assert bad_export_result["export_ready"] is False
+    assert {f["code"] for f in bad_export_result["findings"]} == {
+        "export-av-length-mismatch",
+        "export-black-frames",
+        "export-loudness-out-of-range",
+        "export-true-peak-high",
+        "export-sfx-missing",
+        "export-stale-film",
+        "export-checksum-mismatch",
+        "export-beat-missing-frame",
+        "export-sheet-not-read",
+        "export-sheet-not-approved",
+        "export-taste-opening-hold",
+        "export-taste-generated-share",
+        "export-taste-too-close",
+        "export-accept-no-reason",
+        "export-accept-unknown-code"}
+    warn_export_result = export_check_check(export_warn["plan"])
+    assert warn_export_result["ok"] is True
+    assert warn_export_result["warnings"] == 2
+    assert warn_export_result["export_ready"] is True
+    assert warn_export_result["waived"] == [
+        "export-loudness-out-of-range"]
+    assert [f["code"] for f in warn_export_result["findings"]] == [
+        "export-sheet-no-reviewer",
+        "export-taste-opening-hold"]
+    export_wired = check_report(board, layers,
+                                export_check=export_good)
+    assert export_wired["passed"] and export_wired["errors"] == 0
+    export_wired_bad = check_report(board, layers,
+                                    export_check=export_bad)
+    assert not export_wired_bad["passed"] \
+        and export_wired_bad["errors"] == 13
+    assert all(f["rule"] == "export_check"
+               for f in export_wired_bad["findings"])
+    export_reports = {
+        "good": export_check_report(export_good["plan"]),
+        "bad": export_check_report(export_bad["plan"]),
+        "warn": export_check_report(export_warn["plan"]),
+    }
+    export_report_path = os.path.join(
+        OUT_DIR, "film_export_check_report.json")
+    with open(export_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(export_reports, fh, indent=2, ensure_ascii=False)
+    print("export check report:", export_report_path)
+    export_sheet = _draw_export_check_sheet(export_good,
+                                            export_bad)
+    export_sheet_path = os.path.join(
+        OUT_DIR, "film_export_check_sheet.png")
+    export_sheet.save(export_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -5689,7 +6042,9 @@ def main():
                  motif_report_path,
                  motif_sheet_path,
                  ship_report_path,
-                 ship_sheet_path):
+                 ship_sheet_path,
+                 export_report_path,
+                 export_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

@@ -3635,6 +3635,219 @@ def test_ship_gate_rejects_non_bundle():
             ship_gate={"plan": {"kind": "nope"}})
 
 
+def _export_check_good_export():
+    return {
+        "file": {"path": "dua-reel-v3.mp4", "container": "mp4",
+                 "measured": {
+                     "duration_s": 8.0,
+                     "audio_duration_s": 8.0,
+                     "video_duration_s": 8.0,
+                     "black_frames_interior": 0,
+                     "black_frames_total": 0,
+                     "loudness_lufs": -14.5,
+                     "true_peak_dbtp": -2.0,
+                     "sfx_declared": ["chime"],
+                     "sfx_present": ["chime"],
+                     "sha256": "a" * 64,
+                     "recorded_sha256": "a" * 64,
+                     "mtime": 2000,
+                     "inputs": [{"path": "scene.py",
+                                 "mtime": 1500}]}},
+        "beats": [{"id": "b1", "start_s": 0.0, "end_s": 4.0,
+                   "first_frame": True, "last_frame": True},
+                  {"id": "b2", "start_s": 4.0, "end_s": 8.0,
+                   "first_frame": True, "last_frame": True}],
+        "sheet": {"read": True, "unconfirmed": [],
+                  "review": {"status": "approved",
+                             "reviewer": "director"}},
+        "taste": {"opening_hold_s": 3.0, "generated_share": 0.2,
+                  "previous_similarity": 0.4},
+        "accepted": [],
+        "upload": True}
+
+
+def _export_check_bad_export():
+    return {
+        "file": {"path": "dua-reel-v3.mp4", "container": "mp4",
+                 "measured": {
+                     "duration_s": 8.0,
+                     "audio_duration_s": 8.0,
+                     "video_duration_s": 7.4,
+                     "black_frames_interior": 3,
+                     "black_frames_total": 3,
+                     "loudness_lufs": -13.0,
+                     "true_peak_dbtp": -0.2,
+                     "sfx_declared": ["chime", "whoosh"],
+                     "sfx_present": ["chime"],
+                     "sha256": "a" * 64,
+                     "recorded_sha256": "b" * 64,
+                     "mtime": 1000,
+                     "inputs": [{"path": "scene.py",
+                                 "mtime": 1500}]}},
+        "beats": [{"id": "b1", "start_s": 0.0, "end_s": 3.0,
+                   "first_frame": True, "last_frame": True},
+                  {"id": "b2", "start_s": 3.0, "end_s": 6.0,
+                   "first_frame": True, "last_frame": False},
+                  {"id": "b3", "start_s": 6.0, "end_s": 8.0,
+                   "first_frame": False, "last_frame": True}],
+        "sheet": {"read": False, "unconfirmed": [],
+                  "review": None},
+        "taste": {"opening_hold_s": 6.5, "generated_share": 0.7,
+                  "previous_similarity": 0.9},
+        "accepted": [{"code": "export-black-frames",
+                      "reason": ""},
+                     {"code": "export-nonexistent",
+                      "reason": "ok"}],
+        "upload": True}
+
+
+def test_export_check_good_exports_ready():
+    from film_check import (export_check_check,
+                            export_check_coverage,
+                            export_check_plan,
+                            export_check_report,
+                            export_check_text)
+    plan = export_check_plan(_export_check_good_export())
+    result = export_check_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["export_ready"] is True
+    assert result["waived"] == []
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (8, 8)
+    assert export_check_coverage()["total"] == 8
+    report = export_check_report(plan)
+    assert report["export_ready"] is True
+    assert report["by_code"] == {}
+    assert "export_ready=True" in export_check_text(plan)
+
+
+def test_export_check_bad_blocks_thirteen_errors():
+    from film_check import (export_check_check,
+                            export_check_plan)
+    plan = export_check_plan(_export_check_bad_export())
+    result = export_check_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 13
+    assert result["warnings"] == 3
+    assert result["export_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "export-av-length-mismatch", "export-black-frames",
+        "export-loudness-out-of-range", "export-true-peak-high",
+        "export-sfx-missing", "export-stale-film",
+        "export-checksum-mismatch", "export-beat-missing-frame",
+        "export-sheet-not-read", "export-sheet-not-approved",
+        "export-taste-opening-hold",
+        "export-taste-generated-share", "export-taste-too-close",
+        "export-accept-no-reason", "export-accept-unknown-code"}
+    # The check re-derives findings: the plan's own list is not
+    # trusted — tampering with it must not change the check.
+    plan["findings"] = []
+    assert export_check_check(plan)["errors"] == 13
+
+
+def test_export_check_warn_ships_ready():
+    from film_check import (export_check_check,
+                            export_check_plan)
+    film = _export_check_good_export()
+    film["file"]["measured"]["loudness_lufs"] = -16.2
+    film["sheet"] = {"read": True, "unconfirmed": [],
+                     "review": {"status": "approved",
+                                "reviewer": ""}}
+    film["taste"]["opening_hold_s"] = 6.0
+    film["accepted"] = [
+        {"code": "export-loudness-out-of-range",
+         "reason": "quiet master, director approved"}]
+    result = export_check_check(export_check_plan(film))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 2
+    assert result["export_ready"] is True
+    assert result["waived"] == ["export-loudness-out-of-range"]
+    assert [f["code"] for f in result["findings"]] == [
+        "export-sheet-no-reviewer", "export-taste-opening-hold"]
+
+
+def test_export_check_stale_film_blocks():
+    from film_check import (export_check_check,
+                            export_check_plan)
+    film = _export_check_good_export()
+    film["file"]["measured"]["mtime"] = 1000
+    result = export_check_check(export_check_plan(film))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["export_ready"] is False
+    assert result["findings"][0]["code"] == "export-stale-film"
+
+
+def test_export_check_checksum_mismatch_blocks():
+    from film_check import (export_check_check,
+                            export_check_plan)
+    film = _export_check_good_export()
+    film["file"]["measured"]["recorded_sha256"] = "b" * 64
+    result = export_check_check(export_check_plan(film))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["export_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "export-checksum-mismatch"
+
+
+def test_export_check_taste_never_blocks():
+    from film_check import (export_check_check,
+                            export_check_plan)
+    film = _export_check_good_export()
+    film["taste"] = {"opening_hold_s": 9.0,
+                     "generated_share": 0.9,
+                     "previous_similarity": 0.95}
+    result = export_check_check(export_check_plan(film))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 3
+    assert result["export_ready"] is True
+    assert {f["code"] for f in result["findings"]} == {
+        "export-taste-opening-hold",
+        "export-taste-generated-share", "export-taste-too-close"}
+
+
+def test_export_check_sheet_pending_warns_not_ready():
+    from film_check import (export_check_check,
+                            export_check_plan)
+    film = _export_check_good_export()
+    film["sheet"] = {"read": False, "unconfirmed": [],
+                     "review": None}
+    film["upload"] = False
+    result = export_check_check(export_check_plan(film))
+    assert result["ok"] is True
+    assert result["warnings"] == 2
+    assert result["export_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "export-sheet-pending"}
+
+
+def test_export_check_wired_good_passes_bad_blocks():
+    from film_check import export_check_plan
+    good = export_check_plan(_export_check_good_export())
+    report = check_report(_rel_board(), export_check={"plan": good})
+    assert report["passed"] and report["errors"] == 0
+    assert report["warnings"] == 0
+    bad = export_check_plan(_export_check_bad_export())
+    report = check_report(_rel_board(), export_check={"plan": bad})
+    assert not report["passed"] and report["errors"] == 13
+    assert report["warnings"] == 3
+    assert all(f["rule"] == "export_check"
+               for f in report["findings"])
+
+
+def test_export_check_rejects_non_bundle():
+    from film_check import export_check_plan
+    plan = export_check_plan(_export_check_good_export())
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            export_check={"export": {}})
+    _raises(ValueError, "not a export_check_plan dict",
+            check_report, _rel_board(),
+            export_check={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

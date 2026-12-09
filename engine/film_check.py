@@ -266,6 +266,18 @@ __all__ = [
     "ship_gate_coverage",
     "SHIP_GATE_GUARANTEES",
     "SHIP_NARRATION_MIN_COVERAGE",
+    # export check gate (script2film model, 2026-12-09).
+    "export_check_plan",
+    "export_check_check",
+    "export_check_report",
+    "export_check_text",
+    "export_check_coverage",
+    "EXPORT_CHECK_GUARANTEES",
+    "EXPORT_AV_MAX_DRIFT_S",
+    "EXPORT_TRUE_PEAK_MAX_DBTP",
+    "EXPORT_OPENING_HOLD_MAX_S",
+    "EXPORT_GENERATED_MAX_SHARE",
+    "EXPORT_PREVIOUS_SIMILARITY_MAX",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -4109,6 +4121,583 @@ def ship_gate_coverage():
                  "by this gate"}]}
 
 
+# --- export check gate (script2film model, 2026-12-09) -------------------
+# script2film's F6 check: every export is checked before it may be
+# uploaded — audio and video the same length, no black frames
+# inside, loudness and peak in range, every SFX really in the mix,
+# the film newer than its inputs (a stale film stops the upload),
+# the SHA-256 recorded beside the film matching the file, and for
+# explainers the first and last frame of every beat in one check
+# sheet the agent must read before reporting done, saying what it
+# cannot confirm instead of guessing. Taste issues are listed and
+# never fail the film (an opening holding one picture too long, too
+# many generated shots, an episode too close to the three before
+# it); their thresholds come from measuring published films.
+
+EXPORT_CHECK_GUARANTEES = (
+    ("lengths", "measured audio and video durations agree within "
+     "0.10 s"),
+    ("frames", "no black frames inside the film (measured)"),
+    ("loudness", "measured loudness sits inside -16..-14 LUFS and "
+     "true peak is at most -1 dBTP"),
+    ("sfx", "every declared SFX is really in the measured mix"),
+    ("fresh", "the film file is newer than every input it was "
+     "built from — a stale film stops the upload"),
+    ("checksum", "the SHA-256 recorded beside the film matches "
+     "the file's actual SHA-256"),
+    ("beats", "the per-beat check sheet holds the first and last "
+     "frame of every beat, was read before reporting done, and "
+     "anything unconfirmed is reported as unconfirmed, never "
+     "guessed"),
+    ("taste", "taste issues are listed and never fail the film: "
+     "an opening holding one picture over 5 s, a generated-shot "
+     "share over 0.5, a similarity over 0.8 to the previous "
+     "episodes"),
+)
+
+EXPORT_AV_MAX_DRIFT_S = 0.10
+EXPORT_TRUE_PEAK_MAX_DBTP = -1.0
+EXPORT_OPENING_HOLD_MAX_S = 5.0
+EXPORT_GENERATED_MAX_SHARE = 0.5
+EXPORT_PREVIOUS_SIMILARITY_MAX = 0.8
+
+
+def _export_check_num(value, default=None):
+    """A float, or *default* when the value is missing or not a
+    number."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _export_check_raw_findings(export):
+    """Raw findings before acceptance is applied, plus whether the
+    beat sheet was approved by a human (acceptance waives by exact
+    code, so the raw list decides which codes are real)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    upload = bool(export.get("upload", False))
+    file_ = export.get("file")
+    file_ = file_ if isinstance(file_, dict) else {}
+    if not str(file_.get("path", "") or "").strip():
+        add("export-no-file", "error",
+            "no exported file path is declared",
+            "name the MP4 this export checks", "lengths")
+    measured = file_.get("measured")
+    measured = measured if isinstance(measured, dict) else {}
+    if not measured:
+        add("export-no-measurement", "error",
+            "no measurement of the exported file — durations, "
+            "black frames, loudness, peak, SFX, checksum and "
+            "freshness are unmeasured",
+            "measure the actual MP4 (ffprobe + frame scan) "
+            "before uploading", "lengths")
+    else:
+        audio_s = _export_check_num(
+            measured.get("audio_duration_s"))
+        video_s = _export_check_num(
+            measured.get("video_duration_s"))
+        if audio_s is None or video_s is None:
+            add("export-av-length-missing", "error",
+                "audio or video duration was not measured",
+                "measure both durations on the exported file",
+                "lengths")
+        elif abs(audio_s - video_s) > EXPORT_AV_MAX_DRIFT_S:
+            add("export-av-length-mismatch", "error",
+                "audio %.2f s and video %.2f s differ by more "
+                "than %.2f s" % (audio_s, video_s,
+                                EXPORT_AV_MAX_DRIFT_S),
+                "re-render so audio and video end together",
+                "lengths")
+        black = _export_check_num(
+            measured.get("black_frames_interior"))
+        if black is None:
+            add("export-black-frames-missing", "error",
+                "interior black frames were not counted",
+                "scan the exported file for black frames",
+                "frames")
+        elif black > 0:
+            add("export-black-frames", "error",
+                "%d black frame(s) inside the film"
+                % (int(black),),
+                "cut the black frames out of the export",
+                "frames")
+        loudness = _export_check_num(measured.get("loudness_lufs"))
+        if loudness is None:
+            add("export-loudness-missing", "error",
+                "audio is present but no loudness was measured",
+                "measure loudness (LUFS) on the exported file",
+                "loudness")
+        elif loudness < FILM_PUBLISH_LUFS_MIN \
+                or loudness > FILM_PUBLISH_LUFS_MAX:
+            add("export-loudness-out-of-range", "error",
+                "measured loudness %.1f LUFS is outside "
+                "-16..-14 LUFS" % (loudness,),
+                "normalise the mix to -16..-14 LUFS",
+                "loudness")
+        peak = _export_check_num(measured.get("true_peak_dbtp"))
+        if peak is None:
+            add("export-true-peak-missing", "error",
+                "true peak was not measured",
+                "measure true peak (dBTP) on the exported file",
+                "loudness")
+        elif peak > EXPORT_TRUE_PEAK_MAX_DBTP:
+            add("export-true-peak-high", "error",
+                "measured true peak %.1f dBTP is above %.1f dBTP"
+                % (peak, EXPORT_TRUE_PEAK_MAX_DBTP),
+                "pull the master down so true peak stays at or "
+                "below -1 dBTP", "loudness")
+        declared_sfx = measured.get("sfx_declared")
+        declared_sfx = declared_sfx \
+            if isinstance(declared_sfx, list) else []
+        present_sfx = measured.get("sfx_present")
+        present_sfx = present_sfx \
+            if isinstance(present_sfx, list) else []
+        for name in declared_sfx:
+            if name not in present_sfx:
+                add("export-sfx-missing", "error",
+                    "declared SFX %r is not in the measured mix"
+                    % (name,),
+                    "mix the SFX in or drop it from the "
+                    "declaration", "sfx")
+        film_mtime = _export_check_num(measured.get("mtime"))
+        inputs = measured.get("inputs")
+        inputs = inputs if isinstance(inputs, list) else []
+        if film_mtime is None:
+            add("export-freshness-unknown", "error",
+                "the film's modification time was not recorded",
+                "record the exported file's mtime", "fresh")
+        else:
+            newest = None
+            newest_path = None
+            for inp in inputs:
+                inp = inp if isinstance(inp, dict) else {}
+                mtime = _export_check_num(inp.get("mtime"))
+                if mtime is not None and (newest is None
+                                          or mtime > newest):
+                    newest = mtime
+                    newest_path = inp.get("path")
+            if newest is not None and newest > film_mtime:
+                add("export-stale-film", "error",
+                    "the film (mtime %.0f) predates its input %r "
+                    "(mtime %.0f) — the export is stale"
+                    % (film_mtime, newest_path, newest),
+                    "re-render after the latest input change",
+                    "fresh")
+        sha = measured.get("sha256")
+        recorded = measured.get("recorded_sha256")
+        if not sha or not recorded:
+            add("export-checksum-missing", "error",
+                "no SHA-256 recorded beside the film, or none "
+                "measured from the file",
+                "hash the exported file and record its SHA-256 "
+                "beside it", "checksum")
+        elif str(sha) != str(recorded):
+            add("export-checksum-mismatch", "error",
+                "recorded SHA-256 %s does not match the file's "
+                "%s — a different file would be uploaded"
+                % (str(recorded)[:12], str(sha)[:12]),
+                "re-hash the exported file and record the true "
+                "SHA-256", "checksum")
+    for beat in export.get("beats", []) or []:
+        beat = beat if isinstance(beat, dict) else {}
+        name = beat.get("id") or "beat"
+        if beat.get("first_frame") is not True:
+            add("export-beat-missing-frame", "error",
+                "beat %r has no first frame in the check sheet"
+                % (name,),
+                "put the beat's first frame in the check sheet",
+                "beats")
+        if beat.get("last_frame") is not True:
+            add("export-beat-missing-frame", "error",
+                "beat %r has no last frame in the check sheet"
+                % (name,),
+                "put the beat's last frame in the check sheet",
+                "beats")
+    sheet = export.get("sheet")
+    sheet = sheet if isinstance(sheet, dict) else {}
+    sheet_approved = False
+    if not sheet:
+        if upload:
+            add("export-sheet-missing", "error",
+                "upload requested with no per-beat check sheet",
+                "build the first+last-frame sheet for every "
+                "beat before uploading", "beats")
+        else:
+            add("export-sheet-pending", "warning",
+                "no per-beat check sheet yet — the sheet stays "
+                "pending until it is built and read",
+                "build the first+last-frame sheet for every "
+                "beat", "beats")
+    else:
+        if sheet.get("read") is not True:
+            if upload:
+                add("export-sheet-not-read", "error",
+                    "upload requested before the check sheet "
+                    "was read",
+                    "read the first+last frames of every beat "
+                    "before uploading", "beats")
+            else:
+                add("export-sheet-pending", "warning",
+                    "the check sheet was built but not read yet",
+                    "read the first+last frames of every beat",
+                    "beats")
+        review = sheet.get("review")
+        if review is None:
+            if upload:
+                add("export-sheet-not-approved", "error",
+                    "upload requested with no human approval of "
+                    "the check sheet",
+                    "have a human approve the beat sheet before "
+                    "uploading", "beats")
+            else:
+                add("export-sheet-pending", "warning",
+                    "no human approval of the check sheet yet",
+                    "have a human approve the beat sheet",
+                    "beats")
+        else:
+            review = review if isinstance(review, dict) else {}
+            status = str(review.get("status", "") or "")
+            if status == "approved":
+                sheet_approved = True
+                if not str(review.get("reviewer", "") or ""
+                           ).strip():
+                    add("export-sheet-no-reviewer", "warning",
+                        "beat sheet approved but names no "
+                        "reviewer",
+                        "record who read the check sheet",
+                        "beats")
+            elif status == "rejected":
+                add("export-sheet-rejected", "error",
+                    "the beat sheet was rejected by a human "
+                    "reviewer",
+                    "fix what the reviewer flagged and rebuild "
+                    "the sheet", "beats")
+            else:
+                if upload:
+                    add("export-sheet-not-approved", "error",
+                        "upload requested with no human approval "
+                        "of the check sheet",
+                        "have a human approve the beat sheet "
+                        "before uploading", "beats")
+                else:
+                    add("export-sheet-pending", "warning",
+                        "no human approval of the check sheet "
+                        "yet",
+                        "have a human approve the beat sheet",
+                        "beats")
+    taste = export.get("taste")
+    taste = taste if isinstance(taste, dict) else {}
+    hold = _export_check_num(taste.get("opening_hold_s"))
+    if hold is not None and hold > EXPORT_OPENING_HOLD_MAX_S:
+        add("export-taste-opening-hold", "warning",
+            "the opening holds one picture for %.1f s (over "
+            "%.1f s) — a taste issue, the film still ships"
+            % (hold, EXPORT_OPENING_HOLD_MAX_S),
+            "cut the opening sooner, or leave it — taste "
+            "never blocks", "taste")
+    share = _export_check_num(taste.get("generated_share"))
+    if share is not None and share > EXPORT_GENERATED_MAX_SHARE:
+        add("export-taste-generated-share", "warning",
+            "generated shots are %.0f%% of the film (over "
+            "%.0f%%) — a taste issue, the film still ships"
+            % (share * 100.0, EXPORT_GENERATED_MAX_SHARE * 100.0),
+            "swap in more code-drawn shots, or leave it — "
+            "taste never blocks", "taste")
+    similar = _export_check_num(taste.get("previous_similarity"))
+    if similar is not None \
+            and similar > EXPORT_PREVIOUS_SIMILARITY_MAX:
+        add("export-taste-too-close", "warning",
+            "this episode is %.2f similar to the previous ones "
+            "(over %.2f) — a taste issue, the film still ships"
+            % (similar, EXPORT_PREVIOUS_SIMILARITY_MAX),
+            "vary the shots, or leave it — taste never "
+            "blocks", "taste")
+    return findings, sheet_approved
+
+
+def _export_check_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives the beat-sheet approval itself —
+    ``export_ready`` still needs an approved sheet review."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("export-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("export-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "export" % (code,),
+                "accept only a finding this gate actually raised, "
+                "with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _export_check_evaluate(export):
+    """Final findings, waived codes and sheet approval for an
+    export dict (shared by the plan and the check, so the check
+    re-derives them instead of trusting the plan's own list)."""
+    raw, sheet_approved = _export_check_raw_findings(export)
+    accepted = export.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _export_check_apply_accepted(raw, accepted)
+    return final, waived, sheet_approved
+
+
+def _export_check_findings(export):
+    """Final findings for an export dict (plan/check shape)."""
+    return _export_check_evaluate(export)[0]
+
+
+def _export_check_normalise(export):
+    """Normalise a raw export dict into the plan's stored shape;
+    findings are computed from this shape, never from the raw dict,
+    so the check can re-derive them."""
+    if not isinstance(export, dict):
+        raise ValueError("export must be a dict")
+    file_ = export.get("file")
+    file_ = file_ if isinstance(file_, dict) else {}
+    measured = file_.get("measured")
+    measured = measured if isinstance(measured, dict) else {}
+    inputs = []
+    for inp in measured.get("inputs", []) or []:
+        inp = inp if isinstance(inp, dict) else {}
+        inputs.append({"path": inp.get("path"),
+                       "mtime": _export_check_num(
+                           inp.get("mtime"))})
+    beats = []
+    for b in export.get("beats", []) or []:
+        b = b if isinstance(b, dict) else {}
+        beats.append({"id": b.get("id"),
+                      "start_s": _export_check_num(
+                          b.get("start_s")),
+                      "end_s": _export_check_num(b.get("end_s")),
+                      "first_frame": b.get("first_frame"),
+                      "last_frame": b.get("last_frame")})
+    sheet = export.get("sheet")
+    sheet = sheet if isinstance(sheet, dict) else {}
+    review = sheet.get("review")
+    if isinstance(review, dict):
+        review = {"status": review.get("status"),
+                  "reviewer": review.get("reviewer")}
+    else:
+        review = None
+    taste = export.get("taste")
+    taste = taste if isinstance(taste, dict) else {}
+    accepted = []
+    for a in export.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {
+        "file": {"path": file_.get("path"),
+                 "container": file_.get("container"),
+                 "measured": {
+                     "duration_s": _export_check_num(
+                         measured.get("duration_s")),
+                     "audio_duration_s": _export_check_num(
+                         measured.get("audio_duration_s")),
+                     "video_duration_s": _export_check_num(
+                         measured.get("video_duration_s")),
+                     "black_frames_interior": _export_check_num(
+                         measured.get("black_frames_interior")),
+                     "black_frames_total": _export_check_num(
+                         measured.get("black_frames_total")),
+                     "loudness_lufs": _export_check_num(
+                         measured.get("loudness_lufs")),
+                     "true_peak_dbtp": _export_check_num(
+                         measured.get("true_peak_dbtp")),
+                     "sfx_declared": list(
+                         measured.get("sfx_declared") or [])
+                     if isinstance(
+                         measured.get("sfx_declared"), list)
+                     else [],
+                     "sfx_present": list(
+                         measured.get("sfx_present") or [])
+                     if isinstance(
+                         measured.get("sfx_present"), list)
+                     else [],
+                     "sha256": measured.get("sha256"),
+                     "recorded_sha256": measured.get(
+                         "recorded_sha256"),
+                     "mtime": _export_check_num(
+                         measured.get("mtime")),
+                     "inputs": inputs}},
+        "beats": beats,
+        "sheet": {"read": sheet.get("read"),
+                  "unconfirmed": list(sheet.get("unconfirmed")
+                                      or [])
+                  if isinstance(sheet.get("unconfirmed"), list)
+                  else [],
+                  "review": review},
+        "taste": {
+            "opening_hold_s": _export_check_num(
+                taste.get("opening_hold_s")),
+            "generated_share": _export_check_num(
+                taste.get("generated_share")),
+            "previous_similarity": _export_check_num(
+                taste.get("previous_similarity"))},
+        "accepted": accepted,
+        "upload": bool(export.get("upload", False))}
+
+
+def export_check_plan(export, upload=None):
+    """Plan the export check gate for a rendered film
+    (script2film model: F6 checks every export before it may be
+    uploaded, and the per-beat check sheet carries the first and
+    last frame of every beat).
+
+    ``export`` is a dict: {"file": {"path", "container",
+    "measured": {"duration_s", "audio_duration_s",
+    "video_duration_s", "black_frames_interior",
+    "black_frames_total", "loudness_lufs", "true_peak_dbtp",
+    "sfx_declared": [names], "sfx_present": [names],
+    "sha256", "recorded_sha256", "mtime",
+    "inputs": [{"path", "mtime"}]}}, "beats": [{"id",
+    "start_s", "end_s", "first_frame": bool,
+    "last_frame": bool}], "sheet": {"read": bool,
+    "unconfirmed": [notes], "review": {"status":
+    approved/not_checked/rejected, "reviewer"}}, "taste":
+    {"opening_hold_s", "generated_share",
+    "previous_similarity"}, "accepted": [{"code", "reason"}],
+    "upload": bool}. ``upload`` here overrides the export's own
+    flag. Errors block uploading; warnings do not — taste issues
+    are warnings by design and never fail the film. A finding is
+    waived only when an acceptance names its exact code with a
+    reason; ``export_ready`` is true only when there are no errors
+    AND a human approved the beat sheet — auto checks alone never
+    upload.
+    """
+    normalised = _export_check_normalise(export)
+    if upload is not None:
+        normalised["upload"] = bool(upload)
+    findings, waived, sheet_approved = _export_check_evaluate(
+        normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "export_check", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "export_ready": errors == 0 and sheet_approved})
+    return normalised
+
+
+def export_check_check(plan):
+    """Validate an :func:`export_check_plan` dict; findings are
+    re-derived from the stored export, never trusted from the
+    plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "export_check":
+        raise ValueError("not a export_check_plan dict")
+    findings, waived, sheet_approved = _export_check_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "export_ready": errors == 0 and sheet_approved,
+            "coverage": export_check_coverage()}
+
+
+def export_check_report(plan):
+    """Gate result + per-code counts for one export-check plan."""
+    result = export_check_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = export_check_text(plan)
+    return result
+
+
+def export_check_text(plan):
+    """One-line summary + one line per finding."""
+    result = export_check_check(plan)
+    lines = ["export check: %d error(s), %d warning(s), "
+             "export_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["export_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def export_check_coverage():
+    """The eight export-check guarantees, all enforced by this
+    gate, plus the honest pipeline coverage behind them: the gate
+    checks the measured lengths, black frames, loudness, SFX, the
+    film's freshness against its inputs, the recorded SHA-256 and
+    the per-beat sheet; taste is listed and never blocks. It does
+    not run ffprobe or scan frames itself (measurements are
+    declared, not re-measured) and it does not extract the sheet's
+    frames from the MP4 (frames are declared present)."""
+    return {"total": len(EXPORT_CHECK_GUARANTEES),
+            "enforced": len(EXPORT_CHECK_GUARANTEES),
+            "guarantees": [g[0] for g in EXPORT_CHECK_GUARANTEES],
+            "pipeline": [
+                {"stage": "lengths", "status": "covered",
+                 "note": "measured audio and video durations "
+                 "agree within 0.10 s"},
+                {"stage": "frames", "status": "covered",
+                 "note": "no black frames inside the film "
+                 "(measured interior count is 0)"},
+                {"stage": "loudness", "status": "covered",
+                 "note": "measured loudness sits inside "
+                 "-16..-14 LUFS and true peak is at most "
+                 "-1 dBTP"},
+                {"stage": "sfx", "status": "covered",
+                 "note": "every declared SFX is really in the "
+                 "measured mix"},
+                {"stage": "fresh", "status": "covered",
+                 "note": "the film file is newer than every "
+                 "input it was built from"},
+                {"stage": "checksum", "status": "covered",
+                 "note": "the SHA-256 recorded beside the film "
+                 "matches the file's actual SHA-256"},
+                {"stage": "beats", "status": "covered",
+                 "note": "the per-beat sheet holds the first "
+                 "and last frame of every beat, was read before "
+                 "reporting done, and a human approved it; "
+                 "unconfirmed items are listed, never guessed"},
+                {"stage": "taste", "status": "covered",
+                 "note": "taste issues are listed as warnings "
+                 "and never fail the film"},
+                {"stage": "measure", "status": "new",
+                 "note": "the gate trusts declared measurements; "
+                 "running ffprobe and scanning frames on the "
+                 "MP4 is not in the Pen yet"},
+                {"stage": "frame_extract", "status": "new",
+                 "note": "sheet frames are declared present; "
+                 "extracting them from the actual MP4 is not "
+                 "verified by this gate"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -4128,7 +4717,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      six_beat=None, style_crosswalk=None,
                      camera_moves=None, project_truth=None,
                      lyric_story=None, publish_gate=None,
-                     motif_review=None, ship_gate=None):
+                     motif_review=None, ship_gate=None,
+                     export_check=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -4398,6 +4988,20 @@ def check_storyboard(board, layers=(), shot_tests=None,
     render, a version that does not increase, an overwritten
     earlier delivery, or a ship without a human looking at the
     frames blocks shipping.
+    ``export_check`` is a dict with a ``plan`` (a
+    :func:`export_check_plan` dict); when given, the export check
+    gate applies: measured audio and video durations agree within
+    0.10 s, no black frames sit inside the film, measured loudness
+    sits inside -16..-14 LUFS with true peak at most -1 dBTP,
+    every declared SFX is really in the measured mix, the film
+    file is newer than every input it was built from, the SHA-256
+    recorded beside the film matches the file's, the per-beat
+    check sheet holds the first and last frame of every beat and
+    was read before reporting done, and a human approved the
+    sheet — ``export_ready`` is true only when there are no
+    errors AND the human approved the sheet. Taste issues (a long
+    opening hold, too many generated shots, an episode too close
+    to the previous ones) are listed as warnings and never block.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -4793,6 +5397,17 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "ship_gate", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if export_check is not None:
+        bundle = export_check
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "export_check must be a dict with a plan")
+        for finding in export_check_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "export_check", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -4817,7 +5432,8 @@ def check_report(board, layers=(), shot_tests=None,
                  six_beat=None, style_crosswalk=None,
                  camera_moves=None, project_truth=None,
                  lyric_story=None, publish_gate=None,
-                 motif_review=None, ship_gate=None) -> dict:
+                 motif_review=None, ship_gate=None,
+                 export_check=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -4857,7 +5473,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 lyric_story=lyric_story,
                                 publish_gate=publish_gate,
                                 motif_review=motif_review,
-                                ship_gate=ship_gate)
+                                ship_gate=ship_gate,
+                                export_check=export_check)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
