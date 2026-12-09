@@ -5131,6 +5131,292 @@ def test_seek_t_rejects_non_bundle():
             seek_t_contract={"plan": {"kind": "nope"}})
 
 
+def _cartoon_timing_good():
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "scene": {"grid": "twos", "fps": 24, "duration": 4.0,
+                  "frame_count": 96},
+        "keys": [{"t": 0.0, "pose": "idle"},
+                 {"t": 0.5, "pose": "crouch"},
+                 {"t": 1.0, "pose": "apex"},
+                 {"t": 2.0, "pose": "land"}],
+        "holds": [{"start": 1.0, "duration": 0.25,
+                   "moving": True}],
+        "smears": [{"t": 0.75, "duration": 0.0833}],
+        "spacings": [{"from": 0.0, "to": 0.5,
+                      "ease": "ease-out"},
+                     {"from": 0.5, "to": 1.0, "ease": "ease-in"},
+                     {"from": 1.0, "to": 2.0,
+                      "ease": "ease-in-out"}],
+        "moves": [{"from": 0.5, "to": 1.0, "distance": 0.6,
+                   "anticipation": True,
+                   "anticipation_t": 0.42}],
+        "accepted": []}
+
+
+def _cartoon_timing_bad():
+    return {
+        "film": {"name": ""},
+        "scene": {"grid": "twos", "fps": 24, "duration": 4.0,
+                  "frame_count": 95},
+        "keys": [{"t": 0.0, "pose": "idle"},
+                 {"t": 0.5, "pose": "crouch"},
+                 {"t": 0.54, "pose": "off"},
+                 {"t": 1.0, "pose": "apex"}],
+        "holds": [{"start": 0.5, "duration": 0.10,
+                   "moving": False},
+                  {"start": 1.0, "duration": 0.04,
+                   "moving": False}],
+        "smears": [{"t": 0.75, "duration": 0.1667},
+                   {"t": 4.5, "duration": 0.0833}],
+        "spacings": [{"from": 0.0, "to": 0.5,
+                      "ease": "ease-out"},
+                     {"from": 0.5, "to": 0.54, "ease": "bounce"}],
+        "moves": [{"from": 0.0, "to": 0.5, "distance": 0.7,
+                   "anticipation": False},
+                  {"from": 0.5, "to": 1.0, "distance": 0.5,
+                   "anticipation": True}],
+        "accepted": [{"code": "cartoon-timing-wrong-code",
+                      "reason": ""},
+                     {"code": "cartoon-timing-nonexistent",
+                      "reason": "ok"}]}
+
+
+def test_cartoon_timing_good_ready():
+    from film_check import (cartoon_timing_check,
+                            cartoon_timing_coverage,
+                            cartoon_timing_plan,
+                            cartoon_timing_report,
+                            cartoon_timing_text)
+    plan = cartoon_timing_plan(_cartoon_timing_good())
+    result = cartoon_timing_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["cartoon_timing_ready"] is True
+    assert result["keys_present"] is True
+    assert result["waived"] == []
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+    assert cartoon_timing_coverage()["total"] == 6
+    report = cartoon_timing_report(plan)
+    assert report["cartoon_timing_ready"] is True
+    assert report["by_code"] == {}
+    assert "cartoon_timing_ready=True" in cartoon_timing_text(plan)
+
+
+def test_cartoon_timing_bad_blocks_twelve_errors():
+    from film_check import (cartoon_timing_check,
+                            cartoon_timing_plan)
+    plan = cartoon_timing_plan(_cartoon_timing_bad())
+    result = cartoon_timing_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 12
+    assert result["warnings"] == 1
+    assert result["cartoon_timing_ready"] is False
+    assert result["keys_present"] is True
+    assert {f["code"] for f in result["findings"]} == {
+        "cartoon-timing-no-film",
+        "cartoon-timing-frame-count",
+        "cartoon-timing-key-off-grid",
+        "cartoon-timing-hold-not-whole",
+        "cartoon-timing-hold-short",
+        "cartoon-timing-smear-length",
+        "cartoon-timing-time-outside",
+        "cartoon-timing-bad-ease",
+        "cartoon-timing-no-spacing",
+        "cartoon-timing-no-anticipation",
+        "cartoon-timing-anticipation-no-time",
+        "cartoon-timing-accept-no-reason",
+        "cartoon-timing-accept-unknown-code"}
+    # The check re-derives findings: the plan's own list is not
+    # trusted — tampering with it must not change the check.
+    plan["findings"] = []
+    assert cartoon_timing_check(plan)["errors"] == 12
+
+
+def test_cartoon_timing_warn_ships_ready():
+    from film_check import (cartoon_timing_check,
+                            cartoon_timing_plan)
+    d = _cartoon_timing_good()
+    d["holds"] = list(d["holds"]) + [
+        {"start": 1.0, "duration": 2.5, "moving": False}]
+    d["moves"] = [dict(d["moves"][0], anticipation_t=None)]
+    result = cartoon_timing_check(cartoon_timing_plan(d))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 2
+    assert result["cartoon_timing_ready"] is True
+    assert result["keys_present"] is True
+    assert result["waived"] == []
+    assert [f["code"] for f in result["findings"]] == [
+        "cartoon-timing-still-hold",
+        "cartoon-timing-anticipation-no-time"]
+
+
+def test_cartoon_timing_no_grid_blocks():
+    from film_check import (cartoon_timing_check,
+                            cartoon_timing_plan)
+    d = _cartoon_timing_good()
+    d["scene"] = dict(d["scene"], grid=None)
+    result = cartoon_timing_check(cartoon_timing_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["cartoon_timing_ready"] is False
+    assert result["findings"][0]["code"] == "cartoon-timing-no-grid"
+
+
+def test_cartoon_timing_no_keys_blocks():
+    from film_check import (cartoon_timing_check,
+                            cartoon_timing_plan)
+    d = _cartoon_timing_good()
+    d["keys"] = []
+    result = cartoon_timing_check(cartoon_timing_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["cartoon_timing_ready"] is False
+    assert result["keys_present"] is False
+    assert result["findings"][0]["code"] == "cartoon-timing-no-keys"
+
+
+def test_cartoon_timing_hold_short_blocks():
+    from film_check import (cartoon_timing_check,
+                            cartoon_timing_plan)
+    d = _cartoon_timing_good()
+    d["holds"] = [{"start": 1.0, "duration": 0.04,
+                   "moving": False}]
+    result = cartoon_timing_check(cartoon_timing_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "cartoon-timing-hold-short"
+    d = _cartoon_timing_good()
+    d["holds"] = [{"start": 1.0, "duration": 0.10,
+                   "moving": False}]
+    result = cartoon_timing_check(cartoon_timing_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "cartoon-timing-hold-not-whole"
+
+
+def test_cartoon_timing_smear_length_blocks():
+    from film_check import (cartoon_timing_check,
+                            cartoon_timing_plan)
+    d = _cartoon_timing_good()
+    d["smears"] = [{"t": 0.75, "duration": 0.1667}]
+    result = cartoon_timing_check(cartoon_timing_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["cartoon_timing_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "cartoon-timing-smear-length"
+
+
+def test_cartoon_timing_mixed_grid_needs_step():
+    from film_check import (cartoon_timing_check,
+                            cartoon_timing_plan)
+    d = {"film": {"name": "dua-reel-v3"},
+         "scene": {"grid": "mixed", "fps": 24, "duration": 2.0,
+                   "frame_count": 48},
+         "keys": [{"t": 0.0, "pose": "idle"},
+                  {"t": 0.5, "pose": "crouch"}],
+         "spacings": [{"from": 0.0, "to": 0.5,
+                       "ease": "ease-out"}],
+         "accepted": []}
+    result = cartoon_timing_check(cartoon_timing_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 2
+    assert all(f["code"] == "cartoon-timing-no-key-step"
+               for f in result["findings"])
+    d["keys"] = [dict(k, step_frames=2) for k in d["keys"]]
+    result = cartoon_timing_check(cartoon_timing_plan(d))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["cartoon_timing_ready"] is True
+
+
+def test_cartoon_timing_no_spacing_blocks():
+    from film_check import (cartoon_timing_check,
+                            cartoon_timing_plan)
+    d = _cartoon_timing_good()
+    d["spacings"] = d["spacings"][:2]
+    result = cartoon_timing_check(cartoon_timing_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "cartoon-timing-no-spacing"
+    d = _cartoon_timing_good()
+    d["spacings"] = [dict(d["spacings"][0]),
+                     dict(d["spacings"][1], ease="bounce"),
+                     dict(d["spacings"][2])]
+    result = cartoon_timing_check(cartoon_timing_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "cartoon-timing-bad-ease"
+
+
+def test_cartoon_timing_no_anticipation_blocks():
+    from film_check import (cartoon_timing_check,
+                            cartoon_timing_plan)
+    d = _cartoon_timing_good()
+    d["moves"] = [dict(d["moves"][0], anticipation=False)]
+    result = cartoon_timing_check(cartoon_timing_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["cartoon_timing_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "cartoon-timing-no-anticipation"
+
+
+def test_cartoon_timing_acceptance_waives_but_keys_gate_ready():
+    from film_check import (cartoon_timing_check,
+                            cartoon_timing_plan)
+    d = _cartoon_timing_good()
+    d["spacings"] = [dict(d["spacings"][0]),
+                     dict(d["spacings"][1], ease="bounce"),
+                     dict(d["spacings"][2])]
+    d["accepted"] = [{"code": "cartoon-timing-bad-ease",
+                      "reason": "the bounce is a deliberate "
+                      "smear-ease for this one cut"}]
+    result = cartoon_timing_check(cartoon_timing_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["cartoon-timing-bad-ease"]
+    assert result["cartoon_timing_ready"] is True
+    # Acceptance waives the error but never the keys: a film
+    # with no keys is not ready even with the finding waived.
+    d = _cartoon_timing_good()
+    d["keys"] = []
+    d["accepted"] = [{"code": "cartoon-timing-no-keys",
+                      "reason": "keys come from the storyboard, "
+                      "not this plan"}]
+    result = cartoon_timing_check(cartoon_timing_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["cartoon-timing-no-keys"]
+    assert result["cartoon_timing_ready"] is False
+    assert result["keys_present"] is False
+
+
+def test_cartoon_timing_wired_good_passes_bad_blocks():
+    from film_check import cartoon_timing_plan
+    plan = cartoon_timing_plan(_cartoon_timing_good())
+    report = check_report(_rel_board(),
+                          cartoon_timing={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = cartoon_timing_plan(_cartoon_timing_bad())
+    report = check_report(_rel_board(),
+                          cartoon_timing={"plan": bad})
+    assert not report["passed"] and report["errors"] == 12
+    assert all(f["rule"] == "cartoon_timing"
+               for f in report["findings"])
+
+
+def test_cartoon_timing_rejects_non_bundle():
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            cartoon_timing={"scene": {}})
+    _raises(ValueError, "not a cartoon_timing_plan dict",
+            check_report, _rel_board(),
+            cartoon_timing={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [
