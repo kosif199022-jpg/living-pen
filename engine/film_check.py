@@ -250,6 +250,14 @@ __all__ = [
     "FILM_PUBLISH_ASPECTS",
     "FILM_PUBLISH_MIN_SHORT_SIDE",
     "FILM_PUBLISH_BLOCKED_LICENCES",
+    # motif review gate (WeftCut model, 2026-12-09).
+    "motif_review_plan",
+    "motif_review_check",
+    "motif_review_report",
+    "motif_review_text",
+    "motif_review_coverage",
+    "MOTIF_REVIEW_GUARANTEES",
+    "MOTIF_KINDS",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -3241,6 +3249,411 @@ def film_publish_gate_coverage():
                  "note": "platform caps are declared, not fetched "
                  "live"}]}
 
+# --- motif review gate (WeftCut model, 2026-12-09) -------------------------
+# A Motif is a code-written animated overlay (lower third, countdown,
+# text FX, clipping set) rendered deterministically frame by frame;
+# agent edits land in a reviewable timeline diff (Changes tab,
+# Approve all / Revert all, diff-marked time ranges); Tacks are
+# time-pinned questions the agent leaves for a human call, which
+# follow the content and flag themselves outdated when it changes.
+# This gate is the model + the contract only; no WeftCut code is
+# copied (MIT).
+MOTIF_KINDS = (
+    "lower_third", "countdown", "text_fx", "headline", "stamp",
+    "paper", "sticker", "custom")
+
+MOTIF_REVIEW_GUARANTEES = (
+    ("motifs", "every overlay is a declared motif with a known "
+     "kind, a span inside the film, and a deterministic render"),
+    ("custom", "a custom motif ships only with a written recipe"),
+    ("diff", "agent edits start from a restore checkpoint and "
+     "every change is listed with kind, span and detail"),
+    ("decision", "the timeline diff is approved or reverted "
+     "before shipping; an approval names its reviewer"),
+    ("tacks", "no open or outdated tack ships; every time-pinned "
+     "question is resolved"),
+    ("review", "a human approved the motif render and the diff; "
+     "auto checks alone never ship"),
+)
+
+
+def _motif_review_num(value, default=None):
+    """A float, or *default* when the value is missing or not a number."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _motif_review_findings(film):
+    """Findings for a normalised motif-review film dict (shared by
+    the plan and the check, so the check re-derives them instead of
+    trusting the plan's own list)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    duration = _motif_review_num(film.get("duration_s"), 0.0) or 0.0
+    if duration <= 0:
+        add("motif-bad-duration", "error",
+            "duration_s is %s, not a positive number" % (duration,),
+            "give the film its rendered duration in seconds",
+            "motifs")
+    ship = bool(film.get("ship", False))
+    seen_names = set()
+    for motif in film.get("motifs", []) or []:
+        motif = motif if isinstance(motif, dict) else {}
+        name = motif.get("name") or "motif"
+        kind = str(motif.get("kind", "") or "")
+        if kind not in MOTIF_KINDS:
+            add("motif-unknown-kind", "error",
+                "motif %r has kind %r, not one of %s"
+                % (name, motif.get("kind"), ", ".join(MOTIF_KINDS)),
+                "use a built-in motif kind or 'custom' with a "
+                "recipe", "motifs")
+        if name in seen_names:
+            add("motif-duplicate-name", "error",
+                "motif name %r is used twice" % (name,),
+                "give every motif its own name", "motifs")
+        seen_names.add(name)
+        start = _motif_review_num(motif.get("start_s"))
+        end = _motif_review_num(motif.get("end_s"))
+        if start is None or end is None or end <= start:
+            add("motif-bad-span", "error",
+                "motif %r spans %s-%s s, not a positive span"
+                % (name, motif.get("start_s"), motif.get("end_s")),
+                "give the motif a start before its end", "motifs")
+        elif duration > 0 and (start < 0 or end > duration):
+            add("motif-outside-film", "error",
+                "motif %r spans %.2f-%.2f s, outside the %.2f s film"
+                % (name, start, end, duration),
+                "keep every motif inside 0..duration_s", "motifs")
+        if motif.get("deterministic") is not True:
+            add("motif-not-deterministic", "error",
+                "motif %r is not deterministic — the same frame "
+                "must always render the same pixels" % (name,),
+                "render the motif from code, frame by frame, with "
+                "no wall-clock or random input", "motifs")
+        if kind == "custom" and not str(
+                motif.get("recipe", "") or "").strip():
+            add("motif-custom-no-recipe", "error",
+                "custom motif %r has no recipe" % (name,),
+                "write the authoring recipe for the custom motif",
+                "custom")
+    diff = film.get("diff")
+    if diff is not None:
+        diff = diff if isinstance(diff, dict) else {}
+        if not diff.get("checkpoint"):
+            add("motif-diff-no-checkpoint", "error",
+                "agent edits have no restore checkpoint",
+                "take a one-click-restore checkpoint before the "
+                "agent edits the timeline", "diff")
+        for change in diff.get("changes", []) or []:
+            change = change if isinstance(change, dict) else {}
+            ckind = str(change.get("kind", "") or "")
+            if ckind not in ("added", "removed", "modified"):
+                add("motif-diff-unknown-kind", "error",
+                    "change %r has kind %r, not added/removed/"
+                    "modified" % (change.get("detail"),
+                                  change.get("kind")),
+                    "mark every change added, removed or modified",
+                    "diff")
+            cstart = _motif_review_num(change.get("start_s"))
+            cend = _motif_review_num(change.get("end_s"))
+            if cstart is None or cend is None or cend <= cstart:
+                add("motif-diff-bad-span", "error",
+                    "change %r spans %s-%s s, not a positive span"
+                    % (change.get("detail"), change.get("start_s"),
+                       change.get("end_s")),
+                    "give the change a start before its end", "diff")
+            elif duration > 0 and (cstart < 0 or cend > duration):
+                add("motif-diff-outside", "error",
+                    "change %r spans %.2f-%.2f s, outside the %.2f s "
+                    "film" % (change.get("detail"), cstart, cend,
+                              duration),
+                    "keep every change inside 0..duration_s", "diff")
+            if not str(change.get("detail", "") or "").strip():
+                add("motif-diff-no-detail", "error",
+                    "a change names no detail",
+                    "say what the change did, before and after",
+                    "diff")
+        decision = diff.get("decision")
+        if decision is None:
+            if ship:
+                add("motif-diff-undecided", "error",
+                    "shipping requested with the timeline diff "
+                    "neither approved nor reverted",
+                    "approve all or revert all before shipping",
+                    "decision")
+            else:
+                add("motif-diff-pending", "warning",
+                    "the timeline diff is neither approved nor "
+                    "reverted yet",
+                    "approve all or revert all before shipping",
+                    "decision")
+        elif decision == "approved":
+            if not str(diff.get("reviewer", "") or "").strip():
+                add("motif-diff-no-reviewer", "warning",
+                    "the diff was approved but names no reviewer",
+                    "record who approved the diff", "decision")
+        elif decision == "reverted":
+            pass
+        else:
+            add("motif-diff-bad-decision", "error",
+                "diff decision %r is not approved/reverted"
+                % (decision,),
+                "decide the diff: approve all or revert all",
+                "decision")
+    for tack in film.get("tacks", []) or []:
+        tack = tack if isinstance(tack, dict) else {}
+        text = tack.get("text") or "tack"
+        status = str(tack.get("status", "") or "")
+        if tack.get("outdated"):
+            add("motif-tack-outdated", "error",
+                "tack %r is outdated — the content under it changed"
+                % (text,),
+                "re-answer the tack against the new content",
+                "tacks")
+        elif status == "open":
+            add("motif-tack-open", "error",
+                "tack %r is still open — the agent waits on a "
+                "human call" % (text,),
+                "answer the tack or resolve it before shipping",
+                "tacks")
+        elif status == "answered":
+            add("motif-tack-unresolved", "warning",
+                "tack %r is answered but not resolved" % (text,),
+                "confirm the agent acted on the answer and resolve "
+                "the tack", "tacks")
+        elif status == "resolved":
+            pass
+        else:
+            add("motif-tack-unknown-status", "error",
+                "tack %r has status %r, not open/answered/resolved"
+                % (text, tack.get("status")),
+                "mark the tack open, answered or resolved", "tacks")
+        tstart = _motif_review_num(tack.get("start_s"))
+        tend = _motif_review_num(tack.get("end_s"))
+        if tstart is None or tend is None or tend <= tstart:
+            add("motif-tack-bad-span", "error",
+                "tack %r spans %s-%s s, not a positive span"
+                % (text, tack.get("start_s"), tack.get("end_s")),
+                "pin the tack to the stretch of time it covers",
+                "tacks")
+        elif duration > 0 and (tstart < 0 or tend > duration):
+            add("motif-tack-outside", "error",
+                "tack %r spans %.2f-%.2f s, outside the %.2f s film"
+                % (text, tstart, tend, duration),
+                "keep every tack inside 0..duration_s", "tacks")
+    review = film.get("review")
+    review_approved = False
+    if review is None:
+        if ship:
+            add("motif-review-missing", "error",
+                "shipping requested with no human review of the "
+                "motifs and the diff",
+                "a human must look at the motif render and the diff "
+                "and approve them before shipping", "review")
+        else:
+            add("motif-review-pending", "warning",
+                "no human review yet — auto checks alone never ship",
+                "look at the motif render and the diff and approve "
+                "them before shipping", "review")
+    else:
+        review = review if isinstance(review, dict) else {}
+        review_approved = bool(review.get("approved", False))
+        if not review_approved:
+            add("motif-review-not-approved", "error",
+                "human review did not approve the motifs and the "
+                "diff",
+                "fix what the reviewer flagged and re-review",
+                "review")
+        elif not str(review.get("reviewer", "") or "").strip():
+            add("motif-review-no-reviewer", "warning",
+                "review approved but names no reviewer",
+                "record who approved the motifs and the diff",
+                "review")
+    return findings
+
+
+def _motif_review_normalise(film):
+    """Normalise a raw film dict into the plan's stored shape;
+    findings are computed from this shape, never from the raw dict,
+    so the check can re-derive them."""
+    if not isinstance(film, dict):
+        raise ValueError("film must be a dict")
+    motifs = []
+    for m in film.get("motifs", []) or []:
+        m = m if isinstance(m, dict) else {}
+        motifs.append({
+            "name": m.get("name"),
+            "kind": m.get("kind"),
+            "start_s": _motif_review_num(m.get("start_s")),
+            "end_s": _motif_review_num(m.get("end_s")),
+            "deterministic": m.get("deterministic"),
+            "recipe": m.get("recipe")})
+    diff = film.get("diff")
+    if isinstance(diff, dict):
+        changes = []
+        for c in diff.get("changes", []) or []:
+            c = c if isinstance(c, dict) else {}
+            changes.append({
+                "kind": c.get("kind"),
+                "start_s": _motif_review_num(c.get("start_s")),
+                "end_s": _motif_review_num(c.get("end_s")),
+                "detail": c.get("detail")})
+        diff = {"checkpoint": bool(diff.get("checkpoint", False)),
+                "changes": changes,
+                "decision": diff.get("decision"),
+                "reviewer": diff.get("reviewer")}
+    else:
+        diff = None
+    tacks = []
+    for t in film.get("tacks", []) or []:
+        t = t if isinstance(t, dict) else {}
+        tacks.append({
+            "text": t.get("text"),
+            "start_s": _motif_review_num(t.get("start_s")),
+            "end_s": _motif_review_num(t.get("end_s")),
+            "status": t.get("status"),
+            "outdated": bool(t.get("outdated", False))})
+    review = film.get("review")
+    if isinstance(review, dict):
+        review = {"approved": bool(review.get("approved", False)),
+                  "reviewer": review.get("reviewer"),
+                  "notes": review.get("notes")}
+    else:
+        review = None
+    return {
+        "duration_s": _motif_review_num(
+            film.get("duration_s"), 0.0) or 0.0,
+        "motifs": motifs,
+        "diff": diff,
+        "tacks": tacks,
+        "review": review,
+        "ship": bool(film.get("ship", False))}
+
+
+def motif_review_plan(film, ship=None):
+    """Plan the motif review gate for a film with code-written
+    overlays and agent edits (WeftCut model: Motifs + timeline
+    diff + Tacks).
+
+    ``film`` is a dict: {"duration_s", "motifs": [{"name", "kind":
+    lower_third/countdown/text_fx/headline/stamp/paper/sticker/
+    custom, "start_s", "end_s", "deterministic": bool, "recipe"
+    (custom only)}], "diff": {"checkpoint": bool, "changes":
+    [{"kind": added/removed/modified, "start_s", "end_s",
+    "detail"}], "decision": approved/reverted/None, "reviewer"},
+    "tacks": [{"text", "start_s", "end_s", "status": open/
+    answered/resolved, "outdated": bool}], "review": {"approved":
+    bool, "reviewer", "notes"}, "ship": bool}. ``ship`` here
+    overrides the film's own flag. Errors block shipping;
+    warnings do not. ``ship_ready`` is true only when there are
+    no errors AND a human approved the motif render and the diff
+    — auto checks alone never ship.
+    """
+    normalised = _motif_review_normalise(film)
+    if ship is not None:
+        normalised["ship"] = bool(ship)
+    findings = _motif_review_findings(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    review = normalised["review"]
+    review_approved = bool(review and review.get("approved", False))
+    normalised.update({
+        "kind": "motif_review", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0,
+        "ship_ready": errors == 0 and review_approved})
+    return normalised
+
+
+def motif_review_check(plan):
+    """Validate a :func:`motif_review_plan` dict; findings are
+    re-derived from the stored film, never trusted from the plan's
+    own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "motif_review":
+        raise ValueError("not a motif_review_plan dict")
+    findings = _motif_review_findings(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    review = plan.get("review")
+    review_approved = bool(review and review.get("approved", False))
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "ship_ready": errors == 0 and review_approved,
+            "coverage": motif_review_coverage()}
+
+
+def motif_review_report(plan):
+    """Gate result + per-code counts for one motif-review plan."""
+    result = motif_review_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = motif_review_text(plan)
+    return result
+
+
+def motif_review_text(plan):
+    """One-line summary + one line per finding."""
+    result = motif_review_check(plan)
+    lines = ["motif review: %d error(s), %d warning(s), "
+             "ship_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["ship_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def motif_review_coverage():
+    """The six motif-review guarantees, all enforced by this gate,
+    plus the honest pipeline coverage behind them: the gate checks
+    the declared motifs, the diff, the tacks and the human review;
+    it does not re-render frames to prove pixel-identical output
+    (frame re-render stays outside), and a restore checkpoint is
+    declared, not exercised."""
+    return {"total": len(MOTIF_REVIEW_GUARANTEES),
+            "enforced": len(MOTIF_REVIEW_GUARANTEES),
+            "guarantees": [g[0] for g in MOTIF_REVIEW_GUARANTEES],
+            "pipeline": [
+                {"stage": "motifs", "status": "covered",
+                 "note": "every overlay is a declared motif with a "
+                 "known kind, a span inside the film and a "
+                 "deterministic render"},
+                {"stage": "custom", "status": "covered",
+                 "note": "a custom motif ships only with a written "
+                 "recipe"},
+                {"stage": "diff", "status": "covered",
+                 "note": "agent edits start from a restore "
+                 "checkpoint and every change names kind, span and "
+                 "detail"},
+                {"stage": "decision", "status": "covered",
+                 "note": "the diff is approved or reverted before "
+                 "shipping; an approval names its reviewer"},
+                {"stage": "tacks", "status": "covered",
+                 "note": "no open or outdated tack ships; every "
+                 "time-pinned question is resolved"},
+                {"stage": "review", "status": "covered",
+                 "note": "a human must approve the motif render "
+                 "and the diff; auto checks alone never ship"},
+                {"stage": "render", "status": "new",
+                 "note": "the gate trusts declared determinism; "
+                 "re-rendering frames to prove the same frame "
+                 "always yields the same pixels is not in the Pen "
+                 "yet"},
+                {"stage": "checkpoint_restore", "status": "new",
+                 "note": "the checkpoint is declared, not "
+                 "exercised — restoring from it is not verified "
+                 "by this gate"}]}
 
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
@@ -3260,7 +3673,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      lyric_align=None, motion_principles=None,
                      six_beat=None, style_crosswalk=None,
                      camera_moves=None, project_truth=None,
-                     lyric_story=None, publish_gate=None):
+                     lyric_story=None, publish_gate=None,
+                     motif_review=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -3502,6 +3916,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
     title, a bad aspect, no audio, an unlicensed asset, words
     without captions, or a publish without a human review blocks
     publishing.
+    ``motif_review`` is a dict with a ``plan`` (a
+    :func:`motif_review_plan` dict); when given, the motif review
+    gate applies: every overlay is a declared motif with a known
+    kind, a span inside the film and a deterministic render, a
+    custom motif ships only with a written recipe, agent edits
+    start from a restore checkpoint and every change names its
+    kind, span and detail, the timeline diff is approved or
+    reverted before shipping, no open or outdated tack ships, and
+    a human approved the motif render and the diff — ``ship_ready``
+    is true only when there are no errors AND the human review
+    passed. An unknown motif kind, a non-deterministic motif, a
+    diff without a checkpoint, an undecided diff, an open tack, or
+    a ship without a human review blocks shipping.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -3875,6 +4302,17 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "publish_gate", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if motif_review is not None:
+        bundle = motif_review
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "motif_review must be a dict with a plan")
+        for finding in motif_review_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "motif_review", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -3898,7 +4336,8 @@ def check_report(board, layers=(), shot_tests=None,
                  lyric_align=None, motion_principles=None,
                  six_beat=None, style_crosswalk=None,
                  camera_moves=None, project_truth=None,
-                 lyric_story=None, publish_gate=None) -> dict:
+                 lyric_story=None, publish_gate=None,
+                 motif_review=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -3936,7 +4375,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 camera_moves=camera_moves,
                                 project_truth=project_truth,
                                 lyric_story=lyric_story,
-                                publish_gate=publish_gate)
+                                publish_gate=publish_gate,
+                                motif_review=motif_review)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

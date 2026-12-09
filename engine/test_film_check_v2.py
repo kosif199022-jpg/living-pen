@@ -3190,6 +3190,226 @@ def test_film_publish_gate_rejects_non_bundle():
             publish_gate={"plan": {"kind": "nope"}})
 
 
+def _motif_review_good_film():
+    return {
+        "duration_s": 8.0,
+        "motifs": [{"name": "title", "kind": "lower_third",
+                    "start_s": 0.0, "end_s": 3.0,
+                    "deterministic": True},
+                   {"name": "count", "kind": "countdown",
+                    "start_s": 5.0, "end_s": 8.0,
+                    "deterministic": True}],
+        "diff": {"checkpoint": True,
+                 "changes": [{"kind": "modified", "start_s": 0.0,
+                              "end_s": 3.0,
+                              "detail": "retimed lower third"},
+                             {"kind": "added", "start_s": 5.0,
+                              "end_s": 8.0,
+                              "detail": "added countdown"}],
+                 "decision": "approved",
+                 "reviewer": "director"},
+        "tacks": [{"text": "font size?", "start_s": 2.0,
+                   "end_s": 4.0, "status": "resolved"}],
+        "review": {"approved": True, "reviewer": "director"},
+        "ship": True}
+
+
+def _motif_review_bad_film():
+    return {
+        "duration_s": 8.0,
+        "motifs": [{"name": "title", "kind": "sparkle",
+                    "start_s": 0.0, "end_s": 2.0,
+                    "deterministic": True},
+                   {"name": "title", "kind": "lower_third",
+                    "start_s": 1.0, "end_s": 1.0,
+                    "deterministic": True},
+                   {"name": "count", "kind": "countdown",
+                    "start_s": 9.0, "end_s": 12.0,
+                    "deterministic": False},
+                   {"name": "fx", "kind": "custom",
+                    "start_s": 0.0, "end_s": 1.0,
+                    "deterministic": True}],
+        "diff": {"checkpoint": False,
+                 "changes": [{"kind": "moved", "start_s": 0.0,
+                              "end_s": 1.0, "detail": "slide left"},
+                             {"kind": "added", "start_s": 2.0,
+                              "end_s": 2.0, "detail": "new title"},
+                             {"kind": "removed", "start_s": 7.0,
+                              "end_s": 9.0, "detail": "old stamp"},
+                             {"kind": "modified", "start_s": 0.0,
+                              "end_s": 1.0}],
+                 "decision": None},
+        "tacks": [{"text": "which font?", "start_s": 0.0,
+                   "end_s": 1.0, "status": "open"},
+                  {"text": "ok?", "start_s": 1.0, "end_s": 2.0,
+                   "status": "resolved", "outdated": True},
+                  {"text": "timing?", "start_s": 3.0, "end_s": 2.0,
+                   "status": "answered"},
+                  {"text": "hmm", "start_s": 0.0, "end_s": 1.0,
+                   "status": "waiting"}],
+        "review": None,
+        "ship": True}
+
+
+def test_motif_review_good_ships_ready():
+    from film_check import (motif_review_check,
+                            motif_review_coverage,
+                            motif_review_plan,
+                            motif_review_report,
+                            motif_review_text)
+    plan = motif_review_plan(_motif_review_good_film())
+    result = motif_review_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["ship_ready"] is True
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+    assert motif_review_coverage()["total"] == 6
+    report = motif_review_report(plan)
+    assert report["ship_ready"] is True
+    assert report["by_code"] == {}
+    assert "ship_ready=True" in motif_review_text(plan)
+
+
+def test_motif_review_bad_blocks_seventeen_errors():
+    from film_check import (motif_review_check,
+                            motif_review_plan)
+    plan = motif_review_plan(_motif_review_bad_film())
+    result = motif_review_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 17
+    assert result["warnings"] == 1
+    assert result["ship_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "motif-unknown-kind", "motif-duplicate-name",
+        "motif-bad-span", "motif-outside-film",
+        "motif-not-deterministic", "motif-custom-no-recipe",
+        "motif-diff-no-checkpoint", "motif-diff-unknown-kind",
+        "motif-diff-bad-span", "motif-diff-outside",
+        "motif-diff-no-detail", "motif-diff-undecided",
+        "motif-tack-open", "motif-tack-outdated",
+        "motif-tack-bad-span", "motif-tack-unknown-status",
+        "motif-review-missing", "motif-tack-unresolved"}
+    # The check re-derives findings: the plan's own list is not
+    # trusted — tampering with it must not change the check.
+    plan["findings"] = []
+    assert motif_review_check(plan)["errors"] == 17
+
+
+def test_motif_review_warn_ships_ready():
+    from film_check import (motif_review_check,
+                            motif_review_plan)
+    film = _motif_review_good_film()
+    film["motifs"].append({"name": "burst", "kind": "custom",
+                           "start_s": 4.0, "end_s": 5.0,
+                           "deterministic": True,
+                           "recipe": "code: 12-frame gold burst"})
+    film["diff"]["reviewer"] = ""
+    film["tacks"] = [{"text": "font size?", "start_s": 2.0,
+                      "end_s": 4.0, "status": "answered"}]
+    result = motif_review_check(motif_review_plan(film))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 2
+    assert result["ship_ready"] is True
+    assert [f["code"] for f in result["findings"]] == [
+        "motif-diff-no-reviewer", "motif-tack-unresolved"]
+
+
+def test_motif_review_bad_duration():
+    from film_check import (motif_review_check,
+                            motif_review_plan)
+    film = _motif_review_good_film()
+    film["duration_s"] = 0
+    result = motif_review_check(motif_review_plan(film))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["ship_ready"] is False
+    assert result["findings"][0]["code"] == "motif-bad-duration"
+
+
+def test_motif_review_pending_warns_not_ready():
+    from film_check import (motif_review_check,
+                            motif_review_plan)
+    film = _motif_review_good_film()
+    film["review"] = None
+    film["ship"] = False
+    result = motif_review_check(motif_review_plan(film))
+    assert result["ok"] is True
+    assert result["warnings"] == 1
+    assert result["ship_ready"] is False
+    assert result["findings"][0]["code"] == "motif-review-pending"
+
+
+def test_motif_review_missing_blocks_ship():
+    from film_check import (motif_review_check,
+                            motif_review_plan)
+    film = _motif_review_good_film()
+    film["review"] = None
+    film["ship"] = True
+    result = motif_review_check(motif_review_plan(film))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["ship_ready"] is False
+    assert result["findings"][0]["code"] == "motif-review-missing"
+
+
+def test_motif_review_diff_pending_warns():
+    from film_check import (motif_review_check,
+                            motif_review_plan)
+    film = _motif_review_good_film()
+    film["diff"]["decision"] = None
+    film["ship"] = False
+    result = motif_review_check(motif_review_plan(film))
+    assert result["ok"] is True
+    assert result["warnings"] == 1
+    # A pending diff is only a warning: the human review passed
+    # and there are no errors, so the film stays ship-ready.
+    assert result["ship_ready"] is True
+    assert result["findings"][0]["code"] == "motif-diff-pending"
+
+
+def test_motif_review_tack_outdated_blocks():
+    from film_check import (motif_review_check,
+                            motif_review_plan)
+    film = _motif_review_good_film()
+    film["tacks"] = [{"text": "ok?", "start_s": 1.0, "end_s": 2.0,
+                      "status": "resolved", "outdated": True}]
+    result = motif_review_check(motif_review_plan(film))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["ship_ready"] is False
+    assert result["findings"][0]["code"] == "motif-tack-outdated"
+
+
+def test_motif_review_wired_good_passes_bad_blocks():
+    from film_check import motif_review_plan
+    good = motif_review_plan(_motif_review_good_film())
+    report = check_report(_rel_board(), motif_review={"plan": good})
+    assert report["passed"] and report["errors"] == 0
+    assert report["warnings"] == 0
+    bad = motif_review_plan(_motif_review_bad_film())
+    report = check_report(_rel_board(), motif_review={"plan": bad})
+    assert not report["passed"] and report["errors"] == 17
+    assert report["warnings"] == 1
+    assert all(f["rule"] == "motif_review"
+               for f in report["findings"])
+    assert any("motif-diff-no-checkpoint" in f["message"]
+               for f in report["findings"])
+    assert any("motif-tack-open" in f["message"]
+               for f in report["findings"])
+
+
+def test_motif_review_rejects_non_bundle():
+    from film_check import motif_review_plan
+    plan = motif_review_plan(_motif_review_good_film())
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            motif_review={"film": {}})
+    _raises(ValueError, "not a motif_review_plan dict",
+            check_report, _rel_board(),
+            motif_review={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

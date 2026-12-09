@@ -41,6 +41,12 @@ from film_check import (
     film_publish_gate_report,
     film_publish_gate_text,
     FILM_PUBLISH_GATE_GUARANTEES,
+    motif_review_check,
+    motif_review_coverage,
+    motif_review_plan,
+    motif_review_report,
+    motif_review_text,
+    MOTIF_REVIEW_GUARANTEES,
     render_oracle_check,
     render_oracle_plan,
     render_oracle_report,
@@ -1486,6 +1492,109 @@ def warn_film_publish_gate():
         "publish": False})
     return {"plan": plan}
 
+
+def good_motif_review():
+    """A ship-ready dua reel: a deterministic lower third 0-3 s
+    and a countdown 5-8 s, a checkpointed diff with two listed
+    changes approved by the director, one resolved tack, and a
+    human review approved by the director. 0 findings,
+    ship_ready=True, SHIPS."""
+    plan = motif_review_plan({
+        "duration_s": 8.0,
+        "motifs": [{"name": "title", "kind": "lower_third",
+                    "start_s": 0.0, "end_s": 3.0,
+                    "deterministic": True},
+                   {"name": "count", "kind": "countdown",
+                    "start_s": 5.0, "end_s": 8.0,
+                    "deterministic": True}],
+        "diff": {"checkpoint": True,
+                 "changes": [{"kind": "modified", "start_s": 0.0,
+                              "end_s": 3.0,
+                              "detail": "retimed lower third"},
+                             {"kind": "added", "start_s": 5.0,
+                              "end_s": 8.0,
+                              "detail": "added countdown"}],
+                 "decision": "approved",
+                 "reviewer": "director"},
+        "tacks": [{"text": "font size?", "start_s": 2.0,
+                   "end_s": 4.0, "status": "resolved"}],
+        "review": {"approved": True, "reviewer": "director"},
+        "ship": True})
+    return {"plan": plan}
+
+
+def bad_motif_review():
+    """Seventeen errors + one warning: an unknown motif kind, a
+    duplicated motif name with a zero-length span, a countdown
+    that runs past the film and is not deterministic, a custom
+    motif with no recipe, a diff with no checkpoint, a change of
+    unknown kind, a zero-length change, a change past the film, a
+    change with no detail, an undecided diff, an open tack, an
+    outdated tack, an answered tack with a reversed span, a tack
+    of unknown status, and a ship requested with no human review.
+    BLOCKED."""
+    plan = motif_review_plan({
+        "duration_s": 8.0,
+        "motifs": [{"name": "title", "kind": "sparkle",
+                    "start_s": 0.0, "end_s": 2.0,
+                    "deterministic": True},
+                   {"name": "title", "kind": "lower_third",
+                    "start_s": 1.0, "end_s": 1.0,
+                    "deterministic": True},
+                   {"name": "count", "kind": "countdown",
+                    "start_s": 9.0, "end_s": 12.0,
+                    "deterministic": False},
+                   {"name": "fx", "kind": "custom",
+                    "start_s": 0.0, "end_s": 1.0,
+                    "deterministic": True}],
+        "diff": {"checkpoint": False,
+                 "changes": [{"kind": "moved", "start_s": 0.0,
+                              "end_s": 1.0, "detail": "slide left"},
+                             {"kind": "added", "start_s": 2.0,
+                              "end_s": 2.0, "detail": "new title"},
+                             {"kind": "removed", "start_s": 7.0,
+                              "end_s": 9.0, "detail": "old stamp"},
+                             {"kind": "modified", "start_s": 0.0,
+                              "end_s": 1.0}],
+                 "decision": None},
+        "tacks": [{"text": "which font?", "start_s": 0.0,
+                   "end_s": 1.0, "status": "open"},
+                  {"text": "ok?", "start_s": 1.0, "end_s": 2.0,
+                   "status": "resolved", "outdated": True},
+                  {"text": "timing?", "start_s": 3.0, "end_s": 2.0,
+                   "status": "answered"},
+                  {"text": "hmm", "start_s": 0.0, "end_s": 1.0,
+                   "status": "waiting"}],
+        "review": None,
+        "ship": True})
+    return {"plan": plan}
+
+
+def warn_motif_review():
+    """Two warnings, still ships: the diff was approved but names
+    no reviewer, and one tack is answered but not resolved — while
+    the custom motif carries its written recipe.
+    ship_ready=True."""
+    plan = motif_review_plan({
+        "duration_s": 8.0,
+        "motifs": [{"name": "title", "kind": "lower_third",
+                    "start_s": 0.0, "end_s": 3.0,
+                    "deterministic": True},
+                   {"name": "burst", "kind": "custom",
+                    "start_s": 4.0, "end_s": 5.0,
+                    "deterministic": True,
+                    "recipe": "code: 12-frame gold star burst"}],
+        "diff": {"checkpoint": True,
+                 "changes": [{"kind": "modified", "start_s": 0.0,
+                              "end_s": 3.0,
+                              "detail": "retimed lower third"}],
+                 "decision": "approved",
+                 "reviewer": ""},
+        "tacks": [{"text": "font size?", "start_s": 2.0,
+                   "end_s": 4.0, "status": "answered"}],
+        "review": {"approved": True, "reviewer": "director"},
+        "ship": True})
+    return {"plan": plan}
 
 def bad_arabic_shaping():
     """The same set with two lies planted: سلام is expected to shape
@@ -2964,6 +3073,105 @@ def _draw_film_publish_gate_sheet(good, bad):
                    fill=(46, 160, 67))
     return sheet
 
+
+def _draw_motif_review_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the motifs, diff,
+    tacks and review lines, then the findings. The good dua reel
+    ships clean; the bad panel plants seventeen errors and one
+    warning. Panel height 780 fits all eighteen findings plus
+    the summary line."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - motif-ready dua reel, SHIPS"),
+             (bad, "BAD - 17 motif errors + 1 warning, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = motif_review_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               "%.1f s, %d motif(s), %d tack(s)"
+               % (plan["duration_s"], len(plan["motifs"]),
+                  len(plan["tacks"])),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in MOTIF_REVIEW_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "motifs: %s"
+                   % (", ".join("%s:%s" % (m["name"], m["kind"])
+                                for m in plan["motifs"]) or "none"),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        diff = plan["diff"]
+        d.text((ox + 16, y),
+               "diff: checkpoint=%s, %d change(s), decision=%s"
+               % (bool(diff and diff["checkpoint"]),
+                  len(diff["changes"]) if diff else 0,
+                  diff["decision"] if diff else "none"),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "tacks: %s"
+                   % (", ".join("%s:%s" % (t["text"], t["status"])
+                                for t in plan["tacks"]) or "none"),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        review = plan["review"]
+        d.text((ox + 16, y),
+               "review: %s"
+               % ("approved by %s" % review["reviewer"]
+                  if review and review["approved"]
+                  and review["reviewer"]
+                  else "approved" if review and review["approved"]
+                  else "not approved" if review
+                  else "none"),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "ship_ready=%s" % result["ship_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: the motifs and the diff are "
+                   "reviewed.",
+                   fill=(46, 160, 67))
+    return sheet
 
 def _draw_shot_frame_contract_sheet(good, bad):
     """Three probe frames as thumbnails, the five probe hashes, then
@@ -5029,6 +5237,85 @@ def main():
     gate_sheet_path = os.path.join(
         OUT_DIR, "film_publish_gate_sheet.png")
     gate_sheet.save(gate_sheet_path)
+    # Section 35: the motif review gate (WeftCut model) — a film
+    # ships only when its code-written overlays are declared
+    # motifs with known kinds, spans inside the film and
+    # deterministic renders, custom motifs carry a recipe, agent
+    # edits start from a restore checkpoint with every change
+    # listed, the timeline diff is approved or reverted, no open
+    # or outdated tack ships, and a human approved the motif
+    # render and the diff. The good dua reel ships clean; the bad
+    # one plants seventeen errors and one warning; a third case
+    # ships with two warnings — an approved diff with no reviewer
+    # named and an answered-but-unresolved tack.
+    motif_good = good_motif_review()
+    motif_bad = bad_motif_review()
+    motif_warn = warn_motif_review()
+    print(motif_review_text(motif_good["plan"]))
+    print()
+    print(motif_review_text(motif_bad["plan"]))
+    print()
+    print(motif_review_text(motif_warn["plan"]))
+    motif_good_result = motif_review_check(motif_good["plan"])
+    assert motif_good_result["ok"] is True
+    assert motif_good_result["warnings"] == 0
+    assert motif_good_result["ship_ready"] is True
+    assert (motif_good_result["coverage"]["total"],
+            motif_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_motif_result = motif_review_check(motif_bad["plan"])
+    assert bad_motif_result["errors"] == 17
+    assert bad_motif_result["warnings"] == 1
+    assert bad_motif_result["ship_ready"] is False
+    assert {f["code"] for f in bad_motif_result["findings"]} == {
+        "motif-unknown-kind",
+        "motif-duplicate-name",
+        "motif-bad-span",
+        "motif-outside-film",
+        "motif-not-deterministic",
+        "motif-custom-no-recipe",
+        "motif-diff-no-checkpoint",
+        "motif-diff-unknown-kind",
+        "motif-diff-bad-span",
+        "motif-diff-outside",
+        "motif-diff-no-detail",
+        "motif-diff-undecided",
+        "motif-tack-open",
+        "motif-tack-outdated",
+        "motif-tack-bad-span",
+        "motif-tack-unknown-status",
+        "motif-review-missing",
+        "motif-tack-unresolved"}
+    warn_motif_result = motif_review_check(motif_warn["plan"])
+    assert warn_motif_result["ok"] is True
+    assert warn_motif_result["warnings"] == 2
+    assert warn_motif_result["ship_ready"] is True
+    assert [f["code"] for f in warn_motif_result["findings"]] == [
+        "motif-diff-no-reviewer",
+        "motif-tack-unresolved"]
+    motif_wired = check_report(board, layers,
+                               motif_review=motif_good)
+    assert motif_wired["passed"] and motif_wired["errors"] == 0
+    motif_wired_bad = check_report(board, layers,
+                                   motif_review=motif_bad)
+    assert not motif_wired_bad["passed"] \
+        and motif_wired_bad["errors"] == 17
+    assert all(f["rule"] == "motif_review"
+               for f in motif_wired_bad["findings"])
+    motif_reports = {
+        "good": motif_review_report(motif_good["plan"]),
+        "bad": motif_review_report(motif_bad["plan"]),
+        "warn": motif_review_report(motif_warn["plan"]),
+    }
+    motif_report_path = os.path.join(
+        OUT_DIR, "film_motif_review_report.json")
+    with open(motif_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(motif_reports, fh, indent=2, ensure_ascii=False)
+    print("motif review report:", motif_report_path)
+    motif_sheet = _draw_motif_review_sheet(motif_good, motif_bad)
+    motif_sheet_path = os.path.join(
+        OUT_DIR, "film_motif_review_sheet.png")
+    motif_sheet.save(motif_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -5084,7 +5371,9 @@ def main():
                  story_report_path,
                  story_sheet_path,
                  gate_report_path,
-                 gate_sheet_path):
+                 gate_sheet_path,
+                 motif_report_path,
+                 motif_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
