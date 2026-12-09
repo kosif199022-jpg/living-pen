@@ -149,6 +149,11 @@ __all__ = [
     "six_beat_check",
     "six_beat_report",
     "six_beat_text",
+    "project_truth_plan",
+    "project_truth_check",
+    "project_truth_report",
+    "project_truth_text",
+    "project_truth_coverage",
     "data_block_variant_plan",
     "finish_package_plan",
     "reel_script_lint_plan",
@@ -19628,6 +19633,430 @@ def six_beat_text(plan):
              % (result["beats"], result["duration"], result["errors"],
                 result["warnings"],
                 "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+# --- project truth (cocut model, MIT -- model + rules only, no code copied) --
+# siennachen2002/cocut keeps one versioned project.json as the single
+# source of truth: the editor, the CLI and the MCP server all read and
+# write the same file with atomic writes, every change from anyone is an
+# undoable snapshot, generated clips split into separately editable
+# layers, and text clips carry per-word times in the manifest. The Pen's
+# film project manifest is the same idea for code-drawn films: one
+# versioned dict names every shot, text clip and export setting, and
+# this gate checks the manifest is complete, consistent and snapshotted
+# before anything renders from it.
+PROJECT_TRUTH_GUARANTEES = (
+    {"id": "single-source",
+     "title": "Single source of truth",
+     "rule": "one versioned manifest names every shot, text clip "
+             "and export setting"},
+    {"id": "atomic-snapshots",
+     "title": "Atomic snapshots",
+     "rule": "every saved state is a versioned snapshot with a "
+             "timestamp and a sha256 of the manifest"},
+    {"id": "undoable-agent-edits",
+     "title": "Undoable agent edits",
+     "rule": "every agent-edited shot names the edit version and a "
+             "snapshot at or after it exists"},
+    {"id": "split-generated-layers",
+     "title": "Split generated layers",
+     "rule": "a generated clip names its template and its separately "
+             "editable layers"},
+    {"id": "word-times",
+     "title": "Word times in the manifest",
+     "rule": "a text clip carries per-word times inside its shot, "
+             "or declares it has none"},
+    {"id": "export-loudness",
+     "title": "Declared export loudness",
+     "rule": "the export declares its format and its loudness target"},
+)
+PROJECT_TRUTH_SHOT_KINDS = ("video", "image", "generated", "audio",
+                            "text")
+PROJECT_TRUTH_LUFS = -14.0
+PROJECT_TRUTH_LUFS_MIN = -16.0
+PROJECT_TRUTH_LUFS_MAX = -14.0
+PROJECT_TRUTH_EPS_S = 1e-9
+
+
+def project_truth_coverage():
+    """The six cocut guarantees, all enforced by this gate."""
+    return {"total": len(PROJECT_TRUTH_GUARANTEES),
+            "enforced": len(PROJECT_TRUTH_GUARANTEES),
+            "guarantees": [g["id"] for g in PROJECT_TRUTH_GUARANTEES]}
+
+
+def _project_truth_normalise(project):
+    if not isinstance(project, dict):
+        raise ValueError("project must be a dict")
+    shots = []
+    for i, raw in enumerate(project.get("shots") or ()):
+        raw = raw if isinstance(raw, dict) else {}
+        try:
+            start = float(raw.get("start_s", 0.0))
+            duration = float(raw.get("duration_s", 0.0))
+        except (TypeError, ValueError):
+            raise ValueError(
+                "shot %d: start_s and duration_s must be numbers"
+                % (i + 1))
+        shots.append({
+            "id": str(raw.get("id", "")),
+            "start_s": start,
+            "duration_s": duration,
+            "source": str(raw.get("source", "")),
+            "kind": str(raw.get("kind", "video")),
+            "edited_by": str(raw.get("edited_by", "human")),
+            "edited_version": raw.get("edited_version"),
+            "template": str(raw.get("template", "")),
+            "layers": list(raw.get("layers") or ()),
+        })
+    texts = []
+    for i, raw in enumerate(project.get("text_clips") or ()):
+        raw = raw if isinstance(raw, dict) else {}
+        words = []
+        for j, wraw in enumerate(raw.get("words") or ()):
+            wraw = wraw if isinstance(wraw, dict) else {}
+            try:
+                wstart = float(wraw.get("start_s", 0.0))
+                wend = float(wraw.get("end_s", 0.0))
+            except (TypeError, ValueError):
+                raise ValueError(
+                    "text clip %d word %d: start_s and end_s must be "
+                    "numbers" % (i + 1, j + 1))
+            words.append({"text": str(wraw.get("text", "")),
+                          "start_s": wstart, "end_s": wend})
+        texts.append({"id": str(raw.get("id", "")),
+                      "shot_id": str(raw.get("shot_id", "")),
+                      "words": words,
+                      "no_word_times": bool(raw.get("no_word_times",
+                                                    False))})
+    snapshots = []
+    for i, raw in enumerate(project.get("snapshots") or ()):
+        raw = raw if isinstance(raw, dict) else {}
+        snapshots.append({"version": raw.get("version"),
+                          "timestamp": str(raw.get("timestamp", "")),
+                          "sha256": str(raw.get("sha256", ""))})
+    export = project.get("export")
+    export = export if isinstance(export, dict) else {}
+    return {"name": str(project.get("name", "")),
+            "version": project.get("version"),
+            "current_sha256": str(project.get("current_sha256", "")),
+            "shots": shots, "text_clips": texts,
+            "snapshots": snapshots, "export": export}
+
+
+def _project_truth_findings(proj):
+    findings = []
+
+    def add(severity, code, message, hint=""):
+        findings.append({"severity": severity, "code": code,
+                         "message": message, "hint": hint})
+
+    if not proj["name"].strip():
+        add("error", "project-truth-no-name",
+            "the project names no name",
+            "give the manifest a non-empty name")
+    version = proj["version"]
+    if not isinstance(version, int) or isinstance(version, bool) \
+            or version < 1:
+        add("error", "project-truth-bad-version",
+            "project version is %r, not a positive integer" % (version,),
+            "start at version 1 and bump it on every saved change")
+    shots = proj["shots"]
+    if not shots:
+        add("error", "project-truth-no-shots",
+            "no shots: a project manifest needs at least one shot",
+            "add one shot per scene with its source and span")
+    ids = [s["id"] for s in shots]
+    reported_dup = set()
+    for shot_id in ids:
+        if not shot_id.strip():
+            add("error", "project-truth-shot-no-id",
+                "a shot names no id",
+                "give every shot a unique non-empty id")
+        elif ids.count(shot_id) > 1 and shot_id not in reported_dup:
+            add("error", "project-truth-duplicate-shot-id",
+                "shot id %r appears %d times"
+                % (shot_id, ids.count(shot_id)),
+                "keep every shot id unique so snapshots can name it")
+            reported_dup.add(shot_id)
+    for s in shots:
+        if s["start_s"] < 0.0 or s["duration_s"] <= 0.0:
+            add("error", "project-truth-shot-bad-span",
+                "shot %r spans %.3f..%.3f s (start must be >= 0, "
+                "duration > 0)"
+                % (s["id"], s["start_s"],
+                   s["start_s"] + s["duration_s"]),
+                "give every shot a positive duration inside the film")
+        if not s["source"].strip():
+            add("error", "project-truth-shot-no-source",
+                "shot %r names no source" % s["id"],
+                "name the media file, kind or generator for the shot")
+        if s["kind"] not in PROJECT_TRUTH_SHOT_KINDS:
+            add("error", "project-truth-shot-bad-kind",
+                "shot %r kind %r is not one of %s"
+                % (s["id"], s["kind"],
+                   ", ".join(PROJECT_TRUTH_SHOT_KINDS)),
+                "declare the shot kind so the renderer knows what "
+                "to draw")
+        if s["edited_by"] not in ("human", "agent"):
+            add("error", "project-truth-shot-bad-editor",
+                "shot %r edited_by is %r, not human or agent"
+                % (s["id"], s["edited_by"]),
+                "say who edited the shot so agent edits stay marked")
+        if s["kind"] == "generated":
+            if not s["template"].strip():
+                add("error", "project-truth-generated-no-template",
+                    "generated shot %r names no template" % s["id"],
+                    "name the template the clip was generated from")
+            if not s["layers"]:
+                add("error", "project-truth-generated-no-layers",
+                    "generated shot %r lists no layers" % s["id"],
+                    "split the generated clip into its editable "
+                    "layers (background, graphics, text, ...)")
+    for prev, nxt in zip(shots, shots[1:]):
+        prev_end = prev["start_s"] + prev["duration_s"]
+        if nxt["start_s"] > prev_end + PROJECT_TRUTH_EPS_S:
+            add("error", "project-truth-shot-gap",
+                "shot %r starts at %.3f s, %.3f s after shot %r ends "
+                "(dead time between shots)"
+                % (nxt["id"], nxt["start_s"],
+                   nxt["start_s"] - prev_end, prev["id"]),
+                "start the next shot when the previous one ends, or "
+                "declare the gap as its own shot")
+        elif nxt["start_s"] < prev_end - PROJECT_TRUTH_EPS_S:
+            add("error", "project-truth-shot-overlap",
+                "shot %r starts at %.3f s, before shot %r ends at "
+                "%.3f s" % (nxt["id"], nxt["start_s"], prev["id"],
+                            prev_end),
+                "shots in one manifest abut; overlapping shots need "
+                "separate tracks")
+    snapshots = proj["snapshots"]
+    snap_versions = []
+    for snap in snapshots:
+        snap_versions.append(snap["version"])
+        if not isinstance(snap["version"], int) \
+                or isinstance(snap["version"], bool):
+            add("error", "project-truth-snapshot-bad-version",
+                "a snapshot version is %r, not an integer"
+                % (snap["version"],),
+                "version every snapshot with a plain integer")
+        if not snap["timestamp"].strip():
+            add("error", "project-truth-snapshot-bad-timestamp",
+                "a snapshot names no timestamp",
+                "stamp every snapshot with when it was taken")
+        sha = snap["sha256"]
+        if len(sha) != 64 or any(c not in "0123456789abcdefABCDEF"
+                                 for c in sha):
+            add("error", "project-truth-snapshot-bad-hash",
+                "a snapshot sha256 is %r, not 64 hex characters"
+                % (sha,),
+                "hash the manifest state with sha256 for the snapshot")
+    if not snapshots:
+        add("error", "project-truth-no-snapshots",
+            "no snapshots: the current state is not saved anywhere",
+            "take a snapshot of the manifest before rendering")
+    else:
+        ints = [v for v in snap_versions
+                if isinstance(v, int) and not isinstance(v, bool)]
+        if len(ints) != len(snap_versions) \
+                or any(b <= a for a, b in zip(ints, ints[1:])):
+            add("error", "project-truth-snapshot-not-increasing",
+                "snapshot versions %s do not increase"
+                % (snap_versions,),
+                "version snapshots in order, one higher each time")
+        if ints and isinstance(version, int) \
+                and not isinstance(version, bool) \
+                and ints[-1] != version:
+            add("error", "project-truth-snapshot-stale",
+                "latest snapshot is version %d but the project is "
+                "version %d" % (ints[-1], version),
+                "snapshot the current state so the manifest and the "
+                "last snapshot agree")
+        if ints and proj["current_sha256"]:
+            if snapshots[-1]["sha256"] != proj["current_sha256"]:
+                add("error", "project-truth-hash-mismatch",
+                    "latest snapshot hash does not match the current "
+                    "manifest hash",
+                    "the manifest changed since the last snapshot; "
+                    "snapshot it again before rendering")
+    for s in shots:
+        if s["edited_by"] != "agent":
+            continue
+        edit_v = s["edited_version"]
+        if not isinstance(edit_v, int) or isinstance(edit_v, bool) \
+                or edit_v < 1:
+            add("error", "project-truth-agent-edit-no-version",
+                "agent-edited shot %r names no edit version"
+                % s["id"],
+                "record which version the agent's edit landed in")
+            continue
+        ints = [v for v in snap_versions
+                if isinstance(v, int) and not isinstance(v, bool)]
+        if not any(v >= edit_v for v in ints):
+            add("error", "project-truth-agent-edit-no-snapshot",
+                "agent-edited shot %r (version %d) has no snapshot "
+                "at or after its edit" % (s["id"], edit_v),
+                "snapshot after every agent edit so it stays "
+                "undoable")
+    shot_by_id = {s["id"]: s for s in shots if s["id"].strip()}
+    for t in proj["text_clips"]:
+        if not t["id"].strip():
+            add("error", "project-truth-text-no-id",
+                "a text clip names no id",
+                "give every text clip a unique non-empty id")
+        shot = shot_by_id.get(t["shot_id"])
+        if shot is None:
+            add("error", "project-truth-text-no-shot",
+                "text clip %r names unknown shot %r"
+                % (t["id"], t["shot_id"]),
+                "attach every text clip to a shot in the manifest")
+        if not t["words"]:
+            if t["no_word_times"]:
+                add("warning", "project-truth-text-no-word-times",
+                    "text clip %r declares no per-word times"
+                    % t["id"],
+                    "declared and honest: the words fill steadily, "
+                    "never word by word")
+            else:
+                add("error", "project-truth-text-no-words",
+                    "text clip %r carries no per-word times and does "
+                    "not declare it" % t["id"],
+                    "add the per-word times, or declare "
+                    "no_word_times for the clip")
+            continue
+        prev_end = None
+        for w in t["words"]:
+            if not w["text"].strip():
+                add("error", "project-truth-word-no-text",
+                    "a word in text clip %r is empty" % t["id"],
+                    "every timed word needs its text")
+            if w["end_s"] <= w["start_s"]:
+                add("error", "project-truth-word-bad-span",
+                    "word %r in text clip %r spans %.3f..%.3f s"
+                    % (w["text"], t["id"], w["start_s"], w["end_s"]),
+                    "a word needs end_s after start_s")
+            if shot is not None:
+                if w["start_s"] < shot["start_s"] - PROJECT_TRUTH_EPS_S \
+                        or w["end_s"] > shot["start_s"] \
+                        + shot["duration_s"] + PROJECT_TRUTH_EPS_S:
+                    add("error", "project-truth-word-out-of-shot",
+                        "word %r in text clip %r (%.3f..%.3f s) lies "
+                        "outside shot %r (%.3f..%.3f s)"
+                        % (w["text"], t["id"], w["start_s"], w["end_s"],
+                           shot["id"], shot["start_s"],
+                           shot["start_s"] + shot["duration_s"]),
+                        "keep every word inside its shot's span")
+            if prev_end is not None \
+                    and w["start_s"] < prev_end - PROJECT_TRUTH_EPS_S:
+                add("error", "project-truth-word-overlap",
+                    "word %r in text clip %r starts at %.3f s, "
+                    "before the previous word ends at %.3f s"
+                    % (w["text"], t["id"], w["start_s"], prev_end),
+                    "word times run in order and never overlap")
+            prev_end = max(prev_end or 0.0, w["end_s"])
+    export = proj["export"]
+    if not export:
+        add("error", "project-truth-export-missing",
+            "the manifest declares no export",
+            "declare the export format and loudness target")
+    else:
+        if not str(export.get("format", "")).strip():
+            add("error", "project-truth-export-no-format",
+                "the export names no format",
+                "declare the export format (mp4, ...)")
+        loudness = export.get("loudness_lufs")
+        if not isinstance(loudness, (int, float)) \
+                or isinstance(loudness, bool):
+            add("error", "project-truth-export-no-loudness",
+                "the export names no loudness target",
+                "declare the export loudness in LUFS (the Pen "
+                "exports at %.0f LUFS)" % PROJECT_TRUTH_LUFS)
+        elif not PROJECT_TRUTH_LUFS_MIN <= float(loudness) \
+                <= PROJECT_TRUTH_LUFS_MAX:
+            add("warning", "project-truth-loudness-outside",
+                "export loudness is %.1f LUFS, outside %.0f..%.0f "
+                "LUFS" % (float(loudness), PROJECT_TRUTH_LUFS_MIN,
+                          PROJECT_TRUTH_LUFS_MAX),
+                "the Pen exports at %.0f LUFS; the mix itself is "
+                "checked by the explainer rubric at export"
+                % PROJECT_TRUTH_LUFS)
+    return findings
+
+
+def project_truth_plan(project):
+    """Plan a film project manifest on the cocut single-source-of-truth
+    model.
+
+    ``project`` is a dict: ``name``, ``version`` (int >= 1),
+    ``shots`` (``{id, start_s, duration_s, source, kind, edited_by,
+    edited_version, template, layers}``), ``text_clips`` (``{id,
+    shot_id, words: [{text, start_s, end_s}], no_word_times}``),
+    ``snapshots`` (``{version, timestamp, sha256}``), ``export``
+    (``{format, loudness_lufs}``) and optional ``current_sha256``.
+    The plan derives the findings: the manifest names its project and
+    version, every shot has a unique id, a positive span, a source and
+    a known kind, shots abut, generated shots name a template and
+    layers, agent edits name their version and a snapshot at or after
+    it, snapshots increase and the latest matches the project version
+    and the current hash, text words sit inside their shot in order,
+    and the export declares its format and loudness. Errors block
+    shipping; a declared no-word-times clip and an out-of-range
+    loudness target warn but ship.
+    """
+    proj = _project_truth_normalise(project)
+    findings = _project_truth_findings(proj)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"kind": "project_truth", "project": proj,
+            "findings": findings, "errors": errors,
+            "warnings": warnings, "ok": errors == 0}
+
+
+def project_truth_check(plan):
+    """Validate a :func:`project_truth_plan` dict; findings are
+    re-derived from the stored project, never trusted from the plan's
+    own findings list."""
+    if not isinstance(plan, dict) or plan.get("kind") != "project_truth":
+        raise ValueError("not a project_truth_plan dict")
+    proj = _project_truth_normalise(plan.get("project", {}))
+    findings = _project_truth_findings(proj)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors, "warnings": warnings,
+            "findings": findings, "project": proj,
+            "coverage": project_truth_coverage(),
+            "shots": len(proj["shots"]),
+            "snapshots": len(proj["snapshots"]),
+            "words": sum(len(t["words"]) for t in proj["text_clips"])}
+
+
+def project_truth_report(plan):
+    """Check result + per-code counts for one project-truth plan."""
+    result = project_truth_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = project_truth_text(plan)
+    return result
+
+
+def project_truth_text(plan):
+    """One-line summary + one line per finding."""
+    result = project_truth_check(plan)
+    coverage = result["coverage"]
+    lines = ["project truth: %r v%s, %d shot(s), %d snapshot(s), "
+             "%d word(s) -- %s (%d error(s), %d warning(s)); "
+             "guarantees %d/%d enforced"
+             % (result["project"]["name"],
+                result["project"]["version"], result["shots"],
+                result["snapshots"], result["words"],
+                "SHIPS" if result["ok"] else "BLOCKED",
+                result["errors"], result["warnings"],
+                coverage["enforced"], coverage["total"])]
     for f in result["findings"]:
         lines.append("[%s] %s" % (f["code"], f["message"]))
     return "\n".join(lines)

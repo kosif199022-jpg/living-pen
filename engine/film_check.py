@@ -2845,7 +2845,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      tashkeel=None, checkin=None,
                      lyric_align=None, motion_principles=None,
                      six_beat=None, style_crosswalk=None,
-                     camera_moves=None):
+                     camera_moves=None, project_truth=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -3049,6 +3049,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
     move or transition, an out-of-range parameter, an overlapping
     conflict, or a transition out of the last shot blocks shipping
     before a frame is animated.
+    ``project_truth`` is a dict with a ``plan`` (a
+    :func:`film_pipeline.project_truth_plan` dict); when given, the
+    single-source-of-truth manifest gates shipping: the manifest
+    names its project and version, every shot has a unique id, a
+    positive span, a source and a known kind, shots abut, generated
+    shots name a template and layers, agent edits name their
+    version and a snapshot at or after it, snapshots increase and
+    the latest matches the project version and the current hash,
+    text words sit inside their shot in order, and the export
+    declares its format and loudness — a missing name, a duplicate
+    shot, an unsnapshotted agent edit, a stale snapshot, a hash
+    mismatch, or an undeclared export blocks shipping before a
+    frame is rendered from the manifest.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -3387,6 +3400,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "camera_moves", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if project_truth is not None:
+        from film_pipeline import project_truth_check
+        bundle = project_truth
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "project_truth must be a dict with a plan")
+        for finding in project_truth_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "project_truth", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -3409,7 +3434,7 @@ def check_report(board, layers=(), shot_tests=None,
                  tashkeel=None, checkin=None,
                  lyric_align=None, motion_principles=None,
                  six_beat=None, style_crosswalk=None,
-                 camera_moves=None) -> dict:
+                 camera_moves=None, project_truth=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -3444,7 +3469,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 motion_principles=motion_principles,
                                 six_beat=six_beat,
                                 style_crosswalk=style_crosswalk,
-                                camera_moves=camera_moves)
+                                camera_moves=camera_moves,
+                                project_truth=project_truth)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

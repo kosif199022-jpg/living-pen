@@ -14166,6 +14166,213 @@ def test_six_beat_rejects_bad_duration():
                 "duration %r must be rejected" % (bad_duration,))
 
 
+def _project_truth_good_kwargs():
+    return {
+        "name": "dua-rajab", "version": 2,
+        "current_sha256": "b" * 64,
+        "shots": [
+            {"id": "s1", "start_s": 0.0, "duration_s": 4.0,
+             "source": "dua.mp4", "kind": "video",
+             "edited_by": "human"},
+            {"id": "s2", "start_s": 4.0, "duration_s": 3.0,
+             "source": "title", "kind": "generated",
+             "edited_by": "agent", "edited_version": 2,
+             "template": "title",
+             "layers": ["background", "graphics", "text"]}],
+        "text_clips": [{"id": "t1", "shot_id": "s1", "words": [
+            {"text": "اللهم", "start_s": 0.0, "end_s": 1.0},
+            {"text": "صل", "start_s": 1.0, "end_s": 2.0}]}],
+        "snapshots": [
+            {"version": 1, "timestamp": "2026-12-09T10:00:00Z",
+             "sha256": "a" * 64},
+            {"version": 2, "timestamp": "2026-12-09T10:05:00Z",
+             "sha256": "b" * 64}],
+        "export": {"format": "mp4", "loudness_lufs": -14.0}}
+
+
+def _project_truth_bad_kwargs():
+    return {
+        "name": "", "version": 0, "current_sha256": "a" * 64,
+        "shots": [
+            {"id": "a", "start_s": 0.0, "duration_s": 4.0,
+             "source": "dua.mp4", "kind": "video",
+             "edited_by": "agent", "edited_version": 5},
+            {"id": "a", "start_s": 3.0, "duration_s": 2.0,
+             "source": "gen", "kind": "generated",
+             "edited_by": "human"},
+            {"id": "c", "start_s": 6.0, "duration_s": 2.0,
+             "source": "", "kind": "hologram",
+             "edited_by": "human"}],
+        "text_clips": [{"id": "t1", "shot_id": "zzz", "words": [
+            {"text": "x", "start_s": 0.0, "end_s": 0.0}]}],
+        "snapshots": [
+            {"version": 1, "timestamp": "2026-12-09T10:00:00Z",
+             "sha256": "not-a-hash"},
+            {"version": 1, "timestamp": "2026-12-09T10:05:00Z",
+             "sha256": "c" * 64}],
+        "export": {"format": ""}}
+
+
+def _project_truth_warn_kwargs():
+    kwargs = _project_truth_good_kwargs()
+    kwargs = dict(kwargs)
+    kwargs["version"] = 1
+    kwargs["current_sha256"] = "a" * 64
+    kwargs["shots"] = [dict(kwargs["shots"][0])]
+    kwargs["text_clips"] = [{"id": "t1", "shot_id": "s1", "words": [],
+                             "no_word_times": True}]
+    kwargs["snapshots"] = [dict(kwargs["snapshots"][0])]
+    kwargs["export"] = {"format": "mp4", "loudness_lufs": -13.0}
+    return kwargs
+
+
+def test_project_truth_good_plan_ships():
+    from film_pipeline import (project_truth_check,
+                               project_truth_coverage,
+                               project_truth_plan)
+    plan = project_truth_plan(_project_truth_good_kwargs())
+    assert plan["ok"] is True
+    assert plan["errors"] == 0 and plan["warnings"] == 0
+    assert project_truth_check(plan)["ok"] is True
+    coverage = project_truth_coverage()
+    assert (coverage["total"], coverage["enforced"]) == (6, 6)
+
+
+def test_project_truth_bad_plan_blocks_with_eighteen_errors():
+    from film_pipeline import project_truth_check, project_truth_plan
+    plan = project_truth_plan(_project_truth_bad_kwargs())
+    result = project_truth_check(plan)
+    assert result["errors"] == 18
+    assert result["warnings"] == 0
+    assert {f["code"] for f in result["findings"]} == {
+        "project-truth-no-name",
+        "project-truth-bad-version",
+        "project-truth-duplicate-shot-id",
+        "project-truth-generated-no-template",
+        "project-truth-generated-no-layers",
+        "project-truth-shot-no-source",
+        "project-truth-shot-bad-kind",
+        "project-truth-shot-overlap",
+        "project-truth-shot-gap",
+        "project-truth-snapshot-bad-hash",
+        "project-truth-snapshot-not-increasing",
+        "project-truth-snapshot-stale",
+        "project-truth-hash-mismatch",
+        "project-truth-agent-edit-no-snapshot",
+        "project-truth-text-no-shot",
+        "project-truth-word-bad-span",
+        "project-truth-export-no-format",
+        "project-truth-export-no-loudness"}
+
+
+def test_project_truth_check_rederives_findings():
+    import copy
+    from film_pipeline import project_truth_check, project_truth_plan
+    plan = project_truth_plan(_project_truth_bad_kwargs())
+    edited = copy.deepcopy(plan)
+    edited["findings"] = []
+    edited["errors"] = 0
+    assert project_truth_check(edited)["errors"] == 18
+
+
+def test_project_truth_warn_plan_ships_with_two_warnings():
+    from film_pipeline import project_truth_check, project_truth_plan
+    plan = project_truth_plan(_project_truth_warn_kwargs())
+    result = project_truth_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 2
+    assert [f["code"] for f in result["findings"]] == [
+        "project-truth-text-no-word-times",
+        "project-truth-loudness-outside"]
+
+
+def test_project_truth_spot_rules():
+    import copy
+    from film_pipeline import project_truth_check, project_truth_plan
+    kwargs = copy.deepcopy(_project_truth_good_kwargs())
+    kwargs["shots"][1]["layers"] = []
+    result = project_truth_check(project_truth_plan(kwargs))
+    assert any(f["code"] == "project-truth-generated-no-layers"
+               for f in result["findings"])
+    kwargs = copy.deepcopy(_project_truth_good_kwargs())
+    kwargs["shots"][1]["edited_version"] = 9
+    result = project_truth_check(project_truth_plan(kwargs))
+    assert any(f["code"] == "project-truth-agent-edit-no-snapshot"
+               for f in result["findings"])
+    kwargs = copy.deepcopy(_project_truth_good_kwargs())
+    kwargs["current_sha256"] = "c" * 64
+    result = project_truth_check(project_truth_plan(kwargs))
+    assert any(f["code"] == "project-truth-hash-mismatch"
+               for f in result["findings"])
+    kwargs = copy.deepcopy(_project_truth_good_kwargs())
+    kwargs["text_clips"][0]["words"][1]["end_s"] = 9.0
+    result = project_truth_check(project_truth_plan(kwargs))
+    assert any(f["code"] == "project-truth-word-out-of-shot"
+               for f in result["findings"])
+    kwargs = copy.deepcopy(_project_truth_good_kwargs())
+    kwargs["shots"][1]["start_s"] = 5.0
+    result = project_truth_check(project_truth_plan(kwargs))
+    assert any(f["code"] == "project-truth-shot-gap"
+               for f in result["findings"])
+    kwargs = copy.deepcopy(_project_truth_good_kwargs())
+    kwargs["shots"][1]["start_s"] = 3.0
+    result = project_truth_check(project_truth_plan(kwargs))
+    assert any(f["code"] == "project-truth-shot-overlap"
+               for f in result["findings"])
+    kwargs = copy.deepcopy(_project_truth_good_kwargs())
+    kwargs["snapshots"] = []
+    result = project_truth_check(project_truth_plan(kwargs))
+    assert any(f["code"] == "project-truth-no-snapshots"
+               for f in result["findings"])
+
+
+def test_project_truth_report_and_text():
+    from film_pipeline import (project_truth_plan,
+                               project_truth_report, project_truth_text)
+    report = project_truth_report(
+        project_truth_plan(_project_truth_good_kwargs()))
+    assert report["ok"] is True and report["errors"] == 0
+    assert "SHIPS" in report["text"]
+    bad = project_truth_report(
+        project_truth_plan(_project_truth_bad_kwargs()))
+    assert bad["ok"] is False and bad["errors"] == 18
+    assert bad["by_code"]["project-truth-shot-gap"] == 1
+    assert "BLOCKED" in bad["text"]
+    assert "project-truth-hash-mismatch" in bad["text"]
+    assert "BLOCKED" in project_truth_text(
+        project_truth_plan(_project_truth_bad_kwargs()))
+
+
+def test_project_truth_empty_project_reports_errors():
+    from film_pipeline import project_truth_check, project_truth_plan
+    result = project_truth_check(project_truth_plan({}))
+    codes = {f["code"] for f in result["findings"]}
+    assert "project-truth-no-name" in codes
+    assert "project-truth-bad-version" in codes
+    assert "project-truth-no-shots" in codes
+    assert "project-truth-no-snapshots" in codes
+    assert "project-truth-export-missing" in codes
+    assert result["ok"] is False
+
+
+def test_project_truth_rejects_non_dict():
+    from film_pipeline import project_truth_check, project_truth_plan
+    for bad in (None, [], "dua"):
+        try:
+            project_truth_plan(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(
+                "project %r must be rejected" % (bad,))
+    try:
+        project_truth_check({"kind": "nope"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("non project_truth plan must be rejected")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items())
              if k.startswith("test_")]

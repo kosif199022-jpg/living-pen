@@ -2862,6 +2862,84 @@ def test_camera_moves_rejects_non_bundle():
             camera_moves={"plan": {"kind": "nope"}})
 
 
+def _project_truth_good_project():
+    return {
+        "name": "dua-rajab", "version": 2,
+        "current_sha256": "b" * 64,
+        "shots": [
+            {"id": "s1", "start_s": 0.0, "duration_s": 4.0,
+             "source": "dua.mp4", "kind": "video",
+             "edited_by": "human"},
+            {"id": "s2", "start_s": 4.0, "duration_s": 3.0,
+             "source": "title", "kind": "generated",
+             "edited_by": "agent", "edited_version": 2,
+             "template": "title",
+             "layers": ["background", "graphics", "text"]}],
+        "text_clips": [{"id": "t1", "shot_id": "s1", "words": [
+            {"text": "اللهم", "start_s": 0.0, "end_s": 1.0},
+            {"text": "صل", "start_s": 1.0, "end_s": 2.0}]}],
+        "snapshots": [
+            {"version": 1, "timestamp": "2026-12-09T10:00:00Z",
+             "sha256": "a" * 64},
+            {"version": 2, "timestamp": "2026-12-09T10:05:00Z",
+             "sha256": "b" * 64}],
+        "export": {"format": "mp4", "loudness_lufs": -14.0}}
+
+
+def _project_truth_bad_project():
+    return {
+        "name": "", "version": 0, "current_sha256": "a" * 64,
+        "shots": [
+            {"id": "a", "start_s": 0.0, "duration_s": 4.0,
+             "source": "dua.mp4", "kind": "video",
+             "edited_by": "agent", "edited_version": 5},
+            {"id": "a", "start_s": 3.0, "duration_s": 2.0,
+             "source": "gen", "kind": "generated",
+             "edited_by": "human"},
+            {"id": "c", "start_s": 6.0, "duration_s": 2.0,
+             "source": "", "kind": "hologram",
+             "edited_by": "human"}],
+        "text_clips": [{"id": "t1", "shot_id": "zzz", "words": [
+            {"text": "x", "start_s": 0.0, "end_s": 0.0}]}],
+        "snapshots": [
+            {"version": 1, "timestamp": "2026-12-09T10:00:00Z",
+             "sha256": "not-a-hash"},
+            {"version": 1, "timestamp": "2026-12-09T10:05:00Z",
+             "sha256": "c" * 64}],
+        "export": {"format": ""}}
+
+
+def test_project_truth_wired_good_passes_bad_blocks():
+    from film_pipeline import project_truth_plan
+    good = project_truth_plan(_project_truth_good_project())
+    report = check_report(_rel_board(), project_truth={"plan": good})
+    assert report["passed"] and report["errors"] == 0
+    assert report["warnings"] == 0
+    bad = project_truth_plan(_project_truth_bad_project())
+    report = check_report(_rel_board(), project_truth={"plan": bad})
+    assert not report["passed"] and report["errors"] == 18
+    assert report["warnings"] == 0
+    assert all(f["rule"] == "project_truth"
+               for f in report["findings"])
+    assert any("project-truth-hash-mismatch" in f["message"]
+               for f in report["findings"])
+    assert any("project-truth-agent-edit-no-snapshot" in f["message"]
+               for f in report["findings"])
+    assert any("project-truth-snapshot-stale" in f["message"]
+               for f in report["findings"])
+
+
+def test_project_truth_rejects_non_bundle():
+    from film_pipeline import project_truth_plan
+    plan = project_truth_plan(_project_truth_good_project())
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            project_truth={"project": {}})
+    _raises(ValueError, "not a project_truth_plan dict",
+            check_report, _rel_board(),
+            project_truth={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

@@ -109,6 +109,8 @@ from film_pipeline import (director_beats_check, director_beats_frame,
                            kinetic_word_check, kinetic_word_frame,
                            kinetic_word_plan, kinetic_word_report,
                            kinetic_word_text, make_shot, make_storyboard,
+                           project_truth_check, project_truth_plan,
+                           project_truth_report, project_truth_text,
                            rel_layout_check,
                            rel_layout_plan, rel_layout_report,
                            rel_layout_text, remake_workflow_check,
@@ -1237,6 +1239,87 @@ def warn_camera_moves():
         {"id": "s2", "duration_s": 2.0, "moves": [
             {"kind": "camera-push", "start_s": 0.0, "end_s": 2.0}]},
     ])
+    return {"plan": plan}
+
+
+def good_project_truth():
+    """A two-shot dua manifest: a video shot plus an agent-edited
+    generated title (template + layers, snapshotted at its edit
+    version), one text clip with per-word times inside its shot,
+    snapshots that increase to the project version with the current
+    hash, export at -14 LUFS. 0 findings, SHIPS."""
+    plan = project_truth_plan({
+        "name": "dua-rajab", "version": 2,
+        "current_sha256": "b" * 64,
+        "shots": [
+            {"id": "s1", "start_s": 0.0, "duration_s": 4.0,
+             "source": "dua.mp4", "kind": "video",
+             "edited_by": "human"},
+            {"id": "s2", "start_s": 4.0, "duration_s": 3.0,
+             "source": "title", "kind": "generated",
+             "edited_by": "agent", "edited_version": 2,
+             "template": "title",
+             "layers": ["background", "graphics", "text"]}],
+        "text_clips": [{"id": "t1", "shot_id": "s1", "words": [
+            {"text": "اللهم", "start_s": 0.0, "end_s": 1.0},
+            {"text": "صل", "start_s": 1.0, "end_s": 2.0}]}],
+        "snapshots": [
+            {"version": 1, "timestamp": "2026-12-09T10:00:00Z",
+             "sha256": "a" * 64},
+            {"version": 2, "timestamp": "2026-12-09T10:05:00Z",
+             "sha256": "b" * 64}],
+        "export": {"format": "mp4", "loudness_lufs": -14.0}})
+    return {"plan": plan}
+
+
+def bad_project_truth():
+    """Eighteen errors: no name, version 0, a duplicate shot id, an
+    agent edit with no snapshot at its version, a generated shot with
+    no template and no layers, a shot with no source and an unknown
+    kind, an overlap and a gap, a text clip on an unknown shot with a
+    zero-length word, a non-hex snapshot hash, snapshots that do not
+    increase, a stale snapshot, a hash mismatch, and an export with no
+    format and no loudness. BLOCKED."""
+    plan = project_truth_plan({
+        "name": "", "version": 0, "current_sha256": "a" * 64,
+        "shots": [
+            {"id": "a", "start_s": 0.0, "duration_s": 4.0,
+             "source": "dua.mp4", "kind": "video",
+             "edited_by": "agent", "edited_version": 5},
+            {"id": "a", "start_s": 3.0, "duration_s": 2.0,
+             "source": "gen", "kind": "generated",
+             "edited_by": "human"},
+            {"id": "c", "start_s": 6.0, "duration_s": 2.0,
+             "source": "", "kind": "hologram",
+             "edited_by": "human"}],
+        "text_clips": [{"id": "t1", "shot_id": "zzz", "words": [
+            {"text": "x", "start_s": 0.0, "end_s": 0.0}]}],
+        "snapshots": [
+            {"version": 1, "timestamp": "2026-12-09T10:00:00Z",
+             "sha256": "not-a-hash"},
+            {"version": 1, "timestamp": "2026-12-09T10:05:00Z",
+             "sha256": "c" * 64}],
+        "export": {"format": ""}})
+    return {"plan": plan}
+
+
+def warn_project_truth():
+    """Two warnings, still ships: a text clip that honestly declares
+    it has no per-word times, and an export loudness of -13 LUFS
+    (outside the -16..-14 LUFS band; the mix itself is checked by the
+    explainer rubric at export)."""
+    plan = project_truth_plan({
+        "name": "dua-rajab", "version": 1,
+        "current_sha256": "a" * 64,
+        "shots": [{"id": "s1", "start_s": 0.0, "duration_s": 4.0,
+                   "source": "dua.mp4", "kind": "video",
+                   "edited_by": "human"}],
+        "text_clips": [{"id": "t1", "shot_id": "s1", "words": [],
+                        "no_word_times": True}],
+        "snapshots": [{"version": 1,
+                       "timestamp": "2026-12-09T10:00:00Z",
+                       "sha256": "a" * 64}],
+        "export": {"format": "mp4", "loudness_lufs": -13.0}})
     return {"plan": plan}
 
 
@@ -2421,6 +2504,92 @@ def _draw_camera_moves_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: every move renders.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_project_truth_sheet(good, bad):
+    """Each manifest's shots as a timeline bar, its snapshots with
+    version + hash prefix, its text clips and export, then the
+    findings. The good dua manifest ships clean; the bad panel plants
+    eighteen errors. Panel height 780 fits all eighteen findings plus
+    the summary line."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - snapshotted manifest, SHIPS"),
+             (bad, "BAD - 18 project-truth errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = project_truth_check(plan)
+        coverage = result["coverage"]
+        proj = result["project"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               "project %r v%s" % (proj["name"], proj["version"]),
+               fill=(40, 40, 40))
+        y += 26
+        total = sum(s["duration_s"] for s in proj["shots"]) or 1.0
+        x0, bar_w = ox + 16, 400
+        for shot in proj["shots"]:
+            x = x0 + bar_w * shot["start_s"] / total
+            w = max(4.0, bar_w * shot["duration_s"] / total)
+            d.rectangle([x, y + 3, x + w, y + 15],
+                        fill=(90, 140, 200))
+            d.text((ox + 16, y + 22),
+                   "shot %s (%.1f-%.1f s) %s -- %s"
+                   % (shot["id"], shot["start_s"],
+                      shot["start_s"] + shot["duration_s"],
+                      shot["kind"], shot["source"] or "(no source)"),
+                   fill=(40, 40, 40))
+            y += 48
+        for snap in proj["snapshots"]:
+            d.text((ox + 16, y),
+                   "snapshot v%s %s -- %s"
+                   % (snap["version"], snap["sha256"][:8],
+                      snap["timestamp"]),
+                   fill=(40, 40, 40))
+            y += 22
+        for t in proj["text_clips"]:
+            d.text((ox + 16, y),
+                   "text %s on shot %s: %d word(s)%s"
+                   % (t["id"], t["shot_id"], len(t["words"]),
+                      " (no word times declared)"
+                      if t["no_word_times"] else ""),
+                   fill=(40, 40, 40))
+            y += 22
+        export = proj["export"]
+        d.text((ox + 16, y),
+               "export: %s at %s LUFS"
+               % (export.get("format") or "(no format)",
+                  export.get("loudness_lufs", "(no loudness)")),
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: the manifest is the truth.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -4267,6 +4436,79 @@ def main():
     cam_sheet_path = os.path.join(
         OUT_DIR, "camera_moves_sheet.png")
     cam_sheet.save(cam_sheet_path)
+    # Section 32: the single-source-of-truth manifest — a film ships
+    # only when its versioned project manifest names every shot, text
+    # clip and export setting, shots abut, generated shots name a
+    # template and layers, agent edits are snapshotted, and the latest
+    # snapshot matches the project version and the current hash. The
+    # good dua manifest ships clean; the bad one plants eighteen
+    # errors; a third case ships with two warnings — a declared
+    # no-word-times clip and a -13 LUFS export target.
+    truth_good = good_project_truth()
+    truth_bad = bad_project_truth()
+    truth_warn = warn_project_truth()
+    print(project_truth_text(truth_good["plan"]))
+    print()
+    print(project_truth_text(truth_bad["plan"]))
+    print()
+    print(project_truth_text(truth_warn["plan"]))
+    truth_good_result = project_truth_check(truth_good["plan"])
+    assert truth_good_result["ok"] is True
+    assert truth_good_result["warnings"] == 0
+    assert (truth_good_result["coverage"]["total"],
+            truth_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_truth_result = project_truth_check(truth_bad["plan"])
+    assert bad_truth_result["errors"] == 18
+    assert bad_truth_result["warnings"] == 0
+    assert {f["code"] for f in bad_truth_result["findings"]} == {
+        "project-truth-no-name",
+        "project-truth-bad-version",
+        "project-truth-duplicate-shot-id",
+        "project-truth-generated-no-template",
+        "project-truth-generated-no-layers",
+        "project-truth-shot-no-source",
+        "project-truth-shot-bad-kind",
+        "project-truth-shot-overlap",
+        "project-truth-shot-gap",
+        "project-truth-snapshot-bad-hash",
+        "project-truth-snapshot-not-increasing",
+        "project-truth-snapshot-stale",
+        "project-truth-hash-mismatch",
+        "project-truth-agent-edit-no-snapshot",
+        "project-truth-text-no-shot",
+        "project-truth-word-bad-span",
+        "project-truth-export-no-format",
+        "project-truth-export-no-loudness"}
+    warn_truth_result = project_truth_check(truth_warn["plan"])
+    assert warn_truth_result["ok"] is True
+    assert warn_truth_result["warnings"] == 2
+    assert [f["code"] for f in warn_truth_result["findings"]] == [
+        "project-truth-text-no-word-times",
+        "project-truth-loudness-outside"]
+    truth_wired = check_report(board, layers,
+                               project_truth=truth_good)
+    assert truth_wired["passed"] and truth_wired["errors"] == 0
+    truth_wired_bad = check_report(board, layers,
+                                   project_truth=truth_bad)
+    assert not truth_wired_bad["passed"] \
+        and truth_wired_bad["errors"] == 18
+    assert all(f["rule"] == "project_truth"
+               for f in truth_wired_bad["findings"])
+    truth_reports = {
+        "good": project_truth_report(truth_good["plan"]),
+        "bad": project_truth_report(truth_bad["plan"]),
+        "warn": project_truth_report(truth_warn["plan"]),
+    }
+    truth_report_path = os.path.join(
+        OUT_DIR, "project_truth_report.json")
+    with open(truth_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(truth_reports, fh, indent=2, ensure_ascii=False)
+    print("project truth report:", truth_report_path)
+    truth_sheet = _draw_project_truth_sheet(truth_good, truth_bad)
+    truth_sheet_path = os.path.join(
+        OUT_DIR, "project_truth_sheet.png")
+    truth_sheet.save(truth_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -4316,7 +4558,9 @@ def main():
                  cross_report_path,
                  cross_sheet_path,
                  cam_report_path,
-                 cam_sheet_path):
+                 cam_sheet_path,
+                 truth_report_path,
+                 truth_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
