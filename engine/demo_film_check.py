@@ -80,6 +80,13 @@ from film_check import (
     style_kit_review_text,
     STYLE_KIT_REVIEW_GUARANTEES,
     STYLE_KIT_COLOUR_TOL,
+    determinism_check,
+    determinism_coverage,
+    determinism_plan,
+    determinism_report,
+    determinism_text,
+    DETERMINISM_GUARANTEES,
+    DETERMINISM_FRAME_HASH_ALGO,
     render_oracle_check,
     render_oracle_plan,
     render_oracle_report,
@@ -2019,6 +2026,91 @@ def warn_style_kit_review():
     plan["learning"] = {"previous_kit": "riso-v2",
                         "changed": [], "retried": []}
     plan = style_kit_review_plan(plan)
+    return {"plan": plan}
+
+def good_determinism():
+    """A dua reel rendered twice from the same closure: both
+    renders carry identical SHA-256 frame hashes, the closure
+    lists its script and font with hashes, the seed is declared
+    with zero unseeded draws, the clock is rational at 30 fps,
+    the environment is pinned with versions, and the render's
+    closure hash matches the current inputs. 0 findings,
+    determinism_ready=True, SHIPS."""
+    plan = determinism_plan({
+        "film": {"name": "dua-reel-v3", "duration_s": 30.0},
+        "closure": {
+            "inputs": [
+                {"path": "script.py",
+                 "sha256": "9f86d081884c7d659a2feaa0c55ad015a3b"
+                           "f4f1b2b0b822cd15d6c15b0f00a08"},
+                {"path": "font.ttf",
+                 "sha256": "a" * 64}],
+            "hash": "b" * 64},
+        "seed": 7,
+        "random": {"seeded": True, "unseeded_draws": 0},
+        "clock": {"kind": "rational", "fps": 30},
+        "renders": [
+            {"label": "a",
+             "frame_hashes": ["frame-0-a", "frame-1-a",
+                              "frame-2-a"]},
+            {"label": "b",
+             "frame_hashes": ["frame-0-a", "frame-1-a",
+                              "frame-2-a"]}],
+        "env": {"pinned": True,
+                "tools": [{"name": "ffmpeg", "version": "8.1.2"},
+                          {"name": "python", "version": "3.12"}]},
+        "render_closure_hash": "b" * 64,
+        "accepted": []})
+    return {"plan": plan}
+
+
+def bad_determinism():
+    """Twelve errors: no film name, two closure inputs with no
+    SHA-256, no seed declared, an unseeded random source with
+    three unseeded draws, a wall clock instead of a rational
+    frame clock, two renders that disagree at frame 1, an
+    unpinned environment, a render whose closure hash does not
+    match the current inputs, and two invalid acceptances — one
+    with no reason, one with a code that matches no finding.
+    BLOCKED."""
+    plan = determinism_plan({
+        "film": {"name": "", "duration_s": 30.0},
+        "closure": {
+            "inputs": [{"path": "script.py", "sha256": None},
+                       {"path": "font.ttf"}],
+            "hash": "a" * 64},
+        "seed": None,
+        "random": {"seeded": False, "unseeded_draws": 3},
+        "clock": {"kind": "wall", "fps": 30},
+        "renders": [
+            {"label": "a",
+             "frame_hashes": ["frame-0-a", "frame-1-a",
+                              "frame-2-a"]},
+            {"label": "b",
+             "frame_hashes": ["frame-0-a", "frame-1-x",
+                              "frame-2-a"]}],
+        "env": {"pinned": False, "tools": []},
+        "render_closure_hash": "c" * 64,
+        "accepted": [{"code": "determinism-wrong-clock",
+                      "reason": ""},
+                     {"code": "determinism-nonexistent",
+                      "reason": "ok"}]})
+    return {"plan": plan}
+
+
+def warn_determinism():
+    """Two warnings, still ships: repeatability was verified on
+    sampled frames only, and ffmpeg is pinned with no version
+    recorded. determinism_ready=True."""
+    bundle = good_determinism()
+    plan = bundle["plan"]
+    plan["renders"] = [
+        dict(r, sampled=True) for r in plan["renders"]]
+    plan["env"] = {"pinned": True,
+                   "tools": [{"name": "ffmpeg", "version": ""},
+                             {"name": "python",
+                              "version": "3.12"}]}
+    plan = determinism_plan(plan)
     return {"plan": plan}
 
 def bad_arabic_shaping():
@@ -4091,6 +4183,113 @@ def _draw_style_kit_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: the render wears the kit.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_determinism_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the closure, seed,
+    clock, repeat, env and stale lines, then the findings. The
+    good dua reel ships clean; the bad panel plants twelve
+    errors. Panel height 720 fits all twelve findings plus the
+    summary line."""
+    panel_w, panel_h = 540, 720
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - same closure, same frames, SHIPS"),
+             (bad, "BAD - 12 determinism errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = determinism_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s"
+                            % (plan["film"]["name"] or "unnamed"),
+                            62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in DETERMINISM_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        closure = plan["closure"]
+        d.text((ox + 16, y),
+               "closure: %d input(s), hash %s"
+               % (len(closure["inputs"]),
+                  (closure["hash"] or "none")[:12]),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "seed: %s, %s unseeded draw(s)"
+               % (plan["seed"] if plan["seed"] is not None else "?",
+                  int(plan["random"]["unseeded_draws"] or 0)),
+               fill=(40, 40, 40))
+        y += 22
+        clock = plan["clock"]
+        d.text((ox + 16, y),
+               "clock: %s at %s fps"
+               % (clock.get("kind") or "?",
+                  ("%g" % clock.get("fps"))
+                  if clock.get("fps") is not None else "?"),
+               fill=(40, 40, 40))
+        y += 22
+        renders = plan["renders"]
+        d.text((ox + 16, y),
+               "repeat: %d render(s), %s, %s"
+               % (len(renders),
+                  "identical" if result["repeat_verified"]
+                  else "differ",
+                  DETERMINISM_FRAME_HASH_ALGO),
+               fill=(40, 40, 40))
+        y += 22
+        env = plan["env"]
+        d.text((ox + 16, y),
+               "env: %s, %d tool(s)"
+               % ("pinned" if env.get("pinned") else "unpinned",
+                  len(env.get("tools") or [])),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "stale: render hash %s"
+               % ((result["render_closure_hash"] or "none")[:12]),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "determinism_ready=%s" % result["determinism_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: the same inputs draw the same "
+                   "frames.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -6540,6 +6739,86 @@ def main():
     style_kit_sheet_path = os.path.join(
         OUT_DIR, "film_style_kit_review_sheet.png")
     style_kit_sheet.save(style_kit_sheet_path)
+    # Section 40: the determinism contract gate (franken_manim
+    # model) — a render is reproducible only when the same inputs
+    # always draw the same frames: a content-hashed input
+    # closure, a seeded random source, a rational frame clock,
+    # two identical renders, a pinned environment and a fresh
+    # closure hash. The good dua reel ships clean; the bad one
+    # plants twelve errors; a third case ships with two warnings
+    # — a sampled repeat check and a pinned tool with no version
+    # recorded.
+    determinism_good = good_determinism()
+    determinism_bad = bad_determinism()
+    determinism_warn = warn_determinism()
+    print(determinism_text(determinism_good["plan"]))
+    print()
+    print(determinism_text(determinism_bad["plan"]))
+    print()
+    print(determinism_text(determinism_warn["plan"]))
+    determinism_good_result = determinism_check(
+        determinism_good["plan"])
+    assert determinism_good_result["ok"] is True
+    assert determinism_good_result["warnings"] == 0
+    assert determinism_good_result["determinism_ready"] is True
+    assert determinism_good_result["repeat_verified"] is True
+    assert (determinism_good_result["coverage"]["total"],
+            determinism_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_determinism_result = determinism_check(
+        determinism_bad["plan"])
+    assert bad_determinism_result["errors"] == 12
+    assert bad_determinism_result["warnings"] == 0
+    assert bad_determinism_result["determinism_ready"] is False
+    assert bad_determinism_result["repeat_verified"] is False
+    assert {f["code"] for f in bad_determinism_result["findings"]} == {
+        "determinism-no-film",
+        "determinism-input-unhashed",
+        "determinism-no-seed",
+        "determinism-unseeded-random",
+        "determinism-unseeded",
+        "determinism-wall-clock",
+        "determinism-hash-mismatch",
+        "determinism-env-unpinned",
+        "determinism-stale-render",
+        "determinism-accept-no-reason",
+        "determinism-accept-unknown-code"}
+    warn_determinism_result = determinism_check(
+        determinism_warn["plan"])
+    assert warn_determinism_result["ok"] is True
+    assert warn_determinism_result["warnings"] == 2
+    assert warn_determinism_result["determinism_ready"] is True
+    assert warn_determinism_result["repeat_verified"] is True
+    assert warn_determinism_result["waived"] == []
+    assert [f["code"] for f in warn_determinism_result["findings"]] == [
+        "determinism-sampled-repeat",
+        "determinism-tool-unversioned"]
+    determinism_wired = check_report(board, layers,
+                                     determinism=determinism_good)
+    assert determinism_wired["passed"] \
+        and determinism_wired["errors"] == 0
+    determinism_wired_bad = check_report(
+        board, layers, determinism=determinism_bad)
+    assert not determinism_wired_bad["passed"] \
+        and determinism_wired_bad["errors"] == 12
+    assert all(f["rule"] == "determinism"
+               for f in determinism_wired_bad["findings"])
+    determinism_reports = {
+        "good": determinism_report(determinism_good["plan"]),
+        "bad": determinism_report(determinism_bad["plan"]),
+        "warn": determinism_report(determinism_warn["plan"]),
+    }
+    determinism_report_path = os.path.join(
+        OUT_DIR, "film_determinism_report.json")
+    with open(determinism_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(determinism_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("determinism report:", determinism_report_path)
+    determinism_sheet = _draw_determinism_sheet(determinism_good,
+                                                determinism_bad)
+    determinism_sheet_path = os.path.join(
+        OUT_DIR, "film_determinism_sheet.png")
+    determinism_sheet.save(determinism_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -6601,7 +6880,13 @@ def main():
                  ship_report_path,
                  ship_sheet_path,
                  export_report_path,
-                 export_sheet_path):
+                 export_sheet_path,
+                 two_view_report_path,
+                 two_view_sheet_path,
+                 style_kit_report_path,
+                 style_kit_sheet_path,
+                 determinism_report_path,
+                 determinism_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

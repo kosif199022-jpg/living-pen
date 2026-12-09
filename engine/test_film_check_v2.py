@@ -4266,6 +4266,219 @@ def test_style_kit_review_rejects_non_bundle():
             style_kit_review={"plan": {"kind": "nope"}})
 
 
+_DETERMINISM_SHA = ("9f86d081884c7d659a2feaa0c55ad015a3b"
+                    "f4f1b2b0b822cd15d6c15b0f00a08")
+
+
+def _determinism_good():
+    return {
+        "film": {"name": "dua-reel-v3", "duration_s": 30.0},
+        "closure": {
+            "inputs": [
+                {"path": "script.py",
+                 "sha256": _DETERMINISM_SHA},
+                {"path": "font.ttf", "sha256": "a" * 64}],
+            "hash": "b" * 64},
+        "seed": 7,
+        "random": {"seeded": True, "unseeded_draws": 0},
+        "clock": {"kind": "rational", "fps": 30},
+        "renders": [
+            {"label": "a",
+             "frame_hashes": ["frame-0-a", "frame-1-a",
+                              "frame-2-a"]},
+            {"label": "b",
+             "frame_hashes": ["frame-0-a", "frame-1-a",
+                              "frame-2-a"]}],
+        "env": {"pinned": True,
+                "tools": [{"name": "ffmpeg", "version": "8.1.2"},
+                          {"name": "python", "version": "3.12"}]},
+        "render_closure_hash": "b" * 64,
+        "accepted": []}
+
+
+def _determinism_bad():
+    return {
+        "film": {"name": "", "duration_s": 30.0},
+        "closure": {
+            "inputs": [{"path": "script.py", "sha256": None},
+                       {"path": "font.ttf"}],
+            "hash": "a" * 64},
+        "seed": None,
+        "random": {"seeded": False, "unseeded_draws": 3},
+        "clock": {"kind": "wall", "fps": 30},
+        "renders": [
+            {"label": "a",
+             "frame_hashes": ["frame-0-a", "frame-1-a",
+                              "frame-2-a"]},
+            {"label": "b",
+             "frame_hashes": ["frame-0-a", "frame-1-x",
+                              "frame-2-a"]}],
+        "env": {"pinned": False, "tools": []},
+        "render_closure_hash": "c" * 64,
+        "accepted": [{"code": "determinism-wrong-clock",
+                      "reason": ""},
+                     {"code": "determinism-nonexistent",
+                      "reason": "ok"}]}
+
+
+def test_determinism_good_ready():
+    from film_check import (determinism_check,
+                            determinism_coverage,
+                            determinism_plan,
+                            determinism_report,
+                            determinism_text)
+    plan = determinism_plan(_determinism_good())
+    result = determinism_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["determinism_ready"] is True
+    assert result["repeat_verified"] is True
+    assert result["waived"] == []
+    assert result["closure_hash"] == "b" * 64
+    assert result["render_closure_hash"] == "b" * 64
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+    assert determinism_coverage()["total"] == 6
+    report = determinism_report(plan)
+    assert report["determinism_ready"] is True
+    assert report["by_code"] == {}
+    assert "determinism_ready=True" in determinism_text(plan)
+
+
+def test_determinism_bad_blocks_twelve_errors():
+    from film_check import (determinism_check,
+                            determinism_plan)
+    plan = determinism_plan(_determinism_bad())
+    result = determinism_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 12
+    assert result["warnings"] == 0
+    assert result["determinism_ready"] is False
+    assert result["repeat_verified"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "determinism-no-film", "determinism-input-unhashed",
+        "determinism-no-seed", "determinism-unseeded-random",
+        "determinism-unseeded", "determinism-wall-clock",
+        "determinism-hash-mismatch",
+        "determinism-env-unpinned",
+        "determinism-stale-render",
+        "determinism-accept-no-reason",
+        "determinism-accept-unknown-code"}
+    # The check re-derives findings: the plan's own list is not
+    # trusted — tampering with it must not change the check.
+    plan["findings"] = []
+    assert determinism_check(plan)["errors"] == 12
+
+
+def test_determinism_warn_ships_ready():
+    from film_check import (determinism_check,
+                            determinism_plan)
+    d = _determinism_good()
+    d["renders"] = [dict(r, sampled=True) for r in d["renders"]]
+    d["env"] = {"pinned": True,
+                "tools": [{"name": "ffmpeg", "version": ""},
+                          {"name": "python", "version": "3.12"}]}
+    result = determinism_check(determinism_plan(d))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 2
+    assert result["determinism_ready"] is True
+    assert result["repeat_verified"] is True
+    assert result["waived"] == []
+    assert [f["code"] for f in result["findings"]] == [
+        "determinism-sampled-repeat",
+        "determinism-tool-unversioned"]
+
+
+def test_determinism_single_render_unproven():
+    from film_check import (determinism_check,
+                            determinism_plan)
+    d = _determinism_good()
+    d["renders"] = d["renders"][:1]
+    result = determinism_check(determinism_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["determinism_ready"] is False
+    assert result["repeat_verified"] is False
+    assert result["findings"][0]["code"] == "determinism-no-repeat"
+
+
+def test_determinism_frame_count_mismatch_blocks():
+    from film_check import (determinism_check,
+                            determinism_plan)
+    d = _determinism_good()
+    d["renders"][1]["frame_hashes"] = ["frame-0-a", "frame-1-a"]
+    result = determinism_check(determinism_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["determinism_ready"] is False
+    assert result["findings"][0]["code"] == "determinism-frame-count"
+
+
+def test_determinism_stale_render_blocks():
+    from film_check import (determinism_check,
+                            determinism_plan)
+    d = _determinism_good()
+    d["render_closure_hash"] = "c" * 64
+    result = determinism_check(determinism_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["determinism_ready"] is False
+    assert result["findings"][0]["code"] == "determinism-stale-render"
+
+
+def test_determinism_unhashed_input_blocks():
+    from film_check import (determinism_check,
+                            determinism_plan)
+    d = _determinism_good()
+    d["closure"]["inputs"][1]["sha256"] = "not-a-hash"
+    result = determinism_check(determinism_plan(d))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["determinism_ready"] is False
+    assert result["findings"][0]["code"] == "determinism-input-unhashed"
+
+
+def test_determinism_acceptance_waives_but_not_ready():
+    from film_check import (determinism_check,
+                            determinism_plan)
+    d = _determinism_good()
+    d["renders"][1]["frame_hashes"] = ["frame-0-a", "frame-1-x",
+                                       "frame-2-a"]
+    d["accepted"] = [{"code": "determinism-hash-mismatch",
+                      "reason": "frame 1 differs only by a "
+                      "timestamp watermark, re-render queued"}]
+    result = determinism_check(determinism_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["determinism-hash-mismatch"]
+    # Acceptance waives the error but never the repeat proof:
+    # the renders still disagree, so the film is not ready.
+    assert result["determinism_ready"] is False
+    assert result["repeat_verified"] is False
+
+
+def test_determinism_wired_good_passes_bad_blocks():
+    from film_check import determinism_plan
+    plan = determinism_plan(_determinism_good())
+    report = check_report(_rel_board(),
+                          determinism={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = determinism_plan(_determinism_bad())
+    report = check_report(_rel_board(),
+                          determinism={"plan": bad})
+    assert not report["passed"] and report["errors"] == 12
+    assert all(f["rule"] == "determinism"
+               for f in report["findings"])
+
+
+def test_determinism_rejects_non_bundle():
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            determinism={"closure": {}})
+    _raises(ValueError, "not a determinism_plan dict",
+            check_report, _rel_board(),
+            determinism={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

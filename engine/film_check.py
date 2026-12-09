@@ -296,6 +296,14 @@ __all__ = [
     "style_kit_review_coverage",
     "STYLE_KIT_REVIEW_GUARANTEES",
     "STYLE_KIT_COLOUR_TOL",
+    # determinism contract gate (franken_manim model, 2026-12-09).
+    "determinism_plan",
+    "determinism_check",
+    "determinism_report",
+    "determinism_text",
+    "determinism_coverage",
+    "DETERMINISM_GUARANTEES",
+    "DETERMINISM_FRAME_HASH_ALGO",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -5751,6 +5759,455 @@ def style_kit_review_coverage():
                  "this gate"}]}
 
 
+# --- determinism contract gate (franken_manim model, from scratch) --------
+DETERMINISM_GUARANTEES = (
+    ("closure", "every input that can change a pixel is in the "
+     "content-hashed input closure (script, assets, fonts, "
+     "seed)"),
+    ("seed", "every random draw is seeded from the declared "
+     "seed; no unseeded draws"),
+    ("clock", "time comes from a rational frame clock (frame "
+     "index / fps), never wall-clock or float accumulation"),
+    ("repeat", "two renders of the same closure produce "
+     "identical frame hashes (SHA-256 per frame)"),
+    ("env", "the render environment is pinned (tool versions "
+     "recorded); an unpinned environment blocks"),
+    ("stale", "a render ships only when its closure hash "
+     "matches the current inputs; a stale render is rejected"),
+)
+
+DETERMINISM_FRAME_HASH_ALGO = "sha256"
+
+
+def _determinism_num(value, default=None):
+    """A float, or *default* when the value is missing or not a
+    number."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _determinism_sha(value):
+    """True when *value* is a 64-hex SHA-256 string."""
+    if not isinstance(value, str) or len(value) != 64:
+        return False
+    return all(c in "0123456789abcdefABCDEF" for c in value)
+
+
+def _determinism_raw_findings(d):
+    """Raw findings before acceptance is applied, plus whether
+    two renders of the same closure were verified identical, the
+    closure hash and the render's closure hash (acceptance waives
+    by exact code, so the raw list decides which codes are
+    real)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    repeat_verified = False
+    closure_hash = None
+    render_hash = None
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    if not str(film.get("name", "") or "").strip():
+        add("determinism-no-film", "error",
+            "no film name is declared",
+            "name the film this check reads", "closure")
+    closure = d.get("closure")
+    closure = closure if isinstance(closure, dict) else {}
+    inputs = closure.get("inputs")
+    inputs = inputs if isinstance(inputs, list) else []
+    if not closure or not inputs:
+        add("determinism-no-closure", "error",
+            "no content-hashed input closure is declared",
+            "list every input that can change a pixel with "
+            "its SHA-256", "closure")
+    else:
+        for entry in inputs:
+            entry = entry if isinstance(entry, dict) else {}
+            if not _determinism_sha(entry.get("sha256")):
+                add("determinism-input-unhashed", "error",
+                    "closure input %r has no SHA-256 hash"
+                    % (entry.get("path") or "unnamed",),
+                    "hash every closure input with SHA-256",
+                    "closure")
+        closure_hash = closure.get("hash")
+        if not _determinism_sha(closure_hash):
+            add("determinism-no-closure-hash", "error",
+                "the closure carries no SHA-256 hash of its "
+                "inputs",
+                "hash the whole closure so a render can prove "
+                "it used these inputs", "closure")
+    if d.get("seed") is None:
+        add("determinism-no-seed", "error",
+            "no seed is declared",
+            "declare the seed every random draw is seeded "
+            "from", "seed")
+    random = d.get("random")
+    random = random if isinstance(random, dict) else {}
+    if not random.get("seeded", True):
+        add("determinism-unseeded-random", "error",
+            "the random source is not seeded from the "
+            "declared seed",
+            "seed every random draw from the declared seed",
+            "seed")
+    draws = _determinism_num(random.get("unseeded_draws"), 0.0)
+    if draws is None or draws < 0:
+        draws = 0.0
+    if draws > 0:
+        add("determinism-unseeded", "error",
+            "%d unseeded draw(s) happened during the render"
+            % int(draws),
+            "seed every random draw from the declared seed",
+            "seed")
+    clock = d.get("clock")
+    clock = clock if isinstance(clock, dict) else {}
+    kind = clock.get("kind")
+    if kind != "rational":
+        add("determinism-wall-clock", "error",
+            "the clock is %r, not a rational frame clock"
+            % (kind,),
+            "drive time from frame index / fps, never "
+            "wall-clock or float accumulation", "clock")
+    else:
+        fps = _determinism_num(clock.get("fps"))
+        if fps is None or fps <= 0:
+            add("determinism-bad-clock", "error",
+                "the rational clock has no positive fps",
+                "declare the fps the frame clock divides by",
+                "clock")
+    renders = d.get("renders")
+    renders = renders if isinstance(renders, list) else []
+    if len(renders) < 2:
+        add("determinism-no-repeat", "error",
+            "fewer than two renders exist, so repeatability "
+            "is unproven",
+            "render the same closure twice and compare the "
+            "frame hashes", "repeat")
+    else:
+        hashes = []
+        missing = False
+        for render in renders:
+            render = render if isinstance(render, dict) else {}
+            frame_hashes = render.get("frame_hashes")
+            if not isinstance(frame_hashes, list) \
+                    or not frame_hashes:
+                missing = True
+            else:
+                hashes.append([str(h) for h in frame_hashes])
+        if missing:
+            add("determinism-no-frame-hashes", "error",
+                "a render carries no per-frame hashes",
+                "record the SHA-256 of every rendered frame",
+                "repeat")
+        elif len({len(h) for h in hashes}) > 1:
+            add("determinism-frame-count", "error",
+                "the renders have different frame counts",
+                "render the same closure the same number of "
+                "frames", "repeat")
+        elif any(h != hashes[0] for h in hashes[1:]):
+            first = next(
+                i for i, h in enumerate(zip(*hashes))
+                if len(set(h)) > 1)
+            add("determinism-hash-mismatch", "error",
+                "the renders disagree at frame %d" % first,
+                "re-render until every frame hash matches, "
+                "then find what leaked outside the closure",
+                "repeat")
+        else:
+            repeat_verified = True
+        if any((r if isinstance(r, dict) else {}).get("sampled")
+               for r in renders):
+            add("determinism-sampled-repeat", "warning",
+                "repeatability was verified on sampled frames "
+                "only, not every frame",
+                "compare every frame hash before calling the "
+                "render repeatable", "repeat")
+    env = d.get("env")
+    env = env if isinstance(env, dict) else {}
+    if not env.get("pinned"):
+        add("determinism-env-unpinned", "error",
+            "the render environment is not pinned",
+            "record every tool version the render used",
+            "env")
+    else:
+        for tool in env.get("tools", []) or []:
+            tool = tool if isinstance(tool, dict) else {}
+            if not str(tool.get("version", "") or "").strip():
+                add("determinism-tool-unversioned", "warning",
+                    "tool %r is pinned with no version recorded"
+                    % (tool.get("name") or "unnamed",),
+                    "record the version of every tool in the "
+                    "environment", "env")
+    render_hash = d.get("render_closure_hash")
+    if _determinism_sha(closure_hash) \
+            and _determinism_sha(render_hash) \
+            and render_hash != closure_hash:
+        add("determinism-stale-render", "error",
+            "the render's closure hash does not match the "
+            "current inputs",
+            "re-render from the current inputs — a stale "
+            "render never ships", "stale")
+    elif _determinism_sha(closure_hash) \
+            and not _determinism_sha(render_hash):
+        add("determinism-no-render-hash", "warning",
+            "the render carries no closure hash, so its "
+            "freshness is unproven",
+            "record the closure hash beside every render",
+            "stale")
+    return findings, repeat_verified, closure_hash, render_hash
+
+
+def _determinism_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives the repeat proof itself —
+    ``determinism_ready`` still needs two identical renders."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("determinism-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("determinism-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "render" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _determinism_evaluate(d):
+    """Final findings, waived codes, repeat proof, closure hash
+    and render hash for a determinism dict (shared by the plan
+    and the check, so the check re-derives them instead of
+    trusting the plan's own list)."""
+    raw, repeat_verified, closure_hash, render_hash = \
+        _determinism_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _determinism_apply_accepted(raw, accepted)
+    return final, waived, repeat_verified, closure_hash, \
+        render_hash
+
+
+def _determinism_findings(d):
+    """Final findings for a determinism dict (plan/check
+    shape)."""
+    return _determinism_evaluate(d)[0]
+
+
+def _determinism_normalise(d):
+    """Normalise a raw determinism dict into the plan's stored
+    shape; findings are computed from this shape, never from the
+    raw dict, so the check can re-derive them."""
+    if not isinstance(d, dict):
+        raise ValueError("determinism must be a dict")
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    closure = d.get("closure")
+    closure = closure if isinstance(closure, dict) else {}
+    inputs = []
+    for entry in closure.get("inputs", []) or []:
+        entry = entry if isinstance(entry, dict) else {}
+        inputs.append({"path": entry.get("path"),
+                       "sha256": entry.get("sha256")})
+    random = d.get("random")
+    random = random if isinstance(random, dict) else {}
+    clock = d.get("clock")
+    clock = clock if isinstance(clock, dict) else {}
+    renders = []
+    for render in d.get("renders", []) or []:
+        render = render if isinstance(render, dict) else {}
+        hashes = render.get("frame_hashes")
+        renders.append({
+            "label": render.get("label"),
+            "frame_hashes": [str(h) for h in hashes]
+            if isinstance(hashes, list) else [],
+            "sampled": bool(render.get("sampled", False))})
+    env = d.get("env")
+    env = env if isinstance(env, dict) else {}
+    tools = []
+    for tool in env.get("tools", []) or []:
+        tool = tool if isinstance(tool, dict) else {}
+        tools.append({"name": tool.get("name"),
+                      "version": tool.get("version")})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {
+        "film": {"name": film.get("name"),
+                 "duration_s": _determinism_num(
+                     film.get("duration_s"))},
+        "closure": {"inputs": inputs,
+                    "hash": closure.get("hash")},
+        "seed": d.get("seed"),
+        "random": {"seeded": bool(random.get("seeded", True)),
+                   "unseeded_draws": _determinism_num(
+                       random.get("unseeded_draws"), 0.0)},
+        "clock": {"kind": clock.get("kind"),
+                  "fps": _determinism_num(clock.get("fps"))},
+        "renders": renders,
+        "env": {"pinned": bool(env.get("pinned", False)),
+                "tools": tools},
+        "render_closure_hash": d.get("render_closure_hash"),
+        "accepted": accepted}
+
+
+def determinism_plan(d):
+    """Plan the determinism contract gate for a rendered film
+    (franken_manim model: a render is reproducible only when the
+    same inputs always draw the same frames — a content-hashed
+    input closure, a seeded random source, a rational frame
+    clock, two identical renders, a pinned environment and a
+    fresh closure hash; model + contract only, no code copied).
+
+    ``d`` is a dict: {"film": {"name", "duration_s"},
+    "closure": {"inputs": [{"path", "sha256"}], "hash"},
+    "seed", "random": {"seeded", "unseeded_draws"}, "clock":
+    {"kind": "rational"/other, "fps"}, "renders": [{"label",
+    "frame_hashes": [SHA-256 per frame], "sampled"}], "env":
+    {"pinned", "tools": [{"name", "version"}]},
+    "render_closure_hash", "accepted": [{"code", "reason"}]}.
+    Frame hashes use SHA-256. Errors block accepting the film; a
+    sampled repeat check and an unversioned pinned tool are
+    warnings. A finding is waived only when an acceptance names
+    its exact code with a reason; ``determinism_ready`` is true
+    only when there are no errors AND two renders of the same
+    closure produced identical frame hashes — auto checks alone
+    never accept a film whose repeatability is unproven.
+    """
+    normalised = _determinism_normalise(d)
+    findings, waived, repeat_verified, closure_hash, \
+        render_hash = _determinism_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "determinism", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "determinism_ready": errors == 0 and repeat_verified,
+        "repeat_verified": repeat_verified,
+        "closure_hash": closure_hash,
+        "render_closure_hash": render_hash})
+    return normalised
+
+
+def determinism_check(plan):
+    """Validate a :func:`determinism_plan` dict; findings are
+    re-derived from the stored determinism dict, never trusted
+    from the plan's own findings list."""
+    if not isinstance(plan, dict) or plan.get("kind") != "determinism":
+        raise ValueError("not a determinism_plan dict")
+    findings, waived, repeat_verified, closure_hash, \
+        render_hash = _determinism_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "determinism_ready": errors == 0 and repeat_verified,
+            "repeat_verified": repeat_verified,
+            "closure_hash": closure_hash,
+            "render_closure_hash": render_hash,
+            "coverage": determinism_coverage()}
+
+
+def determinism_report(plan):
+    """Gate result + per-code counts for one determinism plan."""
+    result = determinism_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = determinism_text(plan)
+    return result
+
+
+def determinism_text(plan):
+    """One-line summary + one line per finding."""
+    result = determinism_check(plan)
+    lines = ["determinism: %d error(s), %d warning(s), "
+             "determinism_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["determinism_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def determinism_coverage():
+    """The six determinism guarantees, all enforced by this
+    gate, plus the honest pipeline coverage behind them: the gate
+    checks that every input that can change a pixel is in the
+    content-hashed closure, that every random draw is seeded from
+    the declared seed, that time comes from a rational frame
+    clock, that two renders of the same closure produced
+    identical SHA-256 frame hashes, that the environment is
+    pinned with every tool version recorded, and that the
+    render's closure hash matches the current inputs. It does not
+    re-render the film itself (the frame hashes are declared, not
+    re-measured — re-rendering is the seek_gates G1/G2/G3 job)
+    and it does not hash the closure inputs itself (the hashes
+    are declared, not recomputed)."""
+    return {"total": len(DETERMINISM_GUARANTEES),
+            "enforced": len(DETERMINISM_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in DETERMINISM_GUARANTEES],
+            "pipeline": [
+                {"stage": "closure", "status": "covered",
+                 "note": "every input that can change a pixel is "
+                 "in the content-hashed closure with a SHA-256 "
+                 "per input and for the whole closure"},
+                {"stage": "seed", "status": "covered",
+                 "note": "every random draw is seeded from the "
+                 "declared seed; no unseeded draws"},
+                {"stage": "clock", "status": "covered",
+                 "note": "time comes from a rational frame clock "
+                 "(frame index / fps)"},
+                {"stage": "repeat", "status": "covered",
+                 "note": "two renders of the same closure "
+                 "produced identical SHA-256 frame hashes"},
+                {"stage": "env", "status": "covered",
+                 "note": "the render environment is pinned with "
+                 "every tool version recorded"},
+                {"stage": "stale", "status": "covered",
+                 "note": "the render's closure hash matches the "
+                 "current inputs"},
+                {"stage": "measure", "status": "new",
+                 "note": "the gate trusts declared frame hashes; "
+                 "re-rendering and comparing frames is the "
+                 "seek_gates G1/G2/G3 job"},
+                {"stage": "hash", "status": "new",
+                 "note": "the gate trusts declared closure "
+                 "hashes; hashing the inputs itself is not in "
+                 "the Pen yet"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -5773,7 +6230,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      motif_review=None, ship_gate=None,
                      export_check=None,
                      two_view_agreement=None,
-                     style_kit_review=None):
+                     style_kit_review=None,
+                     determinism=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -6078,6 +6536,16 @@ def check_storyboard(board, layers=(), shot_tests=None,
     unfixed note retried, and the learning loop must record what
     changed — ``style_kit_ready`` is true only when there are no
     errors AND the human approved the critique.
+    ``determinism`` is a dict with a ``plan`` (a
+    :func:`determinism_plan` dict); when given, the determinism
+    contract gate applies: every input that can change a pixel
+    must sit in the content-hashed closure, every random draw
+    must be seeded from the declared seed, time must come from a
+    rational frame clock, two renders of the same closure must
+    produce identical SHA-256 frame hashes, the environment must
+    be pinned, and the render's closure hash must match the
+    current inputs — ``determinism_ready`` is true only when
+    there are no errors AND two renders were verified identical.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -6508,6 +6976,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if determinism is not None:
+        bundle = determinism
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "determinism must be a dict with a plan")
+        for finding in determinism_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "determinism", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -6535,7 +7015,8 @@ def check_report(board, layers=(), shot_tests=None,
                  motif_review=None, ship_gate=None,
                  export_check=None,
                  two_view_agreement=None,
-                 style_kit_review=None) -> dict:
+                 style_kit_review=None,
+                 determinism=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -6578,7 +7059,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 ship_gate=ship_gate,
                                 export_check=export_check,
                                 two_view_agreement=two_view_agreement,
-                                style_kit_review=style_kit_review)
+                                style_kit_review=style_kit_review,
+                                determinism=determinism)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
