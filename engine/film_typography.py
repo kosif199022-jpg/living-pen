@@ -219,6 +219,15 @@ __all__ = [
     "tashkeel_check",
     "tashkeel_report",
     "tashkeel_text",
+    "LYRIC_ALIGN_SOURCES",
+    "LYRIC_FILL_LIFT_PX",
+    "LYRIC_FILL_MAX_LIFT_PX",
+    "LYRIC_FILL_LIFT_S",
+    "lyric_align_plan",
+    "lyric_align_check",
+    "lyric_align_report",
+    "lyric_align_text",
+    "lyric_fill_frame",
 ]
 
 MAX_CHARS_PER_LINE = 42
@@ -2825,3 +2834,321 @@ def tashkeel_text(plan):
         lines.append("line %d [%s] %s"
                      % (f["line"], f["code"], f["message"]))
     return "\n".join(lines)
+
+
+# ------------------------------------------- Lyric alignment: align-then-render
+# iLyrics model (x96x64/iLyrics, Apache-2.0 — model + rules only, no code
+# copied): alignment first, rendering second. A recording + plain lyrics
+# go through forced alignment; every word's timing is either ALIGNED
+# (measured from the audio) or PLACED (fallback timing for a line the
+# aligner could not resolve). Placed lines are reported in the alignment
+# report — never silently faked as aligned — and they fill steadily
+# across the line instead of word by word. The render stage reads this
+# plan (the inspectable word-timed intermediate) and nothing else, so a
+# lyric video cannot ship with timings nobody checked. On screen each
+# aligned word fills 0..1 across its sung span and lifts as it finishes;
+# a placed word never lifts — it has no reliable sung moment.
+LYRIC_ALIGN_SOURCES = ("aligned", "placed")
+LYRIC_FILL_LIFT_PX = 12.0       # how far a finished word lifts
+LYRIC_FILL_MAX_LIFT_PX = 24.0   # a lift above this is a layout error
+LYRIC_FILL_LIFT_S = 0.15        # lift ramps over the last 0.15 s sung
+
+
+def _lyric_align_line_findings(rows, line_index):
+    """Findings for one line's word rows; re-derived from the raw
+    fields every time, so a hand-edited derived value cannot pass."""
+    findings = []
+
+    def add(code, message, hint, severity="error"):
+        findings.append({"line": line_index, "code": code,
+                         "severity": severity, "message": message,
+                         "hint": hint})
+
+    if not rows:
+        add("lyric_align-missing-timings",
+            "line has no word timings",
+            "give every word its transcript start_s/end_s with a "
+            "source; never derive timings from an even split")
+        return findings
+    placed = [r for r in rows if r.get("source") == "placed"]
+    if len(placed) >= 2 and detect_even_split(
+            [(r.get("word", ""), float(r.get("start_s", 0.0)),
+              float(r.get("end_s", 0.0))) for r in placed]):
+        add("lyric_align-even-split-placed",
+            "placed words share one duration — the fallback "
+            "timing is an even split",
+            "re-align the line, or keep the placed words but give "
+            "them measured (uneven) fallback spans")
+    prev_end = None
+    for pos, row in enumerate(rows):
+        word = str(row.get("word", ""))
+        source = row.get("source")
+        if source is None:
+            add("lyric_align-missing-source",
+                "word %d %r has no timing source" % (pos, word),
+                "declare 'aligned' or 'placed' for every word — an "
+                "undeclared timing reads as aligned and hides faked "
+                "timings")
+        elif source not in LYRIC_ALIGN_SOURCES:
+            add("lyric_align-unknown-source",
+                "word %d %r uses unknown source %r" % (pos, word, source),
+                "use one of %s" % (", ".join(LYRIC_ALIGN_SOURCES),))
+        start = row.get("start_s")
+        end = row.get("end_s")
+        if start is None or end is None:
+            add("lyric_align-missing-timings",
+                "word %d %r has no start_s/end_s" % (pos, word),
+                "give every word its transcript start_s/end_s; "
+                "never derive timings from an even split")
+            continue
+        start, end = float(start), float(end)
+        if end <= start:
+            add("lyric_align-bad-duration",
+                "word %d %r has zero/negative duration (%.2fs..%.2fs)"
+                % (pos, word, start, end),
+                "a sung word needs a positive span")
+        if prev_end is not None and start < prev_end:
+            add("lyric_align-overlap",
+                "word %d %r starts at %.2fs before the previous "
+                "word ends at %.2fs" % (pos, word, start, prev_end),
+                "word spans must not overlap in sung order")
+        prev_end = end if prev_end is None else max(prev_end, end)
+        fill = str(row.get("fill", "steady" if source == "placed"
+                           else "word"))
+        if fill not in ("word", "steady"):
+            add("lyric_align-unknown-fill",
+                "word %d %r uses unknown fill %r" % (pos, word, fill),
+                "use 'word' (per-word fill + lift, aligned only) "
+                "or 'steady' (line fill, placed)")
+        elif source == "placed" and fill == "word":
+            add("lyric_align-placed-per-word-fill",
+                "placed word %d %r fills word by word"
+                % (pos, word),
+                "a placed word has no reliable sung moment — fill "
+                "the line steadily instead")
+    if placed and len(placed) == len(rows):
+        add("lyric_align-all-placed",
+            "every word in this line is placed — the line fills "
+            "steadily, word timings are fallback",
+            "re-align the line when you can; shippable as steady "
+            "fill",
+            severity="warning")
+    return findings
+
+
+def _lyric_align_placed(rows_by_line):
+    """The placed report, re-derived from the stored word rows."""
+    placed = []
+    for i, rows in enumerate(rows_by_line):
+        for r in rows:
+            if r.get("source") == "placed":
+                placed.append({"line": i, "word": str(r.get("word", ""))})
+    return placed
+
+
+def lyric_align_plan(lines, lift_px=LYRIC_FILL_LIFT_PX,
+                     lift_s=LYRIC_FILL_LIFT_S):
+    """Plan align-then-render lyric lines with placed-not-aligned
+    honesty.
+
+    ``lines`` is a list of dicts: {"text": ..., "words": [{"word": ...,
+    "start_s": ..., "end_s": ..., "source": "aligned" | "placed",
+    "fill": "word" | "steady"}]}. ``source`` is mandatory per word —
+    an undeclared timing is an error, never silently "aligned".
+    ``fill`` defaults to "word" for aligned words (per-word fill +
+    lift) and "steady" for placed words (the whole line fills
+    steadily). A single dict or string is accepted as a one-line
+    plan. The plan derives per word: duration_s, fill, and the
+    placed report (every placed word listed); errors block shipping,
+    warnings do not. ``lift_px`` must be 0..24 and ``lift_s``
+    0..0.5 s.
+    """
+    if isinstance(lines, (str, dict)):
+        lines = [lines]
+    lift_px = float(lift_px)
+    lift_s = float(lift_s)
+    if lift_px < 0 or lift_px > LYRIC_FILL_MAX_LIFT_PX:
+        raise ValueError("lift_px must be 0..%s"
+                         % LYRIC_FILL_MAX_LIFT_PX)
+    if lift_s < 0 or lift_s > 0.5:
+        raise ValueError("lift_s must be 0..0.5 s")
+    rows_out, findings = [], []
+    for i, raw in enumerate(lines):
+        if isinstance(raw, dict):
+            text = str(raw.get("text", ""))
+            words_raw = raw.get("words")
+        else:
+            text, words_raw = str(raw), None
+        rows = []
+        if words_raw:
+            for pos, w in enumerate(words_raw):
+                word = str(w.get("word", ""))
+                source = w.get("source")
+                fill = w.get("fill")
+                if fill is None:
+                    fill = "steady" if source == "placed" else "word"
+                start = w.get("start_s")
+                end = w.get("end_s")
+                rows.append({
+                    "index": pos, "word": word,
+                    "start_s": (float(start) if start is not None
+                                else None),
+                    "end_s": (float(end) if end is not None else None),
+                    "duration_s": (
+                        float(end) - float(start)
+                        if start is not None and end is not None
+                        else None),
+                    "source": source, "fill": str(fill),
+                })
+        line_findings = _lyric_align_line_findings(rows, i)
+        findings.extend(line_findings)
+        span = None
+        starts = [r["start_s"] for r in rows
+                  if r["start_s"] is not None]
+        ends = [r["end_s"] for r in rows if r["end_s"] is not None]
+        if starts and ends:
+            span = (min(starts), max(ends))
+        rows_out.append({"index": i, "text": text, "words": rows,
+                         "span_s": span, "findings": line_findings})
+    placed = _lyric_align_placed([r["words"] for r in rows_out])
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"kind": "lyric_align", "lift_px": lift_px,
+            "lift_s": lift_s, "lines": rows_out, "placed": placed,
+            "findings": findings,
+            "words": sum(len(r["words"]) for r in rows_out),
+            "placed_words": len(placed),
+            "errors": errors, "warnings": warnings,
+            "ok": errors == 0}
+
+
+def lyric_align_check(plan):
+    """Validate a :func:`lyric_align_plan` dict; findings are
+    re-derived from the stored word rows, never trusted from the
+    plan's own findings list — including the placed report, which
+    must match the placed words in the rows."""
+    if not isinstance(plan, dict) or plan.get("kind") != "lyric_align":
+        raise ValueError("not a lyric_align_plan dict")
+    findings = []
+    rows_by_line = []
+    for line in plan.get("lines", []):
+        rows = line.get("words", [])
+        rows_by_line.append(rows)
+        findings.extend(_lyric_align_line_findings(
+            rows, line.get("index", 0)))
+    lift_px = float(plan.get("lift_px", LYRIC_FILL_LIFT_PX))
+    lift_s = float(plan.get("lift_s", LYRIC_FILL_LIFT_S))
+    if lift_px < 0 or lift_px > LYRIC_FILL_MAX_LIFT_PX \
+            or lift_s < 0 or lift_s > 0.5:
+        findings.append({"line": 0, "code": "lyric_align-bad-lift",
+                         "severity": "error",
+                         "message": "lift_px %.1f / lift_s %.2f out "
+                         "of range" % (lift_px, lift_s),
+                         "hint": "lift_px must be 0..%s, lift_s "
+                         "0..0.5 s" % LYRIC_FILL_MAX_LIFT_PX})
+    stored_placed = plan.get("placed", [])
+    derived_placed = _lyric_align_placed(rows_by_line)
+    if sorted((p.get("line"), p.get("word")) for p in stored_placed) != \
+            sorted((p.get("line"), p.get("word"))
+                   for p in derived_placed):
+        findings.append({"line": 0,
+                         "code": "lyric_align-placed-unreported",
+                         "severity": "error",
+                         "message": "the stored placed report does "
+                         "not match the placed words in the rows",
+                         "hint": "the placed report is re-derived "
+                         "from the word rows; never hand-edit it"})
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    words = sum(len(rows) for rows in rows_by_line)
+    return {"ok": errors == 0, "errors": errors, "warnings": warnings,
+            "findings": findings, "words": words,
+            "placed": len(derived_placed),
+            "lines": len(plan.get("lines", []))}
+
+
+def lyric_align_report(plan):
+    """Gate result + per-code counts for one lyric-align plan."""
+    result = lyric_align_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = lyric_align_text(plan)
+    return result
+
+
+def lyric_align_text(plan):
+    """One-line summary + one line per finding."""
+    result = lyric_align_check(plan)
+    lines = ["lyric align: %d word(s), %d placed, %d error(s), "
+             "%d warning(s) — %s"
+             % (result["words"], result["placed"], result["errors"],
+                result["warnings"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("line %d [%s] %s"
+                     % (f["line"], f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def lyric_fill_frame(plan, line_index, t):
+    """Deterministic fill+lift frame for one lyric line at time ``t``.
+
+    A pure function of ``t``: an aligned word fills 0..1 across its
+    sung span and lifts ``lift_px`` over its last ``lift_s``, staying
+    lifted once sung; a placed word fills steadily across the whole
+    line span and never lifts. Returns ``{"line", "t", "words":
+    [{"word", "fill", "lift_px", "state"}]}`` with state "waiting" /
+    "filling" / "lifted" (aligned) or "steady" (placed). Raises
+    ValueError when the plan does not pass :func:`lyric_align_check`
+    — render reads alignment, never guesses.
+    """
+    if not isinstance(plan, dict) or plan.get("kind") != "lyric_align":
+        raise ValueError("not a lyric_align_plan dict")
+    result = lyric_align_check(plan)
+    if not result["ok"]:
+        raise ValueError(
+            "lyric_align plan has %d error(s): %s"
+            % (result["errors"], ", ".join(sorted(
+                {f["code"] for f in result["findings"]
+                 if f["severity"] == "error"}))))
+    lines = plan.get("lines", [])
+    if line_index < 0 or line_index >= len(lines):
+        raise IndexError("line_index out of range")
+    rows = lines[line_index].get("words", [])
+    t = float(t)
+    starts = [r["start_s"] for r in rows if r.get("start_s") is not None]
+    ends = [r["end_s"] for r in rows if r.get("end_s") is not None]
+    span_start, span_end = min(starts), max(ends)
+    lift_px = float(plan.get("lift_px", LYRIC_FILL_LIFT_PX))
+    lift_s = float(plan.get("lift_s", LYRIC_FILL_LIFT_S))
+    out = []
+    for r in rows:
+        word = str(r.get("word", ""))
+        start = float(r["start_s"])
+        end = float(r["end_s"])
+        if r.get("source") == "placed":
+            if span_end > span_start:
+                fill = min(1.0, max(0.0, (t - span_start)
+                                    / (span_end - span_start)))
+            else:
+                fill = 0.0
+            out.append({"word": word, "fill": round(fill, 4),
+                        "lift_px": 0.0, "state": "steady"})
+            continue
+        if t < start:
+            fill, lift, state = 0.0, 0.0, "waiting"
+        elif t < end:
+            fill = (t - start) / (end - start) if end > start else 1.0
+            if lift_s > 0:
+                lift = lift_px * min(1.0, max(
+                    0.0, (t - (end - lift_s)) / lift_s))
+            else:
+                lift = 0.0
+            state = "filling"
+        else:
+            fill, lift, state = 1.0, lift_px, "lifted"
+        out.append({"word": word, "fill": round(fill, 4),
+                    "lift_px": round(lift, 4), "state": state})
+    return {"line": line_index, "t": t, "words": out}

@@ -2842,7 +2842,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      surface_detail=None, gait=None,
                      picture_sound=None, effort_budget=None,
                      arabic_kinetic=None, rtl_caption=None,
-                     tashkeel=None, checkin=None):
+                     tashkeel=None, checkin=None,
+                     lyric_align=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -2999,6 +3000,15 @@ def check_storyboard(board, layers=(), shot_tests=None,
     sound and its transition — a pending, rejected or
     changes-requested gate, an out-of-order approval, or any
     missing evidence blocks shipping before a frame is animated.
+    ``lyric_align`` is a dict with a ``plan`` (a
+    :func:`film_typography.lyric_align_plan` dict); when given,
+    the align-then-render contract gates shipping: every word's
+    timing declares its source ("aligned" or "placed"), placed
+    words are listed in the placed report and fill steadily across
+    the line instead of word by word, placed timings are never an
+    even split, and word spans never overlap or run zero-length —
+    an undeclared source, an unreported placed word, or a placed
+    word filling word by word blocks shipping before render.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -3277,6 +3287,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "checkin", finding["severity"], 0.0, 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if lyric_align is not None:
+        from film_typography import lyric_align_check
+        bundle = lyric_align
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "lyric_align must be a dict with a plan")
+        for finding in lyric_align_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "lyric_align", finding["severity"], 0.0, 0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -3296,7 +3318,8 @@ def check_report(board, layers=(), shot_tests=None,
                  surface_detail=None, gait=None,
                  picture_sound=None, effort_budget=None,
                  arabic_kinetic=None, rtl_caption=None,
-                 tashkeel=None, checkin=None) -> dict:
+                 tashkeel=None, checkin=None,
+                 lyric_align=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -3326,7 +3349,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 arabic_kinetic=arabic_kinetic,
                                 rtl_caption=rtl_caption,
                                 tashkeel=tashkeel,
-                                checkin=checkin)
+                                checkin=checkin,
+                                lyric_align=lyric_align)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

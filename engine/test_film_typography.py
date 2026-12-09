@@ -27,6 +27,13 @@ from film_typography import (
     arabic_kinetic_plan,
     arabic_kinetic_report,
     arabic_kinetic_text,
+    LYRIC_ALIGN_SOURCES,
+    LYRIC_FILL_LIFT_PX,
+    lyric_align_check,
+    lyric_align_plan,
+    lyric_align_report,
+    lyric_align_text,
+    lyric_fill_frame,
     RTL_MAX_SWITCHES,
     rtl_caption_check,
     rtl_caption_ffmpeg_text,
@@ -1274,6 +1281,205 @@ def test_tashkeel_check_rejects_wrong_kind_and_lies():
     plan["findings"] = []
     plan["errors"] = 0
     assert tashkeel_check(plan)["errors"] == 1
+
+
+def _lyric_align_good_lines():
+    return [
+        {"text": "اللهم صل على محمد", "words": [
+            {"word": "اللهم", "start_s": 0.0, "end_s": 0.9,
+             "source": "aligned"},
+            {"word": "صل", "start_s": 0.9, "end_s": 1.6,
+             "source": "aligned"},
+            {"word": "على", "start_s": 1.6, "end_s": 2.2,
+             "source": "aligned"},
+            {"word": "محمد", "start_s": 2.2, "end_s": 3.3,
+             "source": "aligned"}]},
+        {"text": "يا رب", "words": [
+            {"word": "يا", "start_s": 0.0, "end_s": 0.5,
+             "source": "aligned"},
+            {"word": "رب", "start_s": 0.5, "end_s": 1.4,
+             "source": "placed"}]}]
+
+
+def test_lyric_align_sources_and_lift_constants():
+    assert LYRIC_ALIGN_SOURCES == ("aligned", "placed")
+    assert LYRIC_FILL_LIFT_PX == 12.0
+
+
+def test_lyric_align_good_lines_ship():
+    plan = lyric_align_plan(_lyric_align_good_lines())
+    result = lyric_align_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["words"] == 6 and result["placed"] == 1
+    assert result["lines"] == 2
+    assert plan["placed"] == [{"line": 1, "word": "رب"}]
+    assert "SHIPS" in lyric_align_text(plan)
+    assert lyric_align_report(plan)["by_code"] == {}
+
+
+def test_lyric_align_fill_frame_states():
+    plan = lyric_align_plan(_lyric_align_good_lines())
+    frame = lyric_fill_frame(plan, 0, 1.0)
+    assert [w["state"] for w in frame["words"]] == \
+        ["lifted", "filling", "waiting", "waiting"]
+    assert frame["words"][0]["fill"] == 1.0
+    assert frame["words"][0]["lift_px"] == 12.0
+    assert abs(frame["words"][1]["fill"] - 0.1429) < 0.001
+    assert frame["words"][1]["lift_px"] == 0.0
+    placed = lyric_fill_frame(plan, 1, 1.0)
+    assert placed["words"][1]["state"] == "steady"
+    assert abs(placed["words"][1]["fill"] - 0.7143) < 0.001
+    assert placed["words"][1]["lift_px"] == 0.0
+    # At the end of the line every aligned word is lifted.
+    done = lyric_fill_frame(plan, 0, 3.3)
+    assert all(w["state"] == "lifted" for w in done["words"])
+    assert all(w["fill"] == 1.0 for w in done["words"])
+    # The frame refuses a plan that does not pass, and bad inputs.
+    bad = lyric_align_plan([{"text": "x", "words": [
+        {"word": "a", "start_s": 0.0, "end_s": 1.0},
+        {"word": "b", "start_s": 1.0, "end_s": 2.0,
+         "source": "aligned"}]}])
+    try:
+        lyric_fill_frame(bad, 0, 1.0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")
+    try:
+        lyric_fill_frame(plan, 5, 1.0)
+    except IndexError:
+        pass
+    else:
+        raise AssertionError("expected IndexError")
+    try:
+        lyric_fill_frame({"kind": "nope"}, 0, 1.0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_lyric_align_missing_source_is_an_error():
+    plan = lyric_align_plan([{"text": "x", "words": [
+        {"word": "سلام", "start_s": 0.0, "end_s": 1.0}]}])
+    assert [f["code"] for f in lyric_align_check(plan)["findings"]] \
+        == ["lyric_align-missing-source"]
+
+
+def test_lyric_align_unknown_source_and_fill():
+    plan = lyric_align_plan([{"text": "x", "words": [
+        {"word": "سلام", "start_s": 0.0, "end_s": 1.0,
+         "source": "guessed"}]}])
+    assert [f["code"] for f in lyric_align_check(plan)["findings"]] \
+        == ["lyric_align-unknown-source"]
+    plan = lyric_align_plan([{"text": "x", "words": [
+        {"word": "سلام", "start_s": 0.0, "end_s": 1.0,
+         "source": "aligned", "fill": "spin"}]}])
+    assert [f["code"] for f in lyric_align_check(plan)["findings"]] \
+        == ["lyric_align-unknown-fill"]
+
+
+def test_lyric_align_placed_per_word_fill_is_an_error():
+    plan = lyric_align_plan([{"text": "x", "words": [
+        {"word": "سلام", "start_s": 0.0, "end_s": 1.0,
+         "source": "placed", "fill": "word"}]}])
+    # The single-word line is also all-placed (a warning); the
+    # error list holds only the per-word-fill error.
+    assert [f["code"] for f in lyric_align_check(plan)["findings"]
+            if f["severity"] == "error"] \
+        == ["lyric_align-placed-per-word-fill"]
+
+
+def test_lyric_align_even_split_placed_is_an_error():
+    plan = lyric_align_plan([{"text": "x", "words": [
+        {"word": "صل", "start_s": 0.0, "end_s": 0.8,
+         "source": "placed"},
+        {"word": "على", "start_s": 0.8, "end_s": 1.6,
+         "source": "placed"}]}])
+    # The line is also all-placed (a warning); the error list
+    # holds only the even-split error.
+    assert [f["code"] for f in lyric_align_check(plan)["findings"]
+            if f["severity"] == "error"] \
+        == ["lyric_align-even-split-placed"]
+    # Uneven placed spans are honest fallback timing, not a fake.
+    plan = lyric_align_plan([{"text": "x", "words": [
+        {"word": "صل", "start_s": 0.0, "end_s": 0.8,
+         "source": "placed"},
+        {"word": "على", "start_s": 0.8, "end_s": 1.9,
+         "source": "placed"}]}])
+    assert lyric_align_check(plan)["errors"] == 0
+
+
+def test_lyric_align_bad_duration_and_overlap():
+    plan = lyric_align_plan([{"text": "x", "words": [
+        {"word": "a", "start_s": 0.0, "end_s": 0.0,
+         "source": "aligned"},
+        {"word": "b", "start_s": 0.0, "end_s": 1.0,
+         "source": "aligned"}]}])
+    codes = [f["code"] for f in lyric_align_check(plan)["findings"]]
+    assert "lyric_align-bad-duration" in codes
+    plan = lyric_align_plan([{"text": "x", "words": [
+        {"word": "a", "start_s": 0.0, "end_s": 1.0,
+         "source": "aligned"},
+        {"word": "b", "start_s": 0.5, "end_s": 1.5,
+         "source": "aligned"}]}])
+    assert [f["code"] for f in lyric_align_check(plan)["findings"]] \
+        == ["lyric_align-overlap"]
+
+
+def test_lyric_align_all_placed_warns_but_ships():
+    plan = lyric_align_plan([{"text": "x", "words": [
+        {"word": "يا", "start_s": 0.0, "end_s": 0.5,
+         "source": "placed"},
+        {"word": "رب", "start_s": 0.5, "end_s": 1.4,
+         "source": "placed"}]}])
+    result = lyric_align_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 1
+    assert result["findings"][0]["code"] == "lyric_align-all-placed"
+
+
+def test_lyric_align_check_rejects_wrong_kind_and_lies():
+    try:
+        lyric_align_check({"kind": "nope"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")
+    # A hand-edited placed report cannot hide a placed word.
+    plan = lyric_align_plan(_lyric_align_good_lines())
+    plan["placed"] = []
+    result = lyric_align_check(plan)
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "lyric_align-placed-unreported"
+    # A hand-edited findings list cannot pass either.
+    plan = lyric_align_plan([{"text": "x", "words": [
+        {"word": "سلام", "start_s": 0.0, "end_s": 1.0}]}])
+    plan["findings"] = []
+    plan["errors"] = 0
+    assert lyric_align_check(plan)["errors"] == 1
+
+
+def test_lyric_align_bad_lift_raises_and_is_flagged():
+    try:
+        lyric_align_plan(_lyric_align_good_lines(), lift_px=25.0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")
+    try:
+        lyric_align_plan(_lyric_align_good_lines(), lift_s=0.6)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")
+    plan = lyric_align_plan(_lyric_align_good_lines())
+    plan["lift_px"] = 30.0
+    result = lyric_align_check(plan)
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "lyric_align-bad-lift"
 
 
 if __name__ == "__main__":

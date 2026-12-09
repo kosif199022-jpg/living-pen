@@ -68,6 +68,9 @@ from film_typography import (arabic_copy_check, arabic_copy_plan,
                              ARABIC_KINETIC_MIN_WORD_S,
                              arabic_kinetic_check, arabic_kinetic_plan,
                              arabic_kinetic_report, arabic_kinetic_text,
+                             lyric_align_check, lyric_align_plan,
+                             lyric_align_report, lyric_align_text,
+                             lyric_fill_frame,
                              ARABIC_SHAPING_LINE_BREAK_PROBES,
                              ARABIC_SHAPING_WORD_PROBES,
                              arabic_shaping_conformance_check,
@@ -998,6 +1001,55 @@ def bad_checkin():
     return {"plan": plan}
 
 
+def good_lyric_align():
+    """A dua lyric that ships: line 0 is four aligned words with
+    varied sung spans; line 1 mixes one aligned word with one
+    placed word that is honestly reported and fills steadily —
+    0 findings, SHIPS."""
+    plan = lyric_align_plan([
+        {"text": "اللهم صل على محمد", "words": [
+            {"word": "اللهم", "start_s": 0.0, "end_s": 0.9,
+             "source": "aligned"},
+            {"word": "صل", "start_s": 0.9, "end_s": 1.6,
+             "source": "aligned"},
+            {"word": "على", "start_s": 1.6, "end_s": 2.2,
+             "source": "aligned"},
+            {"word": "محمد", "start_s": 2.2, "end_s": 3.3,
+             "source": "aligned"}]},
+        {"text": "يا رب", "words": [
+            {"word": "يا", "start_s": 0.0, "end_s": 0.5,
+             "source": "aligned"},
+            {"word": "رب", "start_s": 0.5, "end_s": 1.4,
+             "source": "placed"}]}])
+    return {"plan": plan}
+
+
+def bad_lyric_align():
+    """Five errors + one warning: line 0 hides a placed word behind
+    a per-word fill, places two words on one even-split duration,
+    leaves a word sourceless, gives a word zero duration and
+    overlaps the next one; line 1 is all placed (warning)."""
+    plan = lyric_align_plan([
+        {"text": "اللهم صل على محمد رسول الله", "words": [
+            {"word": "اللهم", "start_s": 0.0, "end_s": 0.9,
+             "source": "aligned"},
+            {"word": "صل", "start_s": 0.9, "end_s": 1.7,
+             "source": "placed", "fill": "word"},
+            {"word": "على", "start_s": 1.7, "end_s": 2.5,
+             "source": "placed"},
+            {"word": "محمد", "start_s": 2.5, "end_s": 3.4},
+            {"word": "رسول", "start_s": 3.4, "end_s": 3.4,
+             "source": "aligned"},
+            {"word": "الله", "start_s": 3.2, "end_s": 4.0,
+             "source": "aligned"}]},
+        {"text": "يا رب", "words": [
+            {"word": "يا", "start_s": 0.0, "end_s": 0.5,
+             "source": "placed"},
+            {"word": "رب", "start_s": 0.5, "end_s": 1.4,
+             "source": "placed"}]}])
+    return {"plan": plan}
+
+
 def bad_arabic_shaping():
     """The same set with two lies planted: سلام is expected to shape
     to a single form, and the 20-char wrap is expected to take three
@@ -1872,6 +1924,69 @@ def _draw_checkin_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: cheap things approved before "
                    "animating.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_lyric_align_sheet(good, bad):
+    """Fill bars at t=1.0 s for the good lyric (aligned words fill
+    and lift, the placed word fills steadily and never lifts) and
+    the findings for the bad one. The good line's first word is
+    already lifted, the second is mid-fill, the rest are waiting;
+    the bad line plants five errors and one all-placed warning."""
+    panel_w, panel_h = 540, 460
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - aligned fill + lift, placed steady, SHIPS"),
+             (bad, "BAD - 5 lyric-align errors + 1 warning"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = lyric_align_check(plan)
+        y = 44
+        if i == 0:
+            for line_index in range(len(plan["lines"])):
+                frame = lyric_fill_frame(plan, line_index, 1.0)
+                d.text((ox + 16, y),
+                       "line %d at t=1.0 s" % line_index,
+                       fill=(40, 40, 40))
+                y += 22
+                for w in frame["words"]:
+                    _draw_mixed(d, ox + 16, y, w["word"], font_small,
+                                (30, 30, 30))
+                    bar_x = ox + 130
+                    d.rectangle([bar_x, y + 2, bar_x + 200, y + 14],
+                                outline=(120, 120, 120))
+                    d.rectangle([bar_x, y + 2,
+                                 bar_x + int(200 * w["fill"]), y + 14],
+                                fill=(46, 160, 67))
+                    d.text((bar_x + 210, y),
+                           "%.2f lift %.0f %s"
+                           % (w["fill"], w["lift_px"], w["state"]),
+                           fill=(40, 40, 40))
+                    y += 22
+                y += 6
+            _draw_mixed(d, ox + 16, y,
+                        "placed (reported): %s"
+                        % ", ".join(p["word"] for p in plan["placed"]),
+                        font_small, (40, 40, 40))
+            y += 22
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"], f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- BLOCKED"
+                   % (result["errors"], result["warnings"]),
+                   fill=(190, 40, 40))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: every timing declares its source.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -3442,6 +3557,69 @@ def main():
     checkin_sheet_path = os.path.join(
         OUT_DIR, "checkin_sheet.png")
     check_sheet.save(checkin_sheet_path)
+    # Section 27: lyric alignment — align-then-render with
+    # placed-not-aligned honesty. The good dua lyric aligns every
+    # word (one placed word honestly reported, filling steadily);
+    # the bad lyric plants five errors (placed per-word fill,
+    # even-split placed timing, missing source, zero duration,
+    # overlap) plus one all-placed warning.
+    align_good = good_lyric_align()
+    align_bad = bad_lyric_align()
+    print(lyric_align_text(align_good["plan"]))
+    print()
+    print(lyric_align_text(align_bad["plan"]))
+    assert lyric_align_check(align_good["plan"])["ok"] is True
+    assert lyric_align_check(align_good["plan"])["warnings"] == 0
+    assert lyric_align_check(align_good["plan"])["placed"] == 1
+    assert lyric_align_check(align_good["plan"])["words"] == 6
+    frame_good = lyric_fill_frame(align_good["plan"], 0, 1.0)
+    assert frame_good["words"][0]["state"] == "lifted"
+    assert frame_good["words"][0]["fill"] == 1.0
+    assert frame_good["words"][0]["lift_px"] == 12.0
+    assert frame_good["words"][1]["state"] == "filling"
+    assert abs(frame_good["words"][1]["fill"] - 0.1429) < 0.001
+    frame_placed = lyric_fill_frame(align_good["plan"], 1, 1.0)
+    assert frame_placed["words"][1]["state"] == "steady"
+    assert abs(frame_placed["words"][1]["fill"] - 0.7143) < 0.001
+    assert frame_placed["words"][1]["lift_px"] == 0.0
+    bad_align_result = lyric_align_check(align_bad["plan"])
+    assert bad_align_result["errors"] == 5
+    assert bad_align_result["warnings"] == 1
+    assert {f["code"] for f in bad_align_result["findings"]} == \
+        {"lyric_align-even-split-placed",
+         "lyric_align-placed-per-word-fill",
+         "lyric_align-missing-source",
+         "lyric_align-bad-duration",
+         "lyric_align-overlap",
+         "lyric_align-all-placed"}
+    try:
+        lyric_fill_frame(align_bad["plan"], 0, 1.0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("frame must refuse a bad plan")
+    align_wired = check_report(board, layers, lyric_align=align_good)
+    assert align_wired["passed"] and align_wired["errors"] == 0
+    align_wired_bad = check_report(board, layers,
+                                   lyric_align=align_bad)
+    assert not align_wired_bad["passed"] \
+        and align_wired_bad["errors"] == 5
+    assert all(f["rule"] == "lyric_align"
+               for f in align_wired_bad["findings"])
+    align_reports = {
+        "good": lyric_align_report(align_good["plan"]),
+        "bad": lyric_align_report(align_bad["plan"]),
+    }
+    lyric_align_report_path = os.path.join(
+        OUT_DIR, "lyric_align_report.json")
+    with open(lyric_align_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(align_reports, fh, indent=2, ensure_ascii=False)
+    print("lyric align report:", lyric_align_report_path)
+    align_sheet = _draw_lyric_align_sheet(align_good, align_bad)
+    lyric_align_sheet_path = os.path.join(
+        OUT_DIR, "lyric_align_sheet.png")
+    align_sheet.save(lyric_align_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -3467,7 +3645,9 @@ def main():
                  tashkeel_report_path,
                  tashkeel_sheet_path,
                  checkin_report_path,
-                 checkin_sheet_path):
+                 checkin_sheet_path,
+                 lyric_align_report_path,
+                 lyric_align_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

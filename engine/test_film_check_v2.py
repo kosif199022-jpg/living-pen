@@ -75,7 +75,7 @@ from film_check import (
     Layer,
 )
 from film_pipeline import make_shot, make_storyboard
-from film_typography import live_lyrics_plan
+from film_typography import live_lyrics_plan, lyric_align_plan
 
 
 def _board(shots, width=1080, height=1920):
@@ -2594,6 +2594,60 @@ def test_checkin_rejects_non_bundle():
     _raises(ValueError, "not a checkin_plan dict",
             check_report, _rel_board(),
             checkin={"plan": {"kind": "nope"}})
+
+
+def _lyric_align_good_kwargs():
+    return {"lines": [
+        {"text": "اللهم صل على محمد", "words": [
+            {"word": "اللهم", "start_s": 0.0, "end_s": 0.9,
+             "source": "aligned"},
+            {"word": "صل", "start_s": 0.9, "end_s": 1.6,
+             "source": "aligned"},
+            {"word": "على", "start_s": 1.6, "end_s": 2.2,
+             "source": "aligned"},
+            {"word": "محمد", "start_s": 2.2, "end_s": 3.3,
+             "source": "aligned"}]},
+        {"text": "يا رب", "words": [
+            {"word": "يا", "start_s": 0.0, "end_s": 0.5,
+             "source": "aligned"},
+            {"word": "رب", "start_s": 0.5, "end_s": 1.4,
+             "source": "placed"}]}]}
+
+
+def test_lyric_align_good_plan_ships():
+    plan = lyric_align_plan(**_lyric_align_good_kwargs())
+    report = check_report(_rel_board(), lyric_align={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    assert report["warnings"] == 0
+
+
+def test_lyric_align_bad_plan_blocks():
+    kwargs = _lyric_align_good_kwargs()
+    kwargs["lines"][0]["words"][1] = {
+        "word": "صل", "start_s": 0.9, "end_s": 1.7,
+        "source": "placed", "fill": "word"}
+    kwargs["lines"][0]["words"][2] = {
+        "word": "على", "start_s": 1.7, "end_s": 2.5,
+        "source": "placed"}
+    kwargs["lines"][0]["words"][3] = {
+        "word": "محمد", "start_s": 2.5, "end_s": 3.4}
+    bad = lyric_align_plan(**kwargs)
+    report = check_report(_rel_board(), lyric_align={"plan": bad})
+    assert not report["passed"] and report["errors"] == 3
+    assert all(f["rule"] == "lyric_align" for f in report["findings"])
+    assert any("lyric_align-even-split-placed" in f["message"]
+               for f in report["findings"])
+    assert any("lyric_align-missing-source" in f["message"]
+               for f in report["findings"])
+
+
+def test_lyric_align_rejects_non_bundle():
+    plan = lyric_align_plan(**_lyric_align_good_kwargs())
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(), lyric_align={"lines": []})
+    _raises(ValueError, "not a lyric_align_plan dict",
+            check_report, _rel_board(),
+            lyric_align={"plan": {"kind": "nope"}})
 
 
 def test_arabic_kinetic_rejects_non_bundle():
