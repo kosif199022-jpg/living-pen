@@ -213,6 +213,21 @@ __all__ = [
     "RENDER_ORACLE_BLACK_MAX_PCT",
     "RENDER_ORACLE_BLOWN_MAX_PCT",
     "RENDER_ORACLE_MAX_SAMPLE_VARIANCE",
+    # Audit 2026-12-09: live public functions that were missing from
+    # __all__ -- `from film_check import *` silently dropped them.
+    "beat_frame_plan",
+    "cue_mark_audit",
+    "explainer_rubric_check",
+    "explainer_rubric_level",
+    "explainer_rubric_plan",
+    "explainer_rubric_report",
+    "explainer_rubric_text",
+    "flash_audit",
+    "karaoke_active",
+    "karaoke_cues",
+    "rerender_plan",
+    "shutter_subframe_plan",
+    "what_if_stills_check",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).

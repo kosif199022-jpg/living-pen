@@ -64,6 +64,10 @@ __all__ = [
     "log_space_zoom",
     "om_space_focus",
     "om_space_camera",
+    # Audit 2026-12-09: live public functions that were missing from
+    # __all__ -- `from film_camera import *` silently dropped them.
+    "camera_solve_plan",
+    "control_bundle_plan",
 ]
 
 # Jump cuts alternate 100% / 107.5%; a new scene always starts at 100%.

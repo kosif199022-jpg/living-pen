@@ -94,6 +94,32 @@ __all__ = [
     "gait_solver_check",
     "gait_solver_report",
     "gait_solver_text",
+    # Audit 2026-12-09: live public functions that were missing from
+    # __all__ -- `from film_character import *` silently dropped them.
+    "avatar_idle_pose",
+    "avatar_output_plan",
+    "avatar_part_plan",
+    "blend1d_weights",
+    "coedit_conflict_plan",
+    "coordinate_accuracy_check",
+    "duplicate_frame_plan",
+    "editable_scene_plan",
+    "face_anchor_check",
+    "history_stack_plan",
+    "illustration_layer_plan",
+    "inbetween_plan",
+    "layer_state_at",
+    "layer_timeline_plan",
+    "mesh_weight_plan",
+    "nine_slice_plan",
+    "pose_review_plan",
+    "shared_timeline_plan",
+    "shot_cache_plan",
+    "silhouette_iou",
+    "solo_visibility_plan",
+    "state_machine_plan",
+    "symbol_swap_plan",
+    "timeline_motion_value",
 ]
 
 # A plain, original walker: teal tunic, ochre head, dark legs.

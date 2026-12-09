@@ -144,6 +144,10 @@ __all__ = [
     "SHOT_TAIL_WARN_S",
     "EMPTY_STAGE_MAX_S",
     "CUT_OFF_BEAT_MAX_S",
+    # Audit 2026-12-09: live public functions that were missing from
+    # __all__ -- `from beat_sync import *` silently dropped them.
+    "score_beats",
+    "score_hit_times",
 ]
 
 try:

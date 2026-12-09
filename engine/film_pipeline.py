@@ -15373,7 +15373,7 @@ def qc_rendered_video(plan, out_json, out_sheet, overwrite=False):
 # cut on a bar boundary; 16 QA frames before the full render).
 # Excluded: the Gemini Lyria / Suno audio tiers (API/paid) and the
 # Node/Chromium CDP capture route -- the Pen stays Python + ffmpeg.
-_LAUNCH_PACKS = {
+LAUNCH_PACKS = {
     "kinetic-launch": {
         "palette": {"bg": (10, 10, 12), "ink": (238, 233, 223),
                     "accent": (255, 77, 18), "card": (28, 28, 34),
@@ -15448,10 +15448,10 @@ def launch_pack_plan(pack_id, headline, subline, points, cta,
     errors = []
     plan = {"ok": False, "errors": errors, "local_only": True,
             "paid_routes": False, "network_routes": False}
-    if pack_id not in _LAUNCH_PACKS:
+    if pack_id not in LAUNCH_PACKS:
         errors.append(
             "unknown launch pack: " + str(pack_id) + " (packs: "
-            + ", ".join(sorted(_LAUNCH_PACKS)) + ")")
+            + ", ".join(sorted(LAUNCH_PACKS)) + ")")
         return plan
     for field, text, limit in (("headline", headline, 60),
                                ("subline", subline, 90),
@@ -15510,7 +15510,7 @@ def launch_pack_plan(pack_id, headline, subline, points, cta,
             "index": i, "name": _LAUNCH_SHOT_NAMES[i],
             "start": round(i * duration / shots, 6),
             "end": round((i + 1) * duration / shots, 6)})
-    pack = _LAUNCH_PACKS[pack_id]
+    pack = LAUNCH_PACKS[pack_id]
     plan.update({"ok": True, "pack_id": pack_id,
                  "palette": dict(pack["palette"]),
                  "bpm": pack["bpm"], "pacing": pack["pacing"],

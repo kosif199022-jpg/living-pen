@@ -158,6 +158,15 @@ __all__ = [
     "LYRICS_HEART_T_S",
     "LYRICS_HEART_BURST_S",
     "LYRICS_ACCENT",
+    # Audit 2026-12-09: live public functions that were missing from
+    # __all__ -- `from film_typography import *` silently dropped them.
+    "arabic_shaping_conformance_check",
+    "arabic_shaping_conformance_plan",
+    "arabic_shaping_conformance_report",
+    "arabic_shaping_conformance_text",
+    "caption_qc_plan",
+    "kinetic_phrase_check",
+    "subtitle_format_loss_plan",
 ]
 
 MAX_CHARS_PER_LINE = 42
