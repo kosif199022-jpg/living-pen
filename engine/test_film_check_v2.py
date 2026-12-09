@@ -4046,6 +4046,226 @@ def test_two_view_agreement_rejects_non_bundle():
             two_view_agreement={"plan": {"kind": "nope"}})
 
 
+def _style_kit_good():
+    return {
+        "film": {"name": "dua-reel-v3", "duration_s": 30.0},
+        "kit": {"style": "riso", "line_weight": 3, "seed": 7,
+                "typography": {"title": "Amiri",
+                               "body": "Noto Naskh Arabic"},
+                "motion": {"easing": "ease-in-out",
+                           "max_speed": 1.0}},
+        "measured": {
+            "colours": [{"rgb": [200, 40, 90], "share": 0.4},
+                        {"rgb": [0, 120, 140], "share": 0.3},
+                        {"rgb": [235, 170, 0], "share": 0.2},
+                        {"rgb": [250, 246, 235], "share": 0.1}],
+            "fonts": {"title": "Amiri",
+                      "body": "Noto Naskh Arabic"},
+            "motion": {"easing": "ease-in-out", "max_speed": 0.8},
+            "line_weight": 3},
+        "critique": {
+            "notes": [{"rule": "palette",
+                       "change": "gold warmed", "fixed": True},
+                      {"rule": "motion",
+                       "change": "easing eased", "fixed": True}],
+            "status": "approved", "reviewer": "director"},
+        "learning": {"previous_kit": "riso-v2",
+                     "changed": ["gold warmed"], "retried": []},
+        "previous": {},
+        "accepted": []}
+
+
+def _style_kit_bad():
+    return {
+        "film": {"name": "", "duration_s": 30.0},
+        "kit": {"style": "riso", "line_weight": 3, "seed": 7,
+                "typography": {"title": "Amiri",
+                               "body": "Noto Naskh Arabic"},
+                "motion": {"easing": "ease-in-out",
+                           "max_speed": 1.0}},
+        "measured": {
+            "colours": [{"rgb": [200, 40, 90], "share": 0.5},
+                        {"rgb": [255, 0, 0], "share": 0.3},
+                        {"rgb": [0, 255, 0], "share": 0.2}],
+            "fonts": {"title": "Amiri", "body": "Arial"},
+            "motion": {"easing": "linear", "max_speed": 1.6},
+            "line_weight": 5},
+        "critique": None,
+        "learning": None,
+        "previous": {"decision": "fail", "regenerated": False},
+        "accepted": [{"code": "style-kit-wrong-font",
+                      "reason": ""},
+                     {"code": "style-kit-nonexistent",
+                      "reason": "ok"}]}
+
+
+def test_style_kit_review_good_kit_ready():
+    from film_check import (style_kit_review_check,
+                            style_kit_review_coverage,
+                            style_kit_review_plan,
+                            style_kit_review_report,
+                            style_kit_review_text)
+    plan = style_kit_review_plan(_style_kit_good())
+    result = style_kit_review_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["style_kit_ready"] is True
+    assert result["waived"] == []
+    assert result["style"] == "riso"
+    assert result["unknown_colours"] == 0
+    assert result["measured_colours"] == 4
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+    assert style_kit_review_coverage()["total"] == 6
+    report = style_kit_review_report(plan)
+    assert report["style_kit_ready"] is True
+    assert report["by_code"] == {}
+    assert "style_kit_ready=True" in style_kit_review_text(plan)
+
+
+def test_style_kit_review_bad_blocks_twelve_errors():
+    from film_check import (style_kit_review_check,
+                            style_kit_review_plan)
+    plan = style_kit_review_plan(_style_kit_bad())
+    result = style_kit_review_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 12
+    assert result["warnings"] == 0
+    assert result["style_kit_ready"] is False
+    assert result["unknown_colours"] == 2
+    assert {f["code"] for f in result["findings"]} == {
+        "style-kit-no-film", "style-kit-unknown-colour",
+        "style-kit-wrong-font", "style-kit-wrong-easing",
+        "style-kit-too-fast", "style-kit-wrong-line-weight",
+        "style-kit-no-critique", "style-kit-no-learning",
+        "style-kit-fail-not-regenerated",
+        "style-kit-accept-no-reason",
+        "style-kit-accept-unknown-code"}
+    # The check re-derives findings: the plan's own list is not
+    # trusted — tampering with it must not change the check.
+    plan["findings"] = []
+    assert style_kit_review_check(plan)["errors"] == 12
+
+
+def test_style_kit_review_warn_ships_ready():
+    from film_check import (style_kit_review_check,
+                            style_kit_review_plan)
+    kit = _style_kit_good()
+    kit["critique"] = {
+        "notes": [{"rule": "palette", "change": "gold warmed",
+                   "fixed": True}],
+        "status": "approved", "reviewer": ""}
+    kit["learning"] = {"previous_kit": "riso-v2",
+                       "changed": [], "retried": []}
+    result = style_kit_review_check(style_kit_review_plan(kit))
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 2
+    assert result["style_kit_ready"] is True
+    assert result["waived"] == []
+    assert [f["code"] for f in result["findings"]] == [
+        "style-kit-critique-no-reviewer",
+        "style-kit-no-changes-noted"]
+
+
+def test_style_kit_review_no_measured_colours_blocks():
+    from film_check import (style_kit_review_check,
+                            style_kit_review_plan)
+    kit = _style_kit_good()
+    kit["measured"]["colours"] = []
+    result = style_kit_review_check(style_kit_review_plan(kit))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["style_kit_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "style-kit-no-measured-colours"
+
+
+def test_style_kit_review_unfixed_note_must_retry():
+    from film_check import (style_kit_review_check,
+                            style_kit_review_plan)
+    kit = _style_kit_good()
+    kit["critique"]["notes"] = [
+        {"rule": "palette", "change": "gold warmed",
+         "fixed": False}]
+    result = style_kit_review_check(style_kit_review_plan(kit))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "style-kit-critique-unfixed"
+    kit["learning"]["retried"] = ["palette"]
+    result = style_kit_review_check(style_kit_review_plan(kit))
+    assert result["ok"] is True and result["errors"] == 0
+    assert result["style_kit_ready"] is True
+
+
+def test_style_kit_review_unknown_rule_note_blocks():
+    from film_check import (style_kit_review_check,
+                            style_kit_review_plan)
+    kit = _style_kit_good()
+    kit["critique"]["notes"] = [
+        {"rule": "sparkle", "change": "add sparkle",
+         "fixed": True}]
+    result = style_kit_review_check(style_kit_review_plan(kit))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "style-kit-critique-unknown-rule"
+
+
+def test_style_kit_review_invalid_kit_blocks():
+    from film_check import (style_kit_review_check,
+                            style_kit_review_plan)
+    kit = _style_kit_good()
+    kit["kit"]["style"] = "watercolour"
+    result = style_kit_review_check(style_kit_review_plan(kit))
+    assert result["ok"] is False
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "style-kit-invalid"
+
+
+def test_style_kit_review_acceptance_waives_exact_code():
+    from film_check import (style_kit_review_check,
+                            style_kit_review_plan)
+    kit = _style_kit_bad()
+    kit["accepted"] = [{"code": "style-kit-wrong-font",
+                        "reason": "body font is a stand-in for "
+                        "this cut"}]
+    result = style_kit_review_check(style_kit_review_plan(kit))
+    # 12 raw errors minus the two invalid acceptances this
+    # replaces minus the one waived code.
+    assert result["errors"] == 9
+    assert result["waived"] == ["style-kit-wrong-font"]
+    assert "style-kit-wrong-font" not in {
+        f["code"] for f in result["findings"]}
+
+
+def test_style_kit_review_wired_good_passes_bad_blocks():
+    from film_check import style_kit_review_plan
+    good = style_kit_review_plan(_style_kit_good())
+    report = check_report(_rel_board(),
+                          style_kit_review={"plan": good})
+    assert report["passed"] and report["errors"] == 0
+    assert report["warnings"] == 0
+    bad = style_kit_review_plan(_style_kit_bad())
+    report = check_report(_rel_board(),
+                          style_kit_review={"plan": bad})
+    assert not report["passed"] and report["errors"] == 12
+    assert report["warnings"] == 0
+    assert all(f["rule"] == "style_kit_review"
+               for f in report["findings"])
+
+
+def test_style_kit_review_rejects_non_bundle():
+    from film_check import style_kit_review_plan
+    plan = style_kit_review_plan(_style_kit_good())
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            style_kit_review={"kit": {}})
+    _raises(ValueError, "not a style_kit_review_plan dict",
+            check_report, _rel_board(),
+            style_kit_review={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [

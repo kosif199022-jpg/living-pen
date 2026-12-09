@@ -288,6 +288,14 @@ __all__ = [
     "TWO_VIEW_WARN_DEG",
     "TWO_VIEW_MAX_DEG",
     "TWO_VIEW_RMS_MAX_DEG",
+    # style-kit review gate (drawn-by-code model, 2026-12-09).
+    "style_kit_review_plan",
+    "style_kit_review_check",
+    "style_kit_review_report",
+    "style_kit_review_text",
+    "style_kit_review_coverage",
+    "STYLE_KIT_REVIEW_GUARANTEES",
+    "STYLE_KIT_COLOUR_TOL",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -5171,6 +5179,578 @@ def two_view_agreement_coverage():
                  "track is not verified by this gate"}]}
 
 
+STYLE_KIT_REVIEW_GUARANTEES = (
+    ("kit", "a style kit is declared: a known Pen kit (from the "
+     "style_kit_plan catalogue) with typography and motion rules"),
+    ("palette", "every colour measured in the render is in the "
+     "kit palette (paper, inks, accent) within 12 RGB units"),
+    ("type", "every text role measured in the render uses the "
+     "kit font for that role"),
+    ("motion", "the measured motion follows the kit motion rules "
+     "(easing, max speed, line weight)"),
+    ("critique", "a review critique exists naming what to change "
+     "per rule, every unfixed note is retried, and a human "
+     "approved it"),
+    ("learning", "the learning loop record exists: what changed "
+     "since the previous kit, and a failed kit was regenerated"),
+)
+
+STYLE_KIT_COLOUR_TOL = 12.0
+
+
+def _style_kit_num(value, default=None):
+    """A float, or *default* when the value is missing or not a
+    number."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _style_kit_rgb(value):
+    """An RGB triple of ints, or None when the value is not one."""
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        return None
+    nums = []
+    for c in value:
+        if isinstance(c, bool) or not isinstance(c, (int, float)):
+            return None
+        if not 0 <= c <= 255:
+            return None
+        nums.append(int(c))
+    return tuple(nums)
+
+
+def _style_kit_distance(a, b):
+    """Euclidean RGB distance between two RGB triples."""
+    return (sum((x - y) ** 2 for x, y in zip(a, b))) ** 0.5
+
+
+def _style_kit_declared_kit(kit):
+    """The declared kit validated through the Pen's own
+    :func:`film_pipeline.style_kit_plan`: (ok, palette, error).
+    ``palette`` is the paper + inks + accent RGB triples the
+    measured colours are checked against; ``error`` is the first
+    plan error when the kit is invalid."""
+    from film_pipeline import style_kit_plan
+    declared = kit.get("kit")
+    declared = declared if isinstance(declared, dict) else {}
+    plan = style_kit_plan(declared.get("style"),
+                          line_weight=declared.get("line_weight"),
+                          seed=declared.get("seed") or 7,
+                          inks=declared.get("inks"))
+    if not plan.get("ok"):
+        errors = plan.get("errors") or ["invalid style kit"]
+        return False, [], str(errors[0])
+    inner = plan["kit"]
+    palette = [tuple(inner["paper"])] \
+        + [tuple(c) for c in inner["inks"]] \
+        + [tuple(inner["accent"])]
+    return True, palette, ""
+
+
+def _style_kit_raw_findings(kit):
+    """Raw findings before acceptance is applied, plus whether the
+    review critique was approved by a human, the kit style name,
+    the count of unknown measured colours and the count of
+    measured colours (acceptance waives by exact code, so the raw
+    list decides which codes are real)."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    kit = kit if isinstance(kit, dict) else {}
+    review_approved = False
+    style = None
+    unknown = 0
+    measured_count = 0
+    film = kit.get("film")
+    film = film if isinstance(film, dict) else {}
+    if not str(film.get("name", "") or "").strip():
+        add("style-kit-no-film", "error",
+            "no film name is declared",
+            "name the film this check reads", "kit")
+    declared = kit.get("kit")
+    declared = declared if isinstance(declared, dict) else {}
+    style = declared.get("style")
+    kit_ok = False
+    palette = []
+    if not declared:
+        add("style-kit-no-kit", "error",
+            "no style kit is declared",
+            "declare the style kit this film was rendered "
+            "with", "kit")
+    else:
+        kit_ok, palette, error = _style_kit_declared_kit(kit)
+        if not kit_ok:
+            add("style-kit-invalid", "error",
+                "the declared style kit is invalid: %s" % error,
+                "declare a known Pen kit with a line weight in "
+                "its range", "kit")
+    typography = declared.get("typography")
+    typography = typography if isinstance(typography, dict) else {}
+    if declared and not typography:
+        add("style-kit-no-typography", "error",
+            "the style kit declares no typography",
+            "name the font for every text role", "kit")
+    motion_rules = declared.get("motion")
+    motion_rules = motion_rules \
+        if isinstance(motion_rules, dict) else {}
+    if declared and not motion_rules:
+        add("style-kit-no-motion-rules", "error",
+            "the style kit declares no motion rules",
+            "declare the easing, max speed and line weight "
+            "the film must follow", "kit")
+    measured = kit.get("measured")
+    measured = measured if isinstance(measured, dict) else {}
+    if kit_ok:
+        colours = measured.get("colours")
+        colours = colours if isinstance(colours, list) else []
+        if not colours:
+            add("style-kit-no-measured-colours", "error",
+                "no colours were measured from the render",
+                "measure the colours of the rendered frames",
+                "palette")
+        for entry in colours:
+            entry = entry if isinstance(entry, dict) else {}
+            rgb = _style_kit_rgb(entry.get("rgb"))
+            if rgb is None:
+                add("style-kit-bad-colour", "error",
+                    "a measured colour is not an RGB triple",
+                    "measure colours as RGB triples", "palette")
+                continue
+            measured_count += 1
+            nearest = min(_style_kit_distance(rgb, p)
+                          for p in palette)
+            if nearest > STYLE_KIT_COLOUR_TOL:
+                unknown += 1
+                add("style-kit-unknown-colour", "error",
+                    "measured colour %s is %.1f RGB units from "
+                    "the nearest kit colour (max %.1f)"
+                    % (rgb, nearest, STYLE_KIT_COLOUR_TOL),
+                    "re-render with the kit palette, or add the "
+                    "colour to the kit", "palette")
+        fonts = measured.get("fonts")
+        fonts = fonts if isinstance(fonts, dict) else {}
+        for role, font in sorted(typography.items()):
+            if role not in fonts:
+                add("style-kit-font-unmeasured", "error",
+                    "text role %r has no measured font"
+                    % (role,),
+                    "measure the font each text role was "
+                    "rendered in", "type")
+            elif str(fonts[role]) != str(font):
+                add("style-kit-wrong-font", "error",
+                    "text role %r is rendered in %r, kit says %r"
+                    % (role, fonts[role], font),
+                    "render the role in the kit font", "type")
+        for role in sorted(fonts):
+            if role not in typography:
+                add("style-kit-undeclared-role", "error",
+                    "measured text role %r is not in the kit"
+                    % (role,),
+                    "declare the role in the kit typography, or "
+                    "drop it from the render", "type")
+        motion = measured.get("motion")
+        motion = motion if isinstance(motion, dict) else {}
+        if not motion and measured.get("line_weight") is None:
+            add("style-kit-motion-unmeasured", "error",
+                "no motion was measured from the render",
+                "measure the easing, max speed and line weight "
+                "of the render", "motion")
+        else:
+            easing = motion_rules.get("easing")
+            if easing is not None \
+                    and motion.get("easing") is not None \
+                    and str(motion.get("easing")) != str(easing):
+                add("style-kit-wrong-easing", "error",
+                    "measured easing is %r, kit says %r"
+                    % (motion.get("easing"), easing),
+                    "render with the kit easing", "motion")
+            max_speed = _style_kit_num(motion_rules.get("max_speed"))
+            speed = _style_kit_num(motion.get("max_speed"))
+            if max_speed is not None and speed is not None \
+                    and speed > max_speed:
+                add("style-kit-too-fast", "error",
+                    "measured max speed %.2f is above the kit "
+                    "max %.2f" % (speed, max_speed),
+                    "slow the motion to the kit max speed",
+                    "motion")
+            line_weight = measured.get("line_weight")
+            if line_weight is not None \
+                    and line_weight != declared.get("line_weight"):
+                add("style-kit-wrong-line-weight", "error",
+                    "measured line weight %r is not the kit "
+                    "line weight %r"
+                    % (line_weight, declared.get("line_weight")),
+                    "draw with the kit line weight", "motion")
+    learning = kit.get("learning")
+    learning = learning if isinstance(learning, dict) else {}
+    retried = learning.get("retried")
+    retried = retried if isinstance(retried, list) else []
+    critique = kit.get("critique")
+    critique = critique if isinstance(critique, dict) else {}
+    # The normaliser turns a missing critique into an empty dict,
+    # so an empty critique IS a missing one — not a critique that
+    # merely lacks approval.
+    if not critique:
+        add("style-kit-no-critique", "error",
+            "no review critique exists for this style kit",
+            "write the critique: what to change per rule",
+            "critique")
+    else:
+        status = critique.get("status")
+        if status != "approved":
+            add("style-kit-critique-not-approved", "error",
+                "the review critique is not approved by a human "
+                "(status %r)" % (status,),
+                "have a human read the critique and approve "
+                "it", "critique")
+        else:
+            review_approved = True
+            if not str(critique.get("reviewer", "") or "").strip():
+                add("style-kit-critique-no-reviewer", "warning",
+                    "the critique is approved but no reviewer "
+                    "is named",
+                    "record who approved the critique",
+                    "critique")
+        notes = critique.get("notes")
+        notes = notes if isinstance(notes, list) else []
+        slugs = {g[0] for g in STYLE_KIT_REVIEW_GUARANTEES}
+        for note in notes:
+            note = note if isinstance(note, dict) else {}
+            rule = note.get("rule")
+            if rule not in slugs:
+                add("style-kit-critique-unknown-rule", "error",
+                    "critique note names unknown rule %r"
+                    % (rule,),
+                    "name a rule this gate enforces",
+                    "critique")
+            elif not note.get("fixed") and rule not in retried:
+                add("style-kit-critique-unfixed", "error",
+                    "critique note on %r is not fixed and not "
+                    "retried" % (rule,),
+                    "fix the note, or retry the rule and record "
+                    "it in the learning loop", "critique")
+    # Same as the critique above: the normaliser turns a missing
+    # learning record into an empty dict, so an empty record IS a
+    # missing one.
+    if not learning:
+        add("style-kit-no-learning", "error",
+            "no learning loop record exists for this style kit",
+            "record what changed since the previous kit",
+            "learning")
+    else:
+        changed = learning.get("changed")
+        if not isinstance(changed, list):
+            add("style-kit-no-changes", "error",
+                "the learning loop names no changes",
+                "list what changed since the previous kit",
+                "learning")
+        elif not changed and not learning.get("first"):
+            add("style-kit-no-changes-noted", "warning",
+                "the learning loop records no changes since "
+                "the previous kit",
+                "record what changed, or mark this the first "
+                "kit", "learning")
+    previous = kit.get("previous")
+    previous = previous if isinstance(previous, dict) else {}
+    if previous.get("decision") == "fail" \
+            and not previous.get("regenerated"):
+        add("style-kit-fail-not-regenerated", "error",
+            "the style kit failed the review and was not "
+            "regenerated",
+            "render the kit again — a failed kit never ships "
+            "as-is", "learning")
+    return findings, review_approved, style, unknown, \
+        measured_count
+
+
+def _style_kit_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives the critique approval itself —
+    ``style_kit_ready`` still needs an approved critique."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("style-kit-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("style-kit-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "style kit" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _style_kit_evaluate(kit):
+    """Final findings, waived codes, critique approval, kit style,
+    unknown-colour count and measured-colour count for a kit dict
+    (shared by the plan and the check, so the check re-derives
+    them instead of trusting the plan's own list)."""
+    raw, review_approved, style, unknown, measured_count = \
+        _style_kit_raw_findings(kit)
+    accepted = kit.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _style_kit_apply_accepted(raw, accepted)
+    return final, waived, review_approved, style, unknown, \
+        measured_count
+
+
+def _style_kit_findings(kit):
+    """Final findings for a kit dict (plan/check shape)."""
+    return _style_kit_evaluate(kit)[0]
+
+
+def _style_kit_normalise(kit):
+    """Normalise a raw kit dict into the plan's stored shape;
+    findings are computed from this shape, never from the raw
+    dict, so the check can re-derive them."""
+    if not isinstance(kit, dict):
+        raise ValueError("kit must be a dict")
+    film = kit.get("film")
+    film = film if isinstance(film, dict) else {}
+    declared = kit.get("kit")
+    declared = declared if isinstance(declared, dict) else {}
+    typography = declared.get("typography")
+    typography = typography if isinstance(typography, dict) else {}
+    motion_rules = declared.get("motion")
+    motion_rules = motion_rules \
+        if isinstance(motion_rules, dict) else {}
+    inks = declared.get("inks")
+    inks = [_style_kit_rgb(c) for c in inks] \
+        if isinstance(inks, list) else None
+    measured = kit.get("measured")
+    measured = measured if isinstance(measured, dict) else {}
+    colours = []
+    for entry in measured.get("colours", []) or []:
+        entry = entry if isinstance(entry, dict) else {}
+        colours.append({"rgb": _style_kit_rgb(entry.get("rgb")),
+                        "share": _style_kit_num(
+                            entry.get("share"))})
+    fonts = measured.get("fonts")
+    fonts = fonts if isinstance(fonts, dict) else {}
+    motion = measured.get("motion")
+    motion = motion if isinstance(motion, dict) else {}
+    raw_critique = kit.get("critique")
+    if isinstance(raw_critique, dict):
+        critique = raw_critique
+        notes = []
+        for note in critique.get("notes", []) or []:
+            note = note if isinstance(note, dict) else {}
+            notes.append({"rule": note.get("rule"),
+                          "change": note.get("change"),
+                          "fixed": bool(note.get("fixed", False))})
+        normalised_critique = {"notes": notes,
+                               "status": critique.get("status"),
+                               "reviewer": critique.get("reviewer")}
+    else:
+        # A missing critique stays an empty dict — the raw
+        # findings treat an empty critique as "no critique",
+        # never as a critique that merely lacks approval.
+        normalised_critique = {}
+    raw_learning = kit.get("learning")
+    if isinstance(raw_learning, dict):
+        learning = raw_learning
+        changed = learning.get("changed")
+        changed = changed if isinstance(changed, list) else []
+        retried = learning.get("retried")
+        retried = retried if isinstance(retried, list) else []
+        normalised_learning = {
+            "previous_kit": learning.get("previous_kit"),
+            "changed": list(changed),
+            "retried": list(retried),
+            "first": bool(learning.get("first", False))}
+    else:
+        # Same as the critique above: a missing learning record
+        # stays an empty dict.
+        normalised_learning = {}
+    previous = kit.get("previous")
+    previous = previous if isinstance(previous, dict) else {}
+    accepted = []
+    for a in kit.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {
+        "film": {"name": film.get("name"),
+                 "duration_s": _style_kit_num(
+                     film.get("duration_s"))},
+        "kit": {"style": declared.get("style"),
+                "line_weight": declared.get("line_weight"),
+                "seed": declared.get("seed"),
+                "inks": inks,
+                "typography": dict(typography),
+                "motion": dict(motion_rules)},
+        "measured": {"colours": colours,
+                     "fonts": dict(fonts),
+                     "motion": dict(motion),
+                     "line_weight": measured.get("line_weight")},
+        "critique": normalised_critique,
+        "learning": normalised_learning,
+        "previous": {"decision": previous.get("decision"),
+                     "regenerated": bool(
+                         previous.get("regenerated", False))},
+        "accepted": accepted}
+
+
+def style_kit_review_plan(kit, regenerate=None):
+    """Plan the style-kit review gate for a rendered film
+    (drawn-by-code model: a style kit is a measured look — palette
+    + typography + motion — and ``review`` critiques it per rule
+    while the learning loop records what changed; model + contract
+    only, no code copied).
+
+    ``kit`` is a dict: {"film": {"name", "duration_s"}, "kit":
+    {"style", "line_weight", "seed", "inks", "typography": {role:
+    font}, "motion": {"easing", "max_speed"}}, "measured":
+    {"colours": [{"rgb", "share"}], "fonts": {role: font},
+    "motion": {"easing", "max_speed"}, "line_weight"},
+    "critique": {"notes": [{"rule", "change", "fixed"}], "status":
+    approved/not_checked/rejected, "reviewer"}, "learning":
+    {"previous_kit", "changed": [...], "retried": [...], "first":
+    bool}, "previous": {"decision": fail/pass, "regenerated":
+    bool}, "accepted": [{"code", "reason"}]}. The kit style must
+    be one of the Pen's own style_kit_plan catalogue names, and
+    its line weight must sit in that kit's range. Errors block
+    accepting the film; an approved critique with no reviewer
+    named, and a learning loop with no changes recorded, are
+    warnings. A finding is waived only when an acceptance names
+    its exact code with a reason; ``style_kit_ready`` is true only
+    when there are no errors AND a human approved the critique —
+    auto checks alone never accept a film.
+    """
+    normalised = _style_kit_normalise(kit)
+    if regenerate is not None:
+        normalised["previous"]["regenerated"] = bool(regenerate)
+    findings, waived, review_approved, style, unknown, \
+        measured_count = _style_kit_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "style_kit_review", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "style_kit_ready": errors == 0 and review_approved,
+        "style": style, "unknown_colours": unknown,
+        "measured_colours": measured_count})
+    return normalised
+
+
+def style_kit_review_check(plan):
+    """Validate a :func:`style_kit_review_plan` dict; findings
+    are re-derived from the stored kit, never trusted from the
+    plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "style_kit_review":
+        raise ValueError("not a style_kit_review_plan dict")
+    findings, waived, review_approved, style, unknown, \
+        measured_count = _style_kit_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "style_kit_ready": errors == 0 and review_approved,
+            "style": style, "unknown_colours": unknown,
+            "measured_colours": measured_count,
+            "coverage": style_kit_review_coverage()}
+
+
+def style_kit_review_report(plan):
+    """Gate result + per-code counts for one style-kit plan."""
+    result = style_kit_review_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = style_kit_review_text(plan)
+    return result
+
+
+def style_kit_review_text(plan):
+    """One-line summary + one line per finding."""
+    result = style_kit_review_check(plan)
+    lines = ["style-kit review: %d error(s), %d warning(s), "
+             "style_kit_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["style_kit_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def style_kit_review_coverage():
+    """The six style-kit review guarantees, all enforced by this
+    gate, plus the honest pipeline coverage behind them: the gate
+    checks that a known Pen style kit is declared with typography
+    and motion rules, that every colour measured in the render
+    sits in the kit palette within 12 RGB units, that every text
+    role uses the kit font, that the measured motion follows the
+    kit rules, that the critique names what to change per rule
+    with every unfixed note retried and a human approval, and
+    that the learning loop records what changed and a failed kit
+    was regenerated. It does not measure colours, fonts or motion
+    from the rendered frames itself (measurements are declared,
+    not re-measured) and it does not render the kit's frames
+    itself (the kit plan is validated, not drawn)."""
+    return {"total": len(STYLE_KIT_REVIEW_GUARANTEES),
+            "enforced": len(STYLE_KIT_REVIEW_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in STYLE_KIT_REVIEW_GUARANTEES],
+            "pipeline": [
+                {"stage": "kit", "status": "covered",
+                 "note": "a known Pen style kit is declared with "
+                 "typography and motion rules"},
+                {"stage": "palette", "status": "covered",
+                 "note": "every colour measured in the render is "
+                 "in the kit palette within 12 RGB units"},
+                {"stage": "type", "status": "covered",
+                 "note": "every text role uses the kit font for "
+                 "that role"},
+                {"stage": "motion", "status": "covered",
+                 "note": "the measured motion follows the kit "
+                 "motion rules (easing, max speed, line "
+                 "weight)"},
+                {"stage": "critique", "status": "covered",
+                 "note": "the critique names what to change per "
+                 "rule, every unfixed note is retried, and a "
+                 "human approved it"},
+                {"stage": "learning", "status": "covered",
+                 "note": "the learning loop records what changed "
+                 "and a failed kit was regenerated"},
+                {"stage": "measure", "status": "new",
+                 "note": "the gate trusts declared measurements; "
+                 "measuring colours, fonts and motion from the "
+                 "rendered frames is not in the Pen yet"},
+                {"stage": "render", "status": "new",
+                 "note": "the kit plan is validated, not drawn; "
+                 "rendering the kit's frames is not verified by "
+                 "this gate"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -5192,7 +5772,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      lyric_story=None, publish_gate=None,
                      motif_review=None, ship_gate=None,
                      export_check=None,
-                     two_view_agreement=None):
+                     two_view_agreement=None,
+                     style_kit_review=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -5486,6 +6067,17 @@ def check_storyboard(board, layers=(), shot_tests=None,
     check is accepted only after it was regenerated, and a human
     approved the review film — ``motion_ready`` is true only when
     there are no errors AND the human approved the review film.
+    ``style_kit_review`` is a dict with a ``plan`` (a
+    :func:`style_kit_review_plan` dict); when given, the
+    style-kit review gate applies: the film's declared style kit
+    must be a known Pen kit with typography and motion rules,
+    every colour measured in the render must sit in the kit
+    palette within 12 RGB units, every text role must use the
+    kit font, the measured motion must follow the kit rules, the
+    critique must name what to change per rule with every
+    unfixed note retried, and the learning loop must record what
+    changed — ``style_kit_ready`` is true only when there are no
+    errors AND the human approved the critique.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -5904,6 +6496,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if style_kit_review is not None:
+        bundle = style_kit_review
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "style_kit_review must be a dict with a plan")
+        for finding in style_kit_review_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "style_kit_review", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -5930,7 +6534,8 @@ def check_report(board, layers=(), shot_tests=None,
                  lyric_story=None, publish_gate=None,
                  motif_review=None, ship_gate=None,
                  export_check=None,
-                 two_view_agreement=None) -> dict:
+                 two_view_agreement=None,
+                 style_kit_review=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -5972,7 +6577,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 motif_review=motif_review,
                                 ship_gate=ship_gate,
                                 export_check=export_check,
-                                two_view_agreement=two_view_agreement)
+                                two_view_agreement=two_view_agreement,
+                                style_kit_review=style_kit_review)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

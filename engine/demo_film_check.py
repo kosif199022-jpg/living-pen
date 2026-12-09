@@ -73,6 +73,13 @@ from film_check import (
     TWO_VIEW_WARN_DEG,
     TWO_VIEW_MAX_DEG,
     TWO_VIEW_RMS_MAX_DEG,
+    style_kit_review_check,
+    style_kit_review_coverage,
+    style_kit_review_plan,
+    style_kit_review_report,
+    style_kit_review_text,
+    STYLE_KIT_REVIEW_GUARANTEES,
+    STYLE_KIT_COLOUR_TOL,
     render_oracle_check,
     render_oracle_plan,
     render_oracle_report,
@@ -1926,6 +1933,92 @@ def warn_two_view_agreement():
                    "status": "approved", "reviewer": ""},
         "previous": {},
         "accepted": []})
+    return {"plan": plan}
+
+
+def good_style_kit_review():
+    """A dua reel rendered in the riso kit: all four measured
+    colours sit in the kit palette (three inks + paper), both text
+    roles use the kit fonts, the measured motion follows the kit
+    rules (ease-in-out, max speed 0.8 under the 1.0 cap, line
+    weight 3), the critique is approved by the director, and the
+    learning loop records the gold change since riso-v2. 0
+    findings, style_kit_ready=True, SHIPS."""
+    plan = style_kit_review_plan({
+        "film": {"name": "dua-reel-v3", "duration_s": 30.0},
+        "kit": {"style": "riso", "line_weight": 3, "seed": 7,
+                "typography": {"title": "Amiri",
+                               "body": "Noto Naskh Arabic"},
+                "motion": {"easing": "ease-in-out",
+                           "max_speed": 1.0}},
+        "measured": {
+            "colours": [{"rgb": [200, 40, 90], "share": 0.4},
+                        {"rgb": [0, 120, 140], "share": 0.3},
+                        {"rgb": [235, 170, 0], "share": 0.2},
+                        {"rgb": [250, 246, 235], "share": 0.1}],
+            "fonts": {"title": "Amiri",
+                      "body": "Noto Naskh Arabic"},
+            "motion": {"easing": "ease-in-out", "max_speed": 0.8},
+            "line_weight": 3},
+        "critique": {
+            "notes": [{"rule": "palette",
+                       "change": "gold warmed", "fixed": True},
+                      {"rule": "motion",
+                       "change": "easing eased", "fixed": True}],
+            "status": "approved", "reviewer": "director"},
+        "learning": {"previous_kit": "riso-v2",
+                     "changed": ["gold warmed"], "retried": []},
+        "previous": {},
+        "accepted": []})
+    return {"plan": plan}
+
+
+def bad_style_kit_review():
+    """Twelve errors: no film name, two measured colours outside
+    the riso palette (pure red and pure green), the body role
+    rendered in Arial instead of Noto Naskh Arabic, linear easing
+    instead of ease-in-out, max speed 1.6 above the 1.0 cap, line
+    weight 5 instead of 3, no critique, no learning loop record,
+    the kit failed the review and was not regenerated, and two
+    invalid acceptances — one with no reason, one with a code
+    that matches no finding. BLOCKED."""
+    plan = style_kit_review_plan({
+        "film": {"name": "", "duration_s": 30.0},
+        "kit": {"style": "riso", "line_weight": 3, "seed": 7,
+                "typography": {"title": "Amiri",
+                               "body": "Noto Naskh Arabic"},
+                "motion": {"easing": "ease-in-out",
+                           "max_speed": 1.0}},
+        "measured": {
+            "colours": [{"rgb": [200, 40, 90], "share": 0.5},
+                        {"rgb": [255, 0, 0], "share": 0.3},
+                        {"rgb": [0, 255, 0], "share": 0.2}],
+            "fonts": {"title": "Amiri", "body": "Arial"},
+            "motion": {"easing": "linear", "max_speed": 1.6},
+            "line_weight": 5},
+        "critique": None,
+        "learning": None,
+        "previous": {"decision": "fail", "regenerated": False},
+        "accepted": [{"code": "style-kit-wrong-font",
+                      "reason": ""},
+                     {"code": "style-kit-nonexistent",
+                      "reason": "ok"}]})
+    return {"plan": plan}
+
+
+def warn_style_kit_review():
+    """Two warnings, still ships: the critique is approved without
+    naming a reviewer, and the learning loop records no changes
+    since riso-v2. style_kit_ready=True."""
+    bundle = good_style_kit_review()
+    plan = bundle["plan"]
+    plan["critique"] = {
+        "notes": [{"rule": "palette", "change": "gold warmed",
+                   "fixed": True}],
+        "status": "approved", "reviewer": ""}
+    plan["learning"] = {"previous_kit": "riso-v2",
+                        "changed": [], "retried": []}
+    plan = style_kit_review_plan(plan)
     return {"plan": plan}
 
 def bad_arabic_shaping():
@@ -3874,6 +3967,130 @@ def _draw_two_view_sheet(good, bad):
             d.text((ox + 16, y),
                    "No findings: both views draw the same "
                    "motion.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_style_kit_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the kit, palette,
+    type, motion, critique and learning lines, then the findings.
+    The good riso dua reel ships clean; the bad panel plants
+    twelve errors. Panel height 720 fits all twelve findings
+    plus the summary line."""
+    panel_w, panel_h = 540, 720
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - riso dua reel, kit holds, SHIPS"),
+             (bad, "BAD - 12 style-kit errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = style_kit_review_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s"
+                            % (plan["film"]["name"] or "unnamed"),
+                            62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in STYLE_KIT_REVIEW_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        kit = plan["kit"]
+        d.text((ox + 16, y),
+               "kit: %s, line weight %s, seed %s"
+               % (kit["style"] or "none",
+                  kit["line_weight"] if kit["line_weight"] is not None
+                  else "?",
+                  kit["seed"] if kit["seed"] is not None else "?"),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "palette: %d measured colour(s), %d unknown "
+               "(tol %.1f)"
+               % (result["measured_colours"],
+                  result["unknown_colours"],
+                  STYLE_KIT_COLOUR_TOL),
+               fill=(40, 40, 40))
+        y += 22
+        fonts = plan["measured"]["fonts"]
+        d.text((ox + 16, y),
+               _replay_clip("type: %s"
+                            % (", ".join("%s=%s" % (r, f)
+                                        for r, f in sorted(
+                                            fonts.items()))
+                               or "no fonts measured"),
+                            62),
+               fill=(40, 40, 40))
+        y += 22
+        motion = plan["measured"]["motion"]
+        d.text((ox + 16, y),
+               "motion: %s, max speed %s, line weight %s"
+               % (motion.get("easing") or "?",
+                  ("%g" % motion.get("max_speed"))
+                  if motion.get("max_speed") is not None else "?",
+                  plan["measured"]["line_weight"]
+                  if plan["measured"]["line_weight"] is not None
+                  else "?"),
+               fill=(40, 40, 40))
+        y += 22
+        critique = plan["critique"]
+        d.text((ox + 16, y),
+               "critique: %s, %s"
+               % ("approved by %s" % critique["reviewer"]
+                  if critique.get("status") == "approved"
+                  and critique.get("reviewer")
+                  else "approved"
+                  if critique.get("status") == "approved"
+                  else critique.get("status")
+                  if critique.get("status") else "no critique",
+                  "%d note(s)" % len(critique.get("notes") or [])),
+               fill=(40, 40, 40))
+        y += 22
+        learning = plan["learning"]
+        d.text((ox + 16, y),
+               _replay_clip("learning: %s, %d change(s)"
+                            % (learning.get("previous_kit")
+                               or "no previous kit",
+                               len(learning.get("changed") or [])),
+                            62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "style_kit_ready=%s" % result["style_kit_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: the render wears the kit.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -6245,6 +6462,84 @@ def main():
     two_view_sheet_path = os.path.join(
         OUT_DIR, "film_two_view_agreement_sheet.png")
     two_view_sheet.save(two_view_sheet_path)
+    # Section 39: the style-kit review gate (drawn-by-code model) —
+    # a rendered film is accepted only when its declared style kit
+    # is a known Pen kit with typography and motion rules, every
+    # colour measured in the render sits in the kit palette within
+    # 12 RGB units, every text role uses the kit font, the measured
+    # motion follows the kit rules, the critique names what to
+    # change per rule with every unfixed note retried, and the
+    # learning loop records what changed. The good riso dua reel
+    # ships clean; the bad one plants twelve errors; a third case
+    # ships with two warnings — an approved critique with no
+    # reviewer named and a learning loop with no changes recorded.
+    style_kit_good = good_style_kit_review()
+    style_kit_bad = bad_style_kit_review()
+    style_kit_warn = warn_style_kit_review()
+    print(style_kit_review_text(style_kit_good["plan"]))
+    print()
+    print(style_kit_review_text(style_kit_bad["plan"]))
+    print()
+    print(style_kit_review_text(style_kit_warn["plan"]))
+    style_kit_good_result = style_kit_review_check(
+        style_kit_good["plan"])
+    assert style_kit_good_result["ok"] is True
+    assert style_kit_good_result["warnings"] == 0
+    assert style_kit_good_result["style_kit_ready"] is True
+    assert (style_kit_good_result["coverage"]["total"],
+            style_kit_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_style_kit_result = style_kit_review_check(
+        style_kit_bad["plan"])
+    assert bad_style_kit_result["errors"] == 12
+    assert bad_style_kit_result["warnings"] == 0
+    assert bad_style_kit_result["style_kit_ready"] is False
+    assert {f["code"] for f in bad_style_kit_result["findings"]} == {
+        "style-kit-no-film",
+        "style-kit-unknown-colour",
+        "style-kit-wrong-font",
+        "style-kit-wrong-easing",
+        "style-kit-too-fast",
+        "style-kit-wrong-line-weight",
+        "style-kit-no-critique",
+        "style-kit-no-learning",
+        "style-kit-fail-not-regenerated",
+        "style-kit-accept-no-reason",
+        "style-kit-accept-unknown-code"}
+    warn_style_kit_result = style_kit_review_check(
+        style_kit_warn["plan"])
+    assert warn_style_kit_result["ok"] is True
+    assert warn_style_kit_result["warnings"] == 2
+    assert warn_style_kit_result["style_kit_ready"] is True
+    assert warn_style_kit_result["waived"] == []
+    assert [f["code"] for f in warn_style_kit_result["findings"]] == [
+        "style-kit-critique-no-reviewer",
+        "style-kit-no-changes-noted"]
+    style_kit_wired = check_report(board, layers,
+                                   style_kit_review=style_kit_good)
+    assert style_kit_wired["passed"] \
+        and style_kit_wired["errors"] == 0
+    style_kit_wired_bad = check_report(
+        board, layers, style_kit_review=style_kit_bad)
+    assert not style_kit_wired_bad["passed"] \
+        and style_kit_wired_bad["errors"] == 12
+    assert all(f["rule"] == "style_kit_review"
+               for f in style_kit_wired_bad["findings"])
+    style_kit_reports = {
+        "good": style_kit_review_report(style_kit_good["plan"]),
+        "bad": style_kit_review_report(style_kit_bad["plan"]),
+        "warn": style_kit_review_report(style_kit_warn["plan"]),
+    }
+    style_kit_report_path = os.path.join(
+        OUT_DIR, "film_style_kit_review_report.json")
+    with open(style_kit_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(style_kit_reports, fh, indent=2, ensure_ascii=False)
+    print("style-kit review report:", style_kit_report_path)
+    style_kit_sheet = _draw_style_kit_sheet(style_kit_good,
+                                            style_kit_bad)
+    style_kit_sheet_path = os.path.join(
+        OUT_DIR, "film_style_kit_review_sheet.png")
+    style_kit_sheet.save(style_kit_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
