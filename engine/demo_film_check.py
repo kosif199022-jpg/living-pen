@@ -148,6 +148,20 @@ from film_check import (
     AVATAR_PACKAGE_EXPRESSIONS,
     AVATAR_PACKAGE_GUARANTEES,
     AVATAR_PACKAGE_LANDMARKS,
+    viseme_track_check,
+    viseme_track_coverage,
+    viseme_track_plan,
+    viseme_track_report,
+    viseme_track_text,
+    VISEME_TRACK_GUARANTEES,
+    VISEME_TRACK_VISEMES,
+    VISEME_TRACK_FPS,
+    VISEME_TRACK_MAX_SLOPE,
+    VISEME_TRACK_SLOPE_WARN,
+    VISEME_TRACK_RDP_TOL,
+    VISEME_TRACK_RDP_WARN,
+    VISEME_TRACK_SPAN_TOL_S,
+    VISEME_TRACK_UNUSED_MAX,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -2855,6 +2869,131 @@ def warn_avatar_package():
     d["used"] = [u for u in d["used"]
                  if u != "eyes-closed-mouth-half"]
     plan = avatar_package_plan(d)
+    return {"plan": plan}
+
+
+# A written letter -> Oculus/Meta viseme (the OpenFaceFX
+# phoneme -> viseme table, trimmed to the letters the probe
+# speaks): lips-together letters close on PP, the rolled r
+# on RR, open vowels and h on aa, e/i/o/u on their vowels,
+# l/t/d/n on DD.
+_VISEME_TRACK_LETTER_VISEME = {
+    "م": "PP", "ب": "PP", "ف": "FF", "ث": "TH",
+    "ت": "DD", "د": "DD", "ن": "DD", "ل": "DD",
+    "ك": "kk", "ق": "kk", "ج": "CH", "ش": "CH",
+    "س": "SS", "ز": "SS", "ر": "RR",
+    "ا": "aa", "ه": "aa", "ح": "aa", "ع": "aa",
+    "e": "E", "i": "I", "o": "O", "u": "U",
+    "h": "aa", "l": "DD",
+}
+
+
+def _viseme_track_probe():
+    """The seven viseme channels, generated from the spoken
+    words — never hand-declared: each letter takes its viseme
+    from the letter table, letters share each word's span
+    evenly, each cue ramps 0 -> 0.9 -> 0 over four frames at
+    60 fps, and the sil channel opens at the edges and shuts
+    while speech runs. The gate then checks this generated
+    track against its own viseme table, so a wrong probe rule
+    is caught by the gate, not hidden by it."""
+    words = [("مرحبا", 0.0, 0.8), ("hello", 0.8, 1.6)]
+    cues = {}
+    for word, start, end in words:
+        letters = [c for c in word if c.isalpha()]
+        step = (end - start) / len(letters)
+        for i, ch in enumerate(letters):
+            viseme = _VISEME_TRACK_LETTER_VISEME.get(ch)
+            if viseme is None:
+                continue
+            cues.setdefault(viseme, []).append(
+                start + (i + 0.5) * step)
+    channels = []
+    for viseme, times in sorted(cues.items()):
+        keys = [[0.0, 0.0]]
+        for t in times:
+            keys.append([round(t - 0.08, 6), 0.0])
+            keys.append([round(t, 6), 0.9])
+            keys.append([round(t + 0.08, 6), 0.0])
+        keys.append([1.6, 0.0])
+        merged = []
+        for t, v in keys:
+            if merged and abs(merged[-1][0] - t) < 1e-9:
+                merged[-1][1] = max(merged[-1][1], v)
+            else:
+                merged.append([t, v])
+        channels.append({"viseme": viseme, "keyframes": merged})
+    channels.append({"viseme": "sil", "keyframes": [
+        [0.0, 1.0], [0.3, 0.0], [1.3, 0.0], [1.6, 1.0]]})
+    channels.sort(key=lambda c: c["viseme"])
+    return channels
+
+
+def good_viseme_track():
+    """Seven channels from the probe: every channel spans
+    the 1.6 s scene, every weight in 0..1, keyframes in
+    order, every ramp over four frames, no keyframe
+    redundant. 0 findings, viseme_track_ready=True, SHIPS."""
+    plan = viseme_track_plan({
+        "film": {"name": "dua-reel-v3"},
+        "character": {"name": "girl"},
+        "duration": 1.6,
+        "channels": _viseme_track_probe(),
+        "accepted": []})
+    return {"plan": plan}
+
+
+def bad_viseme_track():
+    """Twelve errors + one warning: no film name, no
+    character name, an unknown "XX" channel, a duplicated
+    "aa" channel, the sil weight 1.5, a DD keyframe at 2.0 s
+    — past the 1.6 s scene, the RR keyframes out of order,
+    the E channel starting at 0.4 s, the O channel ending at
+    1.52 s, a PP ramp of 0 -> 0.9 in 0.02 s, a redundant E
+    keyframe, and an empty "I" channel — plus a warning for
+    a U ramp close to the slope limit. BLOCKED."""
+    channels = _viseme_track_probe()
+    by = {c["viseme"]: c for c in channels}
+    by["sil"]["keyframes"][-1][1] = 1.5
+    by["DD"]["keyframes"][-1][0] = 2.0
+    rr = by["RR"]["keyframes"]
+    rr[1], rr[2] = rr[2], rr[1]
+    by["E"]["keyframes"][0][0] = 0.4
+    by["E"]["keyframes"].insert(1, [0.68, 0.0])
+    by["O"]["keyframes"] = by["O"]["keyframes"][:-1]
+    by["PP"]["keyframes"][1][0] = 0.02
+    channels.append({"viseme": "XX", "keyframes":
+                     [[0.0, 0.5], [1.6, 0.5]]})
+    channels.append({"viseme": "aa", "keyframes":
+                     [list(k) for k in by["aa"]["keyframes"]]})
+    channels.append({"viseme": "I", "keyframes": []})
+    channels.append({"viseme": "U", "keyframes":
+                     [[0.0, 0.0], [0.75, 0.0], [0.82, 0.9],
+                      [1.6, 0.0]]})
+    plan = viseme_track_plan({
+        "film": {"name": ""},
+        "character": {"name": ""},
+        "duration": 1.6,
+        "channels": channels,
+        "accepted": []})
+    return {"plan": plan}
+
+
+def warn_viseme_track():
+    """Two warnings, still ships: the O ramp runs at 12.9/s —
+    close to the 15/s coarticulation limit — and an E
+    keyframe sits 0.03 from its neighbours' line, nearly
+    redundant. viseme_track_ready=True."""
+    channels = _viseme_track_probe()
+    by = {c["viseme"]: c for c in channels}
+    by["O"]["keyframes"][1][0] = 1.45
+    by["E"]["keyframes"].insert(1, [0.5, 0.03])
+    plan = viseme_track_plan({
+        "film": {"name": "dua-reel-v3"},
+        "character": {"name": "girl"},
+        "duration": 1.6,
+        "channels": channels,
+        "accepted": []})
     return {"plan": plan}
 
 
@@ -5657,6 +5796,97 @@ def _draw_avatar_package_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: one character, six expressions.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_viseme_track_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the film,
+    character/duration/channels/keyframes and ready lines,
+    then the findings. The good line is generated from the
+    spoken words by the probe; the bad panel plants twelve
+    errors and one warning. Panel height 780 fits all thirteen
+    findings plus the summary line."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - seven channels, one track, SHIPS"),
+             (bad, "BAD - 12 viseme-track errors + 1 "
+              "warning, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = viseme_track_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s"
+                            % (plan["film"]["name"] or "unnamed"),
+                            62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in VISEME_TRACK_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        character = plan["character"]
+        keys_n = sum(len(c["keyframes"])
+                     for c in plan["channels"])
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "character: %s, %d channels, %d keyframes"
+                   % (character.get("name") or "?",
+                      len(plan["channels"]), keys_n),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        visemes = ", ".join(c["viseme"]
+                            for c in plan["channels"])
+        d.text((ox + 16, y),
+               _replay_clip("visemes: %s" % visemes, 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "duration: %.2f s, %d fps"
+                   % (plan["duration"] or 0, VISEME_TRACK_FPS),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "viseme_track_ready=%s"
+               % result["viseme_track_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: one character, seven channels.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -8885,6 +9115,89 @@ def main():
     pack_sheet_path = os.path.join(
         OUT_DIR, "film_avatar_package_sheet.png")
     pack_sheet.save(pack_sheet_path)
+    # Section 48: the viseme-track gate (OpenFaceFX model) —
+    # every channel names one of the fifteen Oculus/Meta
+    # visemes, each once, every weight in 0..1 and every time
+    # inside the scene, keyframes in strictly increasing time,
+    # every channel spans the whole scene, no channel jumps
+    # faster than the Cohen-Massaro slope limit, and no
+    # keyframe is redundant by RDP thinning. The good line is
+    # generated from the spoken words by the probe; the bad
+    # one plants twelve errors and one warning; a third case
+    # ships with two warnings — a ramp at 12.9/s and a
+    # keyframe 0.03 from its neighbours' line.
+    vise_good = good_viseme_track()
+    vise_bad = bad_viseme_track()
+    vise_warn = warn_viseme_track()
+    print(viseme_track_text(vise_good["plan"]))
+    print()
+    print(viseme_track_text(vise_bad["plan"]))
+    print()
+    print(viseme_track_text(vise_warn["plan"]))
+    assert len(vise_good["plan"]["channels"]) == 7
+    vise_good_result = viseme_track_check(vise_good["plan"])
+    assert vise_good_result["ok"] is True
+    assert vise_good_result["warnings"] == 0
+    assert vise_good_result["viseme_track_ready"] is True
+    assert vise_good_result["complete"] is True
+    assert vise_good_result["used_present"] is True
+    assert (vise_good_result["coverage"]["total"],
+            vise_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_vise_result = viseme_track_check(vise_bad["plan"])
+    assert bad_vise_result["errors"] == 12
+    assert bad_vise_result["warnings"] == 1
+    assert bad_vise_result["viseme_track_ready"] is False
+    assert bad_vise_result["complete"] is False
+    assert bad_vise_result["used_present"] is True
+    assert {f["code"] for f in bad_vise_result["findings"]} == {
+        "viseme-track-no-film",
+        "viseme-track-no-character",
+        "viseme-track-unknown-viseme",
+        "viseme-track-duplicate",
+        "viseme-track-bad-weight",
+        "viseme-track-bad-time",
+        "viseme-track-unordered",
+        "viseme-track-not-spanning",
+        "viseme-track-hard-cut",
+        "viseme-track-redundant",
+        "viseme-track-no-keyframes",
+        "viseme-track-steep"}
+    warn_vise_result = viseme_track_check(vise_warn["plan"])
+    assert warn_vise_result["ok"] is True
+    assert warn_vise_result["warnings"] == 2
+    assert warn_vise_result["viseme_track_ready"] is True
+    assert warn_vise_result["complete"] is True
+    assert warn_vise_result["used_present"] is True
+    assert warn_vise_result["waived"] == []
+    assert [f["code"] for f in warn_vise_result["findings"]] == [
+        "viseme-track-near-redundant",
+        "viseme-track-steep"]
+    vise_wired = check_report(board, layers,
+                              viseme_track=vise_good)
+    assert vise_wired["passed"] \
+        and vise_wired["errors"] == 0
+    vise_wired_bad = check_report(
+        board, layers, viseme_track=vise_bad)
+    assert not vise_wired_bad["passed"] \
+        and vise_wired_bad["errors"] == 12
+    assert all(f["rule"] == "viseme_track"
+               for f in vise_wired_bad["findings"])
+    vise_reports = {
+        "good": viseme_track_report(vise_good["plan"]),
+        "bad": viseme_track_report(vise_bad["plan"]),
+        "warn": viseme_track_report(vise_warn["plan"]),
+    }
+    vise_report_path = os.path.join(
+        OUT_DIR, "film_viseme_track_report.json")
+    with open(vise_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(vise_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("viseme_track report:", vise_report_path)
+    vise_sheet = _draw_viseme_track_sheet(vise_good, vise_bad)
+    vise_sheet_path = os.path.join(
+        OUT_DIR, "film_viseme_track_sheet.png")
+    vise_sheet.save(vise_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -8964,7 +9277,11 @@ def main():
                  sync_report_path,
                  sync_sheet_path,
                  expr_report_path,
-                 expr_sheet_path):
+                 expr_sheet_path,
+                 pack_report_path,
+                 pack_sheet_path,
+                 vise_report_path,
+                 vise_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
