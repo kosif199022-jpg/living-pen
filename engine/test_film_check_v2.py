@@ -5683,6 +5683,317 @@ def test_lip_sync_rejects_non_bundle():
             lip_sync={"plan": {"kind": "nope"}})
 
 
+def _expression_sheet_good():
+    base = {"eye_x": 0.42, "eye_y": 0.30,
+            "mouth_x": 0.50, "mouth_y": 0.62}
+    sheets = [{"name": "eyes_closed", "eye_open": 0.0,
+               "mouth_open": 0.0, "mouth_width": 0.45, **base},
+              {"name": "mouth_closed", "eye_open": 1.0,
+               "mouth_open": 0.0, "mouth_width": 0.45, **base}]
+    for v, (o, w) in {"a": (0.85, 0.70), "e": (0.55, 0.80),
+                      "i": (0.35, 0.85), "o": (0.60, 0.45),
+                      "u": (0.20, 0.45)}.items():
+        sheets.append({"name": "mouth_" + v, "eye_open": 1.0,
+                       "mouth_open": o, "mouth_width": w, **base})
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "character": {"name": "girl"},
+        "sheets": sheets,
+        "vowels": [{"vowel": "a"}, {"vowel": "e"},
+                   {"vowel": "o"}],
+        "used": ["eyes_closed", "mouth_closed", "mouth_a",
+                 "mouth_i", "mouth_u", "mouth_e", "mouth_o"],
+        "accepted": []}
+
+
+def _expression_sheet_bad():
+    d = _expression_sheet_good()
+    d["film"] = {"name": ""}
+    d["sheets"] = [dict(s) for s in d["sheets"]]
+    by = {s["name"]: s for s in d["sheets"]}
+    by["mouth_e"]["eye_x"] = 0.46
+    by["mouth_a"]["mouth_open"] = 0.50
+    by["mouth_a"]["mouth_width"] = 0.55
+    by["mouth_a"]["eye_open"] = 0.40
+    by["mouth_u"]["mouth_width"] = 0.85
+    by["mouth_e"]["mouth_open"] = 0.45
+    by["mouth_e"]["mouth_width"] = 0.85
+    by["mouth_i"]["mouth_open"] = 0.45
+    by["mouth_i"]["mouth_width"] = 0.85
+    by["mouth_closed"]["mouth_open"] = 0.30
+    by["eyes_closed"]["eye_open"] = 0.60
+    d["sheets"] = [s for s in d["sheets"]
+                   if s["name"] != "mouth_o"]
+    d["sheets"].append({"name": "mouth_smile", "eye_open": 1.0,
+                        "mouth_open": 0.5, "mouth_width": 0.5,
+                        "eye_x": 0.42, "eye_y": 0.30,
+                        "mouth_x": 0.50, "mouth_y": 0.62})
+    d["vowels"] = [{"vowel": "a"}, {"vowel": "e"},
+                   {"vowel": "o"}, {"vowel": "x"}]
+    d["used"] = ["eyes_closed", "mouth_closed", "mouth_a",
+                 "mouth_i", "mouth_e"]
+    return d
+
+
+def test_expression_sheet_good_ready():
+    from film_check import (expression_sheet_check,
+                            expression_sheet_coverage,
+                            expression_sheet_plan,
+                            expression_sheet_report,
+                            expression_sheet_text)
+    plan = expression_sheet_plan(_expression_sheet_good())
+    result = expression_sheet_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0 and result["warnings"] == 0
+    assert result["expression_sheet_ready"] is True
+    assert result["complete"] is True
+    assert result["used_present"] is True
+    assert result["waived"] == []
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+    assert expression_sheet_coverage()["total"] == 6
+    report = expression_sheet_report(plan)
+    assert report["expression_sheet_ready"] is True
+    assert report["by_code"] == {}
+    assert "expression_sheet_ready=True" in \
+        expression_sheet_text(plan)
+
+
+def test_expression_sheet_bad_blocks_twelve_errors():
+    from film_check import (expression_sheet_check,
+                            expression_sheet_plan)
+    plan = expression_sheet_plan(_expression_sheet_bad())
+    result = expression_sheet_check(plan)
+    assert result["ok"] is False
+    assert result["errors"] == 12
+    assert result["warnings"] == 1
+    assert result["expression_sheet_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "expression-sheet-no-film",
+        "expression-sheet-missing",
+        "expression-sheet-unknown",
+        "expression-sheet-anchor-drift",
+        "expression-sheet-not-distinct",
+        "expression-sheet-vowel-shape",
+        "expression-sheet-mouth-not-closed",
+        "expression-sheet-eyes-not-closed",
+        "expression-sheet-eyes-not-open",
+        "expression-sheet-vowel-uncovered",
+        "expression-sheet-unknown-vowel",
+        "expression-sheet-unused"}
+    assert sum(1 for f in result["findings"]
+               if f["code"] == "expression-sheet-vowel-shape") == 2
+
+
+def test_expression_sheet_warn_ships_ready():
+    from film_check import (expression_sheet_check,
+                            expression_sheet_plan)
+    d = _expression_sheet_good()
+    d["sheets"] = [dict(s) for s in d["sheets"]]
+    by = {s["name"]: s for s in d["sheets"]}
+    by["mouth_o"]["mouth_open"] = 0.78
+    d["used"] = ["eyes_closed", "mouth_closed", "mouth_a",
+                 "mouth_i", "mouth_e", "mouth_o"]
+    result = expression_sheet_check(expression_sheet_plan(d))
+    assert result["ok"] is True
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    assert result["expression_sheet_ready"] is True
+    assert [f["code"] for f in result["findings"]] == [
+        "expression-sheet-vowel-edge",
+        "expression-sheet-unused"]
+
+
+def test_expression_sheet_missing_sheet_blocks():
+    from film_check import (expression_sheet_check,
+                            expression_sheet_plan)
+    d = _expression_sheet_good()
+    d["sheets"] = [s for s in d["sheets"]
+                   if s["name"] != "mouth_o"]
+    d["used"] = [u for u in d["used"] if u != "mouth_o"]
+    d["vowels"] = [{"vowel": "a"}, {"vowel": "e"}]
+    result = expression_sheet_check(expression_sheet_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "expression-sheet-missing"
+    assert result["expression_sheet_ready"] is False
+    assert result["complete"] is False
+
+
+def test_expression_sheet_anchor_drift_blocks():
+    from film_check import (expression_sheet_check,
+                            expression_sheet_plan)
+    d = _expression_sheet_good()
+    d["sheets"] = [dict(s) for s in d["sheets"]]
+    by = {s["name"]: s for s in d["sheets"]}
+    by["mouth_e"]["eye_x"] = 0.46
+    result = expression_sheet_check(expression_sheet_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "expression-sheet-anchor-drift"
+    assert result["expression_sheet_ready"] is False
+    # A 0.015 drift warns but still ships.
+    d = _expression_sheet_good()
+    d["sheets"] = [dict(s) for s in d["sheets"]]
+    by = {s["name"]: s for s in d["sheets"]}
+    by["mouth_e"]["eye_x"] = 0.435
+    result = expression_sheet_check(expression_sheet_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "expression-sheet-anchor-near"
+    assert result["expression_sheet_ready"] is True
+
+
+def test_expression_sheet_vowel_shape_blocks():
+    from film_check import (expression_sheet_check,
+                            expression_sheet_plan)
+    d = _expression_sheet_good()
+    d["sheets"] = [dict(s) for s in d["sheets"]]
+    by = {s["name"]: s for s in d["sheets"]}
+    by["mouth_a"]["mouth_open"] = 0.50
+    by["mouth_a"]["mouth_width"] = 0.30
+    result = expression_sheet_check(expression_sheet_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "expression-sheet-vowel-shape"
+    assert result["expression_sheet_ready"] is False
+
+
+def test_expression_sheet_not_distinct_blocks():
+    from film_check import (expression_sheet_check,
+                            expression_sheet_plan)
+    d = _expression_sheet_good()
+    d["sheets"] = [dict(s) for s in d["sheets"]]
+    by = {s["name"]: s for s in d["sheets"]}
+    by["mouth_e"]["mouth_open"] = 0.45
+    by["mouth_e"]["mouth_width"] = 0.85
+    by["mouth_i"]["mouth_open"] = 0.45
+    by["mouth_i"]["mouth_width"] = 0.85
+    result = expression_sheet_check(expression_sheet_plan(d))
+    assert result["errors"] == 1
+    assert result["warnings"] == 0
+    assert result["findings"][0]["code"] == \
+        "expression-sheet-not-distinct"
+    assert result["expression_sheet_ready"] is False
+
+
+def test_expression_sheet_eyes_closed_blocks():
+    from film_check import (expression_sheet_check,
+                            expression_sheet_plan)
+    d = _expression_sheet_good()
+    d["sheets"] = [dict(s) for s in d["sheets"]]
+    by = {s["name"]: s for s in d["sheets"]}
+    by["eyes_closed"]["eye_open"] = 0.60
+    result = expression_sheet_check(expression_sheet_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "expression-sheet-eyes-not-closed"
+    assert result["expression_sheet_ready"] is False
+    d = _expression_sheet_good()
+    d["sheets"] = [dict(s) for s in d["sheets"]]
+    by = {s["name"]: s for s in d["sheets"]}
+    by["mouth_a"]["eye_open"] = 0.40
+    result = expression_sheet_check(expression_sheet_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "expression-sheet-eyes-not-open"
+    assert result["expression_sheet_ready"] is False
+
+
+def test_expression_sheet_uncovered_vowel_blocks():
+    from film_check import (expression_sheet_check,
+                            expression_sheet_plan)
+    d = _expression_sheet_good()
+    d["vowels"] = [{"vowel": "x"}]
+    result = expression_sheet_check(expression_sheet_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "expression-sheet-unknown-vowel"
+    assert result["expression_sheet_ready"] is False
+    d = _expression_sheet_good()
+    d["sheets"] = [s for s in d["sheets"]
+                   if s["name"] != "mouth_o"]
+    d["used"] = [u for u in d["used"] if u != "mouth_o"]
+    result = expression_sheet_check(expression_sheet_plan(d))
+    assert result["errors"] == 2
+    assert {f["code"] for f in result["findings"]} == {
+        "expression-sheet-missing",
+        "expression-sheet-vowel-uncovered"}
+    assert result["expression_sheet_ready"] is False
+
+
+def test_expression_sheet_bad_number_blocks():
+    from film_check import (expression_sheet_check,
+                            expression_sheet_plan)
+    d = _expression_sheet_good()
+    d["sheets"] = [dict(s) for s in d["sheets"]]
+    by = {s["name"]: s for s in d["sheets"]}
+    by["mouth_a"]["mouth_open"] = 1.5
+    result = expression_sheet_check(expression_sheet_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "expression-sheet-bad-number"
+    assert result["expression_sheet_ready"] is False
+
+
+def test_expression_sheet_acceptance_waives_but_completeness_gates_ready():
+    from film_check import (expression_sheet_check,
+                            expression_sheet_plan)
+    d = _expression_sheet_good()
+    d["sheets"] = [dict(s) for s in d["sheets"]]
+    by = {s["name"]: s for s in d["sheets"]}
+    by["mouth_a"]["mouth_open"] = 0.50
+    by["mouth_a"]["mouth_width"] = 0.30
+    d["accepted"] = [{"code": "expression-sheet-vowel-shape",
+                      "reason": "the a is whispered in this "
+                      "shot — the half-open mouth is the "
+                      "performance"}]
+    result = expression_sheet_check(expression_sheet_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["expression-sheet-vowel-shape"]
+    assert result["expression_sheet_ready"] is True
+    # Acceptance waives the error but never completeness: a
+    # film missing a sheet is not ready even with the finding
+    # waived.
+    d = _expression_sheet_good()
+    d["sheets"] = [s for s in d["sheets"]
+                   if s["name"] != "mouth_o"]
+    d["used"] = [u for u in d["used"] if u != "mouth_o"]
+    d["vowels"] = [{"vowel": "a"}, {"vowel": "e"}]
+    d["accepted"] = [{"code": "expression-sheet-missing",
+                      "reason": "the o is never spoken in "
+                      "this reel"}]
+    result = expression_sheet_check(expression_sheet_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["expression-sheet-missing"]
+    assert result["expression_sheet_ready"] is False
+    assert result["complete"] is False
+
+
+def test_expression_sheet_wired_good_passes_bad_blocks():
+    from film_check import expression_sheet_plan
+    plan = expression_sheet_plan(_expression_sheet_good())
+    report = check_report(_rel_board(),
+                          expression_sheet={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = expression_sheet_plan(_expression_sheet_bad())
+    report = check_report(_rel_board(),
+                          expression_sheet={"plan": bad})
+    assert not report["passed"] and report["errors"] == 12
+    assert all(f["rule"] == "expression_sheet"
+               for f in report["findings"])
+
+
+def test_expression_sheet_rejects_non_bundle():
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            expression_sheet={"sheets": []})
+    _raises(ValueError, "not a expression_sheet_plan dict",
+            check_report, _rel_board(),
+            expression_sheet={"plan": {"kind": "nope"}})
+
+
 def test_arabic_kinetic_rejects_non_bundle():
     from film_typography import arabic_kinetic_plan
     plan = arabic_kinetic_plan([{"text": "سلام", "words": [
