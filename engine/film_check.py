@@ -3976,12 +3976,56 @@ FILM_PUBLISH_GATE_GUARANTEES = (
 )
 
 
-def _film_publish_gate_num(value, default=None):
-    """A float, or *default* when the value is missing or not a number."""
+# --- shared numeric coercion (audit run 66, 2026-12-10) -----------------
+# 27 per-gate ``_*_num`` copies collapsed into the five helpers below.
+# The flavours are NOT interchangeable and each call site keeps the one
+# it had: loose accepts numeric strings/bools (float() semantics),
+# strict accepts only real JSON numbers (bool is not a measurement),
+# required/finite raise instead of returning None, is_num is a
+# predicate.  _strokeir_num and _cinema_num stay separate: they accept
+# numeric strings but reject bool/NaN with their own messages.
+
+def _gate_num(value, default=None):
+    """A float, or *default* when the value is missing or not a
+    number (loose: float() semantics, numeric strings accepted)."""
     try:
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+def _gate_num_strict(value):
+    """A JSON number as a float, or None for anything else (a bool
+    is not a measurement, and a string is not a number)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _gate_num_required(value, what):
+    """A JSON number as a float, raising ValueError naming *what*
+    for anything else (inf/NaN pass through, as before)."""
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        raise ValueError("%s must be a number" % what)
+    return float(value)
+
+
+def _gate_num_finite(value, what):
+    """Like _gate_num_required, but inf/NaN also raise."""
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        raise ValueError("%s must be a number" % what)
+    out = float(value)
+    if out != out or out in (float("inf"), float("-inf")):
+        raise ValueError("%s must be finite" % what)
+    return out
+
+
+def _gate_is_num(value):
+    """True only for a real JSON number (bool excluded)."""
+    return isinstance(value, (int, float)) \
+        and not isinstance(value, bool)
 
 
 def _film_publish_gate_findings(film):
@@ -3999,13 +4043,13 @@ def _film_publish_gate_findings(film):
     if not isinstance(title, str) or not title.strip():
         add("publish-no-title", "error", "film has no title",
             "name the film in 'title'", "format")
-    duration = _film_publish_gate_num(film.get("duration_s"), 0.0) or 0.0
+    duration = _gate_num(film.get("duration_s"), 0.0) or 0.0
     if duration <= 0:
         add("publish-bad-duration", "error",
             "duration_s is %s, not a positive number" % (duration,),
             "give the film its rendered duration in seconds", "format")
-    width = _film_publish_gate_num(film.get("width"))
-    height = _film_publish_gate_num(film.get("height"))
+    width = _gate_num(film.get("width"))
+    height = _gate_num(film.get("height"))
     if width is None or height is None or width <= 0 or height <= 0:
         add("publish-no-resolution", "error",
             "master has no width/height",
@@ -4028,7 +4072,7 @@ def _film_publish_gate_findings(film):
                    FILM_PUBLISH_MIN_SHORT_SIDE),
                 "render at least %d p on the short side"
                 % FILM_PUBLISH_MIN_SHORT_SIDE, "format")
-    fps = _film_publish_gate_num(film.get("fps"))
+    fps = _gate_num(film.get("fps"))
     if fps is None:
         add("publish-no-fps", "error", "master declares no fps",
             "declare the master frame rate in 'fps'", "format")
@@ -4053,7 +4097,7 @@ def _film_publish_gate_findings(film):
             add("publish-audio-no-kind", "warning",
                 "audio track %d names no kind" % ti,
                 "name each track voiceover, music or sfx", "audio")
-        loudness = _film_publish_gate_num(track.get("loudness_lufs"))
+        loudness = _gate_num(track.get("loudness_lufs"))
         if loudness is None:
             add("publish-audio-no-loudness", "error",
                 "audio track %r declares no loudness" % (kind,),
@@ -4096,8 +4140,8 @@ def _film_publish_gate_findings(film):
                 "captions")
         for cap in captions:
             cap = cap if isinstance(cap, dict) else {}
-            cstart = _film_publish_gate_num(cap.get("start_s"))
-            cend = _film_publish_gate_num(cap.get("end_s"))
+            cstart = _gate_num(cap.get("start_s"))
+            cend = _gate_num(cap.get("end_s"))
             if cstart is None or cend is None or cend <= cstart \
                     or cstart < 0 \
                     or (duration > 0 and cend > duration):
@@ -4180,7 +4224,7 @@ def _film_publish_gate_normalise(film):
         t = t if isinstance(t, dict) else {}
         tracks.append({
             "kind": t.get("kind"),
-            "loudness_lufs": _film_publish_gate_num(
+            "loudness_lufs": _gate_num(
                 t.get("loudness_lufs"))})
     assets = []
     for a in film.get("assets", []) or []:
@@ -4194,8 +4238,8 @@ def _film_publish_gate_normalise(film):
     for c in film.get("captions", []) or []:
         c = c if isinstance(c, dict) else {}
         captions.append({
-            "start_s": _film_publish_gate_num(c.get("start_s")),
-            "end_s": _film_publish_gate_num(c.get("end_s"))})
+            "start_s": _gate_num(c.get("start_s")),
+            "end_s": _gate_num(c.get("end_s"))})
     review = film.get("visual_review")
     if isinstance(review, dict):
         review = {"approved": bool(review.get("approved", False)),
@@ -4215,11 +4259,11 @@ def _film_publish_gate_normalise(film):
                         "reason": w.get("reason")})
     return {
         "title": str(film.get("title", "")),
-        "duration_s": _film_publish_gate_num(
+        "duration_s": _gate_num(
             film.get("duration_s"), 0.0) or 0.0,
-        "width": _film_publish_gate_num(film.get("width")),
-        "height": _film_publish_gate_num(film.get("height")),
-        "fps": _film_publish_gate_num(film.get("fps")),
+        "width": _gate_num(film.get("width")),
+        "height": _gate_num(film.get("height")),
+        "fps": _gate_num(film.get("fps")),
         "container": film.get("container"),
         "audio_tracks": tracks,
         "assets": assets,
@@ -4371,14 +4415,6 @@ MOTIF_REVIEW_GUARANTEES = (
 )
 
 
-def _motif_review_num(value, default=None):
-    """A float, or *default* when the value is missing or not a number."""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
 def _motif_review_findings(film):
     """Findings for a normalised motif-review film dict (shared by
     the plan and the check, so the check re-derives them instead of
@@ -4390,7 +4426,7 @@ def _motif_review_findings(film):
                          "message": message, "hint": hint,
                          "guarantee": guarantee})
 
-    duration = _motif_review_num(film.get("duration_s"), 0.0) or 0.0
+    duration = _gate_num(film.get("duration_s"), 0.0) or 0.0
     if duration <= 0:
         add("motif-bad-duration", "error",
             "duration_s is %s, not a positive number" % (duration,),
@@ -4413,8 +4449,8 @@ def _motif_review_findings(film):
                 "motif name %r is used twice" % (name,),
                 "give every motif its own name", "motifs")
         seen_names.add(name)
-        start = _motif_review_num(motif.get("start_s"))
-        end = _motif_review_num(motif.get("end_s"))
+        start = _gate_num(motif.get("start_s"))
+        end = _gate_num(motif.get("end_s"))
         if start is None or end is None or end <= start:
             add("motif-bad-span", "error",
                 "motif %r spans %s-%s s, not a positive span"
@@ -4455,8 +4491,8 @@ def _motif_review_findings(film):
                                   change.get("kind")),
                     "mark every change added, removed or modified",
                     "diff")
-            cstart = _motif_review_num(change.get("start_s"))
-            cend = _motif_review_num(change.get("end_s"))
+            cstart = _gate_num(change.get("start_s"))
+            cend = _gate_num(change.get("end_s"))
             if cstart is None or cend is None or cend <= cstart:
                 add("motif-diff-bad-span", "error",
                     "change %r spans %s-%s s, not a positive span"
@@ -4529,8 +4565,8 @@ def _motif_review_findings(film):
                 "tack %r has status %r, not open/answered/resolved"
                 % (text, tack.get("status")),
                 "mark the tack open, answered or resolved", "tacks")
-        tstart = _motif_review_num(tack.get("start_s"))
-        tend = _motif_review_num(tack.get("end_s"))
+        tstart = _gate_num(tack.get("start_s"))
+        tend = _gate_num(tack.get("end_s"))
         if tstart is None or tend is None or tend <= tstart:
             add("motif-tack-bad-span", "error",
                 "tack %r spans %s-%s s, not a positive span"
@@ -4585,8 +4621,8 @@ def _motif_review_normalise(film):
         motifs.append({
             "name": m.get("name"),
             "kind": m.get("kind"),
-            "start_s": _motif_review_num(m.get("start_s")),
-            "end_s": _motif_review_num(m.get("end_s")),
+            "start_s": _gate_num(m.get("start_s")),
+            "end_s": _gate_num(m.get("end_s")),
             "deterministic": m.get("deterministic"),
             "recipe": m.get("recipe")})
     diff = film.get("diff")
@@ -4596,8 +4632,8 @@ def _motif_review_normalise(film):
             c = c if isinstance(c, dict) else {}
             changes.append({
                 "kind": c.get("kind"),
-                "start_s": _motif_review_num(c.get("start_s")),
-                "end_s": _motif_review_num(c.get("end_s")),
+                "start_s": _gate_num(c.get("start_s")),
+                "end_s": _gate_num(c.get("end_s")),
                 "detail": c.get("detail")})
         diff = {"checkpoint": bool(diff.get("checkpoint", False)),
                 "changes": changes,
@@ -4610,8 +4646,8 @@ def _motif_review_normalise(film):
         t = t if isinstance(t, dict) else {}
         tacks.append({
             "text": t.get("text"),
-            "start_s": _motif_review_num(t.get("start_s")),
-            "end_s": _motif_review_num(t.get("end_s")),
+            "start_s": _gate_num(t.get("start_s")),
+            "end_s": _gate_num(t.get("end_s")),
             "status": t.get("status"),
             "outdated": bool(t.get("outdated", False))})
     review = film.get("review")
@@ -4622,7 +4658,7 @@ def _motif_review_normalise(film):
     else:
         review = None
     return {
-        "duration_s": _motif_review_num(
+        "duration_s": _gate_num(
             film.get("duration_s"), 0.0) or 0.0,
         "motifs": motifs,
         "diff": diff,
@@ -4777,14 +4813,6 @@ SHIP_GATE_GUARANTEES = (
 SHIP_NARRATION_MIN_COVERAGE = 0.95
 
 
-def _ship_gate_num(value, default=None):
-    """A float, or *default* when the value is missing or not a number."""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
 def _ship_gate_raw_findings(delivery):
     """Raw findings before acceptance is applied, plus whether the
     visual review approved the frames (acceptance waives by exact
@@ -4818,8 +4846,8 @@ def _ship_gate_raw_findings(delivery):
                              ("width", "width"),
                              ("height", "height"),
                              ("fps", "fps")):
-            dec = _ship_gate_num(declared.get(field))
-            mea = _ship_gate_num(measured.get(field))
+            dec = _gate_num(declared.get(field))
+            mea = _gate_num(measured.get(field))
             if dec is None or mea is None:
                 continue
             if field == "duration_s":
@@ -4838,7 +4866,7 @@ def _ship_gate_raw_findings(delivery):
                 "the measured file has no audio track",
                 "render the mix into the delivered MP4", "measured")
         else:
-            loudness = _ship_gate_num(measured.get("loudness_lufs"))
+            loudness = _gate_num(measured.get("loudness_lufs"))
             if loudness is None:
                 add("ship-loudness-missing", "error",
                     "audio is present but no loudness was measured",
@@ -4861,7 +4889,7 @@ def _ship_gate_raw_findings(delivery):
                 "file" % (cue.get("text") or "cue",),
                 "voice the cue or drop it from the narration",
                 "narration")
-    coverage = _ship_gate_num(measured.get("narration_coverage"))
+    coverage = _gate_num(measured.get("narration_coverage"))
     if coverage is not None \
             and coverage < SHIP_NARRATION_MIN_COVERAGE:
         add("ship-narration-coverage-low", "error",
@@ -4927,8 +4955,8 @@ def _ship_gate_raw_findings(delivery):
                 "rejected", "frames")
     version = delivery.get("version")
     version = version if isinstance(version, dict) else {}
-    render = _ship_gate_num(version.get("render_version"))
-    latest = _ship_gate_num(version.get("latest_change_version"))
+    render = _gate_num(version.get("render_version"))
+    latest = _gate_num(version.get("latest_change_version"))
     if render is not None and latest is not None \
             and render < latest:
         add("ship-stale-render", "error",
@@ -4938,8 +4966,8 @@ def _ship_gate_raw_findings(delivery):
                version.get("latest_change_version")),
             "re-render after the latest change before shipping",
             "versions")
-    number = _ship_gate_num(version.get("number"))
-    previous = _ship_gate_num(version.get("previous"))
+    number = _gate_num(version.get("number"))
+    previous = _gate_num(version.get("previous"))
     if number is not None and previous is not None \
             and number <= previous:
         add("ship-version-not-increased", "error",
@@ -5015,14 +5043,14 @@ def _ship_gate_normalise(delivery):
     declared = declared if isinstance(declared, dict) else {}
     measured = file_.get("measured")
     measured = measured if isinstance(measured, dict) else {}
-    declared_n = {f: _ship_gate_num(declared.get(f))
+    declared_n = {f: _gate_num(declared.get(f))
                   for f in ("duration_s", "width", "height", "fps")}
-    measured_n = {f: _ship_gate_num(measured.get(f))
+    measured_n = {f: _gate_num(measured.get(f))
                   for f in ("duration_s", "width", "height", "fps")}
     measured_n["has_audio"] = measured.get("has_audio")
-    measured_n["loudness_lufs"] = _ship_gate_num(
+    measured_n["loudness_lufs"] = _gate_num(
         measured.get("loudness_lufs"))
-    measured_n["narration_coverage"] = _ship_gate_num(
+    measured_n["narration_coverage"] = _gate_num(
         measured.get("narration_coverage"))
     narration = delivery.get("narration")
     narration = narration if isinstance(narration, dict) else {}
@@ -5030,8 +5058,8 @@ def _ship_gate_normalise(delivery):
     for c in narration.get("cues", []) or []:
         c = c if isinstance(c, dict) else {}
         cues.append({"text": c.get("text"),
-                     "start_s": _ship_gate_num(c.get("start_s")),
-                     "end_s": _ship_gate_num(c.get("end_s")),
+                     "start_s": _gate_num(c.get("start_s")),
+                     "end_s": _gate_num(c.get("end_s")),
                      "covered": c.get("covered")})
     frames = delivery.get("frames")
     frames = frames if isinstance(frames, dict) else {}
@@ -5231,15 +5259,6 @@ EXPORT_GENERATED_MAX_SHARE = 0.5
 EXPORT_PREVIOUS_SIMILARITY_MAX = 0.8
 
 
-def _export_check_num(value, default=None):
-    """A float, or *default* when the value is missing or not a
-    number."""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
 def _export_check_raw_findings(export):
     """Raw findings before acceptance is applied, plus whether the
     beat sheet was approved by a human (acceptance waives by exact
@@ -5268,9 +5287,9 @@ def _export_check_raw_findings(export):
             "measure the actual MP4 (ffprobe + frame scan) "
             "before uploading", "lengths")
     else:
-        audio_s = _export_check_num(
+        audio_s = _gate_num(
             measured.get("audio_duration_s"))
-        video_s = _export_check_num(
+        video_s = _gate_num(
             measured.get("video_duration_s"))
         if audio_s is None or video_s is None:
             add("export-av-length-missing", "error",
@@ -5284,7 +5303,7 @@ def _export_check_raw_findings(export):
                                 EXPORT_AV_MAX_DRIFT_S),
                 "re-render so audio and video end together",
                 "lengths")
-        black = _export_check_num(
+        black = _gate_num(
             measured.get("black_frames_interior"))
         if black is None:
             add("export-black-frames-missing", "error",
@@ -5297,7 +5316,7 @@ def _export_check_raw_findings(export):
                 % (int(black),),
                 "cut the black frames out of the export",
                 "frames")
-        loudness = _export_check_num(measured.get("loudness_lufs"))
+        loudness = _gate_num(measured.get("loudness_lufs"))
         if loudness is None:
             add("export-loudness-missing", "error",
                 "audio is present but no loudness was measured",
@@ -5310,7 +5329,7 @@ def _export_check_raw_findings(export):
                 "-16..-14 LUFS" % (loudness,),
                 "normalise the mix to -16..-14 LUFS",
                 "loudness")
-        peak = _export_check_num(measured.get("true_peak_dbtp"))
+        peak = _gate_num(measured.get("true_peak_dbtp"))
         if peak is None:
             add("export-true-peak-missing", "error",
                 "true peak was not measured",
@@ -5335,7 +5354,7 @@ def _export_check_raw_findings(export):
                     % (name,),
                     "mix the SFX in or drop it from the "
                     "declaration", "sfx")
-        film_mtime = _export_check_num(measured.get("mtime"))
+        film_mtime = _gate_num(measured.get("mtime"))
         inputs = measured.get("inputs")
         inputs = inputs if isinstance(inputs, list) else []
         if film_mtime is None:
@@ -5347,7 +5366,7 @@ def _export_check_raw_findings(export):
             newest_path = None
             for inp in inputs:
                 inp = inp if isinstance(inp, dict) else {}
-                mtime = _export_check_num(inp.get("mtime"))
+                mtime = _gate_num(inp.get("mtime"))
                 if mtime is not None and (newest is None
                                           or mtime > newest):
                     newest = mtime
@@ -5463,7 +5482,7 @@ def _export_check_raw_findings(export):
                         "beats")
     taste = export.get("taste")
     taste = taste if isinstance(taste, dict) else {}
-    hold = _export_check_num(taste.get("opening_hold_s"))
+    hold = _gate_num(taste.get("opening_hold_s"))
     if hold is not None and hold > EXPORT_OPENING_HOLD_MAX_S:
         add("export-taste-opening-hold", "warning",
             "the opening holds one picture for %.1f s (over "
@@ -5471,7 +5490,7 @@ def _export_check_raw_findings(export):
             % (hold, EXPORT_OPENING_HOLD_MAX_S),
             "cut the opening sooner, or leave it — taste "
             "never blocks", "taste")
-    share = _export_check_num(taste.get("generated_share"))
+    share = _gate_num(taste.get("generated_share"))
     if share is not None and share > EXPORT_GENERATED_MAX_SHARE:
         add("export-taste-generated-share", "warning",
             "generated shots are %.0f%% of the film (over "
@@ -5479,7 +5498,7 @@ def _export_check_raw_findings(export):
             % (share * 100.0, EXPORT_GENERATED_MAX_SHARE * 100.0),
             "swap in more code-drawn shots, or leave it — "
             "taste never blocks", "taste")
-    similar = _export_check_num(taste.get("previous_similarity"))
+    similar = _gate_num(taste.get("previous_similarity"))
     if similar is not None \
             and similar > EXPORT_PREVIOUS_SIMILARITY_MAX:
         add("export-taste-too-close", "warning",
@@ -5551,15 +5570,15 @@ def _export_check_normalise(export):
     for inp in measured.get("inputs", []) or []:
         inp = inp if isinstance(inp, dict) else {}
         inputs.append({"path": inp.get("path"),
-                       "mtime": _export_check_num(
+                       "mtime": _gate_num(
                            inp.get("mtime"))})
     beats = []
     for b in export.get("beats", []) or []:
         b = b if isinstance(b, dict) else {}
         beats.append({"id": b.get("id"),
-                      "start_s": _export_check_num(
+                      "start_s": _gate_num(
                           b.get("start_s")),
-                      "end_s": _export_check_num(b.get("end_s")),
+                      "end_s": _gate_num(b.get("end_s")),
                       "first_frame": b.get("first_frame"),
                       "last_frame": b.get("last_frame")})
     sheet = export.get("sheet")
@@ -5581,19 +5600,19 @@ def _export_check_normalise(export):
         "file": {"path": file_.get("path"),
                  "container": file_.get("container"),
                  "measured": {
-                     "duration_s": _export_check_num(
+                     "duration_s": _gate_num(
                          measured.get("duration_s")),
-                     "audio_duration_s": _export_check_num(
+                     "audio_duration_s": _gate_num(
                          measured.get("audio_duration_s")),
-                     "video_duration_s": _export_check_num(
+                     "video_duration_s": _gate_num(
                          measured.get("video_duration_s")),
-                     "black_frames_interior": _export_check_num(
+                     "black_frames_interior": _gate_num(
                          measured.get("black_frames_interior")),
-                     "black_frames_total": _export_check_num(
+                     "black_frames_total": _gate_num(
                          measured.get("black_frames_total")),
-                     "loudness_lufs": _export_check_num(
+                     "loudness_lufs": _gate_num(
                          measured.get("loudness_lufs")),
-                     "true_peak_dbtp": _export_check_num(
+                     "true_peak_dbtp": _gate_num(
                          measured.get("true_peak_dbtp")),
                      "sfx_declared": list(
                          measured.get("sfx_declared") or [])
@@ -5608,7 +5627,7 @@ def _export_check_normalise(export):
                      "sha256": measured.get("sha256"),
                      "recorded_sha256": measured.get(
                          "recorded_sha256"),
-                     "mtime": _export_check_num(
+                     "mtime": _gate_num(
                          measured.get("mtime")),
                      "inputs": inputs}},
         "beats": beats,
@@ -5619,11 +5638,11 @@ def _export_check_normalise(export):
                   else [],
                   "review": review},
         "taste": {
-            "opening_hold_s": _export_check_num(
+            "opening_hold_s": _gate_num(
                 taste.get("opening_hold_s")),
-            "generated_share": _export_check_num(
+            "generated_share": _gate_num(
                 taste.get("generated_share")),
-            "previous_similarity": _export_check_num(
+            "previous_similarity": _gate_num(
                 taste.get("previous_similarity"))},
         "accepted": accepted,
         "upload": bool(export.get("upload", False))}
@@ -5802,15 +5821,6 @@ TWO_VIEW_MAX_DEG = 10.0
 TWO_VIEW_RMS_MAX_DEG = 3.0
 
 
-def _two_view_num(value, default=None):
-    """A float, or *default* when the value is missing or not a
-    number."""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
 def _two_view_series(view, bone):
     """The per-frame angle list for *bone* in *view*, or None when
     the view, the bone or a value in the series is missing."""
@@ -5822,7 +5832,7 @@ def _two_view_series(view, bone):
     series = bones.get(bone)
     if not isinstance(series, list):
         return None
-    nums = [_two_view_num(v) for v in series]
+    nums = [_gate_num(v) for v in series]
     if any(v is None for v in nums):
         return None
     return nums
@@ -5879,8 +5889,8 @@ def _two_view_raw_findings(motion):
             "read the motion from the side camera too",
             "views")
     if front is not None and side is not None:
-        front_frames = _two_view_num(front.get("frames"))
-        side_frames = _two_view_num(side.get("frames"))
+        front_frames = _gate_num(front.get("frames"))
+        side_frames = _gate_num(side.get("frames"))
         if front_frames is None or side_frames is None:
             add("two-view-frame-mismatch", "error",
                 "a view does not declare its frame count",
@@ -6067,8 +6077,8 @@ def _two_view_normalise(motion):
         bones = view.get("bones")
         bones = bones if isinstance(bones, dict) else {}
         views[name] = {
-            "frames": _two_view_num(view.get("frames")),
-            "bones": {b: [_two_view_num(v) for v in s]
+            "frames": _gate_num(view.get("frames")),
+            "bones": {b: [_gate_num(v) for v in s]
                       if isinstance(s, list) else None
                       for b, s in bones.items()}}
     review = motion.get("review")
@@ -6082,9 +6092,9 @@ def _two_view_normalise(motion):
                          "reason": a.get("reason")})
     return {
         "motion": {"name": take.get("name"),
-                   "duration_s": _two_view_num(
+                   "duration_s": _gate_num(
                        take.get("duration_s")),
-                   "fps": _two_view_num(take.get("fps")),
+                   "fps": _gate_num(take.get("fps")),
                    "views": views},
         "review": {"film": review.get("film"),
                    "status": review.get("status"),
@@ -6237,15 +6247,6 @@ STYLE_KIT_REVIEW_GUARANTEES = (
 )
 
 STYLE_KIT_COLOUR_TOL = 12.0
-
-
-def _style_kit_num(value, default=None):
-    """A float, or *default* when the value is missing or not a
-    number."""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
 
 
 def _style_kit_rgb(value):
@@ -6411,8 +6412,8 @@ def _style_kit_raw_findings(kit):
                     "measured easing is %r, kit says %r"
                     % (motion.get("easing"), easing),
                     "render with the kit easing", "motion")
-            max_speed = _style_kit_num(motion_rules.get("max_speed"))
-            speed = _style_kit_num(motion.get("max_speed"))
+            max_speed = _gate_num(motion_rules.get("max_speed"))
+            speed = _gate_num(motion.get("max_speed"))
             if max_speed is not None and speed is not None \
                     and speed > max_speed:
                 add("style-kit-too-fast", "error",
@@ -6583,7 +6584,7 @@ def _style_kit_normalise(kit):
     for entry in measured.get("colours", []) or []:
         entry = entry if isinstance(entry, dict) else {}
         colours.append({"rgb": _style_kit_rgb(entry.get("rgb")),
-                        "share": _style_kit_num(
+                        "share": _gate_num(
                             entry.get("share"))})
     fonts = measured.get("fonts")
     fonts = fonts if isinstance(fonts, dict) else {}
@@ -6631,7 +6632,7 @@ def _style_kit_normalise(kit):
                          "reason": a.get("reason")})
     return {
         "film": {"name": film.get("name"),
-                 "duration_s": _style_kit_num(
+                 "duration_s": _gate_num(
                      film.get("duration_s"))},
         "kit": {"style": declared.get("style"),
                 "line_weight": declared.get("line_weight"),
@@ -6807,15 +6808,6 @@ DETERMINISM_GUARANTEES = (
 DETERMINISM_FRAME_HASH_ALGO = "sha256"
 
 
-def _determinism_num(value, default=None):
-    """A float, or *default* when the value is missing or not a
-    number."""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
 def _determinism_sha(value):
     """True when *value* is a 64-hex SHA-256 string."""
     if not isinstance(value, str) or len(value) != 64:
@@ -6884,7 +6876,7 @@ def _determinism_raw_findings(d):
             "declared seed",
             "seed every random draw from the declared seed",
             "seed")
-    draws = _determinism_num(random.get("unseeded_draws"), 0.0)
+    draws = _gate_num(random.get("unseeded_draws"), 0.0)
     if draws is None or draws < 0:
         draws = 0.0
     if draws > 0:
@@ -6903,7 +6895,7 @@ def _determinism_raw_findings(d):
             "drive time from frame index / fps, never "
             "wall-clock or float accumulation", "clock")
     else:
-        fps = _determinism_num(clock.get("fps"))
+        fps = _gate_num(clock.get("fps"))
         if fps is None or fps <= 0:
             add("determinism-bad-clock", "error",
                 "the rational clock has no positive fps",
@@ -7082,16 +7074,16 @@ def _determinism_normalise(d):
                          "reason": a.get("reason")})
     return {
         "film": {"name": film.get("name"),
-                 "duration_s": _determinism_num(
+                 "duration_s": _gate_num(
                      film.get("duration_s"))},
         "closure": {"inputs": inputs,
                     "hash": closure.get("hash")},
         "seed": d.get("seed"),
         "random": {"seeded": bool(random.get("seeded", True)),
-                   "unseeded_draws": _determinism_num(
+                   "unseeded_draws": _gate_num(
                        random.get("unseeded_draws"), 0.0)},
         "clock": {"kind": clock.get("kind"),
-                  "fps": _determinism_num(clock.get("fps"))},
+                  "fps": _gate_num(clock.get("fps"))},
         "renders": renders,
         "env": {"pinned": bool(env.get("pinned", False)),
                 "tools": tools},
@@ -7251,15 +7243,6 @@ SEGMENT_SYNC_SEGMENT_TOL_S = 0.05
 SEGMENT_SYNC_SEGMENT_WARN_S = 0.02
 
 
-def _segment_sync_num(value, default=None):
-    """A float, or *default* when the value is missing or not a
-    number."""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
 def _segment_sync_raw_findings(d):
     """Raw findings before acceptance is applied, plus whether
     the scene signalled done, the measured audio duration and
@@ -7273,7 +7256,7 @@ def _segment_sync_raw_findings(d):
                          "guarantee": guarantee})
 
     d = d if isinstance(d, dict) else {}
-    fps = _segment_sync_num(d.get("fps"), 30.0)
+    fps = _gate_num(d.get("fps"), 30.0)
     if fps is None or fps <= 0:
         fps = 30.0
     frame = 1.0 / fps
@@ -7283,7 +7266,7 @@ def _segment_sync_raw_findings(d):
         add("segment_sync-no-film", "error",
             "no film name is declared",
             "name the film this check reads", "segments")
-    audio_s = _segment_sync_num(film.get("duration_s"))
+    audio_s = _gate_num(film.get("duration_s"))
     if audio_s is None or audio_s <= 0:
         add("segment_sync-no-audio", "error",
             "no measured audio duration is declared",
@@ -7307,7 +7290,7 @@ def _segment_sync_raw_findings(d):
                 "segment %d has no name" % (i + 1,),
                 "name every segment so a drift names what "
                 "slipped", "segments")
-        duration = _segment_sync_num(entry.get("duration_s"))
+        duration = _gate_num(entry.get("duration_s"))
         if duration is None or duration <= 0:
             add("segment_sync-no-duration", "error",
                 "segment %r has no positive declared duration"
@@ -7316,7 +7299,7 @@ def _segment_sync_raw_findings(d):
                 "segment", "segments")
             continue
         total_declared += duration
-        start = _segment_sync_num(entry.get("start_s"))
+        start = _gate_num(entry.get("start_s"))
         if start is None or start < 0:
             add("segment_sync-no-start", "error",
                 "segment %r has no start time"
@@ -7326,7 +7309,7 @@ def _segment_sync_raw_findings(d):
             continue
         timed.append({"name": name or (i + 1), "start": start,
                       "duration": duration})
-        measured = _segment_sync_num(entry.get("measured_s"))
+        measured = _gate_num(entry.get("measured_s"))
         if measured is None:
             add("segment_sync-no-measured", "error",
                 "segment %r carries no measured duration"
@@ -7399,7 +7382,7 @@ def _segment_sync_raw_findings(d):
             "the scene never signalled done",
             "signal done only when the animation has "
             "finished", "done")
-    last_frame = _segment_sync_num(d.get("last_frame_s"))
+    last_frame = _gate_num(d.get("last_frame_s"))
     if last_frame is None:
         add("segment_sync-no-last-frame", "warning",
             "no last rendered frame time is recorded",
@@ -7476,10 +7459,10 @@ def _segment_sync_normalise(d):
         entry = entry if isinstance(entry, dict) else {}
         segments.append({
             "name": entry.get("name"),
-            "start_s": _segment_sync_num(entry.get("start_s")),
-            "duration_s": _segment_sync_num(
+            "start_s": _gate_num(entry.get("start_s")),
+            "duration_s": _gate_num(
                 entry.get("duration_s")),
-            "measured_s": _segment_sync_num(
+            "measured_s": _gate_num(
                 entry.get("measured_s"))})
     accepted = []
     for a in d.get("accepted", []) or []:
@@ -7488,12 +7471,12 @@ def _segment_sync_normalise(d):
                          "reason": a.get("reason")})
     return {
         "film": {"name": film.get("name"),
-                 "duration_s": _segment_sync_num(
+                 "duration_s": _gate_num(
                      film.get("duration_s"))},
-        "fps": _segment_sync_num(d.get("fps"), 30.0),
+        "fps": _gate_num(d.get("fps"), 30.0),
         "segments": segments,
         "done": bool(d.get("done", False)),
-        "last_frame_s": _segment_sync_num(
+        "last_frame_s": _gate_num(
             d.get("last_frame_s")),
         "accepted": accepted}
 
@@ -7656,15 +7639,6 @@ TWO_GATE_FINAL_HEIGHTS = (720, 1080)
 TWO_GATE_VERDICTS = ("approved", "changes_requested", "rejected")
 
 
-def _two_gate_num(value, default=None):
-    """A float, or *default* when the value is missing or not a
-    number."""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
 def _two_gate_raw_findings(d):
     """Raw findings before acceptance is applied, plus whether
     the intent is approved and what the preview verdict is
@@ -7702,7 +7676,7 @@ def _two_gate_raw_findings(d):
         add("two_gate-intent-unnamed", "warning",
             "the approved intent names no reviewer",
             "record who approved the intent", "intent")
-    intent_at = _two_gate_num(intent.get("approved_at"))
+    intent_at = _gate_num(intent.get("approved_at"))
     preview = d.get("preview")
     preview = preview if isinstance(preview, dict) else {}
     if not preview:
@@ -7710,7 +7684,7 @@ def _two_gate_raw_findings(d):
             "no 720p preview render is declared",
             "render a 720p preview and record a human verdict "
             "on it before the final render", "preview")
-    preview_height = _two_gate_num(preview.get("height"))
+    preview_height = _gate_num(preview.get("height"))
     if preview and preview_height is None:
         add("two_gate-preview-no-height", "error",
             "the preview declares no height",
@@ -7738,8 +7712,8 @@ def _two_gate_raw_findings(d):
         add("two_gate-preview-unreviewed", "warning",
             "the preview verdict names no reviewer",
             "record who watched the preview", "preview")
-    preview_at = _two_gate_num(preview.get("rendered_at"))
-    verdict_at = _two_gate_num(preview.get("verdict_at"))
+    preview_at = _gate_num(preview.get("rendered_at"))
+    verdict_at = _gate_num(preview.get("verdict_at"))
     final = d.get("final")
     final = final if isinstance(final, dict) else {}
     if not final:
@@ -7747,7 +7721,7 @@ def _two_gate_raw_findings(d):
             "no final render is declared",
             "render the final only after the preview verdict",
             "resolution")
-    final_height = _two_gate_num(final.get("height"))
+    final_height = _gate_num(final.get("height"))
     if final and final_height is None:
         add("two_gate-final-no-height", "error",
             "the final render declares no height",
@@ -7767,7 +7741,7 @@ def _two_gate_raw_findings(d):
             "justification",
             "justify 1080p in writing, or render the final "
             "at 720p", "resolution")
-    final_at = _two_gate_num(final.get("rendered_at"))
+    final_at = _gate_num(final.get("rendered_at"))
     first_render_at = None
     for t in (preview_at, final_at):
         if t is not None and (first_render_at is None
@@ -7888,24 +7862,24 @@ def _two_gate_normalise(d):
         "intent": ({
             "approved": bool(intent.get("approved", False)),
             "reviewer": intent.get("reviewer"),
-            "approved_at": _two_gate_num(
+            "approved_at": _gate_num(
                 intent.get("approved_at")),
         } if intent else {}),
         "preview": ({
-            "height": _two_gate_num(preview.get("height")),
-            "rendered_at": _two_gate_num(
+            "height": _gate_num(preview.get("height")),
+            "rendered_at": _gate_num(
                 preview.get("rendered_at")),
             "verdict": preview.get("verdict"),
             "reviewer": preview.get("reviewer"),
-            "verdict_at": _two_gate_num(
+            "verdict_at": _gate_num(
                 preview.get("verdict_at")),
             "changes_requested": [
                 str(c) for c in
                 preview.get("changes_requested", []) or []],
         } if preview else {}),
         "final": ({
-            "height": _two_gate_num(final.get("height")),
-            "rendered_at": _two_gate_num(
+            "height": _gate_num(final.get("height")),
+            "rendered_at": _gate_num(
                 final.get("rendered_at")),
             "justification_1080": final.get(
                 "justification_1080"),
@@ -8084,15 +8058,6 @@ SEEK_T_FORBIDDEN_SOURCES = (
     "requestAnimationFrame", "performance.now")
 
 
-def _seek_t_num(value, default=None):
-    """A float, or *default* when the value is missing or not a
-    number."""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
 def _seek_t_int(value, default=None):
     """An int, or *default* when the value is missing or not a
     whole number."""
@@ -8161,14 +8126,14 @@ def _seek_t_raw_findings(d):
             "load the fonts before the first frame — unloaded "
             "fonts fall back and frames can differ between "
             "machines", "ready")
-    fps = _seek_t_num(scene.get("fps"))
+    fps = _gate_num(scene.get("fps"))
     if fps is None or fps <= 0:
         add("seek-t-no-fps", "error",
             "no fps is declared",
             "declare the frame rate — frame times come from "
             "the frame clock", "frames")
         fps = None
-    duration = _seek_t_num(scene.get("duration"))
+    duration = _gate_num(scene.get("duration"))
     if duration is None or duration <= 0:
         add("seek-t-no-duration", "error",
             "no duration is declared",
@@ -8188,7 +8153,7 @@ def _seek_t_raw_findings(d):
             % (frames, round(duration * fps), duration, fps),
             "declare the frame count that duration x fps "
             "gives", "frames")
-    cuts = [_seek_t_num(c) for c in
+    cuts = [_gate_num(c) for c in
             scene.get("cuts", []) or []]
     cuts = [c for c in cuts if c is not None]
     if duration is not None:
@@ -8219,8 +8184,8 @@ def _seek_t_raw_findings(d):
             "pure")
     for pop in d.get("pops", []) or []:
         pop = pop if isinstance(pop, dict) else {}
-        t = _seek_t_num(pop.get("t"))
-        diff = _seek_t_num(pop.get("diff"))
+        t = _gate_num(pop.get("t"))
+        diff = _gate_num(pop.get("diff"))
         if t is None or diff is None:
             continue
         if duration is not None and (t < 0 or t > duration):
@@ -8246,7 +8211,7 @@ def _seek_t_raw_findings(d):
                 "large reads as a pop" % t, "pops")
     for flash in d.get("flashes", []) or []:
         flash = flash if isinstance(flash, dict) else {}
-        t = _seek_t_num(flash.get("t"))
+        t = _gate_num(flash.get("t"))
         if t is None:
             continue
         if duration is not None and (t < 0 or t > duration):
@@ -8271,7 +8236,7 @@ def _seek_t_raw_findings(d):
                 "measure the loop seam: position and velocity "
                 "at the loop point", "loop")
         else:
-            pos = _seek_t_num(seam.get("pos_diff"))
+            pos = _gate_num(seam.get("pos_diff"))
             if pos is None:
                 add("seek-t-loop-pos-missing", "error",
                     "the loop seam declares no position "
@@ -8284,8 +8249,8 @@ def _seek_t_raw_findings(d):
                     % pos,
                     "close the seam: the last frame must meet "
                     "the first", "loop")
-            vel_in = _seek_t_num(seam.get("vel_in"))
-            vel_out = _seek_t_num(seam.get("vel_out"))
+            vel_in = _gate_num(seam.get("vel_in"))
+            vel_out = _gate_num(seam.get("vel_out"))
             if vel_in is None or vel_out is None:
                 add("seek-t-loop-vel-missing", "error",
                     "the loop seam declares no velocity on "
@@ -8378,22 +8343,22 @@ def _seek_t_normalise(d):
     pops = []
     for p in d.get("pops", []) or []:
         p = p if isinstance(p, dict) else {}
-        pops.append({"t": _seek_t_num(p.get("t")),
-                     "diff": _seek_t_num(p.get("diff")),
+        pops.append({"t": _gate_num(p.get("t")),
+                     "diff": _gate_num(p.get("diff")),
                      "on_beat": bool(p.get("on_beat", False))})
     flashes = []
     for f in d.get("flashes", []) or []:
         f = f if isinstance(f, dict) else {}
-        flashes.append({"t": _seek_t_num(f.get("t"))})
-    cuts = [_seek_t_num(c) for c in
+        flashes.append({"t": _gate_num(f.get("t"))})
+    cuts = [_gate_num(c) for c in
             scene.get("cuts", []) or []]
     cuts = [c for c in cuts if c is not None]
     return {
         "film": {"name": film.get("name")},
         "scene": ({
             "seed": scene.get("seed"),
-            "fps": _seek_t_num(scene.get("fps")),
-            "duration": _seek_t_num(scene.get("duration")),
+            "fps": _gate_num(scene.get("fps")),
+            "duration": _gate_num(scene.get("duration")),
             "frame_count": _seek_t_int(
                 scene.get("frame_count")),
             "ready": bool(scene.get("ready", False)),
@@ -8406,16 +8371,16 @@ def _seek_t_normalise(d):
             "cuts": cuts,
         } if scene else {}),
         "pure": ({
-            "a": _seek_t_num(pure.get("a")),
-            "b": _seek_t_num(pure.get("b")),
+            "a": _gate_num(pure.get("a")),
+            "b": _gate_num(pure.get("b")),
             "identical": identical,
         } if pure else {}),
         "pops": pops,
         "flashes": flashes,
         "loop_seam": ({
-            "pos_diff": _seek_t_num(seam.get("pos_diff")),
-            "vel_in": _seek_t_num(seam.get("vel_in")),
-            "vel_out": _seek_t_num(seam.get("vel_out")),
+            "pos_diff": _gate_num(seam.get("pos_diff")),
+            "vel_in": _gate_num(seam.get("vel_in")),
+            "vel_out": _gate_num(seam.get("vel_out")),
         } if seam else {}),
         "accepted": accepted}
 
@@ -8633,14 +8598,14 @@ def _cartoon_timing_raw_findings(d):
             "or mixed)",
             "declare the timing grid the keys are timed on",
             "grid")
-    fps = _seek_t_num(scene.get("fps"))
+    fps = _gate_num(scene.get("fps"))
     if fps is None or fps <= 0:
         add("cartoon-timing-no-fps", "error",
             "no fps is declared",
             "declare the frame rate — the grid step is "
             "frames per drawing over fps", "grid")
         fps = None
-    duration = _seek_t_num(scene.get("duration"))
+    duration = _gate_num(scene.get("duration"))
     if duration is None or duration <= 0:
         add("cartoon-timing-no-duration", "error",
             "no duration is declared",
@@ -8671,7 +8636,7 @@ def _cartoon_timing_raw_findings(d):
     keys = []
     for k in d.get("keys", []) or []:
         k = k if isinstance(k, dict) else {}
-        keys.append({"t": _seek_t_num(k.get("t")),
+        keys.append({"t": _gate_num(k.get("t")),
                      "pose": k.get("pose"),
                      "step_frames": _seek_t_int(
                          k.get("step_frames"))})
@@ -8711,8 +8676,8 @@ def _cartoon_timing_raw_findings(d):
                 "the grid it sits on", "keys")
     for h in d.get("holds", []) or []:
         h = h if isinstance(h, dict) else {}
-        start = _seek_t_num(h.get("start"))
-        hold_dur = _seek_t_num(h.get("duration"))
+        start = _gate_num(h.get("start"))
+        hold_dur = _gate_num(h.get("duration"))
         moving = bool(h.get("moving", False))
         if start is None or hold_dur is None:
             continue
@@ -8754,8 +8719,8 @@ def _cartoon_timing_raw_findings(d):
                 "shorter", "holds")
     for s in d.get("smears", []) or []:
         s = s if isinstance(s, dict) else {}
-        t = _seek_t_num(s.get("t"))
-        smear_dur = _seek_t_num(s.get("duration"))
+        t = _gate_num(s.get("t"))
+        smear_dur = _gate_num(s.get("duration"))
         if t is None:
             continue
         if time_outside(t):
@@ -8793,8 +8758,8 @@ def _cartoon_timing_raw_findings(d):
         match = None
         for sp in d.get("spacings", []) or []:
             sp = sp if isinstance(sp, dict) else {}
-            f = _seek_t_num(sp.get("from"))
-            to = _seek_t_num(sp.get("to"))
+            f = _gate_num(sp.get("from"))
+            to = _gate_num(sp.get("to"))
             if f is not None and to is not None \
                     and abs(f - a) <= tol and abs(to - b) <= tol:
                 match = sp
@@ -8818,11 +8783,11 @@ def _cartoon_timing_raw_findings(d):
                     "spacing")
     for m in d.get("moves", []) or []:
         m = m if isinstance(m, dict) else {}
-        dist = _seek_t_num(m.get("distance"))
+        dist = _gate_num(m.get("distance"))
         if dist is None:
             continue
-        frm = _seek_t_num(m.get("from"))
-        to = _seek_t_num(m.get("to"))
+        frm = _gate_num(m.get("from"))
+        to = _gate_num(m.get("to"))
         if dist >= CARTOON_TIMING_ANTICIPATION_DIST \
                 and not m.get("anticipation"):
             add("cartoon-timing-no-anticipation", "error",
@@ -8910,44 +8875,44 @@ def _cartoon_timing_normalise(d):
     keys = []
     for k in d.get("keys", []) or []:
         k = k if isinstance(k, dict) else {}
-        keys.append({"t": _seek_t_num(k.get("t")),
+        keys.append({"t": _gate_num(k.get("t")),
                      "pose": k.get("pose"),
                      "step_frames": _seek_t_int(
                          k.get("step_frames"))})
     holds = []
     for h in d.get("holds", []) or []:
         h = h if isinstance(h, dict) else {}
-        holds.append({"start": _seek_t_num(h.get("start")),
-                      "duration": _seek_t_num(h.get("duration")),
+        holds.append({"start": _gate_num(h.get("start")),
+                      "duration": _gate_num(h.get("duration")),
                       "moving": bool(h.get("moving", False))})
     smears = []
     for s in d.get("smears", []) or []:
         s = s if isinstance(s, dict) else {}
-        smears.append({"t": _seek_t_num(s.get("t")),
-                       "duration": _seek_t_num(
+        smears.append({"t": _gate_num(s.get("t")),
+                       "duration": _gate_num(
                            s.get("duration"))})
     spacings = []
     for sp in d.get("spacings", []) or []:
         sp = sp if isinstance(sp, dict) else {}
-        spacings.append({"from": _seek_t_num(sp.get("from")),
-                         "to": _seek_t_num(sp.get("to")),
+        spacings.append({"from": _gate_num(sp.get("from")),
+                         "to": _gate_num(sp.get("to")),
                          "ease": sp.get("ease")})
     moves = []
     for m in d.get("moves", []) or []:
         m = m if isinstance(m, dict) else {}
-        moves.append({"from": _seek_t_num(m.get("from")),
-                      "to": _seek_t_num(m.get("to")),
-                      "distance": _seek_t_num(m.get("distance")),
+        moves.append({"from": _gate_num(m.get("from")),
+                      "to": _gate_num(m.get("to")),
+                      "distance": _gate_num(m.get("distance")),
                       "anticipation": bool(
                           m.get("anticipation", False)),
-                      "anticipation_t": _seek_t_num(
+                      "anticipation_t": _gate_num(
                           m.get("anticipation_t"))})
     return {
         "film": {"name": film.get("name")},
         "scene": ({
             "grid": scene.get("grid"),
-            "fps": _seek_t_num(scene.get("fps")),
-            "duration": _seek_t_num(scene.get("duration")),
+            "fps": _gate_num(scene.get("fps")),
+            "duration": _gate_num(scene.get("duration")),
             "frame_count": _seek_t_int(
                 scene.get("frame_count")),
         } if scene else {}),
@@ -9171,8 +9136,8 @@ def _lip_sync_letter_bounds(words):
     bounds = []
     for w in words or []:
         w = w if isinstance(w, dict) else {}
-        start = _seek_t_num(w.get("start"))
-        end = _seek_t_num(w.get("end"))
+        start = _gate_num(w.get("start"))
+        end = _gate_num(w.get("end"))
         word = w.get("word")
         if start is None or end is None or end <= start \
                 or not isinstance(word, str):
@@ -9230,13 +9195,13 @@ def _lip_sync_raw_findings(d):
                 "declare only the five visemes", "visemes")
     scene = d.get("scene")
     scene = scene if isinstance(scene, dict) else {}
-    fps = _seek_t_num(scene.get("fps"))
+    fps = _gate_num(scene.get("fps"))
     if fps is None or fps <= 0:
         add("lip-sync-no-fps", "error",
             "no fps is declared",
             "declare the frame rate", "visemes")
         fps = None
-    duration = _seek_t_num(scene.get("duration"))
+    duration = _gate_num(scene.get("duration"))
     if duration is None or duration <= 0:
         add("lip-sync-no-duration", "error",
             "no duration is declared",
@@ -9264,8 +9229,8 @@ def _lip_sync_raw_findings(d):
     mouth = []
     for m in d.get("mouth", []) or []:
         m = m if isinstance(m, dict) else {}
-        mouth.append({"start": _seek_t_num(m.get("start")),
-                      "end": _seek_t_num(m.get("end")),
+        mouth.append({"start": _gate_num(m.get("start")),
+                      "end": _gate_num(m.get("end")),
                       "viseme": m.get("viseme")})
     if not mouth:
         add("lip-sync-no-mouth", "error",
@@ -9329,8 +9294,8 @@ def _lip_sync_raw_findings(d):
     vowels = []
     for v in d.get("vowels", []) or []:
         v = v if isinstance(v, dict) else {}
-        vowels.append({"start": _seek_t_num(v.get("start")),
-                       "end": _seek_t_num(v.get("end")),
+        vowels.append({"start": _gate_num(v.get("start")),
+                       "end": _gate_num(v.get("end")),
                        "vowel": v.get("vowel"),
                        "key": _lip_sync_vowel_key(
                            v.get("vowel"))})
@@ -9375,8 +9340,8 @@ def _lip_sync_raw_findings(d):
     silence = []
     for s in d.get("silence", []) or []:
         s = s if isinstance(s, dict) else {}
-        silence.append({"start": _seek_t_num(s.get("start")),
-                        "end": _seek_t_num(s.get("end"))})
+        silence.append({"start": _gate_num(s.get("start")),
+                        "end": _gate_num(s.get("end"))})
     for v in vowels:
         start, end = v["start"], v["end"]
         if start is None or end is None or end <= start:
@@ -9468,8 +9433,8 @@ def _lip_sync_raw_findings(d):
     blinks = []
     for b in d.get("blinks", []) or []:
         b = b if isinstance(b, dict) else {}
-        blinks.append({"start": _seek_t_num(b.get("start")),
-                       "end": _seek_t_num(b.get("end"))})
+        blinks.append({"start": _gate_num(b.get("start")),
+                       "end": _gate_num(b.get("end"))})
     blinks.sort(key=lambda b: (b["start"] is None,
                                b["start"] or 0.0))
     prev_end = None
@@ -9584,37 +9549,37 @@ def _lip_sync_normalise(d):
     for w in d.get("words", []) or []:
         w = w if isinstance(w, dict) else {}
         words.append({"word": w.get("word"),
-                      "start": _seek_t_num(w.get("start")),
-                      "end": _seek_t_num(w.get("end"))})
+                      "start": _gate_num(w.get("start")),
+                      "end": _gate_num(w.get("end"))})
     vowels = []
     for v in d.get("vowels", []) or []:
         v = v if isinstance(v, dict) else {}
-        vowels.append({"start": _seek_t_num(v.get("start")),
-                       "end": _seek_t_num(v.get("end")),
+        vowels.append({"start": _gate_num(v.get("start")),
+                       "end": _gate_num(v.get("end")),
                        "vowel": v.get("vowel")})
     mouth = []
     for m in d.get("mouth", []) or []:
         m = m if isinstance(m, dict) else {}
-        mouth.append({"start": _seek_t_num(m.get("start")),
-                      "end": _seek_t_num(m.get("end")),
+        mouth.append({"start": _gate_num(m.get("start")),
+                      "end": _gate_num(m.get("end")),
                       "viseme": m.get("viseme")})
     silence = []
     for s in d.get("silence", []) or []:
         s = s if isinstance(s, dict) else {}
-        silence.append({"start": _seek_t_num(s.get("start")),
-                        "end": _seek_t_num(s.get("end"))})
+        silence.append({"start": _gate_num(s.get("start")),
+                        "end": _gate_num(s.get("end"))})
     blinks = []
     for b in d.get("blinks", []) or []:
         b = b if isinstance(b, dict) else {}
-        blinks.append({"start": _seek_t_num(b.get("start")),
-                       "end": _seek_t_num(b.get("end"))})
+        blinks.append({"start": _gate_num(b.get("start")),
+                       "end": _gate_num(b.get("end"))})
     return {
         "film": {"name": film.get("name")},
         "character": {"name": character.get("name"),
                       "visemes": visemes},
         "scene": ({
-            "fps": _seek_t_num(scene.get("fps")),
-            "duration": _seek_t_num(scene.get("duration")),
+            "fps": _gate_num(scene.get("fps")),
+            "duration": _gate_num(scene.get("duration")),
             "frame_count": _seek_t_int(
                 scene.get("frame_count")),
         } if scene else {}),
@@ -9879,13 +9844,13 @@ def _expression_sheet_raw_findings(d):
         s = s if isinstance(s, dict) else {}
         sheets.append({
             "name": s.get("name"),
-            "eye_open": _seek_t_num(s.get("eye_open")),
-            "mouth_open": _seek_t_num(s.get("mouth_open")),
-            "mouth_width": _seek_t_num(s.get("mouth_width")),
-            "eye_x": _seek_t_num(s.get("eye_x")),
-            "eye_y": _seek_t_num(s.get("eye_y")),
-            "mouth_x": _seek_t_num(s.get("mouth_x")),
-            "mouth_y": _seek_t_num(s.get("mouth_y")),
+            "eye_open": _gate_num(s.get("eye_open")),
+            "mouth_open": _gate_num(s.get("mouth_open")),
+            "mouth_width": _gate_num(s.get("mouth_width")),
+            "eye_x": _gate_num(s.get("eye_x")),
+            "eye_y": _gate_num(s.get("eye_y")),
+            "mouth_x": _gate_num(s.get("mouth_x")),
+            "mouth_y": _gate_num(s.get("mouth_y")),
         })
     by_name = {}
     for s in sheets:
@@ -10160,13 +10125,13 @@ def _expression_sheet_normalise(d):
         s = s if isinstance(s, dict) else {}
         sheets.append({
             "name": s.get("name"),
-            "eye_open": _seek_t_num(s.get("eye_open")),
-            "mouth_open": _seek_t_num(s.get("mouth_open")),
-            "mouth_width": _seek_t_num(s.get("mouth_width")),
-            "eye_x": _seek_t_num(s.get("eye_x")),
-            "eye_y": _seek_t_num(s.get("eye_y")),
-            "mouth_x": _seek_t_num(s.get("mouth_x")),
-            "mouth_y": _seek_t_num(s.get("mouth_y")),
+            "eye_open": _gate_num(s.get("eye_open")),
+            "mouth_open": _gate_num(s.get("mouth_open")),
+            "mouth_width": _gate_num(s.get("mouth_width")),
+            "eye_x": _gate_num(s.get("eye_x")),
+            "eye_y": _gate_num(s.get("eye_y")),
+            "mouth_x": _gate_num(s.get("mouth_x")),
+            "mouth_y": _gate_num(s.get("mouth_y")),
         })
     vowels = []
     for v in d.get("vowels", []) or []:
@@ -10390,8 +10355,8 @@ def _avatar_package_point(value):
     """A [x, y] landmark in 0..1, or None."""
     if not isinstance(value, (list, tuple)) or len(value) != 2:
         return None
-    x = _seek_t_num(value[0])
-    y = _seek_t_num(value[1])
+    x = _gate_num(value[0])
+    y = _gate_num(value[1])
     if x is None or y is None:
         return None
     return (x, y)
@@ -10445,8 +10410,8 @@ def _avatar_package_raw_findings(d):
             "manifest")
     canvas = d.get("canvas")
     canvas = canvas if isinstance(canvas, dict) else {}
-    cw = _seek_t_num(canvas.get("width"))
-    ch = _seek_t_num(canvas.get("height"))
+    cw = _gate_num(canvas.get("width"))
+    ch = _gate_num(canvas.get("height"))
     if cw is None or ch is None or cw <= 0 or ch <= 0:
         add("avatar-package-no-canvas", "error",
             "no usable canvas size is declared",
@@ -10461,8 +10426,8 @@ def _avatar_package_raw_findings(d):
         exprs.append({
             "name": e.get("name"),
             "file": e.get("file"),
-            "width": _seek_t_num(e.get("width")),
-            "height": _seek_t_num(e.get("height")),
+            "width": _gate_num(e.get("width")),
+            "height": _gate_num(e.get("height")),
         })
     by_name = {}
     for e in exprs:
@@ -10515,8 +10480,8 @@ def _avatar_package_raw_findings(d):
         hair_pngs[side] = {
             "present": True,
             "file": h.get("file"),
-            "width": _seek_t_num(h.get("width")),
-            "height": _seek_t_num(h.get("height")),
+            "width": _gate_num(h.get("width")),
+            "height": _gate_num(h.get("height")),
         }
         if not str(h.get("file", "") or "").strip():
             add("avatar-package-no-file", "error",
@@ -10715,8 +10680,8 @@ def _avatar_package_normalise(d):
         exprs.append({
             "name": e.get("name"),
             "file": e.get("file"),
-            "width": _seek_t_num(e.get("width")),
-            "height": _seek_t_num(e.get("height")),
+            "width": _gate_num(e.get("width")),
+            "height": _gate_num(e.get("height")),
         })
     hair = d.get("hair")
     hair = hair if isinstance(hair, dict) else {}
@@ -10731,8 +10696,8 @@ def _avatar_package_normalise(d):
             continue
         hair_out[side] = {
             "file": h.get("file"),
-            "width": _seek_t_num(h.get("width")),
-            "height": _seek_t_num(h.get("height")),
+            "width": _gate_num(h.get("width")),
+            "height": _gate_num(h.get("height")),
         }
     items = []
     for it in d.get("items", []) or []:
@@ -10759,8 +10724,8 @@ def _avatar_package_normalise(d):
                     "version": package.get("version"),
                     "format": package.get("format")},
         "character": {"name": character.get("name")},
-        "canvas": {"width": _seek_t_num(canvas.get("width")),
-                   "height": _seek_t_num(canvas.get("height"))},
+        "canvas": {"width": _gate_num(canvas.get("width")),
+                   "height": _gate_num(canvas.get("height"))},
         "expressions": exprs,
         "hair": hair_out,
         "items": items,
@@ -11006,7 +10971,7 @@ def _viseme_track_raw_findings(d):
             "no character name is declared",
             "name the character whose track this is",
             "coverage")
-    duration = _seek_t_num(d.get("duration"))
+    duration = _gate_num(d.get("duration"))
     if duration is None or duration <= 0:
         add("viseme-track-no-duration", "error",
             "no usable scene duration is declared (%r)"
@@ -11025,8 +10990,8 @@ def _viseme_track_raw_findings(d):
         raw_keys = raw_keys if isinstance(raw_keys, list) else []
         for k in raw_keys:
             if isinstance(k, (list, tuple)) and len(k) == 2:
-                keys.append([_seek_t_num(k[0]),
-                             _seek_t_num(k[1])])
+                keys.append([_gate_num(k[0]),
+                             _gate_num(k[1])])
             else:
                 keys.append([None, None])
         channels.append({"viseme": c.get("viseme"),
@@ -11251,8 +11216,8 @@ def _viseme_track_normalise(d):
         keys = []
         for k in c.get("keyframes", []) or []:
             if isinstance(k, (list, tuple)) and len(k) == 2:
-                keys.append([_seek_t_num(k[0]),
-                             _seek_t_num(k[1])])
+                keys.append([_gate_num(k[0]),
+                             _gate_num(k[1])])
             else:
                 keys.append([None, None])
         channels.append({"viseme": c.get("viseme"),
@@ -11260,7 +11225,7 @@ def _viseme_track_normalise(d):
     return {
         "film": {"name": film.get("name")},
         "character": {"name": character.get("name")},
-        "duration": _seek_t_num(d.get("duration")),
+        "duration": _gate_num(d.get("duration")),
         "channels": channels,
         "accepted": accepted}
 
@@ -12089,14 +12054,6 @@ AUDIO_HEALTH_BALANCE_MAX_DB = 3.0
 AUDIO_HEALTH_BOUNCE_LUFS_TOL = 0.5
 
 
-def _audio_health_num(value):
-    """A JSON number as a float, or None for anything else (a bool
-    is not a measurement, and a string is not a number)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def _audio_health_raw_findings(d):
     """Raw findings before acceptance is applied, plus whether
     the mix is complete (film declared, mix declared with a
@@ -12128,7 +12085,7 @@ def _audio_health_raw_findings(d):
             "no mix name is declared",
             "name the mix (voiceover, music, final mix)",
             "declared")
-    duration = _audio_health_num(mix.get("duration_s"))
+    duration = _gate_num_strict(mix.get("duration_s"))
     duration_ok = duration is not None and duration > 0
     if not duration_ok:
         add("audio-health-no-duration", "error",
@@ -12152,9 +12109,9 @@ def _audio_health_raw_findings(d):
     measurements = d.get("measurements")
     measurements = measurements \
         if isinstance(measurements, dict) else {}
-    loudness = _audio_health_num(
+    loudness = _gate_num_strict(
         measurements.get("loudness_lufs"))
-    true_peak = _audio_health_num(
+    true_peak = _gate_num_strict(
         measurements.get("true_peak_db"))
     measured_any = any(
         value is not None for value in measurements.values())
@@ -12205,7 +12162,7 @@ def _audio_health_raw_findings(d):
                 "%d sample(s) clip at full scale"
                 % int(clipped),
                 "lower the mix until nothing clips", "peak")
-        dc_offset = _audio_health_num(
+        dc_offset = _gate_num_strict(
             measurements.get("dc_offset"))
         if dc_offset is None:
             add("audio-health-no-dc-offset", "error",
@@ -12217,7 +12174,7 @@ def _audio_health_raw_findings(d):
                 % (dc_offset, AUDIO_HEALTH_DC_OFFSET_MAX),
                 "remove the DC offset before the bounce",
                 "clean")
-        silence = _audio_health_num(
+        silence = _gate_num_strict(
             measurements.get("longest_silence_s"))
         if silence is None:
             add("audio-health-no-silence", "error",
@@ -12239,7 +12196,7 @@ def _audio_health_raw_findings(d):
                 "check the gap is a real pause, not lost audio",
                 "clean")
         if channels == 2:
-            balance = _audio_health_num(
+            balance = _gate_num_strict(
                 measurements.get("stereo_balance_db"))
             if balance is None:
                 add("audio-health-no-balance", "error",
@@ -12254,9 +12211,9 @@ def _audio_health_raw_findings(d):
                     "re-balance the stereo channels", "balance")
     bounce = d.get("bounce")
     bounce = bounce if isinstance(bounce, dict) else {}
-    bounce_loudness = _audio_health_num(
+    bounce_loudness = _gate_num_strict(
         bounce.get("loudness_lufs"))
-    bounce_peak = _audio_health_num(
+    bounce_peak = _gate_num_strict(
         bounce.get("true_peak_db"))
     bounce_declared = any(
         value is not None for value in bounce.values())
@@ -12610,15 +12567,6 @@ WORD_ALIGNMENT_SPAN_MIN = 0.25
 WORD_ALIGNMENT_END_TOL_S = 0.05
 
 
-def _word_alignment_num(value):
-    """A JSON number as a float, or None for anything else (a
-    bool is not a measurement, and a string is not a number)."""
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def _word_alignment_raw_findings(d):
     """Raw findings before acceptance is applied, plus whether
     the alignment is complete (film, transcript, duration,
@@ -12653,7 +12601,7 @@ def _word_alignment_raw_findings(d):
             "declared")
     audio = d.get("audio")
     audio = audio if isinstance(audio, dict) else {}
-    duration = _word_alignment_num(audio.get("duration_s"))
+    duration = _gate_num_strict(audio.get("duration_s"))
     duration_ok = duration is not None and duration > 0
     if not duration_ok:
         add("word-alignment-no-duration", "error",
@@ -12696,10 +12644,10 @@ def _word_alignment_raw_findings(d):
         tok = raw if isinstance(raw, dict) else {}
         text = str(tok.get("text", "") or "")
         texts.append(text)
-        start = _word_alignment_num(tok.get("start_s"))
-        end = _word_alignment_num(tok.get("end_s"))
+        start = _gate_num_strict(tok.get("start_s"))
+        end = _gate_num_strict(tok.get("end_s"))
         spans.append((start, end))
-        conf = _word_alignment_num(tok.get("confidence"))
+        conf = _gate_num_strict(tok.get("confidence"))
         confidences.append(conf)
         if not text.strip():
             add("word-alignment-empty-token", "error",
@@ -13166,14 +13114,6 @@ LOUDNORM_JOB_GAIN_WARN_DB = 24.0
 LOUDNORM_JOB_PEAK_TOL_DB = 0.1
 
 
-def _loudnorm_job_num(value):
-    """A JSON number as a float, or None for anything else."""
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def _loudnorm_job_raw_findings(d):
     """Raw findings before acceptance, plus completeness,
     whether the output is verified on target (or a proven
@@ -13202,7 +13142,7 @@ def _loudnorm_job_raw_findings(d):
             "no source file is declared",
             "name the audio file that was measured",
             "declared")
-    duration = _loudnorm_job_num(source.get("duration_s"))
+    duration = _gate_num_strict(source.get("duration_s"))
     duration_ok = duration is not None and duration > 0
     if not duration_ok:
         add("loudnorm-job-no-duration", "error",
@@ -13224,7 +13164,7 @@ def _loudnorm_job_raw_findings(d):
             "declare mono or stereo", "declared")
     target = d.get("target")
     target = target if isinstance(target, dict) else {}
-    target_lufs = _loudnorm_job_num(target.get("lufs"))
+    target_lufs = _gate_num_strict(target.get("lufs"))
     lo, hi = LOUDNORM_JOB_TARGET_LUFS
     target_ok = target_lufs is not None and lo <= target_lufs <= hi
     if not target_ok:
@@ -13240,7 +13180,7 @@ def _loudnorm_job_raw_findings(d):
             "band" % target_lufs,
             "ship dua/lyric reels at -16..-14 LUFS unless a "
             "platform asks otherwise", "declared")
-    target_tp = _loudnorm_job_num(target.get("true_peak_db"))
+    target_tp = _gate_num_strict(target.get("true_peak_db"))
     tp_ok = target_tp is not None \
         and target_tp <= LOUDNORM_JOB_TRUE_PEAK_MAX_DB
     if not tp_ok:
@@ -13250,7 +13190,7 @@ def _loudnorm_job_raw_findings(d):
                LOUDNORM_JOB_TRUE_PEAK_MAX_DB),
             "leave codec headroom: ceiling at or below "
             "-1.0 dBTP", "declared")
-    target_lra = _loudnorm_job_num(target.get("lra"))
+    target_lra = _gate_num_strict(target.get("lra"))
     lra_ok = target_lra is not None \
         and LOUDNORM_JOB_LRA[0] <= target_lra \
         <= LOUDNORM_JOB_LRA[1]
@@ -13262,10 +13202,10 @@ def _loudnorm_job_raw_findings(d):
             "declare a loudness range in 1..20 LU", "declared")
     measured = d.get("measured")
     measured = measured if isinstance(measured, dict) else {}
-    input_i = _loudnorm_job_num(measured.get("input_i"))
-    input_tp = _loudnorm_job_num(measured.get("input_tp"))
-    input_lra = _loudnorm_job_num(measured.get("input_lra"))
-    input_thresh = _loudnorm_job_num(
+    input_i = _gate_num_strict(measured.get("input_i"))
+    input_tp = _gate_num_strict(measured.get("input_tp"))
+    input_lra = _gate_num_strict(measured.get("input_lra"))
+    input_thresh = _gate_num_strict(
         measured.get("input_thresh"))
     measured_ok = True
     for key, value, low, high in (
@@ -13297,7 +13237,7 @@ def _loudnorm_job_raw_findings(d):
             % (mode,),
             "decide from the measurement: skip, linear or "
             "dynamic", "decision")
-    gain = _loudnorm_job_num(decision.get("gain_db"))
+    gain = _gate_num_strict(decision.get("gain_db"))
     expected_gain = None
     if target_ok and input_i is not None:
         expected_gain = target_lufs - input_i
@@ -13385,8 +13325,8 @@ def _loudnorm_job_raw_findings(d):
                     "peak stays in bounds", "gain")
     output = d.get("output")
     output = output if isinstance(output, dict) else {}
-    out_lufs = _loudnorm_job_num(output.get("measured_lufs"))
-    out_tp = _loudnorm_job_num(output.get("true_peak_db"))
+    out_lufs = _gate_num_strict(output.get("measured_lufs"))
+    out_tp = _gate_num_strict(output.get("true_peak_db"))
     output_verified = False
     if mode_ok and mode == "skip":
         output_verified = at_target
@@ -13736,14 +13676,6 @@ TILED_UPSCALE_LARGE_SOURCE = 1024
 TILED_UPSCALE_TILE_OUT_WARN = 2048
 
 
-def _tiled_upscale_num(value):
-    """A JSON number as a float, or None for anything else."""
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def _tiled_upscale_raw_findings(d):
     """Raw findings before acceptance, plus completeness,
     whether the output is verified (tiles counted, seams
@@ -13776,8 +13708,8 @@ def _tiled_upscale_raw_findings(d):
         add("tiled-upscale-no-source", "error",
             "no source frame is declared",
             "name the frame being upscaled", "declared")
-    sw = _tiled_upscale_num(source.get("width"))
-    sh = _tiled_upscale_num(source.get("height"))
+    sw = _gate_num_strict(source.get("width"))
+    sh = _gate_num_strict(source.get("height"))
     size_ok = bool(sw and sh and sw > 0 and sh > 0
                    and sw == int(sw) and sh == int(sh))
     if not size_ok:
@@ -13792,7 +13724,7 @@ def _tiled_upscale_raw_findings(d):
             "no upscale model is declared",
             "name the model (or the local resampler) that ran",
             "declared")
-    scale = _tiled_upscale_num(model.get("scale"))
+    scale = _gate_num_strict(model.get("scale"))
     scale_ok = bool(scale and 1.0 < scale
                     <= TILED_UPSCALE_SCALE_MAX)
     if not scale_ok:
@@ -13806,8 +13738,8 @@ def _tiled_upscale_raw_findings(d):
     if size_ok and scale_ok:
         expected_out = [int(round(sw * scale)),
                         int(round(sh * scale))]
-        ow = _tiled_upscale_num(output.get("width"))
-        oh = _tiled_upscale_num(output.get("height"))
+        ow = _gate_num_strict(output.get("width"))
+        oh = _gate_num_strict(output.get("height"))
         geometry_ok = bool(ow == expected_out[0]
                            and oh == expected_out[1])
         if not geometry_ok:
@@ -13817,7 +13749,7 @@ def _tiled_upscale_raw_findings(d):
                    expected_out[0], expected_out[1]),
                 "the shipped frame must be exactly source "
                 "times scale", "geometry")
-    tile = _tiled_upscale_num(tiling.get("tile"))
+    tile = _gate_num_strict(tiling.get("tile"))
     tile_ok = bool(tile is not None and tile >= 0
                    and tile == int(tile)
                    and (tile == 0
@@ -13850,7 +13782,7 @@ def _tiled_upscale_raw_findings(d):
                        TILED_UPSCALE_TILE_OUT_WARN),
                     "smaller tiles keep the memory win",
                     "tiling")
-        tiles = _tiled_upscale_num(measured.get("tiles"))
+        tiles = _gate_num_strict(measured.get("tiles"))
         tiles_ok = bool(tiles is not None
                         and tiles == expected_tiles)
         if not tiles_ok:
@@ -13859,8 +13791,8 @@ def _tiled_upscale_raw_findings(d):
                 % (measured.get("tiles"), expected_tiles),
                 "every ceil-division tile must actually run",
                 "tiling")
-    pad = _tiled_upscale_num(tiling.get("tile_pad"))
-    pre_pad = _tiled_upscale_num(tiling.get("pre_pad"))
+    pad = _gate_num_strict(tiling.get("tile_pad"))
+    pre_pad = _gate_num_strict(tiling.get("pre_pad"))
     pad_ok = bool(pad is not None and pad >= 0
                   and pad == int(pad)
                   and pre_pad is not None and pre_pad >= 0
@@ -13882,7 +13814,7 @@ def _tiled_upscale_raw_findings(d):
             "blend with" % pad,
             "pad %d or more hides the seam"
             % TILED_UPSCALE_PAD_WARN, "overlap")
-    seam = _tiled_upscale_num(measured.get("seam_max"))
+    seam = _gate_num_strict(measured.get("seam_max"))
     seam_ok = bool(seam is not None and 0 <= seam
                    <= TILED_UPSCALE_SEAM_WARN)
     if seam is None or seam < 0:
@@ -13901,7 +13833,7 @@ def _tiled_upscale_raw_findings(d):
             "seam difference %.2f is past the invisible "
             "line %.1f" % (seam, TILED_UPSCALE_SEAM_WARN),
             "more pad usually closes the seam", "seams")
-    uncovered = _tiled_upscale_num(
+    uncovered = _gate_num_strict(
         measured.get("uncovered_pixels"))
     uncovered_ok = bool(uncovered is not None
                         and uncovered == 0)
@@ -14211,13 +14143,6 @@ def palette_oklab(hex_color):
             - 0.8086757660 * s)
 
 
-def _palette_num(value):
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def _palette_colors(d):
     palette = d.get("palette") if isinstance(d, dict) else None
     colors = palette.get("colors") \
@@ -14298,7 +14223,7 @@ def _palette_raw_findings(d):
             "a colour hex is not #RRGGBB: %s"
             % ([c.get("hex") for c in colors],),
             "declare every colour as #RRGGBB", "roles")
-    shares = [_palette_num(c.get("share")) for c in colors]
+    shares = [_gate_num_strict(c.get("share")) for c in colors]
     shares_ok = bool(colors) and all(
         s is not None and 0 < s <= 1 for s in shares) \
         and abs(sum(s for s in shares if s is not None) - 1.0) \
@@ -14385,13 +14310,13 @@ def _palette_raw_findings(d):
     worst_dev = None
     measured_ok = False
     measured_present = bool(names) and all(
-        _palette_num(measured.get(n)) is not None
+        _gate_num_strict(measured.get(n)) is not None
         for n in names)
     if colors and not measured_present:
         add("palette-no-measured", "error",
             "measured frame shares are missing for %s"
             % ([n for n in names
-                if _palette_num(measured.get(n)) is None],),
+                if _gate_num_strict(measured.get(n)) is None],),
             "measure the frame: count pixels per colour",
             "measured")
     elif measured_present and shares_ok:
@@ -14649,13 +14574,6 @@ STITCH_BLEND_WARN_PX = 16
 STITCH_COVERAGE_MIN = 0.999
 
 
-def _stitch_num(value):
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def _stitch_sources(d):
     sources = d.get("sources") if isinstance(d, dict) else None
     if not isinstance(sources, list):
@@ -14680,7 +14598,7 @@ def stitch_coverage_fraction(sources, width, height):
     for s in sources or []:
         if not isinstance(s, dict):
             continue
-        vals = [_stitch_num(s.get(k))
+        vals = [_gate_num_strict(s.get(k))
                 for k in ("x", "y", "width", "height")]
         if any(v is None for v in vals):
             continue
@@ -14737,8 +14655,8 @@ def _stitch_raw_findings(d):
         add("stitch-no-name", "error",
             "no panorama name is declared",
             "name the plate so shots can cite it", "declared")
-    pw = _stitch_num(pano.get("width"))
-    ph = _stitch_num(pano.get("height"))
+    pw = _gate_num_strict(pano.get("width"))
+    ph = _gate_num_strict(pano.get("height"))
     geom_ok = bool(pw and ph and pw > 0 and ph > 0)
     if not geom_ok:
         add("stitch-bad-geometry", "error",
@@ -14765,7 +14683,7 @@ def _stitch_raw_findings(d):
     placed = []
     inside_ok = bool(sources)
     for s, name in zip(sources, names):
-        vals = [_stitch_num(s.get(k))
+        vals = [_gate_num_strict(s.get(k))
                 for k in ("x", "y", "width", "height")]
         if any(v is None for v in vals) \
                 or vals[2] <= 0 or vals[3] <= 0:
@@ -14832,9 +14750,9 @@ def _stitch_raw_findings(d):
     for s in seams:
         pair = "/".join(str(p) for p in (s.get("between")
                                          or ("?", "?")))
-        reproj = _stitch_num(s.get("reproj_error_px"))
-        diff = _stitch_num(s.get("seam_diff"))
-        blend = _stitch_num(s.get("blend_width_px"))
+        reproj = _gate_num_strict(s.get("reproj_error_px"))
+        diff = _gate_num_strict(s.get("seam_diff"))
+        blend = _gate_num_strict(s.get("blend_width_px"))
         if reproj is None or reproj < 0:
             align_ok = False
             add("stitch-reproj-unmeasured", "error",
@@ -15174,13 +15092,6 @@ SVG_EXPORT_RENDER_DIFF_MAX = 4.0
 SVG_EXPORT_ELEMENT_DROP_WARN = 0.25
 
 
-def _svg_export_num(value):
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def _svg_export_view_box(value):
     """Parse a viewBox (list/tuple or 'x y w h' string) to
     a 4-tuple of floats, or None."""
@@ -15217,8 +15128,8 @@ def _svg_export_strs(value):
 def svg_export_savings_fraction(before_bytes, after_bytes):
     """Fraction of bytes saved, (before-after)/before.
     Raises ValueError on a non-positive before size."""
-    before = _svg_export_num(before_bytes)
-    after = _svg_export_num(after_bytes)
+    before = _gate_num_strict(before_bytes)
+    after = _gate_num_strict(after_bytes)
     if before is None or before <= 0 or after is None:
         raise ValueError("before/after bytes must be numbers, "
                          "before positive")
@@ -15287,8 +15198,8 @@ def _svg_export_raw_findings(d):
             "references or text" % (risky,),
             "drop them or prove preservation below",
             "plugins")
-    before_bytes = _svg_export_num(before.get("bytes"))
-    after_bytes = _svg_export_num(after.get("bytes"))
+    before_bytes = _gate_num_strict(before.get("bytes"))
+    after_bytes = _gate_num_strict(after.get("bytes"))
     bytes_ok = bool(before_bytes and after_bytes
                     and before_bytes > 0 and after_bytes > 0)
     savings = None
@@ -15342,8 +15253,8 @@ def _svg_export_raw_findings(d):
         add("svg-export-text-lost", "error",
             "texts %s became %s" % (before_texts, after_texts),
             "optimisation must not eat the words", "preserved")
-    before_elements = _svg_export_num(before.get("elements"))
-    after_elements = _svg_export_num(after.get("elements"))
+    before_elements = _gate_num_strict(before.get("elements"))
+    after_elements = _gate_num_strict(after.get("elements"))
     element_drop = None
     if before_elements and after_elements is not None \
             and before_elements > 0:
@@ -15357,7 +15268,7 @@ def _svg_export_raw_findings(d):
                    element_drop * 100),
                 "a quarter of the drawing vanishing is "
                 "not cleanup", "preserved")
-    render_diff = _svg_export_num(measured.get("render_diff"))
+    render_diff = _gate_num_strict(measured.get("render_diff"))
     fidelity_ok = False
     if render_diff is None or render_diff < 0:
         add("svg-export-render-unmeasured", "error",
@@ -15636,13 +15547,6 @@ TEXTURE_ATLAS_OCCUPANCY_WARN = 0.60
 TEXTURE_ATLAS_OCCUPANCY_MIN = 0.35
 
 
-def _texture_atlas_num(value):
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def _texture_atlas_is_pot(value):
     return isinstance(value, int) and value > 0 \
         and (value & (value - 1)) == 0
@@ -15650,15 +15554,15 @@ def _texture_atlas_is_pot(value):
 
 def texture_atlas_occupancy(sprites, width, height):
     """Sprite area over atlas area; bad geometry raises."""
-    w = _texture_atlas_num(width)
-    h = _texture_atlas_num(height)
+    w = _gate_num_strict(width)
+    h = _gate_num_strict(height)
     if not w or not h or w <= 0 or h <= 0:
         raise ValueError("atlas width/height positive")
     area = 0.0
     for s in sprites or []:
         s = s if isinstance(s, dict) else {}
-        sw = _texture_atlas_num(s.get("width"))
-        sh = _texture_atlas_num(s.get("height"))
+        sw = _gate_num_strict(s.get("width"))
+        sh = _gate_num_strict(s.get("height"))
         if not sw or not sh or sw <= 0 or sh <= 0:
             raise ValueError("sprite width/height positive")
         area += sw * sh
@@ -15674,9 +15578,9 @@ def texture_atlas_pack(sprites, width, height, padding=2,
     guard. Returns {"placements": [{name,x,y,width,height,
     rotated}], "unplaced": [names], "occupancy": float}.
     Duplicate names or bad geometry raise ValueError."""
-    w = _texture_atlas_num(width)
-    h = _texture_atlas_num(height)
-    pad = _texture_atlas_num(padding)
+    w = _gate_num_strict(width)
+    h = _gate_num_strict(height)
+    pad = _gate_num_strict(padding)
     if not w or not h or w <= 0 or h <= 0 \
             or int(w) != w or int(h) != h:
         raise ValueError("atlas width/height positive ints")
@@ -15688,8 +15592,8 @@ def texture_atlas_pack(sprites, width, height, padding=2,
     for s in sprites or []:
         s = s if isinstance(s, dict) else {}
         name = str(s.get("name", "") or "").strip()
-        sw = _texture_atlas_num(s.get("width"))
-        sh = _texture_atlas_num(s.get("height"))
+        sw = _gate_num_strict(s.get("width"))
+        sh = _gate_num_strict(s.get("height"))
         if not name or name in seen:
             raise ValueError("sprite names unique, non-empty")
         if not sw or not sh or sw <= 0 or sh <= 0 \
@@ -15785,9 +15689,9 @@ def _texture_atlas_raw_findings(d):
         add("texture-atlas-no-name", "error",
             "no atlas name is declared",
             "name the atlas so shots can cite it", "declared")
-    aw = _texture_atlas_num(atlas.get("width"))
-    ah = _texture_atlas_num(atlas.get("height"))
-    pad = _texture_atlas_num(atlas.get("padding"))
+    aw = _gate_num_strict(atlas.get("width"))
+    ah = _gate_num_strict(atlas.get("height"))
+    pad = _gate_num_strict(atlas.get("padding"))
     geom_ok = bool(aw and ah and 0 < aw <= TEXTURE_ATLAS_MAX_SIDE
                    and 0 < ah <= TEXTURE_ATLAS_MAX_SIDE
                    and int(aw) == aw and int(ah) == ah)
@@ -15817,8 +15721,8 @@ def _texture_atlas_raw_findings(d):
             "placed")
     for s in sprites:
         nm = str(s.get("name", "") or "").strip()
-        sw = _texture_atlas_num(s.get("width"))
-        sh = _texture_atlas_num(s.get("height"))
+        sw = _gate_num_strict(s.get("width"))
+        sh = _gate_num_strict(s.get("height"))
         if not nm or nm in sprite_by_name or not sw or not sh \
                 or sw <= 0 or sh <= 0:
             sprites_ok = False
@@ -15852,10 +15756,10 @@ def _texture_atlas_raw_findings(d):
     geometry_ok = True
     for p in placements:
         nm = str(p.get("name", "") or "").strip()
-        x = _texture_atlas_num(p.get("x"))
-        y = _texture_atlas_num(p.get("y"))
-        pw = _texture_atlas_num(p.get("width"))
-        ph = _texture_atlas_num(p.get("height"))
+        x = _gate_num_strict(p.get("x"))
+        y = _gate_num_strict(p.get("y"))
+        pw = _gate_num_strict(p.get("width"))
+        ph = _gate_num_strict(p.get("height"))
         rotated = bool(p.get("rotated"))
         if nm in sprite_by_name and pw and ph:
             sw, sh = sprite_by_name[nm]
@@ -16187,17 +16091,10 @@ ARAP_AREA_WARN = (0.75, 1.35)
 ARAP_AREA_MAX = (0.55, 1.80)
 
 
-def _arap_num(value):
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def _arap_point(value):
     if isinstance(value, (list, tuple)) and len(value) == 2:
-        x = _arap_num(value[0])
-        y = _arap_num(value[1])
+        x = _gate_num_strict(value[0])
+        y = _gate_num_strict(value[1])
         if x is not None and y is not None:
             return (x, y)
     return None
@@ -16210,8 +16107,8 @@ def arap_grid_mesh(cols, rows, dx=40.0, dy=40.0):
     if not isinstance(cols, int) or not isinstance(rows, int) \
             or cols < 2 or rows < 2:
         raise ValueError("cols/rows ints >= 2")
-    dx = _arap_num(dx)
-    dy = _arap_num(dy)
+    dx = _gate_num_strict(dx)
+    dy = _gate_num_strict(dy)
     if not dx or not dy or dx <= 0 or dy <= 0:
         raise ValueError("dx/dy positive")
     vertices = [[c * dx, r * dy]
@@ -16790,17 +16687,10 @@ MORPH_STEP_WARN = 0.12
 MORPH_STEP_MAX = 0.30
 
 
-def _morph_num(value):
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def _morph_point(value):
     if isinstance(value, (list, tuple)) and len(value) == 2:
-        x = _morph_num(value[0])
-        y = _morph_num(value[1])
+        x = _gate_num_strict(value[0])
+        y = _gate_num_strict(value[1])
         if x is not None and y is not None:
             return (x, y)
     return None
@@ -17299,13 +17189,6 @@ SHOT_SHEET_HERO_SHARE_WARN = 0.60
 SHOT_SHEET_TIME_TOL = 0.05
 
 
-def _shot_sheet_num(value):
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def _shot_sheet_hex(value):
     if not isinstance(value, str):
         return None
@@ -17336,8 +17219,8 @@ def shot_sheet_schedule(sheet, fps=12):
         if not isinstance(shot, dict):
             raise ValueError("shot must be a dict")
         name = str(shot.get("name", "") or "").strip()
-        seconds = _shot_sheet_num(shot.get("seconds"))
-        start = _shot_sheet_num(shot.get("start"))
+        seconds = _gate_num_strict(shot.get("seconds"))
+        start = _gate_num_strict(shot.get("start"))
         drawings = shot.get("drawings")
         if not name or seconds is None or seconds <= 0 \
                 or start is None or start < 0 \
@@ -17360,7 +17243,7 @@ def shot_sheet_schedule(sheet, fps=12):
                 "hold": 2 if i % 2 == 0 else 1,
                 "sakuga": bool(shot.get("sakuga")),
                 "fast_on_ones": list(fast)})
-    total = _shot_sheet_num(sheet.get("total_seconds"))
+    total = _gate_num_strict(sheet.get("total_seconds"))
     return {"fps": fps,
             "total_seconds": total if total is not None
             else round(frames[-1]["t"] + 1.0 / fps, 6),
@@ -17420,9 +17303,9 @@ def _shot_sheet_raw_findings(d):
             "palette")
         complete = False
 
-    total = _shot_sheet_num(sheet.get("total_seconds"))
-    seconds = [_shot_sheet_num(s.get("seconds")) for s in shots]
-    starts = [_shot_sheet_num(s.get("start")) for s in shots]
+    total = _gate_num_strict(sheet.get("total_seconds"))
+    seconds = [_gate_num_strict(s.get("seconds")) for s in shots]
+    starts = [_gate_num_strict(s.get("start")) for s in shots]
     if shots and (total is None or None in seconds
                   or None in starts
                   or any(s <= 0 for s in seconds)):
@@ -17461,7 +17344,7 @@ def _shot_sheet_raw_findings(d):
             "spend the budget on the logline's verb only",
             "hero")
     elif heroes and facts["total_seconds"]:
-        share = (_shot_sheet_num(heroes[0].get("seconds")) or 0) \
+        share = (_gate_num_strict(heroes[0].get("seconds")) or 0) \
             / facts["total_seconds"]
         facts["hero_share"] = round(share, 6)
         if share > SHOT_SHEET_HERO_SHARE_WARN:
@@ -17493,9 +17376,9 @@ def _shot_sheet_raw_findings(d):
         max_nonhero = 0
         for s in shots:
             m = by_name[str(s.get("name")).strip()]
-            msec = _shot_sheet_num(m.get("seconds"))
+            msec = _gate_num_strict(m.get("seconds"))
             if msec is None or abs(
-                    msec - (_shot_sheet_num(s.get("seconds"))
+                    msec - (_gate_num_strict(s.get("seconds"))
                             or 0)) > SHOT_SHEET_TIME_TOL:
                 add("shot-sheet-measured-seconds", "error",
                     "shot %r rendered %ss, sheet says %ss"
@@ -17760,13 +17643,6 @@ SPRITE_MANIFEST_PIVOT_MAX = 0.35
 SPRITE_MANIFEST_TIME_TOL = 0.01
 
 
-def _sprite_num(value):
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def sprite_manifest_compile(image, width, height, frames,
                             animations):
     """Compile an atlas manifest a player can consume.
@@ -17780,7 +17656,7 @@ def sprite_manifest_compile(image, width, height, frames,
     ValueError; geometry honesty is the gate's job."""
     if not str(image or "").strip():
         raise ValueError("image name required")
-    w, h = _sprite_num(width), _sprite_num(height)
+    w, h = _gate_num_strict(width), _gate_num_strict(height)
     if not w or not h or w <= 0 or h <= 0 \
             or int(w) != w or int(h) != h:
         raise ValueError("atlas width/height positive ints")
@@ -17790,7 +17666,7 @@ def sprite_manifest_compile(image, width, height, frames,
     for f in frames:
         f = f if isinstance(f, dict) else {}
         name = str(f.get("name", "") or "").strip()
-        rect = [_sprite_num(f.get(k))
+        rect = [_gate_num_strict(f.get(k))
                 for k in ("x", "y", "width", "height")]
         if not name or name in out_frames \
                 or None in rect or rect[2] <= 0 \
@@ -17799,7 +17675,7 @@ def sprite_manifest_compile(image, width, height, frames,
         pivot = f.get("pivot") or [0.5, 0.5]
         if not isinstance(pivot, (list, tuple)) \
                 or len(pivot) != 2 \
-                or None in [_sprite_num(v) for v in pivot]:
+                or None in [_gate_num_strict(v) for v in pivot]:
             raise ValueError("pivot must be [px, py]")
         out_frames[name] = {
             "rect": [int(v) if float(v).is_integer() else v
@@ -17811,7 +17687,7 @@ def sprite_manifest_compile(image, width, height, frames,
     for a in animations:
         a = a if isinstance(a, dict) else {}
         name = str(a.get("name", "") or "").strip()
-        fps = _sprite_num(a.get("fps"))
+        fps = _gate_num_strict(a.get("fps"))
         refs = a.get("frames")
         if not name or name in out_anims or not fps \
                 or fps <= 0 or not isinstance(refs, list) \
@@ -17821,7 +17697,7 @@ def sprite_manifest_compile(image, width, height, frames,
         for ref in refs:
             if isinstance(ref, dict):
                 fname = str(ref.get("frame", "") or "").strip()
-                hold = _sprite_num(ref.get("hold", 1))
+                hold = _gate_num_strict(ref.get("hold", 1))
             else:
                 fname, hold = str(ref or "").strip(), 1.0
             if fname not in out_frames or not hold \
@@ -17862,8 +17738,8 @@ def _sprite_manifest_raw_findings(d):
         else {}
     size = meta.get("size") if isinstance(meta.get("size"),
                                           (list, tuple)) else []
-    aw = _sprite_num(size[0]) if len(size) == 2 else None
-    ah = _sprite_num(size[1]) if len(size) == 2 else None
+    aw = _gate_num_strict(size[0]) if len(size) == 2 else None
+    ah = _gate_num_strict(size[1]) if len(size) == 2 else None
     frames = man.get("frames") if isinstance(man.get("frames"),
                                              dict) else {}
     anims = man.get("animations") \
@@ -17905,7 +17781,7 @@ def _sprite_manifest_raw_findings(d):
         f = f if isinstance(f, dict) else {}
         rect = f.get("rect") if isinstance(f.get("rect"),
                                            (list, tuple)) else []
-        vals = [_sprite_num(v) for v in rect] \
+        vals = [_gate_num_strict(v) for v in rect] \
             if len(rect) == 4 else [None]
         if None in vals or vals[2] <= 0 or vals[3] <= 0:
             add("sprite-manifest-bad-rect", "error",
@@ -17925,7 +17801,7 @@ def _sprite_manifest_raw_findings(d):
         pivot = f.get("pivot") if isinstance(f.get("pivot"),
                                              (list, tuple)) \
             else []
-        pv = [_sprite_num(v) for v in pivot] \
+        pv = [_gate_num_strict(v) for v in pivot] \
             if len(pivot) == 2 else [None]
         if None in pv or not all(0.0 <= v <= 1.0 for v in pv):
             add("sprite-manifest-pivot-outside", "error",
@@ -17947,7 +17823,7 @@ def _sprite_manifest_raw_findings(d):
     used, drifts = set(), []
     for aname, a in anims.items():
         a = a if isinstance(a, dict) else {}
-        fps = _sprite_num(a.get("fps"))
+        fps = _gate_num_strict(a.get("fps"))
         if not fps or fps <= 0 or fps > SPRITE_MANIFEST_FPS_MAX:
             add("sprite-manifest-fps-invalid", "error",
                 "animation %r fps %r outside 1..%s"
@@ -17975,8 +17851,8 @@ def _sprite_manifest_raw_findings(d):
                     "animations")
                 continue
             used.add(fname)
-            dur = _sprite_num(entry.get("duration"))
-            start = _sprite_num(entry.get("start"))
+            dur = _gate_num_strict(entry.get("duration"))
+            start = _gate_num_strict(entry.get("start"))
             if not dur or dur <= 0 or start is None \
                     or abs(start - clock) \
                     > SPRITE_MANIFEST_TIME_TOL:
@@ -17994,12 +17870,12 @@ def _sprite_manifest_raw_findings(d):
             total += dur
             pv = (frames[fname] or {}).get("pivot") or []
             if len(pv) == 2 and all(
-                    _sprite_num(v) is not None
-                    and 0.0 <= _sprite_num(v) <= 1.0
+                    _gate_num_strict(v) is not None
+                    and 0.0 <= _gate_num_strict(v) <= 1.0
                     for v in pv):
                 pivots.append((float(pv[0]), float(pv[1])))
         facts["totals"][aname] = round(total, 6)
-        declared = _sprite_num(a.get("total_seconds"))
+        declared = _gate_num_strict(a.get("total_seconds"))
         if declared is None or abs(declared - total) \
                 > SPRITE_MANIFEST_TIME_TOL:
             add("sprite-manifest-total-mismatch", "error",
@@ -18039,7 +17915,7 @@ def _sprite_manifest_raw_findings(d):
     msize = measured.get("image_size") \
         if isinstance(measured.get("image_size"),
                       (list, tuple)) else []
-    if aw and ah and ([_sprite_num(v) for v in msize]
+    if aw and ah and ([_gate_num_strict(v) for v in msize]
                        != [aw, ah]):
         add("sprite-manifest-measured-size", "error",
             "measured image %s != manifest %sx%s"
@@ -34465,13 +34341,6 @@ FUSEALIGN_BORDERLINE_WARN = 2
 FUSEALIGN_PRESENCE_MEAN_WARN = 0.70
 
 
-def _fusealign_num(value, what):
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        raise ValueError("%s must be a number" % what)
-    return float(value)
-
-
 def presence_align_compile(words, duration_s,
                            threshold=FUSEALIGN_THRESHOLD_DEFAULT,
                            source=None):
@@ -34494,10 +34363,10 @@ def presence_align_compile(words, duration_s,
     and a sha256 of the canonical records."""
     import hashlib as _hashlib
     import json as _json
-    duration = _fusealign_num(duration_s, "duration_s")
+    duration = _gate_num_required(duration_s, "duration_s")
     if duration <= 0:
         raise ValueError("duration_s must be positive")
-    threshold = _fusealign_num(threshold, "threshold")
+    threshold = _gate_num_required(threshold, "threshold")
     if not 0.0 < threshold < 0.5:
         raise ValueError("threshold must be in (0, 0.5)")
     if not isinstance(words, (list, tuple)) \
@@ -34515,7 +34384,7 @@ def presence_align_compile(words, duration_s,
                    or "").strip()
         if not text:
             raise ValueError("word %d has no text" % index)
-        presence = _fusealign_num(raw.get("presence"),
+        presence = _gate_num_required(raw.get("presence"),
                                   "word %d presence" % index)
         if not 0.0 <= presence <= 1.0:
             raise ValueError("word %d presence outside 0..1"
@@ -34528,10 +34397,10 @@ def presence_align_compile(words, duration_s,
                   "estimated_start_s": None,
                   "estimated_end_s": None}
         if placed:
-            start = _fusealign_num(
+            start = _gate_num_required(
                 raw.get("start_s", raw.get("start")),
                 "word %d start_s" % index)
-            end = _fusealign_num(
+            end = _gate_num_required(
                 raw.get("end_s", raw.get("end")),
                 "word %d end_s" % index)
             if start < 0 or end <= start:
@@ -35062,13 +34931,6 @@ DARIJA_LANG_SCRIPT = {"ar": "arabic", "fr": "latin",
                       "en": "latin", "num": "digits"}
 
 
-def _darija_num(value, what):
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        raise ValueError("%s must be a number" % what)
-    return float(value)
-
-
 def _darija_word_script(text):
     classes = {_codeswitch_char_class(ch) for ch in text}
     classes.discard("other")
@@ -35130,7 +34992,7 @@ def codeswitch_caption_route(words, aligners, duration_s=None,
         registry[lang] = {"model": model, "licence": licence}
     duration = None
     if duration_s is not None:
-        duration = _darija_num(duration_s, "duration_s")
+        duration = _gate_num_required(duration_s, "duration_s")
         if duration <= 0:
             raise ValueError("duration_s must be positive")
     records = []
@@ -35189,10 +35051,10 @@ def codeswitch_caption_route(words, aligners, duration_s=None,
                 "word %d %r misrouted: named aligner %r, "
                 "language %s routes to %r"
                 % (index, text, named, lang, routed["model"]))
-        start = _darija_num(
+        start = _gate_num_required(
             raw.get("start_s", raw.get("start")),
             "word %d start_s" % index)
-        end = _darija_num(
+        end = _gate_num_required(
             raw.get("end_s", raw.get("end")),
             "word %d end_s" % index)
         if start < 0 or end <= start:
@@ -35672,10 +35534,10 @@ def trim_snap_to_words(words, start_s, end_s, duration_s=None,
     if len(words) > SNAPWORDS_MAX_WORDS:
         raise ValueError(">%d words (budget)"
                          % SNAPWORDS_MAX_WORDS)
-    req_start = _darija_num(start_s, "start_s")
-    req_end = _darija_num(end_s, "end_s")
-    pad = _darija_num(pad_s, "pad_s")
-    max_snap = _darija_num(max_snap_s, "max_snap_s")
+    req_start = _gate_num_required(start_s, "start_s")
+    req_end = _gate_num_required(end_s, "end_s")
+    pad = _gate_num_required(pad_s, "pad_s")
+    max_snap = _gate_num_required(max_snap_s, "max_snap_s")
     if not 0.0 <= pad <= SNAPWORDS_PAD_MAX:
         raise ValueError("pad_s must be 0..%.2f"
                          % SNAPWORDS_PAD_MAX)
@@ -35683,7 +35545,7 @@ def trim_snap_to_words(words, start_s, end_s, duration_s=None,
         raise ValueError("max_snap_s must be 0.05..2.0")
     duration = None
     if duration_s is not None:
-        duration = _darija_num(duration_s, "duration_s")
+        duration = _gate_num_required(duration_s, "duration_s")
         if duration <= 0:
             raise ValueError("duration_s must be positive")
     records = []
@@ -35695,10 +35557,10 @@ def trim_snap_to_words(words, start_s, end_s, duration_s=None,
                    or "").strip()
         if not text:
             raise ValueError("word %d has no text" % index)
-        start = _darija_num(
+        start = _gate_num_required(
             raw.get("start_s", raw.get("start")),
             "word %d start_s" % index)
-        end = _darija_num(
+        end = _gate_num_required(
             raw.get("end_s", raw.get("end")),
             "word %d end_s" % index)
         if start < 0 or end <= start:
@@ -36757,16 +36619,6 @@ SUBALIGN_MAX_SHIFT_DEFAULT = 2.5
 SUBALIGN_SHIFT_WARN = 1.0
 
 
-def _subalign_num(value, what):
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        raise ValueError("%s must be a number" % what)
-    out = float(value)
-    if out != out or out in (float("inf"), float("-inf")):
-        raise ValueError("%s must be finite" % what)
-    return out
-
-
 def _subalign_cues(cues):
     if not isinstance(cues, (list, tuple)) or not cues:
         raise ValueError("cues must be a non-empty list")
@@ -36777,9 +36629,9 @@ def _subalign_cues(cues):
     for i, cue in enumerate(cues):
         if not isinstance(cue, dict):
             raise ValueError("cue %d must be a dict" % i)
-        start = _subalign_num(cue.get("start_s"),
+        start = _gate_num_finite(cue.get("start_s"),
                               "cue %d start_s" % i)
-        end = _subalign_num(cue.get("end_s"),
+        end = _gate_num_finite(cue.get("end_s"),
                             "cue %d end_s" % i)
         text = cue.get("text")
         if not isinstance(text, str) or not text.split():
@@ -36818,9 +36670,9 @@ def _subalign_heard(heard):
         text = word.get("word")
         if not isinstance(text, str) or not text.strip():
             raise ValueError("heard %d needs a word" % i)
-        start = _subalign_num(word.get("start_s"),
+        start = _gate_num_finite(word.get("start_s"),
                               "heard %d start_s" % i)
-        end = _subalign_num(word.get("end_s"),
+        end = _gate_num_finite(word.get("end_s"),
                             "heard %d end_s" % i)
         if start < 0 or end <= start:
             raise ValueError(
@@ -36903,7 +36755,7 @@ def subalign_compile(cues, heard,
     import hashlib as _hashlib
     import json as _json
     import statistics as _stats
-    max_shift = _subalign_num(max_shift_s, "max_shift_s")
+    max_shift = _gate_num_finite(max_shift_s, "max_shift_s")
     if max_shift <= 0:
         raise ValueError("max_shift_s must be positive")
     approved = _subalign_cues(cues)
@@ -37471,16 +37323,6 @@ PHONEPOST_LAG_WARN_MS = 150.0
 PHONEPOST_PER_WARN = 40.0
 
 
-def _phonepost_num(value, what):
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
-        raise ValueError("%s must be a number" % what)
-    out = float(value)
-    if out != out or out in (float("inf"), float("-inf")):
-        raise ValueError("%s must be finite" % what)
-    return out
-
-
 def _phonepost_frames(frames):
     if not isinstance(frames, (list, tuple)) or not frames:
         raise ValueError("frames must be a non-empty list")
@@ -37492,7 +37334,7 @@ def _phonepost_frames(frames):
     for i, frame in enumerate(frames):
         if not isinstance(frame, dict):
             raise ValueError("frame %d must be a dict" % i)
-        vad = _phonepost_num(frame.get("vad"),
+        vad = _gate_num_finite(frame.get("vad"),
                              "frame %d vad" % i)
         if vad < 0.0 or vad > 1.0:
             raise ValueError("frame %d vad %.3f outside "
@@ -37513,7 +37355,7 @@ def _phonepost_frames(frames):
                     or len(symbol) > 8:
                 raise ValueError("frame %d phone symbol "
                                  "%r invalid" % (i, symbol))
-            p = _phonepost_num(
+            p = _gate_num_finite(
                 prob, "frame %d phone %r" % (i, symbol))
             if p < 0.0 or p > 1.0:
                 raise ValueError("frame %d phone %r prob "
@@ -37548,11 +37390,11 @@ def phonepost_compile(frames, frame_ms=20.0, lag_ms=0.0,
     best phone is under ``min_phone_prob`` (or has no
     phones) is uncertain, labelled "?", never guessed.
     This is a timing pre-aligner, not a transcript."""
-    frame_ms = _phonepost_num(frame_ms, "frame_ms")
-    lag_ms = _phonepost_num(lag_ms, "lag_ms")
-    vad_on = _phonepost_num(vad_on, "vad_on")
-    vad_off = _phonepost_num(vad_off, "vad_off")
-    min_phone_prob = _phonepost_num(min_phone_prob,
+    frame_ms = _gate_num_finite(frame_ms, "frame_ms")
+    lag_ms = _gate_num_finite(lag_ms, "lag_ms")
+    vad_on = _gate_num_finite(vad_on, "vad_on")
+    vad_off = _gate_num_finite(vad_off, "vad_off")
+    min_phone_prob = _gate_num_finite(min_phone_prob,
                                     "min_phone_prob")
     if frame_ms <= 0 or frame_ms > 1000:
         raise ValueError("frame_ms %.3f outside 0..1000"
@@ -42993,11 +42835,6 @@ INKLAYER_AGENT_ARC_MAX = 3.0
 _INKLAYER_AUTHORS = ("human", "agent")
 
 
-def _inklayer_num(value):
-    return isinstance(value, (int, float)) \
-        and not isinstance(value, bool)
-
-
 def _inklayer_stroke(raw, canvas, where):
     import math as _math
     if not isinstance(raw, dict):
@@ -43020,7 +42857,7 @@ def _inklayer_stroke(raw, canvas, where):
     for pt in pts_raw:
         if not isinstance(pt, (list, tuple)) \
                 or len(pt) not in (2, 3) \
-                or not all(_inklayer_num(v) for v in pt) \
+                or not all(_gate_is_num(v) for v in pt) \
                 or not all(_math.isfinite(float(v))
                            for v in pt):
             raise ValueError(
@@ -43046,7 +42883,7 @@ def _inklayer_stroke(raw, canvas, where):
         points.append([round(x, 3), round(y, 3),
                        round(pressure, 4)])
     width = raw.get("width", 3.0)
-    if not _inklayer_num(width) \
+    if not _gate_is_num(width) \
             or not _math.isfinite(float(width)) \
             or not 0.1 <= float(width) <= 64.0:
         raise ValueError(
@@ -43093,7 +42930,7 @@ def inklayer_compile(existing, agent_strokes,
             "to draw on a shared layer without rollback")
     if not isinstance(canvas, (list, tuple)) \
             or len(canvas) != 2 \
-            or not all(_inklayer_num(v) for v in canvas) \
+            or not all(_gate_is_num(v) for v in canvas) \
             or not (16 <= float(canvas[0]) <= 16384
                     and 16 <= float(canvas[1]) <= 16384):
         raise ValueError("canvas must be [width, height] "

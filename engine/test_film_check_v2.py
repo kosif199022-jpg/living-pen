@@ -18588,6 +18588,61 @@ def test_cosprite_wired_check_report():
 
 
 
+# --- audit run 66: shared numeric coercion helpers ----------------------
+
+def test_gate_num_loose_keeps_float_semantics():
+    from film_check import _gate_num
+    assert _gate_num("3.5") == 3.5
+    assert _gate_num(True) == 1.0
+    assert _gate_num("x") is None
+    assert _gate_num(None, 0.0) == 0.0
+
+
+def test_gate_num_strict_rejects_bool_and_string():
+    from film_check import _gate_num_strict
+    assert _gate_num_strict(3) == 3.0
+    assert _gate_num_strict(True) is None
+    assert _gate_num_strict("3.5") is None
+    assert _gate_num_strict(None) is None
+
+
+def test_gate_num_required_raises_named():
+    from film_check import _gate_num_required
+    assert _gate_num_required(2, "start") == 2.0
+    _raises(ValueError, "start must be a number",
+            _gate_num_required, "2", "start")
+    _raises(ValueError, "start must be a number",
+            _gate_num_required, True, "start")
+
+
+def test_gate_num_finite_rejects_inf_nan():
+    from film_check import _gate_num_finite, _gate_num_required
+    assert _gate_num_required(float("inf"), "x") == float("inf")
+    _raises(ValueError, "x must be finite",
+            _gate_num_finite, float("inf"), "x")
+    _raises(ValueError, "x must be finite",
+            _gate_num_finite, float("nan"), "x")
+
+
+def test_gate_is_num_predicate():
+    from film_check import _gate_is_num
+    assert _gate_is_num(1) and _gate_is_num(1.5)
+    assert not _gate_is_num(True)
+    assert not _gate_is_num("1")
+    assert not _gate_is_num(None)
+
+
+def test_gate_num_no_per_gate_copies_remain():
+    import film_check
+    gone = ["_palette_num", "_fusealign_num", "_subalign_num",
+            "_seek_t_num", "_inklayer_num", "_export_check_num"]
+    assert all(not hasattr(film_check, n) for n in gone)
+    # distinct-semantics helpers intentionally kept
+    assert hasattr(film_check, "_strokeir_num")
+    assert hasattr(film_check, "_cinema_num")
+
+
+
 
 
 if __name__ == "__main__":
