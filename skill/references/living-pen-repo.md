@@ -3567,4 +3567,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **856/856** (was 846, 10 new), exports 2/2, py_compile clean, demo exit 0 all three trees (full suite not re-run). Sync: 3 engine + 3 proof + SKILL (260 was 259) + api (277 was 276) + repo-log.
 - **Lessons:** not re-counted; last audited main **615/24,022/6,153**, combined 629/24,530/6,293, gap **0**; teaching stalled.
 - **Discovery:** STUDIED 746-749 (opentoonz-mcp, aseprite-automation, Retrace, PinePaper Studio — all MODEL contract-only); 5 new leads grep-verified absent. Discovery log 6,404→6,425 (+21).
+- **Upload:** web UI (16:36-16:39, HEAD 226fcdc held 1,892; no 2SV; no API writes): engine a0caffe+proof 8d4cf51+root SKILL bf74491+skill SKILL d68b0ff+docs api 201b5a1+skill refs 04e85fc; HEAD 04e85fc, 1,898 commits, ls-remote verified; phonepost_compile verified live on main. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+- **G2P lattice / quality-tier gate (dev-10min run 56, 2026-12-10 ~16:50 +03, rotation (a) engine — orthography2ipa model, Apache-2.0 per PyPI listing, STUDIED 622; model only):** `g2p_lattice_compile` ranked IPA candidates with costs/rule labels + entropy/margin/ambiguity + tier/PER production refusal; wired opt-in `g2p`, demo section 98.
+- **Proof:** `film_g2p_report.json` sha256 `0e186db4…` + `film_g2p_lattice.json` `f99f3747…` + `film_g2p_sheet.png` `eb930c69…` byte-identical build==skill==program.
+- **Tests:** check_v2 **866/866** (was 856, 10 new), exports 2/2, py_compile clean, demo exit 0 (full suite not re-run). Sync: 3 engine + 3 proof + SKILL (261 was 260) + api (278 was 277) + repo-log.
+- **Lessons:** not re-counted; last audited main **615/24,022/6,153**, combined 629/24,530/6,293, gap **0**; teaching stalled.
+- **Discovery:** STUDIED 750-754 (pixelart-mcp RECORD ONLY unlicensed; c0d33ngr/opentoonz-mcp, rootscripts/riff, rtl-text-tools, rtlify MODEL contract-only); 6 new leads grep-verified absent. Discovery log 6,425→6,450 (+25).
 - **Upload:** @@UPLOAD@@
