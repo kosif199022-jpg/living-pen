@@ -639,6 +639,14 @@ from film_check import (
     coordgrid_report,
     coordgrid_text,
     COORDGRID_GUARANTEES,
+    algostory_compile,
+    algostory_png_bytes,
+    algostory_svg_text,
+    algostory_plan,
+    algostory_check,
+    algostory_report,
+    algostory_text,
+    ALGOSTORY_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -16294,6 +16302,100 @@ def _draw_coordgrid_sheet(good):
     return img
 
 
+def _algostory_steps_demo():
+    return [
+        {"id": "c1", "op": "compare", "indices": [0, 1],
+         "label": "pass1-a", "narration": "five before two",
+         "duration_s": 1.2},
+        {"id": "s1", "op": "swap", "indices": [0, 1],
+         "label": "pass1-b", "narration": "swap them",
+         "duration_s": 1.2},
+        {"id": "c2", "op": "compare", "indices": [1, 2],
+         "label": "pass1-c", "narration": "five before four",
+         "duration_s": 1.2},
+        {"id": "s2", "op": "swap", "indices": [1, 2],
+         "label": "pass1-d", "narration": "swap again",
+         "duration_s": 1.2},
+        {"id": "c3", "op": "compare", "indices": [2, 3],
+         "label": "pass1-e", "narration": "five before one",
+         "duration_s": 1.2},
+        {"id": "s3", "op": "swap", "indices": [2, 3],
+         "label": "pass1-f", "narration": "five sinks last",
+         "duration_s": 1.2},
+        {"id": "c4", "op": "compare", "indices": [1, 2],
+         "label": "pass2-a", "narration": "four before one",
+         "duration_s": 1.2},
+        {"id": "s4", "op": "swap", "indices": [1, 2],
+         "label": "pass2-b", "narration": "one rises",
+         "duration_s": 1.2},
+        {"id": "c5", "op": "compare", "indices": [0, 1],
+         "label": "pass2-c", "narration": "two before one",
+         "duration_s": 1.2},
+        {"id": "s5", "op": "swap", "indices": [0, 1],
+         "label": "pass2-d", "narration": "final swap",
+         "duration_s": 1.2},
+        {"id": "done", "op": "mark",
+         "indices": [0, 1, 2, 3], "label": "sorted",
+         "narration": "sorted at dawn",
+         "duration_s": 1.2}]
+
+
+def _algostory_bundle(**over):
+    bundle = {"film": {"name": "dawn-sort"},
+              "licence": "MIT", "title": "bubble-dawn",
+              "initial": [5, 2, 4, 1],
+              "steps": _algostory_steps_demo(),
+              "expect_sorted": True,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = algostory_compile(
+            bundle["title"], bundle["initial"],
+            bundle["steps"],
+            bundle.get("expect_sorted", False))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_algostory():
+    """Bubble sort replayed to sorted: ships."""
+    return {"plan": algostory_plan(_algostory_bundle())}
+
+
+def bad_algostory():
+    """GPL + story stops after one swap, unsorted: blocks."""
+    return {"plan": algostory_plan(_algostory_bundle(
+        licence="GPL-3.0",
+        steps=_algostory_steps_demo()[:2]))}
+
+
+def warn_algostory():
+    """One silent frame: warns, ships."""
+    steps = _algostory_steps_demo()
+    steps[0] = dict(steps[0], narration="")
+    return {"plan": algostory_plan(
+        _algostory_bundle(steps=steps))}
+
+
+def _draw_algostory_sheet(good):
+    """Bar-strip sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(algostory_png_bytes(
+        "bubble-dawn", [5, 2, 4, 1],
+        _algostory_steps_demo(), True)))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in ALGOSTORY_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -23647,7 +23749,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 85
+    assert _fc_src.count("return _gate_report(") == 86
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -23907,7 +24009,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 76
+    assert _gt_src.count("return _gate_text(") == 77
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -23978,6 +24080,53 @@ def main():
         OUT_DIR, "film_coordgrid_sheet.png")
     cg_sheet_img.save(cg_sheet_path)
     print("coordgrid sheet:", cg_sheet_path)
+    # 121. Algorithm-storyboard gate: steps replayed.
+    as_good = good_algostory()
+    as_bad = bad_algostory()
+    as_warn = warn_algostory()
+    for label, bundle in (("good", as_good),
+                          ("bad", as_bad),
+                          ("warn", as_warn)):
+        print("algostory", label,
+              algostory_text(bundle["plan"]).splitlines()[0])
+    assert algostory_check(as_good["plan"])["ok"]
+    assert algostory_check(as_good["plan"])["warnings"] == 0
+    assert algostory_check(as_bad["plan"])["errors"] == 2
+    assert algostory_check(as_warn["plan"])["ok"]
+    as_rendered = as_good["plan"]["rendered"]
+    assert as_rendered["final"] == [1.0, 2.0, 4.0, 5.0]
+    assert as_rendered["stats"]["initial_inversions"] == 5
+    assert as_rendered["stats"]["final_inversions"] == 0
+    assert as_rendered["stats"]["steps"] == 11
+    as_reports = {
+        "good": algostory_report(as_good["plan"]),
+        "bad": algostory_report(as_bad["plan"]),
+        "warn": algostory_report(as_warn["plan"]),
+    }
+    as_report_path = os.path.join(
+        OUT_DIR, "film_algostory_report.json")
+    with open(as_report_path, "w", encoding="utf-8") as fh:
+        json.dump(as_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("algostory report:", as_report_path)
+    as_frames_path = os.path.join(
+        OUT_DIR, "film_algostory_frames.json")
+    with open(as_frames_path, "w", encoding="utf-8") as fh:
+        json.dump(as_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("algostory frames:", as_frames_path)
+    as_svg_path = os.path.join(
+        OUT_DIR, "film_algostory_dawn.svg")
+    with open(as_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(algostory_svg_text(
+            "bubble-dawn", [5, 2, 4, 1],
+            _algostory_steps_demo(), True))
+    print("algostory svg:", as_svg_path)
+    as_sheet_img = _draw_algostory_sheet(as_good)
+    as_sheet_path = os.path.join(
+        OUT_DIR, "film_algostory_sheet.png")
+    as_sheet_img.save(as_sheet_path)
+    print("algostory sheet:", as_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -24141,6 +24290,10 @@ def main():
                  cg_report_path,
                  cg_cues_path,
                  cg_sheet_path,
+                 as_report_path,
+                 as_frames_path,
+                 as_svg_path,
+                 as_sheet_path,
                  dg_report_path,
                  dg_output_path,
                  dg_sheet_path,

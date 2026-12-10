@@ -19681,9 +19681,9 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 85
+    assert src.count("return _gate_report(") == 86
     assert src.count('by_code[f["code"]]') == 1
-    assert src.count("\n") < 54000
+    assert src.count("\n") < 55000  # algostory gate growth
 
 
 def test_gate_report_deadcode_clean():
@@ -20719,9 +20719,9 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 76
+    assert src.count("return _gate_text(") == 77
     assert src.count('result[kind + "_ready"]') == 1
-    assert src.count("\n") < 54000  # audit-78 shrink kept, gate growth since
+    assert src.count("\n") < 55000  # audit-78 shrink kept, gate growth since
 
 
 def test_gate_text_deadcode_clean():
@@ -20934,8 +20934,204 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 76
+    assert src.count("return _gate_text(") == 77
 
+
+from film_check import (algostory_compile,
+                        algostory_png_bytes,
+                        algostory_svg_text,
+                        algostory_plan,
+                        algostory_check,
+                        algostory_report,
+                        algostory_text)
+
+
+def _algostory_steps_t():
+    return [
+        {"id": "c1", "op": "compare", "indices": [0, 1],
+         "label": "pass1-a", "narration": "five before two",
+         "duration_s": 1.2},
+        {"id": "s1", "op": "swap", "indices": [0, 1],
+         "label": "pass1-b", "narration": "swap them",
+         "duration_s": 1.2},
+        {"id": "c2", "op": "compare", "indices": [1, 2],
+         "label": "pass1-c", "narration": "five before four",
+         "duration_s": 1.2},
+        {"id": "s2", "op": "swap", "indices": [1, 2],
+         "label": "pass1-d", "narration": "swap again",
+         "duration_s": 1.2},
+        {"id": "c3", "op": "compare", "indices": [2, 3],
+         "label": "pass1-e", "narration": "five before one",
+         "duration_s": 1.2},
+        {"id": "s3", "op": "swap", "indices": [2, 3],
+         "label": "pass1-f", "narration": "five sinks last",
+         "duration_s": 1.2},
+        {"id": "c4", "op": "compare", "indices": [1, 2],
+         "label": "pass2-a", "narration": "four before one",
+         "duration_s": 1.2},
+        {"id": "s4", "op": "swap", "indices": [1, 2],
+         "label": "pass2-b", "narration": "one rises",
+         "duration_s": 1.2},
+        {"id": "c5", "op": "compare", "indices": [0, 1],
+         "label": "pass2-c", "narration": "two before one",
+         "duration_s": 1.2},
+        {"id": "s5", "op": "swap", "indices": [0, 1],
+         "label": "pass2-d", "narration": "final swap",
+         "duration_s": 1.2},
+        {"id": "done", "op": "mark",
+         "indices": [0, 1, 2, 3], "label": "sorted",
+         "narration": "sorted at dawn",
+         "duration_s": 1.2}]
+
+
+def _algostory_good_t(**over):
+    bundle = {"film": {"name": "dawn-sort"},
+              "licence": "MIT", "title": "bubble-dawn",
+              "initial": [5, 2, 4, 1],
+              "steps": _algostory_steps_t(),
+              "expect_sorted": True,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = algostory_compile(
+            bundle["title"], bundle["initial"],
+            bundle["steps"],
+            bundle.get("expect_sorted", False))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_algostory_replay_sorts_and_hashes():
+    req = algostory_compile("bubble-dawn", [5, 2, 4, 1],
+                            _algostory_steps_t(), True)
+    assert req["final"] == [1.0, 2.0, 4.0, 5.0]
+    assert req["stats"]["initial_inversions"] == 5
+    assert req["stats"]["final_inversions"] == 0
+    assert req["stats"]["counts"]["swap"] == 5
+    assert req["frames"][1]["changed"] == [0, 1]
+    assert req["frames"][-1]["end_s"] == 13.2
+    assert req["sha256"] == algostory_compile(
+        "bubble-dawn", [5, 2, 4, 1],
+        _algostory_steps_t(), True)["sha256"]
+
+
+def test_algostory_write_and_noop_measured():
+    steps = [
+        {"id": "w1", "op": "write", "indices": [0],
+         "value": 9, "narration": "write nine",
+         "duration_s": 1.0},
+        {"id": "w2", "op": "write", "indices": [0],
+         "value": 9, "narration": "same again",
+         "duration_s": 1.0},
+        {"id": "n1", "op": "note", "indices": [],
+         "narration": "note it", "duration_s": 1.0}]
+    req = algostory_compile("w", [1, 2], steps)
+    assert req["final"] == [9.0, 2.0]
+    assert req["stats"]["noop_steps"] == ["w2"]
+
+
+def test_algostory_silent_fast_duplicate_measured():
+    steps = _algostory_steps_t()
+    steps[0] = dict(steps[0], narration="",
+                    label="dup")
+    steps[1] = dict(steps[1], label="dup",
+                    narration="x" * 60)
+    req = algostory_compile("bubble-dawn", [5, 2, 4, 1],
+                            steps, True)
+    assert req["stats"]["silent_steps"] == ["c1"]
+    assert req["stats"]["fast_narration"] == ["s1"]
+    assert req["stats"]["duplicate_labels"] == ["dup"]
+
+
+def test_algostory_invalid_inputs_raise():
+    for bad in (
+            ("", [1], _algostory_steps_t()),
+            ("t", [], _algostory_steps_t()),
+            ("t", [1, 2], []),
+            ("t", [1, 2], [{"id": "a", "op": "jump",
+                            "indices": [0]}]),
+            ("t", [1, 2], [{"id": "a", "op": "swap",
+                            "indices": [0, 0]}]),
+            ("t", [1, 2], [{"id": "a", "op": "swap",
+                            "indices": [0, 9]}]),
+            ("t", [1, 2], [{"id": "a", "op": "write",
+                            "indices": [0]}])):
+        try:
+            algostory_compile(*bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad)
+
+
+def test_algostory_png_svg_render():
+    png = algostory_png_bytes("bubble-dawn", [5, 2, 4, 1],
+                              _algostory_steps_t(), True)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = algostory_svg_text("bubble-dawn", [5, 2, 4, 1],
+                             _algostory_steps_t(), True)
+    assert svg.startswith("<svg") and "inv 0" in svg
+
+
+def test_algostory_good_plan_ships():
+    check = algostory_check(
+        algostory_plan(_algostory_good_t()))
+    assert check["ok"] and check["errors"] == 0
+    assert check["warnings"] == 0
+    assert check["algostory_ready"]
+    assert check["coverage"]["enforced"] == 6
+
+
+def test_algostory_bad_blocks_two():
+    check = algostory_check(algostory_plan(
+        _algostory_good_t(
+            licence="GPL-3.0",
+            steps=_algostory_steps_t()[:2])))
+    assert check["errors"] == 2
+    codes = {f["code"] for f in check["findings"]}
+    assert codes == {"algostory-licence",
+                     "algostory-not-sorted"}
+
+
+def test_algostory_warn_silent_ships():
+    steps = _algostory_steps_t()
+    steps[0] = dict(steps[0], narration="")
+    check = algostory_check(algostory_plan(
+        _algostory_good_t(steps=steps)))
+    assert check["ok"] and check["warnings"] == 1
+    assert check["findings"][0]["code"] == (
+        "algostory-silent")
+
+
+def test_algostory_unnarrated_blocks():
+    steps = [dict(s, narration="")
+             for s in _algostory_steps_t()]
+    check = algostory_check(algostory_plan(
+        _algostory_good_t(steps=steps)))
+    assert not check["ok"]
+    assert "algostory-unnarrated" in {
+        f["code"] for f in check["findings"]}
+
+
+def test_algostory_tamper_and_wiring():
+    tampered = _algostory_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = algostory_check(algostory_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "algostory-rendered-mismatch")
+    report = algostory_report(
+        algostory_plan(_algostory_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("algostory:")
+    import film_check as fc
+    assert "algostory_compile" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "algostory=algostory" in src
+    assert src.count("return _gate_text(") == 77
+    assert src.count("return _gate_report(") == 86
 
 
 if __name__ == "__main__":
