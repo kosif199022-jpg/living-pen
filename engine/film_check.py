@@ -1008,6 +1008,23 @@ __all__ = [
     "GLYPHMORPH_IOU_WARN",
     "GLYPHMORPH_TRAVEL_WARN",
     "GLYPHMORPH_AREA_MIN",
+    # Stroke-IR gate (2026-12-10).
+    "stroke_ir_compile",
+    "stroke_ir_png_bytes",
+    "strokeir_plan",
+    "strokeir_check",
+    "strokeir_report",
+    "strokeir_text",
+    "strokeir_coverage",
+    "STROKEIR_GUARANTEES",
+    "STROKEIR_STATUSES",
+    "STROKEIR_MIN_STROKES",
+    "STROKEIR_MIN_POINTS",
+    "STROKEIR_MAX_STROKES",
+    "STROKEIR_MAX_POINTS",
+    "STROKEIR_FAST_WARN",
+    "STROKEIR_BBOX_WARN",
+    "STROKEIR_MANY_POINTS_WARN",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -32794,6 +32811,702 @@ def glyphmorph_coverage():
 
 
 
+# --- stroke-IR gate (longhand model, from scratch) ----------------------
+# Timed pen strokes as a first-class intermediate representation:
+# a stroke is a pen-down run of points {x, y, t, pressure?,
+# pen_down?} (tuples (x, y[, t[, pressure]]) also accepted).
+# stroke_ir_compile validates and normalises them -- Savitzky-
+# Golay smoothing (endpoints preserved), optional baseline
+# levelling, per-point pen width from real pressure when present
+# else speed-derived (the mode is declared, never hidden), a
+# filled ribbon outline polygon per stroke, arc length, duration,
+# bbox, an animated SVG (stroke-dashoffset timing) and a sha256
+# of the canonical IR. Licence provenance is part of the bundle:
+# source={engine, licence, weights_licence}; unknown/unlicensed
+# weights are flagged and blocked by the gate. longhand
+# (STUDIED 630, own code MIT/Apache per README) stroke-IR idea as
+# executable code + contract: model only, the calligrapher engine
+# and all model weights are DO-NOT-EMBED, no code copied.
+# Distinct from handwriting_strokes (font -> skeleton strokes),
+# sketch_render (seeded sketch frame), penfill (hatch fill) and
+# morph/glyphmorph (shape/word morphs): this compiles captured or
+# authored timed pen input into a renderable, timed IR.
+STROKEIR_GUARANTEES = (
+    ("declared", "film and stroke source declared"),
+    ("strokes", ">=2 strokes, >=8 points, valid points"),
+    ("timing", "time non-decreasing, duration measured"),
+    ("width", "width mode declared: pressure or speed"),
+    ("licence", "engine + weights licence provenance known"),
+    ("output", "IR re-derived, sha pinned, done"),
+)
+STROKEIR_STATUSES = ("completed", "failed")
+STROKEIR_MIN_STROKES = 2
+STROKEIR_MIN_POINTS = 8
+STROKEIR_MAX_STROKES = 64
+STROKEIR_MAX_POINTS = 4096
+STROKEIR_FAST_WARN = 2500.0
+STROKEIR_BBOX_WARN = 4000.0
+STROKEIR_MANY_POINTS_WARN = 1500
+_STROKEIR_OK_LICENCES = (
+    "mit", "apache-2.0", "apache 2.0", "bsd", "bsd-2-clause",
+    "bsd-3-clause", "isc", "ofl", "sil ofl", "cc0", "public domain",
+    "own", "own code", "living pen", "none-used", "no-weights")
+
+
+def _strokeir_num(value, what):
+    import math as _math
+    if isinstance(value, bool) or value is None:
+        raise ValueError("%s must be a number" % what)
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("%s must be a number" % what)
+    if not _math.isfinite(out):
+        raise ValueError("%s must be finite" % what)
+    return out
+
+
+def _strokeir_point(raw):
+    if isinstance(raw, dict):
+        point = {"x": _strokeir_num(raw.get("x"), "x"),
+                 "y": _strokeir_num(raw.get("y"), "y"),
+                 "t": raw.get("t"),
+                 "pressure": raw.get("pressure"),
+                 "pen_down": raw.get("pen_down", True)}
+    elif isinstance(raw, (list, tuple)) and 2 <= len(raw) <= 4:
+        point = {"x": _strokeir_num(raw[0], "x"),
+                 "y": _strokeir_num(raw[1], "y"),
+                 "t": raw[2] if len(raw) > 2 else None,
+                 "pressure": raw[3] if len(raw) > 3 else None,
+                 "pen_down": True}
+    else:
+        raise ValueError(
+            "point must be {x, y, t?, pressure?, pen_down?} "
+            "or (x, y[, t[, pressure]])")
+    if point["t"] is not None:
+        point["t"] = _strokeir_num(point["t"], "t")
+    if point["pressure"] is not None:
+        point["pressure"] = _strokeir_num(
+            point["pressure"], "pressure")
+        if not 0.0 <= point["pressure"] <= 1.0:
+            raise ValueError("pressure out of range 0..1")
+    point["pen_down"] = bool(point["pen_down"])
+    return point
+
+
+def _strokeir_segments(strokes):
+    """Validate raw strokes -> ink segments (pen_down=False
+    splits a stroke), with missing t synthesised from arc
+    length at 260 px/s (the handwriting timeline speed)."""
+    import math as _math
+    if not isinstance(strokes, (list, tuple)) or not strokes:
+        raise ValueError("strokes must be a non-empty list")
+    if len(strokes) > STROKEIR_MAX_STROKES:
+        raise ValueError("strokes budget: at most %d"
+                         % STROKEIR_MAX_STROKES)
+    segments, pen_up, total = [], 0, 0
+    for raw_stroke in strokes:
+        if not isinstance(raw_stroke, (list, tuple)) \
+                or not raw_stroke:
+            raise ValueError("each stroke must be a point list")
+        current = []
+        for raw in raw_stroke:
+            point = _strokeir_point(raw)
+            total += 1
+            if not point["pen_down"]:
+                pen_up += 1
+                if len(current) >= 2:
+                    segments.append(current)
+                current = []
+                continue
+            current.append(point)
+        if len(current) >= 2:
+            segments.append(current)
+        elif current:
+            raise ValueError(
+                "each stroke needs >=2 pen-down points")
+    if not segments:
+        raise ValueError("no pen-down strokes")
+    if total > STROKEIR_MAX_POINTS:
+        raise ValueError("points budget: at most %d"
+                         % STROKEIR_MAX_POINTS)
+    clock = 0.0
+    for segment in segments:
+        last_t = None
+        for i, point in enumerate(segment):
+            if point["t"] is None:
+                if i == 0:
+                    point["t"] = clock
+                else:
+                    prev = segment[i - 1]
+                    step = _math.hypot(point["x"] - prev["x"],
+                                       point["y"] - prev["y"])
+                    point["t"] = prev["t"] + step / 260.0
+            if last_t is not None and point["t"] < last_t:
+                raise ValueError(
+                    "time must be non-decreasing within "
+                    "a stroke")
+            last_t = point["t"]
+        clock = max(clock, segment[-1]["t"] + 0.12)
+    return segments, pen_up
+
+
+def _strokeir_smooth(values, window):
+    """Savitzky-Golay (quadratic) smoothing from scratch;
+    endpoints preserved exactly, edges reflected."""
+    coeffs = {1: None,
+              3: (1.0 / 3, 1.0 / 3, 1.0 / 3),
+              5: (-3.0 / 35, 12.0 / 35, 17.0 / 35,
+                  12.0 / 35, -3.0 / 35),
+              7: (-2.0 / 21, 3.0 / 21, 6.0 / 21, 7.0 / 21,
+                  6.0 / 21, 3.0 / 21, -2.0 / 21)}
+    if window not in coeffs:
+        raise ValueError("smoothing_window must be 1, 3, 5 or 7")
+    if window == 1 or len(values) < 3:
+        return list(values)
+    kernel = coeffs[window]
+    half = window // 2
+    padded = [values[min(max(i, 0), len(values) - 1)]
+              for i in range(-half, len(values) + half)]
+    out = [sum(kernel[j] * padded[i + j]
+               for j in range(window))
+           for i in range(len(values))]
+    out[0], out[-1] = values[0], values[-1]
+    return out
+
+
+def _strokeir_licence_ok(value):
+    text = str(value or "").strip().lower()
+    return bool(text) and any(
+        text == ok or text.startswith(ok + " ")
+        or text.startswith(ok + "(")
+        for ok in _STROKEIR_OK_LICENCES)
+
+
+def stroke_ir_compile(strokes, source=None, smoothing_window=5,
+                      baseline_y=None, base_width=6.0,
+                      min_width=1.5, max_width=12.0):
+    """Compile timed pen strokes into a validated stroke IR.
+
+    ``strokes``: list of strokes, each a list of points
+    {x, y, t?, pressure?, pen_down?} or (x, y[, t[, pressure]]).
+    Missing t is synthesised from arc length; pressure outside
+    0..1 and non-monotonic time refuse. ``source`` is the
+    licence-provenance dict {engine, licence, weights_licence}
+    (recorded verbatim; unknown weights flagged in
+    ``licence_flags``). Returns the IR: smoothed points with
+    per-point speed/width, ribbon outline per stroke, arc
+    length, duration, bbox, counts, width_mode
+    (pressure|speed|mixed), animated SVG text and sha256 of
+    the canonical IR."""
+    import hashlib as _hashlib
+    import json as _json
+    import math as _math
+    base_width = _strokeir_num(base_width, "base_width")
+    min_width = _strokeir_num(min_width, "min_width")
+    max_width = _strokeir_num(max_width, "max_width")
+    if not 0.5 <= min_width <= base_width <= max_width <= 60.0:
+        raise ValueError(
+            "widths must satisfy 0.5 <= min <= base <= max "
+            "<= 60")
+    if baseline_y is not None:
+        baseline_y = _strokeir_num(baseline_y, "baseline_y")
+    segments, pen_up = _strokeir_segments(strokes)
+    offset = 0.0
+    if baseline_y is not None:
+        bottoms = sorted(max(p["y"] for p in seg)
+                         for seg in segments)
+        median = bottoms[len(bottoms) // 2] \
+            if len(bottoms) % 2 else (
+                bottoms[len(bottoms) // 2 - 1]
+                + bottoms[len(bottoms) // 2]) / 2.0
+        offset = baseline_y - median
+    pressures = [p["pressure"] for seg in segments for p in seg]
+    if all(p is not None for p in pressures):
+        width_mode = "pressure"
+    elif all(p is None for p in pressures):
+        width_mode = "speed"
+    else:
+        width_mode = "mixed"
+    out_strokes, total_length, max_speed = [], 0.0, 0.0
+    all_x, all_y = [], []
+    for segment in segments:
+        xs = _strokeir_smooth([p["x"] for p in segment],
+                              smoothing_window)
+        ys = [y + offset for y in _strokeir_smooth(
+            [p["y"] for p in segment], smoothing_window)]
+        points, length = [], 0.0
+        for i, raw in enumerate(segment):
+            if i == 0:
+                speed = 0.0
+            else:
+                step = _math.hypot(xs[i] - xs[i - 1],
+                                   ys[i] - ys[i - 1])
+                length += step
+                dt = raw["t"] - segment[i - 1]["t"]
+                speed = step / dt if dt > 0 else (
+                    0.0 if step == 0 else float("inf"))
+                if not _math.isfinite(speed):
+                    raise ValueError(
+                        "zero time step with movement: "
+                        "speed undefined")
+            max_speed = max(max_speed, speed)
+            if raw["pressure"] is not None:
+                width = min_width + (max_width - min_width) \
+                    * raw["pressure"]
+            else:
+                width = min_width + (max_width - min_width) \
+                    * _math.exp(-speed / 600.0)
+                width = min(width, base_width * 1.6)
+            points.append({
+                "x": round(xs[i], 3), "y": round(ys[i], 3),
+                "t": round(raw["t"], 4),
+                "pressure": (None if raw["pressure"] is None
+                             else round(raw["pressure"], 4)),
+                "speed": round(speed, 2),
+                "width": round(width, 3)})
+            all_x.append(xs[i])
+            all_y.append(ys[i])
+        left, right = [], []
+        for i, point in enumerate(points):
+            a = points[max(i - 1, 0)]
+            b = points[min(i + 1, len(points) - 1)]
+            dx, dy = b["x"] - a["x"], b["y"] - a["y"]
+            norm = _math.hypot(dx, dy) or 1.0
+            nx, ny = -dy / norm, dx / norm
+            half = point["width"] / 2.0
+            left.append([round(point["x"] + nx * half, 3),
+                         round(point["y"] + ny * half, 3)])
+            right.append([round(point["x"] - nx * half, 3),
+                          round(point["y"] - ny * half, 3)])
+        total_length += length
+        out_strokes.append({
+            "points": points,
+            "outline": left + right[::-1],
+            "arc_length": round(length, 3),
+            "start_s": points[0]["t"],
+            "end_s": points[-1]["t"],
+            "duration_s": round(points[-1]["t"]
+                                - points[0]["t"], 4),
+            "bbox": [round(min(p["x"] for p in points), 3),
+                     round(min(p["y"] for p in points), 3),
+                     round(max(p["x"] for p in points), 3),
+                     round(max(p["y"] for p in points), 3)]})
+    start = min(s["start_s"] for s in out_strokes)
+    end = max(s["end_s"] for s in out_strokes)
+    bbox = [round(min(all_x), 3), round(min(all_y), 3),
+            round(max(all_x), 3), round(max(all_y), 3)]
+    source = dict(source) if isinstance(source, dict) else (
+        {"engine": source} if source else {})
+    flags = []
+    if not _strokeir_licence_ok(source.get("licence")):
+        flags.append("engine-licence-unknown")
+    if not _strokeir_licence_ok(source.get("weights_licence")):
+        flags.append("weights-unlicensed")
+    params = {"smoothing_window": smoothing_window,
+              "baseline_y": baseline_y,
+              "base_width": base_width,
+              "min_width": min_width, "max_width": max_width}
+    widths = [p["width"] for s in out_strokes
+              for p in s["points"]]
+    ir = {"status": "completed", "source": source,
+          "licence_flags": flags, "params": params,
+          "width_mode": width_mode,
+          "stroke_count": len(out_strokes),
+          "point_count": sum(len(s["points"])
+                             for s in out_strokes),
+          "pen_up_points": pen_up,
+          "duration_s": round(end - start, 4),
+          "arc_length": round(total_length, 3),
+          "max_speed": round(max_speed, 2),
+          "mean_width": round(sum(widths) / len(widths), 3),
+          "baseline_offset": round(offset, 3),
+          "bbox": bbox, "strokes": out_strokes}
+    ir["svg"] = _strokeir_svg(ir)
+    canonical = _json.dumps(
+        {k: ir[k] for k in ir if k != "svg"},
+        sort_keys=True, ensure_ascii=False)
+    ir["sha256"] = _hashlib.sha256(
+        canonical.encode("utf-8")).hexdigest()
+    return ir
+
+
+def _strokeir_svg(ir):
+    """Deterministic animated SVG: each stroke path draws
+    itself via stroke-dashoffset, delayed/durationed by its
+    own timing in the IR."""
+    x0, y0, x1, y1 = ir["bbox"]
+    pad = 20.0
+    width = max(x1 - x0 + 2 * pad, 1.0)
+    height = max(y1 - y0 + 2 * pad, 1.0)
+    start = min(s["start_s"] for s in ir["strokes"])
+    lines = [
+        '<svg xmlns="http://www.w3.org/2000/svg" '
+        'viewBox="%.2f %.2f %.2f %.2f" width="%d" height="%d">'
+        % (x0 - pad, y0 - pad, width, height,
+           round(width), round(height)),
+        "<style>.s{fill:none;stroke:#1a1a2e;"
+        "stroke-linecap:round;stroke-linejoin:round}"
+        "@keyframes draw{to{stroke-dashoffset:0}}</style>"]
+    for i, stroke in enumerate(ir["strokes"]):
+        mean_w = sum(p["width"] for p in stroke["points"]) \
+            / len(stroke["points"])
+        path = "M " + " L ".join(
+            "%.2f %.2f" % (p["x"], p["y"])
+            for p in stroke["points"])
+        lines.append(
+            '<path class="s" d="%s" stroke-width="%.2f" '
+            'stroke-dasharray="%.2f" stroke-dashoffset="%.2f" '
+            'style="animation:draw %.3fs linear %.3fs forwards"/>'
+            % (path, mean_w, stroke["arc_length"],
+               stroke["arc_length"],
+               max(stroke["duration_s"], 0.01),
+               stroke["start_s"] - start))
+    lines.append("</svg>")
+    return "\n".join(lines)
+
+
+def stroke_ir_png_bytes(strokes, source=None, **params):
+    """PNG bytes of the compiled ribbon outlines (filled),
+    scaled to fit 900x520; deterministic for the same IR."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    ir = stroke_ir_compile(strokes, source=source, **params)
+    x0, y0, x1, y1 = ir["bbox"]
+    scale = min(860.0 / max(x1 - x0, 1.0),
+                480.0 / max(y1 - y0, 1.0))
+    img = Image.new("RGB", (900, 520), (245, 243, 238))
+    draw = ImageDraw.Draw(img)
+    for stroke in ir["strokes"]:
+        poly = [(20 + (x - x0) * scale, 20 + (y - y0) * scale)
+                for x, y in stroke["outline"]]
+        draw.polygon(poly, fill=(26, 26, 46))
+        for point in (stroke["points"][0],
+                      stroke["points"][-1]):
+            cx = 20 + (point["x"] - x0) * scale
+            cy = 20 + (point["y"] - y0) * scale
+            r = max(point["width"] * scale / 2.0, 1.0)
+            draw.ellipse([cx - r, cy - r, cx + r, cy + r],
+                         fill=(26, 26, 46))
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _strokeir_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else None
+    source = source if isinstance(source, dict) else {}
+    strokes = d.get("strokes") if isinstance(d, dict) else None
+    params = d.get("params") if isinstance(d, dict) else {}
+    params = params if isinstance(params, dict) else {}
+    rendered = d.get("rendered") if isinstance(d, dict) else {}
+    rendered = rendered if isinstance(rendered, dict) else {}
+    complete = True
+    facts = {"stroke_count": rendered.get("stroke_count"),
+             "point_count": rendered.get("point_count"),
+             "duration_s": rendered.get("duration_s"),
+             "arc_length": rendered.get("arc_length"),
+             "width_mode": rendered.get("width_mode"),
+             "max_speed": rendered.get("max_speed"),
+             "bbox": rendered.get("bbox"),
+             "sha256": rendered.get("sha256")}
+    if not str(film.get("name", "") or "").strip():
+        add("strokeir-film-undeclared", "error",
+            "film not declared", "declare film.name", "declared")
+        complete = False
+    if not str(source.get("engine", "") or "").strip():
+        add("strokeir-source-undeclared", "error",
+            "stroke source engine not declared",
+            "declare source.engine", "declared")
+        complete = False
+    if not _strokeir_licence_ok(source.get("licence")):
+        add("strokeir-licence-unknown", "error",
+            "engine licence %r unknown/unlicensed"
+            % (source.get("licence"),),
+            "declare a known licence for the engine",
+            "licence")
+        complete = False
+    if not _strokeir_licence_ok(source.get("weights_licence")):
+        add("strokeir-weights-unlicensed", "error",
+            "weights licence %r unknown/unlicensed; model "
+            "weights are DO-NOT-EMBED until licensed"
+            % (source.get("weights_licence"),),
+            "declare weights_licence (or none-used)",
+            "licence")
+        complete = False
+    raw_points = 0
+    if isinstance(strokes, (list, tuple)):
+        raw_points = sum(len(s) for s in strokes
+                         if isinstance(s, (list, tuple)))
+    strokes_ok = True
+    if not isinstance(strokes, (list, tuple)) \
+            or len(strokes) < STROKEIR_MIN_STROKES:
+        add("strokeir-too-few-strokes", "error",
+            "need >=%d strokes" % STROKEIR_MIN_STROKES,
+            "declare the timed strokes", "strokes")
+        complete = False
+        strokes_ok = False
+    elif raw_points < STROKEIR_MIN_POINTS:
+        add("strokeir-too-few-points", "error",
+            "need >=%d points, got %d"
+            % (STROKEIR_MIN_POINTS, raw_points),
+            "capture more pen points", "strokes")
+        complete = False
+        strokes_ok = False
+    if strokes_ok:
+        try:
+            proof = stroke_ir_compile(
+                strokes, source=source, **params)
+        except (ValueError, TypeError) as exc:
+            proof = None
+            text = str(exc)
+            if "pressure" in text:
+                code, guarantee = ("strokeir-pressure-range",
+                                   "width")
+            elif "time" in text or "speed" in text:
+                code, guarantee = ("strokeir-time-order",
+                                   "timing")
+            else:
+                code, guarantee = ("strokeir-invalid-input",
+                                   "strokes")
+            add(code, "error", text,
+                "fix the strokes inside the IR contract",
+                guarantee)
+            complete = False
+        if proof is not None:
+            if rendered.get("sha256") != proof["sha256"]:
+                add("strokeir-rendered-mismatch", "error",
+                    "shipped IR is not the re-derived "
+                    "stroke IR",
+                    "ship stroke_ir_compile(...) verbatim",
+                    "output")
+                complete = False
+            elif any(rendered.get(key) != proof[key]
+                     for key in ("stroke_count",
+                                 "point_count", "duration_s",
+                                 "arc_length", "width_mode",
+                                 "bbox")):
+                add("strokeir-measured-mismatch", "error",
+                    "shipped IR facts differ from the "
+                    "re-derived measurements",
+                    "ship the measured facts verbatim",
+                    "output")
+                complete = False
+            if proof["width_mode"] != "pressure":
+                add("strokeir-pressure-missing", "warning",
+                    "width mode is %s, not real pressure"
+                    % proof["width_mode"],
+                    "capture pressure or accept speed-"
+                    "derived width", "width")
+            if proof["max_speed"] > STROKEIR_FAST_WARN:
+                add("strokeir-very-fast", "warning",
+                    "max pen speed %.0f px/s is very fast"
+                    % proof["max_speed"],
+                    "check the timing is real", "timing")
+            if max(proof["bbox"][2] - proof["bbox"][0],
+                   proof["bbox"][3] - proof["bbox"][1]) \
+                    > STROKEIR_BBOX_WARN:
+                add("strokeir-huge-bbox", "warning",
+                    "stroke bbox %s is huge" % (proof["bbox"],),
+                    "check the coordinate scale", "strokes")
+            if proof["point_count"] > STROKEIR_MANY_POINTS_WARN:
+                add("strokeir-many-points", "warning",
+                    "%d points is a lot to ship"
+                    % proof["point_count"],
+                    "decimate before shipping", "strokes")
+    statuses = []
+    for status in (d.get("status") if isinstance(d, dict)
+                   else None, rendered.get("status")):
+        if status is not None and status not in statuses:
+            statuses.append(status)
+    if not statuses:
+        statuses = [None]
+    for status in statuses:
+        if status not in STROKEIR_STATUSES:
+            add("strokeir-status-unknown", "error",
+                "job status %r is not completed/failed"
+                % (status,), "report the job status honestly",
+                "output")
+            complete = False
+        elif status == "failed":
+            add("strokeir-output-failed", "error",
+                "the stroke-IR job failed",
+                "fix the job before shipping", "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _strokeir_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "strokeir-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with "
+                           "no reason" % (code,),
+                "hint": "accept only with exact code + "
+                        "reason", "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "strokeir-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no "
+                           "finding" % (code,),
+                "hint": "accept only a finding actually "
+                        "raised", "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _strokeir_evaluate(d):
+    raw, complete, verified, facts = _strokeir_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _strokeir_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _strokeir_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("strokeir bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    rendered = dict(d.get("rendered") or {})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": d.get("source"),
+            "strokes": d.get("strokes"),
+            "params": d.get("params") or {},
+            "rendered": rendered,
+            "status": d.get("status",
+                            rendered.get("status")),
+            "accepted": accepted}
+
+
+def strokeir_plan(d):
+    """Plan the stroke-IR gate (longhand model -- model only,
+    calligrapher engine + weights DO-NOT-EMBED). ``d`` is
+    {"film": {"name"}, "source": {"engine", "licence",
+    "weights_licence"}, "strokes": [...], "params": {...},
+    "rendered": <stroke_ir_compile output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification (IR, timing, width mode and
+    sha re-derived)."""
+    normalised = _strokeir_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _strokeir_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "strokeir", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "strokeir_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "strokeir_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def strokeir_check(plan):
+    """Validate a :func:`strokeir_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "strokeir":
+        raise ValueError("not a strokeir_plan dict")
+    findings, waived, complete, verified, facts = \
+        _strokeir_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "strokeir_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "strokeir_verified": verified,
+            "facts": facts,
+            "coverage": strokeir_coverage()}
+
+
+def strokeir_report(plan):
+    """Gate result + per-code counts for one job."""
+    result = strokeir_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = strokeir_text(plan)
+    return result
+
+
+def strokeir_text(plan):
+    """One-line summary + one line per finding."""
+    result = strokeir_check(plan)
+    lines = ["strokeir: %d error(s), %d warning(s), "
+             "strokeir_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["strokeir_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def strokeir_coverage():
+    """The six strokeir guarantees, all enforced, plus honest
+    pipeline coverage: stroke_ir_compile/png_bytes really
+    smooth, level, widen, outline and time the strokes;
+    whether they read as beautiful handwriting stays human
+    work, and no recognition is claimed."""
+    return {"total": len(STROKEIR_GUARANTEES),
+            "enforced": len(STROKEIR_GUARANTEES),
+            "guarantees": [g[0] for g in STROKEIR_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and source declared"},
+                {"stage": "strokes", "status": "covered",
+                 "note": "points validated, pen-up split"},
+                {"stage": "timing", "status": "covered",
+                 "note": "non-decreasing t, SVG timing"},
+                {"stage": "width", "status": "covered",
+                 "note": "pressure or speed, mode declared"},
+                {"stage": "licence", "status": "covered",
+                 "note": "engine + weights provenance"},
+                {"stage": "output", "status": "covered",
+                 "note": "IR re-derived, sha pinned"}]}
+
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -32852,7 +33565,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      shapeoracle=None,
                      doodla=None,
                      retake=None,
-                     glyphmorph=None):
+                     glyphmorph=None,
+                     strokeir=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -34406,6 +35120,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if strokeir is not None:
+        bundle = strokeir
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "strokeir must be a dict with a plan")
+        for finding in strokeir_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "strokeir", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -34469,7 +35196,8 @@ def check_report(board, layers=(), shot_tests=None,
                      shapeoracle=None,
                      doodla=None,
                      retake=None,
-                     glyphmorph=None) -> dict:
+                     glyphmorph=None,
+                 strokeir=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -34558,7 +35286,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 shapeoracle=shapeoracle,
                                 doodla=doodla,
                                 retake=retake,
-                                glyphmorph=glyphmorph)
+                                glyphmorph=glyphmorph,
+                                strokeir=strokeir)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

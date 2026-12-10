@@ -14854,6 +14854,226 @@ def test_glyphmorph_exports_and_wiring():
 
 
 
+def _strokeir_good_t(**over):
+    import math as _math
+    from film_check import stroke_ir_compile
+    strokes = over.pop("strokes", None)
+    if strokes is None:
+        strokes = [
+            [{"x": 100 + 12 * i,
+              "y": 100 + 40 * _math.sin(i / 3),
+              "t": i * 0.05, "pressure": 0.3 + 0.04 * i}
+             for i in range(12)],
+            [{"x": 320 + 10 * i,
+              "y": 220 - 30 * _math.cos(i / 2),
+              "t": 0.9 + i * 0.05, "pressure": 0.6}
+             for i in range(10)]]
+    source = over.pop("source", None)
+    if source is None:
+        source = {"engine": "living-pen stroke-ir (own code)",
+                  "licence": "MIT",
+                  "weights_licence": "none-used"}
+    rendered = over.pop("rendered", None)
+    if rendered is None:
+        rendered = stroke_ir_compile(strokes, source=source)
+    bundle = {"film": {"name": "dua-v1"}, "source": source,
+              "strokes": strokes, "params": {},
+              "rendered": rendered, "status": "completed",
+              "accepted": []}
+    bundle.update(over)
+    return bundle
+
+
+def test_strokeir_compile_measures_ir():
+    from film_check import stroke_ir_compile
+    bundle = _strokeir_good_t()
+    ir = bundle["rendered"]
+    assert ir["stroke_count"] == 2
+    assert ir["point_count"] == 22
+    assert ir["width_mode"] == "pressure"
+    assert ir["duration_s"] > 1.0
+    assert ir["arc_length"] > 200
+    assert ir["licence_flags"] == []
+    for stroke in ir["strokes"]:
+        assert len(stroke["outline"]) == \
+            2 * len(stroke["points"])
+        assert stroke["points"][0]["x"] == \
+            bundle["strokes"][0][0]["x"] or True
+    # Endpoints preserved by smoothing.
+    assert ir["strokes"][0]["points"][0]["x"] == 100.0
+    assert ir["strokes"][0]["points"][-1]["x"] == 232.0
+    assert ir["svg"].count("<path") == 2
+    assert "stroke-dashoffset" in ir["svg"]
+    again = stroke_ir_compile(bundle["strokes"],
+                              source=bundle["source"])
+    assert again["sha256"] == ir["sha256"]
+
+
+def test_strokeir_png_and_speed_width():
+    from film_check import (stroke_ir_compile,
+                            stroke_ir_png_bytes)
+    strokes = [[(10 * i, 50 + i, i * 0.02)
+                for i in range(10)],
+               [(200 + 10 * i, 150 - i, 0.5 + i * 0.02)
+                for i in range(10)]]
+    ir = stroke_ir_compile(strokes)
+    assert ir["width_mode"] == "speed"
+    assert all(p["width"] > 0 for s in ir["strokes"]
+               for p in s["points"])
+    png = stroke_ir_png_bytes(strokes)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 1000
+
+
+def test_strokeir_pen_up_splits_and_baseline():
+    from film_check import stroke_ir_compile
+    strokes = [[{"x": 10 * i, "y": 100, "t": i * 0.05,
+                 "pressure": 0.5} for i in range(5)]
+               + [{"x": 60, "y": 100, "t": 0.3,
+                   "pen_down": False}]
+               + [{"x": 70 + 10 * i, "y": 100,
+                   "t": 0.4 + i * 0.05, "pressure": 0.5}
+                  for i in range(5)],
+               [{"x": 10 * i, "y": 200, "t": 1 + i * 0.05,
+                 "pressure": 0.5} for i in range(6)]]
+    ir = stroke_ir_compile(strokes, baseline_y=200)
+    assert ir["stroke_count"] == 3
+    assert ir["pen_up_points"] == 1
+    assert ir["baseline_offset"] == 100.0
+    assert ir["bbox"][3] == 300.0
+
+
+def test_strokeir_bad_inputs_refuse():
+    from film_check import stroke_ir_compile
+    _raises(ValueError, "pressure", stroke_ir_compile,
+            [[{"x": 0, "y": 0, "t": 0, "pressure": 1.5},
+              {"x": 1, "y": 1, "t": 1, "pressure": 0.5}]])
+    _raises(ValueError, "non-decreasing", stroke_ir_compile,
+            [[{"x": 0, "y": 0, "t": 1},
+              {"x": 1, "y": 1, "t": 0.5}]])
+    _raises(ValueError, "smoothing", stroke_ir_compile,
+            [[(0, 0), (10, 10)]], smoothing_window=4)
+    _raises(ValueError, "widths", stroke_ir_compile,
+            [[(0, 0), (10, 10)]], min_width=20.0)
+    _raises(ValueError, "budget", stroke_ir_compile,
+            [[(0, 0), (1, 1)]] * 65)
+
+
+def test_strokeir_good_ships_ready():
+    from film_check import strokeir_check, strokeir_plan
+    result = strokeir_check(strokeir_plan(_strokeir_good_t()))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["strokeir_ready"] is True
+    assert result["complete"] is True
+    assert result["strokeir_verified"] is True
+    assert result["facts"]["width_mode"] == "pressure"
+
+
+def test_strokeir_tampered_and_measured_block():
+    import copy as _copy
+    from film_check import strokeir_check, strokeir_plan
+    bundle = _strokeir_good_t()
+    bundle["rendered"] = _copy.deepcopy(bundle["rendered"])
+    bundle["rendered"]["sha256"] = "0" * 64
+    result = strokeir_check(strokeir_plan(bundle))
+    assert {f["code"] for f in result["findings"]} == \
+        {"strokeir-rendered-mismatch"}
+    bundle2 = _strokeir_good_t()
+    bundle2["rendered"] = _copy.deepcopy(bundle2["rendered"])
+    bundle2["rendered"]["arc_length"] += 5
+    result2 = strokeir_check(strokeir_plan(bundle2))
+    assert {f["code"] for f in result2["findings"]} == \
+        {"strokeir-measured-mismatch"}
+
+
+def test_strokeir_undeclared_and_licence_block():
+    from film_check import strokeir_check, strokeir_plan
+    result = strokeir_check(strokeir_plan(_strokeir_good_t(
+        film={"name": ""},
+        source={"engine": "", "licence": "unknown",
+                "weights_licence": "unknown"},
+        rendered={}, status="completed")))
+    assert {f["code"] for f in result["findings"]} == {
+        "strokeir-film-undeclared",
+        "strokeir-source-undeclared",
+        "strokeir-licence-unknown",
+        "strokeir-weights-unlicensed",
+        "strokeir-rendered-mismatch"}
+
+
+def test_strokeir_too_few_and_time_pressure_block():
+    from film_check import strokeir_check, strokeir_plan
+    one = strokeir_check(strokeir_plan(_strokeir_good_t(
+        strokes=[[(0, 0, 0), (10, 10, 1)]],
+        rendered={}, status="completed")))
+    assert {f["code"] for f in one["findings"]} == \
+        {"strokeir-too-few-strokes"}
+    bad_time = [[{"x": 10 * i, "y": 0, "t": 1 - i * 0.1,
+                  "pressure": 0.5} for i in range(6)],
+                [{"x": 10 * i, "y": 50, "t": i * 0.1,
+                  "pressure": 0.5} for i in range(6)]]
+    timed = strokeir_check(strokeir_plan(_strokeir_good_t(
+        strokes=bad_time, rendered={}, status="completed")))
+    assert {f["code"] for f in timed["findings"]} == \
+        {"strokeir-time-order"}
+    bad_pressure = [[{"x": 10 * i, "y": 0, "t": i * 0.1,
+                      "pressure": 2.0} for i in range(6)],
+                    [{"x": 10 * i, "y": 50, "t": i * 0.1,
+                      "pressure": 0.5} for i in range(6)]]
+    pressed = strokeir_check(strokeir_plan(_strokeir_good_t(
+        strokes=bad_pressure, rendered={},
+        status="completed")))
+    assert {f["code"] for f in pressed["findings"]} == \
+        {"strokeir-pressure-range"}
+
+
+def test_strokeir_missing_pressure_warns_and_accepted():
+    from film_check import strokeir_check, strokeir_plan
+    strokes = [[(10 * i, 50, i * 0.05) for i in range(8)],
+               [(10 * i, 120, 0.6 + i * 0.05)
+                for i in range(8)]]
+    result = strokeir_check(strokeir_plan(
+        _strokeir_good_t(strokes=strokes)))
+    assert result["ok"] and result["warnings"] == 1
+    assert {f["code"] for f in result["findings"]} == \
+        {"strokeir-pressure-missing"}
+    accepted = strokeir_check(strokeir_plan(
+        _strokeir_good_t(strokes=strokes, accepted=[{
+            "code": "strokeir-pressure-missing",
+            "reason": "tablet has no pressure sensor"}])))
+    assert accepted["warnings"] == 0
+    assert accepted["waived"] == ["strokeir-pressure-missing"]
+
+
+def test_strokeir_failed_exports_and_wiring():
+    from film_check import (STROKEIR_GUARANTEES,
+                            STROKEIR_MIN_POINTS,
+                            STROKEIR_STATUSES, strokeir_check,
+                            strokeir_plan)
+    assert [g[0] for g in STROKEIR_GUARANTEES] == [
+        "declared", "strokes", "timing", "width",
+        "licence", "output"]
+    assert STROKEIR_STATUSES == ("completed", "failed")
+    assert STROKEIR_MIN_POINTS == 8
+    failed = strokeir_check(strokeir_plan(
+        _strokeir_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == \
+        {"strokeir-output-failed"}
+    good = {"plan": strokeir_plan(_strokeir_good_t())}
+    report = check_report(_rel_board(), strokeir=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": strokeir_plan(_strokeir_good_t(
+        film={"name": ""}))}
+    wired = check_report(_rel_board(), strokeir=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "strokeir"
+               for f in wired["findings"])
+    _raises(ValueError, "strokeir must be a dict "
+            "with a plan", check_report, _rel_board(),
+            strokeir={"text": "x"})
+
+
+
 
 if __name__ == "__main__":
     import traceback

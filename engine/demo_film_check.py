@@ -420,6 +420,13 @@ from film_check import (
     glyphmorph_report,
     glyphmorph_text,
     GLYPHMORPH_GUARANTEES,
+    stroke_ir_compile,
+    stroke_ir_png_bytes,
+    strokeir_plan,
+    strokeir_check,
+    strokeir_report,
+    strokeir_text,
+    STROKEIR_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -13043,6 +13050,145 @@ def _draw_glyphmorph_sheet(good, bad):
 
 
 
+def _strokeir_nur(pressure=True):
+    """Hand-authored timed pen strokes spelling نور as
+    polylines (programmatic demo input, NOT handwriting
+    recognition): noon bowl + dot, waw loop + tail, ra swoop,
+    right to left, pressure varying along each stroke."""
+    strokes, clock = [], 0.0
+
+    def add(points):
+        nonlocal clock
+        stroke = []
+        for i, (x, y) in enumerate(points):
+            point = {"x": round(x, 1), "y": round(y, 1),
+                     "t": round(clock + i * 0.045, 3)}
+            if pressure:
+                point["pressure"] = round(
+                    0.45 + 0.35 * math.sin(
+                        math.pi * i / max(len(points) - 1, 1)),
+                    3)
+            stroke.append(point)
+        clock += len(points) * 0.045 + 0.15
+        strokes.append(stroke)
+
+    add([(565 - 190 * u, 150 + 125 * math.sin(math.pi * u))
+         for u in [i / 16 for i in range(17)]])
+    add([(455 + 9 * i, 100 - 7 * i) for i in range(4)])
+    add([(300 + 44 * math.cos(2 * math.pi * i / 14),
+          165 + 44 * math.sin(2 * math.pi * i / 14))
+         for i in range(15)])
+    add([(300 - 95 * u, 209 + 55 * math.sin(math.pi * u / 2))
+         for u in [i / 8 for i in range(9)]])
+    add([(155 - 85 * u, 150 + 135 * u * u)
+         for u in [i / 10 for i in range(11)]])
+    return strokes
+
+
+def _strokeir_bundle(strokes=None, rendered=None, film=None,
+                     source=None):
+    strokes = _strokeir_nur() if strokes is None else strokes
+    source = ({"engine": "living-pen stroke-ir (own code)",
+               "licence": "MIT",
+               "weights_licence": "none-used"}
+              if source is None else source)
+    if rendered is None:
+        rendered = stroke_ir_compile(strokes, source=source)
+    return {"film": film or {"name": "dua-v1"},
+            "source": source, "strokes": strokes,
+            "params": {}, "rendered": rendered,
+            "status": rendered.get("status"),
+            "accepted": []}
+
+
+def good_strokeir():
+    """نور as timed pressure strokes compiles to a ribbon IR
+    with animated SVG. SHIPS."""
+    return {"plan": strokeir_plan(_strokeir_bundle())}
+
+
+def bad_strokeir():
+    """Four errors: film undeclared, unlicensed weights,
+    tampered IR, failed."""
+    rendered = copy.deepcopy(stroke_ir_compile(
+        _strokeir_nur(),
+        source={"engine": "living-pen stroke-ir (own code)",
+                "licence": "MIT",
+                "weights_licence": "none-used"}))
+    rendered["sha256"] = "0" * 64
+    rendered["status"] = "failed"
+    bundle = _strokeir_bundle(
+        rendered=rendered, film={"name": ""},
+        source={"engine": "neural handwriting engine",
+                "licence": "MIT",
+                "weights_licence": "unknown"})
+    return {"plan": strokeir_plan(bundle)}
+
+
+def warn_strokeir():
+    """One warning, still ships: no pressure captured, so the
+    width is speed-derived and the mode says so."""
+    return {"plan": strokeir_plan(_strokeir_bundle(
+        strokes=_strokeir_nur(pressure=False)))}
+
+
+def _draw_strokeir_sheet(good, bad):
+    """Real ribbon-outline render of نور over facts and the
+    guarantee checklist, good vs bad."""
+    import io
+    strip = Image.open(io.BytesIO(stroke_ir_png_bytes(
+        good["plan"]["strokes"],
+        source=good["plan"]["source"])))
+    band_h = 300
+    sheet_img = Image.new(
+        "RGB", (strip.size[0], strip.size[1] + band_h),
+        (245, 243, 238))
+    sheet_img.paste(strip, (0, 0))
+    d = ImageDraw.Draw(sheet_img)
+    panel_w = strip.size[0] // 2
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        y0 = strip.size[1]
+        d.rectangle([x0, y0, x0 + panel_w, y0 + 40],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, y0 + 12), title,
+               fill=(255, 255, 255))
+        rendered = bundle["plan"]["rendered"]
+        tx, y = x0 + 40, y0 + 56
+        d.text((tx, y),
+               "strokes %d  points %d  width %s"
+               % (rendered["stroke_count"],
+                  rendered["point_count"],
+                  rendered["width_mode"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "arc %.1f  duration %.2fs  max speed %.0f"
+               % (rendered["arc_length"],
+                  rendered["duration_s"],
+                  rendered["max_speed"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "bbox %s" % (rendered["bbox"],),
+               fill=(40, 40, 40))
+        y += 34
+        result = strokeir_check(bundle["plan"])
+        for name, _desc in STROKEIR_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 20
+    return sheet_img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -18567,6 +18713,90 @@ def main():
         OUT_DIR, "film_glyphmorph_sheet.png")
     gm_sheet_img.save(gm_sheet_path)
     print("glyphmorph sheet:", gm_sheet_path)
+    # Section 90: the stroke-IR gate (longhand model) --
+    # نور as timed pressure strokes compiles to a ribbon IR
+    # + animated SVG SHIPS; undeclared/unlicensed-weights/
+    # tampered/failed blocks; no pressure ships with a
+    # speed-derived-width warning.
+    si_good = good_strokeir()
+    si_bad = bad_strokeir()
+    si_warn = warn_strokeir()
+    print(strokeir_text(si_good["plan"]))
+    print()
+    print(strokeir_text(si_bad["plan"]))
+    print()
+    print(strokeir_text(si_warn["plan"]))
+    print()
+    si_good_result = strokeir_check(si_good["plan"])
+    assert si_good_result["ok"] is True
+    assert si_good_result["warnings"] == 0
+    assert si_good_result["strokeir_ready"] is True
+    assert si_good_result["complete"] is True
+    assert si_good_result["strokeir_verified"] is True
+    assert (si_good_result["coverage"]["total"],
+            si_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    si_rendered = si_good["plan"]["rendered"]
+    assert si_rendered["stroke_count"] == 5
+    assert si_rendered["point_count"] == 56
+    assert si_rendered["width_mode"] == "pressure"
+    assert si_rendered["licence_flags"] == []
+    assert all(len(s["outline"]) == 2 * len(s["points"])
+               for s in si_rendered["strokes"])
+    assert si_rendered["svg"].count("<path") == 5
+    assert "stroke-dashoffset" in si_rendered["svg"]
+    assert stroke_ir_png_bytes(
+        si_good["plan"]["strokes"],
+        source=si_good["plan"]["source"])[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    si_bad_result = strokeir_check(si_bad["plan"])
+    assert si_bad_result["errors"] == 4, si_bad_result
+    assert si_bad_result["strokeir_ready"] is False
+    si_warn_result = strokeir_check(si_warn["plan"])
+    assert si_warn_result["ok"] is True
+    assert si_warn_result["warnings"] == 1, si_warn_result
+    assert {f["code"] for f in si_warn_result["findings"]} \
+        == {"strokeir-pressure-missing"}
+    assert si_warn_result["strokeir_ready"] is False
+    si_wired = check_report(board, layers,
+                            strokeir=si_good)
+    assert si_wired["passed"] and si_wired["errors"] == 0
+    si_wired_bad = check_report(board, layers,
+                                strokeir=si_bad)
+    assert not si_wired_bad["passed"] \
+        and si_wired_bad["errors"] == 4
+    assert all(f["rule"] == "strokeir"
+               for f in si_wired_bad["findings"])
+    si_reports = {
+        "good": strokeir_report(si_good["plan"]),
+        "bad": strokeir_report(si_bad["plan"]),
+        "warn": strokeir_report(si_warn["plan"]),
+    }
+    si_report_path = os.path.join(
+        OUT_DIR, "film_strokeir_report.json")
+    with open(si_report_path, "w", encoding="utf-8") as fh:
+        json.dump(si_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("strokeir report:", si_report_path)
+    si_ir_path = os.path.join(
+        OUT_DIR, "film_strokeir_ir.json")
+    with open(si_ir_path, "w", encoding="utf-8") as fh:
+        json.dump({"word": "نور (authored strokes)",
+                   "good": si_rendered,
+                   "warn": si_warn["plan"]["rendered"],
+                   "bad": si_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("strokeir ir:", si_ir_path)
+    si_svg_path = os.path.join(
+        OUT_DIR, "film_strokeir_nur.svg")
+    with open(si_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(si_rendered["svg"])
+    print("strokeir svg:", si_svg_path)
+    si_sheet_img = _draw_strokeir_sheet(si_good, si_bad)
+    si_sheet_path = os.path.join(
+        OUT_DIR, "film_strokeir_sheet.png")
+    si_sheet_img.save(si_sheet_path)
+    print("strokeir sheet:", si_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -18751,7 +18981,11 @@ def main():
                  rt_sheet_path,
                  gm_report_path,
                  gm_frames_path,
-                 gm_sheet_path):
+                 gm_sheet_path,
+                 si_report_path,
+                 si_ir_path,
+                 si_svg_path,
+                 si_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
