@@ -774,6 +774,17 @@ from film_check import (
     tracklay_report,
     tracklay_text,
     TRACKLAY_GUARANTEES,
+    caretzoom_compile,
+    caretzoom_at,
+    caretzoom_png_bytes,
+    caretzoom_svg_text,
+    caretzoom_chapters_text,
+    caretzoom_manifest_text,
+    caretzoom_plan,
+    caretzoom_check,
+    caretzoom_report,
+    caretzoom_text,
+    CARETZOOM_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -17594,6 +17605,99 @@ def _draw_tracklay_sheet(good):
     return img
 
 
+def _caretzoom_events_demo():
+    events = [{"t": 1.0, "kind": "click", "x": 700,
+               "y": 300, "label": "search box"}]
+    for i in range(7):
+        events.append({
+            "t": 2.0 + i * 0.5, "kind": "type",
+            "x": 720 + i * 43, "y": 300,
+            "label": "type query" if i == 0 else ""})
+    events.append({"t": 7.0, "kind": "click", "x": 500,
+                   "y": 600, "label": "editor"})
+    for i in range(7):
+        events.append({
+            "t": 8.0 + i * 0.5, "kind": "type",
+            "x": 520 + i * 57, "y": 620,
+            "label": "type caption" if i == 0 else ""})
+    return events
+
+
+def _caretzoom_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 4.5,
+         "text": "open the dawn panel"},
+        {"start_s": 4.5, "end_s": 9,
+         "text": "search the export command"},
+        {"start_s": 9, "end_s": 14,
+         "text": "publish the reel now"}]
+
+
+def _caretzoom_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT", "title": "dawn-demo",
+              "events": _caretzoom_events_demo(),
+              "duration_s": 14.0, "fps": 30,
+              "width": 1920, "height": 1080,
+              "zoom": 1.8, "hold_s": 1.2,
+              "ease_s": 0.6,
+              "captions": _caretzoom_captions_demo(),
+              "hide_cursor_typing": True,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = caretzoom_compile(
+            bundle["title"], bundle["events"],
+            bundle["duration_s"], fps=bundle["fps"],
+            width=bundle["width"],
+            height=bundle["height"], zoom=bundle["zoom"],
+            hold_s=bundle["hold_s"],
+            ease_s=bundle["ease_s"],
+            captions=bundle["captions"],
+            hide_cursor_typing=bundle[
+                "hide_cursor_typing"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_caretzoom():
+    return {"plan": caretzoom_plan(_caretzoom_bundle())}
+
+
+def bad_caretzoom():
+    events = _caretzoom_events_demo()
+    events[1]["x"] = 2400
+    return {"plan": caretzoom_plan(_caretzoom_bundle(
+        licence="GPL-3.0", events=events))}
+
+
+def warn_caretzoom():
+    events = _caretzoom_events_demo()
+    for event in events:
+        event["label"] = ""
+    return {"plan": caretzoom_plan(
+        _caretzoom_bundle(events=events))}
+
+
+def _draw_caretzoom_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(caretzoom_png_bytes(
+        "dawn-demo", _caretzoom_events_demo(), 14.0,
+        captions=_caretzoom_captions_demo())))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in CARETZOOM_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -24948,7 +25052,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 98
+    assert _fc_src.count("return _gate_report(") == 99
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -25208,7 +25312,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 89
+    assert _gt_src.count("return _gate_text(") == 90
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -25496,7 +25600,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 77
+    assert _gp_src.count("return _gate_plan(") == 78
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -25898,7 +26002,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 77
+    assert _gc_src.count("return _gate_check(") == 78
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -26225,6 +26329,79 @@ def main():
         OUT_DIR, "film_tracklay_sheet.png")
     tl_sheet_img.save(tl_sheet_path)
     print("tracklay sheet:", tl_sheet_path)
+    # 136. Caret-tracking auto-zoom gate.
+    cz_good = good_caretzoom()
+    cz_bad = bad_caretzoom()
+    cz_warn = warn_caretzoom()
+    for label, bundle in (("good", cz_good),
+                          ("bad", cz_bad),
+                          ("warn", cz_warn)):
+        print("caretzoom", label,
+              caretzoom_text(bundle["plan"]).splitlines()[0])
+    assert caretzoom_check(cz_good["plan"])["ok"]
+    assert caretzoom_check(cz_good["plan"])["warnings"] == 0
+    assert caretzoom_check(cz_bad["plan"])["errors"] == 2
+    assert caretzoom_check(cz_warn["plan"])["ok"]
+    cz_rendered = cz_good["plan"]["rendered"]
+    assert cz_rendered["stats"]["regions"] == 2
+    assert cz_rendered["stats"]["bursts"] == 2
+    assert cz_rendered["stats"]["frames"] == 420
+    assert cz_rendered["stats"]["caret_containment"] == 1.0
+    assert cz_rendered["stats"]["caption_coverage"] == 1.0
+    assert cz_rendered["stats"]["max_scale"] == 1.8
+    cz_at = caretzoom_at(
+        "dawn-demo", _caretzoom_events_demo(), 14.0, 3.5,
+        captions=_caretzoom_captions_demo())
+    assert cz_at["frame"] == 105
+    assert cz_at["region"] == "zoom-1"
+    assert cz_at["typing"] is True
+    assert cz_at["cursor_visible"] is False
+    cz_reports = {
+        "good": caretzoom_report(cz_good["plan"]),
+        "bad": caretzoom_report(cz_bad["plan"]),
+        "warn": caretzoom_report(cz_warn["plan"]),
+        "at_3_5": cz_at,
+    }
+    cz_report_path = os.path.join(
+        OUT_DIR, "film_caretzoom_report.json")
+    with open(cz_report_path, "w", encoding="utf-8") as fh:
+        json.dump(cz_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("caretzoom report:", cz_report_path)
+    cz_demo_path = os.path.join(
+        OUT_DIR, "film_caretzoom_demo.json")
+    with open(cz_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(cz_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("caretzoom demo:", cz_demo_path)
+    cz_svg_path = os.path.join(
+        OUT_DIR, "film_caretzoom_dawn.svg")
+    with open(cz_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(caretzoom_svg_text(
+            "dawn-demo", _caretzoom_events_demo(), 14.0,
+            captions=_caretzoom_captions_demo()))
+    print("caretzoom svg:", cz_svg_path)
+    cz_chapters_path = os.path.join(
+        OUT_DIR, "film_caretzoom_chapters.txt")
+    with open(cz_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(caretzoom_chapters_text(
+            "dawn-demo", _caretzoom_events_demo(), 14.0,
+            captions=_caretzoom_captions_demo()))
+    print("caretzoom chapters:", cz_chapters_path)
+    cz_manifest_path = os.path.join(
+        OUT_DIR, "film_caretzoom_manifest.txt")
+    with open(cz_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(caretzoom_manifest_text(
+            "dawn-demo", _caretzoom_events_demo(), 14.0,
+            captions=_caretzoom_captions_demo()))
+    print("caretzoom manifest:", cz_manifest_path)
+    cz_sheet_img = _draw_caretzoom_sheet(cz_good)
+    cz_sheet_path = os.path.join(
+        OUT_DIR, "film_caretzoom_sheet.png")
+    cz_sheet_img.save(cz_sheet_path)
+    print("caretzoom sheet:", cz_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
