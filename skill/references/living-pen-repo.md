@@ -3618,4 +3618,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **936/936** (was 926, 10 new), exports 2/2, py_compile clean, demo exit 0 (full suite not re-run).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (kejue-common-voice gated RECORD ONLY expected; rev2d LOW). Discovery log 6,525→6,527.
+- **Upload:** web UI (17:52-17:57, HEAD d935d42 held 1,940; no 2SV; no API writes): engine **9c825e5**+proof **011250a**+root SKILL **284796b**+skill SKILL **5053c9b**+docs api **78f2ea1**+skill refs **dfe4143**; HEAD dfe4143, **1,946 commits**, ls-remote verified; egwhisper_compile verified live on main.
+- **Dev-10min run 64 — 2026-12-10 ~18:05 +03 (rotation (a) engine + (g) sweep):**
+- **Slice (opentoonz-mcp, MIT per listing, STUDIED 746 — model only, OpenToonz host BSD-3-Clause separate):** searched first — stroke_ir/keylib/pgrid none merge add-only agent strokes over a human layer: `inklayer_compile` (read all existing incl. human, unique ids, agent append-only fresh ids, human-id reuse raises, pressure/canvas validated, snapshot-before-edit pinned, human byte-identical first, ink ratio, named undo/Ctrl+Z receipt, live bridge) + `inklayer_rollback`/`inklayer_undo` + `inklayer_png_bytes` + `INKLAYER_GUARANTEES` (6) + `inklayer_plan/check/report/text/coverage`; wired opt-in `inklayer`, demo section 106 (lantern 3 human + 3 agent SHIPS; bad 2 BLOCKED; warn bridge+pressure; sheet visually checked).
+- **Proof:** `film_inklayer_report.json` sha256 `13f6823d…` + `film_inklayer_layer.json` `0eadd290…` + `film_inklayer_sheet.png` `5853960e…` byte-identical build==skill==program.
+- **Tests:** check_v2 **946/946** (was 936, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 2 new leads grep-verified absent (paint-mcp, drawing-mcp). Discovery log 6,527→6,529.
 - **Upload:** @@UPLOAD@@
