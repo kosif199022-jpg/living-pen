@@ -3682,4 +3682,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1017/1017** (was 1012, 5 new), py_compile clean, demo exit 0 (full suite not re-run).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** no new repos (aseprite-mcp/cosprite/aseprite-mcp-studio/pixelart-mcp already logged).
+- **Upload:** main web UI 19:21-19:26, HEAD e323f0e held 1,994; engine 390ed27+proof cd5a690+root SKILL b2cfe94+skill SKILL eaa845b+docs api 38d78ec+skill refs 57d5f77; HEAD 57d5f77, 2,000 commits, _gate_report verified live on main. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+- **Dev-10min run 73 (2026-12-10 ~19:28-19:45 +03, rotation (b) skill + (g) sweep — PARTICLE-SIM GATE):**
+- **Slice:** particlr model (MIT per listing): `particles_compile` seeded deterministic particle simulation (emitter rate/burst/speed/angle/spread/life/size, gravity/wind/drag, colour/opacity ramps, kill/bounce/wrap/none bounds, peak-alive budget, per-frame snapshots+hashes) + PNG sheet + SVG + 6 guarantees + plan/check/report/text/coverage; wired opt-in `particles`, demo section 114 (dawn sparks 200 spawned/peak 150/14 bounces/49 distinct SHIPS; bad 2 BLOCKED; warn seed-undeclared).
+- **Proof:** `film_particles_report.json` sha256 `74a1af49…` + frames `badeb9d7…` + svg `bbf54828…` + sheet `04e4879e…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1027/1027** (was 1017, 10 new), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 3 new leads grep-verified absent (AgentFX, agentic-canvas, ParticleFX Studio).
 - **Upload:** @@UPLOAD@@
