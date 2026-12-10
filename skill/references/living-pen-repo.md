@@ -3689,4 +3689,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1027/1027** (was 1017, 10 new), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 3 new leads grep-verified absent (AgentFX, agentic-canvas, ParticleFX Studio).
+- **Upload:** main web UI 19:33-19:37, HEAD 57d5f77 held 2,000; engine 369edc5+proof 874fff3+root SKILL f649d72+skill SKILL 9386ef7+docs api 5aae1da+skill refs 3e0da51; HEAD 3e0da51, 2,006 commits, particles_compile verified live on main. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+- **Dev-10min run 74 (2026-12-10 ~19:38-19:55 +03, rotation (a) engine + (g) sweep — SNAPSHOT-LOOK GATE):**
+- **Slice:** agent-paint model (licence to verify, contract only): `snaplook_compile` measures snapshot looks at actual pixels (crop after named paintback step, zoom/purpose, crop hash, ink/dominant/edge, coverage of step change bbox, final look required) + PNG sheet + SVG overlay + 6 guarantees + plan/check/report/text/coverage; wired opt-in `snaplook`, demo section 115 (3 looks coverage 1.00 SHIPS; bad 4 BLOCKED; warn low-zoom).
+- **Proof:** `film_snaplook_report.json` sha256 `633440e7…` + looks `4a1c8778…` + svg `af8d8b92…` + sheet `bbe55b38…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1037/1037** (was 1027, 10 new), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** no new repos (paint-mcp/pixelart-mcp/PixelDraw/aseprite-ai-artist already logged).
 - **Upload:** @@UPLOAD@@
