@@ -81,6 +81,12 @@ Rules (all pure Python, no rendering needed)
                       rules (even-split word times, a word shorter
                       than 0.10 s, overlapping or zero-length words,
                       or a final word with no end time).
+``arabic_fold``       a fold/search job breaks the fold contract:
+                      folded text longer than or not the fold of
+                      the original, an offset map that does not
+                      tile/round-trip, a match span that does not
+                      fold to the query, presentation forms, or
+                      folded text used for display.
 ``shot_frame_contract`` a shot's ``frame(t)`` breaks its contract:
                       a probe frame is not a uint8 RGB array, is not
                       the shot's declared geometry, or draws a
@@ -718,6 +724,18 @@ __all__ = [
     "KINETIC_TEXT_GUARANTEES",
     "KINETIC_TEXT_STATUSES",
     "KINETIC_TEXT_DY_JUMP_MAX_PX",
+    # Arabic-fold gate (2026-12-10).
+    "arabic_fold",
+    "arabic_fold_search",
+    "arabic_fold_plan",
+    "arabic_fold_check",
+    "arabic_fold_report",
+    "arabic_fold_text",
+    "arabic_fold_coverage",
+    "ARABIC_FOLD_GUARANTEES",
+    "ARABIC_FOLD_STATUSES",
+    "ARABIC_FOLD_MATCH_RATIO_WARN",
+    "ARABIC_FOLD_RULES",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -22281,6 +22299,495 @@ def kinetic_text_coverage():
                  "note": "word sprites composited downstream"}]}
 
 
+# --- Arabic fold gate (arabic_text_kit lead model) ---
+# Searching vocalized dua/caption text with an unvocalized
+# query fails byte-for-byte: harakat, tatweel, alef/taa
+# variants and digit systems all differ. arabic_fold folds
+# text for MATCHING ONLY (never display) and keeps an
+# offset map back to the original, so a folded-space match
+# highlights the exact original span, vocalization intact.
+# Each fold rule is switchable; presentation-form
+# codepoints are detected and reported, never folded.
+# Model only, no code copied.
+ARABIC_FOLD_GUARANTEES = (
+    ("declared", "film, text and query declared"),
+    ("fold", "folded non-empty, no longer, no presentation forms"),
+    ("offsets", "offset map increasing, in range, round-trips"),
+    ("search", "matches found, spans fold to the query"),
+    ("verbatim", "display text is the original, never folded"),
+    ("output", "fold completed, sha256 pinned"),
+)
+ARABIC_FOLD_STATUSES = ("completed", "failed")
+ARABIC_FOLD_MATCH_RATIO_WARN = 0.10
+ARABIC_FOLD_RULES = ("harakat", "tatweel", "invisibles", "alef",
+                     "taa_marbuta", "alef_maqsura", "persian",
+                     "digits")
+
+_ARABIC_FOLD_DROP = {
+    # harakat / tashkeel: fathatan..sukun, maddah, hamza marks,
+    # superscript alef, Qur'anic annotation marks.
+    "harakat": frozenset(
+        [chr(c) for c in range(0x064B, 0x0660)]
+        + ["\u0670"]
+        + [chr(c) for c in range(0x06D6, 0x06DD)]
+        + [chr(c) for c in range(0x06DF, 0x06E5)]
+        + ["\u06e7", "\u06e8"]
+        + [chr(c) for c in range(0x06EA, 0x06EE)]),
+    "tatweel": frozenset("\u0640"),
+    "invisibles": frozenset("\u200c\u200d\ufeff"),
+}
+_ARABIC_FOLD_MAP = {
+    "alef": {"\u0622": "\u0627", "\u0623": "\u0627",
+             "\u0625": "\u0627", "\u0671": "\u0627"},
+    "taa_marbuta": {"\u0629": "\u0647"},
+    "alef_maqsura": {"\u0649": "\u064a"},
+    "persian": {"\u06cc": "\u064a", "\u06a9": "\u0643"},
+    "digits": dict(
+        [(chr(0x0660 + i), str(i)) for i in range(10)]
+        + [(chr(0x06F0 + i), str(i)) for i in range(10)]),
+}
+
+
+def _arabic_fold_rules(rules):
+    effective = {name: True for name in ARABIC_FOLD_RULES}
+    if rules is None:
+        return effective
+    if not isinstance(rules, dict):
+        raise ValueError("arabic_fold rules must be a dict")
+    for name, on in rules.items():
+        if name not in effective:
+            raise ValueError(
+                "unknown arabic_fold rule %r" % (name,))
+        effective[name] = bool(on)
+    return effective
+
+
+def _arabic_presentation_forms(text):
+    found = []
+    for i, ch in enumerate(text):
+        cp = ord(ch)
+        if 0xFB50 <= cp <= 0xFDFF or 0xFE70 <= cp <= 0xFEFE:
+            found.append({"index": i, "char": ch,
+                          "codepoint": "U+%04X" % cp})
+    return found
+
+
+def arabic_fold(text, rules=None):
+    """Fold Arabic ``text`` for matching, with an offset map.
+
+    Strips harakat/tashkeel, tatweel and invisibles
+    (ZWJ/ZWNJ/BOM); folds alef variants to bare alef,
+    taa marbuta to haa, alef maqsura to yaa, Persian
+    yaa/kaf to Arabic yaa/kaf, and Arabic-Indic /
+    Extended Arabic-Indic digits to 0-9. Each rule is
+    switchable via ``rules`` ({"harakat": False, ...}).
+    Returns the folded string, ``offset_map`` (folded index
+    -> original index), ``dropped`` original indices, per-
+    rule applied counts, detected presentation forms (kept,
+    never folded) and a sha256 pin. The folded text is for
+    matching only; ``display`` carries the original."""
+    import hashlib as _hashlib
+    import json as _json
+    text = "" if text is None else str(text)
+    effective = _arabic_fold_rules(rules)
+    folded_chars, offset_map, dropped = [], [], []
+    counts = {name: 0 for name in ARABIC_FOLD_RULES}
+    for i, ch in enumerate(text):
+        action = None
+        for name in ARABIC_FOLD_RULES:
+            if not effective[name]:
+                continue
+            if ch in _ARABIC_FOLD_DROP.get(name, ()):
+                action = ("drop", name, None)
+                break
+            mapped = _ARABIC_FOLD_MAP.get(name, {}).get(ch)
+            if mapped is not None:
+                action = ("map", name, mapped)
+                break
+        if action is None:
+            folded_chars.append(ch)
+            offset_map.append(i)
+        elif action[0] == "drop":
+            dropped.append(i)
+            counts[action[1]] += 1
+        else:
+            folded_chars.append(action[2])
+            offset_map.append(i)
+            counts[action[1]] += 1
+    folded = "".join(folded_chars)
+    canonical = _json.dumps(
+        {"text": text, "folded": folded,
+         "offset_map": offset_map, "dropped": dropped,
+         "rules": effective},
+        sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False)
+    return {"status": "completed", "original": text,
+            "display": text, "folded": folded,
+            "offset_map": offset_map, "dropped": dropped,
+            "counts": counts, "rules": effective,
+            "presentation_forms":
+                _arabic_presentation_forms(text),
+            "original_len": len(text),
+            "folded_len": len(folded),
+            "sha256": _hashlib.sha256(
+                canonical.encode("utf-8")).hexdigest()}
+
+
+def arabic_fold_search(text, query, rules=None):
+    """Find ``query`` in ``text`` ignoring vocalization.
+
+    Both sides are folded with the same rules; matches are
+    non-overlapping, left to right, and mapped back to
+    original spans [{start, end, original, folded_match,
+    folded_start, folded_end}] — the span covers the
+    original vocalized characters (including trailing
+    harakat of the last matched letter), so highlighting
+    survives folding. An empty folded query matches
+    nothing."""
+    text = "" if text is None else str(text)
+    query = "" if query is None else str(query)
+    folded_text = arabic_fold(text, rules)
+    folded_query = arabic_fold(query, rules)["folded"]
+    matches = []
+    if not folded_query:
+        return matches
+    haystack = folded_text["folded"]
+    offset_map = folded_text["offset_map"]
+    dropped = set(folded_text["dropped"])
+    pos = 0
+    while True:
+        at = haystack.find(folded_query, pos)
+        if at < 0:
+            break
+        end_at = at + len(folded_query)
+        start = offset_map[at]
+        end = offset_map[end_at - 1] + 1
+        while end in dropped:
+            end += 1
+        matches.append({
+            "start": start, "end": end,
+            "original": text[start:end],
+            "folded_match": folded_query,
+            "folded_start": at, "folded_end": end_at})
+        pos = end_at
+    return matches
+
+
+def _arabic_fold_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    text = source.get("text")
+    text = text if isinstance(text, str) else ""
+    query = source.get("query")
+    query = query if isinstance(query, str) else ""
+    rules = source.get("rules")
+    complete = True
+    if not str(film.get("name", "") or "").strip():
+        add("arabic-fold-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not text.strip():
+        add("arabic-fold-text-undeclared", "error",
+            "source text not declared",
+            "declare source.text", "declared")
+        complete = False
+    if not query.strip():
+        add("arabic-fold-query-undeclared", "error",
+            "search query not declared",
+            "declare source.query", "declared")
+        complete = False
+    try:
+        expected = arabic_fold(text, rules)
+        expected_matches = arabic_fold_search(
+            text, query, rules)
+        folded_query = arabic_fold(query, rules)["folded"]
+    except ValueError as exc:
+        add("arabic-fold-rules-bad", "error", str(exc),
+            "use only the named fold rules", "declared")
+        complete = False
+        expected = arabic_fold(text)
+        expected_matches = []
+        folded_query = ""
+    if query.strip() and not folded_query:
+        add("arabic-fold-query-empty", "error",
+            "query folds to nothing (only marks/invisibles)",
+            "query at least one real letter", "declared")
+        complete = False
+    folded = measured.get("folded")
+    folded = folded if isinstance(folded, str) else ""
+    if not folded or len(folded) > len(text) \
+            or folded != expected["folded"]:
+        add("arabic-fold-folded-bad", "error",
+            "folded text empty, longer than the original, "
+            "or not the fold of source.text",
+            "ship arabic_fold(source.text) verbatim", "fold")
+        complete = False
+    presentation = expected["presentation_forms"]
+    if presentation:
+        add("arabic-fold-presentation-forms", "error",
+            "%d presentation-form codepoint(s), first %s "
+            "at %d — detected, never folded"
+            % (len(presentation),
+               presentation[0]["codepoint"],
+               presentation[0]["index"]),
+            "retype with standard Arabic codepoints", "fold")
+    offset_map = measured.get("offset_map")
+    offset_map = offset_map if isinstance(
+        offset_map, list) else []
+    dropped = measured.get("dropped")
+    dropped = dropped if isinstance(dropped, list) else []
+    offsets_ok = (
+        len(offset_map) == len(folded)
+        and all(isinstance(v, int) and 0 <= v < len(text)
+                for v in offset_map)
+        and all(offset_map[i] < offset_map[i + 1]
+                for i in range(len(offset_map) - 1))
+        and sorted(offset_map + dropped) == list(
+            range(len(text)))
+        and offset_map == expected["offset_map"]
+        and dropped == expected["dropped"]
+        and all(arabic_fold(text[v], rules)["folded"]
+                == folded[i]
+                for i, v in enumerate(offset_map)
+                if isinstance(v, int) and 0 <= v < len(text)
+                and i < len(folded)))
+    if not offsets_ok:
+        add("arabic-fold-offsets-bad", "error",
+            "offset map not strictly increasing/in range, "
+            "does not tile with dropped, or does not "
+            "round-trip to the folded text",
+            "ship the offset_map/dropped from arabic_fold",
+            "offsets")
+        complete = False
+    matches = measured.get("matches")
+    matches = matches if isinstance(matches, list) else []
+    spans_ok = bool(matches) and all(
+        isinstance(m, dict)
+        and isinstance(m.get("start"), int)
+        and isinstance(m.get("end"), int)
+        and 0 <= m["start"] < m["end"] <= len(text)
+        and m.get("original") == text[m["start"]:m["end"]]
+        and arabic_fold(m.get("original", ""),
+                        rules)["folded"] == folded_query
+        for m in matches)
+    if not matches or not spans_ok \
+            or matches != expected_matches:
+        add("arabic-fold-search-bad", "error",
+            "no matches, a span does not fold to the query, "
+            "or matches differ from arabic_fold_search",
+            "ship arabic_fold_search(text, query) verbatim",
+            "search")
+        complete = False
+    matched_chars = sum(
+        len(m.get("folded_match", ""))
+        for m in matches if isinstance(m, dict))
+    ratio = (matched_chars / len(folded)) if folded else 0.0
+    if matches and spans_ok and ratio \
+            < ARABIC_FOLD_MATCH_RATIO_WARN:
+        add("arabic-fold-match-thin", "warning",
+            "matches cover %.1f%% of the folded text"
+            % (100.0 * ratio),
+            "check the query is not a stray fragment",
+            "search")
+    if source.get("display") != text \
+            or measured.get("display", text) != text:
+        add("arabic-fold-display-folded", "error",
+            "display text is not the verbatim original",
+            "display the original; folded is matching-only",
+            "verbatim")
+        complete = False
+    if measured.get("sha256") != expected["sha256"]:
+        add("arabic-fold-sha-mismatch", "error",
+            "sha256 does not pin the fold",
+            "pin the exact fold shipped", "output")
+        complete = False
+    status = measured.get("status")
+    if status not in ARABIC_FOLD_STATUSES:
+        add("arabic-fold-status-unknown", "error",
+            "job status %r is not completed/failed"
+            % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("arabic-fold-output-failed", "error",
+            "the fold/search job failed",
+            "fix the job before shipping", "output")
+    facts = {"original_len": len(text),
+             "folded_len": len(folded),
+             "dropped_count": len(dropped),
+             "match_count": len(matches),
+             "match_ratio": round(ratio, 4),
+             "presentation_count": len(presentation),
+             "counts": measured.get("counts"),
+             "sha256": measured.get("sha256")}
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _arabic_fold_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "arabic-fold-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "arabic-fold-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _arabic_fold_evaluate(d):
+    raw, complete, verified, facts = \
+        _arabic_fold_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _arabic_fold_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _arabic_fold_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("arabic_fold bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    measured = dict(d.get("measured") or {})
+    return {"film": {"name": film.get("name")},
+            "source": {"text": source.get("text"),
+                       "query": source.get("query"),
+                       "rules": source.get("rules"),
+                       "display": source.get("display")},
+            "measured": measured, "accepted": accepted}
+
+
+def arabic_fold_plan(d):
+    """Plan the Arabic-fold gate. ``d`` is {"film": {"name"},
+    "source": {"text", "query", "rules", "display"},
+    "measured": <arabic_fold output + "matches" from
+    arabic_fold_search>, "accepted": [...]}."""
+    normalised = _arabic_fold_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _arabic_fold_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "arabic_fold", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "arabic_fold_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "arabic_fold_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def arabic_fold_check(plan):
+    """Validate an :func:`arabic_fold_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "arabic_fold":
+        raise ValueError("not an arabic_fold_plan dict")
+    findings, waived, complete, verified, facts = \
+        _arabic_fold_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "arabic_fold_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "arabic_fold_verified": verified, "facts": facts,
+            "coverage": arabic_fold_coverage()}
+
+
+def arabic_fold_report(plan):
+    """Gate result + per-code counts for one fold/search job."""
+    result = arabic_fold_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = arabic_fold_text(plan)
+    return result
+
+
+def arabic_fold_text(plan):
+    """One-line summary + one line per finding."""
+    result = arabic_fold_check(plan)
+    lines = ["arabic_fold: %d error(s), %d warning(s), "
+             "arabic_fold_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["arabic_fold_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def arabic_fold_coverage():
+    """The six Arabic-fold guarantees, all enforced."""
+    return {"total": len(ARABIC_FOLD_GUARANTEES),
+            "enforced": len(ARABIC_FOLD_GUARANTEES),
+            "guarantees": [g[0] for g in ARABIC_FOLD_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, text and query declared"},
+                {"stage": "fold", "status": "covered",
+                 "note": "switchable rules, presentation "
+                         "forms blocked"},
+                {"stage": "offsets", "status": "covered",
+                 "note": "offset map tiles and round-trips"},
+                {"stage": "search", "status": "covered",
+                 "note": "spans fold back to the query"},
+                {"stage": "verbatim", "status": "covered",
+                 "note": "display is the original only"},
+                {"stage": "output", "status": "covered",
+                 "note": "fold sha256 pinned"},
+                {"stage": "highlight", "status": "new",
+                 "note": "span highlight in caption QA"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -22329,7 +22836,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      grade_lut=None, auto_grade=None,
                      word_caption=None, vad=None,
                      lyric_anchor=None,
-                     text_path=None, kinetic_text=None):
+                     text_path=None, kinetic_text=None,
+                     arabic_fold=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -23662,6 +24170,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if arabic_fold is not None:
+        bundle = arabic_fold
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "arabic_fold must be a dict with a plan")
+        for finding in arabic_fold_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "arabic_fold", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -23715,7 +24236,8 @@ def check_report(board, layers=(), shot_tests=None,
                      grade_lut=None, auto_grade=None,
                      word_caption=None, vad=None,
                      lyric_anchor=None,
-                     text_path=None, kinetic_text=None) -> dict:
+                     text_path=None, kinetic_text=None,
+                     arabic_fold=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -23789,7 +24311,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 vad=vad,
                                 lyric_anchor=lyric_anchor,
                                 text_path=text_path,
-                                kinetic_text=kinetic_text)
+                                kinetic_text=kinetic_text,
+                                arabic_fold=arabic_fold)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

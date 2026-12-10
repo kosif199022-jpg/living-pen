@@ -11463,6 +11463,167 @@ def test_kinetic_text_wired_and_constants():
             kinetic_text={"frames": []})
 
 
+
+def _arabic_fold_good_t(query="العفو والعافيه"):
+    from film_check import arabic_fold, arabic_fold_search
+    text = ("اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَفْوَ "
+            "وَالْعَافِيَةَ فِي الدُّنْيَا وَالْآخِرَةِ ١٤٤٨")
+    measured = dict(arabic_fold(text))
+    measured["matches"] = arabic_fold_search(text, query)
+    return {"film": {"name": "dua-reel-v3"},
+            "source": {"text": text, "query": query,
+                       "rules": None, "display": text},
+            "measured": measured, "accepted": []}
+
+
+def test_arabic_fold_rules_and_offsets():
+    from film_check import arabic_fold
+    f = arabic_fold("أإآٱ ة ى ی ک ٠١٢ ۰۱۲ ســلام\u200d\ufeff")
+    assert f["folded"] == "اااا ه ي ي ك 012 012 سلام"
+    assert f["counts"]["alef"] == 4
+    assert f["counts"]["digits"] == 6
+    assert f["counts"]["tatweel"] == 2
+    assert f["counts"]["invisibles"] == 2
+    assert f["offset_map"] == sorted(f["offset_map"])
+    assert sorted(f["offset_map"] + f["dropped"]) == \
+        list(range(f["original_len"]))
+    assert all(arabic_fold(f["original"][v])["folded"]
+               == f["folded"][i]
+               for i, v in enumerate(f["offset_map"]))
+    assert f["display"] == f["original"]
+    # each rule switchable; unknown rule refused
+    assert arabic_fold("مدرسةٌ",
+                       {"taa_marbuta": False})["folded"] \
+        == "مدرسة"
+    assert arabic_fold("الْعَفْو",
+                       {"harakat": False})["folded"] \
+        == "الْعَفْو"
+    _raises(ValueError, "unknown arabic_fold rule",
+            arabic_fold, "سلام", {"stem": True})
+    pres = arabic_fold("سلام ﷲ")
+    assert pres["presentation_forms"][0]["codepoint"] \
+        == "U+FDF2"
+    assert pres["folded"].endswith("ﷲ")  # kept, not folded
+
+
+def test_arabic_fold_search_spans():
+    from film_check import arabic_fold, arabic_fold_search
+    d = _arabic_fold_good_t()
+    text = d["source"]["text"]
+    matches = arabic_fold_search(text, "العفو والعافيه")
+    assert len(matches) == 1
+    m = matches[0]
+    assert (m["start"], m["end"]) == (29, 53)
+    assert m["original"] == "الْعَفْوَ وَالْعَافِيَةَ"
+    assert arabic_fold(m["original"])["folded"] == \
+        "العفو والعافيه"
+    # digit systems match across; repeats non-overlapping
+    assert arabic_fold_search(text, "1448")[0]["original"] \
+        == "١٤٤٨"
+    assert len(arabic_fold_search(
+        "الْعَفْوَ الْعَفْوَ", "العفو")) == 2
+    assert arabic_fold_search(text, "ًٌ") == []
+    assert arabic_fold_search(text, "غير موجود") == []
+
+
+def test_arabic_fold_good_ready():
+    from film_check import arabic_fold_check, arabic_fold_plan
+    result = arabic_fold_check(
+        arabic_fold_plan(_arabic_fold_good_t()))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["arabic_fold_ready"] is True
+    assert result["arabic_fold_verified"] is True
+    assert result["coverage"]["enforced"] == 6
+    assert result["facts"]["original_len"] == 86
+    assert result["facts"]["folded_len"] == 53
+    assert result["facts"]["match_count"] == 1
+
+
+def test_arabic_fold_bad_blocked():
+    from film_check import arabic_fold, arabic_fold_check, \
+        arabic_fold_plan
+    d = _arabic_fold_good_t()
+    text = d["source"]["text"] + " ﷲ"
+    measured = dict(arabic_fold(text))
+    measured.update(folded="x" * 200,
+                    offset_map=[0, 0, 999], dropped=[],
+                    matches=[], display="folded!",
+                    status="failed", sha256="0" * 64)
+    d["film"] = {"name": ""}
+    d["source"] = dict(d["source"], text=text,
+                       display="folded!")
+    d["measured"] = measured
+    result = arabic_fold_check(arabic_fold_plan(d))
+    assert result["errors"] == 8, result["findings"]
+    assert result["arabic_fold_ready"] is False
+    assert result["complete"] is False
+
+
+def test_arabic_fold_warn_thin_match():
+    from film_check import arabic_fold_check, arabic_fold_plan
+    result = arabic_fold_check(arabic_fold_plan(
+        _arabic_fold_good_t(query="في")))
+    assert result["ok"] and result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "arabic-fold-match-thin"
+    assert result["arabic_fold_ready"] is False
+
+
+def test_arabic_fold_tamper_blocked():
+    from film_check import arabic_fold_check, arabic_fold_plan
+    d = _arabic_fold_good_t()
+    d["measured"] = dict(d["measured"])
+    d["measured"]["offset_map"] = list(
+        d["measured"]["offset_map"])
+    d["measured"]["offset_map"][3] += 1
+    result = arabic_fold_check(arabic_fold_plan(d))
+    assert {f["code"] for f in result["findings"]} == \
+        {"arabic-fold-offsets-bad"}
+    d = _arabic_fold_good_t()
+    d["source"] = dict(
+        d["source"], display=d["measured"]["folded"])
+    result = arabic_fold_check(arabic_fold_plan(d))
+    assert {f["code"] for f in result["findings"]} == \
+        {"arabic-fold-display-folded"}
+
+
+def test_arabic_fold_accepted_flow():
+    from film_check import arabic_fold_check, arabic_fold_plan
+    d = _arabic_fold_good_t(query="في")
+    d["accepted"] = [{"code": "arabic-fold-match-thin",
+                      "reason": "checked on sheet"}]
+    result = arabic_fold_check(arabic_fold_plan(d))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["waived"] == ["arabic-fold-match-thin"]
+    d["accepted"] = [{"code": "arabic-fold-match-thin",
+                      "reason": ""}]
+    result = arabic_fold_check(arabic_fold_plan(d))
+    assert {f["code"] for f in result["findings"]} == {
+        "arabic-fold-match-thin",
+        "arabic-fold-accept-no-reason"}
+
+
+def test_arabic_fold_wired_and_constants():
+    from film_check import (ARABIC_FOLD_GUARANTEES,
+                            ARABIC_FOLD_MATCH_RATIO_WARN,
+                            ARABIC_FOLD_RULES,
+                            ARABIC_FOLD_STATUSES,
+                            arabic_fold_plan)
+    assert [g[0] for g in ARABIC_FOLD_GUARANTEES] == [
+        "declared", "fold", "offsets", "search",
+        "verbatim", "output"]
+    assert ARABIC_FOLD_STATUSES == ("completed", "failed")
+    assert ARABIC_FOLD_MATCH_RATIO_WARN == 0.10
+    assert len(ARABIC_FOLD_RULES) == 8
+    good = {"plan": arabic_fold_plan(_arabic_fold_good_t())}
+    report = check_report(_rel_board(), arabic_fold=good)
+    assert report["passed"] and report["errors"] == 0
+    _raises(ValueError, "arabic_fold must be a dict "
+            "with a plan", check_report, _rel_board(),
+            arabic_fold={"matches": []})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

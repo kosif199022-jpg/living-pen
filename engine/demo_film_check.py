@@ -314,6 +314,13 @@ from film_check import (
     kinetic_text_report,
     kinetic_text_text,
     KINETIC_TEXT_GUARANTEES,
+    arabic_fold,
+    arabic_fold_search,
+    arabic_fold_plan,
+    arabic_fold_check,
+    arabic_fold_report,
+    arabic_fold_text,
+    ARABIC_FOLD_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -10356,6 +10363,135 @@ def _draw_kinetic_text_sheet(good, bad):
     return sheet_img
 
 
+def _arabic_fold_line():
+    return ("اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَفْوَ "
+            "وَالْعَافِيَةَ فِي الدُّنْيَا وَالْآخِرَةِ ١٤٤٨")
+
+
+def _arabic_fold_bundle(text=None, query="العفو والعافيه",
+                        film=None, display=None,
+                        measured=None):
+    text = _arabic_fold_line() if text is None else text
+    if measured is None:
+        measured = dict(arabic_fold(text))
+        measured["matches"] = arabic_fold_search(text, query)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": {"text": text, "query": query,
+                       "rules": None,
+                       "display": text if display is None
+                       else display},
+            "measured": measured, "accepted": []}
+
+
+def good_arabic_fold():
+    """Vocalized dua line (86 chars) folds to 53; the
+    unvocalized query finds the vocalized span [29, 53).
+    0 findings, ready=True."""
+    return {"plan": arabic_fold_plan(_arabic_fold_bundle())}
+
+
+def bad_arabic_fold():
+    """Eight errors: film undeclared, folded bad,
+    presentation form, offsets bad, search bad, display
+    folded, sha mismatch, job failed."""
+    text = _arabic_fold_line() + " ﷲ"
+    measured = dict(arabic_fold(text))
+    measured.update(folded="x" * 200,
+                    offset_map=[0, 0, 999], dropped=[],
+                    matches=[], display="folded!",
+                    status="failed", sha256="0" * 64)
+    return {"plan": arabic_fold_plan(_arabic_fold_bundle(
+        text=text, film={"name": ""}, display="folded!",
+        measured=measured))}
+
+
+def warn_arabic_fold():
+    """One warning, still ships: the query في covers
+    under 10% of the folded line, ready=False."""
+    return {"plan": arabic_fold_plan(
+        _arabic_fold_bundle(query="في"))}
+
+
+def _draw_arabic_fold_sheet(good, bad):
+    """Original vocalized line with the matched span boxed,
+    the folded line under it, + checklist."""
+    panel_w, panel_h = 540, 830
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font = _kinetic_font(26)
+    font_small = _kinetic_font(20)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"), (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        result = arabic_fold_check(bundle["plan"])
+        if i == 0 and font is not None:
+            text = bundle["plan"]["source"]["text"]
+            folded = bundle["plan"]["measured"]["folded"]
+            match = bundle["plan"]["measured"]["matches"][0]
+            d.text((x0 + 18, 76), "original (display):",
+                   fill=(90, 90, 90))
+            # RTL: string start is the right edge; the span
+            # box is measured back from that edge.
+            right = x0 + panel_w - 24
+            y = 108
+            span_right = right - font.getlength(
+                text[:match["start"]])
+            span_left = right - font.getlength(
+                text[:match["end"]])
+            d.rectangle([span_left - 4, y - 2,
+                         span_right + 4, y + 52],
+                        fill=(255, 236, 170),
+                        outline=(176, 132, 20), width=2)
+            d.text((right - font.getlength(text), y), text,
+                   font=font, fill=(30, 60, 90))
+            d.text((x0 + 18, 196),
+                   "match [%d, %d) query:"
+                   % (match["start"], match["end"]),
+                   fill=(40, 40, 40))
+            if font_small is not None:
+                query = bundle["plan"]["source"]["query"]
+                d.text((x0 + 170, 190), query,
+                       font=font_small, fill=(40, 40, 40))
+            if font_small is not None:
+                d.text((right - font_small.getlength(
+                    match["original"]), 228),
+                    match["original"], font=font_small,
+                    fill=(176, 132, 20))
+            d.text((x0 + 18, 282),
+                   "folded (matching only, never display):",
+                   fill=(90, 90, 90))
+            d.text((right - font.getlength(folded), 314),
+                   folded, font=font, fill=(120, 120, 120))
+        y = 410
+        d.text((x0 + 18, y),
+               "original %s  folded %s  matches %s"
+               % (result["facts"]["original_len"],
+                  result["facts"]["folded_len"],
+                  result["facts"]["match_count"]),
+               fill=(40, 40, 40))
+        y += 36
+        for name, _desc in ARABIC_FOLD_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((x0 + 18, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 24
+        y += 12
+        for f in result["findings"][:8]:
+            d.text((x0 + 18, y), "[%s] %s" % (f["code"],
+                                               f["message"][:52]),
+                   fill=(120, 40, 30))
+            y += 24
+    return sheet_img
+
+
 def _draw_vad_sheet(good, bad):
     """Waveform strip with detected segments + checklist."""
     panel_w, panel_h = 540, 780
@@ -14737,6 +14873,73 @@ def main():
     kt_sheet_path = os.path.join(
         OUT_DIR, "film_kinetic_text_sheet.png")
     kt_sheet_img.save(kt_sheet_path)
+
+    # Section 72: the Arabic-fold gate (arabic_text_kit
+    # model) -- a vocalized dua line folds for matching
+    # only; the unvocalized query highlights the exact
+    # original span. Bad plants eight errors; warn queries
+    # a thin fragment.
+    af_good = good_arabic_fold()
+    af_bad = bad_arabic_fold()
+    af_warn = warn_arabic_fold()
+    print(arabic_fold_text(af_good["plan"]))
+    print()
+    print(arabic_fold_text(af_bad["plan"]))
+    print()
+    print(arabic_fold_text(af_warn["plan"]))
+    af_good_result = arabic_fold_check(af_good["plan"])
+    assert af_good_result["ok"] is True
+    assert af_good_result["warnings"] == 0
+    assert af_good_result["arabic_fold_ready"] is True
+    assert af_good_result["complete"] is True
+    assert af_good_result["arabic_fold_verified"] is True
+    assert (af_good_result["coverage"]["total"],
+            af_good_result["coverage"]["enforced"]) == (6, 6)
+    af_measured = af_good["plan"]["measured"]
+    assert af_measured["original_len"] == 86
+    assert af_measured["folded_len"] == 53
+    assert af_measured["counts"]["harakat"] == 33
+    assert af_measured["counts"]["digits"] == 4
+    assert af_good["plan"]["source"]["display"] == \
+        _arabic_fold_line()
+    af_match = af_measured["matches"][0]
+    assert (af_match["start"], af_match["end"]) == (29, 53)
+    assert af_match["original"] == "الْعَفْوَ وَالْعَافِيَةَ"
+    assert arabic_fold(af_match["original"])["folded"] == \
+        "العفو والعافيه"
+    af_bad_result = arabic_fold_check(af_bad["plan"])
+    assert af_bad_result["errors"] == 8, af_bad_result
+    assert af_bad_result["warnings"] == 0
+    assert af_bad_result["arabic_fold_ready"] is False
+    assert af_bad_result["complete"] is False
+    af_warn_result = arabic_fold_check(af_warn["plan"])
+    assert af_warn_result["ok"] is True
+    assert af_warn_result["warnings"] == 1, af_warn_result
+    assert af_warn_result["arabic_fold_ready"] is False
+    assert af_warn_result["complete"] is True
+    assert af_warn_result["arabic_fold_verified"] is False
+    af_wired = check_report(board, layers, arabic_fold=af_good)
+    assert af_wired["passed"] and af_wired["errors"] == 0
+    af_wired_bad = check_report(board, layers,
+                                arabic_fold=af_bad)
+    assert not af_wired_bad["passed"] \
+        and af_wired_bad["errors"] == 8
+    assert all(f["rule"] == "arabic_fold"
+               for f in af_wired_bad["findings"])
+    af_reports = {
+        "good": arabic_fold_report(af_good["plan"]),
+        "bad": arabic_fold_report(af_bad["plan"]),
+        "warn": arabic_fold_report(af_warn["plan"]),
+    }
+    af_report_path = os.path.join(
+        OUT_DIR, "film_arabic_fold_report.json")
+    with open(af_report_path, "w", encoding="utf-8") as fh:
+        json.dump(af_reports, fh, indent=2, ensure_ascii=False)
+    print("arabic fold report:", af_report_path)
+    af_sheet_img = _draw_arabic_fold_sheet(af_good, af_bad)
+    af_sheet_path = os.path.join(
+        OUT_DIR, "film_arabic_fold_sheet.png")
+    af_sheet_img.save(af_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -14873,7 +15076,9 @@ def main():
                  tp_sheet_path,
                  kt_report_path,
                  kt_frames_path,
-                 kt_sheet_path):
+                 kt_sheet_path,
+                 af_report_path,
+                 af_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
