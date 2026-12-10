@@ -20681,6 +20681,58 @@ def test_flowdesc_wired_check_report():
 
 
 
+
+# --- audit run 78: gate *_text collapse ---------------------------
+def test_gate_text_synthetic_exact():
+    import film_check as fc
+    def check(plan):
+        return {"ok": False, "errors": 1, "warnings": 1,
+                "demo_ready": False,
+                "findings": [
+                    {"code": "demo-a", "message": "first"},
+                    {"code": "demo-b", "message": "second"}]}
+    assert fc._gate_text("demo", check, {}) == (
+        "demo: 1 error(s), 1 warning(s), "
+        "demo_ready=False \u2014 BLOCKED\n"
+        "[demo-a] first\n[demo-b] second")
+
+
+def test_gate_text_flowdesc_exact_equivalence():
+    good = flowdesc_plan(_flowdesc_good_t())
+    assert flowdesc_text(good) == (
+        "flowdesc: 0 error(s), 0 warning(s), "
+        "flowdesc_ready=True \u2014 SHIPS")
+    bad = flowdesc_plan(_flowdesc_good_t(licence="GPL-3.0"))
+    assert flowdesc_text(bad) == (
+        "flowdesc: 1 error(s), 0 warning(s), "
+        "flowdesc_ready=False \u2014 BLOCKED\n"
+        "[flowdesc-licence] licence 'GPL-3.0' is not MIT")
+
+
+def test_gate_text_report_wiring_unchanged():
+    plan = flowdesc_plan(_flowdesc_good_t())
+    rep = flowdesc_report(plan)
+    assert rep["text"] == flowdesc_text(plan)
+    assert rep["by_code"] == {}
+
+
+def test_gate_text_single_implementation():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert src.count("return _gate_text(") == 75
+    assert src.count('result[kind + "_ready"]') == 1
+    assert src.count("\n") < 53570
+
+
+def test_gate_text_deadcode_clean():
+    import film_check as fc
+    audit = fc.dead_code_audit(
+        open(fc.__file__, encoding="utf-8").read(),
+        module="film_check")
+    assert audit["dead_count"] == 0
+    assert audit["duplicate_count"] == 0
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

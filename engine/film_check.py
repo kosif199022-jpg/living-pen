@@ -4029,6 +4029,25 @@ def _gate_report(check, text, plan):
     return result
 
 
+def _gate_text(kind, check, plan):
+    """Shared body of the 75 templated gate ``*_text`` summaries
+    (audit run 78): one header line naming errors/warnings and
+    ``<kind>_ready``, then one line per finding.  Each public
+    text function keeps its own name/docstring and delegates
+    here, so the summary format exists exactly once; gates with
+    a different summary shape keep their own bodies."""
+    result = check(plan)
+    lines = ["%s: %d error(s), %d warning(s), "
+             "%s_ready=%s — %s"
+             % (kind, result["errors"],
+                result["warnings"], kind,
+                result[kind + "_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
 def checkin_report(plan):
     """Gate result + per-code counts for one check-in plan."""
     return _gate_report(checkin_check, checkin_text, plan)
@@ -7229,15 +7248,7 @@ def determinism_report(plan):
 
 def determinism_text(plan):
     """One-line summary + one line per finding."""
-    result = determinism_check(plan)
-    lines = ["determinism: %d error(s), %d warning(s), "
-             "determinism_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["determinism_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("determinism", determinism_check, plan)
 
 
 def determinism_coverage():
@@ -7613,15 +7624,7 @@ def segment_sync_report(plan):
 
 def segment_sync_text(plan):
     """One-line summary + one line per finding."""
-    result = segment_sync_check(plan)
-    lines = ["segment_sync: %d error(s), %d warning(s), "
-             "segment_sync_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["segment_sync_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("segment_sync", segment_sync_check, plan)
 
 
 def segment_sync_coverage():
@@ -9054,15 +9057,7 @@ def cartoon_timing_report(plan):
 
 def cartoon_timing_text(plan):
     """One-line summary + one line per finding."""
-    result = cartoon_timing_check(plan)
-    lines = ["cartoon_timing: %d error(s), %d warning(s), "
-             "cartoon_timing_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["cartoon_timing_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("cartoon_timing", cartoon_timing_check, plan)
 
 
 def cartoon_timing_coverage():
@@ -9719,15 +9714,7 @@ def lip_sync_report(plan):
 
 def lip_sync_text(plan):
     """One-line summary + one line per finding."""
-    result = lip_sync_check(plan)
-    lines = ["lip_sync: %d error(s), %d warning(s), "
-             "lip_sync_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["lip_sync_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("lip_sync", lip_sync_check, plan)
 
 
 def lip_sync_coverage():
@@ -10275,15 +10262,7 @@ def expression_sheet_report(plan):
 
 def expression_sheet_text(plan):
     """One-line summary + one line per finding."""
-    result = expression_sheet_check(plan)
-    lines = ["expression_sheet: %d error(s), %d warning(s), "
-             "expression_sheet_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["expression_sheet_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("expression_sheet", expression_sheet_check, plan)
 
 
 def expression_sheet_coverage():
@@ -10858,15 +10837,7 @@ def avatar_package_report(plan):
 
 def avatar_package_text(plan):
     """One-line summary + one line per finding."""
-    result = avatar_package_check(plan)
-    lines = ["avatar_package: %d error(s), %d warning(s), "
-             "avatar_package_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["avatar_package_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("avatar_package", avatar_package_check, plan)
 
 
 def avatar_package_coverage():
@@ -11342,15 +11313,7 @@ def viseme_track_report(plan):
 
 def viseme_track_text(plan):
     """One-line summary + one line per finding."""
-    result = viseme_track_check(plan)
-    lines = ["viseme_track: %d error(s), %d warning(s), "
-             "viseme_track_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["viseme_track_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("viseme_track", viseme_track_check, plan)
 
 
 def viseme_track_coverage():
@@ -11959,15 +11922,7 @@ def project_bible_report(plan):
 
 def project_bible_text(plan):
     """One-line summary + one line per finding."""
-    result = project_bible_check(plan)
-    lines = ["project_bible: %d error(s), %d warning(s), "
-             "project_bible_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["project_bible_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("project_bible", project_bible_check, plan)
 
 
 def project_bible_coverage():
@@ -12457,15 +12412,7 @@ def audio_health_report(plan):
 
 def audio_health_text(plan):
     """One-line summary + one line per finding."""
-    result = audio_health_check(plan)
-    lines = ["audio_health: %d error(s), %d warning(s), "
-             "audio_health_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["audio_health_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("audio_health", audio_health_check, plan)
 
 
 def audio_health_coverage():
@@ -12990,15 +12937,7 @@ def word_alignment_report(plan):
 
 def word_alignment_text(plan):
     """One-line summary + one line per finding."""
-    result = word_alignment_check(plan)
-    lines = ["word_alignment: %d error(s), %d warning(s), "
-             "word_alignment_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["word_alignment_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("word_alignment", word_alignment_check, plan)
 
 
 def word_alignment_coverage():
@@ -13571,15 +13510,7 @@ def loudnorm_job_report(plan):
 
 def loudnorm_job_text(plan):
     """One-line summary + one line per finding."""
-    result = loudnorm_job_check(plan)
-    lines = ["loudnorm_job: %d error(s), %d warning(s), "
-             "loudnorm_job_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["loudnorm_job_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("loudnorm_job", loudnorm_job_check, plan)
 
 
 def loudnorm_job_coverage():
@@ -14012,15 +13943,7 @@ def tiled_upscale_report(plan):
 
 def tiled_upscale_text(plan):
     """One-line summary + one line per finding."""
-    result = tiled_upscale_check(plan)
-    lines = ["tiled_upscale: %d error(s), %d warning(s), "
-             "tiled_upscale_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["tiled_upscale_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("tiled_upscale", tiled_upscale_check, plan)
 
 
 def tiled_upscale_coverage():
@@ -14471,15 +14394,7 @@ def palette_report(plan):
 
 def palette_text(plan):
     """One-line summary + one line per finding."""
-    result = palette_check(plan)
-    lines = ["palette: %d error(s), %d warning(s), "
-             "palette_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["palette_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("palette", palette_check, plan)
 
 
 def palette_coverage():
@@ -14977,15 +14892,7 @@ def stitch_report(plan):
 
 def stitch_text(plan):
     """One-line summary + one line per finding."""
-    result = stitch_check(plan)
-    lines = ["stitch: %d error(s), %d warning(s), "
-             "stitch_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["stitch_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("stitch", stitch_check, plan)
 
 
 def stitch_coverage():
@@ -15442,15 +15349,7 @@ def svg_export_report(plan):
 
 def svg_export_text(plan):
     """One-line summary + one line per finding."""
-    result = svg_export_check(plan)
-    lines = ["svg_export: %d error(s), %d warning(s), "
-             "svg_export_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["svg_export_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("svg_export", svg_export_check, plan)
 
 
 def svg_export_coverage():
@@ -15978,15 +15877,7 @@ def texture_atlas_report(plan):
 
 def texture_atlas_text(plan):
     """One-line summary + one line per finding."""
-    result = texture_atlas_check(plan)
-    lines = ["texture_atlas: %d error(s), %d warning(s), "
-             "texture_atlas_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["texture_atlas_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("texture_atlas", texture_atlas_check, plan)
 
 
 def texture_atlas_coverage():
@@ -16571,15 +16462,7 @@ def arap_report(plan):
 
 def arap_text(plan):
     """One-line summary + one line per finding."""
-    result = arap_check(plan)
-    lines = ["arap: %d error(s), %d warning(s), "
-             "arap_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["arap_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("arap", arap_check, plan)
 
 
 def arap_coverage():
@@ -17070,15 +16953,7 @@ def morph_report(plan):
 
 def morph_text(plan):
     """One-line summary + one line per finding."""
-    result = morph_check(plan)
-    lines = ["morph: %d error(s), %d warning(s), "
-             "morph_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["morph_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("morph", morph_check, plan)
 
 
 def morph_coverage():
@@ -17519,15 +17394,7 @@ def shot_sheet_report(plan):
 
 def shot_sheet_text(plan):
     """One-line summary + one line per finding."""
-    result = shot_sheet_check(plan)
-    lines = ["shot_sheet: %d error(s), %d warning(s), "
-             "shot_sheet_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["shot_sheet_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("shot_sheet", shot_sheet_check, plan)
 
 
 def shot_sheet_coverage():
@@ -18008,15 +17875,7 @@ def sprite_manifest_report(plan):
 
 def sprite_manifest_text(plan):
     """One-line summary + one line per finding."""
-    result = sprite_manifest_check(plan)
-    lines = ["sprite_manifest: %d error(s), %d warning(s), "
-             "sprite_manifest_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["sprite_manifest_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("sprite_manifest", sprite_manifest_check, plan)
 
 
 def sprite_manifest_coverage():
@@ -18529,15 +18388,7 @@ def font_qa_report(plan):
 
 def font_qa_text(plan):
     """One-line summary + one line per finding."""
-    result = font_qa_check(plan)
-    lines = ["font_qa: %d error(s), %d warning(s), "
-             "font_qa_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["font_qa_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("font_qa", font_qa_check, plan)
 
 
 def font_qa_coverage():
@@ -18978,15 +18829,7 @@ def caption_qa_report(plan):
 
 def caption_qa_text(plan):
     """One-line summary + one line per finding."""
-    result = caption_qa_check(plan)
-    lines = ["caption_qa: %d error(s), %d warning(s), "
-             "caption_qa_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["caption_qa_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("caption_qa", caption_qa_check, plan)
 
 
 def caption_qa_coverage():
@@ -19425,15 +19268,7 @@ def arabic_spell_report(plan):
 
 def arabic_spell_text(plan):
     """One-line summary + one line per finding."""
-    result = arabic_spell_check(plan)
-    lines = ["arabic_spell: %d error(s), %d warning(s), "
-             "arabic_spell_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["arabic_spell_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("arabic_spell", arabic_spell_check, plan)
 
 
 def arabic_spell_coverage():
@@ -19971,15 +19806,7 @@ def grade_lut_report(plan):
 
 def grade_lut_text(plan):
     """One-line summary + one line per finding."""
-    result = grade_lut_check(plan)
-    lines = ["grade_lut: %d error(s), %d warning(s), "
-             "grade_lut_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["grade_lut_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("grade_lut", grade_lut_check, plan)
 
 
 def grade_lut_coverage():
@@ -20442,15 +20269,7 @@ def auto_grade_report(plan):
 
 def auto_grade_text(plan):
     """One-line summary + one line per finding."""
-    result = auto_grade_check(plan)
-    lines = ["auto_grade: %d error(s), %d warning(s), "
-             "auto_grade_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["auto_grade_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("auto_grade", auto_grade_check, plan)
 
 
 def auto_grade_coverage():
@@ -20856,15 +20675,7 @@ def word_caption_report(plan):
 
 def word_caption_text(plan):
     """One-line summary + one line per finding."""
-    result = word_caption_check(plan)
-    lines = ["word_caption: %d error(s), %d warning(s), "
-             "word_caption_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["word_caption_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("word_caption", word_caption_check, plan)
 
 
 def word_caption_coverage():
@@ -21253,15 +21064,7 @@ def vad_report(plan):
 
 def vad_text(plan):
     """One-line summary + one line per finding."""
-    result = vad_check(plan)
-    lines = ["vad: %d error(s), %d warning(s), "
-             "vad_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["vad_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("vad", vad_check, plan)
 
 
 def vad_coverage():
@@ -21740,15 +21543,7 @@ def lyric_anchor_report(plan):
 
 def lyric_anchor_text(plan):
     """One-line summary + one line per finding."""
-    result = lyric_anchor_check(plan)
-    lines = ["lyric_anchor: %d error(s), %d warning(s), "
-             "lyric_anchor_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["lyric_anchor_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("lyric_anchor", lyric_anchor_check, plan)
 
 
 def lyric_anchor_coverage():
@@ -22120,15 +21915,7 @@ def text_path_report(plan):
 
 def text_path_text(plan):
     """One-line summary + one line per finding."""
-    result = text_path_check(plan)
-    lines = ["text_path: %d error(s), %d warning(s), "
-             "text_path_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["text_path_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("text_path", text_path_check, plan)
 
 
 def text_path_coverage():
@@ -22528,15 +22315,7 @@ def kinetic_text_report(plan):
 
 def kinetic_text_text(plan):
     """One-line summary + one line per finding."""
-    result = kinetic_text_check(plan)
-    lines = ["kinetic_text: %d error(s), %d warning(s), "
-             "kinetic_text_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["kinetic_text_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("kinetic_text", kinetic_text_check, plan)
 
 
 def kinetic_text_coverage():
@@ -23010,15 +22789,7 @@ def arabic_fold_report(plan):
 
 def arabic_fold_text(plan):
     """One-line summary + one line per finding."""
-    result = arabic_fold_check(plan)
-    lines = ["arabic_fold: %d error(s), %d warning(s), "
-             "arabic_fold_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["arabic_fold_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("arabic_fold", arabic_fold_check, plan)
 
 
 def arabic_fold_coverage():
@@ -23650,15 +23421,7 @@ def penfill_report(plan):
 
 def penfill_text(plan):
     """One-line summary + one line per finding."""
-    result = penfill_check(plan)
-    lines = ["penfill: %d error(s), %d warning(s), "
-             "penfill_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["penfill_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("penfill", penfill_check, plan)
 
 
 def penfill_coverage():
@@ -24178,15 +23941,7 @@ def wordcaps_report(plan):
 
 def wordcaps_text(plan):
     """One-line summary + one line per finding."""
-    result = wordcaps_check(plan)
-    lines = ["wordcaps: %d error(s), %d warning(s), "
-             "wordcaps_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["wordcaps_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("wordcaps", wordcaps_check, plan)
 
 
 def wordcaps_coverage():
@@ -24695,15 +24450,7 @@ def rawi_report(plan):
 
 def rawi_text(plan):
     """One-line summary + one line per finding."""
-    result = rawi_check(plan)
-    lines = ["rawi: %d error(s), %d warning(s), "
-             "rawi_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["rawi_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("rawi", rawi_check, plan)
 
 
 def rawi_coverage():
@@ -25206,15 +24953,7 @@ def fontstack_report(plan):
 
 def fontstack_text(plan):
     """One-line summary + one line per finding."""
-    result = fontstack_check(plan)
-    lines = ["fontstack: %d error(s), %d warning(s), "
-             "fontstack_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["fontstack_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("fontstack", fontstack_check, plan)
 
 
 def fontstack_coverage():
@@ -25912,15 +25651,7 @@ def phoneme_report(plan):
 
 def phoneme_text(plan):
     """One-line summary + one line per finding."""
-    result = phoneme_check(plan)
-    lines = ["phoneme: %d error(s), %d warning(s), "
-             "phoneme_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["phoneme_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("phoneme", phoneme_check, plan)
 
 
 def phoneme_coverage():
@@ -26574,15 +26305,7 @@ def handtime_report(plan):
 
 def handtime_text(plan):
     """One-line summary + one line per finding."""
-    result = handtime_check(plan)
-    lines = ["handtime: %d error(s), %d warning(s), "
-             "handtime_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["handtime_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("handtime", handtime_check, plan)
 
 
 def handtime_coverage():
@@ -27251,15 +26974,7 @@ def codeswitch_report(plan):
 
 def codeswitch_text(plan):
     """One-line summary + one line per finding."""
-    result = codeswitch_check(plan)
-    lines = ["codeswitch: %d error(s), %d warning(s), "
-             "codeswitch_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["codeswitch_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("codeswitch", codeswitch_check, plan)
 
 
 def codeswitch_coverage():
@@ -27851,15 +27566,7 @@ def notation_report(plan):
 
 def notation_text(plan):
     """One-line summary + one line per finding."""
-    result = notation_check(plan)
-    lines = ["notation: %d error(s), %d warning(s), "
-             "notation_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["notation_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("notation", notation_check, plan)
 
 
 def notation_coverage():
@@ -28505,15 +28212,7 @@ def cueseg_report(plan):
 
 def cueseg_text(plan):
     """One-line summary + one line per finding."""
-    result = cueseg_check(plan)
-    lines = ["cueseg: %d error(s), %d warning(s), "
-             "cueseg_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["cueseg_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("cueseg", cueseg_check, plan)
 
 
 def cueseg_coverage():
@@ -29081,15 +28780,7 @@ def diactag_report(plan):
 
 def diactag_text(plan):
     """One-line summary + one line per finding."""
-    result = diactag_check(plan)
-    lines = ["diactag: %d error(s), %d warning(s), "
-             "diactag_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["diactag_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("diactag", diactag_check, plan)
 
 
 def diactag_coverage():
@@ -29651,15 +29342,7 @@ def avsync_report(plan):
 
 def avsync_text(plan):
     """One-line summary + one line per finding."""
-    result = avsync_check(plan)
-    lines = ["avsync: %d error(s), %d warning(s), "
-             "avsync_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["avsync_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("avsync", avsync_check, plan)
 
 
 def avsync_coverage():
@@ -30161,15 +29844,7 @@ def foldkey_report(plan):
 
 def foldkey_text(plan):
     """One-line summary + one line per finding."""
-    result = foldkey_check(plan)
-    lines = ["foldkey: %d error(s), %d warning(s), "
-             "foldkey_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["foldkey_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("foldkey", foldkey_check, plan)
 
 
 def foldkey_coverage():
@@ -30790,15 +30465,7 @@ def shapeoracle_report(plan):
 
 def shapeoracle_text(plan):
     """One-line summary + one line per finding."""
-    result = shapeoracle_check(plan)
-    lines = ["shapeoracle: %d error(s), %d warning(s), "
-             "shapeoracle_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["shapeoracle_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("shapeoracle", shapeoracle_check, plan)
 
 
 def shapeoracle_coverage():
@@ -31376,15 +31043,7 @@ def doodla_report(plan):
 
 def doodla_text(plan):
     """One-line summary + one line per finding."""
-    result = doodla_check(plan)
-    lines = ["doodla: %d error(s), %d warning(s), "
-             "doodla_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["doodla_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("doodla", doodla_check, plan)
 
 
 def doodla_coverage():
@@ -31960,15 +31619,7 @@ def retake_report(plan):
 
 def retake_text(plan):
     """One-line summary + one line per finding."""
-    result = retake_check(plan)
-    lines = ["retake: %d error(s), %d warning(s), "
-             "retake_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["retake_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("retake", retake_check, plan)
 
 
 def retake_coverage():
@@ -32644,15 +32295,7 @@ def glyphmorph_report(plan):
 
 def glyphmorph_text(plan):
     """One-line summary + one line per finding."""
-    result = glyphmorph_check(plan)
-    lines = ["glyphmorph: %d error(s), %d warning(s), "
-             "glyphmorph_ready=%s \u2014 %s"
-             % (result["errors"], result["warnings"],
-                result["glyphmorph_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("glyphmorph", glyphmorph_check, plan)
 
 
 def glyphmorph_coverage():
@@ -33336,15 +32979,7 @@ def strokeir_report(plan):
 
 def strokeir_text(plan):
     """One-line summary + one line per finding."""
-    result = strokeir_check(plan)
-    lines = ["strokeir: %d error(s), %d warning(s), "
-             "strokeir_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["strokeir_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("strokeir", strokeir_check, plan)
 
 
 def strokeir_coverage():
@@ -34024,15 +33659,7 @@ def keylib_report(plan):
 
 def keylib_text(plan):
     """One-line summary + one line per finding."""
-    result = keylib_check(plan)
-    lines = ["keylib: %d error(s), %d warning(s), "
-             "keylib_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["keylib_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("keylib", keylib_check, plan)
 
 
 def keylib_coverage():
@@ -34613,15 +34240,7 @@ def fusealign_report(plan):
 
 def fusealign_text(plan):
     """One-line summary + one line per finding."""
-    result = fusealign_check(plan)
-    lines = ["fusealign: %d error(s), %d warning(s), "
-             "fusealign_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["fusealign_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("fusealign", fusealign_check, plan)
 
 
 def fusealign_coverage():
@@ -35188,15 +34807,7 @@ def darija_report(plan):
 
 def darija_text(plan):
     """One-line summary + one line per finding."""
-    result = darija_check(plan)
-    lines = ["darija: %d error(s), %d warning(s), "
-             "darija_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["darija_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("darija", darija_check, plan)
 
 
 def darija_coverage():
@@ -35745,15 +35356,7 @@ def snapwords_report(plan):
 
 def snapwords_text(plan):
     """One-line summary + one line per finding."""
-    result = snapwords_check(plan)
-    lines = ["snapwords: %d error(s), %d warning(s), "
-             "snapwords_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["snapwords_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("snapwords", snapwords_check, plan)
 
 
 def snapwords_coverage():
@@ -36282,15 +35885,7 @@ def pgrid_report(plan):
 
 def pgrid_text(plan):
     """One-line summary + one line per finding."""
-    result = pgrid_check(plan)
-    lines = ["pgrid: %d error(s), %d warning(s), "
-             "pgrid_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["pgrid_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("pgrid", pgrid_check, plan)
 
 
 def pgrid_coverage():
@@ -36973,15 +36568,7 @@ def subalign_report(plan):
 
 def subalign_text(plan):
     """One-line summary + one line per finding."""
-    result = subalign_check(plan)
-    lines = ["subalign: %d error(s), %d warning(s), "
-             "subalign_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["subalign_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("subalign", subalign_check, plan)
 
 
 def subalign_coverage():
@@ -37639,15 +37226,7 @@ def phonepost_report(plan):
 
 def phonepost_text(plan):
     """One-line summary + one line per finding."""
-    result = phonepost_check(plan)
-    lines = ["phonepost: %d error(s), %d warning(s), "
-             "phonepost_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["phonepost_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("phonepost", phonepost_check, plan)
 
 
 def phonepost_coverage():
@@ -38209,15 +37788,7 @@ def g2p_report(plan):
 
 def g2p_text(plan):
     """One-line summary + one line per finding."""
-    result = g2p_check(plan)
-    lines = ["g2p: %d error(s), %d warning(s), "
-             "g2p_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["g2p_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("g2p", g2p_check, plan)
 
 
 def g2p_coverage():
@@ -38804,15 +38375,7 @@ def ctc_report(plan):
 
 def ctc_text(plan):
     """One-line summary + one line per finding."""
-    result = ctc_check(plan)
-    lines = ["ctc: %d error(s), %d warning(s), "
-             "ctc_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["ctc_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("ctc", ctc_check, plan)
 
 
 def ctc_coverage():
@@ -39474,15 +39037,7 @@ def jais_report(plan):
 
 def jais_text(plan):
     """One-line summary + one line per finding."""
-    result = jais_check(plan)
-    lines = ["jais: %d error(s), %d warning(s), "
-             "jais_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["jais_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("jais", jais_check, plan)
 
 
 def jais_coverage():
@@ -40144,15 +39699,7 @@ def cohere_report(plan):
 
 def cohere_text(plan):
     """One-line summary + one line per finding."""
-    result = cohere_check(plan)
-    lines = ["cohere: %d error(s), %d warning(s), "
-             "cohere_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["cohere_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("cohere", cohere_check, plan)
 
 
 def cohere_coverage():
@@ -40550,15 +40097,7 @@ def deadcode_report(plan):
 
 def deadcode_text(plan):
     """One-line summary + one line per finding."""
-    result = deadcode_check(plan)
-    lines = ["deadcode: %d error(s), %d warning(s), "
-             "deadcode_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["deadcode_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("deadcode", deadcode_check, plan)
 
 
 def deadcode_coverage():
@@ -41071,15 +40610,7 @@ def tinyvoca_report(plan):
 
 def tinyvoca_text(plan):
     """One-line summary + one line per finding."""
-    result = tinyvoca_check(plan)
-    lines = ["tinyvoca: %d error(s), %d warning(s), "
-             "tinyvoca_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["tinyvoca_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("tinyvoca", tinyvoca_check, plan)
 
 
 def tinyvoca_coverage():
@@ -41719,15 +41250,7 @@ def metro_report(plan):
 
 def metro_text(plan):
     """One-line summary + one line per finding."""
-    result = metro_check(plan)
-    lines = ["metro: %d error(s), %d warning(s), "
-             "metro_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["metro_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("metro", metro_check, plan)
 
 
 def metro_coverage():
@@ -42443,15 +41966,7 @@ def egwhisper_report(plan):
 
 def egwhisper_text(plan):
     """One-line summary + one line per finding."""
-    result = egwhisper_check(plan)
-    lines = ["egwhisper: %d error(s), %d warning(s), "
-             "egwhisper_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["egwhisper_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("egwhisper", egwhisper_check, plan)
 
 
 def egwhisper_coverage():
@@ -42997,15 +42512,7 @@ def inklayer_report(plan):
 
 def inklayer_text(plan):
     """One-line summary + one line per finding."""
-    result = inklayer_check(plan)
-    lines = ["inklayer: %d error(s), %d warning(s), "
-             "inklayer_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["inklayer_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("inklayer", inklayer_check, plan)
 
 
 def inklayer_coverage():
@@ -43749,15 +43256,7 @@ def cosprite_report(plan):
 
 def cosprite_text(plan):
     """One-line summary + one line per finding."""
-    result = cosprite_check(plan)
-    lines = ["cosprite: %d error(s), %d warning(s), "
-             "cosprite_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["cosprite_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("cosprite", cosprite_check, plan)
 
 
 def cosprite_coverage():
@@ -44425,15 +43924,7 @@ def paintback_report(plan):
 
 def paintback_text(plan):
     """One-line summary + one line per finding."""
-    result = paintback_check(plan)
-    lines = ["paintback: %d error(s), %d warning(s), "
-             "paintback_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["paintback_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("paintback", paintback_check, plan)
 
 
 def paintback_coverage():
@@ -45320,15 +44811,7 @@ def brushstudio_report(plan):
 
 def brushstudio_text(plan):
     """One-line summary + one line per finding."""
-    result = brushstudio_check(plan)
-    lines = ["brushstudio: %d error(s), %d warning(s), "
-             "brushstudio_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["brushstudio_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("brushstudio", brushstudio_check, plan)
 
 
 def brushstudio_coverage():
@@ -46004,15 +45487,7 @@ def poseguide_report(plan):
 
 def poseguide_text(plan):
     """One-line summary + one line per finding."""
-    result = poseguide_check(plan)
-    lines = ["poseguide: %d error(s), %d warning(s), "
-             "poseguide_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["poseguide_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("poseguide", poseguide_check, plan)
 
 
 def poseguide_coverage():
@@ -46828,15 +46303,7 @@ def scatter_report(plan):
 
 def scatter_text(plan):
     """One-line summary + one line per finding."""
-    result = scatter_check(plan)
-    lines = ["scatter: %d error(s), %d warning(s), "
-             "scatter_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["scatter_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("scatter", scatter_check, plan)
 
 
 def scatter_coverage():
@@ -47435,15 +46902,7 @@ def feedback_report(plan):
 
 def feedback_text(plan):
     """One-line summary + one line per finding."""
-    result = feedback_check(plan)
-    lines = ["feedback: %d error(s), %d warning(s), "
-             "feedback_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["feedback_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("feedback", feedback_check, plan)
 
 
 def feedback_coverage():
@@ -48043,15 +47502,7 @@ def particles_report(plan):
 
 def particles_text(plan):
     """One-line summary + one line per finding."""
-    result = particles_check(plan)
-    lines = ["particles: %d error(s), %d warning(s), "
-             "particles_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["particles_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("particles", particles_check, plan)
 
 
 def particles_coverage():
@@ -48608,15 +48059,7 @@ def snaplook_report(plan):
 
 def snaplook_text(plan):
     """One-line summary + one line per finding."""
-    result = snaplook_check(plan)
-    lines = ["snaplook: %d error(s), %d warning(s), "
-             "snaplook_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["snaplook_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("snaplook", snaplook_check, plan)
 
 
 def snaplook_coverage():
@@ -49302,15 +48745,7 @@ def readback_report(plan):
 
 def readback_text(plan):
     """One-line summary + one line per finding."""
-    result = readback_check(plan)
-    lines = ["readback: %d error(s), %d warning(s), "
-             "readback_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["readback_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("readback", readback_check, plan)
 
 
 def readback_coverage():
@@ -49994,15 +49429,7 @@ def gridinspect_report(plan):
 
 def gridinspect_text(plan):
     """One-line summary + one line per finding."""
-    result = gridinspect_check(plan)
-    lines = ["gridinspect: %d error(s), %d warning(s), "
-             "gridinspect_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["gridinspect_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("gridinspect", gridinspect_check, plan)
 
 
 def gridinspect_coverage():
@@ -50613,15 +50040,7 @@ def flowdesc_report(plan):
 
 def flowdesc_text(plan):
     """One-line summary + one line per finding."""
-    result = flowdesc_check(plan)
-    lines = ["flowdesc: %d error(s), %d warning(s), "
-             "flowdesc_ready=%s — %s"
-             % (result["errors"], result["warnings"],
-                result["flowdesc_ready"],
-                "SHIPS" if result["ok"] else "BLOCKED")]
-    for f in result["findings"]:
-        lines.append("[%s] %s" % (f["code"], f["message"]))
-    return "\n".join(lines)
+    return _gate_text("flowdesc", flowdesc_check, plan)
 
 
 def flowdesc_coverage():
