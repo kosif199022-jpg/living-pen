@@ -3802,3 +3802,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (webadderall/Recordly licence-to-verify LOW-MEDIUM; editin-labs/editin-record MIT-per-listing LOW-MEDIUM).
 - **Upload:** @@UPLOAD@@
+## Run 90 — audit: gate check collapse (2026-12-10 ~22:35 +03)
+- **Slice:** audit/refactor (every 6th run). 73 templated gate `*_check` bodies collapsed into `_gate_check(kind, article, evaluate, coverage, plan)`; public names/docstrings kept, exact error messages preserved (incl. algostory "a"); differing check shapes untouched. film_check.py 59,294→58,200 lines; demo section 131.
+- **Proof:** `film_gate_check_audit_report.json` sha256 `71d2deec…` byte-identical build==skill==program; openscreen/autokast/demoreel good+bad check hashes identical before/after.
+- **Tests:** check_v2 **1182/1182** (was 1177, 5 new), py_compile clean, demo exit 0; dead/duplicates 0/0 (1,329 defs).
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 4 new leads grep-verified absent (alexansart/demo-studio licence-to-verify LOW-MEDIUM; YildizDikme/zeyvola-screen-recorder PolyForm Shield record-only LOW-MEDIUM; CapSoftware/Cap AGPL-3.0 record-only LOW; KartikLabhshetwar/better-shot licence-to-verify LOW).
+- **Upload:** @@UPLOAD@@
