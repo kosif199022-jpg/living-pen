@@ -14465,6 +14465,218 @@ def test_doodla_exports_and_wiring():
             doodla={"text": "x"})
 
 
+def _retake_take_t(tid, freqs, confs, amp=0.4):
+    import math as _math
+    sr = 8000
+    script = ["اللهم", "اشرح", "لي", "صدري"]
+    samples = [0.0] * int(0.05 * sr)
+    words = []
+    t = 0.05
+    for (word, freq), conf in zip(zip(script, freqs), confs):
+        n = int(0.30 * sr)
+        for i in range(n):
+            env = _math.sin(_math.pi * i / n) ** 2
+            samples.append(
+                amp * env * _math.sin(
+                    2 * _math.pi * freq * i / sr))
+        words.append({"word": word, "start": round(t, 3),
+                      "end": round(t + 0.30, 3),
+                      "confidence": conf})
+        t += 0.30
+        samples += [0.0] * int(0.15 * sr)
+        t += 0.15
+    return {"id": tid,
+            "samples": [round(v, 5) for v in samples],
+            "words": words}
+
+
+def _retake_takes_t():
+    return [
+        _retake_take_t("take-1", [180, 200, 220, 240],
+                       [0.95, 0.62, 0.93, 0.58]),
+        _retake_take_t("take-2", [175, 205, 215, 245],
+                       [0.70, 0.96, 0.71, 0.94], amp=0.25)]
+
+
+def _retake_good_t(**over):
+    from film_check import retake_splice
+    script = ["اللهم", "اشرح", "لي", "صدري"]
+    takes = _retake_takes_t()
+    bundle = {"film": {"name": "dua-v1"},
+              "source": "takes 2026-12-10",
+              "script": script, "takes": takes,
+              "sample_rate": 8000, "crossfade_ms": 12.0,
+              "rendered": retake_splice(
+                  takes, script, sample_rate=8000),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    return bundle
+
+
+def test_retake_picks_best_take_per_word():
+    from film_check import retake_splice
+    facts = retake_splice(
+        _retake_takes_t(), ["اللهم", "اشرح", "لي", "صدري"],
+        sample_rate=8000)
+    assert [s["take"] for s in facts["segments"]] == [
+        "take-1", "take-2", "take-1", "take-2"]
+    assert facts["takes_used"] == ["take-1", "take-2"]
+    assert facts["min_confidence"] == 0.93
+    assert len(facts["joins"]) == 3
+    assert facts["max_join_jump"] <= 0.18
+    assert facts["peak"] <= 0.99
+    assert facts["clipped_samples"] == 0
+    # cuts sit in the pauses, never inside a word
+    for seg in facts["segments"]:
+        assert seg["cut_start"] <= seg["word_start"]
+        assert seg["cut_end"] >= seg["word_end"]
+
+
+def test_retake_wav_bytes_match_facts():
+    import hashlib as _hashlib
+    import io as _io
+    import wave as _wave
+    from film_check import retake_splice, retake_wav_bytes
+    takes = _retake_takes_t()
+    script = ["اللهم", "اشرح", "لي", "صدري"]
+    facts = retake_splice(takes, script, sample_rate=8000)
+    wav_bytes = retake_wav_bytes(
+        takes, script, sample_rate=8000)
+    with _wave.open(_io.BytesIO(wav_bytes)) as wav:
+        assert wav.getframerate() == 8000
+        assert wav.getnchannels() == 1
+        assert wav.getsampwidth() == 2
+        pcm = wav.readframes(wav.getnframes())
+    assert _hashlib.sha256(pcm).hexdigest() \
+        == facts["pcm_sha256"]
+    assert len(pcm) == facts["samples"] * 2
+
+
+def test_retake_loudness_match_capped():
+    from film_check import RETAKE_GAIN_MAX, retake_splice
+    facts = retake_splice(
+        _retake_takes_t(), ["اللهم", "اشرح", "لي", "صدري"],
+        sample_rate=8000)
+    gains = [s["gain"] for s in facts["segments"]]
+    assert all(1.0 / RETAKE_GAIN_MAX <= g <= RETAKE_GAIN_MAX
+               for g in gains)
+    # the quieter take-2 words were lifted, not left quiet
+    assert facts["segments"][1]["gain"] > 1.2
+    assert facts["segments"][3]["gain"] > 1.2
+
+
+def test_retake_missing_word_and_budgets_refuse():
+    from film_check import retake_splice
+    _raises(ValueError, "in no take", retake_splice,
+            _retake_takes_t(),
+            ["اللهم", "اشرح", "لي", "أمري"],
+            sample_rate=8000)
+    _raises(ValueError, "takes must be", retake_splice,
+            _retake_takes_t() * 5,
+            ["اللهم", "اشرح", "لي"], sample_rate=8000)
+    bad = _retake_takes_t()
+    bad[0]["words"][1]["start"] = 0.20
+    _raises(ValueError, "overlap", retake_splice,
+            bad, ["اللهم", "اشرح", "لي"], sample_rate=8000)
+    _raises(ValueError, "sample_rate", retake_splice,
+            _retake_takes_t(), ["اللهم", "اشرح", "لي"],
+            sample_rate=96000)
+
+
+def test_retake_good_ships_ready():
+    from film_check import retake_check, retake_plan
+    result = retake_check(retake_plan(_retake_good_t()))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["retake_ready"] is True
+    assert result["complete"] is True
+    assert result["retake_verified"] is True
+    assert result["facts"]["words"] == 4
+    assert result["facts"]["takes_used"] == [
+        "take-1", "take-2"]
+
+
+def test_retake_tampered_audio_blocks():
+    import copy as _copy
+    from film_check import retake_check, retake_plan
+    bundle = _retake_good_t()
+    bundle["rendered"] = _copy.deepcopy(bundle["rendered"])
+    bundle["rendered"]["pcm_sha256"] = "0" * 64
+    result = retake_check(retake_plan(bundle))
+    assert not result["ok"]
+    assert {f["code"] for f in result["findings"]} \
+        == {"retake-rendered-mismatch"}
+
+
+def test_retake_undeclared_and_low_confidence_block():
+    from film_check import retake_check, retake_plan, \
+        retake_splice
+    result = retake_check(retake_plan(_retake_good_t(
+        film={"name": ""}, source="")))
+    assert {f["code"] for f in result["findings"]} == {
+        "retake-film-undeclared",
+        "retake-source-undeclared"}
+    takes = _retake_takes_t()
+    takes[0]["words"][0]["confidence"] = 0.40
+    takes[1]["words"][0]["confidence"] = 0.35
+    script = ["اللهم", "اشرح", "لي", "صدري"]
+    low = retake_check(retake_plan(_retake_good_t(
+        takes=takes,
+        rendered=retake_splice(takes, script,
+                                sample_rate=8000))))
+    assert {f["code"] for f in low["findings"]} \
+        == {"retake-confidence-low"}
+
+
+def test_retake_thin_confidence_warns_and_accepted():
+    from film_check import retake_check, retake_plan, \
+        retake_splice
+    takes = _retake_takes_t()
+    takes[0]["words"][0]["confidence"] = 0.70
+    takes[1]["words"][0]["confidence"] = 0.65
+    script = ["اللهم", "اشرح", "لي", "صدري"]
+    rendered = retake_splice(takes, script, sample_rate=8000)
+    result = retake_check(retake_plan(_retake_good_t(
+        takes=takes, rendered=rendered)))
+    assert result["ok"] and result["warnings"] == 1
+    assert {f["code"] for f in result["findings"]} \
+        == {"retake-confidence-thin"}
+    accepted = retake_check(retake_plan(_retake_good_t(
+        takes=takes, rendered=rendered, accepted=[{
+            "code": "retake-confidence-thin",
+            "reason": "only takes we have, listened ok"}])))
+    assert accepted["warnings"] == 0
+    assert accepted["waived"] == ["retake-confidence-thin"]
+    no_reason = retake_check(retake_plan(_retake_good_t(
+        takes=takes, rendered=rendered, accepted=[{
+            "code": "retake-confidence-thin",
+            "reason": ""}])))
+    assert not no_reason["ok"]
+
+
+def test_retake_exports_and_wiring():
+    from film_check import (RETAKE_GUARANTEES,
+                            RETAKE_MAX_TAKES,
+                            RETAKE_STATUSES, retake_plan)
+    assert [g[0] for g in RETAKE_GUARANTEES] == [
+        "declared", "coverage", "confidence", "cuts",
+        "joins", "output"]
+    assert RETAKE_STATUSES == ("completed", "failed")
+    assert RETAKE_MAX_TAKES == 8
+    good = {"plan": retake_plan(_retake_good_t())}
+    report = check_report(_rel_board(), retake=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": retake_plan(_retake_good_t(
+        film={"name": ""}, source=""))}
+    wired = check_report(_rel_board(), retake=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "retake"
+               for f in wired["findings"])
+    _raises(ValueError, "retake must be a dict "
+            "with a plan", check_report, _rel_board(),
+            retake={"text": "x"})
+
+
+
 
 
 if __name__ == "__main__":

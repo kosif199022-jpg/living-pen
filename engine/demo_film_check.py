@@ -406,6 +406,13 @@ from film_check import (
     doodla_report,
     doodla_text,
     DOODLA_GUARANTEES,
+    retake_splice,
+    retake_wav_bytes,
+    retake_plan,
+    retake_check,
+    retake_report,
+    retake_text,
+    RETAKE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -12759,6 +12766,177 @@ def _draw_doodla_sheet(good, bad):
 
 
 
+def _retake_take(tid, freqs, confs, amp=0.4):
+    sr = 8000
+    script = ["اللهم", "اشرح", "لي", "صدري"]
+    samples = [0.0] * int(0.05 * sr)
+    words = []
+    t = 0.05
+    for (word, freq), conf in zip(zip(script, freqs), confs):
+        n = int(0.30 * sr)
+        for i in range(n):
+            env = math.sin(math.pi * i / n) ** 2
+            samples.append(
+                amp * env * math.sin(
+                    2 * math.pi * freq * i / sr))
+        words.append({"word": word, "start": round(t, 3),
+                      "end": round(t + 0.30, 3),
+                      "confidence": conf})
+        t += 0.30
+        samples += [0.0] * int(0.15 * sr)
+        t += 0.15
+    return {"id": tid,
+            "samples": [round(v, 5) for v in samples],
+            "words": words}
+
+
+def _retake_takes():
+    return [
+        _retake_take("take-1", [180, 200, 220, 240],
+                     [0.95, 0.62, 0.93, 0.58]),
+        _retake_take("take-2", [175, 205, 215, 245],
+                     [0.70, 0.96, 0.71, 0.94], amp=0.25)]
+
+
+def _retake_bundle(takes=None, rendered=None, film=None,
+                   source=None):
+    script = ["اللهم", "اشرح", "لي", "صدري"]
+    takes = _retake_takes() if takes is None else takes
+    if rendered is None:
+        rendered = retake_splice(takes, script,
+                                  sample_rate=8000)
+    return {"film": film or {"name": "dua-v1"},
+            "source": ("dua takes 2026-12-10"
+                       if source is None else source),
+            "script": script, "takes": takes,
+            "sample_rate": 8000, "crossfade_ms": 12.0,
+            "rendered": rendered,
+            "status": rendered.get("status"),
+            "accepted": []}
+
+
+def good_retake():
+    """4-word dua spliced from 2 takes (best word each,
+    pause cuts, loudness matched, joins silent). SHIPS."""
+    return {"plan": retake_plan(_retake_bundle())}
+
+
+def bad_retake():
+    """Four errors: film/source undeclared, tampered
+    audio (re-derived mismatch), failed."""
+    rendered = copy.deepcopy(retake_splice(
+        _retake_takes(), ["اللهم", "اشرح", "لي", "صدري"],
+        sample_rate=8000))
+    rendered["pcm_sha256"] = "0" * 64
+    rendered["sha256"] = "0" * 64
+    rendered["status"] = "failed"
+    bundle = _retake_bundle(rendered=rendered,
+                             film={"name": ""}, source="")
+    return {"plan": retake_plan(bundle)}
+
+
+def warn_retake():
+    """One warning, still ships: weakest chosen word
+    only 0.70 confident in every take."""
+    takes = _retake_takes()
+    takes[0]["words"][0]["confidence"] = 0.70
+    takes[1]["words"][0]["confidence"] = 0.65
+    return {"plan": retake_plan(_retake_bundle(takes=takes))}
+
+
+def _draw_retake_sheet(good, bad):
+    """Waveform of the real spliced WAV (segments coloured
+    by take, joins marked) + facts and guarantee checklist,
+    good vs bad."""
+    import io
+    import struct
+    import wave
+    panel_w, panel_h = 540, 640
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    colours = {"take-1": (190, 60, 50),
+               "take-2": (40, 90, 160)}
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        plan = bundle["plan"]
+        rendered = plan["rendered"]
+        wav_bytes = retake_wav_bytes(
+            plan["takes"], plan["script"],
+            sample_rate=plan["sample_rate"],
+            crossfade_ms=plan["crossfade_ms"])
+        with wave.open(io.BytesIO(wav_bytes)) as wav:
+            pcm = wav.readframes(wav.getnframes())
+        values = [v / 32767.0 for v in struct.unpack(
+            "<%dh" % (len(pcm) // 2), pcm)]
+        wx, wy, ww, wh = x0 + 30, 90, panel_w - 60, 220
+        d.rectangle([wx, wy, wx + ww, wy + wh],
+                    fill=(255, 255, 255),
+                    outline=(180, 175, 165))
+        mid = wy + wh // 2
+        d.line([wx, mid, wx + ww, mid], fill=(210, 205, 195))
+        duration = rendered["duration_s"]
+        seg_starts = []
+        cursor = 0.0
+        for seg in rendered["segments"]:
+            seg_starts.append(cursor)
+            cursor += seg["cut_end"] - seg["cut_start"]
+        for col in range(ww):
+            a = int(col * len(values) / ww)
+            b = max(a + 1, int((col + 1) * len(values) / ww))
+            peak = max(abs(v) for v in values[a:b])
+            at_s = col * duration / ww
+            take_id = rendered["segments"][0]["take"]
+            for start, seg in zip(seg_starts,
+                                  rendered["segments"]):
+                if at_s >= start:
+                    take_id = seg["take"]
+            h = max(1, int(peak * (wh // 2 - 6)))
+            d.line([wx + col, mid - h, wx + col, mid + h],
+                   fill=colours.get(take_id, (40, 40, 40)))
+        for join in rendered["joins"]:
+            jx = wx + int(join["at_s"] / duration * ww)
+            d.line([jx, wy + 6, jx, wy + wh - 6],
+                   fill=(220, 150, 40), width=2)
+        tx, y = x0 + 40, 340
+        d.text((tx, y),
+               "words %d  takes %s  %.3fs  peak %.2f"
+               % (rendered["words"],
+                  "+".join(rendered["takes_used"]),
+                  rendered["duration_s"], rendered["peak"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "joins %d  max jump %.3f  min conf %.2f"
+               % (len(rendered["joins"]),
+                  rendered["max_join_jump"],
+                  rendered["min_confidence"]),
+               fill=(40, 40, 40))
+        y += 36
+        result = retake_check(plan)
+        for name, _desc in RETAKE_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 22
+        y += 8
+        for f in result["findings"][:6]:
+            line = "[%s] %s" % (f["code"], f["message"])
+            d.text((tx, y), line[:80], fill=(120, 40, 30))
+            y += 22
+    return sheet_img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -18127,6 +18305,87 @@ def main():
         OUT_DIR, "film_doodla_sheet.png")
     dd_sheet_img.save(dd_sheet_path)
     print("doodla sheet:", dd_sheet_path)
+
+    # Section 88: the retake-splice gate (retake-vo
+    # model) -- best take of every dua word, pause cuts,
+    # loudness match, silent joins SHIPS; undeclared/
+    # tampered/failed job blocks; thin confidence ships
+    # with a warning.
+    rt_good = good_retake()
+    rt_bad = bad_retake()
+    rt_warn = warn_retake()
+    print(retake_text(rt_good["plan"]))
+    print()
+    print(retake_text(rt_bad["plan"]))
+    print()
+    print(retake_text(rt_warn["plan"]))
+    print()
+    rt_good_result = retake_check(rt_good["plan"])
+    assert rt_good_result["ok"] is True
+    assert rt_good_result["warnings"] == 0
+    assert rt_good_result["retake_ready"] is True
+    assert rt_good_result["complete"] is True
+    assert rt_good_result["retake_verified"] is True
+    assert (rt_good_result["coverage"]["total"],
+            rt_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    rt_rendered = rt_good["plan"]["rendered"]
+    assert [s["take"] for s in rt_rendered["segments"]] \
+        == ["take-1", "take-2", "take-1", "take-2"]
+    assert rt_rendered["max_join_jump"] <= 0.18
+    assert rt_rendered["peak"] <= 0.99
+    assert rt_rendered["clipped_samples"] == 0
+    rt_bad_result = retake_check(rt_bad["plan"])
+    assert rt_bad_result["errors"] == 4, rt_bad_result
+    assert rt_bad_result["retake_ready"] is False
+    rt_warn_result = retake_check(rt_warn["plan"])
+    assert rt_warn_result["ok"] is True
+    assert rt_warn_result["warnings"] == 1, rt_warn_result
+    assert {f["code"] for f in rt_warn_result["findings"]} \
+        == {"retake-confidence-thin"}
+    assert rt_warn_result["retake_ready"] is False
+    rt_wired = check_report(board, layers, retake=rt_good)
+    assert rt_wired["passed"] and rt_wired["errors"] == 0
+    rt_wired_bad = check_report(board, layers,
+                                 retake=rt_bad)
+    assert not rt_wired_bad["passed"] \
+        and rt_wired_bad["errors"] == 4
+    assert all(f["rule"] == "retake"
+               for f in rt_wired_bad["findings"])
+    rt_reports = {
+        "good": retake_report(rt_good["plan"]),
+        "bad": retake_report(rt_bad["plan"]),
+        "warn": retake_report(rt_warn["plan"]),
+    }
+    rt_report_path = os.path.join(
+        OUT_DIR, "film_retake_report.json")
+    with open(rt_report_path, "w", encoding="utf-8") as fh:
+        json.dump(rt_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("retake report:", rt_report_path)
+    rt_splice_path = os.path.join(
+        OUT_DIR, "film_retake_splice.json")
+    with open(rt_splice_path, "w", encoding="utf-8") as fh:
+        json.dump({"script": rt_good["plan"]["script"],
+                   "good": rt_rendered,
+                   "warn": rt_warn["plan"]["rendered"],
+                   "bad": rt_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("retake splice:", rt_splice_path)
+    rt_wav_path = os.path.join(
+        OUT_DIR, "film_retake_dua.wav")
+    with open(rt_wav_path, "wb") as fh:
+        fh.write(retake_wav_bytes(
+            rt_good["plan"]["takes"],
+            rt_good["plan"]["script"],
+            sample_rate=rt_good["plan"]["sample_rate"],
+            crossfade_ms=rt_good["plan"]["crossfade_ms"]))
+    print("retake wav:", rt_wav_path)
+    rt_sheet_img = _draw_retake_sheet(rt_good, rt_bad)
+    rt_sheet_path = os.path.join(
+        OUT_DIR, "film_retake_sheet.png")
+    rt_sheet_img.save(rt_sheet_path)
+    print("retake sheet:", rt_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -18304,7 +18563,11 @@ def main():
                  so_sheet_path,
                  dd_report_path,
                  dd_proof_path,
-                 dd_sheet_path):
+                 dd_sheet_path,
+                 rt_report_path,
+                 rt_splice_path,
+                 rt_wav_path,
+                 rt_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
