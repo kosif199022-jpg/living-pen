@@ -807,6 +807,17 @@ from film_check import (
     settlezoom_report,
     settlezoom_text,
     SETTLEZOOM_GUARANTEES,
+    clickblock_compile,
+    clickblock_at,
+    clickblock_png_bytes,
+    clickblock_svg_text,
+    clickblock_chapters_text,
+    clickblock_manifest_text,
+    clickblock_plan,
+    clickblock_check,
+    clickblock_report,
+    clickblock_text,
+    CLICKBLOCK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -17957,6 +17968,121 @@ def _draw_settlezoom_sheet(good):
     return img
 
 
+
+def _clickblock_events_demo():
+    return [
+        {"t": 1.6, "kind": "click", "x": 715, "y": 310,
+         "label": "search"},
+        {"t": 2.0, "kind": "click", "x": 705, "y": 305,
+         "label": "search"},
+        {"t": 5.6, "kind": "key", "x": 790, "y": 678,
+         "label": "caption"},
+        {"t": 10.2, "kind": "click", "x": 1410, "y": 810,
+         "label": "export"}]
+
+
+def _clickblock_blocks_demo():
+    return [
+        {"start_s": 5.0, "end_s": 7.0,
+         "centre": [785, 680], "scale": 2.2,
+         "label": "caption", "gesture": "pinch"},
+        {"start_s": 11.9, "end_s": 12.6,
+         "centre": [1420, 815], "scale": 1.8,
+         "label": "export", "gesture": "key"}]
+
+
+def _clickblock_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 4.5,
+         "text": "open the dawn panel"},
+        {"start_s": 4.5, "end_s": 9,
+         "text": "type the caption text"},
+        {"start_s": 9, "end_s": 14,
+         "text": "publish the reel now"}]
+
+
+def _clickblock_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "events": _clickblock_events_demo(),
+              "blocks": _clickblock_blocks_demo(),
+              "duration_s": 14.0, "fps": 30,
+              "width": 1920, "height": 1080,
+              "auto_zoom": 2.0, "lead_s": 0.4,
+              "hold_s": 1.6, "ease_s": 0.5,
+              "min_zoom": 1.2, "max_zoom": 2.5,
+              "merge_gap_s": 0.25, "merge_dist": 320,
+              "ripple_radius": 28, "halo_radius": 36,
+              "auto": True,
+              "captions": _clickblock_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = clickblock_compile(
+            bundle["title"], bundle["events"],
+            bundle["blocks"], bundle["duration_s"],
+            fps=bundle["fps"], width=bundle["width"],
+            height=bundle["height"],
+            auto_zoom=bundle["auto_zoom"],
+            lead_s=bundle["lead_s"],
+            hold_s=bundle["hold_s"],
+            ease_s=bundle["ease_s"],
+            min_zoom=bundle["min_zoom"],
+            max_zoom=bundle["max_zoom"],
+            merge_gap_s=bundle["merge_gap_s"],
+            merge_dist=bundle["merge_dist"],
+            ripple_radius=bundle["ripple_radius"],
+            halo_radius=bundle["halo_radius"],
+            auto=bundle["auto"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_clickblock():
+    return {"plan": clickblock_plan(_clickblock_bundle())}
+
+
+def bad_clickblock():
+    events = _clickblock_events_demo() + [
+        {"t": 13.5, "kind": "click", "x": 2400, "y": 300,
+         "label": "offscreen"}]
+    return {"plan": clickblock_plan(_clickblock_bundle(
+        licence="GPL-3.0", events=events))}
+
+
+def warn_clickblock():
+    events = _clickblock_events_demo()
+    for event in events:
+        event["label"] = ""
+    blocks = _clickblock_blocks_demo()
+    for block in blocks:
+        block["label"] = ""
+    return {"plan": clickblock_plan(
+        _clickblock_bundle(events=events, blocks=blocks))}
+
+
+def _draw_clickblock_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(clickblock_png_bytes(
+        "dawn-demo", _clickblock_events_demo(),
+        _clickblock_blocks_demo(), 14.0,
+        captions=_clickblock_captions_demo())))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in CLICKBLOCK_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -25310,7 +25436,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 101
+    assert _fc_src.count("return _gate_report(") == 102
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -25570,7 +25696,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 92
+    assert _gt_src.count("return _gate_text(") == 93
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -25858,7 +25984,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 80
+    assert _gp_src.count("return _gate_plan(") == 81
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -26260,7 +26386,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 80
+    assert _gc_src.count("return _gate_check(") == 81
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -26672,8 +26798,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 72
-    assert _ga_src.count("errors_first=True") == 32
+    assert _ga_src.count("return _gate_apply_accepted(") == 73
+    assert _ga_src.count("errors_first=True") == 33
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -26880,6 +27006,89 @@ def main():
         OUT_DIR, "film_settlezoom_sheet.png")
     sz_sheet_img.save(sz_sheet_path)
     print("settlezoom sheet:", sz_sheet_path)
+    # 140. tahadx/reel click-block zoom gate.
+    cb_good = good_clickblock()
+    cb_bad = bad_clickblock()
+    cb_warn = warn_clickblock()
+    for label, bundle in (("good", cb_good),
+                          ("bad", cb_bad),
+                          ("warn", cb_warn)):
+        print("clickblock", label,
+              clickblock_text(bundle["plan"]).splitlines()[0])
+    assert clickblock_check(cb_good["plan"])["ok"]
+    assert clickblock_check(cb_good["plan"])["warnings"] == 0
+    assert clickblock_check(cb_bad["plan"])["errors"] == 2
+    assert clickblock_check(cb_warn["plan"])["ok"]
+    cb_rendered = cb_good["plan"]["rendered"]
+    assert cb_rendered["stats"]["clicks"] == 3
+    assert cb_rendered["stats"]["auto_blocks"] == 3
+    assert cb_rendered["stats"]["manual_blocks"] == 2
+    assert cb_rendered["stats"]["raw_blocks"] == 5
+    assert cb_rendered["stats"]["blocks"] == 3
+    assert cb_rendered["stats"]["merged"] == 2
+    assert cb_rendered["stats"]["overlaps"] == 1
+    assert cb_rendered["stats"]["adjacent"] == 1
+    assert cb_rendered["stats"]["frames"] == 420
+    assert cb_rendered["stats"]["containment"] == 1.0
+    assert cb_rendered["stats"]["caption_coverage"] == 1.0
+    assert cb_rendered["stats"]["ripple_screen_min"] == 28.0
+    assert cb_rendered["stats"]["ripple_screen_max"] == 28.0
+    cb_at = clickblock_at(
+        "dawn-demo", _clickblock_events_demo(),
+        _clickblock_blocks_demo(), 14.0, 5.6,
+        captions=_clickblock_captions_demo())
+    assert cb_at["frame"] == 168
+    assert cb_at["block"] == "block-2"
+    assert cb_at["sources"] == ["manual"]
+    cb_reports = {
+        "good": clickblock_report(cb_good["plan"]),
+        "bad": clickblock_report(cb_bad["plan"]),
+        "warn": clickblock_report(cb_warn["plan"]),
+        "at_5_6": cb_at,
+    }
+    cb_report_path = os.path.join(
+        OUT_DIR, "film_clickblock_report.json")
+    with open(cb_report_path, "w", encoding="utf-8") as fh:
+        json.dump(cb_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("clickblock report:", cb_report_path)
+    cb_demo_path = os.path.join(
+        OUT_DIR, "film_clickblock_demo.json")
+    with open(cb_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(cb_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("clickblock demo:", cb_demo_path)
+    cb_svg_path = os.path.join(
+        OUT_DIR, "film_clickblock_dawn.svg")
+    with open(cb_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(clickblock_svg_text(
+            "dawn-demo", _clickblock_events_demo(),
+            _clickblock_blocks_demo(), 14.0,
+            captions=_clickblock_captions_demo()))
+    print("clickblock svg:", cb_svg_path)
+    cb_chapters_path = os.path.join(
+        OUT_DIR, "film_clickblock_chapters.txt")
+    with open(cb_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(clickblock_chapters_text(
+            "dawn-demo", _clickblock_events_demo(),
+            _clickblock_blocks_demo(), 14.0,
+            captions=_clickblock_captions_demo()))
+    print("clickblock chapters:", cb_chapters_path)
+    cb_manifest_path = os.path.join(
+        OUT_DIR, "film_clickblock_manifest.txt")
+    with open(cb_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(clickblock_manifest_text(
+            "dawn-demo", _clickblock_events_demo(),
+            _clickblock_blocks_demo(), 14.0,
+            captions=_clickblock_captions_demo()))
+    print("clickblock manifest:", cb_manifest_path)
+    cb_sheet_img = _draw_clickblock_sheet(cb_good)
+    cb_sheet_path = os.path.join(
+        OUT_DIR, "film_clickblock_sheet.png")
+    cb_sheet_img.save(cb_sheet_path)
+    print("clickblock sheet:", cb_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
