@@ -3842,4 +3842,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1232/1232** (was 1222, 10 new; gate-plan 77→78, gate-report 98→99, gate-text 89→90, gate-check 77→78, top_level_defs 1402→1419; line budget 62000→63000; film_check.py 62,698 lines), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (Screenize licence-to-verify LOW-MEDIUM; FollowCursor MIT-per-blog LOW-MEDIUM).
+- **Upload:** main web UI 23:37-23:42, HEAD 52a266f held 2,132; no 2SV; no API writes: engine 0dc0e50+proof aa393ff+root SKILL 43f8704+skill SKILL d60f1d2+docs api 210c0ef+skill refs 547b46c; HEAD 547b46c, 2,138 commits, ls-remote verified; caretzoom_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+- **Audit run 96 — gate waiver-filter collapse (2026-12-10 ~23:43 +03):** 70 templated `*_apply_accepted` bodies (41 remaining-then-errors + 29 errors-first) collapsed into `_gate_apply_accepted`; film_check.py 62,698→60,953 lines; dead 0/dup 0 (1,420 defs); 1,344 before/after checks 0 diffs; demo section 137.
+- **Proof:** `film_gate_apply_accepted_audit_report.json` sha256 `f463ea5d…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1237/1237** (was 1232, 5 new), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 1 new lead grep-verified absent (tahadx/reel licence-to-verify LOW-MEDIUM).
 - **Upload:** @@UPLOAD@@
