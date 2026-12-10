@@ -3625,28 +3625,28 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **946/946** (was 936, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (paint-mcp, drawing-mcp). Discovery log 6,527→6,529.
-- **Upload:** @@UPLOAD@@
+- **Upload:** main web UI 21:01-21:05, HEAD b46144e held 2,048; no 2SV; no API writes: engine 04ee6d9+proof b69d44e+root SKILL cb21992+skill SKILL 2daf9ea+docs api 118164b+skill refs 6547f8d; HEAD 6547f8d, 2,054 commits, ls-remote verified; liveboard_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
 - **Dev-10min run 65 — 2026-12-10 ~18:15 +03 (rotation (b) skill + (g) sweep):**
 - **Slice (cosprite, MIT per listing, STUDIED 738 — contract only, editor host outside):** searched first — inklayer/pgrid none journal agent writes into a sprite project: `cosprite_compile` (palette/layers/frames/tags read, named ops set_pixels/add_frame/add_layer/set_tag/set_duration, human/locked layers refuse, journal sha chain + exact inverses, human preserved, ratio, live-review flag, Ctrl+Z receipt) + `cosprite_undo`/`cosprite_rollback` + `cosprite_png_bytes` + `COSPRITE_GUARANTEES` (6) + `cosprite_plan/check/report/text/coverage`; wired opt-in `cosprite`, demo section 107 (lantern outline + flame/flicker 5 ops SHIPS; bad 2 BLOCKED; warn no-live-review; sheet visually checked).
 - **Proof:** `film_cosprite_report.json` sha256 `c97502bc…` + `film_cosprite_journal.json` `224bd6d1…` + `film_cosprite_sheet.png` `638f135a…` byte-identical build==skill==program.
 - **Tests:** check_v2 **956/956** (was 946, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (NajdiKit, pixelpad-mcp). Discovery log 6,529→6,531.
-- **Upload:** @@UPLOAD@@
+- **Upload:** main web UI 21:01-21:05, HEAD b46144e held 2,048; no 2SV; no API writes: engine 04ee6d9+proof b69d44e+root SKILL cb21992+skill SKILL 2daf9ea+docs api 118164b+skill refs 6547f8d; HEAD 6547f8d, 2,054 commits, ls-remote verified; liveboard_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
 - **Dev-10min run 66 — 2026-12-10 ~18:25 +03 (rotation (a) engine + (g) sweep, every-6th audit/refactor):**
 - **Audit:** exact-body scan found 27 per-gate `_*_num` copies in film_check.py (5 flavours); collapsed into `_gate_num`/`_gate_num_strict`/`_gate_num_required`/`_gate_num_finite`/`_gate_is_num`, 313 call sites rewritten flavour-exact; `_strokeir_num`/`_cinema_num` kept (distinct semantics/messages). 47,044→46,881 lines; dead_code_audit(module): 0 dead, 0 duplicates.
 - **Proof:** `film_gate_num_audit_report.json` sha256 `bccf49ad…` (55 old-vs-new equivalence cases, all equal) byte-identical build==skill==program.
 - **Tests:** check_v2 **962/962** (was 956, 6 new), py_compile clean, demo exit 0 (full suite not re-run).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 1 new lead grep-verified absent (aseprite-claude-connector). Discovery log 6,531→6,533.
-- **Upload:** @@UPLOAD@@
+- **Upload:** main web UI 21:01-21:05, HEAD b46144e held 2,048; no 2SV; no API writes: engine 04ee6d9+proof b69d44e+root SKILL cb21992+skill SKILL 2daf9ea+docs api 118164b+skill refs 6547f8d; HEAD 6547f8d, 2,054 commits, ls-remote verified; liveboard_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
 - **Dev-10min run 67 — 2026-12-10 ~18:35 +03 (rotation (b) skill + (g) sweep):**
 - **Slice (paint-mcp, MIT per listing, run-64 lead — contract only, paint host outside):** searched first — inklayer/cosprite none return the picture after every paint call: `paintback_compile` (layered RGBA canvas, pressure brush/fill/invert-grayscale-blur/add_layer/exact undo rasterised; every step returns picture sha + changed pixels + bbox + ink coverage; seen_sha chain — stale refuses, missing = blind; human/locked refuse; live view localhost-only) + `paintback_png_bytes` contact sheet + `PAINTBACK_GUARANTEES` (6) + `paintback_plan/check/report/text/coverage`; wired opt-in `paintback`, demo section 108 (dawn 7 steps blind=0 undo exact SHIPS; bad blind+GPL 2 BLOCKED; warn no-live-view; sheet visually checked).
 - **Proof:** `film_paintback_report.json` sha256 `20ec1c33…` + `film_paintback_journal.json` `e68450be…` + `film_paintback_sheet.png` `7d7d1bb1…` byte-identical build==skill==program.
 - **Tests:** check_v2 **972/972** (was 962, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (agent-paint, next-ai-drawio). Discovery log 6,533→6,535.
-- **Upload:** @@UPLOAD@@
+- **Upload:** main web UI 21:01-21:05, HEAD b46144e held 2,048; no 2SV; no API writes: engine 04ee6d9+proof b69d44e+root SKILL cb21992+skill SKILL 2daf9ea+docs api 118164b+skill refs 6547f8d; HEAD 6547f8d, 2,054 commits, ls-remote verified; liveboard_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
 
 ## Dev run 68 — 2026-12-10 ~18:45 +03 (rotation (a) engine + (g) sweep)
 - **Slice (drawing-mcp, MIT per listing, run-64 lead — contract only, studio host outside):** searched first — paintback/inklayer none had brush library/symmetry/feedback/tween: `brushstudio_compile` (brush library size/opacity/hardness/spacing/texture/pressure-curve stamped, symmetry mirrors counted, localhost preview click/box feedback mapped to pixels + ink measured, tween frames rendered+hashed easing, exports declared + real SVG via `brushstudio_svg_text`) + `brushstudio_png_bytes` sheet + `BRUSHSTUDIO_GUARANTEES` (6) + `brushstudio_plan/check/report/text/coverage`; wired opt-in `brushstudio`, demo section 109 (dawn 3 strokes/3 brushes/symmetry 2/feedback 2/tween 8 distinct SHIPS; bad feedback-outside+GPL 2 BLOCKED; warn no-preview; sheet visually checked).
@@ -3669,13 +3669,13 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Proof:** `film_scatter_report.json` sha256 `4eb595e1…` + `film_scatter_placements.json` `14f7253a…` + `film_scatter_dawn.svg` `42c7a446…` + `film_scatter_sheet.png` `dbb1a82a…` byte-identical build==skill==program.
 - **Tests:** check_v2 **1002/1002** (was 992, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
-- **Upload:** @@UPLOAD@@
+- **Upload:** main web UI 21:01-21:05, HEAD b46144e held 2,048; no 2SV; no API writes: engine 04ee6d9+proof b69d44e+root SKILL cb21992+skill SKILL 2daf9ea+docs api 118164b+skill refs 6547f8d; HEAD 6547f8d, 2,054 commits, ls-remote verified; liveboard_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
 - **Dev-10min run 71 (2026-12-10 ~19:08-19:20 +03, rotation (b) skill + (g) sweep) — FEEDBACK-RESOLVE GATE:**
 - **Slice (drawing-mcp `get_feedback`/`resolve_feedback`, MIT per listing, queued lead — contract only, preview host outside):** searched first — brushstudio maps preview feedback to pixels, paintback returns the picture; nothing compiled the lifecycle: `feedback_compile` (click/box/note pinned to picture sha, must/should/nice, fixed needs changed after-sha, wontfix needs reason, duplicate needs real target; stale-open/unpinned/near-duplicates/oldest-age/resolution-rate measured) + `feedback_png_bytes` + `feedback_svg_text` + `FEEDBACK_GUARANTEES` (6) + `feedback_plan/check/report/text/coverage`; wired opt-in `feedback`, demo section 112 (4/4 resolved SHIPS; bad 3 BLOCKED; warn open nice; sheet visually checked).
 - **Proof:** `film_feedback_report.json` sha256 `849f12eb…` + `film_feedback_lifecycle.json` `f25957d7…` + `film_feedback_dawn.svg` `5f6607cb…` + `film_feedback_sheet.png` `401ab627…` byte-identical build==skill==program.
 - **Tests:** check_v2 **1012/1012** (was 1002, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
-- **Upload:** @@UPLOAD@@
+- **Upload:** main web UI 21:01-21:05, HEAD b46144e held 2,048; no 2SV; no API writes: engine 04ee6d9+proof b69d44e+root SKILL cb21992+skill SKILL 2daf9ea+docs api 118164b+skill refs 6547f8d; HEAD 6547f8d, 2,054 commits, ls-remote verified; liveboard_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
 - **Dev-10min run 72 (2026-12-10 ~19:18-19:30 +03, rotation (a) engine + (g) sweep — AUDIT/REFACTOR):**
 - **Audit:** exact-body scan: 79 gate `*_report` bodies identical (by_code loop + text); collapsed into `_gate_report(check, text, plan)`, public names/docstrings kept as one-line delegates; differing reports (render_oracle, critic, studio_review, explainer_rubric, check_report, cinema_check_report) untouched. film_check.py 50,724→50,265 lines; dead_code_audit 0 dead / 0 duplicates, 1,071 defs; checkin_report byte-identical before/after sha256 `c87c6361…`; demo section 113.
 - **Proof:** `film_gate_report_audit_report.json` sha256 `97703a0c…` byte-identical build==skill==program.
@@ -3703,21 +3703,21 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1047/1047** (was 1037, 10 new), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (paguilar1227/workflow-canvas MIT-per-listing LOW-MEDIUM; lksrz/cnvs-whiteboard-skills licence-to-verify LOW).
-- **Upload:** @@UPLOAD@@
+- **Upload:** main web UI 21:01-21:05, HEAD b46144e held 2,048; no 2SV; no API writes: engine 04ee6d9+proof b69d44e+root SKILL cb21992+skill SKILL 2daf9ea+docs api 118164b+skill refs 6547f8d; HEAD 6547f8d, 2,054 commits, ls-remote verified; liveboard_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
 - **Dev-10min run 76 (2026-12-10 ~20:05 +03, rotation (a) engine + (g) sweep — GRID-OVERLAY INSPECTION GATE):**
 - **Slice:** pica model (licence to verify, contract only): `gridinspect_compile` measures a vector element list against a labelled cell grid (A..T x 1..12), applies #id patches (unknown ids/fields refused), cells spanned, deviation + snap targets, overlaps, occupancy/crowded/empty, coverage, margins, aligned edges, reading order + PNG overlay + SVG labelled + 6 guarantees + plan/check/report/text/coverage; wired opt-in `gridinspect`, demo section 117 (#sun patched to D2 SHIPS 0/0; bad GPL+out-of-canvas 2 BLOCKED; warn off-grid).
 - **Proof:** `film_gridinspect_report.json` sha256 `e83222fe…` + grid `089d26d7…` + svg `f9a12a99…` + sheet `33f1584c…` byte-identical build==skill==program.
 - **Tests:** check_v2 **1057/1057** (was 1047, 10 new; delegate count 82→83), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 3 new leads grep-verified absent (Nishan277/playwright-grid-mcp LOW-MEDIUM; jackspooner/agentcanvas MIT-per-listing LOW-MEDIUM; sshwarts/napkin LOW).
-- **Upload:** @@UPLOAD@@
+- **Upload:** main web UI 21:01-21:05, HEAD b46144e held 2,048; no 2SV; no API writes: engine 04ee6d9+proof b69d44e+root SKILL cb21992+skill SKILL 2daf9ea+docs api 118164b+skill refs 6547f8d; HEAD 6547f8d, 2,054 commits, ls-remote verified; liveboard_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
 - **Dev-10min run 77 (2026-12-10 ~20:25 +03, rotation (b) skill + (g) sweep — WORKFLOW DESCRIBE-LOGIC GATE):**
 - **Slice:** paguilar1227/workflow-canvas model (MIT per listing, contract only): `flowdesc_compile` reads a workflow canvas (cards/shapes/stickies/ink with logic roles) back as a deterministic numbered flow — decision branches, cycle members named, orphans/unreachable/dead-ends, duplicate/missing labels, longest path + flow text + PNG sheet + SVG + 6 guarantees + plan/check/report/text/coverage; wired opt-in `flowdesc`, demo section 118 (Brief→Publish 6 steps SHIPS 0/0; bad GPL+decision-gap 2 BLOCKED; warn unlabelled note).
 - **Proof:** `film_flowdesc_report.json` sha256 `c9474384…` + flow `c58bfb53…` + svg `35f6d93e…` + sheet `fce05f2a…` byte-identical build==skill==program.
 - **Tests:** check_v2 **1067/1067** (was 1057, 10 new; delegate count 83→84), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 4 new leads grep-verified absent (claudiu-deving/workflow-atlas MIT-per-listing LOW-MEDIUM; wysdshg/agent-flow, wtf403/excalidrop licence-to-verify LOW; celados/whiteboard-animation-mcp licence-not-specified LOW).
-- **Upload:** @@UPLOAD@@
+- **Upload:** main web UI 21:01-21:05, HEAD b46144e held 2,048; no 2SV; no API writes: engine 04ee6d9+proof b69d44e+root SKILL cb21992+skill SKILL 2daf9ea+docs api 118164b+skill refs 6547f8d; HEAD 6547f8d, 2,054 commits, ls-remote verified; liveboard_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
 - **Dev-10min run 78 (2026-12-10 ~20:35 +03, rotation (a) engine + (g) sweep — AUDIT: GATE-TEXT COLLAPSE):**
 - **Slice:** normalised-template scan found 75 gate `*_text` functions sharing one summary body; collapsed into `_gate_text(kind, check, plan)`, public names/docstrings kept as one-line delegates, differing summary shapes untouched. film_check.py 53,570→52,989 lines; dead_code_audit 0 dead / 0 duplicates (1,148 defs); flowdesc/checkin texts byte-identical before/after; demo section 119.
 - **Proof:** `film_gate_text_audit_report.json` sha256 `2f52ec5e…` byte-identical build==skill==program.
@@ -3745,4 +3745,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1102/1102** (was 1092, 10 new; gate-report delegates 86→87, gate-text 77→78), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (antonber/freero MIT-per-listing LOW-MEDIUM; skundu42/infinite-canvas licence-to-verify LOW).
+- **Upload:** main web UI 21:01-21:05, HEAD b46144e held 2,048; no 2SV; no API writes: engine 04ee6d9+proof b69d44e+root SKILL cb21992+skill SKILL 2daf9ea+docs api 118164b+skill refs 6547f8d; HEAD 6547f8d, 2,054 commits, ls-remote verified; liveboard_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+- **Dev-10min run 82 (2026-12-10 ~21:18 +03, rotation (a) engine + (g) sweep — PROCEDURAL VERTICAL-FILM GATE):**
+- **Slice:** kuhnhomeuk-cell/procedural-film model (MIT per listing, contract only): `vertfilm_compile` compiles asset-free vertical scenes — code-drawn shapes with velocity measured at scene start/end, tone/noise cues synthesised to real samples (peak/RMS/overlaps/overruns measured), scenes tile with per-scene frame counts, caption coverage/reading speed, silent/static named + contact-sheet PNG/SVG timeline/WAV + 6 guarantees + plan/check/report/text/coverage; wired opt-in `vertfilm`, demo section 123 (dawn film 3 scenes 6.0s 144 frames peak 0.500 captions 100% SHIPS 0/0; bad GPL+out-of-frame 2 BLOCKED; warn silent).
+- **Proof:** `film_vertfilm_report.json` sha256 `197add2f…` + film `ffb7fca9…` + svg `d70e8395…` + wav `0206333e…` + sheet `e98f5310…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1112/1112** (was 1102, 10 new; gate-report delegates 87→88, gate-text 78→79), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 1 new lead grep-verified absent (alirezarezvani/video-animatic licence-to-verify LOW-MEDIUM).
 - **Upload:** @@UPLOAD@@
