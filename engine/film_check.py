@@ -938,6 +938,21 @@ __all__ = [
     "FOLDKEY_NEAR_WARN",
     "FOLDKEY_DUP_SHARE_WARN",
     "FOLDKEY_NEAR_PAIRS_WARN",
+    # Shaping-oracle conformance gate (2026-12-10).
+    "shaping_structure",
+    "shaping_oracle_measure",
+    "shaping_oracle_diff",
+    "shapeoracle_plan",
+    "shapeoracle_check",
+    "shapeoracle_report",
+    "shapeoracle_text",
+    "shapeoracle_coverage",
+    "SHAPEORACLE_GUARANTEES",
+    "SHAPEORACLE_STATUSES",
+    "SHAPEORACLE_MAX_CASES",
+    "SHAPEORACLE_MAX_CODEPOINTS",
+    "SHAPEORACLE_MIN_CASES",
+    "SHAPEORACLE_DIFF_TOL_PX",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -30216,6 +30231,640 @@ def foldkey_coverage():
                  "note": "output re-derived, sha"}]}
 
 
+# --- Shaping-oracle conformance gate (OneFont model) -----
+# font_qa proves a font HAS the glyphs/features; nothing
+# proved the shaped result: clusters (base+marks), joining
+# segments (breaks after right-joining letters), lam-alef
+# ligature opportunities, measured advance/ink and linear
+# scaling, nor diffed a second shaper against the Pen
+# reference with a reason demanded for every difference.
+# shaping_oracle_measure is that reference: structural
+# analysis from scratch (joining classes, cluster rules)
+# + Pillow/RAQM measurement of the real bundled font,
+# with hostile-input budgets (case/codepoint caps refuse,
+# never truncate). OneFont (STUDIED 685, MIT OR Apache-2.0
+# per listing) shaping-oracle idea as executable code +
+# contract: model only, no code copied, .NET/Go excluded.
+SHAPEORACLE_GUARANTEES = (
+    ("declared", "film, source, font, cases declared"),
+    ("structure", "clusters/joining/ligatures re-derived"),
+    ("coverage", "no missing glyphs, no presentation forms"),
+    ("measure", "advance/ink sane, scaling linear, RAQM"),
+    ("diff", "candidate diffs explained or blocked"),
+    ("output", "output re-derived, sha pinned, done"),
+)
+SHAPEORACLE_STATUSES = ("completed", "failed")
+SHAPEORACLE_MAX_CASES = 64
+SHAPEORACLE_MAX_CODEPOINTS = 512
+SHAPEORACLE_MIN_CASES = 3
+SHAPEORACLE_DIFF_TOL_PX = 1.0
+# Right-joining Arabic letters: join to the previous
+# letter, never to the next -- a segment break follows.
+_SHAPE_RIGHT_JOINING = set(
+    "اأإآٱدذرزوؤةىٰ٭"
+    "ءٵٶٷٸٹٺٻټٽپٿڀځڂڃڄڅچڇڈډڊڋڌڍڎڏڐڑڒړڔڕږڗژڙ"
+    "ښڛڜڝڞڟڠڡڢڣڤڥڦڧڨڪګڬڭڮگڰڱڲڳڴ")
+_SHAPE_LAM = "ل"
+_SHAPE_ALEF = set("اأإآٱ")
+
+
+def _shape_is_mark(ch):
+    import unicodedata as _ud
+    return _ud.category(ch) in ("Mn", "Me") or \
+        0x064B <= ord(ch) <= 0x065F or ord(ch) == 0x0670
+
+
+def shaping_structure(text):
+    """Structural shaping facts for one logical-order text.
+
+    Clusters are base+following marks; joining segments
+    split after right-joining letters, hamza and spaces
+    (marks stay with their base); lam+alef pairs are
+    ligature opportunities; presentation-form codepoints
+    are listed (they must never be stored). Pure text
+    analysis -- no font, no rendering, never edits text."""
+    text = str(text or "")
+    clusters, segments, ligatures = [], [], []
+    current = ""
+    pending_break = False
+    bases = [ch for ch in text if not _shape_is_mark(ch)]
+    for ch in text:
+        if _shape_is_mark(ch) and clusters:
+            clusters[-1] += ch
+        else:
+            clusters.append(ch)
+        if pending_break and not _shape_is_mark(ch):
+            if current.strip():
+                segments.append(current.strip())
+            current = ""
+            pending_break = False
+        current += ch
+        if ch in _SHAPE_RIGHT_JOINING or ch == "ء" \
+                or ch.isspace():
+            pending_break = True
+    if current.strip():
+        segments.append(current.strip())
+    for a, b in zip(bases, bases[1:]):
+        if a == _SHAPE_LAM and b in _SHAPE_ALEF:
+            ligatures.append(a + b)
+    return {
+        "codepoints": len(text),
+        "clusters": clusters,
+        "cluster_count": len(clusters),
+        "mark_count": sum(1 for c in text
+                          if _shape_is_mark(c)),
+        "segments": segments,
+        "segment_count": len(segments),
+        "ligature_opportunities": ligatures,
+        "presentation_forms": [
+            "U+%04X" % ord(c) for c in text
+            if 0xFB50 <= ord(c) <= 0xFDFF
+            or 0xFE70 <= ord(c) <= 0xFEFF],
+        "direction": "rtl" if any(
+            0x0600 <= ord(c) <= 0x06FF for c in text)
+        else "ltr",
+    }
+
+
+def _shape_cases(cases):
+    cases = list(cases or [])
+    if len(cases) > SHAPEORACLE_MAX_CASES:
+        raise ValueError(
+            "budget: %d cases over cap %d; refused, "
+            "never truncated" % (len(cases),
+                                 SHAPEORACLE_MAX_CASES))
+    out, seen = [], set()
+    for i, case in enumerate(cases):
+        if isinstance(case, dict):
+            case_id = case.get("id")
+            text = case.get("text")
+        else:
+            case_id, text = None, case
+        if case_id is None:
+            case_id = "case-%04d" % (i + 1)
+        case_id = str(case_id)
+        if case_id in seen:
+            raise ValueError("duplicate case id %r" % case_id)
+        seen.add(case_id)
+        text = str(text or "")
+        if not text.strip():
+            raise ValueError("case %r has no text" % case_id)
+        if len(text) > SHAPEORACLE_MAX_CODEPOINTS:
+            raise ValueError(
+                "budget: case %r %d codepoints over cap "
+                "%d; refused" % (case_id, len(text),
+                                 SHAPEORACLE_MAX_CODEPOINTS))
+        out.append({"id": case_id, "text": text})
+    return out
+
+
+def shaping_oracle_measure(font_path, cases, size=64):
+    """Measure shaped Arabic cases on a real font file.
+
+    Per case: structural facts (shaping_structure),
+    missing codepoints (font_qa_probe cmap), RAQM
+    advance + ink bbox at ``size`` and advance at
+    ``2*size`` (scaling ratio ~2.0 proves linear
+    shaping, no hinting cliff). Budgets refuse hostile
+    inputs. Returns measured dict + sha256 pinning
+    cases, size and every measured number."""
+    import hashlib as _hashlib
+    import json as _json
+    size = int(size)
+    if not 8 <= size <= 256:
+        raise ValueError("size must be in [8, 256]")
+    parsed = _shape_cases(cases)
+    if not parsed:
+        raise ValueError("cases must not be empty")
+    from PIL import ImageFont, features
+    raqm = bool(features.check("raqm"))
+    font = ImageFont.truetype(str(font_path), size)
+    font2 = ImageFont.truetype(str(font_path), size * 2)
+    probe = font_qa_probe(
+        str(font_path), [c["text"] for c in parsed])
+    missing_all = set(probe["missing"])
+    entries = []
+    for case in parsed:
+        text = case["text"]
+        struct = shaping_structure(text)
+        advance = float(font.getlength(text))
+        advance2 = float(font2.getlength(text))
+        bbox = font.getbbox(text)
+        entries.append({
+            "id": case["id"], "text": text,
+            "structure": struct,
+            "missing": ["U+%04X" % ord(c) for c in text
+                        if ord(c) in missing_all],
+            "advance_px": round(advance, 4),
+            "advance_2x_px": round(advance2, 4),
+            "scale_ratio": round(
+                advance2 / advance, 6) if advance else 0.0,
+            "ink_bbox": [int(v) for v in bbox],
+            "ink_width_px": int(bbox[2] - bbox[0]),
+        })
+    measured = {
+        "status": "completed",
+        "engine": "pillow-raqm" if raqm else "pillow-basic",
+        "size": size,
+        "family": probe["family"],
+        "case_count": len(entries),
+        "total_clusters": sum(
+            e["structure"]["cluster_count"] for e in entries),
+        "total_segments": sum(
+            e["structure"]["segment_count"] for e in entries),
+        "total_ligatures": sum(len(
+            e["structure"]["ligature_opportunities"])
+            for e in entries),
+        "missing_count": sum(len(e["missing"])
+                             for e in entries),
+        "entries": entries,
+    }
+    canon = {"cases": parsed, "size": size,
+             "entries": [[e["id"], e["advance_px"],
+                          e["ink_bbox"],
+                          e["structure"]["clusters"],
+                          e["structure"]["segments"]]
+                         for e in entries]}
+    measured["sha256"] = _hashlib.sha256(_json.dumps(
+        canon, ensure_ascii=False,
+        sort_keys=True).encode("utf-8")).hexdigest()
+    return measured
+
+
+def shaping_oracle_diff(reference, candidate,
+                        tolerance_px=SHAPEORACLE_DIFF_TOL_PX):
+    """Diff a candidate shaper's entries vs the reference.
+
+    Candidate is a measured dict or entry list with
+    id + advance_px (+ optional cluster_count /
+    segment_count). Every advance drift past tolerance,
+    structural count change, missing or extra case is
+    a diff -- surfaced, never silently accepted."""
+    ref = {e["id"]: e for e in
+           (reference or {}).get("entries", [])}
+    cand_entries = candidate.get("entries", []) \
+        if isinstance(candidate, dict) else (candidate or [])
+    cand = {str(e.get("id")): e for e in cand_entries
+            if isinstance(e, dict)}
+    diffs = []
+    for case_id in sorted(set(ref) | set(cand)):
+        if case_id not in cand:
+            diffs.append({"id": case_id, "field": "case",
+                          "reference": "present",
+                          "candidate": "missing"})
+            continue
+        if case_id not in ref:
+            diffs.append({"id": case_id, "field": "case",
+                          "reference": "absent",
+                          "candidate": "extra"})
+            continue
+        r, c = ref[case_id], cand[case_id]
+        try:
+            delta = float(c.get("advance_px")) \
+                - float(r["advance_px"])
+        except (TypeError, ValueError):
+            delta = None
+        if delta is None or abs(delta) > tolerance_px:
+            diffs.append({"id": case_id,
+                          "field": "advance_px",
+                          "reference": r["advance_px"],
+                          "candidate": c.get("advance_px"),
+                          "delta": None if delta is None
+                          else round(delta, 4)})
+        for field, ref_val in (
+                ("cluster_count",
+                 r["structure"]["cluster_count"]),
+                ("segment_count",
+                 r["structure"]["segment_count"])):
+            if c.get(field) is not None \
+                    and int(c[field]) != ref_val:
+                diffs.append({"id": case_id, "field": field,
+                              "reference": ref_val,
+                              "candidate": c[field]})
+    return {"diff_count": len(diffs), "diffs": diffs,
+            "tolerance_px": float(tolerance_px)}
+
+
+def _shapeoracle_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else None
+    font = d.get("font") if isinstance(d, dict) else {}
+    font = font if isinstance(font, dict) else {}
+    cases = d.get("cases") if isinstance(d, dict) else None
+    measured = d.get("measured") if isinstance(d, dict) \
+        else {}
+    measured = measured if isinstance(measured, dict) \
+        else {}
+    candidate = d.get("candidate") if isinstance(d, dict) \
+        else None
+    reasons = d.get("diff_reasons") if isinstance(d, dict) \
+        else {}
+    reasons = reasons if isinstance(reasons, dict) else {}
+    complete = True
+    parsed = None
+    if cases:
+        try:
+            parsed = _shape_cases(cases)
+        except (ValueError, TypeError):
+            parsed = None
+    entries = measured.get("entries") \
+        if isinstance(measured.get("entries"), list) else []
+    by_id = {e.get("id"): e for e in entries
+             if isinstance(e, dict)}
+    diff = shaping_oracle_diff(measured, candidate) \
+        if candidate else {"diff_count": 0, "diffs": []}
+    facts = {
+        "case_count": len(parsed) if parsed else 0,
+        "total_clusters": measured.get("total_clusters"),
+        "total_segments": measured.get("total_segments"),
+        "total_ligatures": measured.get("total_ligatures"),
+        "missing_count": measured.get("missing_count"),
+        "engine": measured.get("engine"),
+        "family": measured.get("family"),
+        "diff_count": diff["diff_count"],
+        "sha256": measured.get("sha256")}
+    if not str(film.get("name", "") or "").strip():
+        add("shapeoracle-film-undeclared", "error",
+            "film not declared", "declare film.name",
+            "declared")
+        complete = False
+    label = source.get("label") or source.get("name") \
+        if isinstance(source, dict) else source
+    if not str(label or "").strip():
+        add("shapeoracle-source-undeclared", "error",
+            "case source not declared",
+            "declare source (corpus + date)", "declared")
+        complete = False
+    if not str(font.get("family", "") or "").strip() \
+            or not str(font.get("path", "") or "").strip():
+        add("shapeoracle-font-undeclared", "error",
+            "font family/path not declared",
+            "declare font.family and font.path", "declared")
+        complete = False
+    if not cases:
+        add("shapeoracle-cases-undeclared", "error",
+            "no shaping cases declared",
+            "declare cases [{id, text}]", "declared")
+        complete = False
+    elif parsed is None:
+        add("shapeoracle-invalid-input", "error",
+            "cases invalid or over budget (duplicate id, "
+            "empty, >%d cases / >%d codepoints)"
+            % (SHAPEORACLE_MAX_CASES,
+               SHAPEORACLE_MAX_CODEPOINTS),
+            "unique ids, real text, inside budgets",
+            "structure")
+        complete = False
+    if parsed is not None:
+        if len(parsed) < SHAPEORACLE_MIN_CASES:
+            add("shapeoracle-too-few-cases", "error",
+                "only %d case(s); shaping cannot be judged"
+                % len(parsed),
+                "declare at least %d cases"
+                % SHAPEORACLE_MIN_CASES, "structure")
+        structural_bad = []
+        for case in parsed:
+            entry = by_id.get(case["id"])
+            if entry is None or entry.get("text") \
+                    != case["text"] or entry.get(
+                        "structure") != shaping_structure(
+                            case["text"]):
+                structural_bad.append(case["id"])
+        if structural_bad or len(entries) != len(parsed):
+            add("shapeoracle-measured-mismatch", "error",
+                "shipped structure is not the re-derived "
+                "clusters/joining of the declared cases: %s"
+                % ", ".join(structural_bad[:6]),
+                "ship shaping_oracle_measure(...) verbatim",
+                "structure")
+        missing = [e["id"] for e in entries
+                   if e.get("missing")]
+        if missing:
+            add("shapeoracle-missing-glyphs", "error",
+                "missing glyphs in case(s): %s"
+                % ", ".join(missing[:6]),
+                "pick a font covering the words", "coverage")
+        pres = [e["id"] for e in entries
+                if (e.get("structure") or {}).get(
+                    "presentation_forms")]
+        if pres:
+            add("shapeoracle-presentation-forms", "error",
+                "presentation-form codepoints stored in: %s"
+                % ", ".join(pres[:6]),
+                "store logical-order Arabic", "coverage")
+        insane = []
+        for e in entries:
+            try:
+                adv = float(e.get("advance_px"))
+                ratio = float(e.get("scale_ratio"))
+                ink = float(e.get("ink_width_px"))
+            except (TypeError, ValueError):
+                insane.append(str(e.get("id")))
+                continue
+            if adv <= 0 or ink <= 0 \
+                    or ink > adv * 1.25 + 8 \
+                    or not 1.85 <= ratio <= 2.15:
+                insane.append(str(e.get("id")))
+        if insane:
+            add("shapeoracle-measure-insane", "error",
+                "advance/ink/scale insane in: %s"
+                % ", ".join(insane[:6]),
+                "measure the real font with RAQM", "measure")
+        if measured.get("engine") != "pillow-raqm":
+            add("shapeoracle-engine-not-raqm", "warning",
+                "engine %r is not RAQM; Arabic joins may "
+                "be unshaped" % measured.get("engine"),
+                "measure with Pillow+RAQM", "measure")
+        if candidate:
+            unexplained = [x for x in diff["diffs"]
+                           if not str(reasons.get(
+                               x["id"], "") or "").strip()]
+            explained = [x for x in diff["diffs"]
+                         if x not in unexplained]
+            if unexplained:
+                add("shapeoracle-diff-unexplained", "error",
+                    "%d candidate diff(s) with no reason: %s"
+                    % (len(unexplained), ", ".join(
+                        "%s.%s" % (x["id"], x["field"])
+                        for x in unexplained[:6])),
+                    "explain every shaper diff or fix it",
+                    "diff")
+            if explained:
+                add("shapeoracle-diff-explained", "warning",
+                    "%d candidate diff(s) explained: %s"
+                    % (len(explained), ", ".join(
+                        "%s.%s" % (x["id"], x["field"])
+                        for x in explained[:6])),
+                    "keep the reason with the bundle", "diff")
+        # sha re-derived from shipped entries + cases.
+        import hashlib as _hashlib
+        import json as _json
+        try:
+            canon = {"cases": parsed,
+                     "size": measured.get("size"),
+                     "entries": [[e["id"], e["advance_px"],
+                                  e["ink_bbox"],
+                                  e["structure"]["clusters"],
+                                  e["structure"]["segments"]]
+                                 for e in entries]}
+            expect = _hashlib.sha256(_json.dumps(
+                canon, ensure_ascii=False,
+                sort_keys=True).encode("utf-8")).hexdigest()
+        except (KeyError, TypeError):
+            expect = None
+        if measured.get("sha256") != expect:
+            add("shapeoracle-sha-mismatch", "error",
+                "sha256 does not pin cases+measurements",
+                "pin the exact shipped bundle", "output")
+            complete = False
+    statuses = []
+    for status in (d.get("status") if isinstance(d, dict)
+                   else None, measured.get("status")):
+        if status is not None and status not in statuses:
+            statuses.append(status)
+    if not statuses:
+        statuses = [None]
+    for status in statuses:
+        if status not in SHAPEORACLE_STATUSES:
+            add("shapeoracle-status-unknown", "error",
+                "job status %r is not completed/failed"
+                % (status,),
+                "report the job status honestly", "output")
+            complete = False
+        elif status == "failed":
+            add("shapeoracle-output-failed", "error",
+                "the shaping-oracle job failed",
+                "fix the job before shipping", "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _shapeoracle_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "shapeoracle-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with "
+                           "no reason" % (code,),
+                "hint": "accept only with exact code + "
+                        "reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "shapeoracle-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no "
+                           "finding" % (code,),
+                "hint": "accept only a finding actually "
+                        "raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _shapeoracle_evaluate(d):
+    raw, complete, verified, facts = \
+        _shapeoracle_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) \
+        else []
+    accepted = accepted if isinstance(accepted, list) \
+        else []
+    final, waived = _shapeoracle_apply_accepted(
+        raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _shapeoracle_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError(
+            "shapeoracle bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    font = d.get("font") if isinstance(d.get("font"), dict) \
+        else {}
+    measured = dict(d.get("measured") or {})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": d.get("source"),
+            "font": {"family": font.get("family"),
+                     "path": font.get("path")},
+            "cases": d.get("cases"),
+            "measured": measured,
+            "candidate": d.get("candidate"),
+            "diff_reasons": d.get("diff_reasons") or {},
+            "status": d.get("status",
+                            measured.get("status")),
+            "accepted": accepted}
+
+
+def shapeoracle_plan(d):
+    """Plan the shaping-oracle conformance gate (OneFont
+    model -- model only, no code copied). ``d`` is
+    {"film": {"name"}, "source": <label>, "font":
+    {"family", "path"}, "cases": [{"id", "text"}],
+    "measured": <shaping_oracle_measure output>,
+    "candidate": <optional second shaper entries>,
+    "diff_reasons": {case_id: reason}, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification (structure, coverage,
+    measure, diffs and sha re-derived)."""
+    normalised = _shapeoracle_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _shapeoracle_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "shapeoracle", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "shapeoracle_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "shapeoracle_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def shapeoracle_check(plan):
+    """Validate a :func:`shapeoracle_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "shapeoracle":
+        raise ValueError("not a shapeoracle_plan dict")
+    findings, waived, complete, verified, facts = \
+        _shapeoracle_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "shapeoracle_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "shapeoracle_verified": verified,
+            "facts": facts,
+            "coverage": shapeoracle_coverage()}
+
+
+def shapeoracle_report(plan):
+    """Gate result + per-code counts for one job."""
+    result = shapeoracle_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = shapeoracle_text(plan)
+    return result
+
+
+def shapeoracle_text(plan):
+    """One-line summary + one line per finding."""
+    result = shapeoracle_check(plan)
+    lines = ["shapeoracle: %d error(s), %d warning(s), "
+             "shapeoracle_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["shapeoracle_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def shapeoracle_coverage():
+    """The six shapeoracle guarantees, all enforced, plus
+    honest pipeline coverage: shaping_oracle_measure
+    structures and measures the real font; rendering the
+    type and judging explained diffs stays human work."""
+    return {"total": len(SHAPEORACLE_GUARANTEES),
+            "enforced": len(SHAPEORACLE_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in SHAPEORACLE_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, source, font, cases"},
+                {"stage": "structure", "status": "covered",
+                 "note": "clusters/joining re-derived"},
+                {"stage": "coverage", "status": "covered",
+                 "note": "cmap missing + presentation"},
+                {"stage": "measure", "status": "covered",
+                 "note": "RAQM advance/ink/scale"},
+                {"stage": "diff", "status": "covered",
+                 "note": "candidate diffs need reasons"},
+                {"stage": "output", "status": "covered",
+                 "note": "output re-derived, sha"}]}
+
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -30270,7 +30919,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      phoneme=None, handtime=None,
                      codeswitch=None, notation=None,
                      cueseg=None, diactag=None,
-                     avsync=None, foldkey=None):
+                     avsync=None, foldkey=None,
+                     shapeoracle=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -31772,6 +32422,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if shapeoracle is not None:
+        bundle = shapeoracle
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "shapeoracle must be a dict with a plan")
+        for finding in shapeoracle_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "shapeoracle", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -31831,7 +32494,8 @@ def check_report(board, layers=(), shot_tests=None,
                  phoneme=None, handtime=None,
                  codeswitch=None, notation=None,
                  cueseg=None, diactag=None,
-                     avsync=None, foldkey=None) -> dict:
+                     avsync=None, foldkey=None,
+                     shapeoracle=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -31916,7 +32580,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 notation=notation, cueseg=cueseg,
                                 diactag=diactag,
                                 avsync=avsync,
-                                foldkey=foldkey)
+                                foldkey=foldkey,
+                                shapeoracle=shapeoracle)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

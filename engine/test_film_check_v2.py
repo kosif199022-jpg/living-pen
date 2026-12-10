@@ -14081,6 +14081,212 @@ def test_foldkey_exports_and_wiring():
             foldkey={"text": "x"})
 
 
+_SHAPEORACLE_CASES_T = [
+    {"id": "dua-1",
+     "text": "اللَّهُمَّ اشْرَحْ لِي صَدْرِي"},
+    {"id": "shahada", "text": "لا إله إلا الله"},
+    {"id": "basmala",
+     "text": "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"},
+    {"id": "rabb",
+     "text": "يَا رَبِّ ارزقني راحة البال"},
+]
+
+
+def _shapeoracle_font_t():
+    return os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "fonts", "Amiri-Bold.ttf")
+
+
+def _shapeoracle_good_t(cases=None, **over):
+    from film_check import shaping_oracle_measure
+    cases = _SHAPEORACLE_CASES_T if cases is None else cases
+    bundle = {"film": {"name": "dua-reel-v1"},
+              "source": "dua corpus 2026-12-10",
+              "font": {"family": "Amiri Bold",
+                       "path": "fonts/Amiri-Bold.ttf"},
+              "cases": cases,
+              "measured": shaping_oracle_measure(
+                  _shapeoracle_font_t(), cases),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    return bundle
+
+
+def test_shapeoracle_structure_clusters_joining():
+    from film_check import shaping_structure
+    st = shaping_structure("اللَّهُمَّ اشْرَحْ")
+    assert st["direction"] == "rtl"
+    assert st["clusters"][2] == "لَّ"
+    assert st["mark_count"] == 8
+    assert st["segments"] == ["ا", "للَّهُمَّ", "ا",
+                              "شْرَ", "حْ"]
+    assert st["presentation_forms"] == []
+
+
+def test_shapeoracle_structure_ligature_and_forms():
+    from film_check import shaping_structure
+    st = shaping_structure("لا إله إلا الله")
+    assert st["ligature_opportunities"] == ["لا", "لا"]
+    assert st["segment_count"] == 7
+    pres = shaping_structure("ﷲ")
+    assert pres["presentation_forms"] == ["U+FDF2"]
+
+
+def test_shapeoracle_measure_real_font():
+    from film_check import shaping_oracle_measure
+    m = shaping_oracle_measure(
+        _shapeoracle_font_t(), _SHAPEORACLE_CASES_T)
+    assert m["engine"] == "pillow-raqm"
+    assert m["case_count"] == 4
+    assert m["missing_count"] == 0
+    assert m["total_ligatures"] == 2
+    for e in m["entries"]:
+        assert e["advance_px"] > 0
+        assert 1.85 <= e["scale_ratio"] <= 2.15
+        assert e["ink_width_px"] > 0
+
+
+def test_shapeoracle_budgets_refuse():
+    from film_check import shaping_oracle_measure
+    _raises(ValueError, "budget",
+            shaping_oracle_measure,
+            _shapeoracle_font_t(),
+            [{"id": "c%d" % i, "text": "يا رب"}
+             for i in range(65)])
+    _raises(ValueError, "budget",
+            shaping_oracle_measure,
+            _shapeoracle_font_t(),
+            [{"id": "big", "text": "ب" * 513}])
+    _raises(ValueError, "duplicate case id",
+            shaping_oracle_measure,
+            _shapeoracle_font_t(),
+            [{"id": "a", "text": "يا رب"},
+             {"id": "a", "text": "يا رب"}])
+    _raises(ValueError, "size",
+            shaping_oracle_measure,
+            _shapeoracle_font_t(),
+            _SHAPEORACLE_CASES_T, 4)
+
+
+def test_shapeoracle_diff_surfaces_changes():
+    from film_check import (shaping_oracle_diff,
+                            shaping_oracle_measure)
+    m = shaping_oracle_measure(
+        _shapeoracle_font_t(), _SHAPEORACLE_CASES_T)
+    same = [{"id": e["id"], "advance_px": e["advance_px"]}
+            for e in m["entries"]]
+    assert shaping_oracle_diff(m, same)["diff_count"] == 0
+    changed = [dict(x) for x in same]
+    changed[0]["advance_px"] += 5.0
+    changed[1]["cluster_count"] = 99
+    del changed[3]
+    diff = shaping_oracle_diff(m, changed)
+    assert diff["diff_count"] == 3
+    assert {d["field"] for d in diff["diffs"]} == {
+        "advance_px", "cluster_count", "case"}
+
+
+def test_shapeoracle_sha_stable_and_sensitive():
+    from film_check import shaping_oracle_measure
+    a = shaping_oracle_measure(
+        _shapeoracle_font_t(), _SHAPEORACLE_CASES_T)
+    b = shaping_oracle_measure(
+        _shapeoracle_font_t(), list(_SHAPEORACLE_CASES_T))
+    assert a["sha256"] == b["sha256"]
+    changed = [dict(x) for x in _SHAPEORACLE_CASES_T]
+    changed[3]["text"] = "يا رب ارزقني راحة القلب"
+    assert shaping_oracle_measure(
+        _shapeoracle_font_t(),
+        changed)["sha256"] != a["sha256"]
+
+
+def test_shapeoracle_good_ships_ready():
+    from film_check import (shapeoracle_check,
+                            shapeoracle_plan)
+    result = shapeoracle_check(
+        shapeoracle_plan(_shapeoracle_good_t()))
+    assert result["ok"] is True
+    assert result["warnings"] == 0
+    assert result["shapeoracle_ready"] is True
+    assert result["shapeoracle_verified"] is True
+    assert result["facts"]["case_count"] == 4
+
+
+def test_shapeoracle_bad_blocks_seven():
+    import copy as _copy
+    from film_check import (shapeoracle_check,
+                            shapeoracle_plan,
+                            shaping_oracle_measure)
+    measured = _copy.deepcopy(shaping_oracle_measure(
+        _shapeoracle_font_t(), _SHAPEORACLE_CASES_T))
+    measured["entries"][0]["structure"][
+        "segment_count"] = 1
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    candidate = [{"id": e["id"],
+                  "advance_px": e["advance_px"] + (
+                      12.0 if e["id"] == "dua-1" else 0.0)}
+                 for e in measured["entries"]]
+    result = shapeoracle_check(shapeoracle_plan(
+        _shapeoracle_good_t(
+            measured=measured, film={"name": ""},
+            source="",
+            font={"family": "", "path": ""},
+            candidate=candidate)))
+    codes = {f["code"] for f in result["findings"]}
+    assert result["errors"] == 7, result
+    assert "shapeoracle-diff-unexplained" in codes
+    assert "shapeoracle-measured-mismatch" in codes
+    assert result["shapeoracle_ready"] is False
+
+
+def test_shapeoracle_warn_explained_diff():
+    from film_check import (shapeoracle_check,
+                            shapeoracle_plan,
+                            shaping_oracle_measure)
+    measured = shaping_oracle_measure(
+        _shapeoracle_font_t(), _SHAPEORACLE_CASES_T)
+    candidate = [{"id": e["id"],
+                  "advance_px": e["advance_px"] + (
+                      3.5 if e["id"] == "dua-1" else 0.0)}
+                 for e in measured["entries"]]
+    result = shapeoracle_check(shapeoracle_plan(
+        _shapeoracle_good_t(
+            measured=measured, candidate=candidate,
+            diff_reasons={"dua-1": "candidate hints"})))
+    assert result["ok"] is True
+    assert {f["code"] for f in result["findings"]} == {
+        "shapeoracle-diff-explained"}
+    assert result["shapeoracle_ready"] is False
+
+
+def test_shapeoracle_exports_and_wiring():
+    from film_check import (SHAPEORACLE_GUARANTEES,
+                            SHAPEORACLE_MAX_CASES,
+                            SHAPEORACLE_STATUSES,
+                            shapeoracle_plan)
+    assert [g[0] for g in SHAPEORACLE_GUARANTEES] == [
+        "declared", "structure", "coverage", "measure",
+        "diff", "output"]
+    assert SHAPEORACLE_STATUSES == ("completed", "failed")
+    assert SHAPEORACLE_MAX_CASES == 64
+    good = {"plan": shapeoracle_plan(
+        _shapeoracle_good_t())}
+    report = check_report(_rel_board(), shapeoracle=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": shapeoracle_plan(_shapeoracle_good_t(
+        film={"name": ""}, source=""))}
+    wired = check_report(_rel_board(), shapeoracle=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "shapeoracle"
+               for f in wired["findings"])
+    _raises(ValueError, "shapeoracle must be a dict "
+            "with a plan", check_report, _rel_board(),
+            shapeoracle={"text": "x"})
+
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

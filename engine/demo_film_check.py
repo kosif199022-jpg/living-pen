@@ -393,6 +393,12 @@ from film_check import (
     foldkey_report,
     foldkey_text,
     FOLDKEY_GUARANTEES,
+    shaping_oracle_measure,
+    shapeoracle_plan,
+    shapeoracle_check,
+    shapeoracle_report,
+    shapeoracle_text,
+    SHAPEORACLE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -12465,6 +12471,157 @@ def _draw_foldkey_sheet(good, bad):
 
 
 
+_SHAPEORACLE_CASES = [
+    {"id": "dua-1",
+     "text": "اللَّهُمَّ اشْرَحْ لِي صَدْرِي"},
+    {"id": "shahada", "text": "لا إله إلا الله"},
+    {"id": "basmala",
+     "text": "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"},
+    {"id": "rabb",
+     "text": "يَا رَبِّ ارزقني راحة البال"},
+]
+
+
+def _shapeoracle_font_path():
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(here, "fonts", "Amiri-Bold.ttf")
+
+
+def _shapeoracle_bundle(cases=None, measured=None,
+                        film=None, source=None, font=None,
+                        candidate=None, diff_reasons=None):
+    cases = _SHAPEORACLE_CASES if cases is None else cases
+    if measured is None:
+        measured = shaping_oracle_measure(
+            _shapeoracle_font_path(), cases)
+    return {"film": film or {"name": "dua-reel-v1"},
+            "source": ("dua corpus 2026-12-10"
+                       if source is None else source),
+            "font": font or {"family": "Amiri Bold",
+                             "path": "fonts/Amiri-Bold.ttf"},
+            "cases": cases,
+            "measured": measured,
+            "candidate": candidate,
+            "diff_reasons": diff_reasons or {},
+            "status": measured.get("status"),
+            "accepted": []}
+
+
+def good_shapeoracle():
+    """4 real cases on bundled Amiri-Bold + RAQM:
+    clusters/joining re-derived, 0 missing, scale ~2.0.
+    SHIPS."""
+    return {"plan": shapeoracle_plan(
+        _shapeoracle_bundle())}
+
+
+def bad_shapeoracle():
+    """Seven errors: film/source/font undeclared,
+    tampered structure, unexplained candidate diff,
+    tampered sha, failed."""
+    measured = copy.deepcopy(shaping_oracle_measure(
+        _shapeoracle_font_path(), _SHAPEORACLE_CASES))
+    measured["entries"][0]["structure"][
+        "segment_count"] = 1
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    candidate = [{"id": e["id"],
+                  "advance_px": e["advance_px"] + (
+                      12.0 if e["id"] == "dua-1" else 0.0)}
+                 for e in measured["entries"]]
+    return {"plan": shapeoracle_plan(_shapeoracle_bundle(
+        measured=measured, film={"name": ""}, source="",
+        font={"family": "", "path": ""},
+        candidate=candidate))}
+
+
+def warn_shapeoracle():
+    """One warning, still ships: candidate advance diff
+    on dua-1 explained (different hinting)."""
+    measured = shaping_oracle_measure(
+        _shapeoracle_font_path(), _SHAPEORACLE_CASES)
+    candidate = [{"id": e["id"],
+                  "advance_px": e["advance_px"] + (
+                      3.5 if e["id"] == "dua-1" else 0.0)}
+                 for e in measured["entries"]]
+    return {"plan": shapeoracle_plan(_shapeoracle_bundle(
+        measured=measured, candidate=candidate,
+        diff_reasons={"dua-1": "candidate shaper hints "
+                               "at 64px; structure same"}))}
+
+
+def _draw_shapeoracle_sheet(good, bad):
+    """Advance bars + segment counts per case and the
+    guarantee checklist, good vs bad. The Arabic itself
+    is rendered shaped (Amiri+RAQM) on the good panel;
+    ids/labels stay Latin for legibility."""
+    panel_w, panel_h = 540, 760
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    amiri = _kinetic_font(30)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        plan = bundle["plan"]
+        measured = plan["measured"]
+        tx = x0 + 40
+        y = 84
+        d.text((tx, y),
+               "cases %d  clusters %d  segments %d"
+               % (measured["case_count"],
+                  measured["total_clusters"],
+                  measured["total_segments"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "ligatures %d  missing %d  engine %s"
+               % (measured["total_ligatures"],
+                  measured["missing_count"],
+                  measured["engine"]),
+               fill=(40, 40, 40))
+        y += 36
+        for entry in measured["entries"]:
+            if amiri is not None and i == 0:
+                d.text((x0 + panel_w - 40, y),
+                       entry["text"], font=amiri,
+                       fill=(30, 30, 30), anchor="ra")
+                y += 52
+            bar_w = int(entry["advance_px"] / 2)
+            d.rectangle([tx, y, tx + bar_w, y + 16],
+                        fill=(46, 160, 67) if i == 0
+                        else (200, 120, 20))
+            d.text((tx + bar_w + 10, y + 1),
+                   "%s %.0fpx seg %d"
+                   % (entry["id"], entry["advance_px"],
+                      entry["structure"]["segment_count"]),
+                   fill=(40, 40, 40))
+            y += 26
+        y += 10
+        result = shapeoracle_check(plan)
+        for name, _desc in SHAPEORACLE_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 22
+        y += 8
+        for f in result["findings"][:7]:
+            line = "[%s] %s" % (f["code"], f["message"])
+            d.text((tx, y), line[:80],
+                   fill=(120, 40, 30))
+            y += 22
+    return sheet_img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -17686,6 +17843,80 @@ def main():
         OUT_DIR, "film_foldkey_sheet.png")
     fk_sheet_img.save(fk_sheet_path)
     print("foldkey sheet:", fk_sheet_path)
+    # Section 86: the shaping-oracle conformance gate
+    # (OneFont model) -- 4 real cases on bundled
+    # Amiri-Bold + RAQM SHIPS; undeclared/tampered/
+    # unexplained-diff job blocks; explained candidate
+    # diff ships with a warning.
+    so_good = good_shapeoracle()
+    so_bad = bad_shapeoracle()
+    so_warn = warn_shapeoracle()
+    print(shapeoracle_text(so_good["plan"]))
+    print()
+    print(shapeoracle_text(so_bad["plan"]))
+    print()
+    print(shapeoracle_text(so_warn["plan"]))
+    print()
+    so_good_result = shapeoracle_check(so_good["plan"])
+    assert so_good_result["ok"] is True
+    assert so_good_result["warnings"] == 0
+    assert so_good_result["shapeoracle_ready"] is True
+    assert so_good_result["complete"] is True
+    assert so_good_result["shapeoracle_verified"] is True
+    assert (so_good_result["coverage"]["total"],
+            so_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    so_measured = so_good["plan"]["measured"]
+    assert so_measured["case_count"] == 4
+    assert so_measured["missing_count"] == 0
+    assert so_measured["engine"] == "pillow-raqm"
+    assert so_measured["total_ligatures"] == 2
+    assert all(1.85 <= e["scale_ratio"] <= 2.15
+               for e in so_measured["entries"])
+    assert so_measured["entries"][1]["structure"][
+        "ligature_opportunities"] == ["لا", "لا"]
+    so_bad_result = shapeoracle_check(so_bad["plan"])
+    assert so_bad_result["errors"] == 7, so_bad_result
+    assert so_bad_result["shapeoracle_ready"] is False
+    so_warn_result = shapeoracle_check(so_warn["plan"])
+    assert so_warn_result["ok"] is True
+    assert so_warn_result["warnings"] == 1, so_warn_result
+    assert {f["code"] for f in so_warn_result["findings"]} \
+        == {"shapeoracle-diff-explained"}
+    assert so_warn_result["shapeoracle_ready"] is False
+    so_wired = check_report(board, layers,
+                            shapeoracle=so_good)
+    assert so_wired["passed"] and so_wired["errors"] == 0
+    so_wired_bad = check_report(board, layers,
+                                shapeoracle=so_bad)
+    assert not so_wired_bad["passed"] \
+        and so_wired_bad["errors"] == 7
+    assert all(f["rule"] == "shapeoracle"
+               for f in so_wired_bad["findings"])
+    so_reports = {
+        "good": shapeoracle_report(so_good["plan"]),
+        "bad": shapeoracle_report(so_bad["plan"]),
+        "warn": shapeoracle_report(so_warn["plan"]),
+    }
+    so_report_path = os.path.join(
+        OUT_DIR, "film_shapeoracle_report.json")
+    with open(so_report_path, "w", encoding="utf-8") as fh:
+        json.dump(so_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("shapeoracle report:", so_report_path)
+    so_cases_path = os.path.join(
+        OUT_DIR, "film_shapeoracle_cases.json")
+    with open(so_cases_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": so_measured,
+                   "warn": so_warn["plan"]["measured"],
+                   "bad": so_bad["plan"]["measured"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("shapeoracle cases:", so_cases_path)
+    so_sheet_img = _draw_shapeoracle_sheet(so_good, so_bad)
+    so_sheet_path = os.path.join(
+        OUT_DIR, "film_shapeoracle_sheet.png")
+    so_sheet_img.save(so_sheet_path)
+    print("shapeoracle sheet:", so_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -17857,7 +18088,10 @@ def main():
                  av_sheet_path,
                  fk_report_path,
                  fk_index_path,
-                 fk_sheet_path):
+                 fk_sheet_path,
+                 so_report_path,
+                 so_cases_path,
+                 so_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
