@@ -11917,6 +11917,167 @@ def test_penfill_wired_and_constants():
             penfill={"segments": []})
 
 
+def _wordcaps_good_t(speech=None):
+    from film_check import caption_doc_render
+    words = [("اللهم", 0.40, 0.85), ("اشرح", 0.90, 1.30),
+             ("صدرى", 1.35, 1.75), ("ويسر", 2.40, 2.80),
+             ("لي", 2.85, 3.05), ("أمري", 3.10, 3.55),
+             ("واحلل", 4.60, 5.05), ("عقدة", 5.10, 5.50),
+             ("من", 5.55, 5.75), ("لساني", 5.80, 6.30)]
+    speech = [(0.38, 1.78), (2.38, 3.58), (4.58, 6.32)] \
+        if speech is None else speech
+    edits = [{"id": "w0003", "word": "صدري"}]
+    return {"film": {"name": "dua-reel-v3"},
+            "source": {"timings": "faster-whisper",
+                       "word_timings": words,
+                       "speech_segments": speech,
+                       "edits": edits},
+            "measured": caption_doc_render(words, speech,
+                                           edits),
+            "accepted": []}
+
+
+def test_wordcaps_doc_stable_ids_and_merge():
+    from film_check import caption_doc_build
+    doc = caption_doc_build(
+        [("اللهم", 0.4, 0.85), ("اشرح", 0.9, 1.3)],
+        [(1.0, 1.4), (0.3, 1.1), (3.0, 3.5)])
+    assert [w["id"] for w in doc["words"]] == ["w0001",
+                                               "w0002"]
+    assert doc["speech_segments"] == [
+        {"start_s": 0.3, "end_s": 1.4},
+        {"start_s": 3.0, "end_s": 3.5}]
+    _raises(ValueError, "non-overlapping", caption_doc_build,
+            [("أ", 0.0, 1.0), ("ب", 0.5, 1.5)])
+    _raises(ValueError, ">=1 word", caption_doc_build, [])
+
+
+def test_wordcaps_apply_audit_and_no_mutation():
+    from film_check import caption_doc_apply, caption_doc_build
+    doc = caption_doc_build([("صدرى", 1.35, 1.75),
+                             ("ويسر", 2.40, 2.80)])
+    out = caption_doc_apply(doc, [{"id": "w0001",
+                                   "word": "صدري",
+                                   "end_s": 1.80}])
+    assert out["audit"] == [
+        {"id": "w0001", "field": "word",
+         "before": "صدرى", "after": "صدري"},
+        {"id": "w0001", "field": "end_s",
+         "before": 1.75, "after": 1.8}]
+    assert out["changed_ids"] == ["w0001"]
+    assert out["unchanged_count"] == 1
+    assert doc["words"][0]["word"] == "صدرى"
+
+
+def test_wordcaps_apply_invalid_raises():
+    from film_check import caption_doc_apply, caption_doc_build
+    doc = caption_doc_build([("اللهم", 0.4, 0.85),
+                             ("اشرح", 0.9, 1.3)])
+    _raises(ValueError, "unknown word id", caption_doc_apply,
+            doc, [{"id": "w9999", "word": "x"}])
+    _raises(ValueError, "duplicate edit", caption_doc_apply,
+            doc, [{"id": "w0001", "word": "يا"},
+                  {"id": "w0001", "word": "رب"}])
+    _raises(ValueError, "changes nothing", caption_doc_apply,
+            doc, [{"id": "w0001", "word": "اللهم"}])
+    _raises(ValueError, "break word order", caption_doc_apply,
+            doc, [{"id": "w0001", "end_s": 1.0}])
+
+
+def test_wordcaps_coverage_tolerance():
+    from film_check import caption_doc_render
+    m = caption_doc_render(
+        [("اللهم", 0.40, 0.85), ("اشرح", 0.90, 1.30)],
+        [(0.38, 1.32), (2.0, 2.6)])
+    cov = m["coverage"]
+    # Breath gaps (<=0.15 s) tolerated; the 0.6 s speech
+    # tail with no caption is uncovered, exactly.
+    assert cov["uncovered_s"] == 0.6
+    assert cov["max_uncovered_span_s"] == 0.6
+    assert cov["speech_total_s"] == 1.54
+
+
+def test_wordcaps_good_ready():
+    from film_check import wordcaps_check, wordcaps_plan
+    result = wordcaps_check(wordcaps_plan(_wordcaps_good_t()))
+    assert result["ok"] and result["errors"] == 0
+    assert result["wordcaps_ready"] is True
+    assert result["wordcaps_verified"] is True
+    assert result["facts"]["changed_ids"] == ["w0003"]
+    assert result["facts"]["uncovered_ratio"] == 0.0
+
+
+def test_wordcaps_bad_blocked():
+    import copy
+    from film_check import wordcaps_check, wordcaps_plan
+    d = _wordcaps_good_t(
+        speech=[(0.38, 1.78), (2.38, 3.58), (4.58, 6.32),
+                (7.0, 9.0)])
+    d["film"] = {"name": ""}
+    d["source"] = dict(d["source"], timings="")
+    d["measured"] = copy.deepcopy(d["measured"])
+    d["measured"]["doc"]["words"][0]["word"] = "يا رب"
+    d["measured"]["audit"] = []
+    d["measured"]["changed_ids"] = []
+    d["measured"]["vtt"] = "WEBVTT\n"
+    d["measured"]["sha256"] = "0" * 64
+    d["measured"]["status"] = "failed"
+    result = wordcaps_check(wordcaps_plan(d))
+    assert result["errors"] == 8, result["findings"]
+    assert result["wordcaps_ready"] is False
+
+
+def test_wordcaps_warn_gap():
+    from film_check import wordcaps_check, wordcaps_plan
+    result = wordcaps_check(wordcaps_plan(_wordcaps_good_t(
+        speech=[(0.38, 1.78), (2.38, 3.58), (4.58, 6.32),
+                (6.60, 6.95)])))
+    assert result["ok"] is True
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "wordcaps-speech-gap"
+    assert result["wordcaps_ready"] is False
+
+
+def test_wordcaps_tamper_blocked():
+    import copy
+    from film_check import wordcaps_check, wordcaps_plan
+    d = _wordcaps_good_t()
+    d["measured"] = copy.deepcopy(d["measured"])
+    # Silent extra edit not in the audit.
+    d["measured"]["doc"]["words"][3]["word"] = "وسهل"
+    result = wordcaps_check(wordcaps_plan(d))
+    codes = {f["code"] for f in result["findings"]}
+    assert "wordcaps-document-bad" in codes
+    assert result["wordcaps_ready"] is False
+    # Coverage numbers claimed, not measured.
+    d = _wordcaps_good_t()
+    d["measured"] = copy.deepcopy(d["measured"])
+    d["measured"]["coverage"] = dict(
+        d["measured"]["coverage"], uncovered_s=9.9)
+    result = wordcaps_check(wordcaps_plan(d))
+    codes = {f["code"] for f in result["findings"]}
+    assert "wordcaps-coverage-bad" in codes
+
+
+def test_wordcaps_wired_and_constants():
+    from film_check import (WORDCAPS_GUARANTEES,
+                            WORDCAPS_STATUSES,
+                            WORDCAPS_UNCOVERED_MAX,
+                            wordcaps_plan)
+    assert [g[0] for g in WORDCAPS_GUARANTEES] == [
+        "declared", "document", "edits", "coverage",
+        "render", "output"]
+    assert WORDCAPS_STATUSES == ("completed", "failed")
+    assert WORDCAPS_UNCOVERED_MAX == 0.10
+    good = {"plan": wordcaps_plan(_wordcaps_good_t())}
+    report = check_report(_rel_board(), wordcaps=good)
+    assert report["passed"] and report["errors"] == 0
+    _raises(ValueError, "wordcaps must be a dict "
+            "with a plan", check_report, _rel_board(),
+            wordcaps={"doc": {}})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

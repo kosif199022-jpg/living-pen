@@ -327,6 +327,12 @@ from film_check import (
     penfill_report,
     penfill_text,
     PENFILL_GUARANTEES,
+    caption_doc_render,
+    wordcaps_plan,
+    wordcaps_check,
+    wordcaps_report,
+    wordcaps_text,
+    WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -10674,6 +10680,151 @@ def _draw_penfill_sheet(good, bad):
     return sheet_img
 
 
+def _wordcaps_words():
+    # ASR heard صدري as صدرى (w0003) -- the one-word typo
+    # the editable intermediate exists to fix.
+    return [("اللهم", 0.40, 0.85), ("اشرح", 0.90, 1.30),
+            ("صدرى", 1.35, 1.75), ("ويسر", 2.40, 2.80),
+            ("لي", 2.85, 3.05), ("أمري", 3.10, 3.55),
+            ("واحلل", 4.60, 5.05), ("عقدة", 5.10, 5.50),
+            ("من", 5.55, 5.75), ("لساني", 5.80, 6.30)]
+
+
+def _wordcaps_speech(extra=()):
+    return [(0.38, 1.78), (2.38, 3.58), (4.58, 6.32)] \
+        + list(extra)
+
+
+def _wordcaps_bundle(film=None, timings_label=None,
+                     speech=None, measured=None):
+    words = _wordcaps_words()
+    speech = _wordcaps_speech() if speech is None else speech
+    edits = [{"id": "w0003", "word": "صدري"}]
+    if measured is None:
+        measured = caption_doc_render(words, speech, edits)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": {
+                "timings": ("faster-whisper word timestamps"
+                            if timings_label is None
+                            else timings_label),
+                "word_timings": words,
+                "speech_segments": speech,
+                "edits": edits},
+            "measured": measured, "accepted": []}
+
+
+def good_wordcaps():
+    """One typo fixed in the editable document, audit names
+    w0003 صدرى->صدري, 9 words untouched, speech fully
+    covered, VTT recompiled verbatim. SHIPS."""
+    return {"plan": wordcaps_plan(_wordcaps_bundle())}
+
+
+def bad_wordcaps():
+    """Eight errors: film undeclared, source undeclared,
+    document tampered, audit wiped, 31.5% of speech
+    uncovered, VTT not the recompile, sha mismatch, job
+    failed."""
+    import copy as _copy
+    speech = _wordcaps_speech(extra=[(7.0, 9.0)])
+    measured = _copy.deepcopy(caption_doc_render(
+        _wordcaps_words(), speech,
+        [{"id": "w0003", "word": "صدري"}]))
+    measured["doc"]["words"][0]["word"] = "يا رب"
+    measured["audit"] = []
+    measured["changed_ids"] = []
+    measured["vtt"] = "WEBVTT\n"
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    return {"plan": wordcaps_plan(_wordcaps_bundle(
+        film={"name": ""}, timings_label="",
+        speech=speech, measured=measured))}
+
+
+def warn_wordcaps():
+    """One warning, still ships: a 0.35 s speech tail has
+    no caption (7.5% uncovered), ready=False."""
+    return {"plan": wordcaps_plan(_wordcaps_bundle(
+        speech=_wordcaps_speech(extra=[(6.60, 6.95)])))}
+
+
+def _draw_wordcaps_sheet(good, bad):
+    """Speech timeline: VAD segments, word blocks (edited
+    word burgundy), uncovered speech red, + checklist."""
+    panel_w, panel_h = 540, 760
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"), (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        plan = bundle["plan"]
+        doc = plan["measured"]["doc"]
+        speech = plan["source"]["speech_segments"]
+        t_max = max([s[1] for s in speech]
+                    + [w["end_s"] for w in doc["words"]]) + 0.3
+        tx, tw = x0 + 30, panel_w - 60
+
+        def px(t):
+            return tx + tw * t / t_max
+
+        d.text((tx, 84), "speech (VAD)", fill=(40, 40, 40))
+        for start, end in speech:
+            d.rectangle([px(start), 108, px(end), 132],
+                        fill=(150, 190, 160))
+        cov = plan["measured"]["coverage"]
+        for start, end in cov["uncovered_spans"]:
+            if end - start > 0.15:
+                d.rectangle([px(start), 108, px(end), 132],
+                            fill=(200, 60, 50))
+        d.text((tx, 152), "caption words (edited = burgundy)",
+               fill=(40, 40, 40))
+        changed = set(plan["measured"]["changed_ids"])
+        for w in doc["words"]:
+            fill = (120, 30, 40) if w["id"] in changed \
+                else (70, 90, 130)
+            d.rectangle([px(w["start_s"]), 176,
+                         px(w["end_s"]), 210], fill=fill)
+            d.text((px(w["start_s"]), 216), w["id"],
+                   fill=(40, 40, 40))
+        result = wordcaps_check(plan)
+        y = 268
+        d.text((tx, y),
+               "words %s  changed %s  uncovered %.1f%%"
+               % (result["facts"]["word_count"],
+                  result["facts"]["changed_ids"],
+                  100 * (result["facts"]["uncovered_ratio"]
+                         or 0)),
+               fill=(40, 40, 40))
+        y += 30
+        for entry in plan["measured"]["audit"]:
+            d.text((tx, y),
+                   "audit %s %s edited (see doc json)"
+                   % (entry["id"], entry["field"]),
+                   fill=(120, 30, 40))
+            y += 26
+        y += 8
+        for name, _desc in WORDCAPS_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 24
+        y += 10
+        for f in result["findings"][:8]:
+            d.text((tx, y), "[%s] %s" % (f["code"],
+                                          f["message"][:46]),
+                   fill=(120, 40, 30))
+            y += 24
+    return sheet_img
+
+
 def _draw_vad_sheet(good, bad):
     """Waveform strip with detected segments + checklist."""
     panel_w, panel_h = 540, 780
@@ -15217,6 +15368,90 @@ def main():
         OUT_DIR, "film_penfill_holes_sheet.png")
     pf_holes_sheet_img.save(pf_holes_sheet_path)
     print("penfill holes sheet:", pf_holes_sheet_path)
+    # Section 74: the wordcaps editable-caption gate
+    # (wordcaps model) -- ASR timings frozen into a stable-id
+    # document, one typo fixed with an audit, VTT recompiled,
+    # speech coverage measured. Bad plants eight errors;
+    # warn leaves a 0.35 s speech tail uncaptioned.
+    wc_good = good_wordcaps()
+    wc_bad = bad_wordcaps()
+    wc_warn = warn_wordcaps()
+    print(wordcaps_text(wc_good["plan"]))
+    print()
+    print(wordcaps_text(wc_bad["plan"]))
+    print()
+    print(wordcaps_text(wc_warn["plan"]))
+    print()
+    wc_good_result = wordcaps_check(wc_good["plan"])
+    assert wc_good_result["ok"] is True
+    assert wc_good_result["warnings"] == 0
+    assert wc_good_result["wordcaps_ready"] is True
+    assert wc_good_result["complete"] is True
+    assert wc_good_result["wordcaps_verified"] is True
+    assert (wc_good_result["coverage"]["total"],
+            wc_good_result["coverage"]["enforced"]) == (6, 6)
+    wc_measured = wc_good["plan"]["measured"]
+    assert wc_measured["word_count"] == 10
+    assert wc_measured["changed_ids"] == ["w0003"]
+    assert wc_measured["unchanged_count"] == 9
+    assert wc_measured["audit"] == [
+        {"id": "w0003", "field": "word",
+         "before": "صدرى", "after": "صدري"}]
+    assert wc_measured["coverage"]["uncovered_s"] == 0
+    assert wc_measured["coverage"]["uncovered_ratio"] == 0.0
+    assert wc_measured["max_drift_s"] == 0.0
+    assert wc_measured["verbatim"] is True
+    assert "صدري" in wc_measured["vtt"]
+    assert "صدرى" not in wc_measured["vtt"]
+    wc_bad_result = wordcaps_check(wc_bad["plan"])
+    assert wc_bad_result["errors"] == 8, wc_bad_result
+    assert wc_bad_result["warnings"] == 0
+    assert wc_bad_result["wordcaps_ready"] is False
+    wc_warn_result = wordcaps_check(wc_warn["plan"])
+    assert wc_warn_result["ok"] is True
+    assert wc_warn_result["warnings"] == 1, wc_warn_result
+    assert wc_warn_result["wordcaps_ready"] is False
+    assert wc_warn_result["complete"] is True
+    assert wc_warn_result["wordcaps_verified"] is False
+    assert wc_warn_result["facts"]["uncovered_s"] == 0.35
+    wc_wired = check_report(board, layers, wordcaps=wc_good)
+    assert wc_wired["passed"] and wc_wired["errors"] == 0
+    wc_wired_bad = check_report(board, layers,
+                                wordcaps=wc_bad)
+    assert not wc_wired_bad["passed"] \
+        and wc_wired_bad["errors"] == 8
+    assert all(f["rule"] == "wordcaps"
+               for f in wc_wired_bad["findings"])
+    wc_reports = {
+        "good": wordcaps_report(wc_good["plan"]),
+        "bad": wordcaps_report(wc_bad["plan"]),
+        "warn": wordcaps_report(wc_warn["plan"]),
+    }
+    wc_report_path = os.path.join(
+        OUT_DIR, "film_wordcaps_report.json")
+    with open(wc_report_path, "w", encoding="utf-8") as fh:
+        json.dump(wc_reports, fh, indent=2, ensure_ascii=False)
+    print("wordcaps report:", wc_report_path)
+    wc_doc_path = os.path.join(
+        OUT_DIR, "film_wordcaps_doc.json")
+    with open(wc_doc_path, "w", encoding="utf-8") as fh:
+        json.dump({"doc": wc_measured["doc"],
+                   "audit": wc_measured["audit"],
+                   "changed_ids": wc_measured["changed_ids"],
+                   "coverage": wc_measured["coverage"],
+                   "sha256": wc_measured["sha256"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("wordcaps doc:", wc_doc_path)
+    wc_vtt_path = os.path.join(
+        OUT_DIR, "film_wordcaps_dua.vtt")
+    with open(wc_vtt_path, "w", encoding="utf-8") as fh:
+        fh.write(wc_measured["vtt"])
+    print("wordcaps vtt:", wc_vtt_path)
+    wc_sheet_img = _draw_wordcaps_sheet(wc_good, wc_bad)
+    wc_sheet_path = os.path.join(
+        OUT_DIR, "film_wordcaps_sheet.png")
+    wc_sheet_img.save(wc_sheet_path)
+    print("wordcaps sheet:", wc_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

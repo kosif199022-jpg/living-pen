@@ -92,6 +92,11 @@ Rules (all pure Python, no rendering needed)
                       clipped hatch of the declared shape, a
                       self-intersecting outline, or ink coverage
                       so dense/sparse it is not a hatch.
+``wordcaps``         an editable caption document breaks the
+                      contract: shipped document/audit not the
+                      declared timings+edits, speech left
+                      uncovered by captions, or the recompiled
+                      VTT not verbatim.
 ``shot_frame_contract`` a shot's ``frame(t)`` breaks its contract:
                       a probe frame is not a uint8 RGB array, is not
                       the shot's declared geometry, or draws a
@@ -752,6 +757,18 @@ __all__ = [
     "PENFILL_STATUSES",
     "PENFILL_INK_WARN",
     "PENFILL_INK_MAX",
+    # Wordcaps editable-caption gate (2026-12-10).
+    "caption_doc_build",
+    "caption_doc_apply",
+    "caption_doc_render",
+    "wordcaps_plan",
+    "wordcaps_check",
+    "wordcaps_report",
+    "wordcaps_text",
+    "wordcaps_coverage",
+    "WORDCAPS_GUARANTEES",
+    "WORDCAPS_STATUSES",
+    "WORDCAPS_UNCOVERED_MAX",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -23449,6 +23466,544 @@ def penfill_coverage():
                  "note": "second pass at +90 degrees"}]}
 
 
+# --- Wordcaps editable-caption gate (wordcaps model) ---
+# ASR word timings are never perfect: one misheard dua word
+# should be a one-line typo fix and a seconds-long re-render,
+# not a re-transcription. caption_doc_build freezes timings
+# into an editable intermediate document with stable word ids;
+# caption_doc_apply applies declared edits (word text and/or
+# timing) and returns a field-level audit of exactly what
+# changed; caption_doc_render recompiles the edited document
+# through the existing word_caption_compile and measures
+# speech coverage against declared VAD speech segments --
+# speech no caption covers is measured, never silently
+# dropped. The gate re-derives everything from the declared
+# source and trusts nothing in the measured bundle.
+# wordcaps (MIT verified PyPI 2026-12-10, STUDIED 560)
+# editable-intermediate + coverage idea as executable code +
+# contract: model only, no code copied.
+WORDCAPS_GUARANTEES = (
+    ("declared", "film and caption source declared"),
+    ("document", "editable document is the declared timings"),
+    ("edits", "audit lists exactly the declared edits"),
+    ("coverage", "speech covered by captions, gaps bounded"),
+    ("render", "recompiled VTT verbatim, drift tiny"),
+    ("output", "render completed, sha256 pinned"),
+)
+WORDCAPS_STATUSES = ("completed", "failed")
+WORDCAPS_DOC_VERSION = 1
+WORDCAPS_UNCOVERED_WARN = 0.03
+WORDCAPS_UNCOVERED_MAX = 0.10
+WORDCAPS_EDITED_WARN = 0.25
+WORDCAPS_GAP_TOLERANCE_S = 0.15
+
+
+def _wordcaps_round(value):
+    return round(float(value), 6)
+
+
+def caption_doc_build(word_timings, speech_segments=()):
+    """Freeze word timings into an editable caption document.
+
+    *word_timings* is an iterable of ``(word, start_s, end_s)``
+    (the karaoke_cues/word_caption_compile shape);
+    *speech_segments* is an iterable of ``(start_s, end_s)`` or
+    ``{"start_s", "end_s"}`` VAD segments. Every word gets a
+    stable id (``w0001``...) so a later typo fix names exactly
+    one word. Timings must be ordered and non-overlapping;
+    speech segments are sorted and merged. The document is
+    plain JSON data -- the editable intermediate file."""
+    words = []
+    for item in word_timings or []:
+        if isinstance(item, dict):
+            word = str(item.get("word", "") or "").strip()
+            start = float(item.get("start_s"))
+            end = float(item.get("end_s"))
+        else:
+            word, start, end = item
+            word = str(word).strip()
+            start, end = float(start), float(end)
+        if not word or start < 0 or end <= start:
+            raise ValueError(
+                "each word needs text and 0<=start<end")
+        if words and start < words[-1]["end_s"]:
+            raise ValueError(
+                "word timings must be ordered, non-overlapping")
+        words.append({
+            "id": "w%04d" % (len(words) + 1),
+            "word": word,
+            "start_s": _wordcaps_round(start),
+            "end_s": _wordcaps_round(end)})
+    if not words:
+        raise ValueError("caption document needs >=1 word")
+    spans = []
+    for seg in speech_segments or []:
+        if isinstance(seg, dict):
+            start = float(seg.get("start_s"))
+            end = float(seg.get("end_s"))
+        else:
+            start, end = seg
+            start, end = float(start), float(end)
+        if start < 0 or end <= start:
+            raise ValueError(
+                "speech segments need 0<=start<end")
+        spans.append([_wordcaps_round(start),
+                      _wordcaps_round(end)])
+    spans.sort()
+    merged = []
+    for start, end in spans:
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return {"kind": "caption_doc",
+            "version": WORDCAPS_DOC_VERSION,
+            "words": words,
+            "speech_segments": [
+                {"start_s": s, "end_s": e} for s, e in merged]}
+
+
+def caption_doc_apply(doc, edits):
+    """Apply declared edits to a caption document.
+
+    Each edit is ``{"id", optional "word"/"start_s"/"end_s"}``
+    naming one stable word id. Returns ``{"doc", "audit",
+    "changed_ids", "unchanged_count"}`` where the audit lists
+    every field that actually changed, before and after.
+    Unknown/duplicate ids, empty words, no-op edits and edits
+    that break word order raise ValueError -- a silent edit is
+    a caption bug. The input document is never mutated."""
+    import copy as _copy
+    if not isinstance(doc, dict) \
+            or doc.get("kind") != "caption_doc":
+        raise ValueError("not a caption_doc document")
+    new = _copy.deepcopy(doc)
+    by_id = {w["id"]: w for w in new.get("words", [])}
+    audit, changed, seen = [], [], set()
+    for edit in edits or []:
+        edit = edit if isinstance(edit, dict) else {}
+        wid = edit.get("id")
+        if wid not in by_id:
+            raise ValueError("unknown word id %r" % (wid,))
+        if wid in seen:
+            raise ValueError("duplicate edit for %r" % (wid,))
+        seen.add(wid)
+        target = by_id[wid]
+        touched = False
+        for field_name in ("word", "start_s", "end_s"):
+            if field_name not in edit:
+                continue
+            after = edit[field_name]
+            if field_name == "word":
+                after = str(after or "").strip()
+                if not after:
+                    raise ValueError(
+                        "edited word %r is empty" % (wid,))
+            else:
+                after = _wordcaps_round(after)
+            if after != target[field_name]:
+                audit.append({"id": wid, "field": field_name,
+                              "before": target[field_name],
+                              "after": after})
+                target[field_name] = after
+                touched = True
+        if not touched:
+            raise ValueError(
+                "edit for %r changes nothing" % (wid,))
+        changed.append(wid)
+    words = new.get("words", [])
+    for prev, cur in zip(words, words[1:]):
+        if cur["start_s"] < prev["end_s"]:
+            raise ValueError(
+                "edits break word order at %r" % (cur["id"],))
+    for w in words:
+        if w["start_s"] < 0 or w["end_s"] <= w["start_s"]:
+            raise ValueError(
+                "edited word %r has bad timing" % (w["id"],))
+    return {"doc": new, "audit": audit,
+            "changed_ids": changed,
+            "unchanged_count": len(words) - len(changed)}
+
+
+def _wordcaps_union(spans):
+    merged = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return merged
+
+
+def _wordcaps_measure(doc):
+    """Speech coverage of a caption document, measured as
+    interval unions: covered speech, uncovered spans (speech
+    no word covers) and caption time outside speech."""
+    words = [(w["start_s"], w["end_s"])
+             for w in doc.get("words", [])]
+    speech = [(s["start_s"], s["end_s"])
+              for s in doc.get("speech_segments", [])]
+    word_union = _wordcaps_union(words)
+    speech_union = _wordcaps_union(speech)
+    covered = 0.0
+    for ss, se in speech_union:
+        for ws, we in word_union:
+            covered += max(0.0, min(se, we) - max(ss, ws))
+    speech_total = sum(e - s for s, e in speech_union)
+    word_total = sum(e - s for s, e in word_union)
+    uncovered_spans = []
+    for ss, se in speech_union:
+        cursor = ss
+        for ws, we in word_union:
+            if we <= cursor or ws >= se:
+                continue
+            if ws > cursor:
+                uncovered_spans.append(
+                    [round(cursor, 6), round(min(ws, se), 6)])
+            cursor = max(cursor, we)
+        if cursor < se:
+            uncovered_spans.append(
+                [round(cursor, 6), round(se, 6)])
+    # Inter-word breath gaps are not missing captions: only
+    # uncovered spans longer than the tolerance count.
+    uncovered = sum(e - s for s, e in uncovered_spans
+                    if e - s > WORDCAPS_GAP_TOLERANCE_S)
+    return {
+        "speech_total_s": round(speech_total, 6),
+        "covered_s": round(covered, 6),
+        "gap_tolerance_s": WORDCAPS_GAP_TOLERANCE_S,
+        "uncovered_s": round(uncovered, 6),
+        "uncovered_ratio": round(
+            uncovered / speech_total, 6) if speech_total else 0.0,
+        "uncovered_spans": uncovered_spans,
+        "max_uncovered_span_s": round(max(
+            (e - s for s, e in uncovered_spans), default=0.0), 6),
+        "outside_speech_s": round(word_total - covered, 6)}
+
+
+def caption_doc_render(word_timings, speech_segments=(),
+                       edits=()):
+    """Build, edit and recompile a caption document.
+
+    The one-call production path: freeze timings, apply the
+    declared typo/timing edits, recompile through the existing
+    word_caption_compile (word-timed VTT + SRT, drift measured)
+    and measure speech coverage. Returns the edited document,
+    the audit, the VTT/SRT and coverage, sha256-pinned over
+    the canonical document + VTT -- edit one word, re-render in
+    seconds, prove nothing else moved."""
+    import hashlib as _hashlib
+    import json as _json
+    built = caption_doc_build(word_timings, speech_segments)
+    applied = caption_doc_apply(built, edits)
+    doc = applied["doc"]
+    compiled = word_caption_compile(
+        [(w["word"], w["start_s"], w["end_s"])
+         for w in doc["words"]])
+    coverage = _wordcaps_measure(doc)
+    canonical = _json.dumps(
+        {"doc": doc, "audit": applied["audit"],
+         "vtt": compiled["vtt"]},
+        ensure_ascii=False, sort_keys=True)
+    return {"status": compiled["status"],
+            "doc": doc,
+            "audit": applied["audit"],
+            "changed_ids": applied["changed_ids"],
+            "unchanged_count": applied["unchanged_count"],
+            "word_count": compiled["word_count"],
+            "cue_count": compiled["cue_count"],
+            "max_drift_s": compiled["max_drift_s"],
+            "verbatim": compiled["verbatim"],
+            "vtt": compiled["vtt"], "srt": compiled["srt"],
+            "coverage": coverage,
+            "sha256": _hashlib.sha256(
+                canonical.encode("utf-8")).hexdigest()}
+
+
+def _wordcaps_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    coverage = measured.get("coverage")
+    coverage = coverage if isinstance(coverage, dict) else {}
+    facts = {
+        "word_count": measured.get("word_count"),
+        "changed_ids": measured.get("changed_ids"),
+        "unchanged_count": measured.get("unchanged_count"),
+        "uncovered_s": coverage.get("uncovered_s"),
+        "uncovered_ratio": coverage.get("uncovered_ratio"),
+        "max_uncovered_span_s":
+            coverage.get("max_uncovered_span_s"),
+        "outside_speech_s": coverage.get("outside_speech_s"),
+        "max_drift_s": measured.get("max_drift_s"),
+        "verbatim": measured.get("verbatim"),
+        "sha256": measured.get("sha256")}
+    complete = True
+    if not str(film.get("name", "") or "").strip():
+        add("wordcaps-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(source.get("timings", "") or "").strip():
+        add("wordcaps-source-undeclared", "error",
+            "caption timing source not declared",
+            "declare source.timings", "declared")
+        complete = False
+    expected = None
+    try:
+        expected = caption_doc_render(
+            source.get("word_timings") or [],
+            source.get("speech_segments") or (),
+            source.get("edits") or ())
+    except (ValueError, TypeError, KeyError) as exc:
+        add("wordcaps-document-bad", "error",
+            "declared timings/edits do not build: %s" % (exc,),
+            "declare ordered timings and valid edits",
+            "document")
+        complete = False
+    if expected is not None:
+        if measured.get("doc") != expected["doc"]:
+            add("wordcaps-document-bad", "error",
+                "shipped document is not the declared "
+                "timings with the declared edits applied",
+                "ship caption_doc_render(...) verbatim",
+                "document")
+        if measured.get("audit") != expected["audit"] \
+                or measured.get("changed_ids") \
+                != expected["changed_ids"]:
+            add("wordcaps-edits-bad", "error",
+                "audit does not list exactly the declared "
+                "edits", "every edit audited, nothing silent",
+                "edits")
+        words = expected["word_count"] or 1
+        if len(expected["changed_ids"]) / words \
+                > WORDCAPS_EDITED_WARN:
+            add("wordcaps-many-edits", "warning",
+                "%d of %d words edited by hand"
+                % (len(expected["changed_ids"]), words),
+                "heavy hand-editing means re-transcribe",
+                "edits")
+        if coverage != expected["coverage"]:
+            add("wordcaps-coverage-bad", "error",
+                "coverage numbers are not the measured "
+                "speech coverage",
+                "measure, do not claim, coverage", "coverage")
+        ratio = expected["coverage"]["uncovered_ratio"]
+        if expected["coverage"]["speech_total_s"] <= 0:
+            add("wordcaps-no-speech", "error",
+                "no speech segments declared, coverage "
+                "unprovable", "declare VAD speech segments",
+                "coverage")
+            complete = False
+        elif ratio > WORDCAPS_UNCOVERED_MAX:
+            add("wordcaps-speech-uncovered", "error",
+                "%.1f%% of speech has no caption (max %.0f%%)"
+                % (100 * ratio, 100 * WORDCAPS_UNCOVERED_MAX),
+                "caption the missing speech or cut it",
+                "coverage")
+        elif ratio > WORDCAPS_UNCOVERED_WARN:
+            add("wordcaps-speech-gap", "warning",
+                "%.1f%% of speech has no caption"
+                % (100 * ratio,),
+                "check the uncovered spans", "coverage")
+        if measured.get("vtt") != expected["vtt"] \
+                or measured.get("max_drift_s") \
+                != expected["max_drift_s"] \
+                or measured.get("verbatim") is not True \
+                or (isinstance(measured.get("max_drift_s"),
+                               (int, float))
+                    and measured["max_drift_s"]
+                    > WORD_CAPTION_DRIFT_MAX_S):
+            add("wordcaps-render-bad", "error",
+                "recompiled VTT is not verbatim/drift-free",
+                "ship the recompiled VTT verbatim", "render")
+        if measured.get("sha256") != expected["sha256"]:
+            add("wordcaps-sha-mismatch", "error",
+                "sha256 does not pin document+audit+VTT",
+                "pin the exact shipped bundle", "output")
+            complete = False
+    status = measured.get("status")
+    if status not in WORDCAPS_STATUSES:
+        add("wordcaps-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("wordcaps-output-failed", "error",
+            "the caption render failed",
+            "fix the render before shipping", "output")
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _wordcaps_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "wordcaps-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "wordcaps-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _wordcaps_evaluate(d):
+    raw, complete, verified, facts = _wordcaps_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _wordcaps_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _wordcaps_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("wordcaps bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": {
+                "timings": source.get("timings"),
+                "word_timings": source.get("word_timings"),
+                "speech_segments":
+                    source.get("speech_segments"),
+                "edits": source.get("edits")},
+            "measured": dict(d.get("measured") or {}),
+            "accepted": accepted}
+
+
+def wordcaps_plan(d):
+    """Plan the wordcaps gate (wordcaps model -- model only,
+    no code copied). ``d`` is {"film": {"name"}, "source":
+    {"timings", "word_timings", "speech_segments", "edits"},
+    "measured": <caption_doc_render output>, "accepted":
+    [...]}. Ready needs zero errors AND completeness AND
+    verification (document/audit/coverage/VTT re-derived)."""
+    normalised = _wordcaps_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _wordcaps_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "wordcaps", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "wordcaps_ready": errors == 0 and complete and verified,
+        "complete": complete,
+        "wordcaps_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def wordcaps_check(plan):
+    """Validate a :func:`wordcaps_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "wordcaps":
+        raise ValueError("not a wordcaps_plan dict")
+    findings, waived, complete, verified, facts = \
+        _wordcaps_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "wordcaps_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "wordcaps_verified": verified,
+            "facts": facts,
+            "coverage": wordcaps_coverage()}
+
+
+def wordcaps_report(plan):
+    """Gate result + per-code counts for one caption job."""
+    result = wordcaps_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = wordcaps_text(plan)
+    return result
+
+
+def wordcaps_text(plan):
+    """One-line summary + one line per finding."""
+    result = wordcaps_check(plan)
+    lines = ["wordcaps: %d error(s), %d warning(s), "
+             "wordcaps_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["wordcaps_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def wordcaps_coverage():
+    """The six wordcaps guarantees, all enforced, plus honest
+    pipeline coverage: vad_segment finds the speech,
+    caption_doc_build freezes the editable intermediate,
+    caption_doc_apply audits edits, word_caption_compile
+    recompiles, this gate judges coverage + fidelity."""
+    return {"total": len(WORDCAPS_GUARANTEES),
+            "enforced": len(WORDCAPS_GUARANTEES),
+            "guarantees": [g[0] for g in WORDCAPS_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and timing source declared"},
+                {"stage": "document", "status": "covered",
+                 "note": "stable-id editable intermediate"},
+                {"stage": "edits", "status": "covered",
+                 "note": "field-level audit, nothing silent"},
+                {"stage": "coverage", "status": "covered",
+                 "note": "uncovered speech measured vs VAD"},
+                {"stage": "render", "status": "covered",
+                 "note": "VTT recompiled verbatim, drift tiny"},
+                {"stage": "output", "status": "covered",
+                 "note": "doc+audit+VTT sha256 pinned"},
+                {"stage": "burn-in", "status": "new",
+                 "note": "animated burn-in stays downstream"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -23498,7 +24053,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      word_caption=None, vad=None,
                      lyric_anchor=None,
                      text_path=None, kinetic_text=None,
-                     arabic_fold=None, penfill=None):
+                     arabic_fold=None, penfill=None, wordcaps=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -24857,6 +25412,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if wordcaps is not None:
+        bundle = wordcaps
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "wordcaps must be a dict with a plan")
+        for finding in wordcaps_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "wordcaps", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -24911,7 +25479,7 @@ def check_report(board, layers=(), shot_tests=None,
                      word_caption=None, vad=None,
                      lyric_anchor=None,
                      text_path=None, kinetic_text=None,
-                     arabic_fold=None, penfill=None) -> dict:
+                     arabic_fold=None, penfill=None, wordcaps=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -24987,7 +25555,7 @@ def check_report(board, layers=(), shot_tests=None,
                                 text_path=text_path,
                                 kinetic_text=kinetic_text,
                                 arabic_fold=arabic_fold,
-                                penfill=penfill)
+                                penfill=penfill, wordcaps=wordcaps)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
