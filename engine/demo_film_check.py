@@ -332,6 +332,12 @@ from film_check import (
     wordcaps_check,
     wordcaps_report,
     wordcaps_text,
+    speech_runtime_compile,
+    rawi_plan,
+    rawi_check,
+    rawi_report,
+    rawi_text,
+    RAWI_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -10825,6 +10831,157 @@ def _draw_wordcaps_sheet(good, bad):
     return sheet_img
 
 
+
+def _rawi_models(extra=(), licence_tts="Apache-2.0",
+                 licence_stt="MIT"):
+    return [
+        {"id": "tts-eg", "task": "tts", "dialect": "egyptian",
+         "source": "example/tts-eg", "revision": "a" * 40,
+         "sha256": "b" * 64, "size_mb": 84,
+         "licence": licence_tts, "runtime": "onnx",
+         "voice": "eg-f1"},
+        {"id": "stt-msa", "task": "stt", "dialect": "msa",
+         "source": "example/stt-msa", "revision": "c" * 40,
+         "sha256": "d" * 64, "size_mb": 145,
+         "licence": licence_stt, "runtime": "ctranslate2"},
+    ] + list(extra)
+
+
+def _rawi_jobs(dialect="egyptian",
+               disclosure="صوت اصطناعي بالذكاء الاصطناعي"):
+    return [
+        {"id": "dua-voice", "task": "tts",
+         "dialect": dialect, "model_id": "tts-eg",
+         "text": "اللهم اشرح لي صدري ويسر لي أمري",
+         "disclosure": disclosure},
+        {"id": "ref-transcribe", "task": "stt",
+         "dialect": "msa", "model_id": "stt-msa",
+         "audio": "ref.wav", "duration_s": 6.3}]
+
+
+def _rawi_bundle(film=None, runtime=None, models=None,
+                 jobs=None, measured=None):
+    models = _rawi_models() if models is None else models
+    jobs = _rawi_jobs() if jobs is None else jobs
+    if measured is None:
+        measured = speech_runtime_compile(models, jobs)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": {
+                "runtime": ("rawi local CPU"
+                            if runtime is None else runtime),
+                "models": models, "jobs": jobs},
+            "measured": measured, "accepted": []}
+
+
+def good_rawi():
+    """Egyptian TTS + MSA STT, both pinned by revision+sha,
+    licences permissive, synthetic voice disclosed,
+    229 MB download set. SHIPS."""
+    return {"plan": rawi_plan(_rawi_bundle())}
+
+
+def bad_rawi():
+    """Nine errors: film/runtime undeclared, manifest
+    tampered, GPL route not isolated, OpenRAIL licence,
+    dialect mismatch, disclosure missing, sha mismatch,
+    job failed."""
+    import copy as _copy
+    models = _rawi_models(licence_tts="GPL-3.0",
+                          licence_stt="OpenRAIL-M")
+    jobs = _rawi_jobs(dialect="saudi", disclosure="")
+    measured = _copy.deepcopy(
+        speech_runtime_compile(models, jobs))
+    measured["requests"][0]["payload"]["input"] = "x"
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    return {"plan": rawi_plan(_rawi_bundle(
+        film={"name": ""}, runtime="", models=models,
+        jobs=jobs, measured=measured))}
+
+
+def warn_rawi():
+    """One warning, still ships: an Iraqi TTS model pinned
+    but unused (not downloaded), ready=False."""
+    extra = [{"id": "tts-iq", "task": "tts",
+              "dialect": "iraqi",
+              "source": "example/tts-iq",
+              "revision": "e" * 40, "sha256": "f" * 64,
+              "size_mb": 60, "licence": "MIT",
+              "runtime": "onnx"}]
+    return {"plan": rawi_plan(_rawi_bundle(
+        models=_rawi_models(extra=extra)))}
+
+
+def _draw_rawi_sheet(good, bad):
+    """Pinned-model cards (dialect/licence/size bars) +
+    job requests + checklist, good vs bad."""
+    panel_w, panel_h = 540, 760
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"), (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        plan = bundle["plan"]
+        tx = x0 + 30
+        y = 84
+        d.text((tx, y), "pinned models", fill=(40, 40, 40))
+        y += 28
+        for pin in plan["measured"]["manifest"]:
+            cls = pin["licence_class"]
+            fill = (70, 90, 130) if cls == "permissive" \
+                else (200, 60, 50)
+            bar = min(panel_w - 60,
+                      int(pin["size_mb"] * 2.2))
+            d.rectangle([tx, y, tx + bar, y + 22], fill=fill)
+            d.text((tx + 6, y + 4),
+                   "%s %s/%s %s %.0fMB"
+                   % (pin["id"], pin["task"],
+                      pin["dialect"], pin["licence"],
+                      pin["size_mb"]),
+                   fill=(255, 255, 255))
+            y += 32
+        y += 8
+        d.text((tx, y), "jobs -> requests",
+               fill=(40, 40, 40))
+        y += 28
+        for req in plan["measured"]["requests"]:
+            d.text((tx, y),
+                   "%s %s %s %.2fs"
+                   % (req["id"], req["endpoint"],
+                      req["dialect"],
+                      req["estimated_duration_s"]),
+                   fill=(40, 40, 40))
+            y += 26
+        result = rawi_check(plan)
+        y += 8
+        d.text((tx, y),
+               "models %s  jobs %s  download %sMB"
+               % (result["facts"]["model_count"],
+                  result["facts"]["job_count"],
+                  result["facts"]["download_mb"]),
+               fill=(40, 40, 40))
+        y += 34
+        for name, _desc in RAWI_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 24
+        y += 10
+        for f in result["findings"][:9]:
+            d.text((tx, y), "[%s] %s" % (f["code"],
+                                          f["message"][:46]),
+                   fill=(120, 40, 30))
+            y += 24
+    return sheet_img
+
 def _draw_vad_sheet(good, bad):
     """Waveform strip with detected segments + checklist."""
     panel_w, panel_h = 540, 780
@@ -15452,6 +15609,77 @@ def main():
         OUT_DIR, "film_wordcaps_sheet.png")
     wc_sheet_img.save(wc_sheet_path)
     print("wordcaps sheet:", wc_sheet_path)
+    # Section 75: the rawi pinned speech-model gate
+    # (rawi-speech model) -- Egyptian TTS + MSA STT pinned
+    # by revision+sha256, licences cleared, synthetic voice
+    # disclosed, requests compiled. Bad plants nine errors;
+    # warn pins an unused Iraqi model.
+    rw_good = good_rawi()
+    rw_bad = bad_rawi()
+    rw_warn = warn_rawi()
+    print(rawi_text(rw_good["plan"]))
+    print()
+    print(rawi_text(rw_bad["plan"]))
+    print()
+    print(rawi_text(rw_warn["plan"]))
+    print()
+    rw_good_result = rawi_check(rw_good["plan"])
+    assert rw_good_result["ok"] is True
+    assert rw_good_result["warnings"] == 0
+    assert rw_good_result["rawi_ready"] is True
+    assert rw_good_result["complete"] is True
+    assert rw_good_result["rawi_verified"] is True
+    assert (rw_good_result["coverage"]["total"],
+            rw_good_result["coverage"]["enforced"]) == (6, 6)
+    rw_measured = rw_good["plan"]["measured"]
+    assert rw_measured["model_count"] == 2
+    assert rw_measured["job_count"] == 2
+    assert rw_measured["download_mb"] == 229.0
+    assert rw_measured["unused_models"] == []
+    assert rw_measured["requests"][0]["endpoint"] == \
+        "/v1/audio/speech"
+    assert rw_measured["requests"][1]["endpoint"] == \
+        "/v1/audio/transcriptions"
+    rw_bad_result = rawi_check(rw_bad["plan"])
+    assert rw_bad_result["errors"] == 9, rw_bad_result
+    assert rw_bad_result["warnings"] == 0
+    assert rw_bad_result["rawi_ready"] is False
+    rw_warn_result = rawi_check(rw_warn["plan"])
+    assert rw_warn_result["ok"] is True
+    assert rw_warn_result["warnings"] == 1, rw_warn_result
+    assert rw_warn_result["rawi_ready"] is False
+    assert rw_warn_result["facts"]["download_mb"] == 229.0
+    rw_wired = check_report(board, layers, rawi=rw_good)
+    assert rw_wired["passed"] and rw_wired["errors"] == 0
+    rw_wired_bad = check_report(board, layers, rawi=rw_bad)
+    assert not rw_wired_bad["passed"] \
+        and rw_wired_bad["errors"] == 9
+    assert all(f["rule"] == "rawi"
+               for f in rw_wired_bad["findings"])
+    rw_reports = {
+        "good": rawi_report(rw_good["plan"]),
+        "bad": rawi_report(rw_bad["plan"]),
+        "warn": rawi_report(rw_warn["plan"]),
+    }
+    rw_report_path = os.path.join(
+        OUT_DIR, "film_rawi_report.json")
+    with open(rw_report_path, "w", encoding="utf-8") as fh:
+        json.dump(rw_reports, fh, indent=2, ensure_ascii=False)
+    print("rawi report:", rw_report_path)
+    rw_manifest_path = os.path.join(
+        OUT_DIR, "film_rawi_manifest.json")
+    with open(rw_manifest_path, "w", encoding="utf-8") as fh:
+        json.dump({"manifest": rw_measured["manifest"],
+                   "requests": rw_measured["requests"],
+                   "download_mb": rw_measured["download_mb"],
+                   "sha256": rw_measured["sha256"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("rawi manifest:", rw_manifest_path)
+    rw_sheet_img = _draw_rawi_sheet(rw_good, rw_bad)
+    rw_sheet_path = os.path.join(
+        OUT_DIR, "film_rawi_sheet.png")
+    rw_sheet_img.save(rw_sheet_path)
+    print("rawi sheet:", rw_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -15576,6 +15804,9 @@ def main():
                  wc_report_path,
                  wc_vtt_path,
                  wc_sheet_path,
+                 rw_report_path,
+                 rw_manifest_path,
+                 rw_sheet_path,
                  vad_report_path,
                  vad_segments_path,
                  vad_sheet_path,

@@ -12078,6 +12078,190 @@ def test_wordcaps_wired_and_constants():
             wordcaps={"doc": {}})
 
 
+
+def _rawi_models_t():
+    return [
+        {"id": "tts-eg", "task": "tts", "dialect": "egyptian",
+         "source": "example/tts-eg", "revision": "a" * 40,
+         "sha256": "b" * 64, "size_mb": 84,
+         "licence": "Apache-2.0", "runtime": "onnx",
+         "voice": "eg-f1"},
+        {"id": "stt-msa", "task": "stt", "dialect": "msa",
+         "source": "example/stt-msa", "revision": "c" * 40,
+         "sha256": "d" * 64, "size_mb": 145,
+         "licence": "MIT", "runtime": "ctranslate2"}]
+
+
+def _rawi_jobs_t():
+    return [
+        {"id": "dua-voice", "task": "tts",
+         "dialect": "egyptian", "model_id": "tts-eg",
+         "text": "اللهم اشرح لي صدري ويسر لي أمري",
+         "disclosure": "صوت اصطناعي بالذكاء الاصطناعي"},
+        {"id": "ref-transcribe", "task": "stt",
+         "dialect": "msa", "model_id": "stt-msa",
+         "audio": "ref.wav", "duration_s": 6.3}]
+
+
+def _rawi_good_t(models=None, jobs=None):
+    from film_check import speech_runtime_compile
+    models = _rawi_models_t() if models is None else models
+    jobs = _rawi_jobs_t() if jobs is None else jobs
+    return {"film": {"name": "dua-reel-v3"},
+            "source": {"runtime": "rawi local CPU",
+                       "models": models, "jobs": jobs},
+            "measured": speech_runtime_compile(models, jobs),
+            "accepted": []}
+
+
+def test_rawi_licence_class():
+    from film_check import speech_licence_class
+    assert speech_licence_class("MIT") == "permissive"
+    assert speech_licence_class(
+        "MIT OR Apache-2.0") == "permissive"
+    assert speech_licence_class("GPL-3.0") == "copyleft"
+    assert speech_licence_class(
+        "Apache-2.0 AND GPL-3.0") == "copyleft"
+    assert speech_licence_class(
+        "OpenRAIL-M") == "restricted"
+    assert speech_licence_class("") == "unknown"
+    assert speech_licence_class("Custom-1.0") == "unknown"
+
+
+def test_rawi_pin_rejects_unpinned():
+    from film_check import speech_model_pin
+    good = _rawi_models_t()[0]
+    pin = speech_model_pin(good)
+    assert pin["licence_class"] == "permissive"
+    assert pin["isolated"] is False
+    for field, value, needle in (
+            ("revision", "main", "40-hex"),
+            ("revision", "latest", "40-hex"),
+            ("sha256", "abc", "64 hex"),
+            ("size_mb", 0, "size_mb"),
+            ("runtime", "cuda", "local CPU"),
+            ("dialect", "levantine", "dialect"),
+            ("licence", "", "licence")):
+        bad = dict(good, **{field: value})
+        _raises(ValueError, needle, speech_model_pin, bad)
+
+
+def test_rawi_compile_requests_and_download():
+    from film_check import speech_runtime_compile
+    m = speech_runtime_compile(_rawi_models_t(),
+                               _rawi_jobs_t())
+    assert m["status"] == "completed"
+    assert m["download_mb"] == 229.0
+    assert m["used_models"] == ["stt-msa", "tts-eg"]
+    assert m["unused_models"] == []
+    tts, stt = m["requests"]
+    assert tts["endpoint"] == "/v1/audio/speech"
+    assert tts["payload"]["voice"] == "eg-f1"
+    assert tts["word_count"] == 7
+    assert tts["estimated_duration_s"] == round(7 / 2.15, 3)
+    assert stt["endpoint"] == "/v1/audio/transcriptions"
+    assert stt["estimated_duration_s"] == 6.3
+    assert len(m["sha256"]) == 64
+    _raises(ValueError, "unknown model",
+            speech_runtime_compile, _rawi_models_t(),
+            [dict(_rawi_jobs_t()[0], model_id="nope")])
+    _raises(ValueError, "duplicate speech model",
+            speech_runtime_compile,
+            _rawi_models_t() + _rawi_models_t()[:1],
+            _rawi_jobs_t())
+
+
+def test_rawi_good_ready():
+    from film_check import rawi_check, rawi_plan
+    result = rawi_check(rawi_plan(_rawi_good_t()))
+    assert result["ok"] is True
+    assert result["warnings"] == 0
+    assert result["rawi_ready"] is True
+    assert result["rawi_verified"] is True
+    assert result["facts"]["download_mb"] == 229.0
+
+
+def test_rawi_bad_blocked():
+    import copy
+    from film_check import rawi_check, rawi_plan
+    models = _rawi_models_t()
+    models[0] = dict(models[0], licence="GPL-3.0")
+    models[1] = dict(models[1], licence="OpenRAIL-M")
+    jobs = _rawi_jobs_t()
+    jobs[0] = dict(jobs[0], dialect="saudi", disclosure="")
+    d = _rawi_good_t(models=models, jobs=jobs)
+    d["film"] = {"name": ""}
+    d["source"] = dict(d["source"], runtime="")
+    d["measured"] = copy.deepcopy(d["measured"])
+    d["measured"]["requests"][0]["payload"]["input"] = "x"
+    d["measured"]["sha256"] = "0" * 64
+    d["measured"]["status"] = "failed"
+    result = rawi_check(rawi_plan(d))
+    assert result["errors"] == 9, result["findings"]
+    assert result["warnings"] == 0
+    assert result["rawi_ready"] is False
+
+
+def test_rawi_warn_unused_model():
+    from film_check import rawi_check, rawi_plan
+    models = _rawi_models_t() + [
+        {"id": "tts-iq", "task": "tts", "dialect": "iraqi",
+         "source": "example/tts-iq", "revision": "e" * 40,
+         "sha256": "f" * 64, "size_mb": 60,
+         "licence": "MIT", "runtime": "onnx"}]
+    result = rawi_check(rawi_plan(
+        _rawi_good_t(models=models)))
+    assert result["ok"] is True
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "rawi-model-unused"
+    assert result["rawi_ready"] is False
+    # Unused model is not in the download set.
+    assert result["facts"]["download_mb"] == 229.0
+
+
+def test_rawi_isolated_copyleft_warns_not_blocks():
+    from film_check import rawi_check, rawi_plan
+    models = _rawi_models_t()
+    models[0] = dict(models[0], licence="GPL-3.0",
+                     isolated=True)
+    result = rawi_check(rawi_plan(
+        _rawi_good_t(models=models)))
+    assert result["ok"] is True
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "rawi-copyleft-isolated"
+
+
+def test_rawi_tamper_blocked():
+    import copy
+    from film_check import rawi_check, rawi_plan
+    d = _rawi_good_t()
+    d["measured"] = copy.deepcopy(d["measured"])
+    # Silent model swap after pinning.
+    d["measured"]["manifest"][0]["revision"] = "9" * 40
+    result = rawi_check(rawi_plan(d))
+    codes = {f["code"] for f in result["findings"]}
+    assert "rawi-output-bad" in codes
+    assert result["rawi_ready"] is False
+
+
+def test_rawi_wired_and_constants():
+    from film_check import (RAWI_DIALECTS, RAWI_GUARANTEES,
+                            RAWI_STATUSES, rawi_plan)
+    assert [g[0] for g in RAWI_GUARANTEES] == [
+        "declared", "pinned", "licence", "dialect",
+        "disclosure", "output"]
+    assert RAWI_STATUSES == ("completed", "failed")
+    assert "egyptian" in RAWI_DIALECTS
+    good = {"plan": rawi_plan(_rawi_good_t())}
+    report = check_report(_rel_board(), rawi=good)
+    assert report["passed"] and report["errors"] == 0
+    _raises(ValueError, "rawi must be a dict "
+            "with a plan", check_report, _rel_board(),
+            rawi={"doc": {}})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

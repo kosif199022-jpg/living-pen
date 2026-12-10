@@ -97,6 +97,11 @@ Rules (all pure Python, no rendering needed)
                       declared timings+edits, speech left
                       uncovered by captions, or the recompiled
                       VTT not verbatim.
+``rawi``             a pinned speech-model job breaks the
+                      contract: unpinned model, copyleft route
+                      not isolated, restricted/unknown licence,
+                      dialect/task mismatch, or synthetic voice
+                      without disclosure.
 ``shot_frame_contract`` a shot's ``frame(t)`` breaks its contract:
                       a probe frame is not a uint8 RGB array, is not
                       the shot's declared geometry, or draws a
@@ -769,6 +774,17 @@ __all__ = [
     "WORDCAPS_GUARANTEES",
     "WORDCAPS_STATUSES",
     "WORDCAPS_UNCOVERED_MAX",
+    "speech_licence_class",
+    "speech_model_pin",
+    "speech_runtime_compile",
+    "rawi_plan",
+    "rawi_check",
+    "rawi_report",
+    "rawi_text",
+    "rawi_coverage",
+    "RAWI_GUARANTEES",
+    "RAWI_STATUSES",
+    "RAWI_DIALECTS",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -24004,6 +24020,528 @@ def wordcaps_coverage():
                  "note": "animated burn-in stays downstream"}]}
 
 
+
+# --- Rawi pinned speech-model gate (rawi-speech model) ---
+# Arabic TTS/STT for dua/lyric work must never be "whatever
+# model is latest today": speech_model_pin freezes one model
+# entry (exact 40-hex revision + sha256 + size + licence +
+# dialect + runtime), speech_runtime_compile resolves declared
+# TTS/STT jobs against the pinned manifest and emits the
+# OpenAI-compatible request payloads, the download set (only
+# models actually used), duration estimates and a sha256 over
+# manifest+requests. The gate re-derives everything and
+# refuses unpinned models, copyleft routes that are not
+# isolated, restricted/unknown licences, dialect or task
+# mismatch, and synthetic voice without disclosure.
+# rawi-speech / RAWI (Apache-2.0 verified PyPI/GitHub
+# 2026-12-10, STUDIED 574) pinned-model + per-model licence +
+# dialect + GPL-route-isolation idea as executable code +
+# contract: model only, no code/weights copied.
+RAWI_GUARANTEES = (
+    ("declared", "film and speech runtime declared"),
+    ("pinned", "every model pinned by revision+sha256+size"),
+    ("licence", "licences cleared, copyleft routes isolated"),
+    ("dialect", "job task+dialect match the pinned model"),
+    ("disclosure", "synthetic voice disclosed on every TTS job"),
+    ("output", "requests re-derived, sha256 pinned"),
+)
+RAWI_STATUSES = ("completed", "failed")
+RAWI_TASKS = ("tts", "stt")
+RAWI_DIALECTS = ("msa", "saudi", "egyptian", "iraqi",
+                 "moroccan", "multi")
+RAWI_RUNTIMES = ("onnx", "ctranslate2", "gguf")
+RAWI_PERMISSIVE = ("MIT", "Apache-2.0", "BSD-2-Clause",
+                   "BSD-3-Clause", "CC0-1.0", "OFL-1.1",
+                   "ISC", "Unlicense")
+RAWI_COPYLEFT_PREFIXES = ("GPL", "AGPL", "LGPL", "MPL",
+                          "EPL", "EUPL")
+RAWI_RESTRICTED_MARKERS = ("OpenRAIL", "RAIL", "NC",
+                           "NonCommercial", "research-only",
+                           "proprietary")
+RAWI_SIZE_WARN_MB = 2048.0
+RAWI_TTS_WORDS_PER_S = 2.15
+RAWI_ENDPOINTS = {"tts": "/v1/audio/speech",
+                  "stt": "/v1/audio/transcriptions"}
+
+
+def speech_licence_class(licence):
+    """Classify a model licence string: ``permissive``,
+    ``copyleft``, ``restricted`` or ``unknown``. Compound
+    licences (``MIT OR Apache-2.0``) are permissive only when
+    every alternative is; ``AND`` with a copyleft part is
+    copyleft. Unknown is never silently cleared."""
+    text = str(licence or "").strip()
+    if not text:
+        return "unknown"
+    if any(marker.lower() in text.lower()
+           for marker in RAWI_RESTRICTED_MARKERS):
+        return "restricted"
+    parts = [p.strip() for p in
+             text.replace("(", " ").replace(")", " ")
+             .replace(" AND ", "|").replace(" OR ", "|")
+             .split("|")]
+    parts = [p for p in parts if p]
+    if parts and all(p in RAWI_PERMISSIVE for p in parts):
+        return "permissive"
+    if any(p.startswith(RAWI_COPYLEFT_PREFIXES)
+           for p in parts):
+        return "copyleft"
+    return "unknown"
+
+
+def _rawi_is_hex(text, length):
+    text = str(text or "").strip().lower()
+    return len(text) == length and all(
+        c in "0123456789abcdef" for c in text)
+
+
+def speech_model_pin(model):
+    """Validate + normalise one pinned speech-model entry.
+
+    Required: ``id``, ``task`` (tts/stt), ``dialect``,
+    ``source`` (repo the weights come from), ``revision``
+    (exact 40-hex commit -- ``main``/``latest`` raise),
+    ``sha256`` (64-hex of the weight file), ``size_mb`` > 0,
+    ``licence``, ``runtime`` (onnx/ctranslate2/gguf -- the
+    local CPU routes). Optional: ``voice`` (TTS voice name),
+    ``isolated`` (True when a copyleft route runs as a
+    separate process, never embedded). Returns plain JSON."""
+    m = model if isinstance(model, dict) else {}
+    mid = str(m.get("id", "") or "").strip()
+    task = str(m.get("task", "") or "").strip().lower()
+    dialect = str(m.get("dialect", "") or "").strip().lower()
+    source = str(m.get("source", "") or "").strip()
+    revision = str(m.get("revision", "") or "").strip().lower()
+    digest = str(m.get("sha256", "") or "").strip().lower()
+    licence = str(m.get("licence", "") or "").strip()
+    runtime = str(m.get("runtime", "") or "").strip().lower()
+    try:
+        size_mb = float(m.get("size_mb"))
+    except (TypeError, ValueError):
+        size_mb = 0.0
+    if not mid:
+        raise ValueError("speech model needs an id")
+    if task not in RAWI_TASKS:
+        raise ValueError(
+            "model %r task must be tts/stt" % (mid,))
+    if dialect not in RAWI_DIALECTS:
+        raise ValueError(
+            "model %r dialect %r not in %s"
+            % (mid, dialect, "/".join(RAWI_DIALECTS)))
+    if not source:
+        raise ValueError(
+            "model %r source repo not declared" % (mid,))
+    if not _rawi_is_hex(revision, 40):
+        raise ValueError(
+            "model %r revision must be an exact 40-hex "
+            "commit pin, not a branch/latest" % (mid,))
+    if not _rawi_is_hex(digest, 64):
+        raise ValueError(
+            "model %r sha256 must be 64 hex chars" % (mid,))
+    if size_mb <= 0:
+        raise ValueError(
+            "model %r size_mb must be > 0" % (mid,))
+    if not licence:
+        raise ValueError(
+            "model %r licence not declared" % (mid,))
+    if runtime not in RAWI_RUNTIMES:
+        raise ValueError(
+            "model %r runtime must be a local CPU route "
+            "(onnx/ctranslate2/gguf)" % (mid,))
+    return {"id": mid, "task": task, "dialect": dialect,
+            "source": source, "revision": revision,
+            "sha256": digest, "size_mb": round(size_mb, 3),
+            "licence": licence,
+            "licence_class": speech_licence_class(licence),
+            "runtime": runtime,
+            "voice": str(m.get("voice", "") or "").strip(),
+            "isolated": bool(m.get("isolated"))}
+
+
+def speech_runtime_compile(models, jobs):
+    """Resolve declared speech jobs against pinned models.
+
+    *models* are speech_model_pin entries; *jobs* are
+    ``{"id", "task", "dialect", "model_id", "text" (tts) or
+    "audio"+"duration_s" (stt), "disclosure" (tts)}``.
+    Emits the pinned manifest, one OpenAI-compatible request
+    payload per job (endpoint, model pin, dialect, estimated
+    duration: TTS at RAWI_TTS_WORDS_PER_S, STT as declared),
+    the download set (only models a job uses, with total MB),
+    unused models, and a sha256 over manifest+requests --
+    the exact bundle a local runtime would pull and run."""
+    import hashlib as _hashlib
+    import json as _json
+    manifest = []
+    by_id = {}
+    for model in models or []:
+        pin = speech_model_pin(model)
+        if pin["id"] in by_id:
+            raise ValueError(
+                "duplicate speech model id %r" % (pin["id"],))
+        by_id[pin["id"]] = pin
+        manifest.append(pin)
+    if not manifest:
+        raise ValueError("speech manifest needs >=1 model")
+    requests = []
+    seen_jobs = set()
+    for job in jobs or []:
+        j = job if isinstance(job, dict) else {}
+        jid = str(j.get("id", "") or "").strip()
+        task = str(j.get("task", "") or "").strip().lower()
+        dialect = str(j.get("dialect", "")
+                      or "").strip().lower()
+        model_id = str(j.get("model_id", "") or "").strip()
+        if not jid or jid in seen_jobs:
+            raise ValueError(
+                "speech job ids must be unique/non-empty")
+        seen_jobs.add(jid)
+        if task not in RAWI_TASKS:
+            raise ValueError(
+                "job %r task must be tts/stt" % (jid,))
+        if dialect not in RAWI_DIALECTS:
+            raise ValueError(
+                "job %r dialect %r unknown" % (jid, dialect))
+        if model_id not in by_id:
+            raise ValueError(
+                "job %r names unknown model %r"
+                % (jid, model_id))
+        pin = by_id[model_id]
+        if task == "tts":
+            text = str(j.get("text", "") or "").strip()
+            if not text:
+                raise ValueError(
+                    "tts job %r needs text" % (jid,))
+            words = len(text.split())
+            duration = round(words / RAWI_TTS_WORDS_PER_S, 3)
+            payload = {"model": model_id, "input": text,
+                       "voice": pin["voice"] or "default",
+                       "response_format": "wav"}
+            disclosure = str(j.get("disclosure", "")
+                             or "").strip()
+        else:
+            audio = str(j.get("audio", "") or "").strip()
+            try:
+                duration = round(float(j.get("duration_s")), 3)
+            except (TypeError, ValueError):
+                duration = 0.0
+            if not audio or duration <= 0:
+                raise ValueError(
+                    "stt job %r needs audio + duration_s"
+                    % (jid,))
+            words = None
+            payload = {"model": model_id, "file": audio,
+                       "language": "ar",
+                       "response_format": "verbose_json"}
+            disclosure = ""
+        requests.append({
+            "id": jid, "task": task, "dialect": dialect,
+            "model_id": model_id,
+            "model_revision": pin["revision"],
+            "endpoint": RAWI_ENDPOINTS[task],
+            "payload": payload, "word_count": words,
+            "estimated_duration_s": duration,
+            "disclosure": disclosure})
+    if not requests:
+        raise ValueError("speech runtime needs >=1 job")
+    used = sorted({r["model_id"] for r in requests})
+    unused = sorted(set(by_id) - set(used))
+    download_mb = round(sum(by_id[m]["size_mb"]
+                            for m in used), 3)
+    canonical = _json.dumps(
+        {"manifest": manifest, "requests": requests},
+        ensure_ascii=False, sort_keys=True)
+    return {"status": "completed", "manifest": manifest,
+            "requests": requests, "used_models": used,
+            "unused_models": unused,
+            "download_mb": download_mb,
+            "model_count": len(manifest),
+            "job_count": len(requests),
+            "sha256": _hashlib.sha256(
+                canonical.encode("utf-8")).hexdigest()}
+
+
+def _rawi_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    facts = {
+        "model_count": measured.get("model_count"),
+        "job_count": measured.get("job_count"),
+        "download_mb": measured.get("download_mb"),
+        "used_models": measured.get("used_models"),
+        "unused_models": measured.get("unused_models"),
+        "sha256": measured.get("sha256")}
+    complete = True
+    if not str(film.get("name", "") or "").strip():
+        add("rawi-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(source.get("runtime", "") or "").strip():
+        add("rawi-runtime-undeclared", "error",
+            "speech runtime not declared",
+            "declare source.runtime", "declared")
+        complete = False
+    expected = None
+    try:
+        expected = speech_runtime_compile(
+            source.get("models") or [],
+            source.get("jobs") or [])
+    except (ValueError, TypeError, KeyError) as exc:
+        add("rawi-manifest-bad", "error",
+            "declared models/jobs do not compile: %s" % (exc,),
+            "pin every model, declare valid jobs", "pinned")
+        complete = False
+    if expected is not None:
+        if measured.get("manifest") != expected["manifest"] \
+                or measured.get("requests") \
+                != expected["requests"]:
+            add("rawi-output-bad", "error",
+                "shipped manifest/requests are not the "
+                "declared pins+jobs compiled",
+                "ship speech_runtime_compile(...) verbatim",
+                "output")
+        for pin in expected["manifest"]:
+            cls = pin["licence_class"]
+            if cls in ("restricted", "unknown"):
+                add("rawi-licence-uncleared", "error",
+                    "model %s licence %r is %s, not cleared"
+                    % (pin["id"], pin["licence"], cls),
+                    "use a permissive-licence model or "
+                    "verify the licence first", "licence")
+            elif cls == "copyleft" and not pin["isolated"]:
+                add("rawi-copyleft-not-isolated", "error",
+                    "model %s route is %s and not isolated"
+                    % (pin["id"], pin["licence"]),
+                    "run copyleft routes as a separate "
+                    "process, never embedded", "licence")
+            elif cls == "copyleft":
+                add("rawi-copyleft-isolated", "warning",
+                    "model %s runs an isolated %s route"
+                    % (pin["id"], pin["licence"]),
+                    "keep the isolation boundary", "licence")
+        by_id = {p["id"]: p for p in expected["manifest"]}
+        for req in expected["requests"]:
+            pin = by_id[req["model_id"]]
+            if req["task"] != pin["task"]:
+                add("rawi-task-mismatch", "error",
+                    "job %s is %s but model %s is %s"
+                    % (req["id"], req["task"], pin["id"],
+                       pin["task"]),
+                    "match job task to the model", "dialect")
+            if pin["dialect"] != "multi" \
+                    and req["dialect"] != pin["dialect"]:
+                add("rawi-dialect-mismatch", "error",
+                    "job %s dialect %s but model %s is %s"
+                    % (req["id"], req["dialect"], pin["id"],
+                       pin["dialect"]),
+                    "pick a model for the job dialect",
+                    "dialect")
+            if req["task"] == "tts":
+                disc = req["disclosure"].lower()
+                if not any(k in disc for k in
+                           ("synthetic", "ai", "اصطناعي",
+                            "ذكاء")):
+                    add("rawi-disclosure-missing", "error",
+                        "tts job %s has no synthetic-voice "
+                        "disclosure" % (req["id"],),
+                        "disclose the synthetic voice in "
+                        "the caption/credits", "disclosure")
+        for mid in expected["unused_models"]:
+            add("rawi-model-unused", "warning",
+                "model %s pinned but no job uses it" % (mid,),
+                "drop it from the download set or use it",
+                "pinned")
+        if expected["download_mb"] > RAWI_SIZE_WARN_MB:
+            add("rawi-download-large", "warning",
+                "download set is %.0f MB (warn > %.0f)"
+                % (expected["download_mb"],
+                   RAWI_SIZE_WARN_MB),
+                "prefer smaller CPU models", "pinned")
+        if measured.get("sha256") != expected["sha256"]:
+            add("rawi-sha-mismatch", "error",
+                "sha256 does not pin manifest+requests",
+                "pin the exact shipped bundle", "output")
+            complete = False
+    status = measured.get("status")
+    if status not in RAWI_STATUSES:
+        add("rawi-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("rawi-output-failed", "error",
+            "the speech runtime compile failed",
+            "fix the compile before shipping", "output")
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _rawi_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "rawi-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "rawi-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _rawi_evaluate(d):
+    raw, complete, verified, facts = _rawi_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _rawi_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _rawi_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("rawi bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": {"runtime": source.get("runtime"),
+                       "models": source.get("models"),
+                       "jobs": source.get("jobs")},
+            "measured": dict(d.get("measured") or {}),
+            "accepted": accepted}
+
+
+def rawi_plan(d):
+    """Plan the rawi gate (rawi-speech model -- model only,
+    no code/weights copied). ``d`` is {"film": {"name"},
+    "source": {"runtime", "models", "jobs"}, "measured":
+    <speech_runtime_compile output>, "accepted": [...]}.
+    Ready needs zero errors AND completeness AND verification
+    (manifest/requests/sha re-derived)."""
+    normalised = _rawi_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _rawi_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "rawi", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "rawi_ready": errors == 0 and complete and verified,
+        "complete": complete,
+        "rawi_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def rawi_check(plan):
+    """Validate a :func:`rawi_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "rawi":
+        raise ValueError("not a rawi_plan dict")
+    findings, waived, complete, verified, facts = \
+        _rawi_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "rawi_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "rawi_verified": verified,
+            "facts": facts,
+            "coverage": rawi_coverage()}
+
+
+def rawi_report(plan):
+    """Gate result + per-code counts for one speech job set."""
+    result = rawi_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = rawi_text(plan)
+    return result
+
+
+def rawi_text(plan):
+    """One-line summary + one line per finding."""
+    result = rawi_check(plan)
+    lines = ["rawi: %d error(s), %d warning(s), "
+             "rawi_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["rawi_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def rawi_coverage():
+    """The six rawi guarantees, all enforced, plus honest
+    pipeline coverage: speech_model_pin freezes the model,
+    speech_runtime_compile resolves jobs to requests, this
+    gate judges licence/dialect/disclosure; running the
+    weights themselves stays with the local runtime."""
+    return {"total": len(RAWI_GUARANTEES),
+            "enforced": len(RAWI_GUARANTEES),
+            "guarantees": [g[0] for g in RAWI_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and runtime declared"},
+                {"stage": "pinned", "status": "covered",
+                 "note": "revision+sha256+size per model"},
+                {"stage": "licence", "status": "covered",
+                 "note": "copyleft isolated, restricted "
+                         "refused"},
+                {"stage": "dialect", "status": "covered",
+                 "note": "task+dialect match per job"},
+                {"stage": "disclosure", "status": "covered",
+                 "note": "synthetic voice disclosed"},
+                {"stage": "output", "status": "covered",
+                 "note": "requests re-derived, sha pinned"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -24053,7 +24591,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      word_caption=None, vad=None,
                      lyric_anchor=None,
                      text_path=None, kinetic_text=None,
-                     arabic_fold=None, penfill=None, wordcaps=None):
+                     arabic_fold=None, penfill=None, wordcaps=None,
+                     rawi=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -25425,6 +25964,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if rawi is not None:
+        bundle = rawi
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "rawi must be a dict with a plan")
+        for finding in rawi_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "rawi", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -25479,7 +26031,8 @@ def check_report(board, layers=(), shot_tests=None,
                      word_caption=None, vad=None,
                      lyric_anchor=None,
                      text_path=None, kinetic_text=None,
-                     arabic_fold=None, penfill=None, wordcaps=None) -> dict:
+                     arabic_fold=None, penfill=None, wordcaps=None,
+                     rawi=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -25555,7 +26108,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 text_path=text_path,
                                 kinetic_text=kinetic_text,
                                 arabic_fold=arabic_fold,
-                                penfill=penfill, wordcaps=wordcaps)
+                                penfill=penfill, wordcaps=wordcaps,
+                                rawi=rawi)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
