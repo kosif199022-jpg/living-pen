@@ -3759,4 +3759,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1122/1122** (was 1112, 10 new; gate-report delegates 88→89, gate-text 79→80; line budget 56000→57000), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (tandryukha/aidemo MIT-per-listing LOW-MEDIUM; studiomeyer-io/mcp-video MIT-per-listing LOW).
+- **Upload:** main web UI 21:22-21:27, HEAD 7ea1b6c held 2,060; no 2SV; no API writes: engine 68d3cb9+proof b36cec2+root SKILL 1eea68f+skill SKILL 7547c3b+docs api 487d17c+skill refs e6ffdcc; HEAD e6ffdcc, 2,066 commits, ls-remote verified; demostudio_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+- **Dev-10min run 84 (2026-12-10 ~21:35 +03, rotation (a) engine + (g) sweep — AUDIT: GATE-PLAN COLLAPSE):**
+- **Slice:** normalised-template scan found 68 gate `*_plan` functions sharing one plan body; collapsed into `_gate_plan(kind, normalise, evaluate, d)`, public names/docstrings kept as one-line delegates, differing plan shapes untouched. film_check.py 56,294→55,337 lines; dead_code_audit 0 dead / 0 duplicates (1,233 defs); demostudio/flowdesc/palette plans byte-identical before/after; demo section 125.
+- **Proof:** `film_gate_plan_audit_report.json` sha256 `8e614171…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1127/1127** (was 1122, 5 new), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 4 new leads grep-verified absent (alireza12t/foldline, Mishaadevv/paint-mcp licence-to-verify LOW-MEDIUM; AndreyBegma/DemoFlow licence-to-verify LOW; skyphusion-labs/vivijure AGPL record-only DO-NOT-EMBED LOW).
 - **Upload:** @@UPLOAD@@
