@@ -873,6 +873,17 @@ from film_check import (
     camkey_report,
     camkey_text,
     CAMKEY_GUARANTEES,
+    lookspring_compile,
+    lookspring_at,
+    lookspring_png_bytes,
+    lookspring_svg_text,
+    lookspring_chapters_text,
+    lookspring_manifest_text,
+    lookspring_plan,
+    lookspring_check,
+    lookspring_report,
+    lookspring_text,
+    LOOKSPRING_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -18657,6 +18668,101 @@ def _draw_camkey_sheet(good):
 
 
 
+def _lookspring_events_demo():
+    rows = [
+        (0.0, 560, 360, "move", "start"),
+        (1.5, 575, 368, "move", ""),
+        (3.0, 560, 360, "click", "open"),
+        (5.0, 960, 540, "move", ""),
+        (6.5, 975, 548, "key", "cmd-k"),
+        (8.0, 960, 540, "click", "build"),
+        (10.5, 1360, 720, "move", ""),
+        (12.0, 1345, 712, "move", ""),
+        (14.0, 1360, 720, "click", "ship")]
+    return [{"t_s": t, "x": x, "y": y, "kind": kind,
+             "label": label}
+            for t, x, y, kind, label in rows]
+
+
+def _lookspring_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 4.7,
+         "text": "open the dawn board"},
+        {"start_s": 4.7, "end_s": 9.4,
+         "text": "build the spring camera"},
+        {"start_s": 9.4, "end_s": 14,
+         "text": "ship the final frame"}]
+
+
+def _lookspring_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT",
+              "title": "dawn-demo",
+              "events": _lookspring_events_demo(),
+              "duration_s": 14.0, "fps": 30,
+              "width": 1920, "height": 1080,
+              "zoom": 1.8, "max_zoom": 4.0,
+              "lookahead_s": 0.35, "deadzone_px": 90.0,
+              "stiffness": 28.0, "damping_ratio": 1.0,
+              "captions": _lookspring_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = lookspring_compile(
+            bundle["title"], bundle["events"],
+            bundle["duration_s"],
+            fps=bundle["fps"], width=bundle["width"],
+            height=bundle["height"], zoom=bundle["zoom"],
+            max_zoom=bundle["max_zoom"],
+            lookahead_s=bundle["lookahead_s"],
+            deadzone_px=bundle["deadzone_px"],
+            stiffness=bundle["stiffness"],
+            damping_ratio=bundle["damping_ratio"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_lookspring():
+    return {"plan": lookspring_plan(_lookspring_bundle())}
+
+
+def bad_lookspring():
+    events = _lookspring_events_demo()
+    events.insert(8, {
+        "t_s": 13.0, "x": 2100, "y": 540,
+        "kind": "click", "label": "off-frame"})
+    return {"plan": lookspring_plan(_lookspring_bundle(
+        licence="GPL-3.0", events=events))}
+
+
+def warn_lookspring():
+    events = _lookspring_events_demo()
+    for ev in events:
+        ev["label"] = ""
+    return {"plan": lookspring_plan(
+        _lookspring_bundle(events=events))}
+
+
+def _draw_lookspring_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(lookspring_png_bytes(
+        "dawn-demo", _lookspring_events_demo(), 14.0,
+        captions=_lookspring_captions_demo())))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in LOOKSPRING_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -26010,7 +26116,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 107
+    assert _fc_src.count("return _gate_report(") == 108
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -26270,7 +26376,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 98
+    assert _gt_src.count("return _gate_text(") == 99
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -26558,7 +26664,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 86
+    assert _gp_src.count("return _gate_plan(") == 87
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -26960,7 +27066,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 86
+    assert _gc_src.count("return _gate_check(") == 87
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -27372,8 +27478,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 78
-    assert _ga_src.count("errors_first=True") == 38
+    assert _ga_src.count("return _gate_apply_accepted(") == 79
+    assert _ga_src.count("errors_first=True") == 39
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -27824,7 +27930,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 86
+    assert _ge_src.count("return _gate_evaluate(") == 87
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -28119,6 +28225,80 @@ def main():
         OUT_DIR, "film_camkey_sheet.png")
     ck_sheet_img.save(ck_sheet_path)
     print("camkey sheet:", ck_sheet_path)
+    # 147. EdSimz look-ahead spring cursor gate:
+    # predicted target, deadzone hold, spring centre.
+    ls_good = good_lookspring()
+    ls_bad = bad_lookspring()
+    ls_warn = warn_lookspring()
+    for label, bundle in (("good", ls_good),
+                          ("bad", ls_bad),
+                          ("warn", ls_warn)):
+        print("lookspring", label,
+              lookspring_text(bundle["plan"]).splitlines()[0])
+    assert lookspring_check(ls_good["plan"])["ok"]
+    assert lookspring_check(ls_good["plan"])["warnings"] == 0
+    assert lookspring_check(ls_bad["plan"])["errors"] == 2
+    assert lookspring_check(ls_warn["plan"])["ok"]
+    ls_rendered = ls_good["plan"]["rendered"]
+    assert ls_rendered["stats"]["events"] == 9
+    assert ls_rendered["stats"]["clicks"] == 3
+    assert ls_rendered["stats"]["frames"] == 420
+    assert ls_rendered["stats"]["containment"] == 1.0
+    assert ls_rendered["stats"]["clamped_frames"] == 0
+    assert ls_rendered["stats"]["deadzone_frames"] > 300
+    assert ls_rendered["stats"]["mean_lead_px"] > 0
+    assert ls_rendered["stats"]["caption_coverage"] == 1.0
+    ls_at = lookspring_at(
+        "dawn-demo", _lookspring_events_demo(), 14.0, 6.0,
+        captions=_lookspring_captions_demo())
+    assert ls_at["frame"] == 180
+    assert ls_at["in_deadzone"]
+    ls_reports = {
+        "good": lookspring_report(ls_good["plan"]),
+        "bad": lookspring_report(ls_bad["plan"]),
+        "warn": lookspring_report(ls_warn["plan"]),
+        "at_6_0": ls_at,
+    }
+    ls_report_path = os.path.join(
+        OUT_DIR, "film_lookspring_report.json")
+    with open(ls_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ls_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("lookspring report:", ls_report_path)
+    ls_demo_path = os.path.join(
+        OUT_DIR, "film_lookspring_demo.json")
+    with open(ls_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(ls_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("lookspring demo:", ls_demo_path)
+    ls_svg_path = os.path.join(
+        OUT_DIR, "film_lookspring_dawn.svg")
+    with open(ls_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(lookspring_svg_text(
+            "dawn-demo", _lookspring_events_demo(), 14.0,
+            captions=_lookspring_captions_demo()))
+    print("lookspring svg:", ls_svg_path)
+    ls_chapters_path = os.path.join(
+        OUT_DIR, "film_lookspring_chapters.txt")
+    with open(ls_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(lookspring_chapters_text(
+            "dawn-demo", _lookspring_events_demo(), 14.0,
+            captions=_lookspring_captions_demo()))
+    print("lookspring chapters:", ls_chapters_path)
+    ls_manifest_path = os.path.join(
+        OUT_DIR, "film_lookspring_manifest.txt")
+    with open(ls_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(lookspring_manifest_text(
+            "dawn-demo", _lookspring_events_demo(), 14.0,
+            captions=_lookspring_captions_demo()))
+    print("lookspring manifest:", ls_manifest_path)
+    ls_sheet_img = _draw_lookspring_sheet(ls_good)
+    ls_sheet_path = os.path.join(
+        OUT_DIR, "film_lookspring_sheet.png")
+    ls_sheet_img.save(ls_sheet_path)
+    print("lookspring sheet:", ls_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
