@@ -9925,6 +9925,176 @@ def test_sprite_manifest_constants():
     assert SPRITE_MANIFEST_STATUSES == ("completed", "failed")
 
 
+
+_FONT_QA_TEXTS = [
+    "اللَّهُمَّ ارْزُقْنَا نُورًا فِي الْقُلُوبِ",
+    "يَا رَبِّ اشْرَحْ لِي صَدْرِي",
+]
+
+
+def _font_qa_good():
+    from film_check import font_qa_probe
+    here = os.path.dirname(os.path.abspath(__file__))
+    measured = font_qa_probe(
+        os.path.join(here, "fonts", "Amiri-Bold.ttf"),
+        _FONT_QA_TEXTS)
+    return {"film": {"name": "dua-reel-v3"},
+            "font": {"family": measured["family"],
+                     "path": "fonts/Amiri-Bold.ttf"},
+            "texts": list(_FONT_QA_TEXTS),
+            "measured": measured, "accepted": []}
+
+
+def _font_qa_bad():
+    return {"film": {"name": ""},
+            "font": {"family": "", "path": ""},
+            "texts": ["اللَّهُمَّ ﷲ"],
+            "measured": {"status": "failed",
+                         "family": "Fake Arabic",
+                         "units_per_em": 1000,
+                         "num_glyphs": 120,
+                         "tables": ["GDEF", "GPOS", "GSUB",
+                                    "cmap"],
+                         "features": ["liga"],
+                         "cmap_count": 40,
+                         "present": [0x20, 0x627, 0x644],
+                         "missing": []},
+            "accepted": []}
+
+
+def test_font_qa_good_ready():
+    from film_check import (font_qa_check, font_qa_coverage,
+                            font_qa_plan, font_qa_report,
+                            font_qa_text)
+    plan = font_qa_plan(_font_qa_good())
+    result = font_qa_check(plan)
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["font_qa_ready"] is True
+    assert result["complete"] is True
+    assert result["font_qa_verified"] is True
+    assert result["facts"]["coverage"] == 1.0
+    assert result["facts"]["missing"] == []
+    assert result["facts"]["family"] == "Amiri"
+    assert font_qa_coverage()["total"] == 6
+    assert font_qa_coverage()["enforced"] == 6
+    assert "SHIPS" in font_qa_text(plan)
+    assert font_qa_report(plan)["by_code"] == {}
+    good = {"plan": font_qa_plan(_font_qa_good())}
+    report = check_report(_rel_board(), font_qa=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": font_qa_plan(_font_qa_bad())}
+    report = check_report(_rel_board(), font_qa=bad)
+    assert not report["passed"] and report["errors"] == 7
+    assert all(f["rule"] == "font_qa"
+               for f in report["findings"])
+    _raises(ValueError, "font_qa must be a dict with a plan",
+            check_report, _rel_board(), font_qa={"texts": []})
+
+
+def test_font_qa_probe_reads_real_font():
+    from film_check import font_qa_probe, font_qa_required
+    here = os.path.dirname(os.path.abspath(__file__))
+    measured = font_qa_probe(
+        os.path.join(here, "fonts", "Amiri-Bold.ttf"),
+        _FONT_QA_TEXTS)
+    assert measured["family"] == "Amiri"
+    assert measured["units_per_em"] == 1000
+    assert measured["num_glyphs"] > 1000
+    assert measured["cmap_count"] > 1000
+    assert measured["missing"] == []
+    assert measured["present"] == font_qa_required(
+        _FONT_QA_TEXTS)
+    for feature in ("init", "medi", "fina", "liga",
+                    "mark", "mkmk"):
+        assert feature in measured["features"]
+    assert "GSUB" in measured["tables"]
+    assert "cmap" in measured["tables"]
+    _raises(ValueError, "not an sfnt font", font_qa_probe,
+            __file__, _FONT_QA_TEXTS)
+
+
+def test_font_qa_bad_seven_errors():
+    from film_check import font_qa_check, font_qa_plan
+    result = font_qa_check(font_qa_plan(_font_qa_bad()))
+    assert result["errors"] == 7
+    assert result["warnings"] == 0
+    assert result["font_qa_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "font-qa-film-unnamed",
+        "font-qa-font-undeclared",
+        "font-qa-missing-glyphs",
+        "font-qa-presentation-forms",
+        "font-qa-shaping-features-missing",
+        "font-qa-mark-features-missing",
+        "font-qa-output-failed"}
+
+
+def test_font_qa_warn_liga_and_family():
+    from film_check import font_qa_check, font_qa_plan
+    d = _font_qa_good()
+    d["font"]["family"] = "Amiri Bold"
+    d["measured"]["features"] = [
+        f for f in d["measured"]["features"] if f != "liga"]
+    result = font_qa_check(font_qa_plan(d))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 2
+    assert {f["code"] for f in result["findings"]} == {
+        "font-qa-no-ligatures", "font-qa-family-mismatch"}
+    assert result["font_qa_ready"] is False
+    assert result["complete"] is True
+
+
+def test_font_qa_missing_glyph_and_metrics_judged():
+    from film_check import font_qa_check, font_qa_plan
+    d = _font_qa_good()
+    d["measured"]["present"] = d["measured"]["present"][:-1]
+    d["measured"]["units_per_em"] = 0
+    result = font_qa_check(font_qa_plan(d))
+    assert result["errors"] == 2
+    assert {f["code"] for f in result["findings"]} == {
+        "font-qa-missing-glyphs", "font-qa-metrics-insane"}
+    assert result["facts"]["coverage"] < 1.0
+    d = _font_qa_good()
+    d["texts"] = ["hello world"]
+    result = font_qa_check(font_qa_plan(d))
+    assert "font-qa-no-arabic-text" in {
+        f["code"] for f in result["findings"]}
+
+
+def test_font_qa_accepted_waiver():
+    from film_check import font_qa_check, font_qa_plan
+    d = _font_qa_good()
+    d["measured"]["features"] = [
+        f for f in d["measured"]["features"] if f != "liga"]
+    d["accepted"] = [{
+        "code": "font-qa-no-ligatures",
+        "reason": "lam-alef set manually this reel"}]
+    result = font_qa_check(font_qa_plan(d))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["waived"] == ["font-qa-no-ligatures"]
+    d["accepted"] = [{"code": "font-qa-no-gdef",
+                      "reason": "not raised"}]
+    result = font_qa_check(font_qa_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][-1]["code"] == \
+        "font-qa-accept-unknown-code"
+
+
+def test_font_qa_constants():
+    from film_check import (FONT_QA_GUARANTEES,
+                            FONT_QA_MARK_FEATURES,
+                            FONT_QA_SHAPING_FEATURES,
+                            FONT_QA_STATUSES)
+    assert [g[0] for g in FONT_QA_GUARANTEES] == [
+        "declared", "coverage", "shaping", "marks",
+        "metrics", "output"]
+    assert FONT_QA_STATUSES == ("completed", "failed")
+    assert FONT_QA_SHAPING_FEATURES == ("init", "medi", "fina")
+    assert FONT_QA_MARK_FEATURES == ("mark", "mkmk")
+
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

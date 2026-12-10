@@ -249,6 +249,12 @@ from film_check import (
     sprite_manifest_report,
     sprite_manifest_text,
     SPRITE_MANIFEST_GUARANTEES,
+    font_qa_check,
+    font_qa_plan,
+    font_qa_probe,
+    font_qa_report,
+    font_qa_text,
+    FONT_QA_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -9131,6 +9137,159 @@ def _draw_sprite_manifest_sheet(good, bad):
     return sheet_img
 
 
+
+_FONT_QA_TEXTS = [
+    "اللَّهُمَّ ارْزُقْنَا نُورًا فِي الْقُلُوبِ",
+    "يَا رَبِّ اشْرَحْ لِي صَدْرِي",
+]
+
+
+def _font_qa_bundle():
+    """Real probe: font_qa_probe reads the bundled Amiri-Bold
+    sfnt/cmap/features against the exact dua texts."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(here, "fonts", "Amiri-Bold.ttf")
+    measured = font_qa_probe(path, _FONT_QA_TEXTS)
+    assert measured["missing"] == []
+    return {"film": {"name": "dua-reel-v3"},
+            "font": {"family": measured["family"],
+                     "path": "fonts/Amiri-Bold.ttf"},
+            "texts": list(_FONT_QA_TEXTS),
+            "measured": measured, "accepted": []}
+
+
+def good_font_qa():
+    """Amiri really probed: full coverage, shaping + mark
+    features present. 0 findings, font_qa_ready=True."""
+    return {"plan": font_qa_plan(_font_qa_bundle())}
+
+
+def bad_font_qa():
+    """Seven errors: film unnamed, font undeclared, missing
+    glyphs, presentation forms, shaping features missing,
+    mark features missing, job failed."""
+    texts = ["اللَّهُمَّ ﷲ"]
+    measured = {"status": "failed", "family": "Fake Arabic",
+                "units_per_em": 1000, "num_glyphs": 120,
+                "ascender": 800, "descender": -200,
+                "tables": ["GDEF", "GPOS", "GSUB", "cmap"],
+                "features": ["liga"],
+                "cmap_count": 40,
+                "present": [0x20, 0x627, 0x644],
+                "missing": []}
+    return {"plan": font_qa_plan(
+        {"film": {"name": ""},
+         "font": {"family": "", "path": ""},
+         "texts": texts, "measured": measured,
+         "accepted": []})}
+
+
+def warn_font_qa():
+    """Two warnings, still ships: liga dropped from the
+    measured features and the declared family name drifted,
+    ready=False."""
+    bundle = _font_qa_bundle()
+    bundle["font"]["family"] = "Amiri Bold"
+    bundle["measured"]["features"] = [
+        f for f in bundle["measured"]["features"]
+        if f != "liga"]
+    return {"plan": font_qa_plan(bundle)}
+
+
+def _draw_font_qa_sheet(good, bad):
+    """The dua texts set in the probed font, one checklist
+    row per guarantee, measured facts, then findings."""
+    panel_w, panel_h = 540, 780
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font_small = _kinetic_font(16)
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        font_ar = ImageFont.truetype(
+            os.path.join(here, "fonts", "Amiri-Bold.ttf"), 34)
+    except Exception:
+        font_ar = font_small
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - font really probed, SHIPS"),
+             (bad, "BAD - 7 font QA errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = font_qa_check(plan)
+        facts = result["facts"]
+        y = 44
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "film: %s, font %s (%s)"
+                   % (plan["film"]["name"] or "unnamed",
+                      plan["font"]["family"] or "undeclared",
+                      plan["font"]["path"] or "no path"), 62),
+               fill=(40, 40, 40))
+        y += 28
+        for text in plan["texts"]:
+            d.text((ox + panel_w - 16, y), text,
+                   font=font_ar, fill=(90, 20, 40),
+                   anchor="ra")
+            y += 52
+        y += 6
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "coverage %s/%s (%.0f%%), cmap %s, "
+                   "glyphs %s, upem %s"
+                   % (facts["present"], facts["required"],
+                      facts["coverage"] * 100,
+                      facts["cmap_count"],
+                      facts["num_glyphs"],
+                      facts["units_per_em"]), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip("features: %s"
+                            % ", ".join(facts["features"]),
+                            62),
+               fill=(40, 40, 40))
+        y += 28
+        failed = {f["guarantee"]
+                  for f in result["findings"]}
+        for slug, text in FONT_QA_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "missing %s, marks %s, pres-forms %s"
+                   % (facts["missing"],
+                      facts["marks_in_text"],
+                      facts["presentation_forms"]), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "font_qa_ready=%s" % result["font_qa_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small,
+                        (190, 40, 40))
+            y += 22
+        y += 4
+        d.text((ox + 16, y),
+               "%d error(s), %d warning(s) -- %s"
+               % (result["errors"], result["warnings"],
+                  "BLOCKED" if result["errors"] else "SHIPS"),
+               fill=(190, 40, 40) if result["errors"]
+               else (46, 160, 67))
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -12654,6 +12813,63 @@ def main():
     sm_sheet_path = os.path.join(
         OUT_DIR, "film_sprite_manifest_sheet.png")
     sm_sheet_img.save(sm_sheet_path)
+
+    # Section 62: the Arabic font QA gate (fontspector/
+    # fontbakery/shaperglot model) -- font_qa_probe really
+    # reads the bundled Amiri-Bold sfnt/cmap/features against
+    # the exact dua texts. Bad plants seven errors; warn
+    # drops liga and drifts the family name.
+    fq_good = good_font_qa()
+    fq_bad = bad_font_qa()
+    fq_warn = warn_font_qa()
+    print(font_qa_text(fq_good["plan"]))
+    print()
+    print(font_qa_text(fq_bad["plan"]))
+    print()
+    print(font_qa_text(fq_warn["plan"]))
+    fq_good_result = font_qa_check(fq_good["plan"])
+    assert fq_good_result["ok"] is True
+    assert fq_good_result["warnings"] == 0
+    assert fq_good_result["font_qa_ready"] is True
+    assert fq_good_result["complete"] is True
+    assert fq_good_result["font_qa_verified"] is True
+    assert (fq_good_result["coverage"]["total"],
+            fq_good_result["coverage"]["enforced"]) == (6, 6)
+    assert fq_good_result["facts"]["coverage"] == 1.0
+    assert fq_good_result["facts"]["missing"] == []
+    fq_bad_result = font_qa_check(fq_bad["plan"])
+    assert fq_bad_result["errors"] == 7
+    assert fq_bad_result["warnings"] == 0
+    assert fq_bad_result["font_qa_ready"] is False
+    assert fq_bad_result["complete"] is False
+    fq_warn_result = font_qa_check(fq_warn["plan"])
+    assert fq_warn_result["ok"] is True
+    assert fq_warn_result["warnings"] == 2
+    assert fq_warn_result["font_qa_ready"] is False
+    assert fq_warn_result["complete"] is True
+    assert fq_warn_result["font_qa_verified"] is False
+    fq_wired = check_report(board, layers, font_qa=fq_good)
+    assert fq_wired["passed"] and fq_wired["errors"] == 0
+    fq_wired_bad = check_report(board, layers, font_qa=fq_bad)
+    assert not fq_wired_bad["passed"] \
+        and fq_wired_bad["errors"] == 7
+    assert all(f["rule"] == "font_qa"
+               for f in fq_wired_bad["findings"])
+    fq_reports = {
+        "good": font_qa_report(fq_good["plan"]),
+        "bad": font_qa_report(fq_bad["plan"]),
+        "warn": font_qa_report(fq_warn["plan"]),
+    }
+    fq_report_path = os.path.join(
+        OUT_DIR, "film_font_qa_report.json")
+    with open(fq_report_path, "w", encoding="utf-8") as fh:
+        json.dump(fq_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("font qa report:", fq_report_path)
+    fq_sheet_img = _draw_font_qa_sheet(fq_good, fq_bad)
+    fq_sheet_path = os.path.join(
+        OUT_DIR, "film_font_qa_sheet.png")
+    fq_sheet_img.save(fq_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -12763,7 +12979,9 @@ def main():
                  ss_report_path,
                  ss_sheet_path,
                  sm_report_path,
-                 sm_sheet_path):
+                 sm_sheet_path,
+                 fq_report_path,
+                 fq_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

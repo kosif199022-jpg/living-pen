@@ -592,6 +592,20 @@ __all__ = [
     "sprite_manifest_text",
     "SPRITE_MANIFEST_GUARANTEES",
     "SPRITE_MANIFEST_STATUSES",
+    # Arabic font QA gate (fontspector/fontbakery/shaperglot
+    # model, 2026-12-10).
+    "font_qa_probe",
+    "font_qa_required",
+    "font_qa_plan",
+    "font_qa_check",
+    "font_qa_report",
+    "font_qa_text",
+    "font_qa_coverage",
+    "FONT_QA_GUARANTEES",
+    "FONT_QA_STATUSES",
+    "FONT_QA_SHAPING_FEATURES",
+    "FONT_QA_MARK_FEATURES",
+    "FONT_QA_UPEM_COMMON",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -17582,6 +17596,531 @@ def sprite_manifest_coverage():
                          "player's job"}]}
 
 
+
+# --- Arabic font QA gate (fontspector/fontbakery + shaperglot
+# model, from scratch) -------------------------------------------
+# Dua/lyric typography is the owner's top priority, yet nothing
+# proved the chosen font can actually set the words: a missing
+# glyph renders as .notdef boxes and a font without init/medi/
+# fina shaping features breaks the joins. font_qa_probe really
+# reads the font file with the stdlib only (sfnt directory,
+# cmap format 4/12, head/maxp/hhea, name, GSUB/GPOS feature
+# tags) and measures coverage of the exact texts; this gate
+# judges declared font + texts + measured probe: film/font
+# declared, every required codepoint present, no presentation-
+# form codepoints smuggled into the source text, shaping
+# features present, mark/mkmk present when the text carries
+# tashkeel, sane metrics, job completed. fontspector (Apache-
+# 2.0, STUDIED 449) / fontbakery (Apache-2.0, STUDIED 440)
+# check-suite idea + shaperglot (Apache-2.0, STUDIED 450)
+# behaviour-over-metadata idea as executable code + contract:
+# model only, no code copied.
+FONT_QA_GUARANTEES = (
+    ("declared", "the film and font are declared"),
+    ("coverage", "every required codepoint has a glyph"),
+    ("shaping", "init/medi/fina shaping features present"),
+    ("marks", "mark/mkmk present when text has tashkeel"),
+    ("metrics", "units-per-em and glyph counts are sane"),
+    ("output", "measured family matches, job completed"),
+)
+
+FONT_QA_STATUSES = ("completed", "failed")
+FONT_QA_SHAPING_FEATURES = ("init", "medi", "fina")
+FONT_QA_MARK_FEATURES = ("mark", "mkmk")
+FONT_QA_UPEM_COMMON = (1000, 2048)
+
+
+def _font_u16(data, off):
+    return int.from_bytes(data[off:off + 2], "big")
+
+
+def _font_i16(data, off):
+    return int.from_bytes(data[off:off + 2], "big",
+                          signed=True)
+
+
+def _font_u32(data, off):
+    return int.from_bytes(data[off:off + 4], "big")
+
+
+def _font_tables(data):
+    if len(data) < 12:
+        raise ValueError("font file too short")
+    base = 0
+    if data[:4] == b"ttcf":
+        base = _font_u32(data, 12)
+    elif data[:4] not in (b"\x00\x01\x00\x00", b"OTTO",
+                          b"true", b"typ1"):
+        raise ValueError("not an sfnt font")
+    count = _font_u16(data, base + 4)
+    tables = {}
+    for i in range(count):
+        rec = base + 12 + i * 16
+        tag = data[rec:rec + 4].decode("latin-1")
+        tables[tag] = (_font_u32(data, rec + 8),
+                       _font_u32(data, rec + 12))
+    return tables
+
+
+def _font_cmap(data, tables):
+    if "cmap" not in tables:
+        raise ValueError("font has no cmap table")
+    off, _ = tables["cmap"]
+    count = _font_u16(data, off + 2)
+    subs = []
+    for i in range(count):
+        rec = off + 4 + i * 8
+        subs.append((_font_u16(data, rec),
+                     _font_u16(data, rec + 2),
+                     off + _font_u32(data, rec + 4)))
+    rank = {(3, 10): 0, (0, 6): 1, (0, 4): 2, (3, 1): 3,
+            (0, 3): 4, (0, 1): 5, (1, 0): 6}
+    subs.sort(key=lambda s: rank.get((s[0], s[1]), 9))
+    codepoints = set()
+    for _plat, _enc, sub in subs:
+        fmt = _font_u16(data, sub)
+        if fmt == 12:
+            groups = _font_u32(data, sub + 12)
+            for g in range(groups):
+                rec = sub + 16 + g * 12
+                start = _font_u32(data, rec)
+                end = _font_u32(data, rec + 4)
+                glyph = _font_u32(data, rec + 8)
+                for cp in range(start, end + 1):
+                    if glyph + (cp - start) != 0:
+                        codepoints.add(cp)
+            return codepoints
+        if fmt == 4:
+            seg2 = _font_u16(data, sub + 6)
+            seg = seg2 // 2
+            end_off = sub + 14
+            start_off = end_off + seg2 + 2
+            delta_off = start_off + seg2
+            range_off = delta_off + seg2
+            for i in range(seg):
+                end = _font_u16(data, end_off + i * 2)
+                start = _font_u16(data, start_off + i * 2)
+                delta = _font_i16(data, delta_off + i * 2)
+                roff = _font_u16(data, range_off + i * 2)
+                for cp in range(start, end + 1):
+                    if cp == 0xFFFF:
+                        continue
+                    if roff == 0:
+                        glyph = (cp + delta) % 65536
+                    else:
+                        glyph_at = range_off + i * 2 + roff \
+                            + (cp - start) * 2
+                        glyph = _font_u16(data, glyph_at)
+                        if glyph:
+                            glyph = (glyph + delta) % 65536
+                    if glyph:
+                        codepoints.add(cp)
+            return codepoints
+    raise ValueError("no format 4/12 cmap subtable")
+
+
+def _font_features(data, tables, tag):
+    if tag not in tables:
+        return []
+    off, _ = tables[tag]
+    feature_list = off + _font_u16(data, off + 6)
+    count = _font_u16(data, feature_list)
+    tags = []
+    for i in range(count):
+        rec = feature_list + 2 + i * 6
+        tags.append(data[rec:rec + 4].decode("latin-1"))
+    return sorted(set(tags))
+
+
+def _font_family(data, tables):
+    if "name" not in tables:
+        return ""
+    off, _ = tables["name"]
+    count = _font_u16(data, off + 2)
+    storage = off + _font_u16(data, off + 4)
+    best = ""
+    for i in range(count):
+        rec = off + 6 + i * 12
+        plat = _font_u16(data, rec)
+        enc = _font_u16(data, rec + 2)
+        name_id = _font_u16(data, rec + 6)
+        length = _font_u16(data, rec + 8)
+        start = storage + _font_u16(data, rec + 10)
+        if name_id != 1:
+            continue
+        raw = data[start:start + length]
+        if plat == 3 or (plat == 0 and enc in (3, 4, 6)):
+            text = raw.decode("utf-16-be", "replace")
+            return text.strip()
+        if plat == 1 and not best:
+            best = raw.decode("mac-roman", "replace").strip()
+    return best
+
+
+def font_qa_required(texts):
+    """Codepoints the texts need (controls excluded)."""
+    required = set()
+    for text in texts or []:
+        for ch in str(text or ""):
+            if ord(ch) >= 0x20:
+                required.add(ord(ch))
+    return sorted(required)
+
+
+def font_qa_probe(path, texts):
+    """Measure a real font file against real texts, stdlib
+    only. Returns the measured dict the gate judges: family,
+    units_per_em, num_glyphs, ascender/descender, tables,
+    GSUB/GPOS feature tags, cmap_count and present/missing
+    codepoints for *texts*. Bad files raise ValueError."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    tables = _font_tables(data)
+    cmap = _font_cmap(data, tables)
+    required = font_qa_required(texts)
+    head = tables.get("head", (0, 0))[0]
+    maxp = tables.get("maxp", (0, 0))[0]
+    hhea = tables.get("hhea", (0, 0))[0]
+    return {
+        "status": "completed",
+        "family": _font_family(data, tables),
+        "units_per_em": _font_u16(data, head + 18)
+        if head else 0,
+        "num_glyphs": _font_u16(data, maxp + 4)
+        if maxp else 0,
+        "ascender": _font_i16(data, hhea + 4) if hhea else 0,
+        "descender": _font_i16(data, hhea + 6) if hhea else 0,
+        "tables": sorted(tables),
+        "features": sorted(set(
+            _font_features(data, tables, "GSUB")
+            + _font_features(data, tables, "GPOS"))),
+        "cmap_count": len(cmap),
+        "present": [cp for cp in required if cp in cmap],
+        "missing": [cp for cp in required if cp not in cmap],
+    }
+
+
+def _font_qa_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    font = d.get("font") if isinstance(d, dict) else {}
+    font = font if isinstance(font, dict) else {}
+    texts = d.get("texts") if isinstance(d, dict) else []
+    texts = texts if isinstance(texts, list) else []
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    required = font_qa_required(texts)
+    present = measured.get("present") \
+        if isinstance(measured.get("present"), list) else []
+    present = {int(cp) for cp in present
+               if isinstance(cp, int)
+               and not isinstance(cp, bool)}
+    missing = [cp for cp in required if cp not in present]
+    features = measured.get("features") \
+        if isinstance(measured.get("features"), list) else []
+    features = {str(f) for f in features}
+    joined = "".join(str(t or "") for t in texts)
+    marks = sorted({ord(c) for c in joined
+                    if 0x064B <= ord(c) <= 0x065F
+                    or ord(c) == 0x0670
+                    or 0x06D6 <= ord(c) <= 0x06ED})
+    pres_forms = sorted({ord(c) for c in joined
+                         if 0xFB50 <= ord(c) <= 0xFDFF
+                         or 0xFE70 <= ord(c) <= 0xFEFF})
+    arabic = [cp for cp in required
+              if 0x0600 <= cp <= 0x06FF
+              or 0x0750 <= cp <= 0x077F
+              or 0x08A0 <= cp <= 0x08FF]
+    facts = {"required": len(required),
+             "present": len(required) - len(missing),
+             "missing": ["U+%04X" % cp for cp in missing],
+             "coverage": round(
+                 (len(required) - len(missing))
+                 / len(required), 6) if required else 0.0,
+             "features": sorted(features),
+             "marks_in_text": len(marks),
+             "presentation_forms": ["U+%04X" % cp
+                                    for cp in pres_forms],
+             "family": measured.get("family"),
+             "units_per_em": measured.get("units_per_em"),
+             "num_glyphs": measured.get("num_glyphs"),
+             "cmap_count": measured.get("cmap_count")}
+    complete = True
+
+    if not str(film.get("name", "") or "").strip():
+        add("font-qa-film-unnamed", "error",
+            "the film is not named", "declare film.name",
+            "declared")
+        complete = False
+    declared_family = str(font.get("family", "") or "").strip()
+    if not declared_family \
+            or not str(font.get("path", "") or "").strip():
+        add("font-qa-font-undeclared", "error",
+            "font family/path not declared",
+            "declare font.family and font.path", "declared")
+        complete = False
+    if not texts or not required:
+        add("font-qa-no-texts", "error",
+            "no texts declared to set",
+            "declare the exact dua/lyric texts", "coverage")
+        complete = False
+    elif not arabic:
+        add("font-qa-no-arabic-text", "error",
+            "texts carry no Arabic codepoints",
+            "this gate judges Arabic setting", "coverage")
+        complete = False
+    if missing:
+        add("font-qa-missing-glyphs", "error",
+            "%d required codepoint(s) have no glyph: %s"
+            % (len(missing),
+               ", ".join("U+%04X" % cp for cp in missing[:8])),
+            "pick a font covering the words, or fix the words",
+            "coverage")
+    if pres_forms:
+        add("font-qa-presentation-forms", "error",
+            "source text uses presentation-form codepoints: %s"
+            % ", ".join("U+%04X" % cp for cp in pres_forms[:8]),
+            "store logical-order Arabic, let shaping form it",
+            "shaping")
+    shaping_missing = [f for f in FONT_QA_SHAPING_FEATURES
+                       if f not in features]
+    if arabic and shaping_missing:
+        add("font-qa-shaping-features-missing", "error",
+            "shaping feature(s) missing: %s — joins will break"
+            % ", ".join(shaping_missing),
+            "use a properly shaped Arabic font", "shaping")
+    if "liga" not in features and arabic:
+        add("font-qa-no-ligatures", "warning",
+            "no liga feature: lam-alef will not ligate",
+            "prefer a font with liga for dua typography",
+            "shaping")
+    mark_missing = [f for f in FONT_QA_MARK_FEATURES
+                    if f not in features]
+    if marks and mark_missing:
+        add("font-qa-mark-features-missing", "error",
+            "text carries %d tashkeel mark(s) but feature(s) "
+            "missing: %s" % (len(marks),
+                             ", ".join(mark_missing)),
+            "tashkeel needs mark/mkmk positioning", "marks")
+    upem = measured.get("units_per_em")
+    glyphs = measured.get("num_glyphs")
+    cmap_count = measured.get("cmap_count")
+    metric_problems = []
+    if not isinstance(upem, int) or upem <= 0 or upem > 10000:
+        metric_problems.append("units_per_em %r" % (upem,))
+    if not isinstance(glyphs, int) or glyphs <= 0:
+        metric_problems.append("num_glyphs %r" % (glyphs,))
+    if not isinstance(cmap_count, int) \
+            or cmap_count < len(present):
+        metric_problems.append("cmap_count %r" % (cmap_count,))
+    if metric_problems:
+        add("font-qa-metrics-insane", "error",
+            "font metrics are not sane: %s"
+            % "; ".join(metric_problems),
+            "probe the real font file", "metrics")
+        complete = False
+    elif upem not in FONT_QA_UPEM_COMMON:
+        add("font-qa-upem-unusual", "warning",
+            "units_per_em %s is unusual (1000/2048 expected)"
+            % upem, "check scaling assumptions", "metrics")
+    tables = measured.get("tables") \
+        if isinstance(measured.get("tables"), list) else []
+    if tables and "GDEF" not in tables:
+        add("font-qa-no-gdef", "warning",
+            "no GDEF table: mark classes are guesswork",
+            "prefer a font shipping GDEF", "marks")
+    measured_family = str(measured.get("family", "")
+                          or "").strip()
+    if declared_family and measured_family \
+            and declared_family != measured_family:
+        add("font-qa-family-mismatch", "warning",
+            "declared family %r, measured %r"
+            % (declared_family, measured_family),
+            "declare the font actually probed", "output")
+    status = measured.get("status")
+    if status not in FONT_QA_STATUSES:
+        add("font-qa-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("font-qa-output-failed", "error",
+            "the font QA job failed",
+            "fix the probe before shipping", "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _font_qa_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "font-qa-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "font-qa-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _font_qa_evaluate(d):
+    raw, complete, verified, facts = _font_qa_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _font_qa_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _font_qa_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("font QA bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    font = d.get("font") if isinstance(d.get("font"), dict) \
+        else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "font": {"family": font.get("family"),
+                     "path": font.get("path")},
+            "texts": d.get("texts") or [],
+            "measured": d.get("measured") or {},
+            "accepted": accepted}
+
+
+def font_qa_plan(d):
+    """Plan the Arabic font QA gate for one font + texts
+    (fontspector/fontbakery/shaperglot model — model only,
+    no code copied).
+
+    ``d`` is {"film": {"name"}, "font": {"family", "path"},
+    "texts": [...], "measured": <font_qa_probe output>,
+    "accepted": [...]}. ``font_qa_ready`` needs zero errors
+    AND completeness AND verification (full coverage, shaping
+    + mark features, sane metrics, family matching)."""
+    normalised = _font_qa_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _font_qa_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "font_qa", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "font_qa_ready": errors == 0 and complete and verified,
+        "complete": complete,
+        "font_qa_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def font_qa_check(plan):
+    """Validate a :func:`font_qa_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "font_qa":
+        raise ValueError("not a font_qa_plan dict")
+    findings, waived, complete, verified, facts = \
+        _font_qa_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "font_qa_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "font_qa_verified": verified,
+            "facts": facts,
+            "coverage": font_qa_coverage()}
+
+
+def font_qa_report(plan):
+    """Gate result + per-code counts for one font QA job."""
+    result = font_qa_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = font_qa_text(plan)
+    return result
+
+
+def font_qa_text(plan):
+    """One-line summary + one line per finding."""
+    result = font_qa_check(plan)
+    lines = ["font_qa: %d error(s), %d warning(s), "
+             "font_qa_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["font_qa_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def font_qa_coverage():
+    """The six font-QA guarantees, all enforced, plus honest
+    pipeline coverage: font_qa_probe measures the real font,
+    this gate judges it against the exact texts."""
+    return {"total": len(FONT_QA_GUARANTEES),
+            "enforced": len(FONT_QA_GUARANTEES),
+            "guarantees": [g[0] for g in FONT_QA_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and font declared"},
+                {"stage": "coverage", "status": "covered",
+                 "note": "required codepoints measured"},
+                {"stage": "shaping", "status": "covered",
+                 "note": "init/medi/fina + liga judged"},
+                {"stage": "marks", "status": "covered",
+                 "note": "mark/mkmk vs tashkeel in text"},
+                {"stage": "metrics", "status": "covered",
+                 "note": "upem/glyphs/cmap sanity"},
+                {"stage": "output", "status": "covered",
+                 "note": "family match, job completed"},
+                {"stage": "probe", "status": "covered",
+                 "note": "font_qa_probe reads sfnt/cmap"},
+                {"stage": "render", "status": "new",
+                 "note": "setting the type is the "
+                         "renderer's job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -17625,7 +18164,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      texture_atlas=None,
                      arap=None,
                      morph=None, shot_sheet=None,
-                     sprite_manifest=None):
+                     sprite_manifest=None, font_qa=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -18829,6 +19368,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if font_qa is not None:
+        bundle = font_qa
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "font_qa must be a dict with a plan")
+        for finding in font_qa_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "font_qa", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -18877,7 +19429,7 @@ def check_report(board, layers=(), shot_tests=None,
                  texture_atlas=None,
                  arap=None,
                  morph=None, shot_sheet=None,
-                 sprite_manifest=None) -> dict:
+                 sprite_manifest=None, font_qa=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -18941,7 +19493,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 texture_atlas=texture_atlas,
                                 arap=arap,
                                 morph=morph, shot_sheet=shot_sheet,
-                                sprite_manifest=sprite_manifest)
+                                sprite_manifest=sprite_manifest,
+                                font_qa=font_qa)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
