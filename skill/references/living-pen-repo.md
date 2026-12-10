@@ -3670,3 +3670,9 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1002/1002** (was 992, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+- **Dev-10min run 71 (2026-12-10 ~19:08-19:20 +03, rotation (b) skill + (g) sweep) — FEEDBACK-RESOLVE GATE:**
+- **Slice (drawing-mcp `get_feedback`/`resolve_feedback`, MIT per listing, queued lead — contract only, preview host outside):** searched first — brushstudio maps preview feedback to pixels, paintback returns the picture; nothing compiled the lifecycle: `feedback_compile` (click/box/note pinned to picture sha, must/should/nice, fixed needs changed after-sha, wontfix needs reason, duplicate needs real target; stale-open/unpinned/near-duplicates/oldest-age/resolution-rate measured) + `feedback_png_bytes` + `feedback_svg_text` + `FEEDBACK_GUARANTEES` (6) + `feedback_plan/check/report/text/coverage`; wired opt-in `feedback`, demo section 112 (4/4 resolved SHIPS; bad 3 BLOCKED; warn open nice; sheet visually checked).
+- **Proof:** `film_feedback_report.json` sha256 `849f12eb…` + `film_feedback_lifecycle.json` `f25957d7…` + `film_feedback_dawn.svg` `5f6607cb…` + `film_feedback_sheet.png` `401ab627…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1012/1012** (was 1002, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
