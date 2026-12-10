@@ -118,6 +118,11 @@ Rules (all pure Python, no rendering needed)
                       changed, auto timing applied to a hand
                       word, overlap/order broken, or an auto
                       word squeezed by a hand block.
+``codeswitch``       a mixed Arabic/English line breaks
+                      the span contract: spans do not tile
+                      the verbatim text, switch density is
+                      too high, or Latin share breaks the
+                      Arabic-first ceiling.
 ``shot_frame_contract`` a shot's ``frame(t)`` breaks its contract:
                       a probe frame is not a uint8 RGB array, is not
                       the shot's declared geometry, or draws a
@@ -834,6 +839,23 @@ __all__ = [
     "HANDTIME_MIN_DURATION_S",
     "HANDTIME_HAND_SHARE_WARN",
     "HANDTIME_TRIMS_WARN",
+    # Codeswitch span gate (2026-12-10).
+    "codeswitch_spans",
+    "codeswitch_plan",
+    "codeswitch_check",
+    "codeswitch_report",
+    "codeswitch_text",
+    "codeswitch_coverage",
+    "CODESWITCH_GUARANTEES",
+    "CODESWITCH_STATUSES",
+    "CODESWITCH_DIALECTS",
+    "CODESWITCH_SWITCH_WARN",
+    "CODESWITCH_SWITCH_MAX",
+    "CODESWITCH_LATIN_WARN",
+    "CODESWITCH_LATIN_MAX",
+    "CODESWITCH_VOCAL_WARN",
+    "CODESWITCH_EN_SYLLABLE_S",
+    "CODESWITCH_DIGIT_S",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -26490,6 +26512,687 @@ def handtime_coverage():
                  "note": "conflict resolution stays human"}]}
 
 
+# --- Codeswitch span gate (tiny-voca-neural-egyptian
+# model) ------------------------------------------------
+# Mixed Arabic/English lyric/dua lines switch language
+# mid-line ("... forever ..."): the spoken track, the
+# caption bidi order and the Arabic-first balance all
+# depend on where each switch falls. codeswitch_spans
+# really segments the verbatim text from scratch:
+# arabic/latin/digits word tokens merge into spans that
+# tile the input exactly (punctuation/space attach to a
+# neighbouring span, never their own unless alone),
+# each span is language-tagged (ar-EG/ar, en, num) and
+# timed -- Arabic by reusing arabic_phoneme_timing
+# (unvocalised spans still measured, but flagged),
+# Latin by a small deterministic grapheme model
+# (vowel-group syllables, ~0.22 s each), digits by a
+# per-digit spoken-length estimate. Switch points,
+# shares and a sha256 pin come with it. This gate
+# judges declared film/source/text/dialect + measured
+# spans: verbatim tiling and offsets true, measured
+# re-derived, switch density sane, Latin share under
+# the Arabic-first ceiling. tiny-voca-neural-egyptian
+# (STUDIED 620) code-switch idea as executable code +
+# contract: model only, no code or weights copied.
+CODESWITCH_GUARANTEES = (
+    ("declared", "film, source, text, dialect declared"),
+    ("verbatim", "span texts tile the input verbatim"),
+    ("timing", "span durations re-derived per language"),
+    ("density", "switch count/density stays singable"),
+    ("balance", "Arabic-first share, vocalisation seen"),
+    ("output", "spans re-derived, sha pinned, done"),
+)
+CODESWITCH_STATUSES = ("completed", "failed")
+CODESWITCH_SWITCH_WARN = 4
+CODESWITCH_SWITCH_MAX = 6
+CODESWITCH_LATIN_WARN = 0.35
+CODESWITCH_LATIN_MAX = 0.60
+CODESWITCH_VOCAL_WARN = PHONEME_VOCAL_MIN
+CODESWITCH_EN_SYLLABLE_S = 0.22
+CODESWITCH_DIGIT_S = 0.32
+CODESWITCH_DIALECTS = dict(PHONEME_DIALECTS)
+
+
+def _codeswitch_char_class(ch):
+    o = ord(ch)
+    if ch.isdigit() or 0x0660 <= o <= 0x0669 \
+            or 0x06F0 <= o <= 0x06F9:
+        return "digits"
+    if 0x0600 <= o <= 0x06FF or 0x0750 <= o <= 0x077F \
+            or 0x08A0 <= o <= 0x08FF \
+            or 0xFB50 <= o <= 0xFDFF \
+            or 0xFE70 <= o <= 0xFEFF:
+        return "arabic"
+    if ("a" <= ch <= "z" or "A" <= ch <= "Z"
+            or 0x00C0 <= o <= 0x024F
+            and ch not in "×÷"):
+        return "latin"
+    return "other"
+
+
+def _codeswitch_syllables(word):
+    letters = [c for c in word.lower() if "a" <= c <= "z"]
+    if not letters:
+        return 0
+    groups = 0
+    prev_vowel = False
+    for i, c in enumerate(letters):
+        vowel = c in "aeiou" or (
+            c == "y" and i > 0
+            and letters[i - 1] not in "aeiouy")
+        if vowel and not prev_vowel:
+            groups += 1
+        prev_vowel = vowel
+    if letters[-1] == "e" and groups > 1 \
+            and letters[-2] not in "aeiou" \
+            and not (letters[-2] == "l"
+                     and len(letters) > 2
+                     and letters[-3] not in "aeiou"):
+        groups -= 1  # silent final e: love, shine
+    return max(groups, 1)
+
+
+def _codeswitch_word_count(span_text, kind):
+    count = 0
+    in_word = False
+    for i, ch in enumerate(span_text):
+        if _codeswitch_char_class(ch) == kind:
+            if not in_word:
+                count += 1
+            in_word = True
+        elif ch in "'’-." and in_word and i + 1 \
+                < len(span_text) and _codeswitch_char_class(
+                    span_text[i + 1]) == kind:
+            pass  # don't / 3.14 stay one word
+        else:
+            in_word = False
+    return count
+
+
+def codeswitch_spans(text, dialect="egyptian", rate=1.0):
+    """Segment mixed Arabic/English text into timed spans.
+
+    Word tokens classify arabic / latin / digits / other;
+    punctuation and space attach to a neighbouring span
+    (leading to the next, otherwise the previous), never
+    their own span unless the text is nothing else.
+    Consecutive same-class tokens merge; span texts
+    concatenated reproduce ``text`` verbatim and the
+    char offsets tile it exactly. Arabic spans are timed
+    by :func:`arabic_phoneme_timing` in the declared
+    dialect (``egyptian`` -> ``ar-EG``, ``msa`` -> ``ar``;
+    unvocalised spans are measured but flagged), Latin
+    spans by vowel-group syllables at
+    ``CODESWITCH_EN_SYLLABLE_S`` each, digits at
+    ``CODESWITCH_DIGIT_S`` per digit -- all divided by
+    ``rate``. Returns spans, switch points, totals
+    (duration, switch count, Arabic/Latin word shares)
+    and a sha256 pin. Empty text, an unknown dialect or
+    ``rate <= 0`` raise instead of guessing."""
+    import hashlib as _hashlib
+    import json as _json
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("text must be a non-empty string")
+    conv = PHONEME_DIALECTS.get(
+        str(dialect or "").strip().lower())
+    if conv is None:
+        raise ValueError(
+            "dialect must be msa or egyptian")
+    try:
+        rate = float(rate)
+    except (TypeError, ValueError):
+        raise ValueError("rate must be a number > 0")
+    if not rate > 0 or rate != rate \
+            or rate in (float("inf"),):
+        raise ValueError("rate must be > 0")
+    # Maximal same-class runs, then internal connectors
+    # (don't, well-known, 3.14) fold into their word.
+    runs = []
+    for i, ch in enumerate(text):
+        kind = _codeswitch_char_class(ch)
+        if runs and runs[-1][0] == kind:
+            runs[-1][2] = i + 1
+        else:
+            runs.append([kind, i, i + 1])
+    folded = []
+    for idx, (kind, start, end) in enumerate(runs):
+        seg = text[start:end]
+        if kind == "other" and folded \
+                and idx + 1 < len(runs) \
+                and runs[idx + 1][0] == folded[-1][0] \
+                and folded[-1][0] != "other" \
+                and all(c in "'’-." for c in seg):
+            folded[-1][2] = end
+        elif folded and folded[-1][0] == kind \
+                and folded[-1][2] == start:
+            folded[-1][2] = end
+        else:
+            folded.append([kind, start, end])
+    # Attach other-runs to a neighbour, then merge
+    # consecutive same-class spans.
+    raw = []
+    pending = None
+    for kind, start, end in folded:
+        if kind == "other":
+            if raw:
+                raw[-1][2] = end
+            elif pending is None:
+                pending = [start, end]
+            else:
+                pending[1] = end
+            continue
+        if pending is not None:
+            start = pending[0]
+            pending = None
+        if raw and raw[-1][0] == kind:
+            raw[-1][2] = end
+        else:
+            raw.append([kind, start, end])
+    if not raw:
+        raw = [["other", 0, len(text)]]
+    lang_of = {"arabic": "ar-EG" if conv == "egyptian"
+               else "ar", "latin": "en",
+               "digits": "num", "other": "other"}
+    spans = []
+    letters_total = 0
+    vocalised_total = 0
+    for kind, start, end in raw:
+        seg = text[start:end]
+        span = {"text": seg, "start": start, "end": end,
+                "kind": kind, "lang": lang_of[kind],
+                "word_count": _codeswitch_word_count(
+                    seg, kind) if kind != "other" else 0}
+        if kind == "arabic":
+            clean = "".join(
+                c if _codeswitch_char_class(c) == "arabic"
+                or c in " ،؛؟.!" else " " for c in seg)
+            clamped = min(max(rate, 0.5), 2.0)
+            timed = arabic_phoneme_timing(
+                clean.strip(), rate=clamped, dialect=conv)
+            span["duration_s"] = round(
+                timed["total_s"] * clamped / rate, 6)
+            span["said"] = timed["said"]
+            span["vocal_ratio"] = timed["vocal_ratio"]
+            span["vocalised"] = timed["vocal_ratio"] \
+                >= CODESWITCH_VOCAL_WARN
+            span["unvocalised"] = not span["vocalised"]
+            span["letters"] = timed["letters"]
+            span["vocalised_letters"] = timed["vocalised"]
+            letters_total += timed["letters"]
+            vocalised_total += timed["vocalised"]
+        elif kind == "latin":
+            syllables = sum(
+                _codeswitch_syllables(w)
+                for w in seg.replace("-", " ").split())
+            span["syllable_count"] = syllables
+            span["duration_s"] = round(
+                syllables * CODESWITCH_EN_SYLLABLE_S
+                / rate, 6)
+        elif kind == "digits":
+            digit_count = sum(
+                1 for c in seg
+                if _codeswitch_char_class(c) == "digits")
+            span["digit_count"] = digit_count
+            span["duration_s"] = round(
+                digit_count * CODESWITCH_DIGIT_S
+                / rate, 6)
+        else:
+            pause = 0.35 if any(c in ".!?؟" for c in seg) \
+                else 0.18 if any(c in ",،;؛" for c in seg) \
+                else 0.0
+            span["duration_s"] = round(pause / rate, 6)
+        spans.append(span)
+    switches = []
+    for prev, cur in zip(spans, spans[1:]):
+        if prev["lang"] != cur["lang"]:
+            switches.append({
+                "offset": cur["start"],
+                "from_lang": prev["lang"],
+                "to_lang": cur["lang"],
+                "from_kind": prev["kind"],
+                "to_kind": cur["kind"]})
+    words = sum(s["word_count"] for s in spans)
+    arabic_words = sum(s["word_count"] for s in spans
+                       if s["kind"] == "arabic")
+    latin_words = sum(s["word_count"] for s in spans
+                      if s["kind"] == "latin")
+    digit_count = sum(s.get("digit_count", 0)
+                      for s in spans)
+    vocal_ratio = round(vocalised_total / letters_total, 6) \
+        if letters_total else 0.0
+    measured = {
+        "status": "completed",
+        "text": text,
+        "dialect": conv,
+        "rate": rate,
+        "spans": spans,
+        "span_count": len(spans),
+        "switch_points": switches,
+        "switch_count": len(switches),
+        "word_count": words,
+        "arabic_words": arabic_words,
+        "latin_words": latin_words,
+        "digit_count": digit_count,
+        "has_digits": digit_count > 0,
+        "duration_s": round(sum(
+            s["duration_s"] for s in spans), 6),
+        "arabic_share": round(arabic_words / words, 6)
+        if words else 0.0,
+        "latin_share": round(latin_words / words, 6)
+        if words else 0.0,
+        "vocal_ratio": vocal_ratio,
+        "unvocalised_arabic_share": round(
+            1.0 - vocal_ratio, 6) if letters_total else 0.0,
+    }
+    canon = {k: measured[k] for k in (
+        "text", "dialect", "rate", "spans",
+        "switch_points", "duration_s", "switch_count",
+        "arabic_share", "latin_share")}
+    measured["sha256"] = _hashlib.sha256(_json.dumps(
+        canon, ensure_ascii=False,
+        sort_keys=True).encode("utf-8")).hexdigest()
+    return measured
+
+
+def _codeswitch_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) \
+        else {}
+    measured = measured if isinstance(measured, dict) \
+        else {}
+    if isinstance(source, dict):
+        label = source.get("label") or source.get("name")
+        text = d.get("text", source.get("text"))
+        dialect = d.get("dialect", source.get("dialect"))
+        rate = d.get("rate", source.get("rate", 1.0))
+    else:
+        label = source
+        text = d.get("text")
+        dialect = d.get("dialect")
+        rate = d.get("rate", 1.0)
+    dialect = str(dialect or "").strip()
+    conv = PHONEME_DIALECTS.get(dialect.lower())
+    complete = True
+    derived = None
+    if isinstance(text, str) and text.strip() \
+            and conv is not None:
+        try:
+            derived = codeswitch_spans(
+                text, dialect=conv, rate=rate)
+        except (ValueError, TypeError):
+            derived = None
+    facts = {
+        "span_count": derived["span_count"]
+        if derived else 0,
+        "switch_count": derived["switch_count"]
+        if derived else 0,
+        "word_count": derived["word_count"]
+        if derived else 0,
+        "duration_s": derived["duration_s"]
+        if derived else None,
+        "arabic_share": derived["arabic_share"]
+        if derived else None,
+        "latin_share": derived["latin_share"]
+        if derived else None,
+        "vocal_ratio": derived["vocal_ratio"]
+        if derived else None,
+        "digit_count": derived["digit_count"]
+        if derived else 0,
+        "dialect": conv,
+        "langs": [s["lang"] for s in derived["spans"]]
+        if derived else [],
+        "sha256": measured.get("sha256")}
+    if not str(film.get("name", "") or "").strip():
+        add("codeswitch-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(label or "").strip():
+        add("codeswitch-source-undeclared", "error",
+            "text source not declared",
+            "declare source (lyric/dua sheet)", "declared")
+        complete = False
+    if not isinstance(text, str) or not text.strip():
+        add("codeswitch-text-undeclared", "error",
+            "no exact mixed text declared",
+            "declare text verbatim", "declared")
+        complete = False
+    if not dialect:
+        add("codeswitch-dialect-undeclared", "error",
+            "no dialect declared for the Arabic spans",
+            "declare dialect (msa or egyptian)",
+            "declared")
+        complete = False
+    elif conv is None:
+        add("codeswitch-dialect-unknown", "error",
+            "dialect %r declared but spans time only "
+            "MSA and Egyptian Arabic" % dialect,
+            "declare msa/egyptian, or another front end",
+            "declared")
+        complete = False
+    if text and conv is not None and derived is None:
+        add("codeswitch-text-invalid", "error",
+            "the declared text/rate does not segment",
+            "check text and rate > 0", "declared")
+        complete = False
+    if derived is not None:
+        shipped = measured.get("spans")
+        shipped = shipped if isinstance(shipped, list) \
+            else []
+        joined = "".join(
+            str(s.get("text", "")) for s in shipped
+            if isinstance(s, dict))
+        if joined != text or len(shipped) != len(
+                [s for s in shipped
+                 if isinstance(s, dict)]):
+            add("codeswitch-verbatim-broken", "error",
+                "shipped span texts do not reproduce the "
+                "declared text verbatim",
+                "ship codeswitch_spans(...) verbatim",
+                "verbatim")
+        offset_bad = 0
+        pos = 0
+        for s in shipped:
+            if not isinstance(s, dict) \
+                    or s.get("start") != pos \
+                    or not isinstance(s.get("end"), int) \
+                    or s["end"] <= pos \
+                    or text[pos:s["end"]] != s.get("text"):
+                offset_bad += 1
+                if isinstance(s, dict) and isinstance(
+                        s.get("end"), int):
+                    pos = s["end"]
+                continue
+            pos = s["end"]
+        if offset_bad or pos != len(text):
+            add("codeswitch-span-offsets", "error",
+                "%d shipped span(s) break the offset "
+                "tiling of the text" % max(offset_bad, 1),
+                "offsets tile [0, len(text)) in order",
+                "verbatim")
+        if shipped != derived["spans"] \
+                or measured.get("switch_points") \
+                != derived["switch_points"] \
+                or measured.get("duration_s") \
+                != derived["duration_s"] \
+                or measured.get("switch_count") \
+                != derived["switch_count"] \
+                or measured.get("arabic_share") \
+                != derived["arabic_share"] \
+                or measured.get("latin_share") \
+                != derived["latin_share"]:
+            add("codeswitch-measured-mismatch", "error",
+                "shipped spans are not the declared "
+                "text's segmentation/timing",
+                "ship codeswitch_spans(...) verbatim",
+                "timing")
+        switches = derived["switch_count"]
+        words = derived["word_count"]
+        if switches > CODESWITCH_SWITCH_MAX \
+                or (words and switches * 2 > words):
+            add("codeswitch-switch-density", "error",
+                "%d language switches over %d words is "
+                "too dense to sing/read"
+                % (switches, words),
+                "keep one language per phrase",
+                "density")
+        elif switches >= CODESWITCH_SWITCH_WARN:
+            add("codeswitch-many-switches", "warning",
+                "%d language switches in one line"
+                % switches,
+                "check each switch is intentional",
+                "density")
+        if derived["latin_share"] > CODESWITCH_LATIN_MAX:
+            add("codeswitch-latin-heavy", "error",
+                "Latin is %.0f%% of words (max %.0f%%): "
+                "this production is Arabic-first"
+                % (100 * derived["latin_share"],
+                   100 * CODESWITCH_LATIN_MAX),
+                "translate or trim the English",
+                "balance")
+        elif derived["latin_share"] \
+                > CODESWITCH_LATIN_WARN:
+            add("codeswitch-latin-share", "warning",
+                "Latin is %.0f%% of words"
+                % (100 * derived["latin_share"]),
+                "check the Arabic-first balance",
+                "balance")
+        if derived["arabic_words"] \
+                and derived["vocal_ratio"] \
+                < CODESWITCH_VOCAL_WARN:
+            add("codeswitch-unvocalised-arabic",
+                "warning",
+                "only %.0f%% of Arabic letters vocalised:"
+                " span timing is approximate"
+                % (100 * derived["vocal_ratio"]),
+                "vocalise the Arabic (tashkeel)",
+                "balance")
+        if derived["has_digits"]:
+            add("codeswitch-digits-present", "warning",
+                "%d digit(s) present: spoken form must "
+                "be confirmed" % derived["digit_count"],
+                "spell digits as they are sung",
+                "balance")
+        if measured.get("sha256") != derived["sha256"]:
+            add("codeswitch-sha-mismatch", "error",
+                "sha256 does not pin text+spans+switches",
+                "pin the exact shipped bundle", "output")
+            complete = False
+    statuses = []
+    for status in (d.get("status"),
+                   measured.get("status")):
+        if status is not None and status not in statuses:
+            statuses.append(status)
+    if not statuses:
+        statuses = [None]
+    for status in statuses:
+        if status not in CODESWITCH_STATUSES:
+            add("codeswitch-status-unknown", "error",
+                "job status %r is not completed/failed"
+                % (status,),
+                "report the job status honestly",
+                "output")
+            complete = False
+        elif status == "failed":
+            add("codeswitch-output-failed", "error",
+                "the codeswitch segmentation failed",
+                "fix the segmentation before shipping",
+                "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _codeswitch_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "codeswitch-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with "
+                           "no reason" % (code,),
+                "hint": "accept only with exact code + "
+                        "reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "codeswitch-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no "
+                           "finding" % (code,),
+                "hint": "accept only a finding actually "
+                        "raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _codeswitch_evaluate(d):
+    raw, complete, verified, facts = \
+        _codeswitch_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) \
+        else []
+    accepted = accepted if isinstance(accepted, list) \
+        else []
+    final, waived = _codeswitch_apply_accepted(
+        raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _codeswitch_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("codeswitch bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    source = d.get("source")
+    if isinstance(source, dict):
+        label = source.get("label") or source.get("name")
+        text = d.get("text", source.get("text"))
+        dialect = d.get("dialect", source.get("dialect"))
+        rate = d.get("rate", source.get("rate", 1.0))
+    else:
+        label = source
+        text = d.get("text")
+        dialect = d.get("dialect")
+        rate = d.get("rate", 1.0)
+    measured = dict(d.get("measured") or {})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": label,
+            "text": text,
+            "dialect": dialect,
+            "rate": rate,
+            "status": d.get("status",
+                            measured.get("status")),
+            "measured": measured,
+            "accepted": accepted}
+
+
+def codeswitch_plan(d):
+    """Plan the codeswitch gate
+    (tiny-voca-neural-egyptian model -- model only, no
+    code/weights copied). ``d`` is {"film": {"name"},
+    "source": <label>, "text", "dialect", "rate",
+    "measured": <codeswitch_spans output>, "status",
+    "accepted": [...]} (text/dialect/rate may also ride
+    in a source dict). Ready needs zero errors AND
+    completeness AND verification (verbatim tiling,
+    timing, density, balance and sha re-derived)."""
+    normalised = _codeswitch_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _codeswitch_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "codeswitch", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "codeswitch_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "codeswitch_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def codeswitch_check(plan):
+    """Validate a :func:`codeswitch_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "codeswitch":
+        raise ValueError("not a codeswitch_plan dict")
+    findings, waived, complete, verified, facts = \
+        _codeswitch_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "codeswitch_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "codeswitch_verified": verified,
+            "facts": facts,
+            "coverage": codeswitch_coverage()}
+
+
+def codeswitch_report(plan):
+    """Gate result + per-code counts for one mixed line."""
+    result = codeswitch_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = codeswitch_text(plan)
+    return result
+
+
+def codeswitch_text(plan):
+    """One-line summary + one line per finding."""
+    result = codeswitch_check(plan)
+    lines = ["codeswitch: %d error(s), %d warning(s), "
+             "codeswitch_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["codeswitch_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def codeswitch_coverage():
+    """The six codeswitch guarantees, all enforced, plus
+    honest pipeline coverage: codeswitch_spans segments
+    and times, this gate judges tiling/density/balance;
+    singing the switch stays with the voice backend and
+    never replaces the reference dua audio."""
+    return {"total": len(CODESWITCH_GUARANTEES),
+            "enforced": len(CODESWITCH_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in CODESWITCH_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, source, text, dialect"},
+                {"stage": "verbatim", "status": "covered",
+                 "note": "spans tile the input exactly"},
+                {"stage": "timing", "status": "covered",
+                 "note": "phoneme + grapheme + digit model"},
+                {"stage": "density", "status": "covered",
+                 "note": "switch count/density bounded"},
+                {"stage": "balance", "status": "covered",
+                 "note": "Arabic-first, vocalisation seen"},
+                {"stage": "output", "status": "covered",
+                 "note": "spans re-derived, sha pinned"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -26541,7 +27244,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      text_path=None, kinetic_text=None,
                      arabic_fold=None, penfill=None, wordcaps=None,
                      rawi=None, fontstack=None,
-                     phoneme=None, handtime=None):
+                     phoneme=None, handtime=None,
+                     codeswitch=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -27965,6 +28669,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if codeswitch is not None:
+        bundle = codeswitch
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "codeswitch must be a dict with a plan")
+        for finding in codeswitch_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "codeswitch", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -28021,7 +28738,8 @@ def check_report(board, layers=(), shot_tests=None,
                      text_path=None, kinetic_text=None,
                      arabic_fold=None, penfill=None, wordcaps=None,
                      rawi=None, fontstack=None,
-                 phoneme=None, handtime=None) -> dict:
+                 phoneme=None, handtime=None,
+                 codeswitch=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -28101,7 +28819,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 rawi=rawi,
                                 fontstack=fontstack,
                                 phoneme=phoneme,
-                                handtime=handtime)
+                                handtime=handtime,
+                                codeswitch=codeswitch)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

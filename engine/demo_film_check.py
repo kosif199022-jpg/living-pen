@@ -357,6 +357,12 @@ from film_check import (
     handtime_report,
     handtime_text,
     HANDTIME_GUARANTEES,
+    codeswitch_spans,
+    codeswitch_plan,
+    codeswitch_check,
+    codeswitch_report,
+    codeswitch_text,
+    CODESWITCH_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -11676,6 +11682,137 @@ def _draw_handtime_sheet(good, bad):
     return sheet_img
 
 
+_CODESWITCH_TEXT = (
+    "يَا رَبِّ قَلْبِي مَعَاكْ دَايْمًا "
+    "forever يَا حَبِيبِي")
+_CODESWITCH_BAD = (
+    "love يا heart forever قلبي tonight always معاك "
+    "dream shine حبيبي 123 forever tonight")
+_CODESWITCH_WARN = (
+    "يَا رَبِّ always قَلْبِي مَعَاكْ forever "
+    "يَا حَبِيبِي tonight always")
+
+
+def _codeswitch_bundle(text=None, measured=None,
+                       film=None, source=None):
+    text = _CODESWITCH_TEXT if text is None else text
+    if measured is None:
+        measured = codeswitch_spans(text)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": ("lyric sheet v2" if source is None
+                       else source),
+            "text": text, "dialect": "egyptian",
+            "measured": measured,
+            "status": measured.get("status"),
+            "accepted": []}
+
+
+def good_codeswitch():
+    """Vocalised Egyptian dua line, one English word:
+    3 spans, 2 switches, Latin 12% of words. SHIPS."""
+    return {"plan": codeswitch_plan(_codeswitch_bundle())}
+
+
+def bad_codeswitch():
+    """Nine errors, two warnings: film/source
+    undeclared, tampered span (verbatim + offsets),
+    measured/sha mismatch, failed, 9 switches, Latin
+    64% of words; digits + unvocalised Arabic warn."""
+    measured = copy.deepcopy(
+        codeswitch_spans(_CODESWITCH_BAD))
+    measured["spans"][1]["text"] = "يااا"
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    return {"plan": codeswitch_plan(_codeswitch_bundle(
+        text=_CODESWITCH_BAD, measured=measured,
+        film={"name": ""}, source=""))}
+
+
+def warn_codeswitch():
+    """Two warnings, still ships: 5 switches, Latin
+    40% of words, ready=False."""
+    return {"plan": codeswitch_plan(_codeswitch_bundle(
+        text=_CODESWITCH_WARN))}
+
+
+def _draw_codeswitch_sheet(good, bad):
+    """Span blocks coloured by language (ar-EG teal,
+    en blue, num orange) + checklist, good vs bad.
+    Arabic labels use the Amiri font when present,
+    else the span's phoneme transliteration."""
+    panel_w, panel_h = 540, 760
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font_ar = _kinetic_font(14)
+    fills = {"arabic": (30, 130, 110),
+             "latin": (70, 90, 160),
+             "digits": (220, 130, 50),
+             "other": (130, 140, 150)}
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        plan = bundle["plan"]
+        tx = x0 + 30
+        y = 84
+        d.text((tx, y),
+               "spans (teal=ar-EG, blue=en, orange=num)",
+               fill=(40, 40, 40))
+        y += 30
+        measured = plan["measured"]
+        total = max(measured.get("duration_s") or 1.0,
+                    0.01)
+        for span in measured["spans"]:
+            bw = max(int(160 * span["duration_s"]
+                         / total), 34)
+            d.rectangle([tx, y, tx + bw, y + 20],
+                        fill=fills[span["kind"]])
+            d.text((tx + 4, y + 4), span["lang"],
+                   fill=(255, 255, 255))
+            shown = span["text"].strip()
+            if span["kind"] == "arabic" \
+                    and font_ar is None:
+                shown = span.get("said", shown)
+            label = "[%d:%d] %.2fs %s" % (
+                span["start"], span["end"],
+                span["duration_s"], shown)
+            _draw_mixed(d, tx + 172, y + 3, label[:52],
+                        font_ar, (40, 40, 40))
+            y += 26
+        y += 8
+        result = codeswitch_check(plan)
+        facts = result["facts"]
+        d.text((tx, y),
+               "spans %s  switches %s  words %s  "
+               "latin %.0f%%"
+               % (facts["span_count"],
+                  facts["switch_count"],
+                  facts["word_count"],
+                  100 * (facts["latin_share"] or 0)),
+               fill=(40, 40, 40))
+        y += 30
+        for name, _desc in CODESWITCH_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 22
+        y += 8
+        for f in result["findings"][:7]:
+            line = "[%s] %s" % (f["code"], f["message"])
+            d.text((tx, y), line[:80],
+                   fill=(120, 40, 30))
+            y += 22
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -16445,6 +16582,83 @@ def main():
         OUT_DIR, "film_handtime_sheet.png")
     ht_sheet_img.save(ht_sheet_path)
     print("handtime sheet:", ht_sheet_path)
+    # Section 80: the codeswitch span gate
+    # (tiny-voca-neural-egyptian model) -- a vocalised
+    # Egyptian dua line with one English word segments
+    # into ar-EG/en/ar-EG spans tiling the text; a
+    # Latin-heavy, switch-dense, tampered line blocks.
+    cs_good = good_codeswitch()
+    cs_bad = bad_codeswitch()
+    cs_warn = warn_codeswitch()
+    print(codeswitch_text(cs_good["plan"]))
+    print()
+    print(codeswitch_text(cs_bad["plan"]))
+    print()
+    print(codeswitch_text(cs_warn["plan"]))
+    print()
+    cs_good_result = codeswitch_check(cs_good["plan"])
+    assert cs_good_result["ok"] is True
+    assert cs_good_result["warnings"] == 0
+    assert cs_good_result["codeswitch_ready"] is True
+    assert cs_good_result["complete"] is True
+    assert cs_good_result["codeswitch_verified"] is True
+    assert (cs_good_result["coverage"]["total"],
+            cs_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    cs_measured = cs_good["plan"]["measured"]
+    assert cs_measured["span_count"] == 3
+    assert cs_measured["switch_count"] == 2
+    assert cs_measured["word_count"] == 8
+    assert cs_measured["duration_s"] == 3.786
+    assert cs_measured["arabic_share"] == 0.875
+    assert cs_measured["latin_share"] == 0.125
+    assert "".join(s["text"]
+                   for s in cs_measured["spans"]) == \
+        cs_measured["text"]
+    cs_bad_result = codeswitch_check(cs_bad["plan"])
+    assert cs_bad_result["errors"] == 9, cs_bad_result
+    assert cs_bad_result["warnings"] == 2
+    assert cs_bad_result["codeswitch_ready"] is False
+    cs_warn_result = codeswitch_check(cs_warn["plan"])
+    assert cs_warn_result["ok"] is True
+    assert cs_warn_result["warnings"] == 2, cs_warn_result
+    assert {f["code"] for f in cs_warn_result["findings"]} \
+        == {"codeswitch-many-switches",
+            "codeswitch-latin-share"}
+    assert cs_warn_result["codeswitch_ready"] is False
+    cs_wired = check_report(board, layers,
+                            codeswitch=cs_good)
+    assert cs_wired["passed"] and cs_wired["errors"] == 0
+    cs_wired_bad = check_report(board, layers,
+                                codeswitch=cs_bad)
+    assert not cs_wired_bad["passed"] \
+        and cs_wired_bad["errors"] == 9
+    assert all(f["rule"] == "codeswitch"
+               for f in cs_wired_bad["findings"])
+    cs_reports = {
+        "good": codeswitch_report(cs_good["plan"]),
+        "bad": codeswitch_report(cs_bad["plan"]),
+        "warn": codeswitch_report(cs_warn["plan"]),
+    }
+    cs_report_path = os.path.join(
+        OUT_DIR, "film_codeswitch_report.json")
+    with open(cs_report_path, "w", encoding="utf-8") as fh:
+        json.dump(cs_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("codeswitch report:", cs_report_path)
+    cs_spans_path = os.path.join(
+        OUT_DIR, "film_codeswitch_spans.json")
+    with open(cs_spans_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": cs_measured,
+                   "warn": cs_warn["plan"]["measured"],
+                   "bad": cs_bad["plan"]["measured"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("codeswitch spans:", cs_spans_path)
+    cs_sheet_img = _draw_codeswitch_sheet(cs_good, cs_bad)
+    cs_sheet_path = os.path.join(
+        OUT_DIR, "film_codeswitch_sheet.png")
+    cs_sheet_img.save(cs_sheet_path)
+    print("codeswitch sheet:", cs_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -16598,7 +16812,10 @@ def main():
                  ph_sheet_path,
                  ht_report_path,
                  ht_doc_path,
-                 ht_sheet_path):
+                 ht_sheet_path,
+                 cs_report_path,
+                 cs_spans_path,
+                 cs_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

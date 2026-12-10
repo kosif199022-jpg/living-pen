@@ -12961,6 +12961,226 @@ def test_handtime_wired_and_constants():
             handtime={"doc": {}})
 
 
+_CODESWITCH_TEXT_T = (
+    "يَا رَبِّ قَلْبِي مَعَاكْ دَايْمًا "
+    "forever يَا حَبِيبِي")
+_CODESWITCH_BAD_T = (
+    "love يا heart forever قلبي tonight always معاك "
+    "dream shine حبيبي 123 forever tonight")
+_CODESWITCH_WARN_T = (
+    "يَا رَبِّ always قَلْبِي مَعَاكْ forever "
+    "يَا حَبِيبِي tonight always")
+
+
+def _codeswitch_good_t(text=None, measured=None,
+                       film=None, source=None,
+                       dialect="egyptian", status=None):
+    from film_check import codeswitch_spans
+    text = _CODESWITCH_TEXT_T if text is None else text
+    if measured is None:
+        measured = codeswitch_spans(
+            text, dialect=dialect
+            if dialect in ("msa", "egyptian")
+            else "egyptian")
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": ("lyric sheet v2" if source is None
+                       else source),
+            "text": text, "dialect": dialect,
+            "measured": measured,
+            "status": status or measured.get("status"),
+            "accepted": []}
+
+
+def test_codeswitch_tiles_verbatim_and_offsets():
+    from film_check import codeswitch_spans
+    for text in (_CODESWITCH_TEXT_T, _CODESWITCH_BAD_T,
+                 "  hello, يا رَبِّ! 123  ", "!!!"):
+        m = codeswitch_spans(text)
+        assert "".join(s["text"]
+                       for s in m["spans"]) == text
+        pos = 0
+        for span in m["spans"]:
+            assert span["start"] == pos
+            assert text[span["start"]:span["end"]] == \
+                span["text"]
+            pos = span["end"]
+        assert pos == len(text)
+        assert len(m["sha256"]) == 64
+
+
+def test_codeswitch_switch_points_and_langs():
+    from film_check import codeswitch_spans
+    m = codeswitch_spans(_CODESWITCH_TEXT_T)
+    assert [s["lang"] for s in m["spans"]] == [
+        "ar-EG", "en", "ar-EG"]
+    assert m["switch_count"] == 2
+    assert [(p["offset"], p["from_lang"], p["to_lang"])
+            for p in m["switch_points"]] == [
+        (35, "ar-EG", "en"), (43, "en", "ar-EG")]
+    assert m["word_count"] == 8
+    assert m["arabic_share"] == 0.875
+    assert m["latin_share"] == 0.125
+    msa = codeswitch_spans(_CODESWITCH_TEXT_T,
+                           dialect="msa")
+    assert msa["spans"][0]["lang"] == "ar"
+    assert msa["dialect"] == "msa"
+
+
+def test_codeswitch_durations_and_rate_scales():
+    from film_check import codeswitch_spans
+    m = codeswitch_spans(_CODESWITCH_TEXT_T)
+    assert all(s["duration_s"] > 0 for s in m["spans"])
+    assert m["duration_s"] == round(sum(
+        s["duration_s"] for s in m["spans"]), 6)
+    # forever = 3 vowel-group syllables at 0.22 s each.
+    assert m["spans"][1]["syllable_count"] == 3
+    assert m["spans"][1]["duration_s"] == 0.66
+    assert m["spans"][0]["vocalised"] is True
+    assert m["vocal_ratio"] == 1.0
+    fast = codeswitch_spans(_CODESWITCH_TEXT_T, rate=2.0)
+    assert abs(fast["duration_s"] * 2
+               - m["duration_s"]) < 0.01
+    slow = codeswitch_spans(_CODESWITCH_TEXT_T, rate=0.5)
+    assert abs(slow["duration_s"]
+               - m["duration_s"] * 2) < 0.01
+
+
+def test_codeswitch_digits_and_unvocalised_flagged():
+    from film_check import codeswitch_spans
+    m = codeswitch_spans("اشرح لي صدري 123 forever")
+    assert [s["kind"] for s in m["spans"]] == [
+        "arabic", "digits", "latin"]
+    digits = m["spans"][1]
+    assert digits["lang"] == "num"
+    assert digits["digit_count"] == 3
+    assert digits["duration_s"] == 0.96
+    assert m["has_digits"] is True
+    assert m["spans"][0]["unvocalised"] is True
+    assert m["unvocalised_arabic_share"] > 0.5
+    # Punctuation attaches, never its own span.
+    punct = codeswitch_spans("hello, يا رَبِّ!")
+    assert [s["kind"] for s in punct["spans"]] == [
+        "latin", "arabic"]
+
+
+def test_codeswitch_bad_inputs_raise():
+    from film_check import codeswitch_spans
+    _raises(ValueError, "non-empty", codeswitch_spans, "")
+    _raises(ValueError, "non-empty", codeswitch_spans,
+            "   ")
+    _raises(ValueError, "dialect", codeswitch_spans,
+            _CODESWITCH_TEXT_T, dialect="levantine")
+    _raises(ValueError, "rate", codeswitch_spans,
+            _CODESWITCH_TEXT_T, rate=0)
+    _raises(ValueError, "rate", codeswitch_spans,
+            _CODESWITCH_TEXT_T, rate=-1.0)
+
+
+def test_codeswitch_good_ships():
+    from film_check import codeswitch_check, codeswitch_plan
+    result = codeswitch_check(codeswitch_plan(
+        _codeswitch_good_t()))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["codeswitch_ready"] is True
+    assert result["complete"] is True
+    assert result["codeswitch_verified"] is True
+    assert result["facts"]["switch_count"] == 2
+    assert result["facts"]["langs"] == [
+        "ar-EG", "en", "ar-EG"]
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+
+
+def test_codeswitch_bad_blocked_many_errors():
+    import copy as _copy
+    from film_check import (codeswitch_check,
+                            codeswitch_plan,
+                            codeswitch_spans)
+    measured = _copy.deepcopy(
+        codeswitch_spans(_CODESWITCH_BAD_T))
+    measured["spans"][1]["text"] = "يااا"
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    result = codeswitch_check(codeswitch_plan(
+        _codeswitch_good_t(
+            text=_CODESWITCH_BAD_T, measured=measured,
+            film={"name": ""}, source="")))
+    assert result["ok"] is False
+    assert result["errors"] == 9, result
+    assert result["warnings"] == 2, result
+    assert result["codeswitch_ready"] is False
+    codes = {f["code"] for f in result["findings"]}
+    assert "codeswitch-switch-density" in codes
+    assert "codeswitch-latin-heavy" in codes
+    assert "codeswitch-verbatim-broken" in codes
+    assert "codeswitch-span-offsets" in codes
+    assert "codeswitch-digits-present" in codes
+    assert "codeswitch-unvocalised-arabic" in codes
+
+
+def test_codeswitch_warn_many_switches_latin_share():
+    from film_check import codeswitch_check, codeswitch_plan
+    result = codeswitch_check(codeswitch_plan(
+        _codeswitch_good_t(text=_CODESWITCH_WARN_T)))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 2, result
+    assert {f["code"] for f in result["findings"]} == {
+        "codeswitch-many-switches",
+        "codeswitch-latin-share"}
+    assert result["codeswitch_ready"] is False
+
+
+def test_codeswitch_tamper_and_accepted():
+    import copy as _copy
+    from film_check import codeswitch_check, codeswitch_plan
+    bundle = _codeswitch_good_t()
+    bundle["measured"] = _copy.deepcopy(bundle["measured"])
+    bundle["measured"]["sha256"] = "0" * 64
+    result = codeswitch_check(codeswitch_plan(bundle))
+    assert {f["code"] for f in result["findings"]} == {
+        "codeswitch-sha-mismatch"}
+    bundle["accepted"] = [{
+        "code": "codeswitch-sha-mismatch",
+        "reason": "pin refreshed next run"}]
+    waived = codeswitch_check(codeswitch_plan(bundle))
+    assert waived["ok"] and waived["waived"] == [
+        "codeswitch-sha-mismatch"]
+    assert waived["codeswitch_ready"] is False
+    bundle["accepted"] = [{"code": "nope", "reason": "x"}]
+    bad = codeswitch_check(codeswitch_plan(bundle))
+    assert "codeswitch-accept-unknown-code" in {
+        f["code"] for f in bad["findings"]}
+
+
+def test_codeswitch_wired_and_constants():
+    from film_check import (CODESWITCH_GUARANTEES,
+                            CODESWITCH_LATIN_MAX,
+                            CODESWITCH_LATIN_WARN,
+                            CODESWITCH_STATUSES,
+                            CODESWITCH_SWITCH_MAX,
+                            CODESWITCH_SWITCH_WARN,
+                            codeswitch_plan)
+    assert [g[0] for g in CODESWITCH_GUARANTEES] == [
+        "declared", "verbatim", "timing", "density",
+        "balance", "output"]
+    assert CODESWITCH_STATUSES == ("completed", "failed")
+    assert CODESWITCH_SWITCH_WARN < CODESWITCH_SWITCH_MAX
+    assert CODESWITCH_LATIN_WARN < CODESWITCH_LATIN_MAX
+    good = {"plan": codeswitch_plan(_codeswitch_good_t())}
+    report = check_report(_rel_board(), codeswitch=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": codeswitch_plan(_codeswitch_good_t(
+        text=_CODESWITCH_BAD_T))}
+    wired = check_report(_rel_board(), codeswitch=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "codeswitch"
+               for f in wired["findings"])
+    _raises(ValueError, "codeswitch must be a dict "
+            "with a plan", check_report, _rel_board(),
+            codeswitch={"text": "x"})
+
+
+
 
 if __name__ == "__main__":
     import traceback
