@@ -676,6 +676,17 @@ __all__ = [
     "WORD_CAPTION_STATUSES",
     "WORD_CAPTION_MIN_WORDS",
     "WORD_CAPTION_DRIFT_MAX_S",
+    # Voice-activity gate (voxprep model, 2026-12-10).
+    "vad_segment",
+    "vad_plan",
+    "vad_check",
+    "vad_report",
+    "vad_text",
+    "vad_coverage",
+    "VAD_GUARANTEES",
+    "VAD_STATUSES",
+    "VAD_MIN_SEGMENTS",
+    "VAD_SPEECH_RATIO_MAX",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -20544,6 +20555,409 @@ def word_caption_coverage():
                  "note": "player highlight stays downstream"}]}
 
 
+# --- Voice-activity gate (voxprep model) ---
+# Dua/lyric audio must be cut on real speech, not guesses:
+# vad_segment frames PCM samples, measures RMS dBFS per frame,
+# estimates the noise floor from the quietest decile, thresholds
+# adaptively, merges short gaps (hangover), drops clicks, pads
+# segment edges, and pins the segment list by sha256. The gate
+# ships only when segments are ordered, inside the audio, cover
+# a sane share, and levels are honest.
+# voxprep (MIT code, STUDIED 502; models excluded) VAD-first
+# preparation idea as executable code + contract: model only,
+# no code copied.
+VAD_GUARANTEES = (
+    ("declared", "film and audio source declared"),
+    ("segments", "real speech segments detected"),
+    ("coverage", "speech share sane, gaps bounded"),
+    ("bounds", "segments ordered, inside, long enough"),
+    ("levels", "peak/noise-floor levels honest"),
+    ("output", "segmentation completed, sha256 pinned"),
+)
+VAD_STATUSES = ("completed", "failed")
+VAD_MIN_SEGMENTS = 1
+VAD_SPEECH_RATIO_MIN = 0.03
+VAD_SPEECH_RATIO_WARN = 0.08
+VAD_SPEECH_RATIO_MAX = 0.98
+VAD_MIN_SEGMENT_S = 0.12
+VAD_GAP_WARN_S = 4.0
+VAD_PEAK_MAX_DBFS = 0.0
+VAD_FLOOR_MAX_DBFS = -25.0
+
+
+def vad_segment(samples, sample_rate=16000, frame_ms=20,
+                threshold_db=None, min_speech_s=0.15,
+                min_silence_s=0.35, pad_s=0.08):
+    """Detect speech segments in mono PCM floats in [-1, 1].
+
+    Frame RMS -> dBFS; noise floor = 10th percentile frame;
+    threshold defaults to floor + 12 dB (clamped to [-55, -30]).
+    Gaps shorter than ``min_silence_s`` merge, bursts shorter
+    than ``min_speech_s`` drop, edges pad by ``pad_s`` clamped
+    to the audio and to neighbours. Returns measured facts +
+    canonical segment list pinned by sha256."""
+    import hashlib as _hashlib
+    import json as _json
+    import math as _math
+    data = [float(x) for x in (samples or [])]
+    rate = int(sample_rate) if sample_rate else 16000
+    frame = max(1, int(rate * frame_ms / 1000))
+    frames = []
+    for i in range(0, len(data), frame):
+        chunk = data[i:i + frame]
+        if not chunk:
+            break
+        rms = _math.sqrt(sum(x * x for x in chunk) / len(chunk))
+        frames.append(20.0 * _math.log10(rms) if rms > 0 else -120.0)
+    duration = len(data) / rate if rate else 0.0
+    if not frames:
+        return {"status": "failed", "sample_rate": rate,
+                "duration_s": 0.0, "frame_count": 0,
+                "noise_floor_dbfs": None, "threshold_dbfs": None,
+                "segments": [], "segment_count": 0,
+                "speech_s": 0.0, "speech_ratio": 0.0,
+                "max_gap_s": 0.0, "min_segment_s": 0.0,
+                "peak_dbfs": None,
+                "sha256": _hashlib.sha256(b"[]").hexdigest()}
+    ordered = sorted(frames)
+    floor = ordered[max(0, int(0.10 * len(ordered)) - 1)] \
+        if len(ordered) > 1 else ordered[0]
+    if threshold_db is None:
+        threshold = min(-30.0, max(-55.0, floor + 12.0))
+    else:
+        threshold = float(threshold_db)
+    frame_s = frame / rate
+    runs, start = [], None
+    for i, level in enumerate(frames):
+        if level >= threshold and start is None:
+            start = i
+        elif level < threshold and start is not None:
+            runs.append([start * frame_s, i * frame_s])
+            start = None
+    if start is not None:
+        runs.append([start * frame_s, len(frames) * frame_s])
+    merged = []
+    for run in runs:
+        if merged and run[0] - merged[-1][1] < min_silence_s:
+            merged[-1][1] = run[1]
+        else:
+            merged.append(list(run))
+    kept = [r for r in merged if r[1] - r[0] >= min_speech_s]
+    segments = []
+    for i, (a, b) in enumerate(kept):
+        lo = 0.0 if i == 0 else segments[-1]["end_s"]
+        hi = duration if i == len(kept) - 1 else kept[i + 1][0]
+        a2 = max(lo, a - pad_s)
+        b2 = min(hi, b + pad_s, duration)
+        seg = data[int(a2 * rate):int(b2 * rate)]
+        peak = max((abs(x) for x in seg), default=0.0)
+        rms = _math.sqrt(sum(x * x for x in seg) / len(seg)) \
+            if seg else 0.0
+        segments.append({
+            "start_s": round(a2, 3), "end_s": round(b2, 3),
+            "duration_s": round(b2 - a2, 3),
+            "peak_dbfs": round(20.0 * _math.log10(peak), 2)
+            if peak > 0 else -120.0,
+            "rms_dbfs": round(20.0 * _math.log10(rms), 2)
+            if rms > 0 else -120.0})
+    speech = sum(g["duration_s"] for g in segments)
+    gaps = [segments[i + 1]["start_s"] - segments[i]["end_s"]
+            for i in range(len(segments) - 1)]
+    canonical = _json.dumps(segments, sort_keys=True,
+                            separators=(",", ":"))
+    peak_all = max((abs(x) for x in data), default=0.0)
+    return {"status": "completed", "sample_rate": rate,
+            "duration_s": round(duration, 3),
+            "frame_count": len(frames),
+            "noise_floor_dbfs": round(floor, 2),
+            "threshold_dbfs": round(threshold, 2),
+            "segments": segments,
+            "segment_count": len(segments),
+            "speech_s": round(speech, 3),
+            "speech_ratio": round(speech / duration, 4)
+            if duration else 0.0,
+            "max_gap_s": round(max(gaps), 3) if gaps else 0.0,
+            "min_segment_s": round(min(
+                (g["duration_s"] for g in segments),
+                default=0.0), 3),
+            "peak_dbfs": round(20.0 * _math.log10(peak_all), 2)
+            if peak_all > 0 else -120.0,
+            "sha256": _hashlib.sha256(
+                canonical.encode("utf-8")).hexdigest()}
+
+
+def _vad_raw_findings(d):
+    import hashlib as _hashlib
+    import json as _json
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    facts = {k: measured.get(k) for k in (
+        "duration_s", "segment_count", "speech_ratio",
+        "max_gap_s", "min_segment_s", "peak_dbfs",
+        "noise_floor_dbfs", "threshold_dbfs", "sha256")}
+    complete = True
+    if not str(film.get("name", "") or "").strip():
+        add("vad-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(source.get("audio", "") or "").strip():
+        add("vad-source-undeclared", "error",
+            "audio source not declared",
+            "declare source.audio", "declared")
+        complete = False
+    count = measured.get("segment_count")
+    if not isinstance(count, int) or count < VAD_MIN_SEGMENTS:
+        add("vad-no-segments", "error",
+            "only %r speech segments detected" % (count,),
+            "segment real speech audio", "segments")
+        complete = False
+    ratio = measured.get("speech_ratio")
+    if not isinstance(ratio, (int, float)) \
+            or ratio < VAD_SPEECH_RATIO_MIN:
+        add("vad-speech-too-little", "error",
+            "speech ratio %r under %.2f"
+            % (ratio, VAD_SPEECH_RATIO_MIN),
+            "mostly silence is not a dua track", "coverage")
+    elif ratio > VAD_SPEECH_RATIO_MAX:
+        add("vad-speech-everything", "error",
+            "speech ratio %.3f over %.2f - threshold too low"
+            % (ratio, VAD_SPEECH_RATIO_MAX),
+            "raise the VAD threshold", "coverage")
+    elif ratio < VAD_SPEECH_RATIO_WARN:
+        add("vad-speech-sparse", "warning",
+            "speech ratio %.3f is sparse" % ratio,
+            "check for missed quiet phrases", "coverage")
+    gap = measured.get("max_gap_s")
+    if isinstance(gap, (int, float)) and gap > VAD_GAP_WARN_S:
+        add("vad-gap-long", "warning",
+            "longest silence gap %.2fs" % gap,
+            "a long gap may be a missed phrase", "coverage")
+    segments = measured.get("segments")
+    segments = segments if isinstance(segments, list) else []
+    duration = measured.get("duration_s")
+    prev_end = None
+    for seg in segments:
+        seg = seg if isinstance(seg, dict) else {}
+        a, b = seg.get("start_s"), seg.get("end_s")
+        if not isinstance(a, (int, float)) \
+                or not isinstance(b, (int, float)) or b <= a \
+                or a < 0 or (isinstance(duration, (int, float))
+                             and b > duration + 0.001):
+            add("vad-segment-out-of-bounds", "error",
+                "segment %r..%r outside 0..%r" % (a, b, duration),
+                "segments must sit inside the audio", "bounds")
+            break
+        if prev_end is not None and a < prev_end:
+            add("vad-segments-overlap", "error",
+                "segment at %.3fs overlaps previous end %.3fs"
+                % (a, prev_end),
+                "segments must be ordered, non-overlapping",
+                "bounds")
+            break
+        prev_end = b
+    min_seg = measured.get("min_segment_s")
+    if isinstance(min_seg, (int, float)) and segments \
+            and min_seg < VAD_MIN_SEGMENT_S:
+        add("vad-segment-too-short", "error",
+            "shortest segment %.3fs (min %.2f)"
+            % (min_seg, VAD_MIN_SEGMENT_S),
+            "clicks are not speech", "bounds")
+    peak = measured.get("peak_dbfs")
+    if not isinstance(peak, (int, float)) \
+            or peak > VAD_PEAK_MAX_DBFS:
+        add("vad-peak-clipping", "error",
+            "peak %r dBFS clips" % (peak,),
+            "normalise before segmenting", "levels")
+    floor = measured.get("noise_floor_dbfs")
+    if not isinstance(floor, (int, float)) \
+            or floor > VAD_FLOOR_MAX_DBFS:
+        add("vad-noise-floor-high", "error",
+            "noise floor %r dBFS too high to trust VAD"
+            % (floor,),
+            "denoise or re-record", "levels")
+    canonical = _json.dumps(segments, sort_keys=True,
+                            separators=(",", ":"))
+    if _hashlib.sha256(canonical.encode(
+            "utf-8")).hexdigest() != str(
+            measured.get("sha256", "") or ""):
+        add("vad-sha-mismatch", "error",
+            "sha256 does not pin the segment list",
+            "pin the exact segments shipped", "output")
+        complete = False
+    status = measured.get("status")
+    if status not in VAD_STATUSES:
+        add("vad-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("vad-output-failed", "error",
+            "the VAD segmentation failed",
+            "fix the segmentation before shipping", "output")
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _vad_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "vad-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "vad-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _vad_evaluate(d):
+    raw, complete, verified, facts = _vad_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _vad_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _vad_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("vad bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    measured = dict(d.get("measured") or {})
+    return {"film": {"name": film.get("name")},
+            "source": {"audio": source.get("audio")},
+            "measured": measured,
+            "accepted": accepted}
+
+
+def vad_plan(d):
+    """Plan the voice-activity gate (voxprep model -- model
+    only, no code copied). ``d`` is {"film": {"name"},
+    "source": {"audio"}, "measured": <vad_segment output>,
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification."""
+    normalised = _vad_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _vad_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "vad", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "vad_ready": errors == 0 and complete and verified,
+        "complete": complete,
+        "vad_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def vad_check(plan):
+    """Validate a :func:`vad_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) or plan.get("kind") != "vad":
+        raise ValueError("not a vad_plan dict")
+    findings, waived, complete, verified, facts = \
+        _vad_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "vad_ready": errors == 0 and complete and verified,
+            "complete": complete,
+            "vad_verified": verified,
+            "facts": facts,
+            "coverage": vad_coverage()}
+
+
+def vad_report(plan):
+    """Gate result + per-code counts for one VAD job."""
+    result = vad_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = vad_text(plan)
+    return result
+
+
+def vad_text(plan):
+    """One-line summary + one line per finding."""
+    result = vad_check(plan)
+    lines = ["vad: %d error(s), %d warning(s), "
+             "vad_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["vad_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def vad_coverage():
+    """The six VAD guarantees, all enforced, plus honest
+    pipeline coverage."""
+    return {"total": len(VAD_GUARANTEES),
+            "enforced": len(VAD_GUARANTEES),
+            "guarantees": [g[0] for g in VAD_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and audio declared"},
+                {"stage": "segments", "status": "covered",
+                 "note": "adaptive-threshold frame VAD"},
+                {"stage": "coverage", "status": "covered",
+                 "note": "speech ratio and gap bounds"},
+                {"stage": "bounds", "status": "covered",
+                 "note": "ordered, inside, min length"},
+                {"stage": "levels", "status": "covered",
+                 "note": "peak and noise-floor honesty"},
+                {"stage": "output", "status": "covered",
+                 "note": "segment sha256 pinned"},
+                {"stage": "cut", "status": "new",
+                 "note": "ffmpeg cutting stays downstream"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -20590,7 +21004,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      sprite_manifest=None, font_qa=None,
                      caption_qa=None, arabic_spell=None,
                      grade_lut=None, auto_grade=None,
-                     word_caption=None):
+                     word_caption=None, vad=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -21872,6 +22286,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if vad is not None:
+        bundle = vad
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "vad must be a dict with a plan")
+        for finding in vad_check(bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "vad", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -21923,7 +22349,7 @@ def check_report(board, layers=(), shot_tests=None,
                  sprite_manifest=None, font_qa=None,
                  caption_qa=None, arabic_spell=None,
                      grade_lut=None, auto_grade=None,
-                     word_caption=None) -> dict:
+                     word_caption=None, vad=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -21993,7 +22419,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 arabic_spell=arabic_spell,
                                 grade_lut=grade_lut,
                                 auto_grade=auto_grade,
-                                word_caption=word_caption)
+                                word_caption=word_caption,
+                                vad=vad)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

@@ -10882,6 +10882,136 @@ def test_word_caption_wired_and_constants():
 
 
 
+def _vad_samples_t(phrases=((0.5, 1.2, 180), (2.5, 1.6, 150),
+                            (4.7, 1.0, 200)), total_s=6.2):
+    import math as _math
+    import random as _random
+    rng = _random.Random(7)
+    sr = 16000
+    out = [rng.gauss(0, 0.001) for _ in range(int(total_s * sr))]
+    for start, dur, freq in phrases:
+        n = int(dur * sr)
+        base = int(start * sr)
+        for i in range(n):
+            tt = i / sr
+            env = min(1.0, i / (0.05 * sr), (n - i) / (0.05 * sr))
+            out[base + i] += env * (
+                0.35 * _math.sin(2 * _math.pi * freq * tt)
+                + 0.15 * _math.sin(2 * _math.pi * 2 * freq * tt))
+    return out
+
+
+def _vad_good_t(samples=None):
+    from film_check import vad_segment
+    return {"film": {"name": "dua-reel-v3"},
+            "source": {"audio": "dua-voice.wav"},
+            "measured": vad_segment(
+                samples if samples is not None
+                else _vad_samples_t()),
+            "accepted": []}
+
+
+def test_vad_segment_detects_phrases():
+    from film_check import vad_segment
+    m = vad_segment(_vad_samples_t())
+    assert m["status"] == "completed"
+    assert m["segment_count"] == 3
+    starts = [g["start_s"] for g in m["segments"]]
+    assert abs(starts[0] - 0.42) < 0.05
+    assert abs(starts[1] - 2.42) < 0.05
+    assert m["noise_floor_dbfs"] < -40
+    assert m["threshold_dbfs"] > m["noise_floor_dbfs"]
+    assert vad_segment([])["status"] == "failed"
+    assert vad_segment([0.0] * 16000)["segment_count"] == 0
+
+
+def test_vad_good_ready():
+    from film_check import vad_check, vad_plan
+    result = vad_check(vad_plan(_vad_good_t()))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["vad_ready"] is True
+    assert result["vad_verified"] is True
+    assert result["coverage"]["enforced"] == 6
+
+
+def test_vad_bad_blocked():
+    from film_check import vad_check, vad_plan
+    d = _vad_good_t()
+    d["film"] = {"name": ""}
+    d["source"] = {"audio": ""}
+    d["measured"] = {
+        "status": "failed", "duration_s": 6.2,
+        "segment_count": 0, "speech_ratio": 0.0,
+        "max_gap_s": 0.0, "min_segment_s": 0.0,
+        "peak_dbfs": 2.5, "noise_floor_dbfs": -10.0,
+        "threshold_dbfs": -30.0, "segments": [],
+        "sha256": "0" * 64}
+    result = vad_check(vad_plan(d))
+    assert result["errors"] == 8, result["findings"]
+    assert result["vad_ready"] is False
+    assert result["complete"] is False
+
+
+def test_vad_warn_gap():
+    from film_check import vad_check, vad_plan
+    samples = _vad_samples_t(
+        phrases=((0.5, 1.2, 180), (6.7, 1.2, 150)),
+        total_s=8.4)
+    result = vad_check(vad_plan(_vad_good_t(samples)))
+    assert result["ok"] and result["warnings"] == 1
+    assert result["findings"][0]["code"] == "vad-gap-long"
+    assert result["vad_ready"] is False
+
+
+def test_vad_sha_tamper_blocked():
+    from film_check import vad_check, vad_plan
+    d = _vad_good_t()
+    d["measured"] = dict(d["measured"])
+    segs = [dict(g) for g in d["measured"]["segments"]]
+    segs[0]["start_s"] = 0.0
+    d["measured"]["segments"] = segs
+    result = vad_check(vad_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "vad-sha-mismatch"
+
+
+def test_vad_accepted_flow():
+    from film_check import vad_check, vad_plan
+    samples = _vad_samples_t(
+        phrases=((0.5, 1.2, 180), (6.7, 1.2, 150)),
+        total_s=8.4)
+    d = _vad_good_t(samples)
+    d["accepted"] = [{"code": "vad-gap-long",
+                      "reason": "owner keeps the pause"}]
+    result = vad_check(vad_plan(d))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["waived"] == ["vad-gap-long"]
+    d["accepted"] = [{"code": "vad-gap-long", "reason": ""}]
+    result = vad_check(vad_plan(d))
+    assert {f["code"] for f in result["findings"]} == {
+        "vad-gap-long", "vad-accept-no-reason"}
+
+
+def test_vad_wired_and_constants():
+    from film_check import (VAD_GUARANTEES, VAD_MIN_SEGMENTS,
+                            VAD_SPEECH_RATIO_MAX, VAD_STATUSES,
+                            vad_plan)
+    assert [g[0] for g in VAD_GUARANTEES] == [
+        "declared", "segments", "coverage", "bounds",
+        "levels", "output"]
+    assert VAD_STATUSES == ("completed", "failed")
+    assert VAD_MIN_SEGMENTS == 1
+    assert VAD_SPEECH_RATIO_MAX == 0.98
+    good = {"plan": vad_plan(_vad_good_t())}
+    report = check_report(_rel_board(), vad=good)
+    assert report["passed"] and report["errors"] == 0
+    _raises(ValueError, "vad must be a dict "
+            "with a plan", check_report, _rel_board(),
+            vad={"segments": []})
+
+
+
 
 
 if __name__ == "__main__":

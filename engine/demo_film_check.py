@@ -290,6 +290,12 @@ from film_check import (
     word_caption_report,
     word_caption_text,
     WORD_CAPTION_GUARANTEES,
+    vad_check,
+    vad_plan,
+    vad_report,
+    vad_segment,
+    vad_text,
+    VAD_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -9910,6 +9916,129 @@ def warn_word_caption():
         words=_word_caption_words(step=0.27, dur=0.25)))}
 
 
+def _vad_samples(phrases=((0.5, 1.2, 180), (2.5, 1.6, 150),
+                          (4.7, 1.0, 200)), total_s=6.2):
+    """Synthetic dua-like audio: voiced harmonic phrases in
+    quiet room noise, deterministic seed."""
+    import math as _math
+    import random as _random
+    rng = _random.Random(7)
+    sr = 16000
+    out = [rng.gauss(0, 0.001) for _ in range(int(total_s * sr))]
+    for start, dur, freq in phrases:
+        n = int(dur * sr)
+        base = int(start * sr)
+        for i in range(n):
+            t = i / sr
+            env = min(1.0, i / (0.05 * sr), (n - i) / (0.05 * sr))
+            out[base + i] += env * (
+                0.35 * _math.sin(2 * _math.pi * freq * t)
+                + 0.15 * _math.sin(2 * _math.pi * 2 * freq * t))
+    return out
+
+
+def _vad_bundle(samples=None, film=None, source=None,
+                measured=None):
+    if measured is None:
+        measured = vad_segment(
+            samples if samples is not None else _vad_samples())
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": source or {"audio": "dua-voice.wav"},
+            "measured": measured, "accepted": []}
+
+
+def good_vad():
+    """3 dua phrases segmented for real. 0 findings,
+    ready=True."""
+    return {"plan": vad_plan(_vad_bundle())}
+
+
+def bad_vad():
+    """Eight errors: film/source undeclared, no segments,
+    speech too little, peak clipping, noise floor high,
+    sha mismatch, job failed."""
+    measured = {
+        "status": "failed", "duration_s": 6.2,
+        "segment_count": 0, "speech_ratio": 0.0,
+        "max_gap_s": 0.0, "min_segment_s": 0.0,
+        "peak_dbfs": 2.5, "noise_floor_dbfs": -10.0,
+        "threshold_dbfs": -30.0, "segments": [],
+        "sha256": "0" * 64}
+    return {"plan": vad_plan(_vad_bundle(
+        film={"name": ""}, source={"audio": ""},
+        measured=measured))}
+
+
+def warn_vad():
+    """One warning, still ships: two phrases 5s apart leave
+    a long silence gap, ready=False."""
+    samples = _vad_samples(
+        phrases=((0.5, 1.2, 180), (6.7, 1.2, 150)),
+        total_s=8.4)
+    return {"plan": vad_plan(_vad_bundle(samples=samples))}
+
+
+def _draw_vad_sheet(good, bad):
+    """Waveform strip with detected segments + checklist."""
+    panel_w, panel_h = 540, 780
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    samples = _vad_samples()
+    measured = good["plan"]["measured"]
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"), (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        # waveform
+        wy, wh = 120, 90
+        step = max(1, len(samples) // (panel_w - 40))
+        for px in range(panel_w - 40):
+            chunk = samples[px * step:(px + 1) * step]
+            amp = max((abs(v) for v in chunk), default=0.0)
+            d.line([x0 + 20 + px, wy - amp * wh,
+                    x0 + 20 + px, wy + amp * wh],
+                   fill=(70, 70, 90))
+        if i == 0:
+            dur = measured["duration_s"]
+            for seg in measured["segments"]:
+                sx = x0 + 20 + (panel_w - 40) * seg["start_s"] / dur
+                ex = x0 + 20 + (panel_w - 40) * seg["end_s"] / dur
+                d.rectangle([sx, wy + wh + 8, ex, wy + wh + 26],
+                            fill=(46, 160, 67))
+                d.text((sx, wy + wh + 32),
+                       "%.2f-%.2fs" % (seg["start_s"],
+                                       seg["end_s"]),
+                       fill=(40, 40, 40))
+        result = vad_check(bundle["plan"])
+        y = 300
+        d.text((x0 + 18, y),
+               "segments %s  speech %.0f%%  floor %s dBFS"
+               % (result["facts"]["segment_count"],
+                  100 * (result["facts"]["speech_ratio"] or 0),
+                  result["facts"]["noise_floor_dbfs"]),
+               fill=(40, 40, 40))
+        y += 34
+        for name, _desc in VAD_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((x0 + 18, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 26
+        y += 12
+        for f in result["findings"][:8]:
+            d.text((x0 + 18, y), "[%s] %s" % (f["code"],
+                                               f["message"][:52]),
+                   fill=(120, 40, 30))
+            y += 24
+    return sheet_img
+
+
 def _draw_word_caption_sheet(good, bad):
     """Word-timing strip + cue text, one checklist row per
     guarantee, then findings."""
@@ -13960,6 +14089,66 @@ def main():
     wc_sheet_path = os.path.join(
         OUT_DIR, "film_word_caption_sheet.png")
     wc_sheet_img.save(wc_sheet_path)
+    # Section 68: the voice-activity gate (voxprep model)
+    # -- dua phrases really segmented from PCM by adaptive
+    # threshold. Bad plants eight errors; warn leaves a gap.
+    vad_good = good_vad()
+    vad_bad = bad_vad()
+    vad_warn = warn_vad()
+    print(vad_text(vad_good["plan"]))
+    print()
+    print(vad_text(vad_bad["plan"]))
+    print()
+    print(vad_text(vad_warn["plan"]))
+    vad_good_result = vad_check(vad_good["plan"])
+    assert vad_good_result["ok"] is True
+    assert vad_good_result["warnings"] == 0
+    assert vad_good_result["vad_ready"] is True
+    assert vad_good_result["complete"] is True
+    assert vad_good_result["vad_verified"] is True
+    assert (vad_good_result["coverage"]["total"],
+            vad_good_result["coverage"]["enforced"]) == (6, 6)
+    assert vad_good_result["facts"]["segment_count"] == 3
+    assert 0.5 < vad_good_result["facts"]["speech_ratio"] < 0.8
+    vad_bad_result = vad_check(vad_bad["plan"])
+    assert vad_bad_result["errors"] == 8, vad_bad_result
+    assert vad_bad_result["warnings"] == 0
+    assert vad_bad_result["vad_ready"] is False
+    assert vad_bad_result["complete"] is False
+    vad_warn_result = vad_check(vad_warn["plan"])
+    assert vad_warn_result["ok"] is True
+    assert vad_warn_result["warnings"] == 1
+    assert vad_warn_result["vad_ready"] is False
+    assert vad_warn_result["complete"] is True
+    assert vad_warn_result["vad_verified"] is False
+    vad_wired = check_report(board, layers, vad=vad_good)
+    assert vad_wired["passed"] and vad_wired["errors"] == 0
+    vad_wired_bad = check_report(board, layers, vad=vad_bad)
+    assert not vad_wired_bad["passed"] \
+        and vad_wired_bad["errors"] == 8
+    assert all(f["rule"] == "vad"
+               for f in vad_wired_bad["findings"])
+    vad_reports = {
+        "good": vad_report(vad_good["plan"]),
+        "bad": vad_report(vad_bad["plan"]),
+        "warn": vad_report(vad_warn["plan"]),
+    }
+    vad_report_path = os.path.join(
+        OUT_DIR, "film_vad_report.json")
+    with open(vad_report_path, "w", encoding="utf-8") as fh:
+        json.dump(vad_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("vad report:", vad_report_path)
+    vad_segments_path = os.path.join(
+        OUT_DIR, "film_vad_segments.json")
+    with open(vad_segments_path, "w", encoding="utf-8") as fh:
+        json.dump(vad_good["plan"]["measured"], fh, indent=2,
+                  ensure_ascii=False)
+    print("vad segments:", vad_segments_path)
+    vad_sheet_img = _draw_vad_sheet(vad_good, vad_bad)
+    vad_sheet_path = os.path.join(
+        OUT_DIR, "film_vad_sheet.png")
+    vad_sheet_img.save(vad_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -14083,7 +14272,10 @@ def main():
                  ag_sheet_path,
                  wc_report_path,
                  wc_vtt_path,
-                 wc_sheet_path):
+                 wc_sheet_path,
+                 vad_report_path,
+                 vad_segments_path,
+                 vad_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
