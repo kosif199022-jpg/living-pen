@@ -763,6 +763,17 @@ from film_check import (
     springcam_report,
     springcam_text,
     SPRINGCAM_GUARANTEES,
+    tracklay_compile,
+    tracklay_at,
+    tracklay_png_bytes,
+    tracklay_svg_text,
+    tracklay_edl_text,
+    tracklay_manifest_text,
+    tracklay_plan,
+    tracklay_check,
+    tracklay_report,
+    tracklay_text,
+    TRACKLAY_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -17491,6 +17502,98 @@ def _draw_springcam_sheet(good):
     return img
 
 
+def _tracklay_tracks_demo():
+    return [
+        {"id": "V1", "kind": "video", "clips": [
+            {"id": "intro", "start_s": 0,
+             "duration_s": 6, "label": "intro",
+             "source_duration_s": 20},
+            {"id": "build", "start_s": 6,
+             "duration_s": 8, "label": "build",
+             "source_in_s": 2,
+             "source_duration_s": 20}]},
+        {"id": "Z1", "kind": "zoom", "clips": [
+            {"id": "zoom-search", "start_s": 5.5,
+             "duration_s": 2.5,
+             "label": "zoom search"}]},
+        {"id": "A1", "kind": "audio", "clips": [
+            {"id": "voice", "start_s": 0,
+             "duration_s": 14, "label": "voice",
+             "gain_db": -6}]},
+        {"id": "A2", "kind": "audio", "clips": [
+            {"id": "music", "start_s": 0,
+             "duration_s": 14, "label": "music",
+             "gain_db": -18}]},
+        {"id": "C1", "kind": "caption", "clips": [
+            {"id": "cap1", "start_s": 0,
+             "duration_s": 4.5, "label": "cap 1",
+             "caption": "open the dawn panel"},
+            {"id": "cap2", "start_s": 4.5,
+             "duration_s": 4.5, "label": "cap 2",
+             "caption": "search the export command"},
+            {"id": "cap3", "start_s": 9,
+             "duration_s": 5, "label": "cap 3",
+             "caption": "publish the reel now"}]},
+        {"id": "K1", "kind": "keys", "clips": [
+            {"id": "cmd-k", "start_s": 6,
+             "duration_s": 1, "label": "Cmd+K"}]}]
+
+
+def _tracklay_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT", "title": "dawn-demo",
+              "tracks": _tracklay_tracks_demo(),
+              "fps": 30, "px_per_s": 60.0,
+              "lane_height": 44.0,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = tracklay_compile(
+            bundle["title"], bundle["tracks"],
+            bundle["fps"], bundle["px_per_s"],
+            bundle["lane_height"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_tracklay():
+    return {"plan": tracklay_plan(_tracklay_bundle())}
+
+
+def bad_tracklay():
+    tracks = _tracklay_tracks_demo()
+    tracks[0]["clips"][1]["start_s"] = 5
+    return {"plan": tracklay_plan(_tracklay_bundle(
+        licence="GPL-3.0", tracks=tracks))}
+
+
+def warn_tracklay():
+    tracks = _tracklay_tracks_demo()
+    tracks[0]["clips"][0]["label"] = ""
+    tracks.append({"id": "N1", "kind": "annotation",
+                   "clips": []})
+    return {"plan": tracklay_plan(
+        _tracklay_bundle(tracks=tracks))}
+
+
+def _draw_tracklay_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(tracklay_png_bytes(
+        "dawn-demo", _tracklay_tracks_demo())))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in TRACKLAY_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -24845,7 +24948,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 97
+    assert _fc_src.count("return _gate_report(") == 98
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -25105,7 +25208,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 88
+    assert _gt_src.count("return _gate_text(") == 89
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -25393,7 +25496,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 76
+    assert _gp_src.count("return _gate_plan(") == 77
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -25795,7 +25898,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 76
+    assert _gc_src.count("return _gate_check(") == 77
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -26055,6 +26158,73 @@ def main():
         OUT_DIR, "film_springcam_sheet.png")
     sc_sheet_img.save(sc_sheet_path)
     print("springcam sheet:", sc_sheet_path)
+    # 135. Multi-track timeline layout gate.
+    tl_good = good_tracklay()
+    tl_bad = bad_tracklay()
+    tl_warn = warn_tracklay()
+    for label, bundle in (("good", tl_good),
+                          ("bad", tl_bad),
+                          ("warn", tl_warn)):
+        print("tracklay", label,
+              tracklay_text(bundle["plan"]).splitlines()[0])
+    assert tracklay_check(tl_good["plan"])["ok"]
+    assert tracklay_check(tl_good["plan"])["warnings"] == 0
+    assert tracklay_check(tl_bad["plan"])["errors"] == 2
+    assert tracklay_check(tl_warn["plan"])["ok"]
+    tl_rendered = tl_good["plan"]["rendered"]
+    assert tl_rendered["stats"]["tracks"] == 6
+    assert tl_rendered["stats"]["clips"] == 9
+    assert tl_rendered["stats"]["frames"] == 420
+    assert tl_rendered["stats"]["video_coverage"] == 1.0
+    assert tl_rendered["stats"]["caption_coverage"] == 1.0
+    assert tl_rendered["stats"]["audio_peak_linear"] == 0.62708
+    tl_at = tracklay_at(
+        "dawn-demo", _tracklay_tracks_demo(), 6.5)
+    assert tl_at["frame"] == 195
+    assert tl_at["top_visual"] == "cmd-k"
+    assert tl_at["active"]["V1"] == "build"
+    tl_reports = {
+        "good": tracklay_report(tl_good["plan"]),
+        "bad": tracklay_report(tl_bad["plan"]),
+        "warn": tracklay_report(tl_warn["plan"]),
+        "at_6_5": tl_at,
+    }
+    tl_report_path = os.path.join(
+        OUT_DIR, "film_tracklay_report.json")
+    with open(tl_report_path, "w", encoding="utf-8") as fh:
+        json.dump(tl_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("tracklay report:", tl_report_path)
+    tl_demo_path = os.path.join(
+        OUT_DIR, "film_tracklay_demo.json")
+    with open(tl_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(tl_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("tracklay demo:", tl_demo_path)
+    tl_svg_path = os.path.join(
+        OUT_DIR, "film_tracklay_dawn.svg")
+    with open(tl_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(tracklay_svg_text(
+            "dawn-demo", _tracklay_tracks_demo()))
+    print("tracklay svg:", tl_svg_path)
+    tl_edl_path = os.path.join(
+        OUT_DIR, "film_tracklay.edl")
+    with open(tl_edl_path, "w", encoding="utf-8") as fh:
+        fh.write(tracklay_edl_text(
+            "dawn-demo", _tracklay_tracks_demo()))
+    print("tracklay edl:", tl_edl_path)
+    tl_manifest_path = os.path.join(
+        OUT_DIR, "film_tracklay_manifest.txt")
+    with open(tl_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(tracklay_manifest_text(
+            "dawn-demo", _tracklay_tracks_demo()))
+    print("tracklay manifest:", tl_manifest_path)
+    tl_sheet_img = _draw_tracklay_sheet(tl_good)
+    tl_sheet_path = os.path.join(
+        OUT_DIR, "film_tracklay_sheet.png")
+    tl_sheet_img.save(tl_sheet_path)
+    print("tracklay sheet:", tl_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

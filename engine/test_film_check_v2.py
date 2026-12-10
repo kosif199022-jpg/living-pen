@@ -19681,7 +19681,7 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 97
+    assert src.count("return _gate_report(") == 98
     assert src.count('by_code[f["code"]]') == 1
     assert src.count("\n") < 62000  # vertfilm gate growth
 
@@ -20719,7 +20719,7 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 88
+    assert src.count("return _gate_text(") == 89
     assert src.count('result[kind + "_ready"]') == 1
     assert src.count("\n") < 62000  # demostudio gate growth
 
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 88
+    assert src.count("return _gate_text(") == 89
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,8 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 88
-    assert src.count("return _gate_report(") == 97
+    assert src.count("return _gate_text(") == 89
+    assert src.count("return _gate_report(") == 98
 
 
 from film_check import (liveboard_compile,
@@ -21347,8 +21347,8 @@ def test_liveboard_tamper_and_wiring():
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "liveboard=liveboard" in src
-    assert src.count("return _gate_text(") == 88
-    assert src.count("return _gate_report(") == 97
+    assert src.count("return _gate_text(") == 89
+    assert src.count("return _gate_report(") == 98
 
 
 
@@ -21550,8 +21550,8 @@ def test_vertfilm_tamper_and_wiring():
     assert "vertfilm_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "vertfilm=vertfilm" in src
-    assert src.count("return _gate_text(") == 88
-    assert src.count("return _gate_report(") == 97
+    assert src.count("return _gate_text(") == 89
+    assert src.count("return _gate_report(") == 98
 
 
 
@@ -21767,8 +21767,8 @@ def test_demostudio_tamper_and_wiring():
     assert "demostudio_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demostudio=demostudio" in src
-    assert src.count("return _gate_text(") == 88
-    assert src.count("return _gate_report(") == 97
+    assert src.count("return _gate_text(") == 89
+    assert src.count("return _gate_report(") == 98
 
 
 # --- audit run 84: gate *_plan collapse ---------------------------
@@ -21820,7 +21820,7 @@ def test_gate_plan_demostudio_exact_equivalence():
 def test_gate_plan_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 76
+    assert src.count("return _gate_plan(") == 77
     assert src.count('kind + "_ready":') == 2
     assert src.count("\n") < 62000
 
@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1385
+    assert audit["top_level_defs"] == 1402
 
 
 
@@ -22084,9 +22084,9 @@ def test_animatic_tamper_and_wiring():
     assert "animatic_seek" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "animatic=animatic" in src
-    assert src.count("return _gate_text(") == 88
-    assert src.count("return _gate_report(") == 97
-    assert src.count("return _gate_plan(") == 76
+    assert src.count("return _gate_text(") == 89
+    assert src.count("return _gate_report(") == 98
+    assert src.count("return _gate_plan(") == 77
 
 
 from film_check import (aidemo_compile,
@@ -22295,9 +22295,9 @@ def test_aidemo_tamper_and_wiring():
     assert "aidemo_cursor_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "aidemo=aidemo" in src
-    assert src.count("return _gate_text(") == 88
-    assert src.count("return _gate_report(") == 97
-    assert src.count("return _gate_plan(") == 76
+    assert src.count("return _gate_text(") == 89
+    assert src.count("return _gate_report(") == 98
+    assert src.count("return _gate_plan(") == 77
 
 
 
@@ -22524,9 +22524,9 @@ def test_demoreel_tamper_and_wiring():
     assert "demoreel_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demoreel=demoreel" in src
-    assert src.count("return _gate_text(") == 88
-    assert src.count("return _gate_report(") == 97
-    assert src.count("return _gate_plan(") == 76
+    assert src.count("return _gate_text(") == 89
+    assert src.count("return _gate_report(") == 98
+    assert src.count("return _gate_plan(") == 77
 
 
 from film_check import (autokast_compile,
@@ -22727,9 +22727,9 @@ def test_autokast_tamper_and_wiring():
     assert "autokast_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "autokast=autokast" in src
-    assert src.count("return _gate_text(") == 88
-    assert src.count("return _gate_report(") == 97
-    assert src.count("return _gate_plan(") == 76
+    assert src.count("return _gate_text(") == 89
+    assert src.count("return _gate_report(") == 98
+    assert src.count("return _gate_plan(") == 77
 
 
 from film_check import (openscreen_compile,
@@ -22968,9 +22968,9 @@ def test_openscreen_tamper_and_wiring():
     assert "openscreen_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "openscreen=openscreen" in src
-    assert src.count("return _gate_text(") == 88
-    assert src.count("return _gate_report(") == 97
-    assert src.count("return _gate_plan(") == 76
+    assert src.count("return _gate_text(") == 89
+    assert src.count("return _gate_report(") == 98
+    assert src.count("return _gate_plan(") == 77
 
 
 
@@ -23203,10 +23203,10 @@ def test_recordly_tamper_and_wiring():
     assert "recordly_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "recordly=recordly" in src
-    assert src.count("return _gate_text(") == 88
-    assert src.count("return _gate_report(") == 97
-    assert src.count("return _gate_plan(") == 76
-    assert src.count("return _gate_check(") == 76
+    assert src.count("return _gate_text(") == 89
+    assert src.count("return _gate_report(") == 98
+    assert src.count("return _gate_plan(") == 77
+    assert src.count("return _gate_check(") == 77
 
 
 
@@ -23444,10 +23444,10 @@ def test_focuszone_tamper_and_wiring():
     assert "focuszone_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "focuszone=focuszone" in src
-    assert src.count("return _gate_text(") == 88
-    assert src.count("return _gate_report(") == 97
-    assert src.count("return _gate_plan(") == 76
-    assert src.count("return _gate_check(") == 76
+    assert src.count("return _gate_text(") == 89
+    assert src.count("return _gate_report(") == 98
+    assert src.count("return _gate_plan(") == 77
+    assert src.count("return _gate_check(") == 77
 
 
 
@@ -23505,7 +23505,7 @@ def test_gate_check_exact_error_messages():
 def test_gate_check_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_check(") == 76
+    assert src.count("return _gate_check(") == 77
     assert src.count('kind + "_verified":') == 2
     assert src.count("\n") < 62000
 
@@ -23517,7 +23517,7 @@ def test_gate_check_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1385
+    assert audit["top_level_defs"] == 1402
 
 
 # --- run 93: idle-speedup + spring-camera gate -------------------
@@ -23727,10 +23727,242 @@ def test_springcam_tamper_and_wiring():
     assert "springcam_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "springcam=springcam" in src
-    assert src.count("return _gate_text(") == 88
-    assert src.count("return _gate_report(") == 97
-    assert src.count("return _gate_plan(") == 76
-    assert src.count("return _gate_check(") == 76
+    assert src.count("return _gate_text(") == 89
+    assert src.count("return _gate_report(") == 98
+    assert src.count("return _gate_plan(") == 77
+    assert src.count("return _gate_check(") == 77
+
+
+# --- run 94: multi-track timeline layout gate --------------------
+from film_check import (tracklay_compile,
+                        tracklay_at,
+                        tracklay_png_bytes,
+                        tracklay_svg_text,
+                        tracklay_edl_text,
+                        tracklay_manifest_text,
+                        tracklay_plan,
+                        tracklay_check,
+                        tracklay_report,
+                        tracklay_text)
+
+
+def _tracklay_tracks_t():
+    return [
+        {"id": "V1", "kind": "video", "clips": [
+            {"id": "intro", "start_s": 0,
+             "duration_s": 6, "label": "intro",
+             "source_duration_s": 20},
+            {"id": "build", "start_s": 6,
+             "duration_s": 8, "label": "build",
+             "source_in_s": 2,
+             "source_duration_s": 20}]},
+        {"id": "Z1", "kind": "zoom", "clips": [
+            {"id": "zoom-search", "start_s": 5.5,
+             "duration_s": 2.5,
+             "label": "zoom search"}]},
+        {"id": "A1", "kind": "audio", "clips": [
+            {"id": "voice", "start_s": 0,
+             "duration_s": 14, "label": "voice",
+             "gain_db": -6}]},
+        {"id": "A2", "kind": "audio", "clips": [
+            {"id": "music", "start_s": 0,
+             "duration_s": 14, "label": "music",
+             "gain_db": -18}]},
+        {"id": "C1", "kind": "caption", "clips": [
+            {"id": "cap1", "start_s": 0,
+             "duration_s": 4.5, "label": "cap 1",
+             "caption": "open the dawn panel"},
+            {"id": "cap2", "start_s": 4.5,
+             "duration_s": 4.5, "label": "cap 2",
+             "caption": "search the export command"},
+            {"id": "cap3", "start_s": 9,
+             "duration_s": 5, "label": "cap 3",
+             "caption": "publish the reel now"}]},
+        {"id": "K1", "kind": "keys", "clips": [
+            {"id": "cmd-k", "start_s": 6,
+             "duration_s": 1, "label": "Cmd+K"}]}]
+
+
+def _tracklay_good_t(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT", "title": "dawn-demo",
+              "tracks": _tracklay_tracks_t(),
+              "fps": 30, "px_per_s": 60.0,
+              "lane_height": 44.0,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = tracklay_compile(
+            bundle["title"], bundle["tracks"],
+            bundle["fps"], bundle["px_per_s"],
+            bundle["lane_height"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_tracklay_compile_layout_and_coverage():
+    req = tracklay_compile("dawn-demo",
+                           _tracklay_tracks_t())
+    st = req["stats"]
+    assert st["tracks"] == 6 and st["clips"] == 9
+    assert st["duration_s"] == 14.0
+    assert st["frames"] == 420
+    assert st["video_coverage"] == 1.0
+    assert st["caption_coverage"] == 1.0
+    assert st["audio_peak_linear"] == 0.62708
+    assert st["snap_points"] == 8
+    assert req["tracks"][0]["clips"][1]["rect"] == {
+        "x": 360.0, "y": 0.0, "w": 480.0, "h": 44.0}
+    again = tracklay_compile("dawn-demo",
+                             _tracklay_tracks_t())
+    assert again["sha256"] == req["sha256"]
+
+
+def test_tracklay_at_active_and_refusal():
+    hit = tracklay_at("dawn-demo",
+                      _tracklay_tracks_t(), 6.5)
+    assert hit["frame"] == 195
+    assert hit["active"]["V1"] == "build"
+    assert hit["top_visual"] == "cmd-k"
+    assert hit["caption"] == "search the export command"
+    assert hit["audio_gain_linear"] == 0.62708
+    for bad_t in (-1.0, 14.0, 99.0):
+        try:
+            tracklay_at("dawn-demo",
+                        _tracklay_tracks_t(), bad_t)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("bad time accepted")
+
+
+def test_tracklay_overlap_gap_and_peak_measured():
+    tracks = _tracklay_tracks_t()
+    tracks[0]["clips"][1]["start_s"] = 5
+    tracks[2]["clips"][0]["gain_db"] = 0
+    tracks[3]["clips"][0]["gain_db"] = 0
+    req = tracklay_compile("dawn-demo", tracks)
+    st = req["stats"]
+    assert st["overlap_total_s"] == 1.0
+    assert st["audio_peak_linear"] == 2.0
+    assert st["audio_clipping"]
+    tracks = _tracklay_tracks_t()
+    tracks[0]["clips"][1]["start_s"] = 8
+    tracks[0]["clips"][1]["duration_s"] = 6
+    req = tracklay_compile("dawn-demo", tracks)
+    assert req["stats"]["video_gaps"][0]["gap_s"] == 2.0
+
+
+def test_tracklay_invalid_inputs_raise():
+    tracks = _tracklay_tracks_t()
+    bad_calls = [
+        ("", tracks),
+        ("dawn-demo", []),
+        ("dawn-demo", [dict(tracks[0], kind="hologram")]),
+        ("dawn-demo", [{"id": "V1", "kind": "video",
+                        "clips": []}]),
+        ("dawn-demo", [{"id": "V1", "kind": "video",
+                        "clips": [{"id": "x",
+                                   "start_s": -1,
+                                   "duration_s": 2}]}]),
+        ("dawn-demo", tracks, 0),
+    ]
+    for bad in bad_calls:
+        try:
+            tracklay_compile(*bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("bad input accepted %r"
+                                 % (bad,))
+
+
+def test_tracklay_png_svg_edl_manifest():
+    png = tracklay_png_bytes("dawn-demo",
+                             _tracklay_tracks_t())
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = tracklay_svg_text("dawn-demo",
+                            _tracklay_tracks_t())
+    assert "tracklay dawn-demo" in svg
+    edl = tracklay_edl_text("dawn-demo",
+                            _tracklay_tracks_t())
+    assert "001  intro" in edl
+    assert "009  cmd-k" in edl
+    manifest = tracklay_manifest_text(
+        "dawn-demo", _tracklay_tracks_t())
+    assert "audio peak 0.627" in manifest
+    assert "track V1 video" in manifest
+
+
+def test_tracklay_good_plan_ships():
+    check = tracklay_check(
+        tracklay_plan(_tracklay_good_t()))
+    assert check["ok"] and check["warnings"] == 0
+    assert check["tracklay_ready"]
+
+
+def test_tracklay_bad_blocks_two():
+    tracks = _tracklay_tracks_t()
+    tracks[0]["clips"][1]["start_s"] = 5
+    check = tracklay_check(tracklay_plan(
+        _tracklay_good_t(licence="GPL-3.0",
+                         tracks=tracks)))
+    codes = {f["code"] for f in check["findings"]}
+    assert check["errors"] == 2
+    assert codes == {"tracklay-licence",
+                     "tracklay-overlap"}
+
+
+def test_tracklay_warn_unlabelled_empty_ships():
+    tracks = _tracklay_tracks_t()
+    tracks[0]["clips"][0]["label"] = ""
+    tracks.append({"id": "N1", "kind": "annotation",
+                   "clips": []})
+    check = tracklay_check(tracklay_plan(
+        _tracklay_good_t(tracks=tracks)))
+    codes = {f["code"] for f in check["findings"]}
+    assert check["ok"]
+    assert "tracklay-unlabelled-clip" in codes
+    assert "tracklay-empty-track" in codes
+
+
+def test_tracklay_overrun_and_clipping_block():
+    tracks = _tracklay_tracks_t()
+    tracks[0]["clips"][0]["source_duration_s"] = 3
+    check = tracklay_check(tracklay_plan(
+        _tracklay_good_t(tracks=tracks)))
+    codes = {f["code"] for f in check["findings"]}
+    assert "tracklay-source-overrun" in codes
+    tracks = _tracklay_tracks_t()
+    tracks[2]["clips"][0]["gain_db"] = 6
+    check = tracklay_check(tracklay_plan(
+        _tracklay_good_t(tracks=tracks)))
+    codes = {f["code"] for f in check["findings"]}
+    assert "tracklay-audio-clipping" in codes
+
+
+def test_tracklay_tamper_and_wiring():
+    tampered = _tracklay_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = tracklay_check(tracklay_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "tracklay-rendered-mismatch")
+    report = tracklay_report(
+        tracklay_plan(_tracklay_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("tracklay:")
+    import film_check as fc
+    assert "tracklay_compile" in fc.__all__
+    assert "tracklay_at" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "tracklay=tracklay" in src
+    assert src.count("return _gate_text(") == 89
+    assert src.count("return _gate_report(") == 98
+    assert src.count("return _gate_plan(") == 77
+    assert src.count("return _gate_check(") == 77
 
 
 
