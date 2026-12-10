@@ -296,6 +296,12 @@ from film_check import (
     vad_segment,
     vad_text,
     VAD_GUARANTEES,
+    lyric_anchor_align,
+    lyric_anchor_check,
+    lyric_anchor_plan,
+    lyric_anchor_report,
+    lyric_anchor_text,
+    LYRIC_ANCHOR_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -9978,6 +9984,117 @@ def warn_vad():
     return {"plan": vad_plan(_vad_bundle(samples=samples))}
 
 
+def _lyric_anchor_known():
+    return ("اللهم اني اسالك العفو والعافية في الدنيا "
+            "والاخرة يا رب").split()
+
+
+def _lyric_anchor_bundle(measured=None, film=None, source=None,
+                         asr=None):
+    known = _lyric_anchor_known()
+    if measured is None:
+        if asr is None:
+            asr = [{"word": w, "start_s": 0.5 + i * 0.45,
+                    "end_s": 0.85 + i * 0.45}
+                   for i, w in enumerate(known)]
+            # ASR stretches one word, mishears one, drops one.
+            asr[3] = dict(asr[3], word="العفوو")
+            asr[5] = dict(asr[5], word="شيء")
+            del asr[6]
+        measured = lyric_anchor_align(known, asr,
+                                      duration_s=6.0)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": source or {"words": known,
+                                 "audio": "dua-voice.wav"},
+            "measured": measured, "accepted": []}
+
+
+def good_lyric_anchor():
+    """8/10 known words anchored to ASR, 2 interpolated,
+    verbatim. 0 findings, ready=True."""
+    return {"plan": lyric_anchor_plan(_lyric_anchor_bundle())}
+
+
+def bad_lyric_anchor():
+    """Eight errors: film/audio undeclared, anchors
+    insufficient, unanchored run long, timing invalid,
+    verbatim mismatch, sha mismatch, job failed."""
+    measured = {
+        "status": "failed", "word_count": 10,
+        "anchored_count": 1, "anchor_ratio": 0.1,
+        "interpolated_count": 9, "max_unanchored_run": 6,
+        "mean_anchor_sim": 0.4, "duration_s": 6.0,
+        "timings": [{"word": "شيء", "start_s": 2.0,
+                     "end_s": 1.0, "source": "anchor",
+                     "asr_word": "شيء", "sim": 0.4}],
+        "sha256": "0" * 64}
+    return {"plan": lyric_anchor_plan(_lyric_anchor_bundle(
+        measured=measured, film={"name": ""},
+        source={"words": _lyric_anchor_known(),
+                "audio": ""}))}
+
+
+def warn_lyric_anchor():
+    """One warning, still ships: ASR hears only 7/10 words
+    (ratio 0.70), ready=False."""
+    known = _lyric_anchor_known()
+    asr = [{"word": w, "start_s": 0.5 + i * 0.45,
+            "end_s": 0.85 + i * 0.45}
+           for i, w in enumerate(known)]
+    for idx in (1, 4, 7):
+        asr[idx] = dict(asr[idx], word="همهمة")
+    return {"plan": lyric_anchor_plan(
+        _lyric_anchor_bundle(asr=asr))}
+
+
+def _draw_lyric_anchor_sheet(good, bad):
+    """Word-timing strip: anchored vs interpolated + checklist."""
+    panel_w, panel_h = 540, 780
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"), (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        result = lyric_anchor_check(bundle["plan"])
+        timings = bundle["plan"]["measured"].get("timings") or []
+        y = 84
+        d.text((x0 + 18, y),
+               "anchored %s/%s  ratio %s  max run %s"
+               % (result["facts"]["anchored_count"],
+                  result["facts"]["word_count"],
+                  result["facts"]["anchor_ratio"],
+                  result["facts"]["max_unanchored_run"]),
+               fill=(40, 40, 40))
+        y += 36
+        for t in timings:
+            colour = (46, 160, 67) if t["source"] == "anchor" \
+                else (200, 140, 30)
+            sx = x0 + 18 + (panel_w - 36) * t["start_s"] / 6.0
+            ex = x0 + 18 + (panel_w - 36) * t["end_s"] / 6.0
+            d.rectangle([sx, y, max(ex, sx + 3), y + 16],
+                        fill=colour)
+            d.text((x0 + 18, y + 20),
+                   "%.2f-%.2fs %s" % (t["start_s"], t["end_s"],
+                                       t["source"]),
+                   fill=(40, 40, 40))
+            y += 44
+        y = max(y + 8, 580)
+        for name, _desc in LYRIC_ANCHOR_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((x0 + 18, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 24
+    return sheet_img
+
+
 def _draw_vad_sheet(good, bad):
     """Waveform strip with detected segments + checklist."""
     panel_w, panel_h = 540, 780
@@ -14149,6 +14266,85 @@ def main():
     vad_sheet_path = os.path.join(
         OUT_DIR, "film_vad_sheet.png")
     vad_sheet_img.save(vad_sheet_path)
+    # Section 69: the lyric-anchor gate (lyrics-transcriber
+    # model) -- known dua words really aligned to ASR timings,
+    # misheard/dropped words interpolated, verbatim shipped
+    # into word captions. Bad plants eight errors; warn hears
+    # only 7/10.
+    la_good = good_lyric_anchor()
+    la_bad = bad_lyric_anchor()
+    la_warn = warn_lyric_anchor()
+    print(lyric_anchor_text(la_good["plan"]))
+    print()
+    print(lyric_anchor_text(la_bad["plan"]))
+    print()
+    print(lyric_anchor_text(la_warn["plan"]))
+    la_good_result = lyric_anchor_check(la_good["plan"])
+    assert la_good_result["ok"] is True
+    assert la_good_result["warnings"] == 0
+    assert la_good_result["lyric_anchor_ready"] is True
+    assert la_good_result["complete"] is True
+    assert la_good_result["lyric_anchor_verified"] is True
+    assert (la_good_result["coverage"]["total"],
+            la_good_result["coverage"]["enforced"]) == (6, 6)
+    assert la_good_result["facts"]["anchored_count"] == 8
+    assert la_good_result["facts"]["anchor_ratio"] == 0.8
+    assert la_good_result["facts"]["interpolated_count"] == 2
+    la_timings = la_good["plan"]["measured"]["timings"]
+    assert [t["word"] for t in la_timings] == \
+        _lyric_anchor_known()
+    assert [t["source"] for t in la_timings].count(
+        "interpolated") == 2
+    la_caption = word_caption_compile(
+        [(t["word"], t["start_s"], t["end_s"])
+         for t in la_timings])
+    assert la_caption["verbatim"] is True
+    assert la_caption["max_drift_s"] == 0.0
+    la_bad_result = lyric_anchor_check(la_bad["plan"])
+    assert la_bad_result["errors"] == 8, la_bad_result
+    assert la_bad_result["warnings"] == 0
+    assert la_bad_result["lyric_anchor_ready"] is False
+    assert la_bad_result["complete"] is False
+    la_warn_result = lyric_anchor_check(la_warn["plan"])
+    assert la_warn_result["ok"] is True
+    assert la_warn_result["warnings"] == 1
+    assert la_warn_result["lyric_anchor_ready"] is False
+    assert la_warn_result["complete"] is True
+    assert la_warn_result["lyric_anchor_verified"] is False
+    la_wired = check_report(board, layers, lyric_anchor=la_good)
+    assert la_wired["passed"] and la_wired["errors"] == 0
+    la_wired_bad = check_report(board, layers,
+                                lyric_anchor=la_bad)
+    assert not la_wired_bad["passed"] \
+        and la_wired_bad["errors"] == 8
+    assert all(f["rule"] == "lyric_anchor"
+               for f in la_wired_bad["findings"])
+    la_reports = {
+        "good": lyric_anchor_report(la_good["plan"]),
+        "bad": lyric_anchor_report(la_bad["plan"]),
+        "warn": lyric_anchor_report(la_warn["plan"]),
+    }
+    la_report_path = os.path.join(
+        OUT_DIR, "film_lyric_anchor_report.json")
+    with open(la_report_path, "w", encoding="utf-8") as fh:
+        json.dump(la_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("lyric anchor report:", la_report_path)
+    la_timings_path = os.path.join(
+        OUT_DIR, "film_lyric_anchor_timings.json")
+    with open(la_timings_path, "w", encoding="utf-8") as fh:
+        json.dump(la_good["plan"]["measured"], fh, indent=2,
+                  ensure_ascii=False)
+    print("lyric anchor timings:", la_timings_path)
+    la_vtt_path = os.path.join(
+        OUT_DIR, "film_lyric_anchor_dua.vtt")
+    with open(la_vtt_path, "w", encoding="utf-8") as fh:
+        fh.write(la_caption["vtt"])
+    print("lyric anchor vtt:", la_vtt_path)
+    la_sheet_img = _draw_lyric_anchor_sheet(la_good, la_bad)
+    la_sheet_path = os.path.join(
+        OUT_DIR, "film_lyric_anchor_sheet.png")
+    la_sheet_img.save(la_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -14275,7 +14471,11 @@ def main():
                  wc_sheet_path,
                  vad_report_path,
                  vad_segments_path,
-                 vad_sheet_path):
+                 vad_sheet_path,
+                 la_report_path,
+                 la_timings_path,
+                 la_vtt_path,
+                 la_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

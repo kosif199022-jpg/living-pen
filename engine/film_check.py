@@ -687,6 +687,17 @@ __all__ = [
     "VAD_STATUSES",
     "VAD_MIN_SEGMENTS",
     "VAD_SPEECH_RATIO_MAX",
+    # Lyric-anchor gate (lyrics-transcriber model, 2026-12-10).
+    "lyric_anchor_align",
+    "lyric_anchor_plan",
+    "lyric_anchor_check",
+    "lyric_anchor_report",
+    "lyric_anchor_text",
+    "lyric_anchor_coverage",
+    "LYRIC_ANCHOR_GUARANTEES",
+    "LYRIC_ANCHOR_STATUSES",
+    "LYRIC_ANCHOR_MIN_ANCHORED",
+    "LYRIC_ANCHOR_RATIO_MIN",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -20958,6 +20969,500 @@ def vad_coverage():
                  "note": "ffmpeg cutting stays downstream"}]}
 
 
+# --- Lyric-anchor gate (lyrics-transcriber model) ---
+# The owner knows the exact dua/lyric words; ASR only knows
+# when something was said and often mishears the word itself.
+# lyric_anchor_align sequence-aligns the known words to the
+# ASR word timings (Arabic-normalised similarity), keeps the
+# ASR timing for anchored words, and interpolates the words
+# ASR missed/misheard between their anchored neighbours
+# (extrapolating at the edges) -- so on-screen text is always
+# the owner's verbatim words, timed from real speech, and the
+# result feeds word_caption_compile directly.
+# lyrics-transcriber (MIT, STUDIED 511) anchor/gap-correction
+# idea as executable code + contract: model only, no code
+# copied.
+LYRIC_ANCHOR_GUARANTEES = (
+    ("declared", "film and lyric source declared"),
+    ("anchors", "enough known words anchored to ASR"),
+    ("coverage", "no long unanchored run"),
+    ("timing", "timings ordered, inside, sane length"),
+    ("verbatim", "timed words are the known words exactly"),
+    ("output", "alignment completed, sha256 pinned"),
+)
+LYRIC_ANCHOR_STATUSES = ("completed", "failed")
+LYRIC_ANCHOR_MIN_ANCHORED = 3
+LYRIC_ANCHOR_RATIO_MIN = 0.5
+LYRIC_ANCHOR_RATIO_WARN = 0.75
+LYRIC_ANCHOR_RUN_MAX = 4
+LYRIC_ANCHOR_RUN_WARN = 2
+LYRIC_ANCHOR_SIM_MIN = 0.6
+
+_LYRIC_ANCHOR_FOLD = {
+    "أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ة": "ه",
+    "ى": "ي", "ؤ": "و", "ئ": "ي", "ـ": "",
+}
+
+
+def _lyric_anchor_norm(word):
+    """Arabic-aware normal form for matching only: strip
+    tashkeel/punctuation, fold hamza/taa-marbuta/alef-maqsura.
+    The shipped word is never this form."""
+    out = []
+    for ch in str(word or ""):
+        if "ً" <= ch <= "ٟ" or ch == "ٰ":
+            continue
+        ch = _LYRIC_ANCHOR_FOLD.get(ch, ch)
+        if ch.isalnum():
+            out.append(ch.lower())
+    return "".join(out)
+
+
+def _lyric_anchor_sim(a, b):
+    """Similarity 0..1 of two normalised words (edit ratio)."""
+    if not a or not b:
+        return 0.0
+    if a == b:
+        return 1.0
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1,
+                           prev[j - 1] + (ca != cb)))
+        prev = cur
+    return 1.0 - prev[-1] / max(len(a), len(b))
+
+
+def lyric_anchor_align(known_words, asr_words,
+                       duration_s=None):
+    """Align known words to ASR word timings.
+
+    ``known_words``: list of words (or one string).
+    ``asr_words``: [{word, start_s, end_s, confidence?}] or
+    (word, start_s, end_s) tuples. Needleman-Wunsch over
+    Arabic-normalised similarity; pairs at sim >=
+    LYRIC_ANCHOR_SIM_MIN anchor and keep the ASR timing.
+    Unanchored words interpolate between anchored neighbours
+    weighted by word length; edge words extrapolate at the
+    anchored seconds-per-character rate, clamped to
+    [0, duration_s]. Returns measured facts + the corrected
+    timing list pinned by sha256."""
+    import hashlib as _hashlib
+    import json as _json
+    if isinstance(known_words, str):
+        known = known_words.split()
+    else:
+        known = [str(w) for w in (known_words or [])]
+    asr = []
+    for item in asr_words or []:
+        if isinstance(item, dict):
+            asr.append((str(item.get("word", "")),
+                        float(item.get("start_s", 0) or 0),
+                        float(item.get("end_s", 0) or 0),
+                        item.get("confidence")))
+        else:
+            seq = list(item)
+            asr.append((str(seq[0]), float(seq[1]),
+                        float(seq[2]), None))
+    empty_sha = _hashlib.sha256(b"[]").hexdigest()
+    if not known or not asr:
+        return {"status": "failed", "word_count": len(known),
+                "anchored_count": 0, "anchor_ratio": 0.0,
+                "interpolated_count": 0, "max_unanchored_run": 0,
+                "mean_anchor_sim": 0.0, "duration_s": duration_s,
+                "timings": [], "sha256": empty_sha}
+    kn = [_lyric_anchor_norm(w) for w in known]
+    an = [_lyric_anchor_norm(w) for w, _a, _b, _c in asr]
+    n, m = len(known), len(asr)
+    sim = [[_lyric_anchor_sim(kn[i], an[j]) for j in range(m)]
+           for i in range(n)]
+    gap = -0.6
+    score = [[0.0] * (m + 1) for _ in range(n + 1)]
+    move = [[""] * (m + 1) for _ in range(n + 1)]
+    for i in range(1, n + 1):
+        score[i][0] = i * gap
+        move[i][0] = "up"
+    for j in range(1, m + 1):
+        score[0][j] = j * gap
+        move[0][j] = "left"
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            pair = sim[i - 1][j - 1]
+            diag = score[i - 1][j - 1] + (
+                pair if pair >= LYRIC_ANCHOR_SIM_MIN else -0.5)
+            up = score[i - 1][j] + gap
+            left = score[i][j - 1] + gap
+            best = max(diag, up, left)
+            score[i][j] = best
+            move[i][j] = ("diag" if best == diag else
+                          "up" if best == up else "left")
+    anchor = {}
+    i, j = n, m
+    while i > 0 or j > 0:
+        step = move[i][j] if i and j else ("up" if i else "left")
+        if step == "diag":
+            if sim[i - 1][j - 1] >= LYRIC_ANCHOR_SIM_MIN:
+                anchor[i - 1] = j - 1
+            i, j = i - 1, j - 1
+        elif step == "up":
+            i -= 1
+        else:
+            j -= 1
+    if not anchor:
+        return {"status": "failed", "word_count": n,
+                "anchored_count": 0, "anchor_ratio": 0.0,
+                "interpolated_count": 0,
+                "max_unanchored_run": n,
+                "mean_anchor_sim": 0.0,
+                "duration_s": duration_s,
+                "timings": [], "sha256": empty_sha}
+    timings = [None] * n
+    for idx, jdx in anchor.items():
+        word, a, b, _conf = asr[jdx]
+        timings[idx] = {"word": known[idx],
+                        "start_s": round(a, 3),
+                        "end_s": round(b, 3),
+                        "source": "anchor", "asr_word": word,
+                        "sim": round(sim[idx][jdx], 3)}
+    anchored_idx = sorted(anchor)
+    total_chars = sum(max(1, len(kn[i])) for i in anchored_idx)
+    total_time = sum(asr[anchor[i]][2] - asr[anchor[i]][1]
+                     for i in anchored_idx)
+    sec_per_char = total_time / total_chars if total_chars else 0.08
+
+    def fill(run, span_start, span_end, source):
+        weights = [max(1, len(kn[i])) for i in run]
+        total = float(sum(weights))
+        cursor = span_start
+        for k, idx in enumerate(run):
+            width = (span_end - span_start) * weights[k] / total
+            end = span_end if k == len(run) - 1 else cursor + width
+            timings[idx] = {"word": known[idx],
+                            "start_s": round(cursor, 3),
+                            "end_s": round(end, 3),
+                            "source": source, "asr_word": None,
+                            "sim": None}
+            cursor = end
+
+    first = anchored_idx[0]
+    if first:
+        run = list(range(first))
+        width = sum(max(1, len(kn[i])) for i in run) \
+            * sec_per_char
+        start = max(0.0, timings[first]["start_s"] - width)
+        fill(run, start, timings[first]["start_s"],
+             "extrapolated")
+    for a_idx, b_idx in zip(anchored_idx, anchored_idx[1:]):
+        if b_idx - a_idx > 1:
+            fill(list(range(a_idx + 1, b_idx)),
+                 timings[a_idx]["end_s"],
+                 timings[b_idx]["start_s"], "interpolated")
+    last = anchored_idx[-1]
+    if last < n - 1:
+        run = list(range(last + 1, n))
+        width = sum(max(1, len(kn[i])) for i in run) \
+            * sec_per_char
+        end = timings[last]["end_s"] + width
+        if duration_s:
+            end = min(end, float(duration_s))
+        fill(run, timings[last]["end_s"], end, "extrapolated")
+    run_len = max_run = 0
+    for idx in range(n):
+        run_len = 0 if idx in anchor else run_len + 1
+        max_run = max(max_run, run_len)
+    canonical = _json.dumps(timings, sort_keys=True,
+                            separators=(",", ":"),
+                            ensure_ascii=False)
+    return {"status": "completed", "word_count": n,
+            "anchored_count": len(anchor),
+            "anchor_ratio": round(len(anchor) / n, 4),
+            "interpolated_count": n - len(anchor),
+            "max_unanchored_run": max_run,
+            "mean_anchor_sim": round(
+                sum(sim[i][anchor[i]] for i in anchored_idx)
+                / len(anchored_idx), 4),
+            "duration_s": duration_s,
+            "timings": timings,
+            "sha256": _hashlib.sha256(
+                canonical.encode("utf-8")).hexdigest()}
+
+
+def _lyric_anchor_raw_findings(d):
+    import hashlib as _hashlib
+    import json as _json
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    facts = {k: measured.get(k) for k in (
+        "word_count", "anchored_count", "anchor_ratio",
+        "interpolated_count", "max_unanchored_run",
+        "mean_anchor_sim", "duration_s", "sha256")}
+    complete = True
+    if not str(film.get("name", "") or "").strip():
+        add("lyric-anchor-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(source.get("audio", "") or "").strip():
+        add("lyric-anchor-audio-undeclared", "error",
+            "audio source not declared",
+            "declare source.audio", "declared")
+        complete = False
+    known = source.get("words")
+    known = known if isinstance(known, list) else []
+    if not known:
+        add("lyric-anchor-source-undeclared", "error",
+            "known lyric words not declared",
+            "declare source.words (the verbatim text)",
+            "declared")
+        complete = False
+    anchored = measured.get("anchored_count")
+    ratio = measured.get("anchor_ratio")
+    if not isinstance(anchored, int) \
+            or anchored < LYRIC_ANCHOR_MIN_ANCHORED \
+            or not isinstance(ratio, (int, float)) \
+            or ratio < LYRIC_ANCHOR_RATIO_MIN:
+        add("lyric-anchor-anchors-insufficient", "error",
+            "only %r anchored (ratio %r); need >= %d and "
+            ">= %.2f" % (anchored, ratio,
+                         LYRIC_ANCHOR_MIN_ANCHORED,
+                         LYRIC_ANCHOR_RATIO_MIN),
+            "ASR must hear most of the known words",
+            "anchors")
+        complete = False
+    elif ratio < LYRIC_ANCHOR_RATIO_WARN:
+        add("lyric-anchor-ratio-low", "warning",
+            "anchor ratio %.3f is low" % ratio,
+            "check the interpolated words by ear", "anchors")
+    run = measured.get("max_unanchored_run")
+    if isinstance(run, int) and run > LYRIC_ANCHOR_RUN_MAX:
+        add("lyric-anchor-run-long", "error",
+            "%d known words in a row unanchored" % run,
+            "a long gap is a guess, not a timing", "coverage")
+    elif isinstance(run, int) and run > LYRIC_ANCHOR_RUN_WARN:
+        add("lyric-anchor-run", "warning",
+            "%d known words in a row unanchored" % run,
+            "check that stretch by ear", "coverage")
+    timings = measured.get("timings")
+    timings = timings if isinstance(timings, list) else []
+    duration = measured.get("duration_s")
+    prev_end = None
+    timing_bad = None
+    for t in timings:
+        t = t if isinstance(t, dict) else {}
+        a, b = t.get("start_s"), t.get("end_s")
+        if not isinstance(a, (int, float)) \
+                or not isinstance(b, (int, float)) \
+                or b <= a or a < 0 \
+                or b - a < 0.05 or b - a > 3.0 \
+                or (isinstance(duration, (int, float))
+                    and b > duration + 0.001) \
+                or (prev_end is not None and a < prev_end - 0.001):
+            timing_bad = (t.get("word"), a, b)
+            break
+        prev_end = b
+    if timing_bad is not None:
+        add("lyric-anchor-timing-invalid", "error",
+            "timing %r %r..%r is unordered/outside/sane-length"
+            % timing_bad,
+            "timings must tile in order inside the audio",
+            "timing")
+    if known and [t.get("word") for t in timings
+                  if isinstance(t, dict)] != list(known):
+        add("lyric-anchor-verbatim-mismatch", "error",
+            "timed words are not the known words exactly",
+            "ship the owner's words, never the ASR mishearing",
+            "verbatim")
+        complete = False
+    canonical = _json.dumps(timings, sort_keys=True,
+                            separators=(",", ":"),
+                            ensure_ascii=False)
+    if _hashlib.sha256(canonical.encode(
+            "utf-8")).hexdigest() != str(
+            measured.get("sha256", "") or ""):
+        add("lyric-anchor-sha-mismatch", "error",
+            "sha256 does not pin the timing list",
+            "pin the exact timings shipped", "output")
+        complete = False
+    status = measured.get("status")
+    if status not in LYRIC_ANCHOR_STATUSES:
+        add("lyric-anchor-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("lyric-anchor-output-failed", "error",
+            "the lyric-anchor alignment failed",
+            "fix the alignment before shipping", "output")
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _lyric_anchor_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "lyric-anchor-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "lyric-anchor-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _lyric_anchor_evaluate(d):
+    raw, complete, verified, facts = \
+        _lyric_anchor_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _lyric_anchor_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _lyric_anchor_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("lyric_anchor bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    measured = dict(d.get("measured") or {})
+    return {"film": {"name": film.get("name")},
+            "source": {"words": source.get("words"),
+                       "audio": source.get("audio")},
+            "measured": measured,
+            "accepted": accepted}
+
+
+def lyric_anchor_plan(d):
+    """Plan the lyric-anchor gate (lyrics-transcriber model
+    -- model only, no code copied). ``d`` is {"film": {"name"},
+    "source": {"words": [...], "audio"}, "measured":
+    <lyric_anchor_align output>, "accepted": [...]}. Ready
+    needs zero errors AND completeness AND verification."""
+    normalised = _lyric_anchor_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _lyric_anchor_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "lyric_anchor", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "lyric_anchor_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "lyric_anchor_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def lyric_anchor_check(plan):
+    """Validate a :func:`lyric_anchor_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "lyric_anchor":
+        raise ValueError("not a lyric_anchor_plan dict")
+    findings, waived, complete, verified, facts = \
+        _lyric_anchor_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "lyric_anchor_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "lyric_anchor_verified": verified,
+            "facts": facts,
+            "coverage": lyric_anchor_coverage()}
+
+
+def lyric_anchor_report(plan):
+    """Gate result + per-code counts for one alignment job."""
+    result = lyric_anchor_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = lyric_anchor_text(plan)
+    return result
+
+
+def lyric_anchor_text(plan):
+    """One-line summary + one line per finding."""
+    result = lyric_anchor_check(plan)
+    lines = ["lyric_anchor: %d error(s), %d warning(s), "
+             "lyric_anchor_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["lyric_anchor_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def lyric_anchor_coverage():
+    """The six lyric-anchor guarantees, all enforced, plus
+    honest pipeline coverage."""
+    return {"total": len(LYRIC_ANCHOR_GUARANTEES),
+            "enforced": len(LYRIC_ANCHOR_GUARANTEES),
+            "guarantees": [g[0] for g in
+                           LYRIC_ANCHOR_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and known words declared"},
+                {"stage": "anchors", "status": "covered",
+                 "note": "sequence alignment to ASR timings"},
+                {"stage": "coverage", "status": "covered",
+                 "note": "unanchored-run bounds"},
+                {"stage": "timing", "status": "covered",
+                 "note": "ordered, inside, sane lengths"},
+                {"stage": "verbatim", "status": "covered",
+                 "note": "owner words, never ASR mishearings"},
+                {"stage": "output", "status": "covered",
+                 "note": "timing sha256 pinned"},
+                {"stage": "caption", "status": "covered",
+                 "note": "feeds word_caption_compile"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -21004,7 +21509,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      sprite_manifest=None, font_qa=None,
                      caption_qa=None, arabic_spell=None,
                      grade_lut=None, auto_grade=None,
-                     word_caption=None, vad=None):
+                     word_caption=None, vad=None,
+                     lyric_anchor=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -22298,6 +22804,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if lyric_anchor is not None:
+        bundle = lyric_anchor
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "lyric_anchor must be a dict with a plan")
+        for finding in lyric_anchor_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "lyric_anchor", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -22349,7 +22868,8 @@ def check_report(board, layers=(), shot_tests=None,
                  sprite_manifest=None, font_qa=None,
                  caption_qa=None, arabic_spell=None,
                      grade_lut=None, auto_grade=None,
-                     word_caption=None, vad=None) -> dict:
+                     word_caption=None, vad=None,
+                     lyric_anchor=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -22420,7 +22940,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 grade_lut=grade_lut,
                                 auto_grade=auto_grade,
                                 word_caption=word_caption,
-                                vad=vad)
+                                vad=vad,
+                                lyric_anchor=lyric_anchor)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

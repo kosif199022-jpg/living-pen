@@ -11014,6 +11014,169 @@ def test_vad_wired_and_constants():
 
 
 
+
+def _lyric_anchor_known_t():
+    return ("اللهم اني اسالك العفو والعافية في الدنيا "
+            "والاخرة يا رب").split()
+
+
+def _lyric_anchor_good_t(asr=None):
+    from film_check import lyric_anchor_align
+    known = _lyric_anchor_known_t()
+    if asr is None:
+        asr = [{"word": w, "start_s": 0.5 + i * 0.45,
+                "end_s": 0.85 + i * 0.45}
+               for i, w in enumerate(known)]
+        asr[3] = dict(asr[3], word="العفوو")
+        asr[5] = dict(asr[5], word="شيء")
+        del asr[6]
+    return {"film": {"name": "dua-reel-v3"},
+            "source": {"words": known,
+                       "audio": "dua-voice.wav"},
+            "measured": lyric_anchor_align(
+                known, asr, duration_s=6.0),
+            "accepted": []}
+
+
+def test_lyric_anchor_align_anchors_and_interpolates():
+    from film_check import lyric_anchor_align
+    known = _lyric_anchor_known_t()
+    m = _lyric_anchor_good_t()["measured"]
+    assert m["status"] == "completed"
+    assert m["anchored_count"] == 8
+    assert m["anchor_ratio"] == 0.8
+    assert m["interpolated_count"] == 2
+    assert [t["word"] for t in m["timings"]] == known
+    interp = [t for t in m["timings"]
+              if t["source"] == "interpolated"]
+    assert [t["word"] for t in interp] == ["في", "الدنيا"]
+    assert interp[0]["start_s"] == 2.65
+    assert interp[-1]["end_s"] == 3.65
+    assert lyric_anchor_align([], [])["status"] == "failed"
+    assert lyric_anchor_align(
+        known, [("همهمة", 0.0, 0.4)])["status"] == "failed"
+
+
+def test_lyric_anchor_arabic_folding():
+    from film_check import lyric_anchor_align
+    known = ["أَسْأَلُكَ", "العفو", "والعافية"]
+    asr = [("اسالك", 0.0, 0.4), ("العفو", 0.5, 0.9),
+           ("والعافيه", 1.0, 1.5)]
+    m = lyric_anchor_align(known, asr, duration_s=2.0)
+    assert m["anchored_count"] == 3
+    assert [t["word"] for t in m["timings"]] == known
+
+
+def test_lyric_anchor_good_ready_and_caption_feeds():
+    from film_check import (lyric_anchor_check,
+                            lyric_anchor_plan,
+                            word_caption_compile)
+    d = _lyric_anchor_good_t()
+    result = lyric_anchor_check(lyric_anchor_plan(d))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["lyric_anchor_ready"] is True
+    assert result["lyric_anchor_verified"] is True
+    assert result["coverage"]["enforced"] == 6
+    caption = word_caption_compile(
+        [(t["word"], t["start_s"], t["end_s"])
+         for t in d["measured"]["timings"]])
+    assert caption["verbatim"] is True
+    assert caption["max_drift_s"] == 0.0
+
+
+def test_lyric_anchor_bad_blocked():
+    from film_check import lyric_anchor_check, lyric_anchor_plan
+    d = _lyric_anchor_good_t()
+    d["film"] = {"name": ""}
+    d["source"] = {"words": _lyric_anchor_known_t(),
+                   "audio": ""}
+    d["measured"] = {
+        "status": "failed", "word_count": 10,
+        "anchored_count": 1, "anchor_ratio": 0.1,
+        "interpolated_count": 9, "max_unanchored_run": 6,
+        "mean_anchor_sim": 0.4, "duration_s": 6.0,
+        "timings": [{"word": "شيء", "start_s": 2.0,
+                     "end_s": 1.0, "source": "anchor",
+                     "asr_word": "شيء", "sim": 0.4}],
+        "sha256": "0" * 64}
+    result = lyric_anchor_check(lyric_anchor_plan(d))
+    assert result["errors"] == 8, result["findings"]
+    assert result["lyric_anchor_ready"] is False
+    assert result["complete"] is False
+
+
+def test_lyric_anchor_warn_low_ratio():
+    from film_check import lyric_anchor_check, lyric_anchor_plan
+    known = _lyric_anchor_known_t()
+    asr = [{"word": w, "start_s": 0.5 + i * 0.45,
+            "end_s": 0.85 + i * 0.45}
+           for i, w in enumerate(known)]
+    for idx in (1, 4, 7):
+        asr[idx] = dict(asr[idx], word="همهمة")
+    result = lyric_anchor_check(
+        lyric_anchor_plan(_lyric_anchor_good_t(asr)))
+    assert result["ok"] and result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "lyric-anchor-ratio-low"
+    assert result["lyric_anchor_ready"] is False
+
+
+def test_lyric_anchor_sha_tamper_blocked():
+    from film_check import lyric_anchor_check, lyric_anchor_plan
+    d = _lyric_anchor_good_t()
+    d["measured"] = dict(d["measured"])
+    timings = [dict(t) for t in d["measured"]["timings"]]
+    timings[0]["start_s"] = 0.0
+    d["measured"]["timings"] = timings
+    result = lyric_anchor_check(lyric_anchor_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "lyric-anchor-sha-mismatch"
+
+
+def test_lyric_anchor_accepted_flow():
+    from film_check import lyric_anchor_check, lyric_anchor_plan
+    known = _lyric_anchor_known_t()
+    asr = [{"word": w, "start_s": 0.5 + i * 0.45,
+            "end_s": 0.85 + i * 0.45}
+           for i, w in enumerate(known)]
+    for idx in (1, 4, 7):
+        asr[idx] = dict(asr[idx], word="همهمة")
+    d = _lyric_anchor_good_t(asr)
+    d["accepted"] = [{"code": "lyric-anchor-ratio-low",
+                      "reason": "checked by ear"}]
+    result = lyric_anchor_check(lyric_anchor_plan(d))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["waived"] == ["lyric-anchor-ratio-low"]
+    d["accepted"] = [{"code": "lyric-anchor-ratio-low",
+                      "reason": ""}]
+    result = lyric_anchor_check(lyric_anchor_plan(d))
+    assert {f["code"] for f in result["findings"]} == {
+        "lyric-anchor-ratio-low",
+        "lyric-anchor-accept-no-reason"}
+
+
+def test_lyric_anchor_wired_and_constants():
+    from film_check import (LYRIC_ANCHOR_GUARANTEES,
+                            LYRIC_ANCHOR_MIN_ANCHORED,
+                            LYRIC_ANCHOR_RATIO_MIN,
+                            LYRIC_ANCHOR_STATUSES,
+                            lyric_anchor_plan)
+    assert [g[0] for g in LYRIC_ANCHOR_GUARANTEES] == [
+        "declared", "anchors", "coverage", "timing",
+        "verbatim", "output"]
+    assert LYRIC_ANCHOR_STATUSES == ("completed", "failed")
+    assert LYRIC_ANCHOR_MIN_ANCHORED == 3
+    assert LYRIC_ANCHOR_RATIO_MIN == 0.5
+    good = {"plan": lyric_anchor_plan(_lyric_anchor_good_t())}
+    report = check_report(_rel_board(), lyric_anchor=good)
+    assert report["passed"] and report["errors"] == 0
+    _raises(ValueError, "lyric_anchor must be a dict "
+            "with a plan", check_report, _rel_board(),
+            lyric_anchor={"timings": []})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
