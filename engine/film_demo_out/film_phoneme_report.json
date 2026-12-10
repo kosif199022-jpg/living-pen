@@ -17,6 +17,7 @@
       "vocal_ratio": 1.0,
       "unknown": [],
       "target_s": 3.228,
+      "dialect": "msa",
       "target_drift": 0.0
     },
     "coverage": {
@@ -54,7 +55,7 @@
         {
           "stage": "dialect",
           "status": "covered",
-          "note": "MSA limit stated, mismatch blocks"
+          "note": "MSA + Egyptian Cairene rules; other dialects block"
         },
         {
           "stage": "output",
@@ -81,8 +82,8 @@
       {
         "code": "phoneme-dialect-mismatch",
         "severity": "error",
-        "message": "dialect 'egyptian' declared but the converter speaks MSA: its timing would be wrong for dialect delivery",
-        "hint": "use an MSA text, or a dialect front end",
+        "message": "dialect 'levantine' declared but the converter speaks only MSA and Egyptian: its timing would be wrong for that delivery",
+        "hint": "declare msa/egyptian, or use another front end",
         "guarantee": "dialect"
       },
       {
@@ -159,6 +160,7 @@
         "3"
       ],
       "target_s": 0.5,
+      "dialect": null,
       "target_drift": 0.62
     },
     "coverage": {
@@ -196,7 +198,7 @@
         {
           "stage": "dialect",
           "status": "covered",
-          "note": "MSA limit stated, mismatch blocks"
+          "note": "MSA + Egyptian Cairene rules; other dialects block"
         },
         {
           "stage": "output",
@@ -217,7 +219,7 @@
       "phoneme-sha-mismatch": 1,
       "phoneme-output-failed": 1
     },
-    "text": "phoneme: 10 error(s), 0 warning(s), phoneme_ready=False — BLOCKED\n[phoneme-film-unnamed] the film is not named\n[phoneme-dialect-mismatch] dialect 'egyptian' declared but the converter speaks MSA: its timing would be wrong for dialect delivery\n[phoneme-unvocalised] only 8% of letters vocalised (min 75%): timing would be guessed\n[phoneme-unknown-chars] 3 character(s) not converted: 1 2 3\n[phoneme-rate-implausible] 4.94 words/s is outside 1.2..3.2\n[phoneme-duration-off-target] spoken 0.81s vs target 0.50s (62% off, max 15%)\n[phoneme-track-broken] 1 shipped phoneme(s) overlap or run zero-length\n[phoneme-measured-mismatch] shipped track is not the declared text's conversion\n[phoneme-sha-mismatch] track sha256 does not match the re-derived track\n[phoneme-output-failed] the phoneme conversion failed"
+    "text": "phoneme: 10 error(s), 0 warning(s), phoneme_ready=False — BLOCKED\n[phoneme-film-unnamed] the film is not named\n[phoneme-dialect-mismatch] dialect 'levantine' declared but the converter speaks only MSA and Egyptian: its timing would be wrong for that delivery\n[phoneme-unvocalised] only 8% of letters vocalised (min 75%): timing would be guessed\n[phoneme-unknown-chars] 3 character(s) not converted: 1 2 3\n[phoneme-rate-implausible] 4.94 words/s is outside 1.2..3.2\n[phoneme-duration-off-target] spoken 0.81s vs target 0.50s (62% off, max 15%)\n[phoneme-track-broken] 1 shipped phoneme(s) overlap or run zero-length\n[phoneme-measured-mismatch] shipped track is not the declared text's conversion\n[phoneme-sha-mismatch] track sha256 does not match the re-derived track\n[phoneme-output-failed] the phoneme conversion failed"
   },
   "warn": {
     "ok": true,
@@ -245,6 +247,7 @@
       "vocal_ratio": 1.0,
       "unknown": [],
       "target_s": 3.55,
+      "dialect": "msa",
       "target_drift": 0.090704
     },
     "coverage": {
@@ -282,7 +285,7 @@
         {
           "stage": "dialect",
           "status": "covered",
-          "note": "MSA limit stated, mismatch blocks"
+          "note": "MSA + Egyptian Cairene rules; other dialects block"
         },
         {
           "stage": "output",
