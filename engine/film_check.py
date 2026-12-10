@@ -1363,6 +1363,16 @@ __all__ = [
     "poseguide_text",
     "poseguide_coverage",
     "POSEGUIDE_GUARANTEES",
+    # Scatter gate (2026-12-10).
+    "scatter_compile",
+    "scatter_png_bytes",
+    "scatter_svg_text",
+    "scatter_plan",
+    "scatter_check",
+    "scatter_report",
+    "scatter_text",
+    "scatter_coverage",
+    "SCATTER_GUARANTEES",
     "INKLAYER_STATUSES",
     "INKLAYER_MAX_STROKES",
     "INKLAYER_MAX_POINTS",
@@ -46424,6 +46434,836 @@ def poseguide_coverage():
 
 
 
+# --- Scatter gate (drawing-mcp model, MIT per
+# listing, queued lead; contract only) ---
+# Deterministic scatter placement the artist can
+# reproduce forever: seeded in-code PRNG (splitmix64,
+# no random-module stability claim), poisson-disc-ish
+# min-distance rejection on a grid, density falloff
+# (uniform / linear-y / radial) verified by measured
+# band densities, exclusion rects (characters stay
+# clear), per-point size/rotation/opacity from
+# declared ranges, optional perspective size growth
+# with y. Placements really computed and rendered
+# here as PNG + SVG; the studio host stays outside.
+SCATTER_GUARANTEES = (
+    ("declared", "film and licence declared; studio "
+     "host stays outside the Pen"),
+    ("deterministic", "in-code splitmix64 PRNG; same "
+     "seed and inputs give byte-identical placements "
+     "and sha256, different seed differs"),
+    ("spacing", "min_distance enforced between every "
+     "pair of accepted points (grid rejection) and "
+     "the measured minimum pair distance reported; "
+     "placed vs requested shortfall measured"),
+    ("falloff-exclusions", "density falloff verified "
+     "by measured top/middle/bottom band densities; "
+     "no point lands inside a declared exclusion "
+     "rect, violations counted"),
+    ("variation-perspective", "size/rotation/opacity "
+     "drawn from declared ranges; perspective grows "
+     "size with y, measured by correlation and slope"),
+    ("rendered", "placements generated as real PNG "
+     "contact sheet and SVG, one element per point"),
+)
+SCATTER_STATUSES = ("completed", "failed")
+SCATTER_MAX_COUNT = 5000
+SCATTER_MAX_EXCLUSIONS = 64
+_SCATTER_SHAPES = ("star", "circle", "leaf", "diamond")
+_SCATTER_FALLOFFS = ("uniform", "linear-y", "radial")
+_SCATTER_DEFAULT_COLOURS = (
+    "#f2c14e", "#f6ead2", "#e58aa5", "#9fc98f")
+
+
+def _scatter_num(value, where, lo, hi):
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        raise ValueError("%s must be a number" % where)
+    out = float(value)
+    if out != out or out in (float("inf"), float("-inf")) \
+            or not lo <= out <= hi:
+        raise ValueError("%s %r outside %s..%s"
+                         % (where, value, lo, hi))
+    return out
+
+
+def _scatter_canvas(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("canvas must be a dict")
+    w = raw.get("width")
+    h = raw.get("height")
+    if isinstance(w, bool) or not isinstance(w, int) \
+            or isinstance(h, bool) \
+            or not isinstance(h, int) \
+            or not 16 <= w <= 8192 \
+            or not 16 <= h <= 8192:
+        raise ValueError(
+            "canvas width/height must be ints 16..8192")
+    return w, h
+
+
+def _scatter_rect(raw, where):
+    if not isinstance(raw, dict):
+        raise ValueError("%s must be a dict {x,y,w,h}"
+                         % where)
+    x = _scatter_num(raw.get("x"), where + " x", 0.0, 1.0)
+    y = _scatter_num(raw.get("y"), where + " y", 0.0, 1.0)
+    w = _scatter_num(raw.get("w"), where + " w", 0.0, 1.0)
+    h = _scatter_num(raw.get("h"), where + " h", 0.0, 1.0)
+    if w <= 0 or h <= 0 or x + w > 1.000001 \
+            or y + h > 1.000001:
+        raise ValueError(
+            "%s must sit inside the canvas with w,h > 0"
+            % where)
+    return {"x": x, "y": y, "w": w, "h": h}
+
+
+def _scatter_range(raw, where, lo, hi):
+    if not isinstance(raw, (list, tuple)) or len(raw) != 2:
+        raise ValueError("%s must be [lo, hi]" % where)
+    a = _scatter_num(raw[0], where + " lo", lo, hi)
+    b = _scatter_num(raw[1], where + " hi", lo, hi)
+    if a > b:
+        raise ValueError("%s lo must be <= hi" % where)
+    return a, b
+
+
+def _scatter_prng(seed):
+    """splitmix64: tiny, fully specified here, so the
+    stream is byte-stable across Python versions."""
+    state = [seed & 0xFFFFFFFFFFFFFFFF]
+
+    def nxt():
+        state[0] = (state[0] + 0x9E3779B97F4A7C15) \
+            & 0xFFFFFFFFFFFFFFFF
+        z = state[0]
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) \
+            & 0xFFFFFFFFFFFFFFFF
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) \
+            & 0xFFFFFFFFFFFFFFFF
+        z = z ^ (z >> 31)
+        return (z >> 11) / float(1 << 53)
+
+    return nxt
+
+
+def _scatter_min_pair(placements):
+    """Exact minimum pair distance via x-sweep."""
+    pts = sorted((p["x_px"], p["y_px"])
+                 for p in placements)
+    if len(pts) < 2:
+        return None
+    best = float("inf")
+    active = []
+    for x, y in pts:
+        active = [(ax, ay) for ax, ay in active
+                  if x - ax < best]
+        for ax, ay in active:
+            d = ((x - ax) ** 2 + (y - ay) ** 2) ** 0.5
+            if d < best:
+                best = d
+        active.append((x, y))
+    return round(best, 4)
+
+
+def scatter_compile(canvas, region=None, count=100,
+                    seed=1, min_distance=24.0,
+                    size_range=(3.0, 9.0),
+                    rotation_range=(-30.0, 30.0),
+                    opacity_range=(0.4, 1.0),
+                    shape="star", colours=None,
+                    falloff="uniform", perspective=False,
+                    exclusions=None, margin=0.0):
+    """Scatter ``count`` points deterministically.
+
+    Region/exclusions are normalised rects; distances
+    and sizes are canvas pixels. Same seed+inputs =>
+    identical placements and sha256. Raises ValueError
+    on out-of-budget or malformed inputs."""
+    import hashlib as _hashlib
+    import json as _json
+    w, h = _scatter_canvas(canvas)
+    reg = _scatter_rect(region, "region") \
+        if region is not None else \
+        {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
+    if isinstance(count, bool) \
+            or not isinstance(count, int) \
+            or not 1 <= count <= SCATTER_MAX_COUNT:
+        raise ValueError("count must be an int 1..%d"
+                         % SCATTER_MAX_COUNT)
+    if seed is None:
+        seed = 1
+    if isinstance(seed, bool) \
+            or not isinstance(seed, int):
+        raise ValueError("seed must be an int")
+    min_d = _scatter_num(min_distance, "min_distance",
+                         0.0, float(max(w, h)))
+    size_lo, size_hi = _scatter_range(
+        size_range, "size_range", 0.5, 500.0)
+    rot_lo, rot_hi = _scatter_range(
+        rotation_range, "rotation_range", -360.0, 360.0)
+    opa_lo, opa_hi = _scatter_range(
+        opacity_range, "opacity_range", 0.0, 1.0)
+    if shape not in _SCATTER_SHAPES:
+        raise ValueError("shape %r not one of %s"
+                         % (shape, "|".join(_SCATTER_SHAPES)))
+    if falloff not in _SCATTER_FALLOFFS:
+        raise ValueError("falloff %r not one of %s"
+                         % (falloff,
+                            "|".join(_SCATTER_FALLOFFS)))
+    if not isinstance(perspective, bool):
+        raise ValueError("perspective must be a bool")
+    cols = list(colours) if colours is not None \
+        else list(_SCATTER_DEFAULT_COLOURS)
+    if not cols or len(cols) > 16 or any(
+            not isinstance(c, str) or len(c) != 7
+            or c[0] != "#"
+            or any(ch not in "0123456789abcdefABCDEF"
+                   for ch in c[1:]) for c in cols):
+        raise ValueError(
+            "colours must be 1..16 '#rrggbb' strings")
+    cols = [c.lower() for c in cols]
+    excl_raw = exclusions if exclusions is not None else []
+    if not isinstance(excl_raw, (list, tuple)) \
+            or len(excl_raw) > SCATTER_MAX_EXCLUSIONS:
+        raise ValueError("exclusions must be a list of "
+                         "0..%d rects"
+                         % SCATTER_MAX_EXCLUSIONS)
+    excl = [_scatter_rect(e, "exclusion %d" % i)
+            for i, e in enumerate(excl_raw)]
+    margin_px = _scatter_num(margin, "margin", 0.0,
+                             float(min(w, h)) / 2.0)
+    rx0 = reg["x"] * w + margin_px
+    ry0 = reg["y"] * h + margin_px
+    rx1 = (reg["x"] + reg["w"]) * w - margin_px
+    ry1 = (reg["y"] + reg["h"]) * h - margin_px
+    if rx1 <= rx0 or ry1 <= ry0:
+        raise ValueError("region minus margin is empty")
+    excl_px = [(e["x"] * w, e["y"] * h,
+                (e["x"] + e["w"]) * w,
+                (e["y"] + e["h"]) * h) for e in excl]
+    rnd = _scatter_prng(seed)
+    cell = min_d if min_d > 0 else 1.0
+    grid = {}
+    placements = []
+    attempts = 0
+    budget = min(max(count * 200, 2000), 600000)
+    cx, cy = (rx0 + rx1) / 2.0, (ry0 + ry1) / 2.0
+    max_r = max(((rx1 - rx0) / 2.0) ** 2
+                + ((ry1 - ry0) / 2.0) ** 2, 1.0) ** 0.5
+    while len(placements) < count and attempts < budget:
+        attempts += 1
+        x = rx0 + rnd() * (rx1 - rx0)
+        y = ry0 + rnd() * (ry1 - ry0)
+        y_norm = (y - ry0) / (ry1 - ry0)
+        if falloff == "linear-y":
+            accept_p = 0.15 + 0.85 * y_norm
+        elif falloff == "radial":
+            r_norm = (((x - cx) ** 2 + (y - cy) ** 2)
+                      ** 0.5) / max_r
+            accept_p = 1.0 - 0.85 * r_norm
+        else:
+            accept_p = 1.0
+        if rnd() > accept_p:
+            continue
+        if any(ex0 <= x <= ex1 and ey0 <= y <= ey1
+               for ex0, ey0, ex1, ey1 in excl_px):
+            continue
+        if min_d > 0:
+            gx, gy = int(x // cell), int(y // cell)
+            clash = False
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for px, py in grid.get(
+                            (gx + dx, gy + dy), ()):
+                        if (x - px) ** 2 + (y - py) ** 2 \
+                                < min_d * min_d:
+                            clash = True
+                            break
+                    if clash:
+                        break
+                if clash:
+                    break
+            if clash:
+                continue
+            grid.setdefault((gx, gy), []).append((x, y))
+        size = size_lo + rnd() * (size_hi - size_lo)
+        if perspective:
+            size *= 0.55 + 0.9 * y_norm
+        placements.append({
+            "x_px": round(x, 3), "y_px": round(y, 3),
+            "x": round(x / w, 6), "y": round(y / h, 6),
+            "size": round(size, 3),
+            "rotation": round(
+                rot_lo + rnd() * (rot_hi - rot_lo), 3),
+            "opacity": round(
+                opa_lo + rnd() * (opa_hi - opa_lo), 4),
+            "shape": shape,
+            "colour_index": int(rnd() * len(cols))
+            % len(cols)})
+    placed = len(placements)
+    band_counts = [0, 0, 0]
+    for p in placements:
+        yn = (p["y_px"] - ry0) / (ry1 - ry0)
+        band_counts[min(2, int(yn * 3))] += 1
+    band_area = (rx1 - rx0) * (ry1 - ry0) / 3.0
+    band_densities = [round(c * 10000.0 / band_area, 4)
+                      if band_area else 0.0
+                      for c in band_counts]
+    violations = sum(
+        1 for p in placements
+        if any(ex0 <= p["x_px"] <= ex1
+               and ey0 <= p["y_px"] <= ey1
+               for ex0, ey0, ex1, ey1 in excl_px))
+    occupied = set()
+    for p in placements:
+        occupied.add((
+            min(19, int((p["x_px"] - rx0)
+                        / (rx1 - rx0) * 20)),
+            min(19, int((p["y_px"] - ry0)
+                        / (ry1 - ry0) * 20))))
+    centre = [p for p in placements
+              if ((p["x_px"] - cx) ** 2
+                  + (p["y_px"] - cy) ** 2) ** 0.5
+              <= max_r / 2.0]
+    centre_area = 3.141592653589793 * (max_r / 2.0) ** 2
+    region_area = (rx1 - rx0) * (ry1 - ry0)
+    centre_density = len(centre) * 10000.0 / centre_area \
+        if centre_area else 0.0
+    outer_density = (placed - len(centre)) * 10000.0 \
+        / max(region_area - centre_area, 1.0)
+    if placed >= 2:
+        ys = [(p["y_px"] - ry0) / (ry1 - ry0)
+              for p in placements]
+        ss = [p["size"] for p in placements]
+        my = sum(ys) / placed
+        ms = sum(ss) / placed
+        cov = sum((a - my) * (b - ms)
+                  for a, b in zip(ys, ss))
+        vy = sum((a - my) ** 2 for a in ys)
+        vs = sum((b - ms) ** 2 for b in ss)
+        corr = cov / (vy * vs) ** 0.5 \
+            if vy > 0 and vs > 0 else 0.0
+        slope = cov / vy if vy > 0 else 0.0
+    else:
+        corr, slope = 0.0, 0.0
+    top_sizes = [p["size"] for p in placements
+                 if (p["y_px"] - ry0) / (ry1 - ry0) < 1 / 3]
+    bot_sizes = [p["size"] for p in placements
+                 if (p["y_px"] - ry0) / (ry1 - ry0) >= 2 / 3]
+    result = {
+        "width": w, "height": h, "region": reg,
+        "count": count, "seed": seed,
+        "min_distance": min_d,
+        "size_range": [size_lo, size_hi],
+        "rotation_range": [rot_lo, rot_hi],
+        "opacity_range": [opa_lo, opa_hi],
+        "shape": shape, "colours": cols,
+        "falloff": falloff, "perspective": perspective,
+        "exclusions": excl, "margin": margin_px,
+        "placements": placements,
+        "stats": {
+            "placed": placed, "requested": count,
+            "shortfall": count - placed,
+            "shortfall_frac": round(
+                (count - placed) / count, 4),
+            "attempts": attempts,
+            "min_pair_distance":
+                _scatter_min_pair(placements),
+            "coverage": round(len(occupied) / 400.0, 4),
+            "band_counts": band_counts,
+            "band_densities": band_densities,
+            "exclusion_violations": violations,
+            "centre_density": round(centre_density, 4),
+            "outer_density": round(outer_density, 4),
+            "size_y_correlation": round(corr, 4),
+            "size_y_slope": round(slope, 4),
+            "mean_size_top": round(
+                sum(top_sizes) / len(top_sizes), 3)
+            if top_sizes else None,
+            "mean_size_bottom": round(
+                sum(bot_sizes) / len(bot_sizes), 3)
+            if bot_sizes else None}}
+    result["sha256"] = _hashlib.sha256(
+        _json.dumps(result, sort_keys=True,
+                    ensure_ascii=False).encode(
+                        "utf-8")).hexdigest()
+    return result
+
+
+def _scatter_shape_svg(p, colour):
+    import math as _math
+    x, y, s = p["x_px"], p["y_px"], p["size"]
+    rot = p["rotation"]
+    if p["shape"] == "circle":
+        return ('<circle cx="%.2f" cy="%.2f" r="%.2f" '
+                'fill="%s" opacity="%.3f"/>'
+                % (x, y, s / 2.0, colour, p["opacity"]))
+    if p["shape"] == "diamond":
+        pts = [(0, -s / 2), (s / 2, 0), (0, s / 2),
+               (-s / 2, 0)]
+    elif p["shape"] == "leaf":
+        pts = [(0, -s / 2), (s / 3, 0), (0, s / 2),
+               (-s / 3, 0)]
+    else:  # star, 5 points
+        pts = []
+        for i in range(10):
+            r = s / 2 if i % 2 == 0 else s / 5
+            a = _math.pi / 2 + i * _math.pi / 5
+            pts.append((r * _math.cos(a),
+                        -r * _math.sin(a)))
+    points = " ".join("%.2f,%.2f" % (x + dx, y + dy)
+                      for dx, dy in pts)
+    return ('<polygon points="%s" fill="%s" '
+            'opacity="%.3f" transform="rotate(%.2f '
+            '%.2f %.2f)"/>'
+            % (points, colour, p["opacity"], rot, x, y))
+
+
+def scatter_svg_text(canvas, region=None, count=100,
+                     seed=1, **kw):
+    """Scatter as SVG: exclusion rects + one element
+    per placement."""
+    from xml.sax.saxutils import escape as _escape
+    req = scatter_compile(canvas, region=region,
+                          count=count, seed=seed, **kw)
+    w, h = req["width"], req["height"]
+    lines = ['<svg xmlns="http://www.w3.org/2000/svg" '
+             'width="%d" height="%d" '
+             'viewBox="0 0 %d %d">' % (w, h, w, h),
+             '<rect width="100%" height="100%" '
+             'fill="#101018"/>',
+             '<title>%s</title>'
+             % _escape("scatter %d/%d seed %d"
+                       % (req["stats"]["placed"],
+                          req["stats"]["requested"],
+                          req["seed"]))]
+    for e in req["exclusions"]:
+        lines.append(
+            '<rect x="%.2f" y="%.2f" width="%.2f" '
+            'height="%.2f" fill="none" stroke="#f66" '
+            'stroke-dasharray="6 4"/>'
+            % (e["x"] * w, e["y"] * h, e["w"] * w,
+               e["h"] * h))
+    for p in req["placements"]:
+        lines.append(_scatter_shape_svg(
+            p, req["colours"][p["colour_index"]]))
+    lines.append("</svg>")
+    return "\n".join(lines) + "\n"
+
+
+def scatter_png_bytes(canvas, region=None, count=100,
+                      seed=1, **kw):
+    """Contact sheet: scatter left, measured stats
+    right. Deterministic."""
+    import io as _io
+    import math as _math
+    from PIL import Image, ImageDraw
+    req = scatter_compile(canvas, region=region,
+                          count=count, seed=seed, **kw)
+    img = Image.new("RGB", (960, 540), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    ox, oy, gw, gh = 40, 30, 300, 460
+    sx, sy = gw / req["width"], gh / req["height"]
+
+    def px(x, y):
+        return (ox + x * sx, oy + y * sy)
+
+    draw.rectangle([ox, oy, ox + gw, oy + gh],
+                   outline=(90, 90, 110))
+    for e in req["exclusions"]:
+        x0, y0 = px(e["x"] * req["width"],
+                    e["y"] * req["height"])
+        x1, y1 = px((e["x"] + e["w"]) * req["width"],
+                    (e["y"] + e["h"]) * req["height"])
+        draw.rectangle([x0, y0, x1, y1],
+                       outline=(255, 90, 90))
+    for p in req["placements"]:
+        colour = req["colours"][p["colour_index"]]
+        rgb = tuple(int(colour[i:i + 2], 16)
+                    for i in (1, 3, 5))
+        fade = 0.35 + 0.65 * p["opacity"]
+        rgb = tuple(int(c * fade) for c in rgb)
+        x, y = px(p["x_px"], p["y_px"])
+        r = max(1.5, p["size"] * sx / 2.0)
+        if p["shape"] == "circle":
+            draw.ellipse([x - r, y - r, x + r, y + r],
+                         fill=rgb)
+        elif p["shape"] in ("leaf", "diamond"):
+            a = _math.radians(p["rotation"])
+            pts = []
+            for dx, dy in ((0, -r), (r * 0.6, 0),
+                           (0, r), (-r * 0.6, 0)):
+                pts.append((x + dx * _math.cos(a)
+                            - dy * _math.sin(a),
+                            y + dx * _math.sin(a)
+                            + dy * _math.cos(a)))
+            draw.polygon(pts, fill=rgb)
+        else:
+            pts = []
+            for i in range(10):
+                rr = r if i % 2 == 0 else r * 0.4
+                a = _math.pi / 2 + i * _math.pi / 5 \
+                    + _math.radians(p["rotation"])
+                pts.append((x + rr * _math.cos(a),
+                            y - rr * _math.sin(a)))
+            draw.polygon(pts, fill=rgb)
+    st = req["stats"]
+    rows = [
+        "shape %s  falloff %s  perspective %s"
+        % (req["shape"], req["falloff"],
+           req["perspective"]),
+        "placed %d/%d  shortfall %d (%.1f%%)"
+        % (st["placed"], st["requested"], st["shortfall"],
+           st["shortfall_frac"] * 100),
+        "attempts %d  min pair %s px (min %.1f)"
+        % (st["attempts"], st["min_pair_distance"],
+           req["min_distance"]),
+        "coverage %.3f  exclusion violations %d"
+        % (st["coverage"], st["exclusion_violations"]),
+        "bands top/mid/bottom %s"
+        % (st["band_counts"],),
+        "band densities %s" % (st["band_densities"],),
+        "centre density %.2f  outer %.2f"
+        % (st["centre_density"], st["outer_density"]),
+        "size-y correlation %.3f  slope %.2f"
+        % (st["size_y_correlation"], st["size_y_slope"]),
+        "mean size top %s  bottom %s"
+        % (st["mean_size_top"], st["mean_size_bottom"]),
+        "seed %d  exclusions %d"
+        % (req["seed"], len(req["exclusions"])),
+    ]
+    for i, row in enumerate(rows):
+        draw.text((400, 40 + i * 26), row,
+                  fill=(200, 200, 215))
+    draw.text((40, 505),
+              "scatter: %d/%d placed, bands %s sha %s"
+              % (st["placed"], st["requested"],
+                 st["band_counts"], req["sha256"][:16]),
+              fill=(180, 180, 195))
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _scatter_kwargs(d):
+    return {"region": d.get("region"),
+            "count": d.get("count", 100),
+            "seed": d.get("seed"),
+            "min_distance": d.get("min_distance", 24.0),
+            "size_range": d.get("size_range", (3.0, 9.0)),
+            "rotation_range":
+                d.get("rotation_range", (-30.0, 30.0)),
+            "opacity_range":
+                d.get("opacity_range", (0.4, 1.0)),
+            "shape": d.get("shape") or "star",
+            "colours": d.get("colours"),
+            "falloff": d.get("falloff") or "uniform",
+            "perspective": bool(d.get("perspective")),
+            "exclusions": d.get("exclusions"),
+            "margin": d.get("margin", 0.0)}
+
+
+def _scatter_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint,
+            guarantee="declared"):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else None
+    if not isinstance(film, dict) \
+            or not str(film.get("name") or "").strip():
+        add("scatter-film-undeclared", "error",
+            "film name not declared", "declare film {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "mit":
+        add("scatter-licence", "error",
+            "licence %r is not the declared MIT"
+            % (d.get("licence"),),
+            "declare the model licence; the studio host "
+            "stays outside")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = scatter_compile(d.get("canvas"),
+                                **_scatter_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("scatter-invalid-input", "error", str(exc),
+            "declare count/seed/ranges inside budget",
+            "deterministic")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"placed": st["placed"],
+                 "requested": st["requested"],
+                 "shortfall_frac": st["shortfall_frac"],
+                 "min_pair_distance":
+                     st["min_pair_distance"],
+                 "band_counts": st["band_counts"],
+                 "band_densities": st["band_densities"],
+                 "exclusion_violations":
+                     st["exclusion_violations"],
+                 "size_y_correlation":
+                     st["size_y_correlation"],
+                 "sha256": proof["sha256"]}
+        if st["shortfall_frac"] > 0.25:
+            add("scatter-shortfall", "error",
+                "placed %d/%d (%.0f%% short); the "
+                "region cannot hold this density"
+                % (st["placed"], st["requested"],
+                   st["shortfall_frac"] * 100),
+                "lower count/min_distance or widen "
+                "the region", "spacing")
+        elif st["shortfall_frac"] > 0.05:
+            add("scatter-shortfall", "warning",
+                "placed %d/%d (%.0f%% short)"
+                % (st["placed"], st["requested"],
+                   st["shortfall_frac"] * 100),
+                "check the density fits", "spacing")
+        if st["min_pair_distance"] is not None \
+                and st["min_pair_distance"] \
+                < proof["min_distance"] - 0.001:
+            add("scatter-min-distance", "error",
+                "min pair %.2f px below declared %.2f"
+                % (st["min_pair_distance"],
+                   proof["min_distance"]),
+                "re-scatter; spacing is enforced",
+                "spacing")
+        if st["exclusion_violations"]:
+            add("scatter-exclusion", "error",
+                "%d point(s) inside an exclusion rect"
+                % st["exclusion_violations"],
+                "keep characters clear of the scatter",
+                "falloff-exclusions")
+        if not proof["exclusions"]:
+            add("scatter-no-exclusions", "warning",
+                "no exclusion rects; scatter may cross "
+                "the characters",
+                "declare exclusions over the subject",
+                "falloff-exclusions")
+        if d.get("seed") is None:
+            add("scatter-seed-undeclared", "warning",
+                "seed undeclared; default seed used",
+                "declare the seed so the scatter is "
+                "reproducible", "deterministic")
+        if proof["falloff"] == "uniform" \
+                and proof["perspective"]:
+            add("scatter-uniform-perspective", "warning",
+                "uniform density with perspective size; "
+                "near field usually denser",
+                "consider linear-y falloff",
+                "variation-perspective")
+        if proof["falloff"] == "linear-y" \
+                and st["placed"] >= 30 \
+                and st["band_counts"][2] \
+                <= st["band_counts"][0]:
+            add("scatter-band-mismatch", "warning",
+                "linear-y declared but bottom band %d "
+                "<= top band %d" % (st["band_counts"][2],
+                                    st["band_counts"][0]),
+                "check falloff direction",
+                "falloff-exclusions")
+        if proof["falloff"] == "radial" \
+                and st["placed"] >= 30 \
+                and st["centre_density"] \
+                <= st["outer_density"]:
+            add("scatter-band-mismatch", "warning",
+                "radial declared but centre density "
+                "%.2f <= outer %.2f"
+                % (st["centre_density"],
+                   st["outer_density"]),
+                "check falloff direction",
+                "falloff-exclusions")
+        if complete:
+            if rendered != proof:
+                add("scatter-rendered-mismatch", "error",
+                    "rendered scatter differs from "
+                    "scatter_compile output",
+                    "ship scatter_compile(...) verbatim",
+                    "deterministic")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in SCATTER_STATUSES:
+        add("scatter-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("scatter-output-failed", "error",
+            "scatter marked failed",
+            "re-scatter; do not ship", "declared")
+    return findings, complete, verified, facts
+
+
+def _scatter_apply_accepted(raw, accepted):
+    final = []
+    known = {f["code"] for f in raw}
+    accepted_codes = set()
+    for entry in accepted or []:
+        if not isinstance(entry, dict) \
+                or not str(entry.get("reason") or "").strip():
+            final.append({
+                "code": "scatter-accept-no-reason",
+                "severity": "error",
+                "message": "accepted finding without a "
+                           "reason",
+                "hint": "give a reason for every waiver",
+                "guarantee": "accepted"})
+            continue
+        code = entry.get("code")
+        if code not in known:
+            final.append({
+                "code": "scatter-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted unknown code %r"
+                           % (code,),
+                "hint": "waive only findings that exist",
+                "guarantee": "accepted"})
+            continue
+        accepted_codes.add(code)
+    waived = sorted(accepted_codes)
+    final.extend(f for f in raw
+                 if f["code"] not in accepted_codes)
+    return final, waived
+
+
+def _scatter_evaluate(d):
+    raw, complete, verified, facts = \
+        _scatter_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _scatter_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _scatter_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("scatter bundle must be a dict")
+    out = {"film": d.get("film"),
+           "licence": d.get("licence"),
+           "canvas": d.get("canvas")}
+    out.update(_scatter_kwargs(d))
+    out.update({"rendered": d.get("rendered"),
+                "status": d.get("status", "completed"),
+                "accepted": d.get("accepted") or []})
+    return out
+
+
+def scatter_plan(d):
+    """Plan the scatter gate. ``d`` is {"film":
+    {"name"}, "licence", "canvas", "region", "count",
+    "seed", "min_distance", "size_range",
+    "rotation_range", "opacity_range", "shape",
+    "colours", "falloff", "perspective",
+    "exclusions", "margin", "rendered":
+    <scatter_compile output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification."""
+    normalised = _scatter_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _scatter_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "scatter", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "scatter_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "scatter_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def scatter_check(plan):
+    """Validate a :func:`scatter_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "scatter":
+        raise ValueError("not a scatter_plan dict")
+    findings, waived, complete, verified, facts = \
+        _scatter_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "scatter_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "scatter_verified": verified,
+            "facts": facts,
+            "coverage": scatter_coverage()}
+
+
+def scatter_report(plan):
+    """Gate result + per-code counts for one job."""
+    result = scatter_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = scatter_text(plan)
+    return result
+
+
+def scatter_text(plan):
+    """One-line summary + one line per finding."""
+    result = scatter_check(plan)
+    lines = ["scatter: %d error(s), %d warning(s), "
+             "scatter_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["scatter_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def scatter_coverage():
+    """The six scatter guarantees, all enforced, plus
+    honest pipeline coverage: the Pen scatters,
+    measures spacing/falloff/exclusions/perspective
+    itself and renders PNG+SVG; the studio host
+    stays outside."""
+    return {"total": len(SCATTER_GUARANTEES),
+            "enforced": len(SCATTER_GUARANTEES),
+            "guarantees": [g[0] for g in SCATTER_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, licence"},
+                {"stage": "deterministic",
+                 "status": "covered",
+                 "note": "splitmix64 in-code PRNG, "
+                         "sha256 placements"},
+                {"stage": "spacing",
+                 "status": "covered",
+                 "note": "grid min-distance rejection, "
+                         "shortfall measured"},
+                {"stage": "falloff-exclusions",
+                 "status": "covered",
+                 "note": "band densities + exclusion "
+                         "violations counted"},
+                {"stage": "variation-perspective",
+                 "status": "covered",
+                 "note": "ranges + size-y correlation"},
+                {"stage": "rendered",
+                 "status": "covered",
+                 "note": "PNG sheet + SVG per point"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -46493,7 +47333,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      inklayer=None, cosprite=None,
                      paintback=None,
                      brushstudio=None,
-                     poseguide=None):
+                     poseguide=None,
+                     scatter=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -48320,6 +49161,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if scatter is not None:
+        bundle = scatter
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "scatter must be a dict with a plan")
+        for finding in scatter_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "scatter", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -48395,7 +49249,8 @@ def check_report(board, layers=(), shot_tests=None,
                  inklayer=None, cosprite=None,
                  paintback=None,
                  brushstudio=None,
-                 poseguide=None) -> dict:
+                 poseguide=None,
+                 scatter=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -48502,7 +49357,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 cosprite=cosprite,
                                 paintback=paintback,
                                 brushstudio=brushstudio,
-                                poseguide=poseguide)
+                                poseguide=poseguide,
+                                scatter=scatter)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

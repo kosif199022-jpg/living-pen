@@ -575,6 +575,14 @@ from film_check import (
     poseguide_report,
     poseguide_text,
     POSEGUIDE_GUARANTEES,
+    scatter_compile,
+    scatter_png_bytes,
+    scatter_svg_text,
+    scatter_plan,
+    scatter_check,
+    scatter_report,
+    scatter_text,
+    SCATTER_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -15585,6 +15593,78 @@ def _draw_poseguide_sheet(good):
     return img
 
 
+def _scatter_canvas():
+    return {"width": 720, "height": 1280}
+
+
+def _scatter_kwargs_demo():
+    return {"region": {"x": 0.03, "y": 0.04,
+                       "w": 0.94, "h": 0.92},
+            "count": 220, "seed": 20261210,
+            "min_distance": 28.0,
+            "size_range": (3.0, 9.0),
+            "rotation_range": (-35.0, 35.0),
+            "opacity_range": (0.35, 0.95),
+            "shape": "leaf",
+            "colours": ["#f2c14e", "#f6ead2",
+                        "#e58aa5", "#9fc98f"],
+            "falloff": "linear-y", "perspective": True,
+            "exclusions": [{"x": 0.36, "y": 0.38,
+                            "w": 0.28, "h": 0.42}],
+            "margin": 12.0}
+
+
+def _scatter_bundle(**over):
+    bundle = {"film": {"name": "dawn-scatter"},
+              "licence": "MIT",
+              "canvas": _scatter_canvas(),
+              "status": "completed", "accepted": []}
+    bundle.update(_scatter_kwargs_demo())
+    bundle.update(over)
+    try:
+        bundle["rendered"] = scatter_compile(
+            bundle["canvas"],
+            **{k: bundle[k]
+               for k in _scatter_kwargs_demo()})
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_scatter():
+    """220 dawn leaves, seeded, characters excluded."""
+    return {"plan": scatter_plan(_scatter_bundle())}
+
+
+def bad_scatter():
+    """Impossible density + GPL: blocks."""
+    return {"plan": scatter_plan(_scatter_bundle(
+        min_distance=220.0, licence="GPL-3.0"))}
+
+
+def warn_scatter():
+    """No exclusions: warns, still ships."""
+    return {"plan": scatter_plan(_scatter_bundle(
+        exclusions=[]))}
+
+
+def _draw_scatter_sheet(good):
+    """Scatter sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(scatter_png_bytes(
+        _scatter_canvas(), **_scatter_kwargs_demo())))
+    width, height = 960, 760
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 560
+    for name, text in SCATTER_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -22767,6 +22847,85 @@ def main():
         OUT_DIR, "film_poseguide_sheet.png")
     pg_sheet_img.save(pg_sheet_path)
     print("poseguide sheet:", pg_sheet_path)
+    # Section 111: deterministic scatter -- 220 dawn
+    # leaves, seeded, exclusion over the characters,
+    # linear-y falloff + perspective, SHIPS; impossible
+    # density + GPL BLOCK; no exclusions warns.
+    sc_good = good_scatter()
+    sc_bad = bad_scatter()
+    sc_warn = warn_scatter()
+    print(scatter_text(sc_good["plan"]))
+    print()
+    print(scatter_text(sc_bad["plan"]))
+    print()
+    print(scatter_text(sc_warn["plan"]))
+    print()
+    sc_good_result = scatter_check(sc_good["plan"])
+    assert sc_good_result["ok"] is True
+    assert sc_good_result["warnings"] == 0, sc_good_result
+    assert sc_good_result["scatter_ready"] is True
+    assert (sc_good_result["coverage"]["total"],
+            sc_good_result["coverage"]["enforced"]) == (6, 6)
+    sc_bad_result = scatter_check(sc_bad["plan"])
+    assert sc_bad_result["errors"] == 2, sc_bad_result
+    assert sc_bad_result["scatter_ready"] is False
+    sc_warn_result = scatter_check(sc_warn["plan"])
+    assert sc_warn_result["ok"] is True
+    assert {f["code"] for f in sc_warn_result["findings"]} \
+        == {"scatter-no-exclusions"}, sc_warn_result
+    sc_wired = check_report(board, layers,
+                            scatter=sc_good)
+    assert sc_wired["passed"] and sc_wired["errors"] == 0
+    sc_wired_bad = check_report(board, layers,
+                                scatter=sc_bad)
+    assert not sc_wired_bad["passed"] \
+        and sc_wired_bad["errors"] == 2
+    assert all(f["rule"] == "scatter"
+               for f in sc_wired_bad["findings"])
+    sc_rendered = sc_good["plan"]["rendered"]
+    sc_stats = sc_rendered["stats"]
+    assert sc_stats["placed"] == 220
+    assert sc_stats["shortfall"] == 0
+    assert sc_stats["min_pair_distance"] >= 28.0
+    assert sc_stats["exclusion_violations"] == 0
+    assert sc_stats["band_counts"][2] \
+        > sc_stats["band_counts"][0]
+    assert sc_stats["size_y_correlation"] > 0.3
+    print("scatter dawn: %d/%d placed, min pair %.2f, "
+          "bands %s, size-y corr %.3f"
+          % (sc_stats["placed"], sc_stats["requested"],
+             sc_stats["min_pair_distance"],
+             sc_stats["band_counts"],
+             sc_stats["size_y_correlation"]))
+    sc_reports = {
+        "good": scatter_report(sc_good["plan"]),
+        "bad": scatter_report(sc_bad["plan"]),
+        "warn": scatter_report(sc_warn["plan"]),
+    }
+    sc_report_path = os.path.join(
+        OUT_DIR, "film_scatter_report.json")
+    with open(sc_report_path, "w", encoding="utf-8") as fh:
+        json.dump(sc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("scatter report:", sc_report_path)
+    sc_placements_path = os.path.join(
+        OUT_DIR, "film_scatter_placements.json")
+    with open(sc_placements_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sc_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("scatter placements:", sc_placements_path)
+    sc_svg_path = os.path.join(
+        OUT_DIR, "film_scatter_dawn.svg")
+    with open(sc_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(scatter_svg_text(
+            _scatter_canvas(), **_scatter_kwargs_demo()))
+    print("scatter svg:", sc_svg_path)
+    sc_sheet_img = _draw_scatter_sheet(sc_good)
+    sc_sheet_path = os.path.join(
+        OUT_DIR, "film_scatter_sheet.png")
+    sc_sheet_img.save(sc_sheet_path)
+    print("scatter sheet:", sc_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -22998,7 +23157,11 @@ def main():
                  bs_report_path,
                  bs_journal_path,
                  bs_svg_path,
-                 bs_sheet_path):
+                 bs_sheet_path,
+                 sc_report_path,
+                 sc_placements_path,
+                 sc_svg_path,
+                 sc_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

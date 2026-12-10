@@ -19265,6 +19265,182 @@ def test_poseguide_wired_check_report():
             poseguide={"text": "x"})
 
 
+# --- scatter gate (dev-10min run 70) --------------------------------
+from film_check import (scatter_compile,
+                        scatter_png_bytes,
+                        scatter_svg_text,
+                        scatter_plan,
+                        scatter_check,
+                        scatter_report,
+                        scatter_text)
+
+
+def _scatter_canvas_t():
+    return {"width": 720, "height": 1280}
+
+
+def _scatter_kwargs_t():
+    return {"region": {"x": 0.03, "y": 0.04,
+                       "w": 0.94, "h": 0.92},
+            "count": 220, "seed": 20261210,
+            "min_distance": 28.0,
+            "size_range": (3.0, 9.0),
+            "rotation_range": (-35.0, 35.0),
+            "opacity_range": (0.35, 0.95),
+            "shape": "leaf",
+            "colours": ["#f2c14e", "#f6ead2",
+                        "#e58aa5", "#9fc98f"],
+            "falloff": "linear-y", "perspective": True,
+            "exclusions": [{"x": 0.36, "y": 0.38,
+                            "w": 0.28, "h": 0.42}],
+            "margin": 12.0}
+
+
+def _scatter_good_t(**over):
+    bundle = {"film": {"name": "dawn-scatter"},
+              "licence": "MIT",
+              "canvas": _scatter_canvas_t(),
+              "status": "completed", "accepted": []}
+    bundle.update(_scatter_kwargs_t())
+    bundle.update(over)
+    try:
+        bundle["rendered"] = scatter_compile(
+            bundle["canvas"],
+            **{k: bundle[k] for k in _scatter_kwargs_t()})
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_scatter_deterministic_same_seed():
+    a = scatter_compile(_scatter_canvas_t(),
+                        **_scatter_kwargs_t())
+    b = scatter_compile(_scatter_canvas_t(),
+                        **_scatter_kwargs_t())
+    assert a == b and a["sha256"] == b["sha256"]
+    assert a["stats"]["placed"] == 220
+
+
+def test_scatter_different_seed_differs():
+    a = scatter_compile(_scatter_canvas_t(),
+                        **_scatter_kwargs_t())
+    kw = dict(_scatter_kwargs_t(), seed=7)
+    b = scatter_compile(_scatter_canvas_t(), **kw)
+    assert a["sha256"] != b["sha256"]
+    assert a["placements"] != b["placements"]
+
+
+def test_scatter_min_distance_and_exclusions_hold():
+    req = scatter_compile(_scatter_canvas_t(),
+                          **_scatter_kwargs_t())
+    assert req["stats"]["min_pair_distance"] >= 28.0
+    assert req["stats"]["exclusion_violations"] == 0
+    for p in req["placements"]:
+        assert not (0.36 * 720 <= p["x_px"] <= 0.64 * 720
+                    and 0.38 * 1280 <= p["y_px"]
+                    <= 0.80 * 1280)
+
+
+def test_scatter_falloff_band_ordering():
+    req = scatter_compile(_scatter_canvas_t(),
+                          **_scatter_kwargs_t())
+    bands = req["stats"]["band_counts"]
+    assert bands[2] > bands[1] > bands[0], bands
+    kw = dict(_scatter_kwargs_t(), falloff="radial",
+              perspective=False)
+    req = scatter_compile(_scatter_canvas_t(), **kw)
+    assert req["stats"]["centre_density"] \
+        > req["stats"]["outer_density"]
+
+
+def test_scatter_perspective_size_grows_with_y():
+    req = scatter_compile(_scatter_canvas_t(),
+                          **_scatter_kwargs_t())
+    assert req["stats"]["size_y_correlation"] > 0.3
+    assert req["stats"]["mean_size_bottom"] \
+        > req["stats"]["mean_size_top"] * 1.4
+    for p in req["placements"]:
+        assert -35.0 <= p["rotation"] <= 35.0
+        assert 0.35 <= p["opacity"] <= 0.95
+
+
+def test_scatter_invalid_inputs_refused():
+    _raises(ValueError, "count must be",
+            scatter_compile, _scatter_canvas_t(),
+            count=5001)
+    _raises(ValueError, "not one of",
+            scatter_compile, _scatter_canvas_t(),
+            falloff="diagonal")
+    _raises(ValueError, "exclusions must be",
+            scatter_compile, _scatter_canvas_t(),
+            exclusions=[{"x": 0, "y": 0, "w": 0.1,
+                         "h": 0.1}] * 65)
+    _raises(ValueError, "inside the canvas",
+            scatter_compile, _scatter_canvas_t(),
+            region={"x": 0.9, "y": 0, "w": 0.5,
+                    "h": 0.5})
+
+
+def test_scatter_svg_and_png_generated():
+    svg = scatter_svg_text(_scatter_canvas_t(),
+                           **_scatter_kwargs_t())
+    assert svg.startswith("<svg")
+    assert svg.count("<polygon") == 220
+    assert "100%%" not in svg
+    png = scatter_png_bytes(_scatter_canvas_t(),
+                            **_scatter_kwargs_t())
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 2000
+    assert png == scatter_png_bytes(
+        _scatter_canvas_t(), **_scatter_kwargs_t())
+
+
+def test_scatter_good_ships_bad_blocks_warn():
+    good = scatter_check(scatter_plan(_scatter_good_t()))
+    assert good["ok"] and good["warnings"] == 0
+    assert good["scatter_ready"] is True
+    assert good["coverage"]["total"] == 6
+    bad = scatter_check(scatter_plan(
+        _scatter_good_t(min_distance=220.0,
+                        licence="GPL-3.0")))
+    assert bad["errors"] == 2
+    assert bad["scatter_ready"] is False
+    warn = scatter_check(scatter_plan(
+        _scatter_good_t(exclusions=[])))
+    assert warn["ok"]
+    assert {f["code"] for f in warn["findings"]} == \
+        {"scatter-no-exclusions"}
+
+
+def test_scatter_tampered_rendered_blocks():
+    bundle = _scatter_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                              seed=999)
+    result = scatter_check(scatter_plan(bundle))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "scatter-rendered-mismatch"
+
+
+def test_scatter_wired_check_report():
+    good = {"plan": scatter_plan(_scatter_good_t())}
+    wired = check_report(_rel_board(), scatter=good)
+    assert wired["passed"] and wired["errors"] == 0
+    bad = {"plan": scatter_plan(
+        _scatter_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), scatter=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "scatter"
+               for f in wired["findings"])
+    assert scatter_report(good["plan"])["by_code"] == {}
+    assert "SHIPS" in scatter_text(good["plan"])
+    _raises(ValueError,
+            "scatter must be a dict with a plan",
+            check_report, _rel_board(),
+            scatter={"text": "x"})
+
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
