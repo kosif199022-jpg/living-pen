@@ -1641,6 +1641,18 @@ __all__ = [
     "springseg_report",
     "springseg_text",
     "springseg_coverage",
+    "activeregion_compile",
+    "activeregion_at",
+    "activeregion_png_bytes",
+    "activeregion_svg_text",
+    "activeregion_chapters_text",
+    "activeregion_manifest_text",
+    "activeregion_plan",
+    "activeregion_check",
+    "activeregion_report",
+    "activeregion_text",
+    "activeregion_coverage",
+    "ACTIVEREGION_GUARANTEES",
     "CLICKBLOCK_GUARANTEES",
     "FOCUSZONE_GUARANTEES",
     "FLOWDESC_GUARANTEES",
@@ -61506,6 +61518,774 @@ def springseg_coverage():
                  "note": "sheet, SVG, chapters, manifest"}]}
 
 
+
+# --- ai-screen-recorder active-region crop gate (run 101) ----------
+ACTIVEREGION_GUARANTEES = (
+    ("declared", "board named and licence MIT "
+     "(GabutSkuy/ai-screen-recorder MIT per post)"),
+    ("sampled", "timestamped activity rects parsed "
+     "with label and weight; outside, low-weight, "
+     "unlabelled and out-of-order named"),
+    ("unioned", "per frame the active rects in the "
+     "look window union, expand by padding, take "
+     "the frame aspect and clamp in frame; "
+     "excessive zoom named"),
+    ("smoothed", "crop centre and log-size ease "
+     "exponentially toward the target (faster "
+     "zooming out than in), hold through brief "
+     "inactivity, then ease to the full frame; "
+     "area containment, crop ratio, travel and "
+     "peak speed measured"),
+    ("captioned", "caption coverage and reading "
+     "speed measured; long idle gaps named"),
+    ("rendered", "contact sheet, SVG map, "
+     "chapters and manifest compiled "
+     "deterministically and hashed; tampered "
+     "blocks"),
+)
+ACTIVEREGION_STATUSES = ("completed", "failed")
+ACTIVEREGION_MAX_SAMPLES = 8192
+
+
+def _activeregion_num(value, what):
+    out = _gate_num_strict(value)
+    if out is None or out != out or out in (
+            float("inf"), float("-inf")):
+        raise ValueError("%s must be a finite number" % what)
+    return out
+
+
+def activeregion_compile(title, samples, duration_s,
+                         fps=30, width=1920, height=1080,
+                         padding=110, window_s=0.6,
+                         max_zoom=2.6, min_weight=0.15,
+                         smoothing_tau_s=0.45, hold_s=0.8,
+                         captions=None):
+    """Compile a smoothed active-region crop track.
+
+    Unlike elemzoom (declared elements + clicks),
+    focuszone (beat focus zones) and clickblock
+    (editable click blocks), this derives the crop
+    from timestamped ACTIVITY rects themselves:
+    ``samples`` is [{t_s or start_s/end_s, x, y,
+    w, h, label, weight}]. Per frame the rects
+    active in the look window union, expand by
+    ``padding``, take the frame aspect, respect
+    ``max_zoom`` and clamp in frame; the crop
+    centre and log-size ease exponentially toward
+    that target (zooming out faster than in so
+    new activity is caught), hold through brief
+    inactivity (``hold_s``), then ease back to
+    the full frame. Low-weight samples
+    (< ``min_weight``) are named and excluded
+    from the union. Area containment of the
+    active rects, crop-area ratio, travel and
+    peak speed are measured. Structural problems
+    raise ValueError."""
+    import math as _math
+    title = str(title or "").strip()
+    if not title:
+        raise ValueError("activeregion title required")
+    duration = _activeregion_num(duration_s, "duration_s")
+    fps = _activeregion_num(fps, "fps")
+    width = _activeregion_num(width, "width")
+    height = _activeregion_num(height, "height")
+    padding = _activeregion_num(padding, "padding")
+    window_s = _activeregion_num(window_s, "window_s")
+    max_zoom = _activeregion_num(max_zoom, "max_zoom")
+    min_weight = _activeregion_num(min_weight, "min_weight")
+    smoothing_tau_s = _activeregion_num(
+        smoothing_tau_s, "smoothing_tau_s")
+    hold_s = _activeregion_num(hold_s, "hold_s")
+    if duration <= 0 or fps <= 0 or width <= 0 or height <= 0:
+        raise ValueError("duration/fps/width/height > 0")
+    if padding < 0 or window_s < 0 or hold_s < 0:
+        raise ValueError("padding/window_s/hold_s >= 0")
+    if max_zoom < 1.0 or min_weight < 0:
+        raise ValueError("max_zoom >= 1, min_weight >= 0")
+    if smoothing_tau_s <= 0:
+        raise ValueError("smoothing_tau_s > 0")
+    if not isinstance(samples, list):
+        raise ValueError("samples must be a list")
+    if len(samples) > ACTIVEREGION_MAX_SAMPLES:
+        raise ValueError("too many samples")
+    parsed = []
+    out_of_order = 0
+    prev_start = None
+    for index, raw in enumerate(samples):
+        if not isinstance(raw, dict):
+            raise ValueError("sample must be a dict")
+        if raw.get("start_s") is not None:
+            start = _activeregion_num(raw.get("start_s"),
+                                      "sample start_s")
+            end = _activeregion_num(
+                raw.get("end_s", start + 0.5),
+                "sample end_s")
+        else:
+            start = _activeregion_num(
+                raw.get("t_s", raw.get("t")), "sample t_s")
+            end = start + 0.5
+        x = _activeregion_num(raw.get("x"), "sample x")
+        y = _activeregion_num(raw.get("y"), "sample y")
+        w = _activeregion_num(raw.get("w"), "sample w")
+        h = _activeregion_num(raw.get("h"), "sample h")
+        weight = _activeregion_num(raw.get("weight", 1.0),
+                                   "sample weight")
+        if start < 0 or end <= start or end > duration:
+            raise ValueError("sample span invalid")
+        if w <= 0 or h <= 0 or weight < 0:
+            raise ValueError("sample rect/weight invalid")
+        if prev_start is not None and start < prev_start:
+            out_of_order += 1
+        prev_start = start
+        parsed.append({
+            "id": "act-%d" % (index + 1), "index": index,
+            "start_s": round(start, 6),
+            "end_s": round(end, 6),
+            "rect": [round(x, 3), round(y, 3),
+                     round(w, 3), round(h, 3)],
+            "weight": round(weight, 6),
+            "label": str(raw.get("label") or "").strip(),
+            "inside": (0 <= x and 0 <= y
+                       and x + w <= width
+                       and y + h <= height),
+            "low_weight": weight < min_weight})
+    ordered = sorted(parsed, key=lambda s: (s["start_s"],
+                                            s["end_s"],
+                                            s["index"]))
+    episodes = []
+    for sample in ordered:
+        if sample["low_weight"]:
+            continue
+        if episodes and sample["start_s"] \
+                - episodes[-1]["end_s"] <= hold_s:
+            ep = episodes[-1]
+            ep["end_s"] = max(ep["end_s"], sample["end_s"])
+            if sample["label"] and sample["label"] \
+                    not in ep["labels"]:
+                ep["labels"].append(sample["label"])
+            ep["members"].append(sample["index"])
+        else:
+            episodes.append({
+                "id": "ep-%d" % (len(episodes) + 1),
+                "start_s": sample["start_s"],
+                "end_s": sample["end_s"],
+                "labels": [sample["label"]]
+                if sample["label"] else [],
+                "members": [sample["index"]]})
+    for ep in episodes:
+        ep["duration_s"] = round(ep["end_s"] - ep["start_s"], 6)
+        ep["label"] = ep["labels"][0] if ep["labels"] else ""
+    aspect = width / height
+    min_crop_w = width / max_zoom
+    frames = int(round(duration * fps))
+    dt = 1.0 / fps
+    cx, cy = width / 2.0, height / 2.0
+    log_w = _math.log(width)
+    last_target = None
+    last_active_t = None
+    track = []
+    travel = peak_speed = 0.0
+    prev = None
+    contained_area = active_area = 0.0
+    active_frames = hold_frames = idle_frames = 0
+    zoom_clamped_frames = 0
+    crop_ratios = []
+    longest_idle = idle_run = 0.0
+    for frame in range(frames + 1):
+        t = frame * dt
+        lo_t, hi_t = t - window_s / 2.0, t + window_s / 2.0
+        active = [s for s in ordered
+                  if not s["low_weight"]
+                  and s["start_s"] <= hi_t
+                  and s["end_s"] >= lo_t]
+        now = [s for s in ordered
+               if not s["low_weight"]
+               and s["start_s"] <= t < s["end_s"]]
+        if active:
+            ux0 = min(s["rect"][0] for s in active)
+            uy0 = min(s["rect"][1] for s in active)
+            ux1 = max(s["rect"][0] + s["rect"][2]
+                      for s in active)
+            uy1 = max(s["rect"][1] + s["rect"][3]
+                      for s in active)
+            ux0 -= padding
+            uy0 -= padding
+            ux1 += padding
+            uy1 += padding
+            tw, th = ux1 - ux0, uy1 - uy0
+            if tw / th < aspect:
+                tw = th * aspect
+            else:
+                th = tw / aspect
+            if tw < min_crop_w:
+                zoom_clamped_frames += 1
+                tw = min_crop_w
+                th = tw / aspect
+            tw = min(tw, width)
+            th = tw / aspect
+            tcx = min(max((ux0 + ux1) / 2.0, tw / 2.0),
+                      width - tw / 2.0)
+            tcy = min(max((uy0 + uy1) / 2.0, th / 2.0),
+                      height - th / 2.0)
+            target = (tcx, tcy, tw)
+            last_target = target
+            if now:
+                last_active_t = t
+            state = "active" if now else "window"
+        elif last_target is not None and last_active_t \
+                is not None and t - last_active_t <= hold_s:
+            target = last_target
+            state = "hold"
+            hold_frames += 1
+        else:
+            target = (width / 2.0, height / 2.0, width)
+            state = "idle"
+            idle_frames += 1
+        if now:
+            active_frames += 1
+            idle_run = 0.0
+        else:
+            idle_run += dt
+            longest_idle = max(longest_idle, idle_run)
+        if frame:
+            tau = smoothing_tau_s * (
+                0.45 if _math.log(target[2]) > log_w else 1.0)
+            alpha = 1.0 - _math.exp(-dt / tau)
+            cx += (target[0] - cx) * alpha
+            cy += (target[1] - cy) * alpha
+            log_w += (_math.log(target[2]) - log_w) * alpha
+        crop_w = min(_math.exp(log_w), width)
+        crop_h = crop_w / aspect
+        left = min(max(cx - crop_w / 2.0, 0.0),
+                   width - crop_w)
+        top = min(max(cy - crop_h / 2.0, 0.0),
+                  height - crop_h)
+        for sample in now:
+            rx, ry, rw, rh = sample["rect"]
+            ix = max(0.0, min(rx + rw, left + crop_w)
+                     - max(rx, left))
+            iy = max(0.0, min(ry + rh, top + crop_h)
+                     - max(ry, top))
+            contained_area += ix * iy * sample["weight"]
+            active_area += rw * rh * sample["weight"]
+        crop_ratios.append(crop_w * crop_h / (width * height))
+        if prev is not None:
+            step = _math.hypot(cx - prev[0], cy - prev[1])
+            travel += step
+            peak_speed = max(peak_speed, step * fps)
+        prev = (cx, cy)
+        track.append({
+            "frame": frame, "t": round(t, 6),
+            "state": state,
+            "zoom": round(width / crop_w, 6),
+            "centre": [round(cx, 3), round(cy, 3)],
+            "crop": [round(left, 3), round(top, 3),
+                     round(crop_w, 3), round(crop_h, 3)],
+            "target_crop_w": round(target[2], 3),
+            "active": [s["id"] for s in now],
+            "labels": sorted({s["label"] for s in now
+                              if s["label"]})})
+    caption_spans = []
+    for raw in captions or []:
+        if not isinstance(raw, dict):
+            raise ValueError("caption must be a dict")
+        start = _activeregion_num(raw.get("start_s"),
+                                  "caption start_s")
+        end = _activeregion_num(raw.get("end_s"),
+                                "caption end_s")
+        if start < 0 or end <= start or end > duration:
+            raise ValueError("caption span invalid")
+        caption_spans.append({
+            "start_s": round(start, 6), "end_s": round(end, 6),
+            "text": str(raw.get("text") or "").strip()})
+    cursor = covered = 0.0
+    for span in sorted(caption_spans,
+                       key=lambda s: s["start_s"]):
+        if span["end_s"] > cursor:
+            covered += span["end_s"] - max(cursor,
+                                           span["start_s"])
+            cursor = span["end_s"]
+    fast_captions = [
+        s["text"][:24] for s in caption_spans
+        if s["text"] and len(s["text"].split())
+        / (s["end_s"] - s["start_s"]) > 4.0]
+    out = {
+        "title": title, "duration_s": round(duration, 6),
+        "fps": fps, "width": width, "height": height,
+        "padding": padding, "window_s": window_s,
+        "max_zoom": max_zoom, "min_weight": min_weight,
+        "smoothing_tau_s": smoothing_tau_s,
+        "hold_s": hold_s,
+        "frames": frames, "declared_samples": parsed,
+        "samples": track, "episodes": episodes,
+        "captions": caption_spans,
+        "stats": {
+            "samples": len(parsed),
+            "episodes": len(episodes),
+            "duration_s": round(duration, 6),
+            "frames": frames,
+            "active_frames": active_frames,
+            "hold_frames": hold_frames,
+            "idle_frames": idle_frames,
+            "active_coverage": round(
+                active_frames / max(frames, 1), 6),
+            "containment": round(
+                contained_area / active_area, 6)
+            if active_area else 0.0,
+            "crop_area_ratio": round(
+                sum(crop_ratios) / len(crop_ratios), 6)
+            if crop_ratios else 1.0,
+            "min_crop_area_ratio": round(
+                min(crop_ratios), 6) if crop_ratios else 1.0,
+            "max_zoom": round(max(
+                (s["zoom"] for s in track), default=1.0), 6),
+            "mean_zoom": round(sum(
+                s["zoom"] for s in track) / len(track), 6)
+            if track else 1.0,
+            "zoom_clamped_frames": zoom_clamped_frames,
+            "camera_travel_px": round(travel, 3),
+            "peak_speed_px_s": round(peak_speed, 3),
+            "longest_idle_s": round(longest_idle, 6),
+            "caption_coverage": round(covered / duration, 6),
+            "fast_captions": fast_captions,
+            "outside_samples": [s["id"] for s in parsed
+                                if not s["inside"]],
+            "unlabelled_samples": [s["id"] for s in parsed
+                                   if not s["label"]],
+            "low_weight_samples": [s["id"] for s in parsed
+                                   if s["low_weight"]],
+            "out_of_order": out_of_order,
+            "no_samples": not parsed}}
+    import hashlib as _hashlib
+    import json as _json
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        out, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return out
+
+
+def activeregion_at(title, samples, duration_s, time_s,
+                    **kwargs):
+    """Active-region crop state at ``time_s``:
+    zoom, centre, crop, state, active sample ids
+    and labels. Out-of-range raises."""
+    req = activeregion_compile(title, samples, duration_s,
+                               **kwargs)
+    t = _activeregion_num(time_s, "time")
+    if t < 0 or t >= req["duration_s"]:
+        raise ValueError("time %ss outside 0..%ss"
+                         % (t, req["duration_s"]))
+    frame = int(round(t * req["fps"]))
+    sample = req["samples"][min(frame, req["frames"])]
+    return {"time_s": round(t, 6), "frame": frame,
+            "state": sample["state"],
+            "zoom": sample["zoom"],
+            "centre": sample["centre"],
+            "crop": sample["crop"],
+            "active": sample["active"],
+            "labels": sample["labels"]}
+
+
+def activeregion_chapters_text(title, samples, duration_s,
+                               **kwargs):
+    """One chapter line per activity episode."""
+    req = activeregion_compile(title, samples, duration_s,
+                               **kwargs)
+    lines = [
+        "%s %.3f..%.3f %s (members %d)"
+        % (e["id"], e["start_s"], e["end_s"],
+           ",".join(e["labels"]) or "unlabelled",
+           len(e["members"]))
+        for e in req["episodes"]]
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+def activeregion_manifest_text(title, samples, duration_s,
+                               **kwargs):
+    """Activity/crop/camera manifest."""
+    req = activeregion_compile(title, samples, duration_s,
+                               **kwargs)
+    st = req["stats"]
+    lines = ["# activeregion %s %.3fs %d frames %d samples "
+             "%d episodes active %.0f%% contained %.0f%% "
+             "crop-area %.0f%% max %.2fx captions %.0f%% "
+             "sha %s"
+             % (req["title"], st["duration_s"], st["frames"],
+                st["samples"], st["episodes"],
+                100 * st["active_coverage"],
+                100 * st["containment"],
+                100 * st["crop_area_ratio"], st["max_zoom"],
+                100 * st["caption_coverage"],
+                req["sha256"][:16])]
+    for ep in req["episodes"]:
+        lines.append(
+            "episode %s %.3f..%.3f %s members %s"
+            % (ep["id"], ep["start_s"], ep["end_s"],
+               ",".join(ep["labels"]), ep["members"]))
+    lines.append("camera travel %.0fpx peak %.0fpx/s "
+                 "active frames %d hold %d idle %d "
+                 "longest idle %.2fs"
+                 % (st["camera_travel_px"],
+                    st["peak_speed_px_s"],
+                    st["active_frames"], st["hold_frames"],
+                    st["idle_frames"], st["longest_idle_s"]))
+    return "\n".join(lines) + "\n"
+
+
+def activeregion_png_bytes(title, samples, duration_s,
+                           **kwargs):
+    """Contact sheet: activity rects, crop track."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = activeregion_compile(title, samples, duration_s,
+                               **kwargs)
+    st = req["stats"]
+    img = Image.new("RGB", (1100, 640), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 20),
+              "activeregion %s: %.1fs %d samples %d "
+              "episodes contained %.0f%% crop-area %.0f%%"
+              % (req["title"], st["duration_s"],
+                 st["samples"], st["episodes"],
+                 100 * st["containment"],
+                 100 * st["crop_area_ratio"]),
+              fill=(240, 240, 245))
+    sx, sy = 920.0 / req["width"], 360.0 / req["height"]
+    draw.rectangle([90, 60, 1010, 420], fill=(38, 44, 66),
+                   outline=(90, 100, 130))
+    colours = [(95, 209, 201), (232, 179, 75),
+               (168, 110, 220), (120, 210, 130)]
+    for pos, sample in enumerate(req["declared_samples"]):
+        colour = colours[pos % len(colours)]
+        x, y, w, h = sample["rect"]
+        draw.rectangle([90 + x * sx, 60 + y * sy,
+                        90 + (x + w) * sx,
+                        60 + (y + h) * sy],
+                       outline=colour, width=3)
+        draw.text((90 + x * sx, 60 + y * sy - 18),
+                  "%s %s" % (sample["id"], sample["label"]),
+                  fill=colour)
+    for sample in req["samples"][::15]:
+        left, top, w, h = sample["crop"]
+        draw.rectangle([90 + left * sx, 60 + top * sy,
+                        90 + (left + w) * sx,
+                        60 + (top + h) * sy],
+                       outline=(240, 240, 245), width=1)
+    path = [(90 + s["centre"][0] * sx, 60 + s["centre"][1] * sy)
+            for s in req["samples"][::6]]
+    if len(path) > 1:
+        draw.line(path, fill=(240, 240, 245), width=2)
+    total = max(st["duration_s"], 1e-9)
+    for pos, ep in enumerate(req["episodes"]):
+        x0 = 90 + ep["start_s"] / total * 920
+        x1 = 90 + ep["end_s"] / total * 920
+        draw.rectangle([x0, 440, x1, 472],
+                       fill=colours[pos % len(colours)])
+        draw.text((x0 + 4, 448), ep["id"], fill=(20, 20, 28))
+    lines = [
+        "active %.0f%% captions %.0f%% max %.2fx "
+        "mean %.2fx"
+        % (100 * st["active_coverage"],
+           100 * st["caption_coverage"], st["max_zoom"],
+           st["mean_zoom"]),
+        "hold %d idle %d longest idle %.2fs "
+        "zoom-clamped %d"
+        % (st["hold_frames"], st["idle_frames"],
+           st["longest_idle_s"],
+           st["zoom_clamped_frames"]),
+        "camera travel %.0fpx peak %.0fpx/s"
+        % (st["camera_travel_px"], st["peak_speed_px_s"]),
+        "activeregion sha %s" % req["sha256"][:16]]
+    y = 500
+    for line in lines:
+        draw.text((30, y), line, fill=(180, 240, 200))
+        y += 26
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def activeregion_svg_text(title, samples, duration_s,
+                          **kwargs):
+    """Activity rects + crop path as SVG."""
+    req = activeregion_compile(title, samples, duration_s,
+                               **kwargs)
+    st = req["stats"]
+    parts = ['<svg xmlns="http://www.w3.org/2000/svg" '
+             'width="960" height="560">',
+             '<rect width="100%" height="100%" fill="#181820"/>',
+             '<rect x="40" y="40" width="880" height="360" '
+             'fill="#262c42"/>']
+    sx, sy = 880.0 / req["width"], 360.0 / req["height"]
+    colours = ["#5fd1c9", "#e8b34b", "#a86edc", "#78d282"]
+    points = " ".join(
+        "%.1f,%.1f" % (40 + s["centre"][0] * sx,
+                       40 + s["centre"][1] * sy)
+        for s in req["samples"][::6])
+    parts.append('<polyline points="%s" fill="none" '
+                 'stroke="#f0f0f5" stroke-width="2"/>' % points)
+    for pos, sample in enumerate(req["declared_samples"]):
+        colour = colours[pos % len(colours)]
+        x, y, w, h = sample["rect"]
+        parts.append(
+            '<rect x="%.1f" y="%.1f" width="%.1f" '
+            'height="%.1f" fill="none" stroke="%s" '
+            'stroke-width="3"/>'
+            % (40 + x * sx, 40 + y * sy, w * sx, h * sy,
+               colour))
+        parts.append(
+            '<text x="%.1f" y="%.1f" fill="%s" '
+            'font-size="12">%s %s</text>'
+            % (40 + x * sx, 40 + y * sy - 6, colour,
+               sample["id"], sample["label"]))
+    total = max(st["duration_s"], 1e-9)
+    for pos, ep in enumerate(req["episodes"]):
+        x = 40 + ep["start_s"] / total * 880
+        w = (ep["end_s"] - ep["start_s"]) / total * 880
+        parts.append('<rect x="%.1f" y="430" width="%.1f" '
+                     'height="26" fill="%s"/>'
+                     % (x, w, colours[pos % len(colours)]))
+    parts.append(
+        '<text x="40" y="520" fill="#b4b4c3" '
+        'font-size="13">activeregion %s: %.1fs, %d '
+        'samples, %d episodes, contained %.0f%%, '
+        'crop-area %.0f%%, captions %.0f%%</text>'
+        % (req["title"], st["duration_s"], st["samples"],
+           st["episodes"], 100 * st["containment"],
+           100 * st["crop_area_ratio"],
+           100 * st["caption_coverage"]))
+    parts.append("</svg>")
+    return "\n".join(parts) + "\n"
+
+
+def _activeregion_kwargs(d):
+    return {"fps": d.get("fps", 30),
+            "width": d.get("width", 1920),
+            "height": d.get("height", 1080),
+            "padding": d.get("padding", 110),
+            "window_s": d.get("window_s", 0.6),
+            "max_zoom": d.get("max_zoom", 2.6),
+            "min_weight": d.get("min_weight", 0.15),
+            "smoothing_tau_s": d.get("smoothing_tau_s", 0.45),
+            "hold_s": d.get("hold_s", 0.8),
+            "captions": d.get("captions")}
+
+
+def _activeregion_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint,
+            guarantee="declared"):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    board = d.get("board") if isinstance(d, dict) else None
+    if not isinstance(board, dict) \
+            or not str(board.get("name") or "").strip():
+        add("activeregion-board-undeclared", "error",
+            "board name not declared", "declare board {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "mit":
+        add("activeregion-licence", "error",
+            "licence %r is not MIT" % (d.get("licence"),),
+            "declare MIT; the ai-screen-recorder host "
+            "stays outside")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = activeregion_compile(
+            d.get("title"), d.get("samples"),
+            d.get("duration_s"), **_activeregion_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("activeregion-invalid-input", "error", str(exc),
+            "declare samples the compiler can hold",
+            "sampled")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"samples": st["samples"],
+                 "episodes": st["episodes"],
+                 "duration_s": st["duration_s"],
+                 "frames": st["frames"],
+                 "sha256": proof["sha256"]}
+        if st["no_samples"]:
+            add("activeregion-no-samples", "error",
+                "no activity samples declared",
+                "declare timestamped activity rects",
+                "sampled")
+        if st["outside_samples"]:
+            add("activeregion-sample-outside", "error",
+                "activity rect(s) outside the frame: %s"
+                % (st["outside_samples"],),
+                "keep activity rects in frame", "sampled")
+        if st["active_frames"] and st["containment"] < 0.9:
+            add("activeregion-containment", "error",
+                "active rect area inside crop only %.0f%%"
+                % (100 * st["containment"]),
+                "raise padding/window or lower max_zoom",
+                "smoothed")
+        if st["caption_coverage"] < 0.5:
+            add("activeregion-caption-coverage", "error",
+                "captions cover only %.0f%%"
+                % (100 * st["caption_coverage"]),
+                "caption at least half the clip", "captioned")
+        if st["unlabelled_samples"]:
+            add("activeregion-unlabelled", "warning",
+                "unlabelled sample(s): %s"
+                % (st["unlabelled_samples"],),
+                "label samples for chapters", "sampled")
+        if st["low_weight_samples"]:
+            add("activeregion-low-weight", "warning",
+                "low-weight sample(s) excluded: %s"
+                % (st["low_weight_samples"],),
+                "raise weight or lower min_weight", "sampled")
+        if st["zoom_clamped_frames"]:
+            add("activeregion-excessive-zoom", "warning",
+                "crop clamped at max zoom for %d frame(s)"
+                % st["zoom_clamped_frames"],
+                "raise max_zoom or accept softer zoom",
+                "unioned")
+        if st["peak_speed_px_s"] > 2400:
+            add("activeregion-fast-camera", "warning",
+                "camera peak %.0fpx/s" % st["peak_speed_px_s"],
+                "spread activity; camera whips", "smoothed")
+        if st["fast_captions"]:
+            add("activeregion-fast-caption", "warning",
+                "caption(s) over 4 words/s: %s"
+                % (st["fast_captions"],),
+                "slow captions to reading speed", "captioned")
+        if st["longest_idle_s"] > 3.0:
+            add("activeregion-idle-gap", "warning",
+                "longest no-activity gap %.2fs"
+                % st["longest_idle_s"],
+                "trim the idle stretch or add activity",
+                "captioned")
+        if st["out_of_order"]:
+            add("activeregion-out-of-order", "warning",
+                "%d sample(s) out of time order"
+                % st["out_of_order"],
+                "sort the sample list", "sampled")
+        if complete:
+            if rendered != proof:
+                add("activeregion-rendered-mismatch", "error",
+                    "rendered crop differs from "
+                    "activeregion_compile output",
+                    "ship activeregion_compile(...) verbatim",
+                    "rendered")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in ACTIVEREGION_STATUSES:
+        add("activeregion-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("activeregion-output-failed", "error",
+            "activeregion marked failed",
+            "recompile the crop; do not ship", "declared")
+    return findings, complete, verified, facts
+
+
+def _activeregion_apply_accepted(raw, accepted):
+    return _gate_apply_accepted(
+        'activeregion', raw, accepted,
+        errors_first=True)
+
+
+def _activeregion_evaluate(d):
+    raw, complete, verified, facts = \
+        _activeregion_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) \
+        else []
+    final, waived = _activeregion_apply_accepted(
+        raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _activeregion_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError(
+            "activeregion bundle must be a dict")
+    out = {"board": d.get("board"),
+           "licence": d.get("licence"),
+           "title": d.get("title"),
+           "samples": d.get("samples"),
+           "duration_s": d.get("duration_s")}
+    out.update(_activeregion_kwargs(d))
+    out.update({"rendered": d.get("rendered"),
+                "status": d.get("status", "completed"),
+                "accepted": d.get("accepted") or []})
+    return out
+
+
+def activeregion_plan(d):
+    """Plan the active-region crop gate. ``d`` is
+    {"board": {"name"}, "licence": "MIT", "title",
+    "samples", "duration_s", "fps", "width",
+    "height", "padding", "window_s", "max_zoom",
+    "min_weight", "smoothing_tau_s", "hold_s",
+    "captions", "rendered": <activeregion_compile
+    output>, "status", "accepted": [...]}. Ready
+    needs zero errors AND completeness AND
+    verification."""
+    return _gate_plan("activeregion",
+                      _activeregion_normalise,
+                      _activeregion_evaluate, d)
+
+
+def activeregion_check(plan):
+    """Validate a :func:`activeregion_plan` dict;
+    findings are re-derived, never trusted."""
+    return _gate_check("activeregion", "a",
+                       _activeregion_evaluate,
+                       activeregion_coverage, plan)
+
+
+def activeregion_report(plan):
+    """Gate result + per-code counts for one job."""
+    return _gate_report(activeregion_check,
+                        activeregion_text, plan)
+
+
+def activeregion_text(plan):
+    """One-line summary + one line per finding."""
+    return _gate_text("activeregion", activeregion_check,
+                      plan)
+
+
+def activeregion_coverage():
+    """The six active-region guarantees, all
+    enforced, plus honest pipeline coverage: the
+    Pen unions timestamped activity rects, pads
+    and aspects the crop, smooths/holds it,
+    measures containment and compiles chapters/
+    manifest itself; the ai-screen-recorder host
+    that inspired the shape and any MP4 render
+    stay outside."""
+    return {"total": len(ACTIVEREGION_GUARANTEES),
+            "enforced": len(ACTIVEREGION_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in ACTIVEREGION_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "board, MIT licence"},
+                {"stage": "sampled", "status": "covered",
+                 "note": "timestamped activity rects"},
+                {"stage": "unioned", "status": "covered",
+                 "note": "window union, padding, aspect"},
+                {"stage": "smoothed", "status": "covered",
+                 "note": "exponential ease, hold, idle"},
+                {"stage": "captioned", "status": "covered",
+                 "note": "coverage, reading speed"},
+                {"stage": "rendered", "status": "covered",
+                 "note": "sheet, SVG, chapters, manifest"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -61601,7 +62381,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      elemzoom=None,
                      settlezoom=None,
                      clickblock=None,
-                     springseg=None):
+                     springseg=None,
+                     activeregion=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -63766,6 +64547,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if activeregion is not None:
+        bundle = activeregion
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "activeregion must be a dict with a plan")
+        for finding in activeregion_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "activeregion", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -63867,7 +64661,8 @@ def check_report(board, layers=(), shot_tests=None,
                   elemzoom=None,
                   settlezoom=None,
                   clickblock=None,
-                  springseg=None) -> dict:
+                  springseg=None,
+                  activeregion=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -64000,7 +64795,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 elemzoom=elemzoom,
                                 settlezoom=settlezoom,
                                 clickblock=clickblock,
-                                springseg=springseg)
+                                springseg=springseg,
+                                activeregion=activeregion)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

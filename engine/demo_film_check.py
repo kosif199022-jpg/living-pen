@@ -829,6 +829,17 @@ from film_check import (
     springseg_report,
     springseg_text,
     SPRINGSEG_GUARANTEES,
+    activeregion_compile,
+    activeregion_at,
+    activeregion_png_bytes,
+    activeregion_svg_text,
+    activeregion_chapters_text,
+    activeregion_manifest_text,
+    activeregion_plan,
+    activeregion_check,
+    activeregion_report,
+    activeregion_text,
+    ACTIVEREGION_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -18194,6 +18205,102 @@ def _draw_springseg_sheet(good):
     return img
 
 
+def _activeregion_samples_demo():
+    return [
+        {"start_s": 1.0, "end_s": 2.8,
+         "x": 430, "y": 180, "w": 560, "h": 280,
+         "label": "search"},
+        {"start_s": 2.8, "end_s": 4.5,
+         "x": 520, "y": 230, "w": 560, "h": 280,
+         "label": "search"},
+        {"start_s": 5.6, "end_s": 8.5,
+         "x": 500, "y": 520, "w": 700, "h": 320,
+         "label": "caption"},
+        {"start_s": 9.5, "end_s": 12.8,
+         "x": 1020, "y": 600, "w": 640, "h": 300,
+         "label": "export"}]
+
+
+def _activeregion_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 4.5,
+         "text": "open the dawn panel"},
+        {"start_s": 4.5, "end_s": 9,
+         "text": "type the caption text"},
+        {"start_s": 9, "end_s": 14,
+         "text": "publish the reel now"}]
+
+
+def _activeregion_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT",
+              "title": "dawn-demo",
+              "samples": _activeregion_samples_demo(),
+              "duration_s": 14.0, "fps": 30,
+              "width": 1920, "height": 1080,
+              "padding": 110, "window_s": 0.6,
+              "max_zoom": 2.6, "min_weight": 0.15,
+              "smoothing_tau_s": 0.45, "hold_s": 0.8,
+              "captions": _activeregion_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = activeregion_compile(
+            bundle["title"], bundle["samples"],
+            bundle["duration_s"], fps=bundle["fps"],
+            width=bundle["width"], height=bundle["height"],
+            padding=bundle["padding"],
+            window_s=bundle["window_s"],
+            max_zoom=bundle["max_zoom"],
+            min_weight=bundle["min_weight"],
+            smoothing_tau_s=bundle["smoothing_tau_s"],
+            hold_s=bundle["hold_s"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_activeregion():
+    return {"plan": activeregion_plan(
+        _activeregion_bundle())}
+
+
+def bad_activeregion():
+    samples = _activeregion_samples_demo() + [
+        {"start_s": 13.0, "end_s": 13.6,
+         "x": 1750, "y": 900, "w": 400, "h": 200,
+         "label": "offscreen"}]
+    return {"plan": activeregion_plan(_activeregion_bundle(
+        licence="GPL-3.0", samples=samples))}
+
+
+def warn_activeregion():
+    samples = _activeregion_samples_demo()
+    for sample in samples:
+        sample["label"] = ""
+    return {"plan": activeregion_plan(
+        _activeregion_bundle(samples=samples))}
+
+
+def _draw_activeregion_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(activeregion_png_bytes(
+        "dawn-demo", _activeregion_samples_demo(), 14.0,
+        captions=_activeregion_captions_demo())))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in ACTIVEREGION_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -25547,7 +25654,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 103
+    assert _fc_src.count("return _gate_report(") == 104
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -25807,7 +25914,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 94
+    assert _gt_src.count("return _gate_text(") == 95
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -26095,7 +26202,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 82
+    assert _gp_src.count("return _gate_plan(") == 83
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -26497,7 +26604,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 82
+    assert _gc_src.count("return _gate_check(") == 83
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -26909,8 +27016,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 74
-    assert _ga_src.count("errors_first=True") == 34
+    assert _ga_src.count("return _gate_apply_accepted(") == 75
+    assert _ga_src.count("errors_first=True") == 35
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -27275,6 +27382,80 @@ def main():
         OUT_DIR, "film_springseg_sheet.png")
     ss_sheet_img.save(ss_sheet_path)
     print("springseg sheet:", ss_sheet_path)
+    # 142. ai-screen-recorder active-region crop gate.
+    ar_good = good_activeregion()
+    ar_bad = bad_activeregion()
+    ar_warn = warn_activeregion()
+    for label, bundle in (("good", ar_good),
+                          ("bad", ar_bad),
+                          ("warn", ar_warn)):
+        print("activeregion", label,
+              activeregion_text(bundle["plan"]).splitlines()[0])
+    assert activeregion_check(ar_good["plan"])["ok"]
+    assert activeregion_check(ar_good["plan"])["warnings"] == 0
+    assert activeregion_check(ar_bad["plan"])["errors"] == 2
+    assert activeregion_check(ar_warn["plan"])["ok"]
+    ar_rendered = ar_good["plan"]["rendered"]
+    assert ar_rendered["stats"]["samples"] == 4
+    assert ar_rendered["stats"]["episodes"] == 3
+    assert ar_rendered["stats"]["frames"] == 420
+    assert ar_rendered["stats"]["containment"] > 0.99
+    assert ar_rendered["stats"]["caption_coverage"] == 1.0
+    assert ar_rendered["stats"]["hold_frames"] > 0
+    assert ar_rendered["stats"]["idle_frames"] > 0
+    assert 0.2 < ar_rendered["stats"]["crop_area_ratio"] < 0.4
+    ar_at = activeregion_at(
+        "dawn-demo", _activeregion_samples_demo(), 14.0, 7.0,
+        captions=_activeregion_captions_demo())
+    assert ar_at["frame"] == 210
+    assert ar_at["state"] == "active"
+    assert ar_at["labels"] == ["caption"]
+    ar_reports = {
+        "good": activeregion_report(ar_good["plan"]),
+        "bad": activeregion_report(ar_bad["plan"]),
+        "warn": activeregion_report(ar_warn["plan"]),
+        "at_7_0": ar_at,
+    }
+    ar_report_path = os.path.join(
+        OUT_DIR, "film_activeregion_report.json")
+    with open(ar_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ar_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("activeregion report:", ar_report_path)
+    ar_demo_path = os.path.join(
+        OUT_DIR, "film_activeregion_demo.json")
+    with open(ar_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(ar_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("activeregion demo:", ar_demo_path)
+    ar_svg_path = os.path.join(
+        OUT_DIR, "film_activeregion_dawn.svg")
+    with open(ar_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(activeregion_svg_text(
+            "dawn-demo", _activeregion_samples_demo(), 14.0,
+            captions=_activeregion_captions_demo()))
+    print("activeregion svg:", ar_svg_path)
+    ar_chapters_path = os.path.join(
+        OUT_DIR, "film_activeregion_chapters.txt")
+    with open(ar_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(activeregion_chapters_text(
+            "dawn-demo", _activeregion_samples_demo(), 14.0,
+            captions=_activeregion_captions_demo()))
+    print("activeregion chapters:", ar_chapters_path)
+    ar_manifest_path = os.path.join(
+        OUT_DIR, "film_activeregion_manifest.txt")
+    with open(ar_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(activeregion_manifest_text(
+            "dawn-demo", _activeregion_samples_demo(), 14.0,
+            captions=_activeregion_captions_demo()))
+    print("activeregion manifest:", ar_manifest_path)
+    ar_sheet_img = _draw_activeregion_sheet(ar_good)
+    ar_sheet_path = os.path.join(
+        OUT_DIR, "film_activeregion_sheet.png")
+    ar_sheet_img.save(ar_sheet_path)
+    print("activeregion sheet:", ar_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -27383,6 +27564,8 @@ def main():
                  morph_sheet_path,
                  ss_report_path,
                  ss_sheet_path,
+                 ar_report_path,
+                 ar_sheet_path,
                  sm_report_path,
                  sm_sheet_path,
                  fq_report_path,
