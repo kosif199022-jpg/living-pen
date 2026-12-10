@@ -19681,7 +19681,7 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 82
+    assert src.count("return _gate_report(") == 83
     assert src.count('by_code[f["code"]]') == 1
     assert src.count("\n") < 53000
 
@@ -20277,6 +20277,215 @@ def test_readback_wired_check_report():
             "readback must be a dict with a plan",
             check_report, _rel_board(),
             readback={"text": "x"})
+
+
+
+# --- grid-overlay inspection gate (dev-10min run 76) --------------
+from film_check import (gridinspect_compile,
+                        gridinspect_png_bytes,
+                        gridinspect_svg_text,
+                        gridinspect_plan,
+                        gridinspect_check,
+                        gridinspect_report,
+                        gridinspect_text)
+
+
+def _gridinspect_elements_t():
+    return [
+        {"id": "sun", "kind": "circle", "x": 80, "y": 40,
+         "w": 120, "h": 120, "label": "Sun",
+         "fill": "#F2C14E"},
+        {"id": "title", "kind": "text", "x": 240, "y": 40,
+         "w": 320, "h": 40, "label": "Dawn",
+         "fill": "#EDEDF2"},
+        {"id": "hill", "kind": "rect", "x": 40, "y": 320,
+         "w": 320, "h": 120, "label": "Hill",
+         "fill": "#4E9B47"},
+        {"id": "house", "kind": "rect", "x": 440, "y": 240,
+         "w": 160, "h": 160, "label": "House",
+         "fill": "#C96F4A"},
+        {"id": "tree", "kind": "rect", "x": 640, "y": 200,
+         "w": 80, "h": 200, "label": "Tree",
+         "fill": "#2E7D5B"}]
+
+
+def _gridinspect_good_t(**over):
+    bundle = {"film": {"name": "dawn-canvas"},
+              "licence": "contract-only",
+              "canvas": {"w": 800, "h": 480},
+              "elements": _gridinspect_elements_t(),
+              "cell": 40, "major_every": 4,
+              "patches": [{"id": "#sun",
+                           "set": {"x": 120}}]}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = gridinspect_compile(
+            bundle["canvas"], bundle["elements"],
+            bundle.get("cell", 40),
+            bundle.get("major_every", 4),
+            bundle.get("patches"))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_gridinspect_compile_patch_and_cells():
+    req = gridinspect_compile(
+        {"w": 800, "h": 480}, _gridinspect_elements_t(),
+        40, 4, [{"id": "#sun", "set": {"x": 120}}])
+    st = req["stats"]
+    assert st["cols"] == 20 and st["rows"] == 12
+    assert st["col_labels"][0] == "A"
+    assert st["col_labels"][-1] == "T"
+    assert st["elements"] == 5
+    assert st["patches_applied"] == 1
+    assert st["off_grid"] == []
+    assert st["out_of_canvas"] == []
+    assert st["occupied_cells"] == 67
+    assert st["coverage_share"] == 0.2792
+    sun = req["elements"][0]
+    assert sun["x"] == 120.0
+    assert sun["cell_from"] == "D2"
+    assert sun["cell_to"] == "F4"
+    assert sun["cells_spanned"] == 9
+    assert req["sha256"] == gridinspect_compile(
+        {"w": 800, "h": 480}, _gridinspect_elements_t(),
+        40, 4, [{"id": "#sun", "set": {"x": 120}}])["sha256"]
+
+
+def test_gridinspect_off_grid_snap_target():
+    req = gridinspect_compile(
+        {"w": 800, "h": 480}, _gridinspect_elements_t(),
+        40, 4, [{"id": "tree", "set": {"x": 647}}])
+    assert req["stats"]["off_grid"] == ["tree"]
+    tree = [e for e in req["elements"]
+            if e["id"] == "tree"][0]
+    assert tree["grid_deviation"] == 7.0
+    assert tree["snap_to"] == [640.0, 200.0]
+
+
+def test_gridinspect_overlap_measured():
+    elements = _gridinspect_elements_t()
+    elements[4]["x"] = 480
+    elements[4]["y"] = 240
+    req = gridinspect_compile(
+        {"w": 800, "h": 480}, elements, 40, 4)
+    overlaps = req["stats"]["overlaps"]
+    assert len(overlaps) == 1
+    assert overlaps[0]["a"] == "house"
+    assert overlaps[0]["b"] == "tree"
+    assert overlaps[0]["area"] == 12800.0
+    assert overlaps[0]["share_of_smaller"] == 0.8
+    assert req["stats"]["max_overlap_share"] == 0.8
+
+
+def test_gridinspect_reading_order_and_margins():
+    req = gridinspect_compile(
+        {"w": 800, "h": 480}, _gridinspect_elements_t(),
+        40, 4, [{"id": "#sun", "set": {"x": 120}}])
+    st = req["stats"]
+    assert st["reading_order"] == [
+        "sun", "title", "tree", "house", "hill"]
+    assert st["margins"] == {"left": 40.0, "top": 40.0,
+                             "right": 80.0,
+                             "bottom": 40.0}
+    assert st["aligned_y"] == {"40.0": ["sun", "title"]}
+    assert st["empty_share"] == 0.7208
+
+
+def test_gridinspect_invalid_inputs_raise():
+    good = _gridinspect_elements_t()
+    dup = _gridinspect_elements_t() + [
+        dict(_gridinspect_elements_t()[0])]
+    for canvas, elements, cell, patches in (
+            ({"w": 800, "h": 480}, [], 40, None),
+            ({"w": 800, "h": 480}, dup, 40, None),
+            ({"w": 800, "h": 480}, good, 2, None),
+            ({"w": 800, "h": 480}, good, 40,
+             [{"id": "ghost", "set": {"x": 0}}]),
+            ({"w": 800, "h": 480}, good, 40,
+             [{"id": "sun", "set": {"opacity": 0.5}}]),
+            ({"w": 10, "h": 480}, good, 40, None)):
+        _raises(ValueError, "", gridinspect_compile,
+                canvas, elements, cell, 4, patches)
+
+
+def test_gridinspect_svg_and_png():
+    svg = gridinspect_svg_text(
+        {"w": 800, "h": 480}, _gridinspect_elements_t(),
+        40, 4, [{"id": "#sun", "set": {"x": 120}}])
+    assert svg.count("<line") == 34  # 21 cols + 13 rows
+    assert "#sun D2" in svg and ">T<" in svg
+    assert 'id="house"' in svg
+    png = gridinspect_png_bytes(
+        {"w": 800, "h": 480}, _gridinspect_elements_t(),
+        40, 4, [{"id": "#sun", "set": {"x": 120}}])
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 2000
+    assert png == gridinspect_png_bytes(
+        {"w": 800, "h": 480}, _gridinspect_elements_t(),
+        40, 4, [{"id": "#sun", "set": {"x": 120}}])
+
+
+def test_gridinspect_good_ships_bad_blocks_warn():
+    good = gridinspect_check(gridinspect_plan(
+        _gridinspect_good_t()))
+    assert good["ok"] and good["warnings"] == 0
+    assert good["gridinspect_ready"] is True
+    assert good["coverage"]["total"] == 6
+    bad = gridinspect_check(gridinspect_plan(
+        _gridinspect_good_t(
+            licence="GPL-3.0",
+            patches=[{"id": "sun",
+                      "set": {"x": 760}}])))
+    assert bad["errors"] == 2
+    assert bad["gridinspect_ready"] is False
+    warn = gridinspect_check(gridinspect_plan(
+        _gridinspect_good_t(
+            patches=[{"id": "tree",
+                      "set": {"x": 647}}])))
+    assert warn["ok"]
+    assert {f["code"] for f in warn["findings"]} == \
+        {"gridinspect-off-grid"}
+
+
+def test_gridinspect_out_of_canvas_blocks():
+    result = gridinspect_check(gridinspect_plan(
+        _gridinspect_good_t(
+            patches=[{"id": "sun",
+                      "set": {"x": 760}}])))
+    assert not result["ok"]
+    assert "gridinspect-out-of-canvas" in \
+        {f["code"] for f in result["findings"]}
+
+
+def test_gridinspect_tampered_rendered_blocks():
+    bundle = _gridinspect_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                              elements=[])
+    result = gridinspect_check(gridinspect_plan(bundle))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "gridinspect-rendered-mismatch"
+
+
+def test_gridinspect_wired_check_report():
+    good = {"plan": gridinspect_plan(
+        _gridinspect_good_t())}
+    wired = check_report(_rel_board(), gridinspect=good)
+    assert wired["passed"] and wired["errors"] == 0
+    bad = {"plan": gridinspect_plan(
+        _gridinspect_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), gridinspect=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "gridinspect"
+               for f in wired["findings"])
+    assert gridinspect_report(good["plan"])["by_code"] == {}
+    assert "SHIPS" in gridinspect_text(good["plan"])
+    _raises(ValueError,
+            "gridinspect must be a dict with a plan",
+            check_report, _rel_board(),
+            gridinspect={"text": "x"})
 
 
 

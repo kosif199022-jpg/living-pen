@@ -615,6 +615,14 @@ from film_check import (
     readback_report,
     readback_text,
     READBACK_GUARANTEES,
+    gridinspect_compile,
+    gridinspect_png_bytes,
+    gridinspect_svg_text,
+    gridinspect_plan,
+    gridinspect_check,
+    gridinspect_report,
+    gridinspect_text,
+    GRIDINSPECT_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -16021,6 +16029,91 @@ def _draw_readback_sheet(good):
     return img
 
 
+
+def _gridinspect_canvas_demo():
+    return {"w": 800, "h": 480}
+
+
+def _gridinspect_elements_demo():
+    return [
+        {"id": "sun", "kind": "circle", "x": 80, "y": 40,
+         "w": 120, "h": 120, "label": "Sun",
+         "fill": "#F2C14E"},
+        {"id": "title", "kind": "text", "x": 240, "y": 40,
+         "w": 320, "h": 40, "label": "Dawn",
+         "fill": "#EDEDF2"},
+        {"id": "hill", "kind": "rect", "x": 40, "y": 320,
+         "w": 320, "h": 120, "label": "Hill",
+         "fill": "#4E9B47"},
+        {"id": "house", "kind": "rect", "x": 440, "y": 240,
+         "w": 160, "h": 160, "label": "House",
+         "fill": "#C96F4A"},
+        {"id": "tree", "kind": "rect", "x": 640, "y": 200,
+         "w": 80, "h": 200, "label": "Tree",
+         "fill": "#2E7D5B"}]
+
+
+def _gridinspect_patches_demo():
+    return [{"id": "#sun", "set": {"x": 120}}]
+
+
+def _gridinspect_bundle(**over):
+    bundle = {"film": {"name": "dawn-canvas"},
+              "licence": "contract-only",
+              "canvas": _gridinspect_canvas_demo(),
+              "elements": _gridinspect_elements_demo(),
+              "cell": 40, "major_every": 4,
+              "patches": _gridinspect_patches_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = gridinspect_compile(
+            bundle["canvas"], bundle["elements"],
+            bundle.get("cell", 40),
+            bundle.get("major_every", 4),
+            bundle.get("patches"))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_gridinspect():
+    """#sun patched onto the grid: inspected, ships."""
+    return {"plan": gridinspect_plan(_gridinspect_bundle())}
+
+
+def bad_gridinspect():
+    """GPL + #sun patched out of canvas: blocks."""
+    return {"plan": gridinspect_plan(_gridinspect_bundle(
+        licence="GPL-3.0",
+        patches=[{"id": "sun", "set": {"x": 760}}]))}
+
+
+def warn_gridinspect():
+    """Tree nudged off-grid: warns, still ships."""
+    return {"plan": gridinspect_plan(_gridinspect_bundle(
+        patches=[{"id": "tree", "set": {"x": 647}}]))}
+
+
+def _draw_gridinspect_sheet(good):
+    """Grid-overlay inspection sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(gridinspect_png_bytes(
+        _gridinspect_canvas_demo(),
+        _gridinspect_elements_demo(), 40, 4,
+        _gridinspect_patches_demo())))
+    width, height = 960, 760
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 560
+    for name, text in GRIDINSPECT_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -23374,7 +23467,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 82
+    assert _fc_src.count("return _gate_report(") == 83
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -23533,6 +23626,53 @@ def main():
         OUT_DIR, "film_readback_sheet.png")
     rb_sheet_img.save(rb_sheet_path)
     print("readback sheet:", rb_sheet_path)
+    # 117. Grid-overlay inspection gate: cells read off.
+    gi_good = good_gridinspect()
+    gi_bad = bad_gridinspect()
+    gi_warn = warn_gridinspect()
+    for label, bundle in (("good", gi_good),
+                          ("bad", gi_bad),
+                          ("warn", gi_warn)):
+        print("gridinspect", label,
+              gridinspect_text(bundle["plan"]).splitlines()[0])
+    assert gridinspect_check(gi_good["plan"])["ok"]
+    assert gridinspect_check(gi_good["plan"])["warnings"] == 0
+    assert gridinspect_check(gi_bad["plan"])["errors"] == 2
+    assert gridinspect_check(gi_warn["plan"])["ok"]
+    gi_rendered = gi_good["plan"]["rendered"]
+    assert gi_rendered["stats"]["patches_applied"] == 1
+    assert gi_rendered["stats"]["off_grid"] == []
+    assert gi_rendered["elements"][0]["cell_from"] == "D2"
+    gi_reports = {
+        "good": gridinspect_report(gi_good["plan"]),
+        "bad": gridinspect_report(gi_bad["plan"]),
+        "warn": gridinspect_report(gi_warn["plan"]),
+    }
+    gi_report_path = os.path.join(
+        OUT_DIR, "film_gridinspect_report.json")
+    with open(gi_report_path, "w", encoding="utf-8") as fh:
+        json.dump(gi_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("gridinspect report:", gi_report_path)
+    gi_grid_path = os.path.join(
+        OUT_DIR, "film_gridinspect_grid.json")
+    with open(gi_grid_path, "w", encoding="utf-8") as fh:
+        json.dump(gi_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("gridinspect grid:", gi_grid_path)
+    gi_svg_path = os.path.join(
+        OUT_DIR, "film_gridinspect_dawn.svg")
+    with open(gi_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(gridinspect_svg_text(
+            _gridinspect_canvas_demo(),
+            _gridinspect_elements_demo(), 40, 4,
+            _gridinspect_patches_demo()))
+    print("gridinspect svg:", gi_svg_path)
+    gi_sheet_img = _draw_gridinspect_sheet(gi_good)
+    gi_sheet_path = os.path.join(
+        OUT_DIR, "film_gridinspect_sheet.png")
+    gi_sheet_img.save(gi_sheet_path)
+    print("gridinspect sheet:", gi_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
