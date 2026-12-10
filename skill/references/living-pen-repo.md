@@ -3835,4 +3835,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1222/1222** (was 1212, 10 new; gate-plan 76→77, gate-report 97→98, gate-text 88→89, gate-check 76→77, top_level_defs 1385→1402; film_check.py 61,871 lines), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (screenforgeai/screenforge AGPL-3.0 record-only LOW; SudhirDevOps1/recast GPL-3.0-or-later record-only LOW).
+- **Upload:** main web UI 23:24-23:27, HEAD 1144aad held 2,126; no 2SV; no API writes: engine ea729f5+proof 1edf03b+root SKILL e52e704+skill SKILL dd687c1+docs api 99be169+skill refs 52a266f; HEAD 52a266f, 2,132 commits, ls-remote verified; tracklay_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+## Run 95 — caret-tracking auto-zoom gate (2026-12-10 ~23:38 +03)
+- **Slice:** ScreenCraft/mdnlabs MIT-per-site run-92 lead, contract only (recorder host outside, no code copied): `caretzoom_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `CARETZOOM_GUARANTEES` (6) + `caretzoom_plan/check/report/text/coverage`; wired opt-in `caretzoom`, demo section 136 (16 events 2 regions 2 bursts 420f max 1.80x caret 100% captions 100% SHIPS 0/0; bad GPL+outside 2 BLOCKED; warn unlabelled).
+- **Proof:** `film_caretzoom_report.json` sha256 `f90c95f6…` + demo `8b514c5b…` + svg `9b9c49d8…` + chapters `632cd743…` + manifest `1c8661b7…` + sheet `86d8cbd2…` byte-identical build==skill==program; sheet visually checked.
+- **Tests:** check_v2 **1232/1232** (was 1222, 10 new; gate-plan 77→78, gate-report 98→99, gate-text 89→90, gate-check 77→78, top_level_defs 1402→1419; line budget 62000→63000; film_check.py 62,698 lines), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 2 new leads grep-verified absent (Screenize licence-to-verify LOW-MEDIUM; FollowCursor MIT-per-blog LOW-MEDIUM).
 - **Upload:** @@UPLOAD@@
