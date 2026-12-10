@@ -3879,3 +3879,9 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1295/1295** (was 1284, 11 new; gate-plan 82→83, gate-report 103→104, gate-text 94→95, gate-check 82→83, gate-apply 74→75, errors_first 34→35, top_level_defs 1488→1505; film_check.py 65,528 lines, line budget 65000→66000, dead 0/dup 0), py_compile clean, demo exit 0 (build+skill).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+## Run 102 — gate evaluate collapse, audit/refactor (2026-12-11 ~01:17 +03)
+- **Slice:** AST scan of 101 `*_evaluate` functions in film_check.py: 83 share one identical 5-tuple shape (36 direct `d.get("accepted")` + 47 dict-guarded); collapsed into `_gate_evaluate(raw_findings, apply_accepted, d, guard_dict=False)`, each gate keeps its name as a delegate; 18 differing-arity evaluates untouched. film_check.py 65,528→65,300 lines; top_level_defs 1505→1506; dead 0/dup 0; demo section 143.
+- **Proof:** `film_gate_evaluate_audit_report.json` sha256 `f47e7b9b…` byte-identical build==skill==program; behaviour identity: all 83 gates × 9 cases byte-identical before/after (battery sha256 `042dc337…`); 8 regenerated audit/deadcode proofs synced too.
+- **Tests:** check_v2 **1300/1300** (was 1295, 5 new), py_compile clean, demo exit 0 (build+skill).
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
