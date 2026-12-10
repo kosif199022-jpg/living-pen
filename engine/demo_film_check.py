@@ -464,6 +464,13 @@ from film_check import (
     pgrid_report,
     pgrid_text,
     PGRID_GUARANTEES,
+    subalign_compile,
+    subalign_png_bytes,
+    subalign_plan,
+    subalign_check,
+    subalign_report,
+    subalign_text,
+    SUBALIGN_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -13902,6 +13909,140 @@ def _draw_pgrid_sheet(good, bad):
     return sheet_img
 
 
+def _subalign_cues():
+    """Approved dua cues, roughly timed by hand."""
+    return [{"start_s": 0.0, "end_s": 2.0,
+             "text": "اللهم اشرح لي صدري"},
+            {"start_s": 2.2, "end_s": 4.2,
+             "text": "ويسر لي أمري واحلل عقدة"},
+            {"start_s": 4.4, "end_s": 6.0,
+             "text": "من لساني يفقهوا قولي"}]
+
+
+def _subalign_heard():
+    """Heard words: real voice starts 0.35s late and
+    runs a touch fast; first word vocalised, cue is not."""
+    words = ("اللَّهُمَّ اشرح لي صدري ويسر لي أمري "
+             "واحلل عقدة من لساني يفقهوا قولي").split()
+    heard, t = [], 0.35
+    for word in words:
+        heard.append({"word": word,
+                      "start_s": round(t, 3),
+                      "end_s": round(t + 0.32, 3)})
+        t += 0.42
+    return heard
+
+
+def _subalign_bundle(cues=None, heard=None, rendered=None,
+                     film=None, source=None):
+    cues = _subalign_cues() if cues is None else cues
+    heard = _subalign_heard() if heard is None else heard
+    source = ({"engine": "living-pen per-cue re-alignment "
+                         "(own code)",
+               "licence": "MIT"}
+              if source is None else source)
+    if rendered is None:
+        rendered = subalign_compile(cues, heard,
+                                    source=source)
+    return {"film": film or {"name": "dua-thursday-v1"},
+            "source": source, "cues": cues,
+            "heard": heard, "max_shift_s": 2.5,
+            "rendered": rendered,
+            "status": rendered.get("status"),
+            "accepted": []}
+
+
+def good_subalign():
+    """13/13 words matched by folded key, each cue moved
+    independently (+0.35/-0.17/-0.27), text untouched.
+    SHIPS."""
+    return {"plan": subalign_plan(_subalign_bundle())}
+
+
+def bad_subalign():
+    """Four errors: film undeclared, licence unknown,
+    tampered alignment, failed."""
+    rendered = copy.deepcopy(subalign_compile(
+        _subalign_cues(), _subalign_heard(),
+        source={"engine": "living-pen per-cue "
+                          "re-alignment (own code)",
+                "licence": "MIT"}))
+    rendered["sha256"] = "0" * 64
+    rendered["status"] = "failed"
+    bundle = _subalign_bundle(
+        rendered=rendered, film={"name": ""},
+        source={"engine": "borrowed aligner",
+                "licence": "unknown"})
+    return {"plan": subalign_plan(bundle)}
+
+
+def warn_subalign():
+    """Warnings, still ships: عقدة was not heard
+    (interpolated, marked estimated) and آمين was heard
+    but is in no cue."""
+    heard = [h for h in _subalign_heard()
+             if h["word"] != "عقدة"]
+    heard.append({"word": "آمين", "start_s": 6.2,
+                  "end_s": 6.6})
+    return {"plan": subalign_plan(
+        _subalign_bundle(heard=heard))}
+
+
+def _draw_subalign_sheet(good, bad):
+    """Real timeline render (approved grey bars vs refined
+    green bars, word ticks) over facts and the guarantee
+    checklist, good vs bad."""
+    import io
+    strip = Image.open(io.BytesIO(subalign_png_bytes(
+        good["plan"]["cues"], good["plan"]["heard"])))
+    width = 900
+    top_h = strip.size[1] + 16
+    band_h = 300
+    sheet_img = Image.new(
+        "RGB", (width, top_h + band_h), (245, 243, 238))
+    sheet_img.paste(strip, ((width - strip.size[0]) // 2, 8))
+    d = ImageDraw.Draw(sheet_img)
+    panel_w = width // 2
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        y0 = top_h
+        d.rectangle([x0, y0, x0 + panel_w, y0 + 40],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, y0 + 12), title,
+               fill=(255, 255, 255))
+        rendered = bundle["plan"]["rendered"]
+        tx, y = x0 + 40, y0 + 56
+        d.text((tx, y),
+               "matched %d/%d  offset %+.2fs  drift %+.2fs"
+               % (rendered["matched_words"],
+                  rendered["word_count"],
+                  rendered["global_offset_s"],
+                  rendered["drift_s"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "shifts %s  estimated %d  extra %d"
+               % ([c["shift_s"] for c in rendered["cues"]],
+                  rendered["estimated_words"],
+                  len(rendered["extra_heard"])),
+               fill=(40, 40, 40))
+        y += 24
+        result = subalign_check(bundle["plan"])
+        for name in SUBALIGN_GUARANTEES:
+            name = name[0]
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 20
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -19957,6 +20098,93 @@ def main():
         OUT_DIR, "film_pgrid_sheet.png")
     pg_sheet_img.save(pg_sheet_path)
     print("pgrid sheet:", pg_sheet_path)
+    # Section 96: the per-cue subtitle re-alignment gate
+    # (sub-align model) -- approved dua cues re-timed cue
+    # by cue against heard words, 13/13 matched by folded
+    # key SHIPS; undeclared/unknown-licence/tampered/
+    # failed blocks; one unheard word (estimated) plus one
+    # extra heard word warns.
+    sa_good = good_subalign()
+    sa_bad = bad_subalign()
+    sa_warn = warn_subalign()
+    print(subalign_text(sa_good["plan"]))
+    print()
+    print(subalign_text(sa_bad["plan"]))
+    print()
+    print(subalign_text(sa_warn["plan"]))
+    print()
+    sa_good_result = subalign_check(sa_good["plan"])
+    assert sa_good_result["ok"] is True
+    assert sa_good_result["warnings"] == 0
+    assert sa_good_result["subalign_ready"] is True
+    assert sa_good_result["complete"] is True
+    assert sa_good_result["subalign_verified"] is True
+    assert (sa_good_result["coverage"]["total"],
+            sa_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    sa_rendered = sa_good["plan"]["rendered"]
+    assert (sa_rendered["cue_count"],
+            sa_rendered["word_count"],
+            sa_rendered["matched_words"]) == (3, 13, 13)
+    assert sa_rendered["match_share"] == 1.0
+    assert [c["shift_s"] for c in sa_rendered["cues"]] \
+        == [0.35, -0.17, -0.27]
+    assert sa_rendered["global_offset_s"] == -0.17
+    assert sa_rendered["drift_s"] == -0.62
+    assert [c["text"] for c in sa_rendered["cues"]] == [
+        c["text"] for c in _subalign_cues()]
+    assert "00:00:00.350 --> 00:00:01.930" \
+        in sa_rendered["vtt"]
+    assert subalign_png_bytes(
+        sa_good["plan"]["cues"],
+        sa_good["plan"]["heard"])[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    sa_bad_result = subalign_check(sa_bad["plan"])
+    assert sa_bad_result["errors"] == 4, sa_bad_result
+    assert sa_bad_result["subalign_ready"] is False
+    sa_warn_result = subalign_check(sa_warn["plan"])
+    assert sa_warn_result["ok"] is True
+    assert {f["code"] for f in sa_warn_result["findings"]} \
+        == {"subalign-estimated-words",
+            "subalign-extra-heard"}
+    assert sa_warn_result["subalign_ready"] is False
+    sa_wired = check_report(board, layers, subalign=sa_good)
+    assert sa_wired["passed"] and sa_wired["errors"] == 0
+    sa_wired_bad = check_report(board, layers,
+                                subalign=sa_bad)
+    assert not sa_wired_bad["passed"] \
+        and sa_wired_bad["errors"] == 4
+    assert all(f["rule"] == "subalign"
+               for f in sa_wired_bad["findings"])
+    sa_reports = {
+        "good": subalign_report(sa_good["plan"]),
+        "bad": subalign_report(sa_bad["plan"]),
+        "warn": subalign_report(sa_warn["plan"]),
+    }
+    sa_report_path = os.path.join(
+        OUT_DIR, "film_subalign_report.json")
+    with open(sa_report_path, "w", encoding="utf-8") as fh:
+        json.dump(sa_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("subalign report:", sa_report_path)
+    sa_cues_path = os.path.join(
+        OUT_DIR, "film_subalign_cues.json")
+    with open(sa_cues_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": sa_rendered,
+                   "warn": sa_warn["plan"]["rendered"],
+                   "bad": sa_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("subalign cues:", sa_cues_path)
+    sa_vtt_path = os.path.join(
+        OUT_DIR, "film_subalign_dua.vtt")
+    with open(sa_vtt_path, "w", encoding="utf-8") as fh:
+        fh.write(sa_rendered["vtt"])
+    print("subalign vtt:", sa_vtt_path)
+    sa_sheet_img = _draw_subalign_sheet(sa_good, sa_bad)
+    sa_sheet_path = os.path.join(
+        OUT_DIR, "film_subalign_sheet.png")
+    sa_sheet_img.save(sa_sheet_path)
+    print("subalign sheet:", sa_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

@@ -16210,6 +16210,212 @@ def test_pgrid_failed_exports_and_wiring():
             pgrid={"text": "x"})
 
 
+from film_check import (subalign_compile,
+                        subalign_png_bytes,
+                        subalign_plan,
+                        subalign_check,
+                        subalign_report,
+                        subalign_text)
+
+
+def _subalign_cues_t():
+    return [{"start_s": 0.0, "end_s": 2.0,
+             "text": "اللهم اشرح لي صدري"},
+            {"start_s": 2.2, "end_s": 4.2,
+             "text": "ويسر لي أمري واحلل عقدة"},
+            {"start_s": 4.4, "end_s": 6.0,
+             "text": "من لساني يفقهوا قولي"}]
+
+
+def _subalign_heard_t():
+    words = ("اللَّهُمَّ اشرح لي صدري ويسر لي أمري "
+             "واحلل عقدة من لساني يفقهوا قولي").split()
+    heard, t = [], 0.35
+    for word in words:
+        heard.append({"word": word,
+                      "start_s": round(t, 3),
+                      "end_s": round(t + 0.32, 3)})
+        t += 0.42
+    return heard
+
+
+def _subalign_good_t(cues=None, heard=None, rendered=None,
+                     film=None, source=None, status=None,
+                     max_shift_s=2.5):
+    cues = _subalign_cues_t() if cues is None else cues
+    heard = _subalign_heard_t() if heard is None else heard
+    source = ({"engine": "living-pen per-cue re-alignment "
+                         "(own code)",
+               "licence": "MIT"}
+              if source is None else source)
+    if rendered is None:
+        rendered = subalign_compile(
+            cues, heard, max_shift_s=max_shift_s,
+            source=source)
+    return {"film": film or {"name": "dua-thursday-v1"},
+            "source": source, "cues": cues,
+            "heard": heard, "max_shift_s": max_shift_s,
+            "rendered": rendered,
+            "status": status or rendered.get("status"),
+            "accepted": []}
+
+
+def test_subalign_compile_moves_each_cue():
+    rendered = subalign_compile(_subalign_cues_t(),
+                                _subalign_heard_t())
+    assert (rendered["cue_count"], rendered["word_count"],
+            rendered["matched_words"]) == (3, 13, 13)
+    assert rendered["match_share"] == 1.0
+    assert [c["shift_s"] for c in rendered["cues"]] == [
+        0.35, -0.17, -0.27]
+    assert rendered["global_offset_s"] == -0.17
+    assert rendered["drift_s"] == -0.62
+    assert rendered["estimated_words"] == 0
+    assert rendered["extra_heard"] == []
+    assert rendered["overlap_trims"] == []
+
+
+def test_subalign_text_untouched_vocalisation_matches():
+    cues = _subalign_cues_t()
+    rendered = subalign_compile(cues, _subalign_heard_t())
+    assert [c["text"] for c in rendered["cues"]] == [
+        c["text"] for c in cues]
+    first = rendered["cues"][0]["words"][0]
+    assert first["word"] == "اللهم" and first["matched"]
+    assert first["start_s"] == 0.35
+    assert "اللهم <00:00:00.770> اشرح" in rendered["vtt"]
+
+
+def test_subalign_unheard_word_estimated_extra_listed():
+    heard = [h for h in _subalign_heard_t()
+             if h["word"] != "عقدة"]
+    heard.append({"word": "آمين", "start_s": 6.2,
+                  "end_s": 6.6})
+    rendered = subalign_compile(_subalign_cues_t(), heard)
+    assert rendered["unmatched_words"] == ["عقدة"]
+    assert rendered["extra_heard"] == ["آمين"]
+    assert rendered["estimated_words"] == 1
+    word = rendered["cues"][1]["words"][-1]
+    assert word["estimated"] and not word["matched"]
+    assert rendered["match_share"] == round(12 / 13, 4)
+
+
+def test_subalign_invalid_inputs_raise():
+    _raises(ValueError, "must not overlap",
+            subalign_compile,
+            [{"start_s": 0, "end_s": 2, "text": "أ ب"},
+             {"start_s": 1, "end_s": 3, "text": "ج د"}],
+            _subalign_heard_t())
+    _raises(ValueError, "spoken order",
+            subalign_compile, _subalign_cues_t(),
+            [{"word": "ب", "start_s": 1, "end_s": 1.3},
+             {"word": "أ", "start_s": 0.5, "end_s": 0.8}])
+    _raises(ValueError, "non-empty",
+            subalign_compile, [], _subalign_heard_t())
+    _raises(ValueError, "empty/backwards",
+            subalign_compile,
+            [{"start_s": 2, "end_s": 2, "text": "أ"}],
+            _subalign_heard_t())
+
+
+def test_subalign_png_timeline():
+    png = subalign_png_bytes(_subalign_cues_t(),
+                             _subalign_heard_t())
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    from PIL import Image
+    import io
+    img = Image.open(io.BytesIO(png))
+    assert img.size[0] == 900 and img.size[1] > 100
+
+
+def test_subalign_good_ships():
+    result = subalign_check(subalign_plan(_subalign_good_t()))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["subalign_ready"] is True
+    assert result["subalign_verified"] is True
+    assert "SHIPS" in subalign_text(
+        subalign_plan(_subalign_good_t()))
+
+
+def test_subalign_tampered_and_undeclared_block():
+    rendered = dict(subalign_compile(_subalign_cues_t(),
+                                     _subalign_heard_t()))
+    rendered["sha256"] = "0" * 64
+    result = subalign_check(subalign_plan(_subalign_good_t(
+        rendered=rendered, film={"name": ""},
+        source={"engine": "borrowed",
+                "licence": "unknown"})))
+    codes = {f["code"] for f in result["findings"]}
+    assert {"subalign-film-undeclared",
+            "subalign-licence-unknown",
+            "subalign-rendered-mismatch"} <= codes
+    assert result["subalign_ready"] is False
+
+
+def test_subalign_low_match_and_far_shift_block():
+    heard = [{"word": "كلام", "start_s": 0.1,
+              "end_s": 0.4},
+             {"word": "آخر", "start_s": 0.6,
+              "end_s": 0.9}]
+    low = subalign_check(subalign_plan(
+        _subalign_good_t(heard=heard)))
+    codes = {f["code"] for f in low["findings"]}
+    assert "subalign-match-share-low" in codes
+    assert "subalign-cue-unmatched" in codes
+    far_heard = [dict(h, start_s=h["start_s"] + 4.0,
+                      end_s=h["end_s"] + 4.0)
+                 for h in _subalign_heard_t()]
+    far = subalign_check(subalign_plan(
+        _subalign_good_t(heard=far_heard)))
+    assert "subalign-shift-too-far" in {
+        f["code"] for f in far["findings"]}
+
+
+def test_subalign_warn_estimated_and_extra():
+    heard = [h for h in _subalign_heard_t()
+             if h["word"] != "عقدة"]
+    heard.append({"word": "آمين", "start_s": 6.2,
+                  "end_s": 6.6})
+    result = subalign_check(subalign_plan(
+        _subalign_good_t(heard=heard)))
+    assert result["ok"] and result["warnings"] == 2
+    assert {f["code"] for f in result["findings"]} == {
+        "subalign-estimated-words",
+        "subalign-extra-heard"}
+    assert result["subalign_ready"] is False
+
+
+def test_subalign_failed_exports_and_wiring():
+    from film_check import (SUBALIGN_GUARANTEES,
+                            SUBALIGN_STATUSES,
+                            SUBALIGN_MIN_MATCH_SHARE,
+                            subalign_check, subalign_plan)
+    assert [g[0] for g in SUBALIGN_GUARANTEES] == [
+        "declared", "cues", "match", "refine",
+        "honesty", "output"]
+    assert SUBALIGN_STATUSES == ("completed", "failed")
+    assert SUBALIGN_MIN_MATCH_SHARE == 0.80
+    failed = subalign_check(subalign_plan(
+        _subalign_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == {
+        "subalign-output-failed"}
+    assert subalign_report(subalign_plan(
+        _subalign_good_t()))["by_code"] == {}
+    good = {"plan": subalign_plan(_subalign_good_t())}
+    report = check_report(_rel_board(), subalign=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": subalign_plan(_subalign_good_t(
+        film={"name": ""}))}
+    wired = check_report(_rel_board(), subalign=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "subalign"
+               for f in wired["findings"])
+    _raises(ValueError,
+            "subalign must be a dict with a plan",
+            check_report, _rel_board(),
+            subalign={"text": "x"})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
