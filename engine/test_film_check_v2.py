@@ -15348,6 +15348,208 @@ def test_keylib_failed_exports_and_wiring():
 
 
 
+def _fusealign_words_t(presences=None):
+    texts = ["اللهم", "اشرح", "لي", "صدري", "ويسر",
+             "لي", "أمري", "واحلل", "عقدة", "لساني"]
+    if presences is None:
+        presences = [0.97, 0.93, 0.90, 0.95, 0.88,
+                     0.91, 0.94, 0.04, 0.86, 0.92]
+    return [{"word": text, "start_s": i * 0.4,
+             "end_s": i * 0.4 + 0.32, "presence": p}
+            for i, (text, p) in enumerate(
+                zip(texts, presences))]
+
+
+def _fusealign_good_t(**over):
+    from film_check import presence_align_compile
+    words = over.pop("words", None)
+    if words is None:
+        words = _fusealign_words_t()
+    source = over.pop("source", None)
+    if source is None:
+        source = {"engine": "living-pen presence aligner "
+                            "(own code)",
+                  "licence": "Apache-2.0"}
+    threshold = over.pop("threshold", 0.10)
+    rendered = over.pop("rendered", None)
+    if rendered is None:
+        rendered = presence_align_compile(
+            words, 4.2, threshold=threshold, source=source)
+    bundle = {"film": {"name": "dua-v1"}, "source": source,
+              "words": words, "duration_s": 4.2,
+              "threshold": threshold, "rendered": rendered,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    return bundle
+
+
+def test_fusealign_split_placed_unplaced():
+    rendered = _fusealign_good_t()["rendered"]
+    assert rendered["word_count"] == 10
+    assert rendered["placed_count"] == 9
+    assert rendered["unplaced_count"] == 1
+    assert rendered["unplaced_words"] == ["واحلل"]
+    assert rendered["unplaced_share"] == 0.1
+    assert rendered["longest_unplaced_run"] == 1
+    assert rendered["mean_presence_placed"] > 0.9
+    assert rendered["mean_presence_unplaced"] == 0.04
+
+
+def test_fusealign_unplaced_estimated_never_timed():
+    rendered = _fusealign_good_t()["rendered"]
+    unplaced = [r for r in rendered["records"]
+                if not r["placed"]]
+    assert len(unplaced) == 1
+    record = unplaced[0]
+    assert record["start_s"] is None
+    assert record["end_s"] is None
+    assert record["estimated"] is True
+    # Window sits between أمري (ends 2.72) and عقدة (3.2).
+    assert record["estimated_start_s"] == 2.72
+    assert record["estimated_end_s"] == 3.2
+
+
+def test_fusealign_captions_placed_only():
+    rendered = _fusealign_good_t()["rendered"]
+    assert rendered["caption_word_count"] == 9
+    assert "واحلل" not in rendered["captions_vtt"]
+    assert "اللهم" in rendered["captions_vtt"]
+    assert "لساني" in rendered["captions_vtt"]
+    assert rendered["captions_vtt"].startswith("WEBVTT")
+
+
+def test_fusealign_threshold_moves_split():
+    from film_check import presence_align_compile
+    words = _fusealign_words_t(
+        [0.97, 0.93, 0.25, 0.95, 0.88,
+         0.91, 0.94, 0.04, 0.20, 0.92])
+    strict = presence_align_compile(words, 4.2, threshold=0.30)
+    # 0.25/0.20/0.04 fall below 0.30; the rest stay placed.
+    assert strict["unplaced_count"] == 3
+    assert strict["placed_count"] == 7
+
+
+def test_fusealign_invalid_inputs_raise():
+    from film_check import presence_align_compile
+    words = _fusealign_words_t()
+    bad_presence = [dict(w) for w in words]
+    bad_presence[0]["presence"] = 1.4
+    _raises(ValueError, "presence outside 0..1",
+            presence_align_compile, bad_presence, 4.2)
+    overlap = [dict(w) for w in words]
+    overlap[1]["start_s"] = 0.1
+    _raises(ValueError, "overlaps/out of order",
+            presence_align_compile, overlap, 4.2)
+    none_placed = _fusealign_words_t([0.01] * 10)
+    _raises(ValueError, "no placed words",
+            presence_align_compile, none_placed, 4.2)
+    _raises(ValueError, "threshold must be",
+            presence_align_compile, words, 4.2, 0.9)
+    _raises(ValueError, "need >=3 words",
+            presence_align_compile, words[:2], 4.2)
+
+
+def test_fusealign_gate_ships_good():
+    from film_check import fusealign_check, fusealign_plan
+    result = fusealign_check(fusealign_plan(
+        _fusealign_good_t()))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["fusealign_ready"] is True
+    assert result["coverage"]["total"] == 6
+    assert result["coverage"]["enforced"] == 6
+
+
+def test_fusealign_gate_blocks_bad():
+    from film_check import fusealign_check, fusealign_plan
+    import copy as _copy
+    rendered = _copy.deepcopy(
+        _fusealign_good_t()["rendered"])
+    rendered["sha256"] = "0" * 64
+    rendered["status"] = "failed"
+    result = fusealign_check(fusealign_plan(
+        _fusealign_good_t(
+            rendered=rendered, film={"name": ""},
+            source={"engine": "borrowed aligner",
+                    "licence": "unknown"})))
+    assert result["errors"] == 4, result
+    assert {f["code"] for f in result["findings"]} == {
+        "fusealign-film-undeclared",
+        "fusealign-licence-unknown",
+        "fusealign-rendered-mismatch",
+        "fusealign-output-failed"}
+    assert result["fusealign_ready"] is False
+
+
+def test_fusealign_share_and_run_block():
+    from film_check import fusealign_check, fusealign_plan
+    # 4 consecutive unplaced of 10: share 40% + run 4 block.
+    words = _fusealign_words_t(
+        [0.95, 0.93, 0.02, 0.03, 0.01, 0.04,
+         0.94, 0.92, 0.9, 0.91])
+    result = fusealign_check(fusealign_plan(
+        _fusealign_good_t(words=words)))
+    assert not result["ok"]
+    codes = {f["code"] for f in result["findings"]}
+    assert "fusealign-unplaced-share" in codes
+    assert "fusealign-unplaced-run" in codes
+
+
+def test_fusealign_warns_and_accepted():
+    from film_check import fusealign_check, fusealign_plan
+    # 2 unplaced of 10 in a run: share + run warnings, ships.
+    words = _fusealign_words_t(
+        [0.97, 0.93, 0.9, 0.95, 0.88,
+         0.91, 0.94, 0.04, 0.03, 0.92])
+    result = fusealign_check(fusealign_plan(
+        _fusealign_good_t(words=words)))
+    assert result["ok"] and result["warnings"] == 2
+    assert {f["code"] for f in result["findings"]} == {
+        "fusealign-unplaced-share", "fusealign-unplaced-run"}
+    accepted = fusealign_check(fusealign_plan(
+        _fusealign_good_t(words=words, accepted=[
+            {"code": "fusealign-unplaced-share",
+             "reason": "script checked by ear"},
+            {"code": "fusealign-unplaced-run",
+             "reason": "phrase confirmed absent"}])))
+    assert accepted["warnings"] == 0
+    assert sorted(accepted["waived"]) == [
+        "fusealign-unplaced-run", "fusealign-unplaced-share"]
+
+
+def test_fusealign_failed_exports_and_wiring():
+    from film_check import (FUSEALIGN_GUARANTEES,
+                            FUSEALIGN_STATUSES,
+                            FUSEALIGN_THRESHOLD_DEFAULT,
+                            fusealign_check, fusealign_plan,
+                            presence_png_bytes)
+    assert [g[0] for g in FUSEALIGN_GUARANTEES] == [
+        "declared", "presence", "placed", "unplaced",
+        "captions", "output"]
+    assert FUSEALIGN_STATUSES == ("completed", "failed")
+    assert FUSEALIGN_THRESHOLD_DEFAULT == 0.10
+    assert presence_png_bytes(
+        _fusealign_words_t(), 4.2)[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    failed = fusealign_check(fusealign_plan(
+        _fusealign_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == {
+        "fusealign-output-failed"}
+    good = {"plan": fusealign_plan(_fusealign_good_t())}
+    report = check_report(_rel_board(), fusealign=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": fusealign_plan(_fusealign_good_t(
+        film={"name": ""}))}
+    wired = check_report(_rel_board(), fusealign=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "fusealign"
+               for f in wired["findings"])
+    _raises(ValueError, "fusealign must be a dict "
+            "with a plan", check_report, _rel_board(),
+            fusealign={"text": "x"})
+
+
+
 
 if __name__ == "__main__":
     import traceback

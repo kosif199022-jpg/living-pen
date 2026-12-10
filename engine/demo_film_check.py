@@ -436,6 +436,13 @@ from film_check import (
     keylib_report,
     keylib_text,
     KEYLIB_GUARANTEES,
+    presence_align_compile,
+    presence_png_bytes,
+    fusealign_plan,
+    fusealign_check,
+    fusealign_report,
+    fusealign_text,
+    FUSEALIGN_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -13361,6 +13368,129 @@ def _draw_keylib_sheet(good, bad):
 
 
 
+
+
+def _fusealign_words(presences=None):
+    """Ten script words of a dua against 4.2 s of audio; the
+    aligner heard nine of them -- واحلل carries presence 0.04,
+    below the 0.10 threshold, so it is unplaced."""
+    texts = ["اللهم", "اشرح", "لي", "صدري", "ويسر",
+             "لي", "أمري", "واحلل", "عقدة", "لساني"]
+    if presences is None:
+        presences = [0.97, 0.93, 0.90, 0.95, 0.88,
+                     0.91, 0.94, 0.04, 0.86, 0.92]
+    return [{"word": text, "start_s": i * 0.4,
+             "end_s": i * 0.4 + 0.32, "presence": p}
+            for i, (text, p) in enumerate(
+                zip(texts, presences))]
+
+
+def _fusealign_bundle(words=None, rendered=None, film=None,
+                      source=None):
+    words = _fusealign_words() if words is None else words
+    source = ({"engine": "living-pen presence aligner "
+                         "(own code)",
+               "licence": "Apache-2.0"}
+              if source is None else source)
+    if rendered is None:
+        rendered = presence_align_compile(
+            words, 4.2, source=source)
+    return {"film": film or {"name": "dua-v1"},
+            "source": source, "words": words,
+            "duration_s": 4.2, "threshold": 0.10,
+            "rendered": rendered,
+            "status": rendered.get("status"),
+            "accepted": []}
+
+
+def good_fusealign():
+    """Nine words placed, واحلل unplaced and flagged with an
+    estimated window; captions carry the nine heard words
+    only. SHIPS."""
+    return {"plan": fusealign_plan(_fusealign_bundle())}
+
+
+def bad_fusealign():
+    """Four errors: film undeclared, licence unknown,
+    tampered alignment, failed."""
+    rendered = copy.deepcopy(presence_align_compile(
+        _fusealign_words(), 4.2,
+        source={"engine": "living-pen presence aligner "
+                          "(own code)",
+                "licence": "Apache-2.0"}))
+    rendered["sha256"] = "0" * 64
+    rendered["status"] = "failed"
+    bundle = _fusealign_bundle(
+        rendered=rendered, film={"name": ""},
+        source={"engine": "borrowed aligner",
+                "licence": "unknown"})
+    return {"plan": fusealign_plan(bundle)}
+
+
+def warn_fusealign():
+    """Two warnings, still ships: two consecutive unplaced
+    words (20% of the script)."""
+    words = _fusealign_words(
+        [0.97, 0.93, 0.90, 0.95, 0.88,
+         0.91, 0.94, 0.04, 0.03, 0.92])
+    return {"plan": fusealign_plan(
+        _fusealign_bundle(words=words))}
+
+
+def _draw_fusealign_sheet(good, bad):
+    """Real timeline sheet (placed bars solid, unplaced
+    estimated windows hollow, presence dots vs threshold)
+    over facts and the guarantee checklist, good vs bad."""
+    import io
+    strip = Image.open(io.BytesIO(presence_png_bytes(
+        good["plan"]["words"], good["plan"]["duration_s"],
+        threshold=good["plan"]["threshold"],
+        source=good["plan"]["source"])))
+    band_h = 300
+    sheet_img = Image.new(
+        "RGB", (strip.size[0], strip.size[1] + band_h),
+        (245, 243, 238))
+    sheet_img.paste(strip, (0, 0))
+    d = ImageDraw.Draw(sheet_img)
+    panel_w = strip.size[0] // 2
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        y0 = strip.size[1]
+        d.rectangle([x0, y0, x0 + panel_w, y0 + 40],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, y0 + 12), title,
+               fill=(255, 255, 255))
+        rendered = bundle["plan"]["rendered"]
+        tx, y = x0 + 40, y0 + 56
+        d.text((tx, y),
+               "placed %d  unplaced %d  share %.0f%%  run %d"
+               % (rendered["placed_count"],
+                  rendered["unplaced_count"],
+                  100 * rendered["unplaced_share"],
+                  rendered["longest_unplaced_run"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "captions: %d placed words only"
+               % rendered["caption_word_count"],
+               fill=(40, 40, 40))
+        y += 24
+        result = fusealign_check(bundle["plan"])
+        for name in FUSEALIGN_GUARANTEES:
+            name = name[0]
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 20
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -19064,6 +19194,93 @@ def main():
         OUT_DIR, "film_keylib_sheet.png")
     kl_sheet_img.save(kl_sheet_path)
     print("keylib sheet:", kl_sheet_path)
+    # Section 92: the presence/placed alignment gate
+    # (fusealign model) -- nine dua words placed, واحلل not
+    # heard (presence 0.04 < 0.10) flagged unplaced with an
+    # estimated window, captions carry placed words only
+    # SHIPS; undeclared/unknown-licence/tampered/failed
+    # blocks; two consecutive unplaced warns.
+    fa_good = good_fusealign()
+    fa_bad = bad_fusealign()
+    fa_warn = warn_fusealign()
+    print(fusealign_text(fa_good["plan"]))
+    print()
+    print(fusealign_text(fa_bad["plan"]))
+    print()
+    print(fusealign_text(fa_warn["plan"]))
+    print()
+    fa_good_result = fusealign_check(fa_good["plan"])
+    assert fa_good_result["ok"] is True
+    assert fa_good_result["warnings"] == 0
+    assert fa_good_result["fusealign_ready"] is True
+    assert fa_good_result["complete"] is True
+    assert fa_good_result["fusealign_verified"] is True
+    assert (fa_good_result["coverage"]["total"],
+            fa_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    fa_rendered = fa_good["plan"]["rendered"]
+    assert fa_rendered["placed_count"] == 9
+    assert fa_rendered["unplaced_count"] == 1
+    assert fa_rendered["unplaced_words"] == ["واحلل"]
+    assert fa_rendered["unplaced_share"] == 0.1
+    fa_unplaced = [r for r in fa_rendered["records"]
+                   if not r["placed"]][0]
+    assert fa_unplaced["start_s"] is None
+    assert fa_unplaced["estimated"] is True
+    assert fa_unplaced["estimated_start_s"] == 2.72
+    assert fa_unplaced["estimated_end_s"] == 3.2
+    assert fa_rendered["caption_word_count"] == 9
+    assert "واحلل" not in fa_rendered["captions_vtt"]
+    assert presence_png_bytes(
+        fa_good["plan"]["words"], 4.2)[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    fa_bad_result = fusealign_check(fa_bad["plan"])
+    assert fa_bad_result["errors"] == 4, fa_bad_result
+    assert fa_bad_result["fusealign_ready"] is False
+    fa_warn_result = fusealign_check(fa_warn["plan"])
+    assert fa_warn_result["ok"] is True
+    assert fa_warn_result["warnings"] == 2, fa_warn_result
+    assert {f["code"] for f in fa_warn_result["findings"]} \
+        == {"fusealign-unplaced-share",
+            "fusealign-unplaced-run"}
+    assert fa_warn_result["fusealign_ready"] is False
+    fa_wired = check_report(board, layers, fusealign=fa_good)
+    assert fa_wired["passed"] and fa_wired["errors"] == 0
+    fa_wired_bad = check_report(board, layers,
+                                fusealign=fa_bad)
+    assert not fa_wired_bad["passed"] \
+        and fa_wired_bad["errors"] == 4
+    assert all(f["rule"] == "fusealign"
+               for f in fa_wired_bad["findings"])
+    fa_reports = {
+        "good": fusealign_report(fa_good["plan"]),
+        "bad": fusealign_report(fa_bad["plan"]),
+        "warn": fusealign_report(fa_warn["plan"]),
+    }
+    fa_report_path = os.path.join(
+        OUT_DIR, "film_fusealign_report.json")
+    with open(fa_report_path, "w", encoding="utf-8") as fh:
+        json.dump(fa_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("fusealign report:", fa_report_path)
+    fa_alignment_path = os.path.join(
+        OUT_DIR, "film_fusealign_alignment.json")
+    with open(fa_alignment_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": fa_rendered,
+                   "warn": fa_warn["plan"]["rendered"],
+                   "bad": fa_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("fusealign alignment:", fa_alignment_path)
+    fa_vtt_path = os.path.join(
+        OUT_DIR, "film_fusealign_dua.vtt")
+    with open(fa_vtt_path, "w", encoding="utf-8") as fh:
+        fh.write(fa_rendered["captions_vtt"])
+    print("fusealign vtt:", fa_vtt_path)
+    fa_sheet_img = _draw_fusealign_sheet(fa_good, fa_bad)
+    fa_sheet_path = os.path.join(
+        OUT_DIR, "film_fusealign_sheet.png")
+    fa_sheet_img.save(fa_sheet_path)
+    print("fusealign sheet:", fa_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -19252,7 +19469,14 @@ def main():
                  si_report_path,
                  si_ir_path,
                  si_svg_path,
-                 si_sheet_path):
+                 si_sheet_path,
+                 kl_report_path,
+                 kl_library_path,
+                 kl_sheet_path,
+                 fa_report_path,
+                 fa_alignment_path,
+                 fa_vtt_path,
+                 fa_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
