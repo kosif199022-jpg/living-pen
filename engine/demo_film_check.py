@@ -381,6 +381,12 @@ from film_check import (
     diactag_report,
     diactag_text,
     DIACTAG_GUARANTEES,
+    av_sync_measure,
+    avsync_plan,
+    avsync_check,
+    avsync_report,
+    avsync_text,
+    AVSYNC_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -12180,6 +12186,148 @@ def _draw_diactag_sheet(good, bad):
     return sheet_img
 
 
+_AVSYNC_PICTURE = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5]
+
+
+def _avsync_bundle(onsets=None, changes=None,
+                   measured=None, film=None, source=None,
+                   duration=6.0):
+    changes = (_AVSYNC_PICTURE if changes is None
+               else changes)
+    if onsets is None:
+        onsets = [p + o / 1000.0 for p, o in zip(
+            _AVSYNC_PICTURE, [12, 18, 9, 15, 11, 16])]
+    if measured is None:
+        measured = av_sync_measure(onsets, changes,
+                                   duration)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": ("onset+cut detector v1"
+                       if source is None else source),
+            "audio_onsets": onsets,
+            "picture_changes": changes,
+            "duration_s": duration,
+            "measured": measured,
+            "status": measured.get("status"),
+            "accepted": []}
+
+
+def good_avsync():
+    """6 hit moments, sound 9-18ms late (median 13.5ms,
+    drift 0.14ms/s, residual 4.5ms). SHIPS."""
+    return {"plan": avsync_plan(_avsync_bundle())}
+
+
+def bad_avsync():
+    """Seven errors + one warning: film/source/duration
+    undeclared, tampered pairs, median offset 150ms,
+    tampered sha, failed; 3 of 9 events unmatched."""
+    changes = [0.5, 1.5, 2.5]
+    onsets = [0.65, 1.65, 2.65, 4.0, 4.5, 5.0]
+    measured = copy.deepcopy(av_sync_measure(
+        onsets, changes, None))
+    measured["pairs"] = []
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    return {"plan": avsync_plan(_avsync_bundle(
+        onsets=onsets, changes=changes,
+        measured=measured, film={"name": ""}, source="",
+        duration=None))}
+
+
+def warn_avsync():
+    """Two warnings, still ships: median offset 57.5ms
+    and drift 5.0ms/s (sound creeping later)."""
+    onsets = [p + o / 1000.0 for p, o in zip(
+        _AVSYNC_PICTURE, [45, 50, 55, 60, 65, 70])]
+    return {"plan": avsync_plan(_avsync_bundle(
+        onsets=onsets))}
+
+
+def _draw_avsync_sheet(good, bad):
+    """Hit-moment timeline (picture row, audio row, pair
+    lines) + checklist, good vs bad."""
+    panel_w, panel_h = 540, 760
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        plan = bundle["plan"]
+        duration = plan.get("duration_s") or 6.0
+        tx, tw = x0 + 40, panel_w - 80
+
+        def x_at(t):
+            return tx + tw * (t / duration)
+
+        pic_y, aud_y = 120, 190
+        d.text((tx, pic_y - 26), "picture changes",
+               fill=(30, 100, 180))
+        d.text((tx, aud_y - 26), "audio onsets",
+               fill=(200, 120, 20))
+        d.line([tx, pic_y, tx + tw, pic_y],
+               fill=(160, 160, 160))
+        d.line([tx, aud_y, tx + tw, aud_y],
+               fill=(160, 160, 160))
+        derived = av_sync_measure(
+            plan["audio_onsets"], plan["picture_changes"],
+            plan.get("duration_s"))
+        for pair in derived["pairs"]:
+            d.line([x_at(pair["picture_t"]), pic_y,
+                    x_at(pair["audio_t"]), aud_y],
+                   fill=(46, 160, 67))
+            d.text((x_at(pair["picture_t"]) - 14,
+                    aud_y + 14),
+                   "%+.0fms" % pair["offset_ms"],
+                   fill=(40, 40, 40))
+        for t in plan["picture_changes"]:
+            d.line([x_at(t), pic_y - 12, x_at(t),
+                    pic_y + 12], fill=(30, 100, 180),
+                   width=3)
+        for t in plan["audio_onsets"]:
+            d.line([x_at(t), aud_y - 12, x_at(t),
+                    aud_y + 12], fill=(200, 120, 20),
+                   width=3)
+        result = avsync_check(plan)
+        facts = result["facts"]
+        y = aud_y + 52
+        d.text((tx, y),
+               "pairs %s  median %sms  drift %sms/s"
+               % (facts["pair_count"],
+                  facts["median_offset_ms"],
+                  facts["drift_ms_per_s"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "residual %sms  unmatched %.0f%%  "
+               "shift %ss"
+               % (facts["residual_max_ms"],
+                  100 * (facts["unmatched_share"] or 0),
+                  facts["correction_shift_s"]),
+               fill=(40, 40, 40))
+        y += 34
+        for name, _desc in AVSYNC_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 22
+        y += 8
+        for f in result["findings"][:7]:
+            line = "[%s] %s" % (f["code"], f["message"])
+            d.text((tx, y), line[:80],
+                   fill=(120, 40, 30))
+            y += 22
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -17254,6 +17402,78 @@ def main():
         OUT_DIR, "film_diactag_sheet.png")
     dg_sheet_img.save(dg_sheet_path)
     print("diactag sheet:", dg_sheet_path)
+    # Section 84: the AV-sync review gate
+    # (review-av-timeline model) -- 6 hit moments, sound
+    # 9-18ms late, median 13.5ms SHIPS; undeclared,
+    # tampered, 150ms-late job blocks; 57.5ms median +
+    # 5.0ms/s drift ship with warnings.
+    av_good = good_avsync()
+    av_bad = bad_avsync()
+    av_warn = warn_avsync()
+    print(avsync_text(av_good["plan"]))
+    print()
+    print(avsync_text(av_bad["plan"]))
+    print()
+    print(avsync_text(av_warn["plan"]))
+    print()
+    av_good_result = avsync_check(av_good["plan"])
+    assert av_good_result["ok"] is True
+    assert av_good_result["warnings"] == 0
+    assert av_good_result["avsync_ready"] is True
+    assert av_good_result["complete"] is True
+    assert av_good_result["avsync_verified"] is True
+    assert (av_good_result["coverage"]["total"],
+            av_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    av_measured = av_good["plan"]["measured"]
+    assert av_measured["pair_count"] == 6
+    assert av_measured["median_offset_ms"] == 13.5
+    assert av_measured["residual_max_ms"] == 4.5
+    assert av_measured["correction_shift_s"] == -0.0135
+    assert av_measured["unmatched_share"] == 0.0
+    av_bad_result = avsync_check(av_bad["plan"])
+    assert av_bad_result["errors"] == 7, av_bad_result
+    assert av_bad_result["warnings"] == 1
+    assert av_bad_result["avsync_ready"] is False
+    av_warn_result = avsync_check(av_warn["plan"])
+    assert av_warn_result["ok"] is True
+    assert av_warn_result["warnings"] == 2, av_warn_result
+    assert {f["code"] for f in av_warn_result["findings"]} \
+        == {"avsync-offset-noticeable",
+            "avsync-drift-noticeable"}
+    assert av_warn_result["avsync_ready"] is False
+    av_wired = check_report(board, layers, avsync=av_good)
+    assert av_wired["passed"] and av_wired["errors"] == 0
+    av_wired_bad = check_report(board, layers,
+                                avsync=av_bad)
+    assert not av_wired_bad["passed"] \
+        and av_wired_bad["errors"] == 7
+    assert all(f["rule"] == "avsync"
+               for f in av_wired_bad["findings"])
+    av_reports = {
+        "good": avsync_report(av_good["plan"]),
+        "bad": avsync_report(av_bad["plan"]),
+        "warn": avsync_report(av_warn["plan"]),
+    }
+    av_report_path = os.path.join(
+        OUT_DIR, "film_avsync_report.json")
+    with open(av_report_path, "w", encoding="utf-8") as fh:
+        json.dump(av_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("avsync report:", av_report_path)
+    av_pairs_path = os.path.join(
+        OUT_DIR, "film_avsync_pairs.json")
+    with open(av_pairs_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": av_measured,
+                   "warn": av_warn["plan"]["measured"],
+                   "bad": av_bad["plan"]["measured"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("avsync pairs:", av_pairs_path)
+    av_sheet_img = _draw_avsync_sheet(av_good, av_bad)
+    av_sheet_path = os.path.join(
+        OUT_DIR, "film_avsync_sheet.png")
+    av_sheet_img.save(av_sheet_path)
+    print("avsync sheet:", av_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

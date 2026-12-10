@@ -904,6 +904,25 @@ __all__ = [
     "DIACTAG_THRESHOLD_MIN",
     "DIACTAG_ABSTAIN_WARN",
     "DIACTAG_ABSTAIN_MAX",
+    # AV-sync review gate (2026-12-10).
+    "av_sync_measure",
+    "avsync_plan",
+    "avsync_check",
+    "avsync_report",
+    "avsync_text",
+    "avsync_coverage",
+    "AVSYNC_GUARANTEES",
+    "AVSYNC_STATUSES",
+    "AVSYNC_PAIR_WINDOW_MS",
+    "AVSYNC_MIN_PAIRS",
+    "AVSYNC_OFFSET_WARN_MS",
+    "AVSYNC_OFFSET_MAX_MS",
+    "AVSYNC_RESIDUAL_WARN_MS",
+    "AVSYNC_RESIDUAL_MAX_MS",
+    "AVSYNC_DRIFT_WARN_MS_S",
+    "AVSYNC_DRIFT_MAX_MS_S",
+    "AVSYNC_UNMATCHED_WARN",
+    "AVSYNC_UNMATCHED_MAX",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -29091,6 +29110,580 @@ def diactag_coverage():
 
 
 
+# --- AV-sync review gate (review-av-timeline model) -----
+# A reviewer who cannot hear/watch still needs proof the
+# sound lands on the picture: hit moments (word onsets,
+# beats, impacts) should coincide with picture changes
+# (cuts, word highlights, gesture hits). av_sync_measure
+# pairs each picture change with the nearest unused audio
+# onset inside a declared window (global greedy by
+# smallest |offset|, so a close pair never steals a
+# farther one's only partner), measures offset ms
+# (audio - picture; positive = sound late), median/mean/
+# spread, linear drift ms/s across the clip, unmatched
+# events on both sides, and the constant audio shift
+# that would centre the median on zero with the residual
+# left after that shift. This gate judges declared
+# film/source/duration/onsets/changes + measured output:
+# re-derived, at least 3 pairs, median offset and
+# residual and drift capped, unmatched share capped,
+# sha pinned. review-av-timeline (STUDIED 661, MIT per
+# listing) picture-to-sound offset idea as executable
+# code + contract: model only, no code copied, its
+# canvas dependency excluded -- the Pen takes event
+# times as input.
+AVSYNC_GUARANTEES = (
+    ("declared", "film, source, duration, events declared"),
+    ("pairs", "enough uniquely paired hit moments"),
+    ("offset", "median picture-to-sound offset capped"),
+    ("drift", "offset drift across the clip capped"),
+    ("unmatched", "unmatched events on both sides capped"),
+    ("output", "output re-derived, sha pinned, done"),
+)
+AVSYNC_STATUSES = ("completed", "failed")
+AVSYNC_PAIR_WINDOW_MS = 250.0
+AVSYNC_MIN_PAIRS = 3
+AVSYNC_OFFSET_WARN_MS = 40.0
+AVSYNC_OFFSET_MAX_MS = 80.0
+AVSYNC_RESIDUAL_WARN_MS = 80.0
+AVSYNC_RESIDUAL_MAX_MS = 120.0
+AVSYNC_DRIFT_WARN_MS_S = 2.0
+AVSYNC_DRIFT_MAX_MS_S = 5.0
+AVSYNC_UNMATCHED_WARN = 0.20
+AVSYNC_UNMATCHED_MAX = 0.40
+
+
+def _avsync_events(events, name):
+    out = []
+    for item in events or []:
+        if isinstance(item, dict):
+            t = item.get("t", item.get("time",
+                                       item.get("at")))
+            label = item.get("label")
+        elif isinstance(item, (list, tuple)):
+            t = item[0]
+            label = item[1] if len(item) > 1 else None
+        else:
+            t, label = item, None
+        t = float(t)
+        if t < 0:
+            raise ValueError(
+                "%s times must be >= 0" % name)
+        out.append({"t": round(t, 6), "label": label})
+    out.sort(key=lambda e: e["t"])
+    return out
+
+
+def av_sync_measure(audio_onsets, picture_changes,
+                    duration_s=None,
+                    max_pair_ms=AVSYNC_PAIR_WINDOW_MS):
+    """Pair audio onsets with picture changes and measure
+    picture-to-sound sync.
+
+    Events are times in seconds (floats, ``(t, label)``
+    pairs, or ``{"t", "label"}`` dicts). Pairing is
+    one-to-one, global greedy by smallest |offset|
+    within ``max_pair_ms``. Offset is audio - picture in
+    ms (positive = sound late). Returns pairs, unmatched
+    events both sides, median/mean/spread, drift slope
+    ms/s (least squares over pair times), the constant
+    ``correction_shift_s`` to apply to the audio to
+    centre the median on zero, residual after that
+    shift, and a sha256 pinning inputs + pairs."""
+    import hashlib as _hashlib
+    import json as _json
+    import statistics as _stats
+    onsets = _avsync_events(audio_onsets, "audio onset")
+    changes = _avsync_events(picture_changes,
+                              "picture change")
+    if not onsets:
+        raise ValueError("audio_onsets must not be empty")
+    if not changes:
+        raise ValueError(
+            "picture_changes must not be empty")
+    max_pair_ms = float(max_pair_ms)
+    if not 0 < max_pair_ms <= 1000:
+        raise ValueError("max_pair_ms must be in (0, 1000]")
+    if duration_s is not None:
+        duration_s = float(duration_s)
+        if duration_s <= 0:
+            raise ValueError("duration_s must be > 0")
+        for e in onsets + changes:
+            if e["t"] > duration_s:
+                raise ValueError(
+                    "event at %.3fs is past duration %.3fs"
+                    % (e["t"], duration_s))
+    candidates = []
+    for ci, change in enumerate(changes):
+        for oi, onset in enumerate(onsets):
+            offset_ms = (onset["t"] - change["t"]) * 1000.0
+            if abs(offset_ms) <= max_pair_ms:
+                candidates.append(
+                    (abs(offset_ms), ci, oi, offset_ms))
+    candidates.sort()
+    used_c, used_o, pairs = set(), set(), []
+    for _abs, ci, oi, offset_ms in candidates:
+        if ci in used_c or oi in used_o:
+            continue
+        used_c.add(ci)
+        used_o.add(oi)
+        pairs.append({
+            "picture_t": changes[ci]["t"],
+            "audio_t": onsets[oi]["t"],
+            "offset_ms": round(offset_ms, 3),
+            "picture_label": changes[ci]["label"],
+            "audio_label": onsets[oi]["label"]})
+    pairs.sort(key=lambda p: p["picture_t"])
+    unmatched_audio = [onsets[i] for i in range(len(onsets))
+                       if i not in used_o]
+    unmatched_picture = [changes[i]
+                         for i in range(len(changes))
+                         if i not in used_c]
+    offsets = [p["offset_ms"] for p in pairs]
+    if offsets:
+        median = _stats.median(offsets)
+        mean = _stats.fmean(offsets)
+        spread = (_stats.pstdev(offsets)
+                  if len(offsets) > 1 else 0.0)
+        residual = max(abs(o - median) for o in offsets)
+    else:
+        median = mean = spread = residual = None
+    drift = None
+    if len(pairs) >= 2:
+        xs = [p["picture_t"] for p in pairs]
+        if max(xs) > min(xs):
+            mx, my = _stats.fmean(xs), _stats.fmean(offsets)
+            drift = (sum((x - mx) * (y - my)
+                         for x, y in zip(xs, offsets))
+                     / sum((x - mx) ** 2 for x in xs))
+    total = len(onsets) + len(changes)
+    unmatched = len(unmatched_audio) + len(unmatched_picture)
+    measured = {
+        "status": "completed",
+        "duration_s": duration_s,
+        "max_pair_ms": max_pair_ms,
+        "onset_count": len(onsets),
+        "change_count": len(changes),
+        "pair_count": len(pairs),
+        "pairs": pairs,
+        "unmatched_audio": unmatched_audio,
+        "unmatched_picture": unmatched_picture,
+        "unmatched_share": round(unmatched / total, 6),
+        "median_offset_ms": (round(median, 3)
+                             if median is not None
+                             else None),
+        "mean_offset_ms": (round(mean, 3)
+                           if mean is not None else None),
+        "spread_ms": (round(spread, 3)
+                      if spread is not None else None),
+        "max_abs_offset_ms": (round(max(
+            abs(o) for o in offsets), 3) if offsets
+            else None),
+        "drift_ms_per_s": (round(drift, 4)
+                           if drift is not None else None),
+        "correction_shift_s": (round(-median / 1000.0, 6)
+                               if median is not None
+                               else None),
+        "residual_max_ms": (round(residual, 3)
+                            if residual is not None
+                            else None),
+    }
+    canon = {"onsets": onsets, "changes": changes,
+             "duration_s": duration_s,
+             "max_pair_ms": max_pair_ms,
+             "pairs": [[p["picture_t"], p["audio_t"]]
+                       for p in pairs]}
+    measured["sha256"] = _hashlib.sha256(_json.dumps(
+        canon, ensure_ascii=False,
+        sort_keys=True).encode("utf-8")).hexdigest()
+    return measured
+
+
+def _avsync_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) \
+        else {}
+    measured = measured if isinstance(measured, dict) \
+        else {}
+    if isinstance(source, dict):
+        label = source.get("label") or source.get("name")
+        onsets = d.get("audio_onsets",
+                       source.get("audio_onsets"))
+        changes = d.get("picture_changes",
+                        source.get("picture_changes"))
+        duration = d.get("duration_s",
+                         source.get("duration_s"))
+        window = d.get("max_pair_ms",
+                       source.get("max_pair_ms"))
+    else:
+        label = source
+        onsets = d.get("audio_onsets")
+        changes = d.get("picture_changes")
+        duration = d.get("duration_s")
+        window = d.get("max_pair_ms")
+    if window is None:
+        window = AVSYNC_PAIR_WINDOW_MS
+    complete = True
+    derived = None
+    if onsets and changes:
+        try:
+            derived = av_sync_measure(
+                onsets, changes, duration, window)
+        except (ValueError, TypeError):
+            derived = None
+    facts = {
+        "pair_count": derived["pair_count"]
+        if derived else 0,
+        "median_offset_ms": derived["median_offset_ms"]
+        if derived else None,
+        "drift_ms_per_s": derived["drift_ms_per_s"]
+        if derived else None,
+        "residual_max_ms": derived["residual_max_ms"]
+        if derived else None,
+        "unmatched_share": derived["unmatched_share"]
+        if derived else None,
+        "correction_shift_s":
+            derived["correction_shift_s"]
+            if derived else None,
+        "sha256": measured.get("sha256")}
+    if not str(film.get("name", "") or "").strip():
+        add("avsync-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(label or "").strip():
+        add("avsync-source-undeclared", "error",
+            "event source not declared",
+            "declare source (detector + version)",
+            "declared")
+        complete = False
+    if duration is None:
+        add("avsync-duration-undeclared", "error",
+            "clip duration not declared",
+            "declare duration_s", "declared")
+        complete = False
+    if not onsets:
+        add("avsync-onsets-undeclared", "error",
+            "no audio onsets declared",
+            "declare onset times", "declared")
+        complete = False
+    if not changes:
+        add("avsync-changes-undeclared", "error",
+            "no picture changes declared",
+            "declare picture-change times", "declared")
+        complete = False
+    elif onsets and derived is None:
+        add("avsync-invalid-input", "error",
+            "events invalid or past the declared duration",
+            "times >= 0 and inside duration_s", "declared")
+        complete = False
+    try:
+        window_f = float(window)
+    except (TypeError, ValueError):
+        window_f = -1.0
+    if window_f > 350:
+        add("avsync-window-loose", "warning",
+            "pair window %.0fms is loose; distant events "
+            "can pair by accident" % window_f,
+            "tighten max_pair_ms toward 250", "pairs")
+    if derived is not None:
+        if measured.get("pairs") != derived["pairs"] or \
+                measured.get("median_offset_ms") != \
+                derived["median_offset_ms"]:
+            add("avsync-measured-mismatch", "error",
+                "shipped measurement is not the pairing "
+                "of the declared events",
+                "ship av_sync_measure(...) verbatim",
+                "output")
+        if derived["pair_count"] < AVSYNC_MIN_PAIRS:
+            add("avsync-too-few-pairs", "error",
+                "only %d paired hit moment(s); sync "
+                "cannot be judged" % derived["pair_count"],
+                "declare at least %d hit moments"
+                % AVSYNC_MIN_PAIRS, "pairs")
+        median = derived["median_offset_ms"]
+        if median is not None:
+            if abs(median) > AVSYNC_OFFSET_MAX_MS:
+                add("avsync-offset-large", "error",
+                    "median offset %.1fms (sound %s); "
+                    "shift audio by %.3fs"
+                    % (median,
+                       "late" if median > 0 else "early",
+                       derived["correction_shift_s"]),
+                    "apply correction_shift_s and "
+                    "re-measure", "offset")
+            elif abs(median) > AVSYNC_OFFSET_WARN_MS:
+                add("avsync-offset-noticeable", "warning",
+                    "median offset %.1fms is noticeable"
+                    % median,
+                    "consider the correction shift",
+                    "offset")
+            residual = derived["residual_max_ms"]
+            if residual > AVSYNC_RESIDUAL_MAX_MS:
+                add("avsync-residual-large", "error",
+                    "worst pair still %.1fms off after "
+                    "the median shift" % residual,
+                    "a constant shift cannot fix this; "
+                    "re-time the hits", "offset")
+            elif residual > AVSYNC_RESIDUAL_WARN_MS:
+                add("avsync-residual-noticeable",
+                    "warning",
+                    "worst pair %.1fms off after the "
+                    "median shift" % residual,
+                    "check that hit moment", "offset")
+        drift = derived["drift_ms_per_s"]
+        if drift is not None:
+            if abs(drift) > AVSYNC_DRIFT_MAX_MS_S:
+                add("avsync-drift-large", "error",
+                    "offset drifts %.2fms/s across the "
+                    "clip" % drift,
+                    "sample-rate/clock mismatch; "
+                    "resample, do not just shift",
+                    "drift")
+            elif abs(drift) > AVSYNC_DRIFT_WARN_MS_S:
+                add("avsync-drift-noticeable", "warning",
+                    "offset drifts %.2fms/s" % drift,
+                    "watch longer clips for drift",
+                    "drift")
+        share = derived["unmatched_share"]
+        if share > AVSYNC_UNMATCHED_MAX:
+            add("avsync-mostly-unmatched", "error",
+                "%.0f%% of events have no partner; the "
+                "two tracks are not describing the same "
+                "hits" % (100 * share,),
+                "fix detection before trusting sync",
+                "unmatched")
+        elif share > AVSYNC_UNMATCHED_WARN:
+            add("avsync-many-unmatched", "warning",
+                "%.0f%% of events unmatched"
+                % (100 * share,),
+                "check the unmatched hits", "unmatched")
+        if measured.get("sha256") != derived["sha256"]:
+            add("avsync-sha-mismatch", "error",
+                "sha256 does not pin events+pairs",
+                "pin the exact shipped bundle", "output")
+            complete = False
+    statuses = []
+    for status in (d.get("status"),
+                   measured.get("status")):
+        if status is not None and status not in statuses:
+            statuses.append(status)
+    if not statuses:
+        statuses = [None]
+    for status in statuses:
+        if status not in AVSYNC_STATUSES:
+            add("avsync-status-unknown", "error",
+                "job status %r is not completed/failed"
+                % (status,),
+                "report the job status honestly",
+                "output")
+            complete = False
+        elif status == "failed":
+            add("avsync-output-failed", "error",
+                "the sync measurement failed",
+                "fix the job before shipping", "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _avsync_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "avsync-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with "
+                           "no reason" % (code,),
+                "hint": "accept only with exact code + "
+                        "reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "avsync-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no "
+                           "finding" % (code,),
+                "hint": "accept only a finding actually "
+                        "raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _avsync_evaluate(d):
+    raw, complete, verified, facts = \
+        _avsync_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) \
+        else []
+    accepted = accepted if isinstance(accepted, list) \
+        else []
+    final, waived = _avsync_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _avsync_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("avsync bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    source = d.get("source")
+    if isinstance(source, dict):
+        label = source.get("label") or source.get("name")
+        onsets = d.get("audio_onsets",
+                       source.get("audio_onsets"))
+        changes = d.get("picture_changes",
+                        source.get("picture_changes"))
+        duration = d.get("duration_s",
+                         source.get("duration_s"))
+        window = d.get("max_pair_ms",
+                       source.get("max_pair_ms"))
+    else:
+        label = source
+        onsets = d.get("audio_onsets")
+        changes = d.get("picture_changes")
+        duration = d.get("duration_s")
+        window = d.get("max_pair_ms")
+    measured = dict(d.get("measured") or {})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": label,
+            "audio_onsets": onsets,
+            "picture_changes": changes,
+            "duration_s": duration,
+            "max_pair_ms": window,
+            "status": d.get("status",
+                            measured.get("status")),
+            "measured": measured,
+            "accepted": accepted}
+
+
+def avsync_plan(d):
+    """Plan the AV-sync review gate (review-av-timeline
+    model -- model only, no code copied). ``d`` is
+    {"film": {"name"}, "source": <label>,
+    "audio_onsets": [...], "picture_changes": [...],
+    "duration_s": ..., "max_pair_ms": 250, "measured":
+    <av_sync_measure output>, "status", "accepted":
+    [...]}. Ready needs zero errors AND completeness
+    AND verification (pairs, offset, drift, unmatched
+    and sha re-derived)."""
+    normalised = _avsync_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _avsync_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "avsync", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "avsync_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "avsync_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def avsync_check(plan):
+    """Validate an :func:`avsync_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "avsync":
+        raise ValueError("not an avsync_plan dict")
+    findings, waived, complete, verified, facts = \
+        _avsync_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "avsync_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "avsync_verified": verified,
+            "facts": facts,
+            "coverage": avsync_coverage()}
+
+
+def avsync_report(plan):
+    """Gate result + per-code counts for one job."""
+    result = avsync_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = avsync_text(plan)
+    return result
+
+
+def avsync_text(plan):
+    """One-line summary + one line per finding."""
+    result = avsync_check(plan)
+    lines = ["avsync: %d error(s), %d warning(s), "
+             "avsync_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["avsync_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def avsync_coverage():
+    """The six avsync guarantees, all enforced, plus
+    honest pipeline coverage: av_sync_measure pairs
+    declared hit moments and measures offset/drift;
+    detecting onsets and picture changes from media
+    stays outside the Pen, never invented here."""
+    return {"total": len(AVSYNC_GUARANTEES),
+            "enforced": len(AVSYNC_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in AVSYNC_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, source, duration, events"},
+                {"stage": "pairs", "status": "covered",
+                 "note": "one-to-one nearest pairing"},
+                {"stage": "offset", "status": "covered",
+                 "note": "median + residual capped"},
+                {"stage": "drift", "status": "covered",
+                 "note": "least-squares ms/s capped"},
+                {"stage": "unmatched", "status": "covered",
+                 "note": "both sides counted, capped"},
+                {"stage": "output", "status": "covered",
+                 "note": "output re-derived, sha"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -29144,7 +29737,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      rawi=None, fontstack=None,
                      phoneme=None, handtime=None,
                      codeswitch=None, notation=None,
-                     cueseg=None, diactag=None):
+                     cueseg=None, diactag=None,
+                     avsync=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -30620,6 +31214,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if avsync is not None:
+        bundle = avsync
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "avsync must be a dict with a plan")
+        for finding in avsync_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "avsync", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -30678,7 +31285,8 @@ def check_report(board, layers=(), shot_tests=None,
                      rawi=None, fontstack=None,
                  phoneme=None, handtime=None,
                  codeswitch=None, notation=None,
-                 cueseg=None, diactag=None) -> dict:
+                 cueseg=None, diactag=None,
+                     avsync=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -30761,7 +31369,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 handtime=handtime,
                                 codeswitch=codeswitch,
                                 notation=notation, cueseg=cueseg,
-                                diactag=diactag)
+                                diactag=diactag,
+                                avsync=avsync)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

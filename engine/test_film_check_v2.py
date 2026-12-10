@@ -13740,6 +13740,173 @@ def test_diactag_exports_and_wiring():
 
 
 
+
+_AVSYNC_PIC_T = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5]
+
+
+def _avsync_good_t(onsets=None, changes=None,
+                   measured=None, film=None, source=None,
+                   duration=6.0):
+    from film_check import av_sync_measure
+    changes = (_AVSYNC_PIC_T if changes is None
+               else changes)
+    if onsets is None:
+        onsets = [p + o / 1000.0 for p, o in zip(
+            _AVSYNC_PIC_T, [12, 18, 9, 15, 11, 16])]
+    if measured is None:
+        measured = av_sync_measure(onsets, changes,
+                                   duration)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": ("onset+cut detector v1"
+                       if source is None else source),
+            "audio_onsets": onsets,
+            "picture_changes": changes,
+            "duration_s": duration,
+            "measured": measured,
+            "status": measured.get("status"),
+            "accepted": []}
+
+
+def test_avsync_pairs_and_median():
+    from film_check import av_sync_measure
+    aud = [p + o / 1000.0 for p, o in zip(
+        _AVSYNC_PIC_T, [12, 18, 9, 15, 11, 16])]
+    m = av_sync_measure(aud, _AVSYNC_PIC_T, 6.0)
+    assert m["pair_count"] == 6
+    assert m["median_offset_ms"] == 13.5
+    assert m["residual_max_ms"] == 4.5
+    assert m["correction_shift_s"] == -0.0135
+    assert m["unmatched_share"] == 0.0
+    assert [p["offset_ms"] for p in m["pairs"]] == [
+        12.0, 18.0, 9.0, 15.0, 11.0, 16.0]
+
+
+def test_avsync_global_greedy_no_stealing():
+    from film_check import av_sync_measure
+    # Onset at 1.04 is nearest to change 1.0 (40ms) but
+    # is change 1.1's only partner; greedy by smallest
+    # |offset| pairs 1.0<-0.99 (10ms) first, leaving
+    # 1.1<-1.04. Both pair, none stolen.
+    m = av_sync_measure([0.99, 1.04], [1.0, 1.1], 2.0)
+    assert m["pair_count"] == 2
+    assert m["unmatched_share"] == 0.0
+
+
+def test_avsync_unmatched_both_sides():
+    from film_check import av_sync_measure
+    m = av_sync_measure([0.51, 4.0], [0.5, 2.5], 6.0)
+    assert m["pair_count"] == 1
+    assert [e["t"] for e in m["unmatched_audio"]] == [4.0]
+    assert [e["t"] for e in
+            m["unmatched_picture"]] == [2.5]
+    assert m["unmatched_share"] == 0.5
+
+
+def test_avsync_drift_measured():
+    from film_check import av_sync_measure
+    aud = [p + o / 1000.0 for p, o in zip(
+        _AVSYNC_PIC_T, [45, 50, 55, 60, 65, 70])]
+    m = av_sync_measure(aud, _AVSYNC_PIC_T, 6.0)
+    assert m["drift_ms_per_s"] == 5.0
+    assert m["median_offset_ms"] == 57.5
+
+
+def test_avsync_labels_and_sha_stable():
+    from film_check import av_sync_measure
+    aud = [(0.512, "word1"), {"t": 1.515,
+                               "label": "word2"}]
+    pic = [(0.5, "cut1"), (1.5, "cut2")]
+    m1 = av_sync_measure(aud, pic, 6.0)
+    m2 = av_sync_measure(aud, pic, 6.0)
+    assert m1["sha256"] == m2["sha256"]
+    assert m1["pairs"][0]["audio_label"] == "word1"
+    assert m1["pairs"][1]["picture_label"] == "cut2"
+
+
+def test_avsync_input_validation():
+    from film_check import av_sync_measure
+    _raises(ValueError, "must not be empty",
+            av_sync_measure, [], [0.5], 6.0)
+    _raises(ValueError, "must not be empty",
+            av_sync_measure, [0.5], [], 6.0)
+    _raises(ValueError, "past duration",
+            av_sync_measure, [7.0], [0.5], 6.0)
+    _raises(ValueError, "max_pair_ms",
+            av_sync_measure, [0.5], [0.5], 6.0, 0)
+    _raises(ValueError, ">= 0",
+            av_sync_measure, [-0.5], [0.5], 6.0)
+
+
+def test_avsync_good_ships_ready():
+    from film_check import avsync_check, avsync_plan
+    result = avsync_check(avsync_plan(_avsync_good_t()))
+    assert result["ok"] is True
+    assert result["warnings"] == 0
+    assert result["avsync_ready"] is True
+    assert result["avsync_verified"] is True
+    assert result["facts"]["pair_count"] == 6
+
+
+def test_avsync_bad_blocks_seven():
+    import copy
+    from film_check import (av_sync_measure, avsync_check,
+                            avsync_plan)
+    changes = [0.5, 1.5, 2.5]
+    onsets = [0.65, 1.65, 2.65, 4.0, 4.5, 5.0]
+    measured = copy.deepcopy(av_sync_measure(
+        onsets, changes, None))
+    measured["pairs"] = []
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    result = avsync_check(avsync_plan(_avsync_good_t(
+        onsets=onsets, changes=changes,
+        measured=measured, film={"name": ""}, source="",
+        duration=None)))
+    assert result["errors"] == 7, result["findings"]
+    assert result["warnings"] == 1
+    codes = {f["code"] for f in result["findings"]}
+    assert "avsync-offset-large" in codes
+    assert "avsync-many-unmatched" in codes
+    assert result["avsync_ready"] is False
+
+
+def test_avsync_warn_offset_and_drift():
+    from film_check import avsync_check, avsync_plan
+    onsets = [p + o / 1000.0 for p, o in zip(
+        _AVSYNC_PIC_T, [45, 50, 55, 60, 65, 70])]
+    result = avsync_check(avsync_plan(
+        _avsync_good_t(onsets=onsets)))
+    assert result["ok"] is True
+    assert {f["code"] for f in result["findings"]} == {
+        "avsync-offset-noticeable",
+        "avsync-drift-noticeable"}
+    assert result["avsync_ready"] is False
+
+
+def test_avsync_exports_and_wiring():
+    from film_check import (AVSYNC_GUARANTEES,
+                            AVSYNC_OFFSET_MAX_MS,
+                            AVSYNC_OFFSET_WARN_MS,
+                            AVSYNC_STATUSES, avsync_plan)
+    assert [g[0] for g in AVSYNC_GUARANTEES] == [
+        "declared", "pairs", "offset", "drift",
+        "unmatched", "output"]
+    assert AVSYNC_STATUSES == ("completed", "failed")
+    assert AVSYNC_OFFSET_WARN_MS < AVSYNC_OFFSET_MAX_MS
+    good = {"plan": avsync_plan(_avsync_good_t())}
+    report = check_report(_rel_board(), avsync=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": avsync_plan(_avsync_good_t(
+        film={"name": ""}, source=""))}
+    wired = check_report(_rel_board(), avsync=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "avsync"
+               for f in wired["findings"])
+    _raises(ValueError, "avsync must be a dict "
+            "with a plan", check_report, _rel_board(),
+            avsync={"text": "x"})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
