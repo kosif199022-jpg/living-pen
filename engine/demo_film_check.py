@@ -851,6 +851,17 @@ from film_check import (
     edgesettle_report,
     edgesettle_text,
     EDGESETTLE_GUARANTEES,
+    a11ytarget_compile,
+    a11ytarget_at,
+    a11ytarget_png_bytes,
+    a11ytarget_svg_text,
+    a11ytarget_chapters_text,
+    a11ytarget_manifest_text,
+    a11ytarget_plan,
+    a11ytarget_check,
+    a11ytarget_report,
+    a11ytarget_text,
+    A11YTARGET_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -18418,6 +18429,122 @@ def _draw_edgesettle_sheet(good):
     return img
 
 
+def _a11ytarget_elements_demo():
+    rows = [
+        ("Search", "textbox", [240, 180, 520, 72],
+         "aria-label"),
+        ("Export", "button", [1240, 300, 320, 80],
+         "text"),
+        ("Caption", "textbox", [420, 640, 640, 96],
+         "aria-labelledby"),
+        ("Publish", "button", [1380, 760, 340, 88],
+         "text"),
+        ("Settings", "button", [1680, 120, 120, 64],
+         "aria-label")]
+    return [{"name": name, "role": role, "rect": rect,
+             "label_source": source}
+            for name, role, rect, source in rows]
+
+
+def _a11ytarget_intents_demo():
+    rows = [
+        (1.0, "Search", "textbox", "click",
+         "open search"),
+        (4.0, "Export", "button", "click",
+         "export the reel"),
+        (7.0, "Caption", "", "type",
+         "type the caption"),
+        (10.0, "Publish", "button", "hover",
+         "check publish"),
+        (12.5, "Publish", "button", "click",
+         "publish now")]
+    return [{"t_s": t, "target": target, "role": role,
+             "action": action, "caption": caption}
+            for t, target, role, action, caption in rows]
+
+
+def _a11ytarget_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 4.5,
+         "text": "open the dawn panel"},
+        {"start_s": 4.5, "end_s": 9,
+         "text": "type the caption text"},
+        {"start_s": 9, "end_s": 14,
+         "text": "publish the reel now"}]
+
+
+def _a11ytarget_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "elements": _a11ytarget_elements_demo(),
+              "intents": _a11ytarget_intents_demo(),
+              "duration_s": 14.0, "fps": 30,
+              "width": 1920, "height": 1080,
+              "pad_px": 260, "max_zoom": 2.4,
+              "transition_s": 0.8, "hold_s": 1.2,
+              "min_target_px": 24,
+              "captions": _a11ytarget_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = a11ytarget_compile(
+            bundle["title"], bundle["elements"],
+            bundle["intents"], bundle["duration_s"],
+            fps=bundle["fps"], width=bundle["width"],
+            height=bundle["height"],
+            pad_px=bundle["pad_px"],
+            max_zoom=bundle["max_zoom"],
+            transition_s=bundle["transition_s"],
+            hold_s=bundle["hold_s"],
+            min_target_px=bundle["min_target_px"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_a11ytarget():
+    return {"plan": a11ytarget_plan(
+        _a11ytarget_bundle())}
+
+
+def bad_a11ytarget():
+    intents = _a11ytarget_intents_demo() + [
+        {"t_s": 13.0, "target": "Delete",
+         "role": "button", "action": "click",
+         "caption": "delete it"}]
+    return {"plan": a11ytarget_plan(_a11ytarget_bundle(
+        licence="GPL-3.0", intents=intents))}
+
+
+def warn_a11ytarget():
+    intents = _a11ytarget_intents_demo()
+    for intent in intents:
+        intent["caption"] = ""
+    return {"plan": a11ytarget_plan(
+        _a11ytarget_bundle(intents=intents))}
+
+
+def _draw_a11ytarget_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(a11ytarget_png_bytes(
+        "dawn-demo", _a11ytarget_elements_demo(),
+        _a11ytarget_intents_demo(), 14.0,
+        captions=_a11ytarget_captions_demo())))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in A11YTARGET_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -25772,7 +25899,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 105
+    assert _fc_src.count("return _gate_report(") == 106
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -26032,7 +26159,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 96
+    assert _gt_src.count("return _gate_text(") == 97
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -26320,7 +26447,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 84
+    assert _gp_src.count("return _gate_plan(") == 85
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -26722,7 +26849,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 84
+    assert _gc_src.count("return _gate_check(") == 85
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -27134,8 +27261,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 76
-    assert _ga_src.count("errors_first=True") == 36
+    assert _ga_src.count("return _gate_apply_accepted(") == 77
+    assert _ga_src.count("errors_first=True") == 37
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -27586,7 +27713,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 84
+    assert _ge_src.count("return _gate_evaluate(") == 85
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -27639,8 +27766,8 @@ def main():
         OUT_DIR, "film_gate_evaluate_audit_report.json")
     with open(ge_audit_path, "w", encoding="utf-8") as fh:
         json.dump(dict({
-            "delegates": 84,
-            "direct_get": 37,
+            "delegates": 85,
+            "direct_get": 38,
             "dict_guarded": 47,
             "evaluate_implementations": 1,
             "lines_before": 65528,
@@ -27727,6 +27854,85 @@ def main():
         OUT_DIR, "film_edgesettle_sheet.png")
     es_sheet_img.save(es_sheet_path)
     print("edgesettle sheet:", es_sheet_path)
+    # 145. agentcut accessibility-named click-target
+    # gate: intents resolve BY name/role.
+    at_good = good_a11ytarget()
+    at_bad = bad_a11ytarget()
+    at_warn = warn_a11ytarget()
+    for label, bundle in (("good", at_good),
+                          ("bad", at_bad),
+                          ("warn", at_warn)):
+        print("a11ytarget", label,
+              a11ytarget_text(bundle["plan"]).splitlines()[0])
+    assert a11ytarget_check(at_good["plan"])["ok"]
+    assert a11ytarget_check(at_good["plan"])["warnings"] == 0
+    assert a11ytarget_check(at_bad["plan"])["errors"] == 2
+    assert a11ytarget_check(at_warn["plan"])["ok"]
+    at_rendered = at_good["plan"]["rendered"]
+    assert at_rendered["stats"]["elements"] == 5
+    assert at_rendered["stats"]["intents"] == 5
+    assert at_rendered["stats"]["resolved"] == 5
+    assert at_rendered["stats"]["ambiguous"] == []
+    assert at_rendered["stats"]["unresolved"] == []
+    assert at_rendered["stats"]["frames"] == 420
+    assert at_rendered["stats"]["containment"] == 1.0
+    assert at_rendered["stats"]["caption_coverage"] == 1.0
+    at_at = a11ytarget_at(
+        "dawn-demo", _a11ytarget_elements_demo(),
+        _a11ytarget_intents_demo(), 14.0, 4.5,
+        captions=_a11ytarget_captions_demo())
+    assert at_at["frame"] == 135
+    assert at_at["target"] == "Export"
+    assert at_at["segment"] == "seg-2"
+    at_reports = {
+        "good": a11ytarget_report(at_good["plan"]),
+        "bad": a11ytarget_report(at_bad["plan"]),
+        "warn": a11ytarget_report(at_warn["plan"]),
+        "at_4_5": at_at,
+    }
+    at_report_path = os.path.join(
+        OUT_DIR, "film_a11ytarget_report.json")
+    with open(at_report_path, "w", encoding="utf-8") as fh:
+        json.dump(at_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("a11ytarget report:", at_report_path)
+    at_demo_path = os.path.join(
+        OUT_DIR, "film_a11ytarget_demo.json")
+    with open(at_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(at_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("a11ytarget demo:", at_demo_path)
+    at_svg_path = os.path.join(
+        OUT_DIR, "film_a11ytarget_dawn.svg")
+    with open(at_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(a11ytarget_svg_text(
+            "dawn-demo", _a11ytarget_elements_demo(),
+            _a11ytarget_intents_demo(), 14.0,
+            captions=_a11ytarget_captions_demo()))
+    print("a11ytarget svg:", at_svg_path)
+    at_chapters_path = os.path.join(
+        OUT_DIR, "film_a11ytarget_chapters.txt")
+    with open(at_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(a11ytarget_chapters_text(
+            "dawn-demo", _a11ytarget_elements_demo(),
+            _a11ytarget_intents_demo(), 14.0,
+            captions=_a11ytarget_captions_demo()))
+    print("a11ytarget chapters:", at_chapters_path)
+    at_manifest_path = os.path.join(
+        OUT_DIR, "film_a11ytarget_manifest.txt")
+    with open(at_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(a11ytarget_manifest_text(
+            "dawn-demo", _a11ytarget_elements_demo(),
+            _a11ytarget_intents_demo(), 14.0,
+            captions=_a11ytarget_captions_demo()))
+    print("a11ytarget manifest:", at_manifest_path)
+    at_sheet_img = _draw_a11ytarget_sheet(at_good)
+    at_sheet_path = os.path.join(
+        OUT_DIR, "film_a11ytarget_sheet.png")
+    at_sheet_img.save(at_sheet_path)
+    print("a11ytarget sheet:", at_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -27977,7 +28183,10 @@ def main():
                  pt_sheet_path,
                  gc_audit_path,
                  ga_audit_path,
-                 ge_audit_path):
+                 ge_audit_path,
+                 at_report_path, at_demo_path,
+                 at_svg_path, at_chapters_path,
+                 at_manifest_path, at_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
