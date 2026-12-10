@@ -321,6 +321,12 @@ from film_check import (
     arabic_fold_report,
     arabic_fold_text,
     ARABIC_FOLD_GUARANTEES,
+    penfill_hatch,
+    penfill_plan,
+    penfill_check,
+    penfill_report,
+    penfill_text,
+    PENFILL_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -10492,6 +10498,94 @@ def _draw_arabic_fold_sheet(good, bad):
     return sheet_img
 
 
+def _penfill_polygon():
+    # Concave coat-like outline: the notch at (90, 120)
+    # must stay unhatched.
+    return [(60, 40), (180, 20), (260, 90), (230, 220),
+            (120, 260), (40, 180), (90, 120)]
+
+
+def _penfill_bundle(stroke=3.0, film=None, polygon=None,
+                    spacing=14.0, measured=None):
+    polygon = _penfill_polygon() if polygon is None else polygon
+    if measured is None:
+        measured = penfill_hatch(polygon, spacing, 35.0, stroke)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": {"polygon": polygon, "spacing": spacing,
+                       "angle_deg": 35.0,
+                       "stroke_width": stroke},
+            "measured": measured, "accepted": []}
+
+
+def good_penfill():
+    """Concave outline hatched at 35 degrees: 17 strokes,
+    ink 21.4%, every stroke clipped inside. SHIPS."""
+    return {"plan": penfill_plan(_penfill_bundle())}
+
+
+def bad_penfill():
+    """Eight errors: film undeclared, bowtie geometry,
+    spacing out of range, segments not the hatch, stroke
+    outside, ink not a hatch, sha mismatch, job failed."""
+    measured = {"status": "failed",
+                "segments": [[[-50, -50], [500, 500]]],
+                "sha256": "0" * 64}
+    return {"plan": penfill_plan(_penfill_bundle(
+        film={"name": ""},
+        polygon=[(0, 0), (200, 200), (200, 0), (0, 200)],
+        spacing=1.0, measured=measured))}
+
+
+def warn_penfill():
+    """One warning, still ships: stroke 9 at spacing 14
+    inks 64.3% and reads near-solid, ready=False."""
+    return {"plan": penfill_plan(_penfill_bundle(stroke=9.0))}
+
+
+def _draw_penfill_sheet(good, bad):
+    """Hatched concave outline (good) vs bowtie (bad)."""
+    panel_w, panel_h = 540, 760
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"), (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        result = penfill_check(bundle["plan"])
+        polygon = bundle["plan"]["source"]["polygon"]
+        scale = 1.55
+        ox, oy = x0 + 70, 90
+        pts = [(ox + x * scale, oy + y * scale)
+               for x, y in polygon]
+        if i == 0:
+            for a, b in bundle["plan"]["measured"]["segments"]:
+                d.line([ox + a[0] * scale, oy + a[1] * scale,
+                        ox + b[0] * scale, oy + b[1] * scale],
+                       fill=(120, 30, 40), width=3)
+        d.line(pts + [pts[0]], fill=(30, 30, 30), width=3)
+        y = 540
+        d.text((x0 + 18, y),
+               "strokes %s  length %s  ink %s"
+               % (result["facts"]["segment_count"],
+                  result["facts"]["total_length"],
+                  result["facts"]["ink_coverage"]),
+               fill=(40, 40, 40))
+        y += 32
+        for name, _desc in PENFILL_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((x0 + 18, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 24
+    return sheet_img
+
+
 def _draw_vad_sheet(good, bad):
     """Waveform strip with detected segments + checklist."""
     panel_w, panel_h = 540, 780
@@ -14940,6 +15034,68 @@ def main():
     af_sheet_path = os.path.join(
         OUT_DIR, "film_arabic_fold_sheet.png")
     af_sheet_img.save(af_sheet_path)
+
+    # Section 73: the penfill hatch gate (penfill model) --
+    # a concave coat outline filled with pen strokes clipped
+    # exactly to it, boustrophedon order. Bad plants eight
+    # errors; warn inks near-solid.
+    pf_good = good_penfill()
+    pf_bad = bad_penfill()
+    pf_warn = warn_penfill()
+    print(penfill_text(pf_good["plan"]))
+    print()
+    print(penfill_text(pf_bad["plan"]))
+    print()
+    print(penfill_text(pf_warn["plan"]))
+    pf_good_result = penfill_check(pf_good["plan"])
+    assert pf_good_result["ok"] is True
+    assert pf_good_result["warnings"] == 0
+    assert pf_good_result["penfill_ready"] is True
+    assert pf_good_result["complete"] is True
+    assert pf_good_result["penfill_verified"] is True
+    assert (pf_good_result["coverage"]["total"],
+            pf_good_result["coverage"]["enforced"]) == (6, 6)
+    pf_measured = pf_good["plan"]["measured"]
+    assert pf_measured["segment_count"] == 17
+    assert pf_measured["line_count"] == 17
+    assert pf_measured["ink_coverage"] == 0.2144
+    assert pf_measured["area"] == 35550.0
+    pf_bad_result = penfill_check(pf_bad["plan"])
+    assert pf_bad_result["errors"] == 8, pf_bad_result
+    assert pf_bad_result["warnings"] == 0
+    assert pf_bad_result["penfill_ready"] is False
+    pf_warn_result = penfill_check(pf_warn["plan"])
+    assert pf_warn_result["ok"] is True
+    assert pf_warn_result["warnings"] == 1, pf_warn_result
+    assert pf_warn_result["penfill_ready"] is False
+    assert pf_warn_result["complete"] is True
+    assert pf_warn_result["penfill_verified"] is False
+    pf_wired = check_report(board, layers, penfill=pf_good)
+    assert pf_wired["passed"] and pf_wired["errors"] == 0
+    pf_wired_bad = check_report(board, layers, penfill=pf_bad)
+    assert not pf_wired_bad["passed"] \
+        and pf_wired_bad["errors"] == 8
+    assert all(f["rule"] == "penfill"
+               for f in pf_wired_bad["findings"])
+    pf_reports = {
+        "good": penfill_report(pf_good["plan"]),
+        "bad": penfill_report(pf_bad["plan"]),
+        "warn": penfill_report(pf_warn["plan"]),
+    }
+    pf_report_path = os.path.join(
+        OUT_DIR, "film_penfill_report.json")
+    with open(pf_report_path, "w", encoding="utf-8") as fh:
+        json.dump(pf_reports, fh, indent=2, ensure_ascii=False)
+    print("penfill report:", pf_report_path)
+    pf_hatch_path = os.path.join(
+        OUT_DIR, "film_penfill_hatch.json")
+    with open(pf_hatch_path, "w", encoding="utf-8") as fh:
+        json.dump(pf_measured, fh, indent=2, ensure_ascii=False)
+    print("penfill hatch:", pf_hatch_path)
+    pf_sheet_img = _draw_penfill_sheet(pf_good, pf_bad)
+    pf_sheet_path = os.path.join(
+        OUT_DIR, "film_penfill_sheet.png")
+    pf_sheet_img.save(pf_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -15078,7 +15234,10 @@ def main():
                  kt_frames_path,
                  kt_sheet_path,
                  af_report_path,
-                 af_sheet_path):
+                 af_sheet_path,
+                 pf_report_path,
+                 pf_hatch_path,
+                 pf_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

@@ -11624,6 +11624,121 @@ def test_arabic_fold_wired_and_constants():
             arabic_fold={"matches": []})
 
 
+def _penfill_good_t(stroke=3.0):
+    from film_check import penfill_hatch
+    polygon = [(60, 40), (180, 20), (260, 90), (230, 220),
+               (120, 260), (40, 180), (90, 120)]
+    return {"film": {"name": "dua-reel-v3"},
+            "source": {"polygon": polygon, "spacing": 14.0,
+                       "angle_deg": 35.0,
+                       "stroke_width": stroke},
+            "measured": penfill_hatch(polygon, 14.0, 35.0,
+                                      stroke),
+            "accepted": []}
+
+
+def test_penfill_square_exact():
+    from film_check import penfill_hatch
+    m = penfill_hatch([(0, 0), (100, 0), (100, 100),
+                       (0, 100)], 10.0, 0.0, 2.0)
+    assert m["segment_count"] == 10
+    assert m["total_length"] == 1000.0
+    # Boustrophedon: pen-up travel is 9 gaps of one spacing,
+    # not 9 full-width returns.
+    assert m["pen_up_travel"] == 90.0
+    assert m["segments"][0] == [[0.0, 0.0], [100.0, 0.0]]
+    assert m["segments"][1] == [[100.0, 10.0], [0.0, 10.0]]
+    assert m["ink_coverage"] == 0.2
+
+
+def test_penfill_concave_notch_empty():
+    from film_check import penfill_hatch
+    # U shape: strokes crossing the notch split in two.
+    u = [(0, 0), (30, 0), (30, 60), (70, 60), (70, 0),
+         (100, 0), (100, 100), (0, 100)]
+    m = penfill_hatch(u, 20.0, 0.0, 2.0)
+    top = [seg for seg in m["segments"]
+           if seg[0][1] == 20.0]
+    assert len(top) == 2
+    assert all(not (30 < seg[0][0] < 70)
+               for seg in m["segments"])
+
+
+def test_penfill_invalid_raises():
+    from film_check import penfill_hatch
+    _raises(ValueError, ">=3 points", penfill_hatch,
+            [(0, 0), (1, 1)])
+    _raises(ValueError, "spacing", penfill_hatch,
+            [(0, 0), (10, 0), (10, 10)], 1.0)
+    _raises(ValueError, "area is zero", penfill_hatch,
+            [(0, 0), (10, 10), (20, 20)])
+
+
+def test_penfill_good_ready():
+    from film_check import penfill_check, penfill_plan
+    result = penfill_check(penfill_plan(_penfill_good_t()))
+    assert result["ok"] and result["errors"] == 0
+    assert result["penfill_ready"] is True
+    assert result["penfill_verified"] is True
+    assert result["facts"]["segment_count"] == 17
+    assert result["facts"]["ink_coverage"] == 0.2144
+
+
+def test_penfill_bad_blocked():
+    from film_check import penfill_check, penfill_plan
+    d = {"film": {"name": ""},
+         "source": {"polygon": [(0, 0), (200, 200),
+                                (200, 0), (0, 200)],
+                    "spacing": 1.0, "angle_deg": 35.0,
+                    "stroke_width": 3.0},
+         "measured": {"status": "failed",
+                      "segments": [[[-50, -50], [500, 500]]],
+                      "sha256": "0" * 64},
+         "accepted": []}
+    result = penfill_check(penfill_plan(d))
+    assert result["errors"] == 8, result
+    assert result["penfill_ready"] is False
+
+
+def test_penfill_warn_dense():
+    from film_check import penfill_check, penfill_plan
+    result = penfill_check(penfill_plan(
+        _penfill_good_t(stroke=9.0)))
+    assert result["ok"] and result["warnings"] == 1
+    assert result["findings"][0]["code"] == "penfill-ink-dense"
+    assert result["penfill_ready"] is False
+
+
+def test_penfill_tamper_blocked():
+    from film_check import penfill_check, penfill_plan
+    d = _penfill_good_t()
+    d["measured"] = dict(d["measured"])
+    d["measured"]["segments"] = [
+        list(seg) for seg in d["measured"]["segments"]]
+    d["measured"]["segments"][0] = [[0.0, 0.0], [5.0, 5.0]]
+    result = penfill_check(penfill_plan(d))
+    codes = {f["code"] for f in result["findings"]}
+    assert "penfill-segments-bad" in codes
+    assert "penfill-containment-bad" in codes
+
+
+def test_penfill_wired_and_constants():
+    from film_check import (PENFILL_GUARANTEES,
+                            PENFILL_INK_MAX,
+                            PENFILL_STATUSES, penfill_plan)
+    assert [g[0] for g in PENFILL_GUARANTEES] == [
+        "declared", "geometry", "params", "segments",
+        "containment", "output"]
+    assert PENFILL_STATUSES == ("completed", "failed")
+    assert PENFILL_INK_MAX == 0.90
+    good = {"plan": penfill_plan(_penfill_good_t())}
+    report = check_report(_rel_board(), penfill=good)
+    assert report["passed"] and report["errors"] == 0
+    _raises(ValueError, "penfill must be a dict "
+            "with a plan", check_report, _rel_board(),
+            penfill={"segments": []})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

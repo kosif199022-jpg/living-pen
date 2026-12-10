@@ -87,6 +87,11 @@ Rules (all pure Python, no rendering needed)
                       tile/round-trip, a match span that does not
                       fold to the query, presentation forms, or
                       folded text used for display.
+``penfill``          a pen hatch fill breaks the fill contract:
+                      segments outside the polygon, not the
+                      clipped hatch of the declared shape, a
+                      self-intersecting outline, or ink coverage
+                      so dense/sparse it is not a hatch.
 ``shot_frame_contract`` a shot's ``frame(t)`` breaks its contract:
                       a probe frame is not a uint8 RGB array, is not
                       the shot's declared geometry, or draws a
@@ -736,6 +741,17 @@ __all__ = [
     "ARABIC_FOLD_STATUSES",
     "ARABIC_FOLD_MATCH_RATIO_WARN",
     "ARABIC_FOLD_RULES",
+    # Penfill hatch gate (2026-12-10).
+    "penfill_hatch",
+    "penfill_plan",
+    "penfill_check",
+    "penfill_report",
+    "penfill_text",
+    "penfill_coverage",
+    "PENFILL_GUARANTEES",
+    "PENFILL_STATUSES",
+    "PENFILL_INK_WARN",
+    "PENFILL_INK_MAX",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -22788,6 +22804,456 @@ def arabic_fold_coverage():
                  "note": "span highlight in caption QA"}]}
 
 
+# --- Penfill hatch gate (penfill lead model) ---
+# A drawn shape (coat, scarf, dawn sky) filled flat reads as
+# clip-art; a pen fills it with hatch strokes clipped exactly
+# to the outline. penfill_hatch clips parallel scanlines to
+# a polygon (even-odd pairing, so concave shapes and notches
+# hatch correctly), orders them boustrophedon so the pen
+# barely lifts, and measures length, pen-up travel and ink
+# coverage. Model only, no code copied.
+PENFILL_GUARANTEES = (
+    ("declared", "film and polygon declared"),
+    ("geometry", "simple polygon, real area, no self-crossing"),
+    ("params", "spacing, angle and stroke in range"),
+    ("segments", "segments are the clipped hatch, verbatim"),
+    ("containment", "every endpoint/midpoint inside the shape"),
+    ("output", "ink coverage sane, completed, sha256 pinned"),
+)
+PENFILL_STATUSES = ("completed", "failed")
+PENFILL_INK_WARN = 0.55
+PENFILL_INK_MAX = 0.90
+PENFILL_INK_MIN = 0.01
+
+
+def _penfill_points(polygon):
+    pts = []
+    for item in polygon or []:
+        x, y = item
+        pts.append((float(x), float(y)))
+    return pts
+
+
+def _penfill_area(pts):
+    total = 0.0
+    for i in range(len(pts)):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % len(pts)]
+        total += x1 * y2 - x2 * y1
+    return abs(total) / 2.0
+
+
+def _penfill_cross(a, b, c):
+    return ((b[0] - a[0]) * (c[1] - a[1])
+            - (b[1] - a[1]) * (c[0] - a[0]))
+
+
+def _penfill_self_intersects(pts):
+    n = len(pts)
+    for i in range(n):
+        a, b = pts[i], pts[(i + 1) % n]
+        for j in range(i + 1, n):
+            if abs(i - j) <= 1 or (i == 0 and j == n - 1):
+                continue
+            c, d = pts[j], pts[(j + 1) % n]
+            d1 = _penfill_cross(c, d, a)
+            d2 = _penfill_cross(c, d, b)
+            d3 = _penfill_cross(a, b, c)
+            d4 = _penfill_cross(a, b, d)
+            if ((d1 > 0) != (d2 > 0) and (d3 > 0) != (d4 > 0)
+                    and d1 and d2 and d3 and d4):
+                return True
+    return False
+
+
+def _penfill_inside(pt, pts):
+    # On the boundary counts as inside (hatch ends sit there).
+    x, y = pt
+    n = len(pts)
+    for i in range(n):
+        a, b = pts[i], pts[(i + 1) % n]
+        edge = ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5
+        if edge and abs(_penfill_cross(a, b, pt)) / edge < 1e-4:
+            if (min(a[0], b[0]) - 1e-6 <= x
+                    <= max(a[0], b[0]) + 1e-6
+                    and min(a[1], b[1]) - 1e-6 <= y
+                    <= max(a[1], b[1]) + 1e-6):
+                return True
+    inside = False
+    for i in range(n):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % n]
+        if (y1 > y) != (y2 > y):
+            xin = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+            if x < xin:
+                inside = not inside
+    return inside
+
+
+def penfill_hatch(polygon, spacing=14.0, angle_deg=35.0,
+                  stroke_width=3.0):
+    """Clip parallel hatch strokes to ``polygon``.
+
+    Scanlines at ``angle_deg`` every ``spacing`` units are
+    intersected with the outline and paired even-odd, so a
+    concave shape gets separate strokes per lobe and no
+    stroke crosses a notch. Strokes are returned in
+    boustrophedon (zig-zag) draw order with measured total
+    length, pen-up travel between strokes, polygon area,
+    ink coverage (length x stroke / area) and a sha256 pin.
+    """
+    import hashlib as _hashlib
+    import json as _json
+    import math as _math
+    pts = _penfill_points(polygon)
+    spacing = float(spacing)
+    angle = float(angle_deg) % 180.0
+    stroke = float(stroke_width)
+    if len(pts) < 3:
+        raise ValueError("penfill polygon needs >=3 points")
+    if not 2.0 <= spacing <= 200.0:
+        raise ValueError("penfill spacing must be 2..200")
+    if not 0.5 <= stroke <= 50.0:
+        raise ValueError("penfill stroke_width must be 0.5..50")
+    area = _penfill_area(pts)
+    if area <= 0:
+        raise ValueError("penfill polygon area is zero")
+    theta = _math.radians(angle)
+    direction = (_math.cos(theta), _math.sin(theta))
+    normal = (-direction[1], direction[0])
+    offsets = [x * normal[0] + y * normal[1] for x, y in pts]
+    first = _math.ceil(min(offsets) / spacing) * spacing
+    segments, line_count = [], 0
+    c = first
+    while c <= max(offsets) + 1e-9:
+        hits = []
+        for i in range(len(pts)):
+            a, b = pts[i], pts[(i + 1) % len(pts)]
+            ca = a[0] * normal[0] + a[1] * normal[1]
+            cb = b[0] * normal[0] + b[1] * normal[1]
+            if (ca <= c < cb) or (cb <= c < ca):
+                t = (c - ca) / (cb - ca)
+                hits.append((a[0] + t * (b[0] - a[0]),
+                             a[1] + t * (b[1] - a[1])))
+        hits.sort(key=lambda q: q[0] * direction[0]
+                  + q[1] * direction[1])
+        line = []
+        for i in range(0, len(hits) - 1, 2):
+            a, b = hits[i], hits[i + 1]
+            if _math.dist(a, b) > 1e-6:
+                line.append((a, b))
+        if line:
+            if line_count % 2 == 1:
+                line = [(b, a) for a, b in reversed(line)]
+            segments.extend(line)
+            line_count += 1
+        c += spacing
+    rounded = [[[round(x, 4), round(y, 4)] for x, y in seg]
+               for seg in segments]
+    total = sum(_math.dist(a, b) for a, b in segments)
+    travel = sum(_math.dist(segments[i][1], segments[i + 1][0])
+                 for i in range(len(segments) - 1))
+    canonical = _json.dumps(
+        {"polygon": [[round(x, 4), round(y, 4)] for x, y in pts],
+         "spacing": spacing, "angle_deg": angle,
+         "stroke_width": stroke, "segments": rounded},
+        sort_keys=True, separators=(",", ":"))
+    return {"status": "completed",
+            "polygon": [[x, y] for x, y in pts],
+            "spacing": spacing, "angle_deg": angle,
+            "stroke_width": stroke, "segments": rounded,
+            "segment_count": len(rounded),
+            "line_count": line_count,
+            "total_length": round(total, 4),
+            "pen_up_travel": round(travel, 4),
+            "area": round(area, 4),
+            "ink_coverage": round(
+                min(1.0, total * stroke / area), 4),
+            "sha256": _hashlib.sha256(
+                canonical.encode("utf-8")).hexdigest()}
+
+
+def _penfill_raw_findings(d):
+    import math as _math
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    complete = True
+    if not str(film.get("name", "") or "").strip():
+        add("penfill-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    try:
+        pts = _penfill_points(source.get("polygon"))
+    except (TypeError, ValueError):
+        pts = []
+    area = _penfill_area(pts) if len(pts) >= 3 else 0.0
+    if len(pts) < 3 or area < 100.0 \
+            or _penfill_self_intersects(pts):
+        add("penfill-geometry-bad", "error",
+            "polygon has <3 points, area <100, or "
+            "self-intersecting outline",
+            "declare one simple closed outline", "geometry")
+        complete = False
+    spacing = source.get("spacing", 14.0)
+    angle = source.get("angle_deg", 35.0)
+    stroke = source.get("stroke_width", 3.0)
+    params_ok = (
+        isinstance(spacing, (int, float))
+        and 2.0 <= spacing <= 200.0
+        and isinstance(angle, (int, float))
+        and isinstance(stroke, (int, float))
+        and 0.5 <= stroke <= 50.0)
+    if not params_ok:
+        add("penfill-params-bad", "error",
+            "spacing/angle/stroke out of range",
+            "spacing 2..200, stroke 0.5..50", "params")
+        complete = False
+    expected = None
+    if params_ok and len(pts) >= 3 and area > 0:
+        try:
+            expected = penfill_hatch(pts, spacing, angle, stroke)
+        except ValueError:
+            expected = None
+    segments = measured.get("segments")
+    segments = segments if isinstance(segments, list) else []
+    if expected is None or segments != expected["segments"] \
+            or not segments:
+        add("penfill-segments-bad", "error",
+            "segments empty or not the clipped hatch of "
+            "the declared polygon/params",
+            "ship penfill_hatch(...) verbatim", "segments")
+        complete = False
+    contained = bool(segments) and len(pts) >= 3 and all(
+        isinstance(seg, (list, tuple)) and len(seg) == 2
+        and _penfill_inside(seg[0], pts)
+        and _penfill_inside(seg[1], pts)
+        and _penfill_inside(
+            ((seg[0][0] + seg[1][0]) / 2.0,
+             (seg[0][1] + seg[1][1]) / 2.0), pts)
+        for seg in segments)
+    if not contained:
+        add("penfill-containment-bad", "error",
+            "a stroke endpoint/midpoint lies outside "
+            "the polygon",
+            "clip every stroke to the outline",
+            "containment")
+        complete = False
+    length = 0.0
+    for seg in segments:
+        try:
+            length += _math.dist(seg[0], seg[1])
+        except (TypeError, ValueError, IndexError):
+            pass
+    ink = (length * float(stroke) / area
+           if area > 0 and isinstance(stroke, (int, float))
+           else 1.0)
+    if ink > PENFILL_INK_MAX or ink < PENFILL_INK_MIN:
+        add("penfill-ink-bad", "error",
+            "ink coverage %.3f is not a hatch (%.2f..%.2f)"
+            % (ink, PENFILL_INK_MIN, PENFILL_INK_MAX),
+            "widen spacing or thin the stroke", "output")
+        complete = False
+    elif ink > PENFILL_INK_WARN:
+        add("penfill-ink-dense", "warning",
+            "ink coverage %.1f%% reads near-solid"
+            % (100.0 * ink),
+            "check the hatch still reads as strokes",
+            "output")
+    if expected is None \
+            or measured.get("sha256") != expected["sha256"]:
+        add("penfill-sha-mismatch", "error",
+            "sha256 does not pin the hatch",
+            "pin the exact hatch shipped", "output")
+        complete = False
+    status = measured.get("status")
+    if status not in PENFILL_STATUSES:
+        add("penfill-status-unknown", "error",
+            "job status %r is not completed/failed"
+            % (status,), "report the job status honestly",
+            "output")
+        complete = False
+    elif status == "failed":
+        add("penfill-output-failed", "error",
+            "the hatch job failed",
+            "fix the job before shipping", "output")
+    facts = {"segment_count": len(segments),
+             "line_count": measured.get("line_count"),
+             "total_length": round(length, 4),
+             "pen_up_travel": measured.get("pen_up_travel"),
+             "area": round(area, 4),
+             "ink_coverage": round(min(1.0, ink), 4),
+             "sha256": measured.get("sha256")}
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _penfill_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "penfill-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "penfill-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _penfill_evaluate(d):
+    raw, complete, verified, facts = \
+        _penfill_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _penfill_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _penfill_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("penfill bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    measured = dict(d.get("measured") or {})
+    return {"film": {"name": film.get("name")},
+            "source": {"polygon": source.get("polygon"),
+                       "spacing": source.get("spacing", 14.0),
+                       "angle_deg": source.get("angle_deg", 35.0),
+                       "stroke_width":
+                           source.get("stroke_width", 3.0)},
+            "measured": measured, "accepted": accepted}
+
+
+def penfill_plan(d):
+    """Plan the penfill gate. ``d`` is {"film": {"name"},
+    "source": {"polygon", "spacing", "angle_deg",
+    "stroke_width"}, "measured": <penfill_hatch output>,
+    "accepted": [...]}."""
+    normalised = _penfill_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _penfill_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "penfill", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "penfill_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "penfill_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def penfill_check(plan):
+    """Validate a :func:`penfill_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "penfill":
+        raise ValueError("not a penfill_plan dict")
+    findings, waived, complete, verified, facts = \
+        _penfill_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "penfill_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "penfill_verified": verified, "facts": facts,
+            "coverage": penfill_coverage()}
+
+
+def penfill_report(plan):
+    """Gate result + per-code counts for one hatch job."""
+    result = penfill_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = penfill_text(plan)
+    return result
+
+
+def penfill_text(plan):
+    """One-line summary + one line per finding."""
+    result = penfill_check(plan)
+    lines = ["penfill: %d error(s), %d warning(s), "
+             "penfill_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["penfill_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def penfill_coverage():
+    """The six penfill guarantees, all enforced."""
+    return {"total": len(PENFILL_GUARANTEES),
+            "enforced": len(PENFILL_GUARANTEES),
+            "guarantees": [g[0] for g in PENFILL_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and polygon declared"},
+                {"stage": "geometry", "status": "covered",
+                 "note": "simple outline, real area"},
+                {"stage": "params", "status": "covered",
+                 "note": "spacing/angle/stroke in range"},
+                {"stage": "segments", "status": "covered",
+                 "note": "even-odd clipped, boustrophedon"},
+                {"stage": "containment", "status": "covered",
+                 "note": "endpoints/midpoints inside"},
+                {"stage": "output", "status": "covered",
+                 "note": "ink coverage, sha256 pinned"},
+                {"stage": "crosshatch", "status": "new",
+                 "note": "second pass at +90 degrees"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -22837,7 +23303,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      word_caption=None, vad=None,
                      lyric_anchor=None,
                      text_path=None, kinetic_text=None,
-                     arabic_fold=None):
+                     arabic_fold=None, penfill=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -24183,6 +24649,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if penfill is not None:
+        bundle = penfill
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "penfill must be a dict with a plan")
+        for finding in penfill_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "penfill", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -24237,7 +24716,7 @@ def check_report(board, layers=(), shot_tests=None,
                      word_caption=None, vad=None,
                      lyric_anchor=None,
                      text_path=None, kinetic_text=None,
-                     arabic_fold=None) -> dict:
+                     arabic_fold=None, penfill=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -24312,7 +24791,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 lyric_anchor=lyric_anchor,
                                 text_path=text_path,
                                 kinetic_text=kinetic_text,
-                                arabic_fold=arabic_fold)
+                                arabic_fold=arabic_fold,
+                                penfill=penfill)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
