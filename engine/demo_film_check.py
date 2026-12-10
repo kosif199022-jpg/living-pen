@@ -708,6 +708,17 @@ from film_check import (
     demoreel_report,
     demoreel_text,
     DEMOREEL_GUARANTEES,
+    autokast_compile,
+    autokast_at,
+    autokast_png_bytes,
+    autokast_svg_text,
+    autokast_chapters_text,
+    autokast_manifest_text,
+    autokast_plan,
+    autokast_check,
+    autokast_report,
+    autokast_text,
+    AUTOKAST_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -17023,6 +17034,78 @@ def _draw_demoreel_sheet(good):
     return img
 
 
+def _autokast_events_demo():
+    return [
+        {"t": 0.0, "kind": "move", "x": 0.5, "y": 0.5,
+         "caption": "we open the dawn board"},
+        {"t": 1.0, "kind": "click", "x": 0.75, "y": 0.11,
+         "label": "Search",
+         "caption": "click the search box"},
+        {"t": 2.0, "kind": "key", "x": 0.75, "y": 0.11,
+         "key": "dawn", "caption": "type the word dawn"},
+        {"t": 3.0, "kind": "scroll", "x": 0.5, "y": 0.6,
+         "caption": "scroll through the results"},
+        {"t": 4.0, "kind": "click", "x": 0.87, "y": 0.88,
+         "label": "Publish",
+         "caption": "and publish the finished cast"}]
+
+
+def _autokast_bundle(**over):
+    bundle = {"board": {"name": "dawn-cast"},
+              "licence": "BSD-3-Clause",
+              "title": "dawn-cast",
+              "events": _autokast_events_demo(),
+              "width": 1280, "height": 720, "fps": 30,
+              "duration_s": 6.0,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = autokast_compile(
+            bundle["title"], bundle["events"],
+            bundle["width"], bundle["height"],
+            bundle["fps"], bundle["duration_s"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_autokast():
+    return {"plan": autokast_plan(_autokast_bundle())}
+
+
+def bad_autokast():
+    events = [dict(e, kind="move")
+              for e in _autokast_events_demo()]
+    return {"plan": autokast_plan(_autokast_bundle(
+        licence="GPL-3.0", events=events))}
+
+
+def warn_autokast():
+    events = _autokast_events_demo()
+    events[1]["label"] = ""
+    return {"plan": autokast_plan(
+        _autokast_bundle(events=events))}
+
+
+def _draw_autokast_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(autokast_png_bytes(
+        "dawn-cast", _autokast_events_demo(),
+        1280, 720, 30, 6.0)))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in AUTOKAST_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -24376,7 +24459,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 92
+    assert _fc_src.count("return _gate_report(") == 93
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -24636,7 +24719,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 83
+    assert _gt_src.count("return _gate_text(") == 84
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -24924,7 +25007,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 71
+    assert _gp_src.count("return _gate_plan(") == 72
     assert _gp_src.count('kind + "_ready":') == 1
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -25180,6 +25263,75 @@ def main():
         OUT_DIR, "film_demoreel_sheet.png")
     dr_sheet_img.save(dr_sheet_path)
     print("demoreel sheet:", dr_sheet_path)
+    # 129. Camera/spotlight gate: cursor events to cast.
+    ak_good = good_autokast()
+    ak_bad = bad_autokast()
+    ak_warn = warn_autokast()
+    for label, bundle in (("good", ak_good),
+                          ("bad", ak_bad),
+                          ("warn", ak_warn)):
+        print("autokast", label,
+              autokast_text(bundle["plan"]).splitlines()[0])
+    assert autokast_check(ak_good["plan"])["ok"]
+    assert autokast_check(ak_good["plan"])["warnings"] == 0
+    assert autokast_check(ak_bad["plan"])["errors"] == 2
+    assert autokast_check(ak_warn["plan"])["ok"]
+    ak_rendered = ak_good["plan"]["rendered"]
+    assert ak_rendered["stats"]["events"] == 5
+    assert ak_rendered["stats"]["clicks"] == 2
+    assert ak_rendered["stats"]["frames"] == 180
+    assert ak_rendered["stats"]["max_scale"] > 1.5
+    ak_at = autokast_at(
+        "dawn-cast", _autokast_events_demo(), 1.2,
+        1280, 720, 30, 6.0)
+    assert ak_at["frame"] == 36
+    assert ak_at["ripple"]["label"] == "Search"
+    ak_reports = {
+        "good": autokast_report(ak_good["plan"]),
+        "bad": autokast_report(ak_bad["plan"]),
+        "warn": autokast_report(ak_warn["plan"]),
+        "at_1_2": ak_at,
+    }
+    ak_report_path = os.path.join(
+        OUT_DIR, "film_autokast_report.json")
+    with open(ak_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ak_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("autokast report:", ak_report_path)
+    ak_cast_path = os.path.join(
+        OUT_DIR, "film_autokast_cast.json")
+    with open(ak_cast_path, "w", encoding="utf-8") as fh:
+        json.dump(ak_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("autokast cast:", ak_cast_path)
+    ak_svg_path = os.path.join(
+        OUT_DIR, "film_autokast_dawn.svg")
+    with open(ak_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(autokast_svg_text(
+            "dawn-cast", _autokast_events_demo(),
+            1280, 720, 30, 6.0))
+    print("autokast svg:", ak_svg_path)
+    ak_chapters_path = os.path.join(
+        OUT_DIR, "film_autokast_chapters.txt")
+    with open(ak_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(autokast_chapters_text(
+            "dawn-cast", _autokast_events_demo(),
+            1280, 720, 30, 6.0))
+    print("autokast chapters:", ak_chapters_path)
+    ak_manifest_path = os.path.join(
+        OUT_DIR, "film_autokast_manifest.txt")
+    with open(ak_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(autokast_manifest_text(
+            "dawn-cast", _autokast_events_demo(),
+            1280, 720, 30, 6.0))
+    print("autokast manifest:", ak_manifest_path)
+    ak_sheet_img = _draw_autokast_sheet(ak_good)
+    ak_sheet_path = os.path.join(
+        OUT_DIR, "film_autokast_sheet.png")
+    ak_sheet_img.save(ak_sheet_path)
+    print("autokast sheet:", ak_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

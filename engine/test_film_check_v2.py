@@ -19681,9 +19681,9 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 92
+    assert src.count("return _gate_report(") == 93
     assert src.count('by_code[f["code"]]') == 1
-    assert src.count("\n") < 58000  # vertfilm gate growth
+    assert src.count("\n") < 59000  # vertfilm gate growth
 
 
 def test_gate_report_deadcode_clean():
@@ -20719,9 +20719,9 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 83
+    assert src.count("return _gate_text(") == 84
     assert src.count('result[kind + "_ready"]') == 1
-    assert src.count("\n") < 58000  # demostudio gate growth
+    assert src.count("\n") < 59000  # demostudio gate growth
 
 
 def test_gate_text_deadcode_clean():
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 83
+    assert src.count("return _gate_text(") == 84
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,8 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 83
-    assert src.count("return _gate_report(") == 92
+    assert src.count("return _gate_text(") == 84
+    assert src.count("return _gate_report(") == 93
 
 
 from film_check import (liveboard_compile,
@@ -21347,8 +21347,8 @@ def test_liveboard_tamper_and_wiring():
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "liveboard=liveboard" in src
-    assert src.count("return _gate_text(") == 83
-    assert src.count("return _gate_report(") == 92
+    assert src.count("return _gate_text(") == 84
+    assert src.count("return _gate_report(") == 93
 
 
 
@@ -21550,8 +21550,8 @@ def test_vertfilm_tamper_and_wiring():
     assert "vertfilm_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "vertfilm=vertfilm" in src
-    assert src.count("return _gate_text(") == 83
-    assert src.count("return _gate_report(") == 92
+    assert src.count("return _gate_text(") == 84
+    assert src.count("return _gate_report(") == 93
 
 
 
@@ -21767,8 +21767,8 @@ def test_demostudio_tamper_and_wiring():
     assert "demostudio_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demostudio=demostudio" in src
-    assert src.count("return _gate_text(") == 83
-    assert src.count("return _gate_report(") == 92
+    assert src.count("return _gate_text(") == 84
+    assert src.count("return _gate_report(") == 93
 
 
 # --- audit run 84: gate *_plan collapse ---------------------------
@@ -21820,9 +21820,9 @@ def test_gate_plan_demostudio_exact_equivalence():
 def test_gate_plan_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 71
+    assert src.count("return _gate_plan(") == 72
     assert src.count('kind + "_ready":') == 1
-    assert src.count("\n") < 58000
+    assert src.count("\n") < 59000
 
 
 def test_gate_plan_deadcode_clean():
@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1293
+    assert audit["top_level_defs"] == 1310
 
 
 
@@ -22084,9 +22084,9 @@ def test_animatic_tamper_and_wiring():
     assert "animatic_seek" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "animatic=animatic" in src
-    assert src.count("return _gate_text(") == 83
-    assert src.count("return _gate_report(") == 92
-    assert src.count("return _gate_plan(") == 71
+    assert src.count("return _gate_text(") == 84
+    assert src.count("return _gate_report(") == 93
+    assert src.count("return _gate_plan(") == 72
 
 
 from film_check import (aidemo_compile,
@@ -22295,9 +22295,9 @@ def test_aidemo_tamper_and_wiring():
     assert "aidemo_cursor_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "aidemo=aidemo" in src
-    assert src.count("return _gate_text(") == 83
-    assert src.count("return _gate_report(") == 92
-    assert src.count("return _gate_plan(") == 71
+    assert src.count("return _gate_text(") == 84
+    assert src.count("return _gate_report(") == 93
+    assert src.count("return _gate_plan(") == 72
 
 
 
@@ -22524,9 +22524,213 @@ def test_demoreel_tamper_and_wiring():
     assert "demoreel_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demoreel=demoreel" in src
-    assert src.count("return _gate_text(") == 83
-    assert src.count("return _gate_report(") == 92
-    assert src.count("return _gate_plan(") == 71
+    assert src.count("return _gate_text(") == 84
+    assert src.count("return _gate_report(") == 93
+    assert src.count("return _gate_plan(") == 72
+
+
+from film_check import (autokast_compile,
+                        autokast_at,
+                        autokast_png_bytes,
+                        autokast_svg_text,
+                        autokast_chapters_text,
+                        autokast_manifest_text,
+                        autokast_plan,
+                        autokast_check,
+                        autokast_report,
+                        autokast_text)
+
+
+def _autokast_events_t():
+    return [
+        {"t": 0.0, "kind": "move", "x": 0.5, "y": 0.5,
+         "caption": "we open the dawn board"},
+        {"t": 1.0, "kind": "click", "x": 0.75, "y": 0.11,
+         "label": "Search",
+         "caption": "click the search box"},
+        {"t": 2.0, "kind": "key", "x": 0.75, "y": 0.11,
+         "key": "dawn", "caption": "type the word dawn"},
+        {"t": 3.0, "kind": "scroll", "x": 0.5, "y": 0.6,
+         "caption": "scroll through the results"},
+        {"t": 4.0, "kind": "click", "x": 0.87, "y": 0.88,
+         "label": "Publish",
+         "caption": "and publish the finished cast"}]
+
+
+def _autokast_good_t(**over):
+    bundle = {"board": {"name": "dawn-cast"},
+              "licence": "BSD-3-Clause",
+              "title": "dawn-cast",
+              "events": _autokast_events_t(),
+              "width": 1280, "height": 720, "fps": 30,
+              "duration_s": 6.0,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = autokast_compile(
+            bundle["title"], bundle["events"],
+            bundle["width"], bundle["height"],
+            bundle["fps"], bundle["duration_s"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_autokast_compile_tracks_and_zooms():
+    req = autokast_compile("dawn-cast",
+                           _autokast_events_t(),
+                           1280, 720, 30, 6.0)
+    st = req["stats"]
+    assert st["events"] == 5 and st["clicks"] == 2
+    assert st["keys"] == 1 and st["scrolls"] == 1
+    assert st["frames"] == 180
+    assert st["max_scale"] > 1.5
+    assert st["caption_coverage"] == 1.0
+    assert st["cursor_travel_px"] > 1000
+    for point in req["camera_path"]:
+        crop = point["crop"]
+        assert 0.0 <= crop["x"] <= 1.0 - crop["w"] + 1e-6
+        assert 0.0 <= crop["y"] <= 1.0 - crop["h"] + 1e-6
+    again = autokast_compile("dawn-cast",
+                             _autokast_events_t(),
+                             1280, 720, 30, 6.0)
+    assert again["sha256"] == req["sha256"]
+
+
+def test_autokast_at_camera_and_ripple():
+    hit = autokast_at("dawn-cast", _autokast_events_t(),
+                      1.2, 1280, 720, 30, 6.0)
+    assert hit["frame"] == 36
+    assert hit["ripple"]["label"] == "Search"
+    assert hit["spotlight"]["x"] == 0.75
+    assert hit["scale"] > 1.4
+    typing = autokast_at("dawn-cast",
+                         _autokast_events_t(), 2.5,
+                         1280, 720, 30, 6.0)
+    assert typing["key_overlay"]["key"] == "dawn"
+    for bad_t in (-1.0, 6.0, 99.0):
+        try:
+            autokast_at("dawn-cast",
+                        _autokast_events_t(), bad_t,
+                        1280, 720, 30, 6.0)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("out-of-range accepted")
+
+
+def test_autokast_idle_eases_out():
+    events = _autokast_events_t()
+    req = autokast_compile("dawn-cast", events,
+                           1280, 720, 30, 12.0)
+    assert req["stats"]["idle_spans"]
+    end = req["camera_path"][-1]
+    assert end["scale"] < 1.05
+    assert abs(end["cx"] - 0.5) < 0.05
+
+
+def test_autokast_invalid_inputs_raise():
+    events = _autokast_events_t()
+    bad_calls = [
+        ("", events, 1280, 720, 30, 6.0),
+        ("x", [], 1280, 720, 30, 6.0),
+        ("x", [{"t": 0, "kind": "hover"}], 1280, 720,
+         30, 6.0),
+        ("x", events, 1280, 720, 30, 3.0),
+        ("x", events, 0, 720, 30, 6.0),
+    ]
+    for bad in bad_calls:
+        try:
+            autokast_compile(*bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("bad input accepted %r"
+                                 % (bad,))
+
+
+def test_autokast_png_svg_chapters_manifest():
+    png = autokast_png_bytes("dawn-cast",
+                             _autokast_events_t(),
+                             1280, 720, 30, 6.0)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = autokast_svg_text("dawn-cast",
+                            _autokast_events_t(),
+                            1280, 720, 30, 6.0)
+    assert "autokast dawn-cast" in svg
+    assert "Search" in svg
+    chapters = autokast_chapters_text(
+        "dawn-cast", _autokast_events_t(),
+        1280, 720, 30, 6.0)
+    assert "title=Publish" in chapters
+    manifest = autokast_manifest_text(
+        "dawn-cast", _autokast_events_t(),
+        1280, 720, 30, 6.0)
+    assert "crop x=" in manifest
+
+
+def test_autokast_good_plan_ships():
+    check = autokast_check(
+        autokast_plan(_autokast_good_t()))
+    assert check["ok"] and check["warnings"] == 0
+    assert check["autokast_ready"]
+    assert check["coverage"]["enforced"] == 6
+
+
+def test_autokast_bad_blocks_two():
+    events = [dict(e, kind="move")
+              for e in _autokast_events_t()]
+    check = autokast_check(autokast_plan(
+        _autokast_good_t(licence="GPL-3.0",
+                         events=events)))
+    assert not check["ok"]
+    codes = {f["code"] for f in check["findings"]
+             if f["severity"] == "error"}
+    assert codes == {"autokast-licence",
+                     "autokast-no-clicks"}
+
+
+def test_autokast_warn_unlabelled_ships():
+    events = _autokast_events_t()
+    events[1]["label"] = ""
+    check = autokast_check(autokast_plan(
+        _autokast_good_t(events=events)))
+    assert check["ok"]
+    assert any(f["code"] == "autokast-unlabelled-click"
+               for f in check["findings"])
+
+
+def test_autokast_outside_blocks():
+    events = _autokast_events_t()
+    events[1]["x"] = 1.4
+    check = autokast_check(autokast_plan(
+        _autokast_good_t(events=events)))
+    assert not check["ok"]
+    codes = {f["code"] for f in check["findings"]}
+    assert "autokast-cursor-outside" in codes
+
+
+def test_autokast_tamper_and_wiring():
+    tampered = _autokast_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = autokast_check(autokast_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "autokast-rendered-mismatch")
+    report = autokast_report(
+        autokast_plan(_autokast_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("autokast:")
+    import film_check as fc
+    assert "autokast_compile" in fc.__all__
+    assert "autokast_at" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "autokast=autokast" in src
+    assert src.count("return _gate_text(") == 84
+    assert src.count("return _gate_report(") == 93
+    assert src.count("return _gate_plan(") == 72
+
 
 
 if __name__ == "__main__":
