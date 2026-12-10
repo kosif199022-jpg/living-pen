@@ -591,6 +591,14 @@ from film_check import (
     feedback_report,
     feedback_text,
     FEEDBACK_GUARANTEES,
+    particles_compile,
+    particles_png_bytes,
+    particles_svg_text,
+    particles_plan,
+    particles_check,
+    particles_report,
+    particles_text,
+    PARTICLES_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -15776,6 +15784,72 @@ def _draw_feedback_sheet(good):
 
 
 
+def _particles_emitter_demo():
+    return {"x": 0.5, "y": 0.82, "rate": 90, "burst": 20,
+            "speed": [160, 320], "angle_deg": -90,
+            "spread_deg": 35, "life": [1.2, 2.0],
+            "size": [3, 7], "gravity": 420,
+            "wind": [12, 0], "drag": 0.4,
+            "colour_start": "#ffd27f",
+            "colour_end": "#e5484d", "opacity": [1, 0],
+            "bounds": "bounce", "restitution": 0.45}
+
+
+def _particles_bundle(**over):
+    bundle = {"film": {"name": "dawn-sparks"},
+              "licence": "MIT",
+              "canvas": {"width": 720, "height": 1280},
+              "emitter": _particles_emitter_demo(),
+              "duration": 2.0, "fps": 24, "seed": 7,
+              "max_alive": 500,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = particles_compile(
+            bundle["canvas"], bundle["emitter"],
+            bundle["duration"], bundle["fps"],
+            bundle["seed"], bundle["max_alive"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_particles():
+    """Dawn sparks: seeded, bouncing, ships clean."""
+    return {"plan": particles_plan(_particles_bundle())}
+
+
+def bad_particles():
+    """GPL + peak over budget: blocks."""
+    return {"plan": particles_plan(_particles_bundle(
+        licence="GPL-3.0", max_alive=10))}
+
+
+def warn_particles():
+    """No declared seed: warns, still ships."""
+    return {"plan": particles_plan(_particles_bundle(
+        seed=None))}
+
+
+def _draw_particles_sheet(good):
+    """Particle sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(particles_png_bytes(
+        {"width": 720, "height": 1280},
+        _particles_emitter_demo(), 2.0, 24, 7, 500)))
+    width, height = 960, 760
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 560
+    for name, text in PARTICLES_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -23129,7 +23203,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 79
+    assert _fc_src.count("return _gate_report(") == 80
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -23138,7 +23212,7 @@ def main():
         OUT_DIR, "film_gate_report_audit_report.json")
     with open(gr_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 79,
+            "delegates": 80,
             "by_code_implementations": 1,
             "lines_before": 50724,
             "lines_after": _fc_src.count("\n"),
@@ -23149,6 +23223,53 @@ def main():
             "checkin_text": _gr_rep["text"],
         }, fh, indent=2, ensure_ascii=False)
     print("gate report audit:", gr_audit_path)
+    # 114. Particle-sim gate: deterministic dawn sparks.
+    pt_good = good_particles()
+    pt_bad = bad_particles()
+    pt_warn = warn_particles()
+    for label, bundle in (("good", pt_good),
+                          ("bad", pt_bad),
+                          ("warn", pt_warn)):
+        print("particles", label,
+              particles_text(bundle["plan"]).splitlines()[0])
+    assert particles_check(pt_good["plan"])["ok"]
+    assert particles_check(pt_good["plan"])["warnings"] == 0
+    assert particles_check(pt_bad["plan"])["errors"] == 2
+    assert particles_check(pt_warn["plan"])["ok"]
+    pt_rendered = pt_good["plan"]["rendered"]
+    assert pt_rendered["stats"]["spawned"] == 200
+    assert pt_rendered["stats"]["peak_alive"] == 150
+    assert pt_rendered["stats"]["bounced"] == 14
+    assert pt_rendered["stats"]["distinct_frames"] == 49
+    pt_reports = {
+        "good": particles_report(pt_good["plan"]),
+        "bad": particles_report(pt_bad["plan"]),
+        "warn": particles_report(pt_warn["plan"]),
+    }
+    pt_report_path = os.path.join(
+        OUT_DIR, "film_particles_report.json")
+    with open(pt_report_path, "w", encoding="utf-8") as fh:
+        json.dump(pt_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("particles report:", pt_report_path)
+    pt_frames_path = os.path.join(
+        OUT_DIR, "film_particles_frames.json")
+    with open(pt_frames_path, "w", encoding="utf-8") as fh:
+        json.dump(pt_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("particles frames:", pt_frames_path)
+    pt_svg_path = os.path.join(
+        OUT_DIR, "film_particles_dawn.svg")
+    with open(pt_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(particles_svg_text(
+            {"width": 720, "height": 1280},
+            _particles_emitter_demo(), 2.0, 24, 7, 500))
+    print("particles svg:", pt_svg_path)
+    pt_sheet_img = _draw_particles_sheet(pt_good)
+    pt_sheet_path = os.path.join(
+        OUT_DIR, "film_particles_sheet.png")
+    pt_sheet_img.save(pt_sheet_path)
+    print("particles sheet:", pt_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -23385,7 +23506,11 @@ def main():
                  sc_placements_path,
                  sc_svg_path,
                  sc_sheet_path,
-                 gr_audit_path):
+                 gr_audit_path,
+                 pt_report_path,
+                 pt_frames_path,
+                 pt_svg_path,
+                 pt_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

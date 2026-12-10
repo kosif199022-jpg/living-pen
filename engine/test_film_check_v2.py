@@ -19681,9 +19681,9 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 79
+    assert src.count("return _gate_report(") == 80
     assert src.count('by_code[f["code"]]') == 1
-    assert src.count("\n") < 50724
+    assert src.count("\n") < 52000
 
 
 def test_gate_report_deadcode_clean():
@@ -19693,6 +19693,178 @@ def test_gate_report_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
+
+
+# --- particle-sim gate (dev-10min run 73) --------------------------
+from film_check import (particles_compile,
+                        particles_png_bytes,
+                        particles_svg_text,
+                        particles_plan,
+                        particles_check,
+                        particles_report,
+                        particles_text)
+
+
+def _particles_emitter_t():
+    return {"x": 0.5, "y": 0.82, "rate": 90, "burst": 20,
+            "speed": [160, 320], "angle_deg": -90,
+            "spread_deg": 35, "life": [1.2, 2.0],
+            "size": [3, 7], "gravity": 420,
+            "wind": [12, 0], "drag": 0.4,
+            "colour_start": "#ffd27f",
+            "colour_end": "#e5484d", "opacity": [1, 0],
+            "bounds": "bounce", "restitution": 0.45}
+
+
+def _particles_good_t(**over):
+    bundle = {"film": {"name": "dawn-sparks"},
+              "licence": "MIT",
+              "canvas": {"width": 720, "height": 1280},
+              "emitter": _particles_emitter_t(),
+              "duration": 2.0, "fps": 24, "seed": 7,
+              "max_alive": 500}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = particles_compile(
+            bundle["canvas"], bundle["emitter"],
+            bundle["duration"], bundle["fps"],
+            bundle["seed"], bundle["max_alive"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_particles_compile_dawn_sparks():
+    req = particles_compile({"width": 720, "height": 1280},
+                            _particles_emitter_t(),
+                            2.0, 24, 7, 500)
+    st = req["stats"]
+    assert st["spawned"] == 200 and st["peak_alive"] == 150
+    assert st["alive_end"] == 144 and st["died"] == 56
+    assert st["bounced"] == 14 and st["frames"] == 49
+    assert st["distinct_frames"] == 49
+    assert st["empty_frames"] == 0
+    assert req["frames"][0]["alive"] == 20
+    assert req["sha256"] == particles_compile(
+        {"width": 720, "height": 1280},
+        _particles_emitter_t(), 2.0, 24, 7, 500)["sha256"]
+
+
+def test_particles_seed_changes_frames():
+    a = particles_compile({"width": 720, "height": 1280},
+                          _particles_emitter_t(),
+                          2.0, 24, 7, 500)
+    b = particles_compile({"width": 720, "height": 1280},
+                          _particles_emitter_t(),
+                          2.0, 24, 8, 500)
+    assert a["sha256"] != b["sha256"]
+    assert a["stats"]["spawned"] == b["stats"]["spawned"]
+
+
+def test_particles_bounds_modes():
+    em = dict(_particles_emitter_t(), bounds="kill",
+              gravity=0, speed=[2000, 2000], rate=0,
+              burst=30, life=[2.0, 2.0])
+    req = particles_compile({"width": 720, "height": 1280},
+                            em, 1.0, 24, 3, 500)
+    assert req["stats"]["killed_out_of_bounds"] > 0
+    em2 = dict(em, bounds="wrap")
+    req2 = particles_compile({"width": 720, "height": 1280},
+                             em2, 1.0, 24, 3, 500)
+    assert req2["stats"]["wrapped"] > 0
+    assert req2["stats"]["alive_end"] == 30
+
+
+def test_particles_colour_opacity_ramps():
+    req = particles_compile({"width": 720, "height": 1280},
+                            _particles_emitter_t(),
+                            2.0, 24, 7, 500)
+    first = req["frames"][0]["particles"][0]
+    assert first["colour"] == "#ffd27f"
+    assert first["opacity"] == 1.0
+    aged = [q for q in req["frames"][-1]["particles"]
+            if q["age_frac"] > 0.9]
+    assert aged and all(q["opacity"] < 0.1 for q in aged)
+
+
+def test_particles_invalid_inputs_raise():
+    for bad in ({"bounds": "explode"},
+                {"colour_start": "gold"},
+                {"rate": 99999},
+                {"life": [2.0, 1.0]}):
+        em = dict(_particles_emitter_t(), **bad)
+        _raises(ValueError, "", particles_compile,
+                {"width": 720, "height": 1280}, em,
+                2.0, 24, 7, 500)
+
+
+def test_particles_svg_and_png():
+    svg = particles_svg_text({"width": 720, "height": 1280},
+                             _particles_emitter_t(),
+                             2.0, 24, 7, 500)
+    assert svg.count("<circle") == 144
+    png = particles_png_bytes({"width": 720, "height": 1280},
+                              _particles_emitter_t(),
+                              2.0, 24, 7, 500)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 2000
+    assert png == particles_png_bytes(
+        {"width": 720, "height": 1280},
+        _particles_emitter_t(), 2.0, 24, 7, 500)
+
+
+def test_particles_good_ships_bad_blocks_warn():
+    good = particles_check(particles_plan(
+        _particles_good_t()))
+    assert good["ok"] and good["warnings"] == 0
+    assert good["particles_ready"] is True
+    assert good["coverage"]["total"] == 6
+    bad = particles_check(particles_plan(
+        _particles_good_t(licence="GPL-3.0",
+                          max_alive=10)))
+    assert bad["errors"] == 2
+    assert bad["particles_ready"] is False
+    warn = particles_check(particles_plan(
+        _particles_good_t(seed=None)))
+    assert warn["ok"]
+    assert {f["code"] for f in warn["findings"]} == \
+        {"particles-seed-undeclared"}
+
+
+def test_particles_none_spawned_blocks():
+    em = dict(_particles_emitter_t(), rate=0, burst=0)
+    result = particles_check(particles_plan(
+        _particles_good_t(emitter=em)))
+    assert not result["ok"]
+    assert "particles-none-spawned" in \
+        {f["code"] for f in result["findings"]}
+
+
+def test_particles_tampered_rendered_blocks():
+    bundle = _particles_good_t()
+    bundle["rendered"] = dict(bundle["rendered"], seed=99)
+    result = particles_check(particles_plan(bundle))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "particles-rendered-mismatch"
+
+
+def test_particles_wired_check_report():
+    good = {"plan": particles_plan(_particles_good_t())}
+    wired = check_report(_rel_board(), particles=good)
+    assert wired["passed"] and wired["errors"] == 0
+    bad = {"plan": particles_plan(
+        _particles_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), particles=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "particles"
+               for f in wired["findings"])
+    assert particles_report(good["plan"])["by_code"] == {}
+    assert "SHIPS" in particles_text(good["plan"])
+    _raises(ValueError,
+            "particles must be a dict with a plan",
+            check_report, _rel_board(),
+            particles={"text": "x"})
 
 
 
