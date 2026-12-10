@@ -223,6 +223,13 @@ from film_check import (
     texture_atlas_report,
     texture_atlas_text,
     TEXTURE_ATLAS_GUARANTEES,
+    arap_check,
+    arap_deform,
+    arap_grid_mesh,
+    arap_plan,
+    arap_report,
+    arap_text,
+    ARAP_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -8433,6 +8440,167 @@ def _draw_texture_atlas_sheet(good, bad):
                else (46, 160, 67))
     return sheet
 
+
+def _arap_probe(bend=60.0, converged=True):
+    """A 9x5 scarf mesh bent for real by arap_deform
+    (local/global ARAP): left edge pinned, far corner
+    lifted. Strain/flips/area measured off the geometry."""
+    mesh = arap_grid_mesh(9, 5)
+    v = mesh["vertices"]
+    handles = [
+        {"vertex": 0, "x": v[0][0], "y": v[0][1]},
+        {"vertex": 36, "x": v[36][0], "y": v[36][1]},
+        {"vertex": 44, "x": v[44][0] - 20,
+         "y": v[44][1] + bend}]
+    sol = arap_deform(v, mesh["triangles"], handles,
+                      iterations=200)
+    assert sol["flipped"] == 0
+    assert sol["handle_error"] < 1e-6
+    return {"film": {"name": "dua-reel-v3"},
+            "mesh": {"name": "scarf", **mesh},
+            "handles": handles,
+            "deformed": sol["positions"],
+            "measured": {"status": "completed",
+                         "iterations": sol["iterations"],
+                         "converged": converged},
+            "accepted": []}
+
+
+def good_arap():
+    """Real ARAP bend, max strain 13.9%, no flips.
+    0 findings, arap_ready=True."""
+    return {"plan": arap_plan(_arap_probe())}
+
+
+def bad_arap():
+    """Eight errors: no mesh name, isolated vertex,
+    duplicate handle, handle not honoured, strain high,
+    mean strain high, area extreme, solve failed."""
+    mesh = arap_grid_mesh(9, 5)
+    verts = mesh["vertices"] + [[400, 400]]
+    d = {"film": {"name": "dua-reel-v3"},
+         "mesh": {"name": "", "vertices": verts,
+                  "triangles": mesh["triangles"]},
+         "handles": [{"vertex": 0, "x": 0, "y": 0},
+                     {"vertex": 0, "x": 0, "y": 0},
+                     {"vertex": 44, "x": 320, "y": 160}],
+         "deformed": [[x * 1.6, y * 1.6] for x, y in verts],
+         "measured": {"status": "failed", "iterations": 3,
+                      "converged": False},
+         "accepted": []}
+    return {"plan": arap_plan(d)}
+
+
+def warn_arap():
+    """Two warnings, still ships: a harder bend (worst
+    strain 25.6%) reported unconverged, ready=False."""
+    return {"plan": arap_plan(
+        _arap_probe(bend=90.0, converged=False))}
+
+
+def _draw_arap_sheet(good, bad):
+    """Rest vs deformed mesh wireframes, one checklist row
+    per guarantee, strain facts, then findings."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h),
+                      (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - real ARAP bend, SHIPS"),
+             (bad, "BAD - 8 arap errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = arap_check(plan)
+        y = 44
+        d.text((ox + 16, y),
+               _replay_clip("film: %s, mesh: %s, %d vertices, "
+                            "%d triangles"
+                            % (plan["film"]["name"] or "unnamed",
+                               plan["mesh"]["name"]
+                               or "unnamed",
+                               len(plan["mesh"]["vertices"]),
+                               len(plan["mesh"]["triangles"])),
+                            62),
+               fill=(40, 40, 40))
+        y += 28
+        rest = plan["mesh"]["vertices"]
+        deformed = plan["deformed"]
+        all_pts = rest + deformed
+        min_x = min(p[0] for p in all_pts)
+        min_y = min(p[1] for p in all_pts)
+        span = max(max(p[0] for p in all_pts) - min_x,
+                   max(p[1] for p in all_pts) - min_y, 1.0)
+        scale = 300.0 / span
+
+        def px(p):
+            return (ox + 16 + (p[0] - min_x) * scale,
+                    y + (p[1] - min_y) * scale)
+
+        for tri in plan["mesh"]["triangles"]:
+            d.polygon([px(rest[k]) for k in tri],
+                      outline=(180, 180, 180))
+        for tri in plan["mesh"]["triangles"]:
+            if max(tri) < len(deformed):
+                d.polygon([px(deformed[k]) for k in tri],
+                          outline=(46, 134, 171))
+        for h in plan["handles"]:
+            hx, hy = px([h["x"], h["y"]])
+            d.ellipse([hx - 5, hy - 5, hx + 5, hy + 5],
+                      fill=(190, 40, 40))
+        y += 316
+        failed = {f["guarantee"]
+                  for f in result["findings"]}
+        for slug, text in ARAP_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        facts = result["facts"]
+        d.text((ox + 16, y),
+               _replay_clip("max strain %s, mean %s, flipped "
+                            "%s, area %s..%s"
+                            % (round(facts["max_strain"], 3)
+                               if facts["max_strain"]
+                               is not None else None,
+                               round(facts["mean_strain"], 3)
+                               if facts["mean_strain"]
+                               is not None else None,
+                               facts["flipped"],
+                               round(facts["area_ratio_min"], 2)
+                               if facts["area_ratio_min"]
+                               is not None else None,
+                               round(facts["area_ratio_max"], 2)
+                               if facts["area_ratio_max"]
+                               is not None else None), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "arap_ready=%s" % result["arap_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small,
+                        (190, 40, 40))
+            y += 22
+        y += 4
+        d.text((ox + 16, y),
+               "%d error(s), %d warning(s) -- %s"
+               % (result["errors"], result["warnings"],
+                  "BLOCKED" if result["errors"] else "SHIPS"),
+               fill=(190, 40, 40) if result["errors"]
+               else (46, 160, 67))
+    return sheet
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -11721,6 +11889,64 @@ def main():
     atlas_sheet_path = os.path.join(
         OUT_DIR, "film_texture_atlas_sheet.png")
     atlas_sheet.save(atlas_sheet_path)
+    # Section 58: the ARAP deform gate (as-rigid-as-possible
+    # model) — a 9x5 scarf mesh bent for real by arap_deform
+    # (local/global ARAP), strain measured off the geometry.
+    # Bad plants eight errors; warn bends harder and stops
+    # unconverged.
+    arap_good = good_arap()
+    arap_bad = bad_arap()
+    arap_warn = warn_arap()
+    print(arap_text(arap_good["plan"]))
+    print()
+    print(arap_text(arap_bad["plan"]))
+    print()
+    print(arap_text(arap_warn["plan"]))
+    arap_good_result = arap_check(arap_good["plan"])
+    assert arap_good_result["ok"] is True
+    assert arap_good_result["warnings"] == 0
+    assert arap_good_result["arap_ready"] is True
+    assert arap_good_result["complete"] is True
+    assert arap_good_result["arap_verified"] is True
+    assert (arap_good_result["coverage"]["total"],
+            arap_good_result["coverage"]["enforced"]) == (6, 6)
+    assert arap_good_result["facts"]["flipped"] == 0
+    assert arap_good_result["facts"]["max_strain"] < 0.20
+    arap_bad_result = arap_check(arap_bad["plan"])
+    assert arap_bad_result["errors"] == 8
+    assert arap_bad_result["warnings"] == 0
+    assert arap_bad_result["arap_ready"] is False
+    assert arap_bad_result["complete"] is False
+    arap_warn_result = arap_check(arap_warn["plan"])
+    assert arap_warn_result["ok"] is True
+    assert arap_warn_result["warnings"] == 2
+    assert arap_warn_result["arap_ready"] is False
+    assert arap_warn_result["complete"] is True
+    assert arap_warn_result["arap_verified"] is False
+    arap_wired = check_report(board, layers,
+                              arap=arap_good)
+    assert arap_wired["passed"] and arap_wired["errors"] == 0
+    arap_wired_bad = check_report(board, layers,
+                                  arap=arap_bad)
+    assert not arap_wired_bad["passed"] \
+        and arap_wired_bad["errors"] == 8
+    assert all(f["rule"] == "arap"
+               for f in arap_wired_bad["findings"])
+    arap_reports = {
+        "good": arap_report(arap_good["plan"]),
+        "bad": arap_report(arap_bad["plan"]),
+        "warn": arap_report(arap_warn["plan"]),
+    }
+    arap_report_path = os.path.join(
+        OUT_DIR, "film_arap_report.json")
+    with open(arap_report_path, "w", encoding="utf-8") as fh:
+        json.dump(arap_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("arap report:", arap_report_path)
+    arap_sheet = _draw_arap_sheet(arap_good, arap_bad)
+    arap_sheet_path = os.path.join(
+        OUT_DIR, "film_arap_sheet.png")
+    arap_sheet.save(arap_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -11822,7 +12048,9 @@ def main():
                  svg_report_path,
                  svg_sheet_path,
                  atlas_report_path,
-                 atlas_sheet_path):
+                 atlas_sheet_path,
+                 arap_report_path,
+                 arap_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

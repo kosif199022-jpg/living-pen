@@ -9029,6 +9029,246 @@ def test_texture_atlas_constants():
     assert TEXTURE_ATLAS_OCCUPANCY_MIN == 0.35
 
 
+def _arap_good(bend=60.0, converged=True):
+    from film_check import arap_deform, arap_grid_mesh
+    mesh = arap_grid_mesh(9, 5)
+    v = mesh["vertices"]
+    handles = [
+        {"vertex": 0, "x": v[0][0], "y": v[0][1]},
+        {"vertex": 36, "x": v[36][0], "y": v[36][1]},
+        {"vertex": 44, "x": v[44][0] - 20,
+         "y": v[44][1] + bend}]
+    sol = arap_deform(v, mesh["triangles"], handles,
+                      iterations=200)
+    return {"film": {"name": "dua-reel-v3"},
+            "mesh": {"name": "scarf", **mesh},
+            "handles": handles,
+            "deformed": sol["positions"],
+            "measured": {"status": "completed",
+                         "iterations": sol["iterations"],
+                         "converged": converged},
+            "accepted": []}
+
+
+def _arap_bad():
+    from film_check import arap_grid_mesh
+    mesh = arap_grid_mesh(9, 5)
+    verts = mesh["vertices"] + [[400, 400]]
+    return {"film": {"name": "dua-reel-v3"},
+            "mesh": {"name": "", "vertices": verts,
+                     "triangles": mesh["triangles"]},
+            "handles": [{"vertex": 0, "x": 0, "y": 0},
+                        {"vertex": 0, "x": 0, "y": 0},
+                        {"vertex": 44, "x": 320, "y": 160}],
+            "deformed": [[x * 1.6, y * 1.6]
+                         for x, y in verts],
+            "measured": {"status": "failed", "iterations": 3,
+                         "converged": False},
+            "accepted": []}
+
+
+def test_arap_good_ready():
+    from film_check import (arap_check, arap_coverage,
+                            arap_plan, arap_report, arap_text)
+    plan = arap_plan(_arap_good())
+    result = arap_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["ok"] is True
+    assert result["arap_ready"] is True
+    assert result["complete"] is True
+    assert result["arap_verified"] is True
+    assert result["facts"]["vertex_count"] == 45
+    assert result["facts"]["triangle_count"] == 64
+    assert result["facts"]["flipped"] == 0
+    assert result["facts"]["max_strain"] < 0.20
+    assert result["facts"]["handle_error"] == 0.0
+    assert arap_coverage()["total"] == 6
+    assert arap_report(plan)["by_code"] == {}
+    assert "arap_ready=True" in arap_text(plan)
+
+
+def test_arap_bad_blocks():
+    from film_check import arap_check, arap_plan
+    result = arap_check(arap_plan(_arap_bad()))
+    assert result["errors"] == 8
+    assert result["warnings"] == 0
+    assert result["ok"] is False
+    assert result["arap_ready"] is False
+    assert result["complete"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "arap-no-name", "arap-isolated-vertex",
+        "arap-bad-handles", "arap-handle-not-honoured",
+        "arap-strain-high", "arap-mean-strain-high",
+        "arap-area-extreme", "arap-solve-failed"}
+
+
+def test_arap_warn_ships_not_ready():
+    from film_check import arap_check, arap_plan
+    result = arap_check(arap_plan(
+        _arap_good(bend=90.0, converged=False)))
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    assert result["ok"] is True
+    assert result["arap_ready"] is False
+    assert result["complete"] is True
+    assert result["arap_verified"] is False
+    assert [f["code"] for f in result["findings"]] == [
+        "arap-strain-thin", "arap-not-converged"]
+
+
+def test_arap_deform_deterministic():
+    from film_check import arap_deform, arap_grid_mesh
+    mesh = arap_grid_mesh(9, 5)
+    v = mesh["vertices"]
+    handles = {0: v[0], 36: v[36],
+               44: [v[44][0] - 20, v[44][1] + 60]}
+    one = arap_deform(v, mesh["triangles"], handles,
+                      iterations=200)
+    two = arap_deform(v, mesh["triangles"], handles,
+                      iterations=200)
+    assert one == two
+    assert one["converged"] is True
+
+
+def test_arap_deform_rigid_motion_exact():
+    import math
+    from film_check import arap_deform, arap_grid_mesh
+    mesh = arap_grid_mesh(6, 4)
+    v = mesh["vertices"]
+    th = math.radians(30)
+    rot = [[math.cos(th), -math.sin(th)],
+           [math.sin(th), math.cos(th)]]
+
+    def moved(p):
+        return [rot[0][0] * p[0] + rot[0][1] * p[1] + 50,
+                rot[1][0] * p[0] + rot[1][1] * p[1] + 20]
+
+    sol = arap_deform(v, mesh["triangles"],
+                      {0: moved(v[0]), 23: moved(v[23])},
+                      iterations=300)
+    assert sol["max_strain"] < 0.01
+    assert sol["flipped"] == 0
+    for got, rest in zip(sol["positions"], v):
+        want = moved(rest)
+        assert abs(got[0] - want[0]) < 2.0
+        assert abs(got[1] - want[1]) < 2.0
+
+
+def test_arap_grid_mesh_shape():
+    from film_check import arap_grid_mesh
+    mesh = arap_grid_mesh(9, 5)
+    assert len(mesh["vertices"]) == 45
+    assert len(mesh["triangles"]) == 64
+    assert mesh["vertices"][44] == [320.0, 160.0]
+    _raises(ValueError, "cols/rows", arap_grid_mesh, 1, 5)
+    _raises(ValueError, "positive", arap_grid_mesh, 9, 5, 0)
+
+
+def test_arap_deform_rejects_bad_input():
+    from film_check import arap_deform, arap_grid_mesh
+    mesh = arap_grid_mesh(4, 3)
+    v, t = mesh["vertices"], mesh["triangles"]
+    _raises(ValueError, "at least 2", arap_deform, v, t,
+            {0: v[0]})
+    _raises(ValueError, "handles", arap_deform, v, t,
+            {0: v[0], 99: [0, 0]})
+    _raises(ValueError, "triangles", arap_deform, v,
+            [[0, 1, 99]], {0: v[0], 11: v[11]})
+    _raises(ValueError, "every vertex", arap_deform,
+            v + [[500, 500]], t, {0: v[0], 11: v[11]})
+
+
+def test_arap_flipped_triangle_blocks():
+    from film_check import arap_check, arap_plan
+    d = _arap_good()
+    deformed = [list(p) for p in d["deformed"]]
+    # swap two interior vertices: local triangles flip
+    deformed[20], deformed[21] = deformed[21], deformed[20]
+    d["deformed"] = deformed
+    result = arap_check(arap_plan(d))
+    assert "arap-triangle-flipped" in [
+        f["code"] for f in result["findings"]]
+    assert result["facts"]["flipped"] > 0
+    assert result["ok"] is False
+
+
+def test_arap_handle_not_honoured_blocks():
+    from film_check import arap_check, arap_plan
+    d = _arap_good()
+    deformed = [list(p) for p in d["deformed"]]
+    deformed[44] = [deformed[44][0] + 5, deformed[44][1]]
+    d["deformed"] = deformed
+    result = arap_check(arap_plan(d))
+    assert [f["code"] for f in result["findings"]] == [
+        "arap-handle-not-honoured"]
+    assert result["facts"]["handle_error"] == 5.0
+
+
+def test_arap_accepted_finding_waived():
+    from film_check import arap_check, arap_plan
+    d = _arap_good(bend=90.0, converged=False)
+    d["accepted"] = [
+        {"code": "arap-strain-thin",
+         "reason": "scarf tip stretch reads as cloth"},
+        {"code": "arap-not-converged",
+         "reason": "pose settled enough for the reel"}]
+    result = arap_check(arap_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert sorted(result["waived"]) == [
+        "arap-not-converged", "arap-strain-thin"]
+
+
+def test_arap_accept_unknown_code_errors():
+    from film_check import arap_check, arap_plan
+    d = _arap_good()
+    d["accepted"] = [{"code": "arap-strain-thin",
+                      "reason": "not raised here"}]
+    result = arap_check(arap_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "arap-accept-unknown-code"
+
+
+def test_arap_rejects_non_plan():
+    from film_check import arap_check, arap_plan
+    _raises(ValueError, "arap must be a dict",
+            arap_plan, [1, 2])
+    _raises(ValueError, "not an arap_plan dict",
+            arap_check, {"kind": "other"})
+
+
+def test_arap_wired_into_check_report():
+    from film_check import arap_plan
+    good = {"plan": arap_plan(_arap_good())}
+    report = check_report(_rel_board(), arap=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": arap_plan(_arap_bad())}
+    report = check_report(_rel_board(), arap=bad)
+    assert not report["passed"]
+    assert report["errors"] == 8
+    assert all(f["rule"] == "arap"
+               for f in report["findings"])
+    _raises(ValueError, "arap must be a dict "
+            "with a plan", check_report, _rel_board(),
+            arap={"mesh": {}})
+
+
+def test_arap_constants():
+    from film_check import (ARAP_AREA_MAX, ARAP_GUARANTEES,
+                            ARAP_STRAIN_MAX, ARAP_STRAIN_WARN,
+                            ARAP_STATUSES)
+    assert [g[0] for g in ARAP_GUARANTEES] == [
+        "declared", "mesh", "handles", "rigidity",
+        "topology", "output"]
+    assert ARAP_STATUSES == ("completed", "failed")
+    assert ARAP_STRAIN_WARN == 0.20
+    assert ARAP_STRAIN_MAX == 0.45
+    assert ARAP_AREA_MAX == (0.55, 1.80)
+
+
+
 
 if __name__ == "__main__":
     import traceback

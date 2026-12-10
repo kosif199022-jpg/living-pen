@@ -554,6 +554,25 @@ __all__ = [
     "TEXTURE_ATLAS_MIN_SPRITES",
     "TEXTURE_ATLAS_OCCUPANCY_WARN",
     "TEXTURE_ATLAS_OCCUPANCY_MIN",
+    # ARAP deform gate (as-rigid-as-possible model, 2026-12-10).
+    "arap_grid_mesh",
+    "arap_deform",
+    "arap_plan",
+    "arap_check",
+    "arap_report",
+    "arap_text",
+    "arap_coverage",
+    "ARAP_GUARANTEES",
+    "ARAP_STATUSES",
+    "ARAP_MIN_VERTICES",
+    "ARAP_MIN_HANDLES",
+    "ARAP_HANDLE_TOL",
+    "ARAP_STRAIN_WARN",
+    "ARAP_STRAIN_MAX",
+    "ARAP_MEAN_STRAIN_WARN",
+    "ARAP_MEAN_STRAIN_MAX",
+    "ARAP_AREA_WARN",
+    "ARAP_AREA_MAX",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -15447,6 +15466,612 @@ def texture_atlas_coverage():
                  "job"}]}
 
 
+# --- ARAP deform gate (as-rigid-as-possible model, from scratch) -----
+# A mesh deformation is shippable only when it proves itself: film
+# and mesh declared; a real triangulated mesh (every vertex used,
+# no degenerate triangle); at least two handles, each honoured
+# exactly in the deformed positions; local rigidity measured off
+# the actual geometry (edge strain: max over 20% warns, over 45%
+# blocks; mean over 5% warns, over 12% blocks); no triangle flips
+# and area ratios stay sane (outside 0.75..1.35 warns, outside
+# 0.55..1.80 blocks); and the solve completed (unconverged warns).
+# arap_deform is a real local/global ARAP solver (per-vertex
+# rotation by SVD of the edge covariance, global Poisson solve
+# with pinned handles, iterated to convergence) so the Pen bends
+# a scarf/braid/coat mesh itself, not just judges a record.
+# alexwarth/as-rigid-as-possible-shape-manipulation's idea as
+# executable code + contract: model only, no code copied
+# (MIT, STUDIED 407). Distinct from squash_stretch.deform_point
+# (global axis scaling) and verify_rig_deformation (rig samples):
+# this solves handle-driven mesh deformation with rigidity proof.
+ARAP_GUARANTEES = (
+    ("declared", "the film and mesh are declared"),
+    ("mesh", "real triangulated mesh, every vertex used"),
+    ("handles", "at least two handles, honoured exactly"),
+    ("rigidity", "edge strain measured and bounded"),
+    ("topology", "no flipped triangles, area ratios sane"),
+    ("output", "the solve completed and converged"),
+)
+
+ARAP_STATUSES = ("completed", "failed")
+ARAP_MIN_VERTICES = 4
+ARAP_MIN_HANDLES = 2
+ARAP_HANDLE_TOL = 0.01
+ARAP_STRAIN_WARN = 0.20
+ARAP_STRAIN_MAX = 0.45
+ARAP_MEAN_STRAIN_WARN = 0.05
+ARAP_MEAN_STRAIN_MAX = 0.12
+ARAP_AREA_WARN = (0.75, 1.35)
+ARAP_AREA_MAX = (0.55, 1.80)
+
+
+def _arap_num(value):
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _arap_point(value):
+    if isinstance(value, (list, tuple)) and len(value) == 2:
+        x = _arap_num(value[0])
+        y = _arap_num(value[1])
+        if x is not None and y is not None:
+            return (x, y)
+    return None
+
+
+def arap_grid_mesh(cols, rows, dx=40.0, dy=40.0):
+    """A triangulated grid mesh: {"vertices", "triangles"}.
+    Vertex index is row * cols + col; each cell splits into
+    two triangles. Bad geometry raises ValueError."""
+    if not isinstance(cols, int) or not isinstance(rows, int) \
+            or cols < 2 or rows < 2:
+        raise ValueError("cols/rows ints >= 2")
+    dx = _arap_num(dx)
+    dy = _arap_num(dy)
+    if not dx or not dy or dx <= 0 or dy <= 0:
+        raise ValueError("dx/dy positive")
+    vertices = [[c * dx, r * dy]
+                for r in range(rows) for c in range(cols)]
+    triangles = []
+    for r in range(rows - 1):
+        for c in range(cols - 1):
+            a = r * cols + c
+            b = a + 1
+            d = a + cols
+            e = d + 1
+            triangles.append([a, b, e])
+            triangles.append([a, e, d])
+    return {"vertices": vertices, "triangles": triangles}
+
+
+def _arap_edges(triangles):
+    edges = set()
+    for tri in triangles:
+        a, b, c = tri
+        for i, j in ((a, b), (b, c), (c, a)):
+            edges.add((min(i, j), max(i, j)))
+    return sorted(edges)
+
+
+def arap_deform(vertices, triangles, handles, iterations=60):
+    """Deform a mesh as-rigid-as-possible (local/global ARAP,
+    from scratch). ``handles`` maps vertex index -> [x, y]
+    target (or is a list of {"vertex", "x", "y"}). Iterates
+    per-vertex best-fit rotations (SVD) against a global
+    Poisson solve with pinned handles until the largest move
+    is under 1e-9 or ``iterations`` runs out. Returns
+    {"positions", "iterations", "converged", "max_strain",
+    "mean_strain", "flipped", "area_ratio_min",
+    "area_ratio_max", "handle_error"}. Bad input raises."""
+    pts = [_arap_point(v) for v in (vertices or [])]
+    if len(pts) < ARAP_MIN_VERTICES or None in pts:
+        raise ValueError("vertices: >= %d [x, y] points"
+                         % ARAP_MIN_VERTICES)
+    n = len(pts)
+    tris = []
+    for tri in triangles or []:
+        if not isinstance(tri, (list, tuple)) \
+                or len(tri) != 3 \
+                or any(not isinstance(i, int)
+                       or isinstance(i, bool)
+                       or i < 0 or i >= n for i in tri) \
+                or len(set(tri)) != 3:
+            raise ValueError("triangles: index triples in range")
+        tris.append(tuple(tri))
+    if not tris:
+        raise ValueError("triangles: at least one")
+    pinned = {}
+    if isinstance(handles, dict):
+        items = [(k, v) for k, v in handles.items()]
+    else:
+        items = [(h.get("vertex"), [h.get("x"), h.get("y")])
+                 if isinstance(h, dict) else (None, None)
+                 for h in (handles or [])]
+    for vertex, target in items:
+        point = _arap_point(target)
+        if not isinstance(vertex, int) \
+                or isinstance(vertex, bool) \
+                or vertex < 0 or vertex >= n or point is None:
+            raise ValueError("handles: vertex index -> [x, y]")
+        pinned[vertex] = point
+    if len(pinned) < ARAP_MIN_HANDLES:
+        raise ValueError("handles: at least %d pinned vertices"
+                         % ARAP_MIN_HANDLES)
+    if not isinstance(iterations, int) or iterations < 1:
+        raise ValueError("iterations: int >= 1")
+    rest = np.array(pts, dtype=float)
+    adjacency = [[] for _ in range(n)]
+    for i, j in _arap_edges(tris):
+        adjacency[i].append(j)
+        adjacency[j].append(i)
+    if any(not neighbours for neighbours in adjacency):
+        raise ValueError("every vertex must be used by a triangle")
+    system = np.zeros((n, n))
+    for i in range(n):
+        system[i, i] = len(adjacency[i])
+        for j in adjacency[i]:
+            system[i, j] -= 1.0
+    for vertex in pinned:
+        system[vertex, :] = 0.0
+        system[vertex, vertex] = 1.0
+    pos = rest.copy()
+    for vertex, target in pinned.items():
+        pos[vertex] = target
+    converged = False
+    used = 0
+    for used in range(1, iterations + 1):
+        rotations = []
+        for i in range(n):
+            cov = np.zeros((2, 2))
+            for j in adjacency[i]:
+                cov += np.outer(pos[i] - pos[j],
+                                rest[i] - rest[j])
+            u, _sv, vt = np.linalg.svd(cov)
+            rot = u @ vt
+            if np.linalg.det(rot) < 0:
+                u[:, -1] *= -1.0
+                rot = u @ vt
+            rotations.append(rot)
+        rhs = np.zeros((n, 2))
+        for i in range(n):
+            for j in adjacency[i]:
+                rhs[i] += 0.5 * (rotations[i] + rotations[j]) \
+                    @ (rest[i] - rest[j])
+        for vertex, target in pinned.items():
+            rhs[vertex] = target
+        new = np.linalg.solve(system, rhs)
+        delta = float(np.max(np.abs(new - pos)))
+        pos = new
+        if delta < 1e-9:
+            converged = True
+            break
+    stats = _arap_measure(pts, tris, [tuple(p) for p in pos],
+                          pinned)
+    stats.update({"positions": [[float(x), float(y)]
+                                 for x, y in pos],
+                  "iterations": used,
+                  "converged": converged})
+    return stats
+
+
+def _arap_measure(rest, tris, deformed, pinned):
+    """Strain/flip/area/handle facts measured off geometry."""
+    strains = []
+    for i, j in _arap_edges(tris):
+        rest_len = math.hypot(rest[i][0] - rest[j][0],
+                              rest[i][1] - rest[j][1])
+        if rest_len <= 0:
+            continue
+        new_len = math.hypot(deformed[i][0] - deformed[j][0],
+                             deformed[i][1] - deformed[j][1])
+        strains.append(abs(new_len / rest_len - 1.0))
+    ratios = []
+    flipped = 0
+    for a, b, c in tris:
+        rest_area = 0.5 * ((rest[b][0] - rest[a][0])
+                           * (rest[c][1] - rest[a][1])
+                           - (rest[b][1] - rest[a][1])
+                           * (rest[c][0] - rest[a][0]))
+        new_area = 0.5 * ((deformed[b][0] - deformed[a][0])
+                          * (deformed[c][1] - deformed[a][1])
+                          - (deformed[b][1] - deformed[a][1])
+                          * (deformed[c][0] - deformed[a][0]))
+        if rest_area == 0:
+            continue
+        ratio = new_area / rest_area
+        ratios.append(ratio)
+        if ratio <= 0:
+            flipped += 1
+    handle_error = 0.0
+    for vertex, target in pinned.items():
+        handle_error = max(
+            handle_error,
+            math.hypot(deformed[vertex][0] - target[0],
+                       deformed[vertex][1] - target[1]))
+    return {"max_strain": max(strains) if strains else None,
+            "mean_strain": (sum(strains) / len(strains)
+                            if strains else None),
+            "flipped": flipped,
+            "area_ratio_min": min(ratios) if ratios else None,
+            "area_ratio_max": max(ratios) if ratios else None,
+            "handle_error": handle_error,
+            "edge_count": len(strains),
+            "triangle_count": len(tris)}
+
+
+def _arap_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    mesh = d.get("mesh") if isinstance(d.get("mesh"), dict) else {}
+    measured = d.get("measured") \
+        if isinstance(d.get("measured"), dict) else {}
+    film_ok = bool(str(film.get("name", "") or "").strip())
+    if not film_ok:
+        add("arap-no-film", "error",
+            "no film name is declared",
+            "name the film this deformation belongs to",
+            "declared")
+    name_ok = bool(str(mesh.get("name", "") or "").strip())
+    if not name_ok:
+        add("arap-no-name", "error",
+            "no mesh name is declared",
+            "name the mesh so shots can cite it", "declared")
+    raw_vertices = mesh.get("vertices") \
+        if isinstance(mesh.get("vertices"), list) else []
+    vertices = [_arap_point(v) for v in raw_vertices]
+    vertices_ok = len(vertices) >= ARAP_MIN_VERTICES \
+        and None not in vertices
+    if not vertices_ok:
+        add("arap-bad-vertices", "error",
+            "%d vertex(es) or a non-[x, y] point, need >= %d"
+            % (len(vertices), ARAP_MIN_VERTICES),
+            "declare the real rest-pose vertices", "mesh")
+    n = len(vertices)
+    raw_tris = mesh.get("triangles") \
+        if isinstance(mesh.get("triangles"), list) else []
+    tris = []
+    tris_ok = bool(raw_tris)
+    used = set()
+    for tri in raw_tris:
+        if not isinstance(tri, (list, tuple)) or len(tri) != 3 \
+                or any(not isinstance(i, int)
+                       or isinstance(i, bool)
+                       or i < 0 or i >= n for i in tri) \
+                or len(set(tri)) != 3:
+            tris_ok = False
+            continue
+        a, b, c = tri
+        if vertices_ok:
+            area = 0.5 * ((vertices[b][0] - vertices[a][0])
+                          * (vertices[c][1] - vertices[a][1])
+                          - (vertices[b][1] - vertices[a][1])
+                          * (vertices[c][0] - vertices[a][0]))
+            if area == 0:
+                tris_ok = False
+                continue
+        tris.append(tuple(tri))
+        used.update(tri)
+    if not tris_ok:
+        add("arap-bad-triangles", "error",
+            "a triangle is out of range, repeated or degenerate",
+            "every triangle three distinct in-range vertices "
+            "with real area", "mesh")
+    isolated = sorted(set(range(n)) - used) if vertices_ok else []
+    if isolated:
+        add("arap-isolated-vertex", "error",
+            "vertex(es) %s used by no triangle" % (isolated,),
+            "triangulate every vertex or drop it", "mesh")
+    raw_handles = d.get("handles") \
+        if isinstance(d.get("handles"), list) else []
+    pinned = {}
+    handles_ok = len(raw_handles) >= ARAP_MIN_HANDLES
+    for h in raw_handles:
+        h = h if isinstance(h, dict) else {}
+        vertex = h.get("vertex")
+        target = _arap_point([h.get("x"), h.get("y")])
+        if not isinstance(vertex, int) \
+                or isinstance(vertex, bool) \
+                or vertex < 0 or vertex >= n \
+                or target is None or vertex in pinned:
+            handles_ok = False
+            continue
+        pinned[vertex] = target
+    if not handles_ok:
+        add("arap-bad-handles", "error",
+            "handles must pin >= %d distinct in-range vertices "
+            "to [x, y] targets" % ARAP_MIN_HANDLES,
+            "pin the anchor and the moving handle", "handles")
+    raw_deformed = d.get("deformed") \
+        if isinstance(d.get("deformed"), list) else []
+    deformed = [_arap_point(p) for p in raw_deformed]
+    deformed_ok = vertices_ok and len(deformed) == n \
+        and None not in deformed
+    if not deformed_ok:
+        add("arap-bad-deformed", "error",
+            "deformed positions do not match the %d vertices"
+            % n,
+            "ship one [x, y] per vertex, in order", "handles")
+    facts = {"vertex_count": n, "triangle_count": len(tris),
+             "handle_count": len(pinned),
+             "max_strain": None, "mean_strain": None,
+             "flipped": None, "area_ratio_min": None,
+             "area_ratio_max": None, "handle_error": None}
+    rigidity_ok = False
+    topology_ok = False
+    honoured_ok = False
+    if deformed_ok and tris and pinned:
+        facts.update(_arap_measure(vertices, tris, deformed,
+                                   pinned))
+        honoured_ok = facts["handle_error"] <= ARAP_HANDLE_TOL
+        if not honoured_ok:
+            add("arap-handle-not-honoured", "error",
+                "a handle sits %.3fpx from its target"
+                % facts["handle_error"],
+                "pinned vertices land exactly on their targets",
+                "handles")
+        rigidity_ok = True
+        if facts["max_strain"] > ARAP_STRAIN_MAX:
+            rigidity_ok = False
+            add("arap-strain-high", "error",
+                "worst edge strain %.1f%%, over %.0f%%: the "
+                "mesh stretches like rubber"
+                % (facts["max_strain"] * 100,
+                   ARAP_STRAIN_MAX * 100),
+                "add handles or soften the move", "rigidity")
+        elif facts["max_strain"] > ARAP_STRAIN_WARN:
+            rigidity_ok = False
+            add("arap-strain-thin", "warning",
+                "worst edge strain %.1f%%, over %.0f%%"
+                % (facts["max_strain"] * 100,
+                   ARAP_STRAIN_WARN * 100),
+                "watch the tightest edge for stretching",
+                "rigidity")
+        if facts["mean_strain"] > ARAP_MEAN_STRAIN_MAX:
+            rigidity_ok = False
+            add("arap-mean-strain-high", "error",
+                "mean edge strain %.1f%%, over %.0f%%"
+                % (facts["mean_strain"] * 100,
+                   ARAP_MEAN_STRAIN_MAX * 100),
+                "the whole mesh is deforming, not bending",
+                "rigidity")
+        elif facts["mean_strain"] > ARAP_MEAN_STRAIN_WARN:
+            rigidity_ok = False
+            add("arap-mean-strain-thin", "warning",
+                "mean edge strain %.1f%%, over %.0f%%"
+                % (facts["mean_strain"] * 100,
+                   ARAP_MEAN_STRAIN_WARN * 100),
+                "a gentler move keeps the cloth honest",
+                "rigidity")
+        topology_ok = True
+        if facts["flipped"]:
+            topology_ok = False
+            add("arap-triangle-flipped", "error",
+                "%d triangle(s) flipped inside-out"
+                % facts["flipped"],
+                "unfold the mesh; flipped triangles tear the "
+                "texture", "topology")
+        lo = facts["area_ratio_min"]
+        hi = facts["area_ratio_max"]
+        if lo is not None and (lo < ARAP_AREA_MAX[0]
+                               or hi > ARAP_AREA_MAX[1]):
+            topology_ok = False
+            add("arap-area-extreme", "error",
+                "triangle area ratios %.2f..%.2f, outside "
+                "%.2f..%.2f" % (lo, hi, ARAP_AREA_MAX[0],
+                                ARAP_AREA_MAX[1]),
+                "area must survive the bend", "topology")
+        elif lo is not None and (lo < ARAP_AREA_WARN[0]
+                                 or hi > ARAP_AREA_WARN[1]):
+            topology_ok = False
+            add("arap-area-thin", "warning",
+                "triangle area ratios %.2f..%.2f, outside "
+                "%.2f..%.2f" % (lo, hi, ARAP_AREA_WARN[0],
+                                ARAP_AREA_WARN[1]),
+                "watch for pinching or ballooning", "topology")
+    status = measured.get("status")
+    status_ok = status == "completed"
+    if status not in ARAP_STATUSES:
+        add("arap-status-unknown", "error",
+            "solve status %r is not one of %s"
+            % (status, ARAP_STATUSES),
+            "report completed or failed honestly", "output")
+    elif not status_ok:
+        add("arap-solve-failed", "error",
+            "the ARAP solve failed",
+            "fix the failure before shipping the deformation",
+            "output")
+    converged = bool(measured.get("converged"))
+    if status_ok and not converged:
+        add("arap-not-converged", "warning",
+            "the solve stopped before converging",
+            "run more iterations so the pose is settled",
+            "output")
+    complete = bool(film_ok and name_ok and vertices_ok
+                    and tris_ok and not isolated and handles_ok
+                    and deformed_ok and status_ok)
+    verified = bool(honoured_ok and rigidity_ok and topology_ok
+                    and converged)
+    return findings, complete, verified, facts
+
+
+def _arap_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("arap-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code "
+                "and a reason")
+        elif code not in raw_codes:
+            add("arap-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "deformation" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _arap_evaluate(d):
+    raw, complete, verified, facts = _arap_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _arap_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _arap_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("arap must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    mesh = d.get("mesh") if isinstance(d.get("mesh"), dict) else {}
+    measured = d.get("measured") \
+        if isinstance(d.get("measured"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "mesh": {"name": mesh.get("name"),
+                     "vertices": [list(v) if isinstance(
+                         v, (list, tuple)) else v
+                         for v in (mesh.get("vertices") or [])],
+                     "triangles": [list(t) if isinstance(
+                         t, (list, tuple)) else t
+                         for t in (mesh.get("triangles") or [])]},
+            "handles": [dict(h) if isinstance(h, dict) else {}
+                        for h in (d.get("handles") or [])],
+            "deformed": [list(p) if isinstance(
+                p, (list, tuple)) else p
+                for p in (d.get("deformed") or [])],
+            "measured": {"status": measured.get("status"),
+                         "iterations": measured.get("iterations"),
+                         "converged": bool(
+                             measured.get("converged"))},
+            "accepted": accepted}
+
+
+def arap_plan(d):
+    """Plan the ARAP deform gate for one deformed mesh
+    (as-rigid-as-possible model — model only, no code copied).
+
+    ``d`` is a dict: {"film": {"name"}, "mesh": {"name",
+    "vertices", "triangles"}, "handles": [{"vertex", "x",
+    "y"}], "deformed": [[x, y], ...], "measured": {"status",
+    "iterations", "converged"}, "accepted": [...]}. Use
+    :func:`arap_deform` to produce the deformed positions.
+    ``arap_ready`` needs zero errors AND completeness AND
+    verification (handles honoured, strain bounded, no flips,
+    area sane, converged)."""
+    normalised = _arap_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _arap_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "arap", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "arap_ready": errors == 0 and complete and verified,
+        "complete": complete,
+        "arap_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def arap_check(plan):
+    """Validate an :func:`arap_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) or plan.get("kind") != "arap":
+        raise ValueError("not an arap_plan dict")
+    findings, waived, complete, verified, facts = \
+        _arap_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "arap_ready": errors == 0 and complete and verified,
+            "complete": complete,
+            "arap_verified": verified, "facts": facts,
+            "coverage": arap_coverage()}
+
+
+def arap_report(plan):
+    """Gate result + per-code counts for one deformation."""
+    result = arap_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = arap_text(plan)
+    return result
+
+
+def arap_text(plan):
+    """One-line summary + one line per finding."""
+    result = arap_check(plan)
+    lines = ["arap: %d error(s), %d warning(s), "
+             "arap_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["arap_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def arap_coverage():
+    """The six ARAP guarantees, all enforced, plus the honest
+    pipeline coverage: arap_deform really solves (local/global
+    ARAP), and the gate judges the result."""
+    return {"total": len(ARAP_GUARANTEES),
+            "enforced": len(ARAP_GUARANTEES),
+            "guarantees": [g[0] for g in ARAP_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and mesh declared"},
+                {"stage": "mesh", "status": "covered",
+                 "note": "triangulation judged"},
+                {"stage": "handles", "status": "covered",
+                 "note": "pins honoured exactly"},
+                {"stage": "rigidity", "status": "covered",
+                 "note": "edge strain measured"},
+                {"stage": "topology", "status": "covered",
+                 "note": "flips and area judged"},
+                {"stage": "output", "status": "covered",
+                 "note": "solve status judged"},
+                {"stage": "solve", "status": "covered",
+                 "note": "arap_deform solves for real"},
+                {"stage": "render", "status": "new",
+                 "note": "texturing the mesh is the "
+                 "renderer's job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -15487,7 +16112,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      palette=None,
                      stitch=None,
                      svg_export=None,
-                     texture_atlas=None):
+                     texture_atlas=None,
+                     arap=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -16642,6 +17268,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if arap is not None:
+        bundle = arap
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "arap must be a dict with a plan")
+        for finding in arap_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "arap", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -16687,7 +17325,8 @@ def check_report(board, layers=(), shot_tests=None,
                  palette=None,
                  stitch=None,
                  svg_export=None,
-                 texture_atlas=None) -> dict:
+                 texture_atlas=None,
+                 arap=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -16748,7 +17387,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 palette=palette,
                                 stitch=stitch,
                                 svg_export=svg_export,
-                                texture_atlas=texture_atlas)
+                                texture_atlas=texture_atlas,
+                                arap=arap)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
