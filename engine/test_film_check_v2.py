@@ -19681,9 +19681,9 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 83
+    assert src.count("return _gate_report(") == 84
     assert src.count('by_code[f["code"]]') == 1
-    assert src.count("\n") < 53000
+    assert src.count("\n") < 54000
 
 
 def test_gate_report_deadcode_clean():
@@ -20486,6 +20486,196 @@ def test_gridinspect_wired_check_report():
             "gridinspect must be a dict with a plan",
             check_report, _rel_board(),
             gridinspect={"text": "x"})
+
+
+# --- workflow describe-logic gate (2026-12-10) ---------------------------
+from film_check import (flowdesc_compile,
+                        flowdesc_png_bytes,
+                        flowdesc_svg_text,
+                        flowdesc_plan,
+                        flowdesc_check,
+                        flowdesc_report,
+                        flowdesc_text)
+
+
+def _flowdesc_nodes_t():
+    return [
+        {"id": "brief", "kind": "card", "role": "start",
+         "label": "Brief", "x": 0, "y": 0},
+        {"id": "shots", "kind": "card", "role": "step",
+         "label": "Shots", "x": 200, "y": 0},
+        {"id": "ok", "kind": "shape", "role": "decision",
+         "label": "Approved?", "x": 400, "y": 0},
+        {"id": "render", "kind": "card", "role": "step",
+         "label": "Render", "x": 600, "y": 0},
+        {"id": "revise", "kind": "sticky", "role": "step",
+         "label": "Revise", "x": 600, "y": 160},
+        {"id": "publish", "kind": "card", "role": "end",
+         "label": "Publish", "x": 800, "y": 80}]
+
+
+def _flowdesc_edges_t():
+    return [{"from": "brief", "to": "shots"},
+            {"from": "shots", "to": "ok"},
+            {"from": "ok", "to": "render", "label": "yes"},
+            {"from": "ok", "to": "revise", "label": "no"},
+            {"from": "render", "to": "publish"},
+            {"from": "revise", "to": "publish"}]
+
+
+def _flowdesc_good_t(**over):
+    bundle = {"film": {"name": "dawn-flow"},
+              "licence": "MIT",
+              "nodes": _flowdesc_nodes_t(),
+              "edges": _flowdesc_edges_t(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = flowdesc_compile(
+            bundle["nodes"], bundle.get("edges"))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_flowdesc_compile_numbers_flow():
+    req = flowdesc_compile(_flowdesc_nodes_t(),
+                           _flowdesc_edges_t())
+    assert [s["id"] for s in req["steps"]] == [
+        "brief", "shots", "ok", "render", "revise",
+        "publish"]
+    assert req["steps"][0]["text"].startswith(
+        "1. [start] Brief")
+    assert "revise (no)" in req["steps"][2]["text"]
+    assert req["stats"]["longest_path"] == [
+        "brief", "shots", "ok", "render", "publish"]
+    assert req["stats"]["max_depth"] == 4
+    assert req["sha256"] == flowdesc_compile(
+        _flowdesc_nodes_t(),
+        _flowdesc_edges_t())["sha256"]
+
+
+def test_flowdesc_cycle_named_not_numbered():
+    edges = _flowdesc_edges_t() + [
+        {"from": "publish", "to": "shots"}]
+    req = flowdesc_compile(_flowdesc_nodes_t(), edges)
+    assert req["stats"]["in_cycle"] == [
+        "ok", "publish", "render", "revise", "shots"]
+    assert [s["id"] for s in req["steps"]] == ["brief"]
+
+
+def test_flowdesc_gaps_measured():
+    nodes = _flowdesc_nodes_t() + [
+        {"id": "lost", "kind": "sticky", "role": "step",
+         "label": "Render", "x": 0, "y": 300},
+        {"id": "blank", "kind": "note", "role": "note",
+         "label": "", "x": 200, "y": 300}]
+    req = flowdesc_compile(nodes, _flowdesc_edges_t())
+    assert req["stats"]["orphans"] == ["lost"]
+    assert req["stats"]["dead_ends"] == ["lost"]
+    assert req["stats"]["duplicate_labels"] == {
+        "render": ["render", "lost"]}
+    assert req["stats"]["unlabelled"] == ["blank"]
+
+
+def test_flowdesc_decision_gap_measured():
+    edges = [e for e in _flowdesc_edges_t()
+             if e.get("label") != "no"]
+    req = flowdesc_compile(_flowdesc_nodes_t(), edges)
+    assert req["stats"]["decision_gaps"] == ["ok"]
+    assert req["stats"]["unreachable"] == ["revise"]
+
+
+def test_flowdesc_invalid_inputs_raise():
+    dup = _flowdesc_nodes_t() + [
+        dict(_flowdesc_nodes_t()[0])]
+    _raises(ValueError, "node ids unique",
+            flowdesc_compile, dup, _flowdesc_edges_t())
+    _raises(ValueError, "unknown node",
+            flowdesc_compile, _flowdesc_nodes_t(),
+            [{"from": "brief", "to": "ghost"}])
+    _raises(ValueError, "self-loop",
+            flowdesc_compile, _flowdesc_nodes_t(),
+            [{"from": "brief", "to": "brief"}])
+    bad_role = _flowdesc_nodes_t()
+    bad_role[0] = dict(bad_role[0], role="boss")
+    _raises(ValueError, "role",
+            flowdesc_compile, bad_role,
+            _flowdesc_edges_t())
+
+
+def test_flowdesc_svg_and_png():
+    svg = flowdesc_svg_text(_flowdesc_nodes_t(),
+                            _flowdesc_edges_t())
+    assert svg.startswith("<svg")
+    assert "1. Brief" in svg and "yes" in svg
+    png = flowdesc_png_bytes(_flowdesc_nodes_t(),
+                             _flowdesc_edges_t())
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert png == flowdesc_png_bytes(
+        _flowdesc_nodes_t(), _flowdesc_edges_t())
+
+
+def test_flowdesc_good_ships_bad_blocks_warn():
+    good = flowdesc_check(flowdesc_plan(
+        _flowdesc_good_t()))
+    assert good["ok"] and good["warnings"] == 0
+    assert good["flowdesc_ready"] is True
+    assert good["coverage"]["total"] == 6
+    edges = [e for e in _flowdesc_edges_t()
+             if e.get("label") != "no"]
+    bad = flowdesc_check(flowdesc_plan(
+        _flowdesc_good_t(licence="GPL-3.0",
+                         edges=edges)))
+    assert bad["errors"] == 2
+    assert bad["flowdesc_ready"] is False
+    nodes = _flowdesc_nodes_t() + [
+        {"id": "blank", "kind": "note", "role": "note",
+         "label": "", "x": 0, "y": 300}]
+    warn = flowdesc_check(flowdesc_plan(
+        _flowdesc_good_t(nodes=nodes)))
+    assert warn["ok"]
+    assert {f["code"] for f in warn["findings"]} == \
+        {"flowdesc-unlabelled"}
+
+
+def test_flowdesc_cycle_blocks():
+    edges = _flowdesc_edges_t() + [
+        {"from": "publish", "to": "shots"}]
+    result = flowdesc_check(flowdesc_plan(
+        _flowdesc_good_t(edges=edges)))
+    assert not result["ok"]
+    assert "flowdesc-cycle" in \
+        {f["code"] for f in result["findings"]}
+
+
+def test_flowdesc_tampered_rendered_blocks():
+    bundle = _flowdesc_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                              steps=[])
+    result = flowdesc_check(flowdesc_plan(bundle))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "flowdesc-rendered-mismatch"
+
+
+def test_flowdesc_wired_check_report():
+    good = {"plan": flowdesc_plan(_flowdesc_good_t())}
+    wired = check_report(_rel_board(), flowdesc=good)
+    assert wired["passed"] and wired["errors"] == 0
+    bad = {"plan": flowdesc_plan(
+        _flowdesc_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), flowdesc=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "flowdesc"
+               for f in wired["findings"])
+    assert flowdesc_report(good["plan"])["by_code"] == {}
+    assert "SHIPS" in flowdesc_text(good["plan"])
+    _raises(ValueError,
+            "flowdesc must be a dict with a plan",
+            check_report, _rel_board(),
+            flowdesc={"text": "x"})
+
 
 
 

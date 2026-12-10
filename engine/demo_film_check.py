@@ -623,6 +623,14 @@ from film_check import (
     gridinspect_report,
     gridinspect_text,
     GRIDINSPECT_GUARANTEES,
+    flowdesc_compile,
+    flowdesc_png_bytes,
+    flowdesc_svg_text,
+    flowdesc_plan,
+    flowdesc_check,
+    flowdesc_report,
+    flowdesc_text,
+    FLOWDESC_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -16114,6 +16122,86 @@ def _draw_gridinspect_sheet(good):
     return img
 
 
+def _flowdesc_nodes_demo():
+    return [
+        {"id": "brief", "kind": "card", "role": "start",
+         "label": "Brief", "x": 0, "y": 0},
+        {"id": "shots", "kind": "card", "role": "step",
+         "label": "Shots", "x": 200, "y": 0},
+        {"id": "ok", "kind": "shape", "role": "decision",
+         "label": "Approved?", "x": 400, "y": 0},
+        {"id": "render", "kind": "card", "role": "step",
+         "label": "Render", "x": 600, "y": 0},
+        {"id": "revise", "kind": "sticky", "role": "step",
+         "label": "Revise", "x": 600, "y": 160},
+        {"id": "publish", "kind": "card", "role": "end",
+         "label": "Publish", "x": 800, "y": 80}]
+
+
+def _flowdesc_edges_demo():
+    return [{"from": "brief", "to": "shots"},
+            {"from": "shots", "to": "ok"},
+            {"from": "ok", "to": "render", "label": "yes"},
+            {"from": "ok", "to": "revise", "label": "no"},
+            {"from": "render", "to": "publish"},
+            {"from": "revise", "to": "publish"}]
+
+
+def _flowdesc_bundle(**over):
+    bundle = {"film": {"name": "dawn-flow"},
+              "licence": "MIT",
+              "nodes": _flowdesc_nodes_demo(),
+              "edges": _flowdesc_edges_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = flowdesc_compile(
+            bundle["nodes"], bundle.get("edges"))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_flowdesc():
+    """Brief to Publish, decision branched: ships."""
+    return {"plan": flowdesc_plan(_flowdesc_bundle())}
+
+
+def bad_flowdesc():
+    """GPL + decision loses its no-branch: blocks."""
+    edges = [e for e in _flowdesc_edges_demo()
+             if e.get("label") != "no"]
+    return {"plan": flowdesc_plan(_flowdesc_bundle(
+        licence="GPL-3.0", edges=edges))}
+
+
+def warn_flowdesc():
+    """An unlabelled note joins: warns, still ships."""
+    nodes = _flowdesc_nodes_demo() + [
+        {"id": "blank", "kind": "note", "role": "note",
+         "label": "", "x": 0, "y": 300}]
+    return {"plan": flowdesc_plan(
+        _flowdesc_bundle(nodes=nodes))}
+
+
+def _draw_flowdesc_sheet(good):
+    """Numbered-flow sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(flowdesc_png_bytes(
+        _flowdesc_nodes_demo(),
+        _flowdesc_edges_demo())))
+    width, height = 960, 760
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 560
+    for name, text in FLOWDESC_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -23467,7 +23555,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 83
+    assert _fc_src.count("return _gate_report(") == 84
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -23673,6 +23761,53 @@ def main():
         OUT_DIR, "film_gridinspect_sheet.png")
     gi_sheet_img.save(gi_sheet_path)
     print("gridinspect sheet:", gi_sheet_path)
+    # 118. Workflow describe-logic gate: numbered flow.
+    fd_good = good_flowdesc()
+    fd_bad = bad_flowdesc()
+    fd_warn = warn_flowdesc()
+    for label, bundle in (("good", fd_good),
+                          ("bad", fd_bad),
+                          ("warn", fd_warn)):
+        print("flowdesc", label,
+              flowdesc_text(bundle["plan"]).splitlines()[0])
+    assert flowdesc_check(fd_good["plan"])["ok"]
+    assert flowdesc_check(fd_good["plan"])["warnings"] == 0
+    assert flowdesc_check(fd_bad["plan"])["errors"] == 2
+    assert flowdesc_check(fd_warn["plan"])["ok"]
+    fd_rendered = fd_good["plan"]["rendered"]
+    assert fd_rendered["stats"]["numbered"] == 6
+    assert fd_rendered["stats"]["longest_path"] == [
+        "brief", "shots", "ok", "render", "publish"]
+    print(fd_rendered["flow_text"])
+    fd_reports = {
+        "good": flowdesc_report(fd_good["plan"]),
+        "bad": flowdesc_report(fd_bad["plan"]),
+        "warn": flowdesc_report(fd_warn["plan"]),
+    }
+    fd_report_path = os.path.join(
+        OUT_DIR, "film_flowdesc_report.json")
+    with open(fd_report_path, "w", encoding="utf-8") as fh:
+        json.dump(fd_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("flowdesc report:", fd_report_path)
+    fd_flow_path = os.path.join(
+        OUT_DIR, "film_flowdesc_flow.json")
+    with open(fd_flow_path, "w", encoding="utf-8") as fh:
+        json.dump(fd_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("flowdesc flow:", fd_flow_path)
+    fd_svg_path = os.path.join(
+        OUT_DIR, "film_flowdesc_dawn.svg")
+    with open(fd_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(flowdesc_svg_text(
+            _flowdesc_nodes_demo(),
+            _flowdesc_edges_demo()))
+    print("flowdesc svg:", fd_svg_path)
+    fd_sheet_img = _draw_flowdesc_sheet(fd_good)
+    fd_sheet_path = os.path.join(
+        OUT_DIR, "film_flowdesc_sheet.png")
+    fd_sheet_img.save(fd_sheet_path)
+    print("flowdesc sheet:", fd_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
