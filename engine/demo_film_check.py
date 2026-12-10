@@ -387,6 +387,12 @@ from film_check import (
     avsync_report,
     avsync_text,
     AVSYNC_GUARANTEES,
+    arabic_dedupe_index,
+    foldkey_plan,
+    foldkey_check,
+    foldkey_report,
+    foldkey_text,
+    FOLDKEY_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -12327,6 +12333,137 @@ def _draw_avsync_sheet(good, bad):
             y += 22
     return sheet_img
 
+_FOLDKEY_ITEMS = [
+    {"id": "dua-001",
+     "text": "اللَّهُمَّ اشْرَحْ لِي صَدْرِي وَيَسِّرْ لِي أَمْرِي"},
+    {"id": "dua-002",
+     "text": "اللهم اشرح لي صدري ويسر لي امري"},
+    {"id": "dua-003",
+     "text": "يا رب ارزقني راحة البال وطمأنينة القلب"},
+    {"id": "dua-004",
+     "text": "يا رب ارزقنى راحه البال وطمأنينه القلب!"},
+    {"id": "dua-005",
+     "text": "اللهم اغفر لي ولوالدي وللمؤمنين يوم يقوم الحساب"},
+    {"id": "dua-006",
+     "text": "سبحان الله وبحمده سبحان الله العظيم"},
+    {"id": "dua-007",
+     "text": "حسبي الله لا إله إلا هو عليه توكلت"},
+    {"id": "dua-008",
+     "text": "اللهم إني أسألك العفو والعافية في الدنيا والآخرة"},
+]
+
+
+def _foldkey_bundle(items=None, measured=None, film=None,
+                    source=None, threshold=0.90):
+    items = _FOLDKEY_ITEMS if items is None else items
+    if measured is None:
+        measured = arabic_dedupe_index(items, threshold)
+    return {"film": film or {"name": "dua-corpus-v1"},
+            "source": ("reel captions 2026-12-10"
+                       if source is None else source),
+            "items": items,
+            "near_threshold": threshold,
+            "measured": measured,
+            "status": measured.get("status"),
+            "accepted": []}
+
+
+def good_foldkey():
+    """8 duas, 2 folded-key duplicates (vocalised twin,
+    ة/ه + ى/ي twin), 6 unique, no near pairs. SHIPS."""
+    return {"plan": foldkey_plan(_foldkey_bundle())}
+
+
+def bad_foldkey():
+    """Seven errors: film/source undeclared, loose
+    threshold, tampered groups, mutated display,
+    tampered sha, failed."""
+    measured = copy.deepcopy(arabic_dedupe_index(
+        _FOLDKEY_ITEMS, 0.60))
+    measured["groups"] = []
+    measured["entries"][0]["display"] = "edited"
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    return {"plan": foldkey_plan(_foldkey_bundle(
+        measured=measured, film={"name": ""}, source="",
+        threshold=0.60))}
+
+
+def warn_foldkey():
+    """Two warnings, still ships: one near pair (same
+    dua + one word) and a loose-ish 0.75 threshold."""
+    items = _FOLDKEY_ITEMS[:6] + [
+        {"id": "dua-009",
+         "text": "اللهم اشرح لي صدري ويسر لي امري دائما"}]
+    return {"plan": foldkey_plan(_foldkey_bundle(
+        items=items, threshold=0.75))}
+
+
+def _draw_foldkey_sheet(good, bad):
+    """Group bars (representative + members) + checklist,
+    good vs bad. Ids only: display text is Arabic and
+    stays in the JSON proof byte-identical."""
+    panel_w, panel_h = 540, 760
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        plan = bundle["plan"]
+        tx = x0 + 40
+        derived = arabic_dedupe_index(
+            plan["items"], plan["near_threshold"])
+        y = 84
+        d.text((tx, y),
+               "items %d  unique %d  duplicates %d"
+               % (derived["item_count"],
+                  derived["unique_count"],
+                  derived["duplicate_count"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "duplicate share %.0f%%  near pairs %d"
+               % (100 * derived["duplicate_share"],
+                  derived["near_pair_count"]),
+               fill=(40, 40, 40))
+        y += 36
+        for group in derived["groups"]:
+            members = group["member_ids"]
+            bar_w = 60 * len(members)
+            d.rectangle([tx, y, tx + bar_w, y + 18],
+                        fill=(46, 160, 67)
+                        if len(members) == 1
+                        else (200, 120, 20))
+            d.text((tx + bar_w + 10, y + 2),
+                   "%s x%d" % (group["representative_id"],
+                               len(members)),
+                   fill=(40, 40, 40))
+            y += 28
+        y += 10
+        result = foldkey_check(plan)
+        for name, _desc in FOLDKEY_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 22
+        y += 8
+        for f in result["findings"][:7]:
+            line = "[%s] %s" % (f["code"], f["message"])
+            d.text((tx, y), line[:80],
+                   fill=(120, 40, 30))
+            y += 22
+    return sheet_img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -17474,6 +17611,81 @@ def main():
         OUT_DIR, "film_avsync_sheet.png")
     av_sheet_img.save(av_sheet_path)
     print("avsync sheet:", av_sheet_path)
+    # Section 85: the folded-key dedupe gate
+    # (shamy-huruf model) -- 8 duas, vocalised and
+    # ة/ه twins fold to 6 unique SHIPS; undeclared,
+    # loose-threshold, tampered job blocks; near pair +
+    # loose threshold ship with warnings.
+    fk_good = good_foldkey()
+    fk_bad = bad_foldkey()
+    fk_warn = warn_foldkey()
+    print(foldkey_text(fk_good["plan"]))
+    print()
+    print(foldkey_text(fk_bad["plan"]))
+    print()
+    print(foldkey_text(fk_warn["plan"]))
+    print()
+    fk_good_result = foldkey_check(fk_good["plan"])
+    assert fk_good_result["ok"] is True
+    assert fk_good_result["warnings"] == 0
+    assert fk_good_result["foldkey_ready"] is True
+    assert fk_good_result["complete"] is True
+    assert fk_good_result["foldkey_verified"] is True
+    assert (fk_good_result["coverage"]["total"],
+            fk_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    fk_measured = fk_good["plan"]["measured"]
+    assert fk_measured["item_count"] == 8
+    assert fk_measured["unique_count"] == 6
+    assert fk_measured["duplicate_count"] == 2
+    assert fk_measured["duplicate_share"] == 0.25
+    assert fk_measured["near_pair_count"] == 0
+    assert fk_measured["entries"][1][
+        "representative_id"] == "dua-001"
+    assert fk_measured["entries"][0]["display"] == \
+        _FOLDKEY_ITEMS[0]["text"]
+    fk_bad_result = foldkey_check(fk_bad["plan"])
+    assert fk_bad_result["errors"] == 7, fk_bad_result
+    assert fk_bad_result["foldkey_ready"] is False
+    fk_warn_result = foldkey_check(fk_warn["plan"])
+    assert fk_warn_result["ok"] is True
+    assert fk_warn_result["warnings"] == 2, fk_warn_result
+    assert {f["code"] for f in fk_warn_result["findings"]} \
+        == {"foldkey-near-pairs",
+            "foldkey-threshold-noticeable"}
+    assert fk_warn_result["foldkey_ready"] is False
+    fk_wired = check_report(board, layers, foldkey=fk_good)
+    assert fk_wired["passed"] and fk_wired["errors"] == 0
+    fk_wired_bad = check_report(board, layers,
+                                foldkey=fk_bad)
+    assert not fk_wired_bad["passed"] \
+        and fk_wired_bad["errors"] == 7
+    assert all(f["rule"] == "foldkey"
+               for f in fk_wired_bad["findings"])
+    fk_reports = {
+        "good": foldkey_report(fk_good["plan"]),
+        "bad": foldkey_report(fk_bad["plan"]),
+        "warn": foldkey_report(fk_warn["plan"]),
+    }
+    fk_report_path = os.path.join(
+        OUT_DIR, "film_foldkey_report.json")
+    with open(fk_report_path, "w", encoding="utf-8") as fh:
+        json.dump(fk_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("foldkey report:", fk_report_path)
+    fk_index_path = os.path.join(
+        OUT_DIR, "film_foldkey_index.json")
+    with open(fk_index_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": fk_measured,
+                   "warn": fk_warn["plan"]["measured"],
+                   "bad": fk_bad["plan"]["measured"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("foldkey index:", fk_index_path)
+    fk_sheet_img = _draw_foldkey_sheet(fk_good, fk_bad)
+    fk_sheet_path = os.path.join(
+        OUT_DIR, "film_foldkey_sheet.png")
+    fk_sheet_img.save(fk_sheet_path)
+    print("foldkey sheet:", fk_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -17639,7 +17851,13 @@ def main():
                  cg_sheet_path,
                  dg_report_path,
                  dg_output_path,
-                 dg_sheet_path):
+                 dg_sheet_path,
+                 av_report_path,
+                 av_pairs_path,
+                 av_sheet_path,
+                 fk_report_path,
+                 fk_index_path,
+                 fk_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

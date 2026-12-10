@@ -923,6 +923,21 @@ __all__ = [
     "AVSYNC_DRIFT_MAX_MS_S",
     "AVSYNC_UNMATCHED_WARN",
     "AVSYNC_UNMATCHED_MAX",
+    # Folded-key dedupe gate (2026-12-10).
+    "arabic_fold_key",
+    "arabic_dedupe_index",
+    "foldkey_plan",
+    "foldkey_check",
+    "foldkey_report",
+    "foldkey_text",
+    "foldkey_coverage",
+    "FOLDKEY_GUARANTEES",
+    "FOLDKEY_STATUSES",
+    "FOLDKEY_NEAR_DEFAULT",
+    "FOLDKEY_NEAR_MIN",
+    "FOLDKEY_NEAR_WARN",
+    "FOLDKEY_DUP_SHARE_WARN",
+    "FOLDKEY_NEAR_PAIRS_WARN",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -29684,6 +29699,523 @@ def avsync_coverage():
                  "note": "output re-derived, sha"}]}
 
 
+# --- Folded-key dedupe gate (shamy-huruf model) ----------
+# A dua/lyric corpus collected from many reels repeats the
+# same text vocalised, unvocalised, with ة/ه, ى/ي, hamza
+# seats, tatweel and Arabic-Indic digits swapped.
+# arabic_fold (run 29) folds one text for matching;
+# arabic_dedupe_index extends it to a corpus: every item
+# gets a folded key (fold + punctuation/space collapse,
+# Latin lowered), exact-key items group under their first
+# occurrence as representative, near-duplicate
+# representatives are paired by token Jaccard, and the
+# display text of every item is carried byte-identical --
+# folding is a key, never an edit. The gate judges a
+# declared corpus + measured index: re-derived, at least
+# 2 items, no empty keys, near threshold not loose,
+# unresolved near pairs and duplicate share capped by
+# warning, sha pinned. shamy-huruf (STUDIED 669, MIT per
+# listing) folded-key idea as executable code + contract:
+# model only, no code copied.
+FOLDKEY_GUARANTEES = (
+    ("declared", "film, source, items declared"),
+    ("keys", "every item folds to a non-empty key"),
+    ("duplicates", "exact folded-key groups measured"),
+    ("near", "near-duplicate pairs surfaced, capped"),
+    ("display", "display text byte-identical, unedited"),
+    ("output", "output re-derived, sha pinned, done"),
+)
+FOLDKEY_STATUSES = ("completed", "failed")
+FOLDKEY_NEAR_DEFAULT = 0.90
+FOLDKEY_NEAR_MIN = 0.70
+FOLDKEY_NEAR_WARN = 0.80
+FOLDKEY_DUP_SHARE_WARN = 0.40
+FOLDKEY_NEAR_PAIRS_WARN = 3
+
+
+def arabic_fold_key(text, rules=None):
+    """Folded dedupe/search key for one Arabic text.
+
+    ``arabic_fold`` with all rules on, then Latin lowered,
+    punctuation/symbols turned to spaces and whitespace
+    collapsed -- so vocalisation, ة/ه, ى/ي, hamza seats,
+    tatweel, digit script and trailing punctuation never
+    split one dua into two corpus entries. The key is
+    for matching only; display text stays untouched."""
+    import unicodedata as _ud
+    folded = arabic_fold(text, rules)["folded"].lower()
+    chars = []
+    for ch in folded:
+        if ch.isalnum():
+            chars.append(ch)
+        elif _ud.category(ch)[0] in "PSZ":
+            chars.append(" ")
+        else:
+            chars.append(ch)
+    return " ".join("".join(chars).split())
+
+
+def _foldkey_items(items):
+    out, seen = [], set()
+    for i, item in enumerate(items or []):
+        if isinstance(item, dict):
+            item_id = item.get("id")
+            text = item.get("text", item.get("title"))
+        else:
+            item_id, text = None, item
+        if item_id is None:
+            item_id = "item-%04d" % (i + 1)
+        item_id = str(item_id)
+        if item_id in seen:
+            raise ValueError(
+                "duplicate item id %r" % item_id)
+        seen.add(item_id)
+        if text is None or not str(text).strip():
+            raise ValueError(
+                "item %r has no text" % item_id)
+        out.append({"id": item_id, "text": str(text)})
+    return out
+
+
+def arabic_dedupe_index(items,
+                        near_threshold=FOLDKEY_NEAR_DEFAULT,
+                        rules=None):
+    """Index a corpus by folded key; group exact repeats.
+
+    ``items`` are strings or ``{"id", "text"}`` dicts.
+    Returns per-item entries (id, display text verbatim,
+    folded key, representative id, is_duplicate), exact-
+    key groups (first occurrence represents), near pairs
+    between representatives whose token Jaccard reaches
+    ``near_threshold`` (surfaced for a human call, never
+    auto-merged), counts/shares and a sha256 pinning
+    items + threshold + groups. Duplicate ids, empty
+    texts, empty folded keys and a threshold outside
+    [0.5, 1.0] raise ValueError."""
+    import hashlib as _hashlib
+    import json as _json
+    near_threshold = float(near_threshold)
+    if not 0.5 <= near_threshold <= 1.0:
+        raise ValueError(
+            "near_threshold must be in [0.5, 1.0]")
+    parsed = _foldkey_items(items)
+    if not parsed:
+        raise ValueError("items must not be empty")
+    entries, groups, by_key = [], [], {}
+    for item in parsed:
+        key = arabic_fold_key(item["text"], rules)
+        if not key:
+            raise ValueError(
+                "item %r folds to an empty key"
+                % item["id"])
+        group = by_key.get(key)
+        if group is None:
+            group = {"key": key,
+                     "representative_id": item["id"],
+                     "member_ids": []}
+            by_key[key] = group
+            groups.append(group)
+        group["member_ids"].append(item["id"])
+        entries.append({
+            "id": item["id"], "display": item["text"],
+            "key": key,
+            "representative_id":
+                group["representative_id"],
+            "is_duplicate":
+                item["id"] != group["representative_id"]})
+    reps = [g for g in groups]
+    near_pairs = []
+    for a in range(len(reps)):
+        tokens_a = set(reps[a]["key"].split())
+        for b in range(a + 1, len(reps)):
+            tokens_b = set(reps[b]["key"].split())
+            union = tokens_a | tokens_b
+            jaccard = (len(tokens_a & tokens_b)
+                       / len(union)) if union else 0.0
+            if jaccard >= near_threshold:
+                near_pairs.append({
+                    "a": reps[a]["representative_id"],
+                    "b": reps[b]["representative_id"],
+                    "jaccard": round(jaccard, 6)})
+    near_pairs.sort(key=lambda p: (-p["jaccard"],
+                                   p["a"], p["b"]))
+    duplicates = sum(1 for e in entries
+                     if e["is_duplicate"])
+    measured = {
+        "status": "completed",
+        "near_threshold": near_threshold,
+        "item_count": len(entries),
+        "unique_count": len(groups),
+        "duplicate_count": duplicates,
+        "duplicate_share": round(
+            duplicates / len(entries), 6),
+        "multi_group_count": sum(
+            1 for g in groups
+            if len(g["member_ids"]) > 1),
+        "largest_group": max(
+            len(g["member_ids"]) for g in groups),
+        "near_pair_count": len(near_pairs),
+        "entries": entries,
+        "groups": groups,
+        "near_pairs": near_pairs,
+    }
+    canon = {"items": parsed,
+             "near_threshold": near_threshold,
+             "groups": [[g["key"], g["member_ids"]]
+                        for g in groups],
+             "near_pairs": [[p["a"], p["b"],
+                             p["jaccard"]]
+                            for p in near_pairs]}
+    measured["sha256"] = _hashlib.sha256(_json.dumps(
+        canon, ensure_ascii=False,
+        sort_keys=True).encode("utf-8")).hexdigest()
+    return measured
+
+
+def _foldkey_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) \
+        else {}
+    measured = measured if isinstance(measured, dict) \
+        else {}
+    if isinstance(source, dict):
+        label = source.get("label") or source.get("name")
+        items = d.get("items", source.get("items"))
+        threshold = d.get(
+            "near_threshold",
+            source.get("near_threshold"))
+    else:
+        label = source
+        items = d.get("items")
+        threshold = d.get("near_threshold")
+    if threshold is None:
+        threshold = FOLDKEY_NEAR_DEFAULT
+    complete = True
+    derived = None
+    if items:
+        try:
+            derived = arabic_dedupe_index(items, threshold)
+        except (ValueError, TypeError):
+            derived = None
+    facts = {
+        "item_count": derived["item_count"]
+        if derived else 0,
+        "unique_count": derived["unique_count"]
+        if derived else 0,
+        "duplicate_count": derived["duplicate_count"]
+        if derived else 0,
+        "duplicate_share": derived["duplicate_share"]
+        if derived else None,
+        "near_pair_count": derived["near_pair_count"]
+        if derived else 0,
+        "largest_group": derived["largest_group"]
+        if derived else 0,
+        "sha256": measured.get("sha256")}
+    if not str(film.get("name", "") or "").strip():
+        add("foldkey-film-undeclared", "error",
+            "film/corpus name not declared",
+            "declare film.name", "declared")
+        complete = False
+    if not str(label or "").strip():
+        add("foldkey-source-undeclared", "error",
+            "corpus source not declared",
+            "declare source (collection + date)",
+            "declared")
+        complete = False
+    if not items:
+        add("foldkey-items-undeclared", "error",
+            "no corpus items declared",
+            "declare items [{id, text}]", "declared")
+        complete = False
+    elif derived is None:
+        add("foldkey-invalid-input", "error",
+            "items invalid: duplicate id, empty text, "
+            "empty folded key or bad threshold",
+            "unique ids, real text, threshold in "
+            "[0.5, 1.0]", "keys")
+        complete = False
+    try:
+        threshold_f = float(threshold)
+    except (TypeError, ValueError):
+        threshold_f = -1.0
+    if 0 <= threshold_f < FOLDKEY_NEAR_MIN:
+        add("foldkey-threshold-loose", "error",
+            "near threshold %.2f merges unlike texts "
+            "by accident" % threshold_f,
+            "keep near_threshold >= %.2f"
+            % FOLDKEY_NEAR_MIN, "near")
+    elif threshold_f < FOLDKEY_NEAR_WARN:
+        add("foldkey-threshold-noticeable", "warning",
+            "near threshold %.2f is loose" % threshold_f,
+            "tighten toward %.2f" % FOLDKEY_NEAR_DEFAULT,
+            "near")
+    if derived is not None:
+        if derived["item_count"] < 2:
+            add("foldkey-too-few-items", "error",
+                "only %d item(s); dedupe cannot be "
+                "judged" % derived["item_count"],
+                "declare at least 2 items", "keys")
+        if measured.get("groups") != derived["groups"] \
+                or measured.get("unique_count") != \
+                derived["unique_count"]:
+            add("foldkey-measured-mismatch", "error",
+                "shipped index is not the folded-key "
+                "grouping of the declared items",
+                "ship arabic_dedupe_index(...) verbatim",
+                "output")
+        shipped_display = [
+            e.get("display") for e in
+            measured.get("entries", [])
+            if isinstance(e, dict)]
+        if shipped_display != [e["display"] for e in
+                               derived["entries"]]:
+            add("foldkey-display-mutated", "error",
+                "display text differs from the declared "
+                "items; folding must never edit display",
+                "carry original text byte-identical",
+                "display")
+        share = derived["duplicate_share"]
+        if share > FOLDKEY_DUP_SHARE_WARN:
+            add("foldkey-many-duplicates", "warning",
+                "%.0f%% of items are folded-key "
+                "duplicates (%d of %d)"
+                % (100 * share,
+                   derived["duplicate_count"],
+                   derived["item_count"]),
+                "publish representatives only",
+                "duplicates")
+        if derived["near_pair_count"] > \
+                FOLDKEY_NEAR_PAIRS_WARN:
+            add("foldkey-many-near-pairs", "warning",
+                "%d near-duplicate pair(s) await a "
+                "human call" % derived["near_pair_count"],
+                "resolve near pairs before publishing",
+                "near")
+        elif derived["near_pair_count"] > 0:
+            add("foldkey-near-pairs", "warning",
+                "%d near-duplicate pair(s) surfaced, "
+                "not auto-merged"
+                % derived["near_pair_count"],
+                "confirm each pair is truly distinct",
+                "near")
+        if measured.get("sha256") != derived["sha256"]:
+            add("foldkey-sha-mismatch", "error",
+                "sha256 does not pin items+groups",
+                "pin the exact shipped bundle", "output")
+            complete = False
+    statuses = []
+    for status in (d.get("status"),
+                   measured.get("status")):
+        if status is not None and status not in statuses:
+            statuses.append(status)
+    if not statuses:
+        statuses = [None]
+    for status in statuses:
+        if status not in FOLDKEY_STATUSES:
+            add("foldkey-status-unknown", "error",
+                "job status %r is not completed/failed"
+                % (status,),
+                "report the job status honestly",
+                "output")
+            complete = False
+        elif status == "failed":
+            add("foldkey-output-failed", "error",
+                "the dedupe index job failed",
+                "fix the job before shipping", "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _foldkey_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "foldkey-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with "
+                           "no reason" % (code,),
+                "hint": "accept only with exact code + "
+                        "reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "foldkey-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no "
+                           "finding" % (code,),
+                "hint": "accept only a finding actually "
+                        "raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _foldkey_evaluate(d):
+    raw, complete, verified, facts = \
+        _foldkey_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) \
+        else []
+    accepted = accepted if isinstance(accepted, list) \
+        else []
+    final, waived = _foldkey_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _foldkey_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("foldkey bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    source = d.get("source")
+    if isinstance(source, dict):
+        label = source.get("label") or source.get("name")
+        items = d.get("items", source.get("items"))
+        threshold = d.get(
+            "near_threshold",
+            source.get("near_threshold"))
+    else:
+        label = source
+        items = d.get("items")
+        threshold = d.get("near_threshold")
+    measured = dict(d.get("measured") or {})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": label,
+            "items": items,
+            "near_threshold": threshold,
+            "status": d.get("status",
+                            measured.get("status")),
+            "measured": measured,
+            "accepted": accepted}
+
+
+def foldkey_plan(d):
+    """Plan the folded-key dedupe gate (shamy-huruf
+    model -- model only, no code copied). ``d`` is
+    {"film": {"name"}, "source": <label>, "items":
+    [{"id", "text"}], "near_threshold": 0.90, "measured":
+    <arabic_dedupe_index output>, "status", "accepted":
+    [...]}. Ready needs zero errors AND completeness
+    AND verification (keys, groups, near pairs, display
+    and sha re-derived)."""
+    normalised = _foldkey_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _foldkey_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "foldkey", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "foldkey_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "foldkey_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def foldkey_check(plan):
+    """Validate a :func:`foldkey_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "foldkey":
+        raise ValueError("not a foldkey_plan dict")
+    findings, waived, complete, verified, facts = \
+        _foldkey_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "foldkey_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "foldkey_verified": verified,
+            "facts": facts,
+            "coverage": foldkey_coverage()}
+
+
+def foldkey_report(plan):
+    """Gate result + per-code counts for one job."""
+    result = foldkey_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = foldkey_text(plan)
+    return result
+
+
+def foldkey_text(plan):
+    """One-line summary + one line per finding."""
+    result = foldkey_check(plan)
+    lines = ["foldkey: %d error(s), %d warning(s), "
+             "foldkey_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["foldkey_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def foldkey_coverage():
+    """The six foldkey guarantees, all enforced, plus
+    honest pipeline coverage: arabic_dedupe_index keys,
+    groups and near-pairs a declared corpus; collecting
+    the corpus and judging near pairs stays human work,
+    never invented here."""
+    return {"total": len(FOLDKEY_GUARANTEES),
+            "enforced": len(FOLDKEY_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in FOLDKEY_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, source, items"},
+                {"stage": "keys", "status": "covered",
+                 "note": "folded key per item"},
+                {"stage": "duplicates",
+                 "status": "covered",
+                 "note": "exact-key groups, first wins"},
+                {"stage": "near", "status": "covered",
+                 "note": "Jaccard pairs surfaced"},
+                {"stage": "display", "status": "covered",
+                 "note": "original text byte-identical"},
+                {"stage": "output", "status": "covered",
+                 "note": "output re-derived, sha"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -29738,7 +30270,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      phoneme=None, handtime=None,
                      codeswitch=None, notation=None,
                      cueseg=None, diactag=None,
-                     avsync=None):
+                     avsync=None, foldkey=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -31227,6 +31759,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if foldkey is not None:
+        bundle = foldkey
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "foldkey must be a dict with a plan")
+        for finding in foldkey_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "foldkey", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -31286,7 +31831,7 @@ def check_report(board, layers=(), shot_tests=None,
                  phoneme=None, handtime=None,
                  codeswitch=None, notation=None,
                  cueseg=None, diactag=None,
-                     avsync=None) -> dict:
+                     avsync=None, foldkey=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -31370,7 +31915,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 codeswitch=codeswitch,
                                 notation=notation, cueseg=cueseg,
                                 diactag=diactag,
-                                avsync=avsync)
+                                avsync=avsync,
+                                foldkey=foldkey)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

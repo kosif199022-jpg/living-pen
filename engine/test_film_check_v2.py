@@ -13907,6 +13907,180 @@ def test_avsync_exports_and_wiring():
             avsync={"text": "x"})
 
 
+_FOLDKEY_ITEMS_T = [
+    {"id": "dua-001",
+     "text": "اللَّهُمَّ اشْرَحْ لِي صَدْرِي وَيَسِّرْ لِي أَمْرِي"},
+    {"id": "dua-002",
+     "text": "اللهم اشرح لي صدري ويسر لي امري"},
+    {"id": "dua-003",
+     "text": "يا رب ارزقني راحة البال وطمأنينة القلب"},
+    {"id": "dua-004",
+     "text": "يا رب ارزقنى راحه البال وطمأنينه القلب!"},
+    {"id": "dua-005",
+     "text": "اللهم اغفر لي ولوالدي وللمؤمنين"},
+    {"id": "dua-006",
+     "text": "سبحان الله وبحمده سبحان الله العظيم"},
+]
+
+
+def _foldkey_good_t(items=None, threshold=0.90, **over):
+    from film_check import arabic_dedupe_index
+    items = _FOLDKEY_ITEMS_T if items is None else items
+    bundle = {"film": {"name": "dua-corpus-v1"},
+              "source": "reel captions 2026-12-10",
+              "items": items,
+              "near_threshold": threshold,
+              "measured": arabic_dedupe_index(
+                  items, threshold),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    return bundle
+
+
+def test_foldkey_key_folds_variants():
+    from film_check import arabic_fold_key
+    assert arabic_fold_key(
+        "اللَّهُمَّ اشْرَحْ لِي صَدْرِي") == \
+        arabic_fold_key("اللهم اشرح لي صدري!")
+    assert arabic_fold_key("راحة ١٢٣") == \
+        arabic_fold_key("راحه 123")
+    assert arabic_fold_key("  يا   رب  ") == "يا رب"
+
+
+def test_foldkey_groups_exact_duplicates():
+    from film_check import arabic_dedupe_index
+    index = arabic_dedupe_index(_FOLDKEY_ITEMS_T)
+    assert index["item_count"] == 6
+    assert index["unique_count"] == 4
+    assert index["duplicate_count"] == 2
+    assert index["multi_group_count"] == 2
+    assert index["largest_group"] == 2
+    assert index["entries"][1]["is_duplicate"] is True
+    assert index["entries"][1][
+        "representative_id"] == "dua-001"
+    assert index["entries"][0]["display"] == \
+        _FOLDKEY_ITEMS_T[0]["text"]
+
+
+def test_foldkey_near_pairs_surfaced_not_merged():
+    from film_check import arabic_dedupe_index
+    items = _FOLDKEY_ITEMS_T + [
+        {"id": "dua-007",
+         "text": "اللهم اشرح لي صدري ويسر لي امري دائما"}]
+    index = arabic_dedupe_index(items, 0.75)
+    assert index["near_pair_count"] == 1
+    pair = index["near_pairs"][0]
+    assert (pair["a"], pair["b"]) == ("dua-001", "dua-007")
+    assert pair["jaccard"] >= 0.75
+    assert index["unique_count"] == 5
+
+
+def test_foldkey_string_items_get_ids():
+    from film_check import arabic_dedupe_index
+    index = arabic_dedupe_index(
+        ["اللهم اشرح لي صدري", "اللهم اشرح لي صدري"])
+    assert [e["id"] for e in index["entries"]] == [
+        "item-0001", "item-0002"]
+    assert index["unique_count"] == 1
+
+
+def test_foldkey_input_validation():
+    from film_check import arabic_dedupe_index
+    _raises(ValueError, "duplicate item id",
+            arabic_dedupe_index,
+            [{"id": "a", "text": "يا رب"},
+             {"id": "a", "text": "يا رب"}])
+    _raises(ValueError, "has no text",
+            arabic_dedupe_index,
+            [{"id": "a", "text": "  "}])
+    _raises(ValueError, "empty key",
+            arabic_dedupe_index,
+            [{"id": "a", "text": "!!!"}])
+    _raises(ValueError, "near_threshold",
+            arabic_dedupe_index, _FOLDKEY_ITEMS_T, 0.4)
+    _raises(ValueError, "must not be empty",
+            arabic_dedupe_index, [])
+
+
+def test_foldkey_sha_stable_and_sensitive():
+    from film_check import arabic_dedupe_index
+    a = arabic_dedupe_index(_FOLDKEY_ITEMS_T)
+    b = arabic_dedupe_index(list(_FOLDKEY_ITEMS_T))
+    assert a["sha256"] == b["sha256"]
+    changed = [dict(x) for x in _FOLDKEY_ITEMS_T]
+    changed[4]["text"] = "اللهم اغفر لي ولوالدي فقط"
+    assert arabic_dedupe_index(
+        changed)["sha256"] != a["sha256"]
+
+
+def test_foldkey_good_ships_ready():
+    from film_check import foldkey_check, foldkey_plan
+    result = foldkey_check(foldkey_plan(_foldkey_good_t()))
+    assert result["ok"] is True
+    assert result["warnings"] == 0
+    assert result["foldkey_ready"] is True
+    assert result["foldkey_verified"] is True
+    assert result["facts"]["unique_count"] == 4
+
+
+def test_foldkey_bad_blocks_seven():
+    import copy as _copy
+    from film_check import (arabic_dedupe_index,
+                            foldkey_check, foldkey_plan)
+    measured = _copy.deepcopy(arabic_dedupe_index(
+        _FOLDKEY_ITEMS_T, 0.60))
+    measured["groups"] = []
+    measured["entries"][0]["display"] = "edited"
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    result = foldkey_check(foldkey_plan(_foldkey_good_t(
+        threshold=0.60, measured=measured,
+        film={"name": ""}, source="")))
+    codes = {f["code"] for f in result["findings"]}
+    assert result["errors"] == 7, result
+    assert "foldkey-threshold-loose" in codes
+    assert "foldkey-display-mutated" in codes
+    assert result["foldkey_ready"] is False
+
+
+def test_foldkey_warn_near_and_threshold():
+    from film_check import foldkey_check, foldkey_plan
+    items = _FOLDKEY_ITEMS_T + [
+        {"id": "dua-007",
+         "text": "اللهم اشرح لي صدري ويسر لي امري دائما"}]
+    result = foldkey_check(foldkey_plan(
+        _foldkey_good_t(items=items, threshold=0.75)))
+    assert result["ok"] is True
+    assert {f["code"] for f in result["findings"]} == {
+        "foldkey-near-pairs",
+        "foldkey-threshold-noticeable"}
+    assert result["foldkey_ready"] is False
+
+
+def test_foldkey_exports_and_wiring():
+    from film_check import (FOLDKEY_GUARANTEES,
+                            FOLDKEY_NEAR_DEFAULT,
+                            FOLDKEY_NEAR_MIN,
+                            FOLDKEY_STATUSES, foldkey_plan)
+    assert [g[0] for g in FOLDKEY_GUARANTEES] == [
+        "declared", "keys", "duplicates", "near",
+        "display", "output"]
+    assert FOLDKEY_STATUSES == ("completed", "failed")
+    assert FOLDKEY_NEAR_MIN < FOLDKEY_NEAR_DEFAULT
+    good = {"plan": foldkey_plan(_foldkey_good_t())}
+    report = check_report(_rel_board(), foldkey=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": foldkey_plan(_foldkey_good_t(
+        film={"name": ""}, source=""))}
+    wired = check_report(_rel_board(), foldkey=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "foldkey"
+               for f in wired["findings"])
+    _raises(ValueError, "foldkey must be a dict "
+            "with a plan", check_report, _rel_board(),
+            foldkey={"text": "x"})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
