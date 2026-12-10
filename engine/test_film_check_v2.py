@@ -8539,6 +8539,230 @@ def test_stitch_constants():
 
 
 
+def _svg_export_good():
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "svg": {"name": "rooftop-ornament",
+                "view_box": "0 0 200 200"},
+        "plugins": ["removeComments", "removeMetadata",
+                    "cleanupAttrs"],
+        "before": {"bytes": 1000, "elements": 18,
+                   "view_box": "0 0 200 200",
+                   "ids": ["gold", "crescent", "caption"],
+                   "referenced_ids": ["gold"],
+                   "texts": ["dua"]},
+        "after": {"bytes": 600, "elements": 14,
+                  "view_box": "0 0 200 200",
+                  "ids": ["gold", "crescent", "caption"],
+                  "referenced_ids": ["gold"],
+                  "texts": ["dua"]},
+        "measured": {"render_diff": 0.0,
+                     "status": "completed"},
+        "accepted": []}
+
+
+def _svg_export_bad():
+    d = _svg_export_good()
+    d["svg"]["name"] = ""
+    d["plugins"] = []
+    d["after"] = dict(d["after"], bytes=1050,
+                      view_box="0 0 100 100",
+                      ids=["crescent", "caption"],
+                      texts=[])
+    d["measured"] = {"render_diff": 9.0,
+                     "status": "completed"}
+    return d
+
+
+def _svg_export_warn():
+    d = _svg_export_good()
+    d["after"] = dict(d["after"], bytes=930)
+    d["measured"] = {"render_diff": 2.0,
+                     "status": "completed"}
+    return d
+
+
+def test_svg_export_good_ready():
+    from film_check import (svg_export_check,
+                            svg_export_coverage,
+                            svg_export_plan,
+                            svg_export_report,
+                            svg_export_text)
+    plan = svg_export_plan(_svg_export_good())
+    result = svg_export_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["ok"] is True
+    assert result["svg_export_ready"] is True
+    assert result["complete"] is True
+    assert result["svg_export_verified"] is True
+    assert result["facts"]["savings_fraction"] == 0.4
+    assert result["facts"]["bytes_saved"] == 400
+    assert svg_export_coverage()["total"] == 6
+    assert svg_export_report(plan)["by_code"] == {}
+    assert "svg_export_ready=True" in svg_export_text(plan)
+
+
+def test_svg_export_bad_blocks():
+    from film_check import svg_export_check, svg_export_plan
+    result = svg_export_check(svg_export_plan(_svg_export_bad()))
+    assert result["errors"] == 7
+    assert result["warnings"] == 0
+    assert result["ok"] is False
+    assert result["svg_export_ready"] is False
+    assert result["complete"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "svg-export-no-name", "svg-export-no-plugins",
+        "svg-export-no-savings", "svg-export-view-box-lost",
+        "svg-export-referenced-id-lost",
+        "svg-export-text-lost",
+        "svg-export-render-diff-high"}
+
+
+def test_svg_export_warn_ships_not_ready():
+    from film_check import svg_export_check, svg_export_plan
+    result = svg_export_check(
+        svg_export_plan(_svg_export_warn()))
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    assert result["ok"] is True
+    assert result["svg_export_ready"] is False
+    assert result["complete"] is True
+    assert result["svg_export_verified"] is False
+    assert [f["code"] for f in result["findings"]] == [
+        "svg-export-thin-savings",
+        "svg-export-render-diff-soft"]
+
+
+def test_svg_export_savings_fraction_exact():
+    from film_check import svg_export_savings_fraction
+    assert svg_export_savings_fraction(1000, 600) == 0.4
+    assert svg_export_savings_fraction(1000, 1000) == 0.0
+    assert svg_export_savings_fraction(1000, 1250) == -0.25
+    _raises(ValueError, "before positive",
+            svg_export_savings_fraction, 0, 10)
+
+
+def test_svg_export_view_box_forms():
+    from film_check import svg_export_check, svg_export_plan
+    d = _svg_export_good()
+    d["svg"]["view_box"] = [0, 0, 200, 200]
+    d["after"]["view_box"] = "0,0,200,200"
+    result = svg_export_check(svg_export_plan(d))
+    assert result["errors"] == 0
+    d["after"]["view_box"] = None
+    result = svg_export_check(svg_export_plan(d))
+    assert [f["code"] for f in result["findings"]] == [
+        "svg-export-view-box-lost"]
+
+
+def test_svg_export_risky_and_unknown_plugins_warn():
+    from film_check import svg_export_check, svg_export_plan
+    d = _svg_export_good()
+    d["plugins"] = ["removeComments", "removeViewBox",
+                    "mysteryPlugin"]
+    result = svg_export_check(svg_export_plan(d))
+    assert result["errors"] == 0
+    assert [f["code"] for f in result["findings"]] == [
+        "svg-export-unknown-plugin",
+        "svg-export-risky-plugin"]
+    assert result["svg_export_ready"] is False
+
+
+def test_svg_export_unmeasured_render_blocks():
+    from film_check import svg_export_check, svg_export_plan
+    d = _svg_export_good()
+    d["measured"] = {"render_diff": None,
+                     "status": "completed"}
+    result = svg_export_check(svg_export_plan(d))
+    assert [f["code"] for f in result["findings"]] == [
+        "svg-export-render-unmeasured"]
+    assert result["ok"] is False
+
+
+def test_svg_export_elements_dropped_warns():
+    from film_check import svg_export_check, svg_export_plan
+    d = _svg_export_good()
+    d["after"] = dict(d["after"], elements=10)
+    result = svg_export_check(svg_export_plan(d))
+    assert [f["code"] for f in result["findings"]] == [
+        "svg-export-elements-dropped"]
+    assert result["ok"] is True
+    assert result["svg_export_ready"] is False
+
+
+def test_svg_export_failed_job_blocks():
+    from film_check import svg_export_check, svg_export_plan
+    d = _svg_export_good()
+    d["measured"] = {"render_diff": 0.0, "status": "failed"}
+    result = svg_export_check(svg_export_plan(d))
+    assert [f["code"] for f in result["findings"]] == [
+        "svg-export-job-failed"]
+
+
+def test_svg_export_accepted_waiver():
+    from film_check import svg_export_check, svg_export_plan
+    d = _svg_export_warn()
+    d["accepted"] = [{"code": "svg-export-thin-savings",
+                      "reason": "already hand-optimised"}]
+    result = svg_export_check(svg_export_plan(d))
+    assert result["warnings"] == 1
+    assert result["waived"] == ["svg-export-thin-savings"]
+    assert result["svg_export_ready"] is False
+
+
+def test_svg_export_accept_unknown_code():
+    from film_check import svg_export_check, svg_export_plan
+    d = _svg_export_good()
+    d["accepted"] = [{"code": "svg-export-nope",
+                      "reason": "because"}]
+    result = svg_export_check(svg_export_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "svg-export-accept-unknown-code"
+
+
+def test_svg_export_rejects_non_plan():
+    from film_check import svg_export_check, svg_export_plan
+    _raises(ValueError, "svg_export must be a dict",
+            svg_export_plan, [1, 2])
+    _raises(ValueError, "not a svg_export_plan dict",
+            svg_export_check, {"kind": "other"})
+
+
+def test_svg_export_wired_into_check_report():
+    from film_check import svg_export_plan
+    good = {"plan": svg_export_plan(_svg_export_good())}
+    report = check_report(_rel_board(), svg_export=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": svg_export_plan(_svg_export_bad())}
+    report = check_report(_rel_board(), svg_export=bad)
+    assert not report["passed"]
+    assert report["errors"] == 7
+    assert all(f["rule"] == "svg_export"
+               for f in report["findings"])
+    _raises(ValueError, "svg_export must be a dict "
+            "with a plan", check_report, _rel_board(),
+            svg_export={"plugins": []})
+
+
+def test_svg_export_constants():
+    from film_check import (SVG_EXPORT_GUARANTEES,
+                            SVG_EXPORT_RENDER_DIFF_MAX,
+                            SVG_EXPORT_RISKY_PLUGINS,
+                            SVG_EXPORT_SAFE_PLUGINS,
+                            SVG_EXPORT_SAVINGS_WARN,
+                            SVG_EXPORT_STATUSES)
+    assert [g[0] for g in SVG_EXPORT_GUARANTEES] == [
+        "declared", "plugins", "savings", "preserved",
+        "fidelity", "output"]
+    assert SVG_EXPORT_STATUSES == ("completed", "failed")
+    assert "removeComments" in SVG_EXPORT_SAFE_PLUGINS
+    assert "removeViewBox" in SVG_EXPORT_RISKY_PLUGINS
+    assert SVG_EXPORT_SAVINGS_WARN == 0.10
+    assert SVG_EXPORT_RENDER_DIFF_MAX == 4.0
+
+
 
 if __name__ == "__main__":
     import traceback

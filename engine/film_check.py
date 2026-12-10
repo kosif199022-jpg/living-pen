@@ -524,6 +524,21 @@ __all__ = [
     "STITCH_BLEND_MIN_PX",
     "STITCH_BLEND_WARN_PX",
     "STITCH_COVERAGE_MIN",
+    # SVG export gate (svgo model, 2026-12-10).
+    "svg_export_plan",
+    "svg_export_check",
+    "svg_export_report",
+    "svg_export_text",
+    "svg_export_coverage",
+    "svg_export_savings_fraction",
+    "SVG_EXPORT_GUARANTEES",
+    "SVG_EXPORT_STATUSES",
+    "SVG_EXPORT_SAFE_PLUGINS",
+    "SVG_EXPORT_RISKY_PLUGINS",
+    "SVG_EXPORT_SAVINGS_WARN",
+    "SVG_EXPORT_RENDER_DIFF_WARN",
+    "SVG_EXPORT_RENDER_DIFF_MAX",
+    "SVG_EXPORT_ELEMENT_DROP_WARN",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -14394,6 +14409,485 @@ def stitch_coverage():
                  "job"}]}
 
 
+# --- SVG export gate (svgo model, from scratch) ----------------
+# An optimised SVG export is shippable only when it proves
+# itself: film and SVG declared with a real viewBox; the
+# optimisation plugins named (unknown or risky plugins --
+# removeViewBox, cleanupIDs, removeTitle -- warn);
+# the file actually got smaller (no savings blocks, under
+# 10% warns); what the film depends on survived -- the
+# viewBox unchanged, every referenced id still present,
+# every text string intact, element count not gutted
+# (over 25% dropped warns); the rendered difference is
+# measured (past 1 warns, past 4 blocks, unmeasured
+# blocks); and the job completed. svg/svgo's plugin-based
+# SVG optimisation idea, as a contract: model + contract
+# only, no code copied (MIT, STUDIED 373). Distinct from
+# animated_svg_export (graphics_v27, which builds a SMIL
+# document) and the export_check gate (video export):
+# this gate judges an SVG optimisation job record.
+SVG_EXPORT_GUARANTEES = (
+    ("declared", "the film and SVG are declared"),
+    ("plugins", "optimisation plugins named, none risky"),
+    ("savings", "the file actually got smaller"),
+    ("preserved", "viewBox, referenced ids, texts survive"),
+    ("fidelity", "rendered difference measured, small"),
+    ("output", "the optimisation job completed"),
+)
+
+SVG_EXPORT_STATUSES = ("completed", "failed")
+SVG_EXPORT_SAFE_PLUGINS = (
+    "removeDoctype", "removeXMLProcInst", "removeComments",
+    "removeMetadata", "removeEditorsNSData",
+    "cleanupAttrs", "mergeStyles", "inlineStyles",
+    "minifyStyles", "cleanupNumericValues",
+    "convertColors", "removeNonInheritableGroupAttrs",
+    "removeUselessStrokeAndFill", "removeUnknownsAndDefaults",
+    "removeEmptyText", "removeEmptyAttrs", "removeEmptyContainers",
+    "cleanupEnableBackground", "removeUnusedNS",
+    "sortAttrs", "sortDefsChildren", "removeDesc",
+)
+SVG_EXPORT_RISKY_PLUGINS = (
+    "removeViewBox", "cleanupIDs", "removeTitle",
+    "removeDimensions", "convertPathData",
+    "convertTransform", "collapseGroups", "mergePaths",
+)
+SVG_EXPORT_SAVINGS_WARN = 0.10
+SVG_EXPORT_RENDER_DIFF_WARN = 1.0
+SVG_EXPORT_RENDER_DIFF_MAX = 4.0
+SVG_EXPORT_ELEMENT_DROP_WARN = 0.25
+
+
+def _svg_export_num(value):
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _svg_export_view_box(value):
+    """Parse a viewBox (list/tuple or 'x y w h' string) to
+    a 4-tuple of floats, or None."""
+    if isinstance(value, str):
+        parts = value.replace(",", " ").split()
+    elif isinstance(value, (list, tuple)):
+        parts = list(value)
+    else:
+        return None
+    if len(parts) != 4:
+        return None
+    nums = []
+    for part in parts:
+        try:
+            nums.append(float(part))
+        except (TypeError, ValueError):
+            return None
+    if nums[2] <= 0 or nums[3] <= 0:
+        return None
+    return tuple(nums)
+
+
+def _svg_export_side(d, key):
+    side = d.get(key) if isinstance(d, dict) else None
+    return side if isinstance(side, dict) else {}
+
+
+def _svg_export_strs(value):
+    if not isinstance(value, list):
+        return []
+    return [str(v) for v in value]
+
+
+def svg_export_savings_fraction(before_bytes, after_bytes):
+    """Fraction of bytes saved, (before-after)/before.
+    Raises ValueError on a non-positive before size."""
+    before = _svg_export_num(before_bytes)
+    after = _svg_export_num(after_bytes)
+    if before is None or before <= 0 or after is None:
+        raise ValueError("before/after bytes must be numbers, "
+                         "before positive")
+    return (before - after) / before
+
+
+def _svg_export_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    svg = d.get("svg") if isinstance(d.get("svg"), dict) \
+        else {}
+    measured = d.get("measured") \
+        if isinstance(d.get("measured"), dict) else {}
+    before = _svg_export_side(d, "before")
+    after = _svg_export_side(d, "after")
+    film_ok = bool(str(film.get("name", "") or "").strip())
+    if not film_ok:
+        add("svg-export-no-film", "error",
+            "no film name is declared",
+            "name the film this SVG belongs to", "declared")
+    name_ok = bool(str(svg.get("name", "") or "").strip())
+    if not name_ok:
+        add("svg-export-no-name", "error",
+            "no SVG name is declared",
+            "name the asset so shots can cite it", "declared")
+    view_box = _svg_export_view_box(svg.get("view_box"))
+    view_box_ok = view_box is not None
+    if not view_box_ok:
+        add("svg-export-bad-view-box", "error",
+            "declared viewBox %r is not x y w h with "
+            "positive size" % (svg.get("view_box"),),
+            "declare the viewBox the film scales by",
+            "declared")
+    plugins = _svg_export_strs(d.get("plugins"))
+    plugins_ok = bool(plugins) \
+        and len(set(plugins)) == len(plugins)
+    if not plugins:
+        add("svg-export-no-plugins", "error",
+            "no optimisation plugins are named",
+            "name the plugins that ran, in order", "plugins")
+    elif len(set(plugins)) != len(plugins):
+        add("svg-export-duplicate-plugins", "error",
+            "plugins are duplicated: %s" % (plugins,),
+            "each plugin runs once, in one place", "plugins")
+    known = set(SVG_EXPORT_SAFE_PLUGINS) \
+        | set(SVG_EXPORT_RISKY_PLUGINS)
+    unknown = [p for p in plugins if p not in known]
+    if unknown:
+        add("svg-export-unknown-plugin", "warning",
+            "unknown plugin(s) %s: effect unjudged"
+            % (unknown,),
+            "use named plugins the gate can judge", "plugins")
+    risky = [p for p in plugins
+             if p in SVG_EXPORT_RISKY_PLUGINS]
+    if risky:
+        add("svg-export-risky-plugin", "warning",
+            "risky plugin(s) %s can break scaling, "
+            "references or text" % (risky,),
+            "drop them or prove preservation below",
+            "plugins")
+    before_bytes = _svg_export_num(before.get("bytes"))
+    after_bytes = _svg_export_num(after.get("bytes"))
+    bytes_ok = bool(before_bytes and after_bytes
+                    and before_bytes > 0 and after_bytes > 0)
+    savings = None
+    savings_ok = False
+    if not bytes_ok:
+        add("svg-export-bad-bytes", "error",
+            "before/after bytes %s/%s are not positive"
+            % (before.get("bytes"), after.get("bytes")),
+            "measure both files in bytes", "savings")
+    else:
+        savings = svg_export_savings_fraction(
+            before_bytes, after_bytes)
+        if savings <= 0:
+            add("svg-export-no-savings", "error",
+                "optimised file is %g bytes vs %g before: "
+                "nothing saved" % (after_bytes, before_bytes),
+                "an export that grows is not an optimisation",
+                "savings")
+        elif savings < SVG_EXPORT_SAVINGS_WARN:
+            add("svg-export-thin-savings", "warning",
+                "only %.1f%% saved (%g -> %g bytes)"
+                % (savings * 100, before_bytes, after_bytes),
+                "%.0f%% or more is worth the risk"
+                % (SVG_EXPORT_SAVINGS_WARN * 100,), "savings")
+        else:
+            savings_ok = True
+    after_view_box = _svg_export_view_box(after.get("view_box"))
+    preserved_ok = True
+    if view_box_ok and after_view_box != view_box:
+        preserved_ok = False
+        add("svg-export-view-box-lost", "error",
+            "viewBox %s became %s: the asset no longer "
+            "scales as declared"
+            % (svg.get("view_box"), after.get("view_box")),
+            "keep the viewBox (drop removeViewBox)",
+            "preserved")
+    referenced = _svg_export_strs(before.get("referenced_ids"))
+    after_ids = set(_svg_export_strs(after.get("ids")))
+    missing_ids = [i for i in referenced if i not in after_ids]
+    if missing_ids:
+        preserved_ok = False
+        add("svg-export-referenced-id-lost", "error",
+            "referenced id(s) %s are gone after optimisation"
+            % (missing_ids,),
+            "keep ids other elements point at "
+            "(drop cleanupIDs)", "preserved")
+    before_texts = _svg_export_strs(before.get("texts"))
+    after_texts = _svg_export_strs(after.get("texts"))
+    if before_texts != after_texts:
+        preserved_ok = False
+        add("svg-export-text-lost", "error",
+            "texts %s became %s" % (before_texts, after_texts),
+            "optimisation must not eat the words", "preserved")
+    before_elements = _svg_export_num(before.get("elements"))
+    after_elements = _svg_export_num(after.get("elements"))
+    element_drop = None
+    if before_elements and after_elements is not None \
+            and before_elements > 0:
+        element_drop = (before_elements - after_elements) \
+            / before_elements
+        if element_drop > SVG_EXPORT_ELEMENT_DROP_WARN:
+            preserved_ok = False
+            add("svg-export-elements-dropped", "warning",
+                "elements %g -> %g (%.0f%% dropped)"
+                % (before_elements, after_elements,
+                   element_drop * 100),
+                "a quarter of the drawing vanishing is "
+                "not cleanup", "preserved")
+    render_diff = _svg_export_num(measured.get("render_diff"))
+    fidelity_ok = False
+    if render_diff is None or render_diff < 0:
+        add("svg-export-render-unmeasured", "error",
+            "no measured rendered difference",
+            "render before/after and measure the pixels",
+            "fidelity")
+    elif render_diff > SVG_EXPORT_RENDER_DIFF_MAX:
+        add("svg-export-render-diff-high", "error",
+            "rendered difference %.2f, past %.1f: the "
+            "optimised asset draws differently"
+            % (render_diff, SVG_EXPORT_RENDER_DIFF_MAX),
+            "find the plugin that moved the drawing",
+            "fidelity")
+    elif render_diff > SVG_EXPORT_RENDER_DIFF_WARN:
+        add("svg-export-render-diff-soft", "warning",
+            "rendered difference %.2f" % render_diff,
+            "%.1f or less is invisible"
+            % SVG_EXPORT_RENDER_DIFF_WARN, "fidelity")
+    else:
+        fidelity_ok = True
+    status = measured.get("status")
+    status_ok = status == "completed"
+    if status not in SVG_EXPORT_STATUSES:
+        add("svg-export-status-unknown", "error",
+            "job status %r is not one of %s"
+            % (status, SVG_EXPORT_STATUSES),
+            "report completed or failed honestly", "output")
+    elif not status_ok:
+        add("svg-export-job-failed", "error",
+            "the optimisation job failed",
+            "fix the failure before shipping the asset",
+            "output")
+    complete = bool(film_ok and name_ok and view_box_ok
+                    and plugins_ok and bytes_ok and status_ok)
+    verified = bool(savings_ok and preserved_ok
+                    and fidelity_ok and not unknown
+                    and not risky)
+    facts = {"savings_fraction": savings,
+             "bytes_saved": (before_bytes - after_bytes)
+             if bytes_ok else None,
+             "element_drop_fraction": element_drop,
+             "render_diff": render_diff,
+             "missing_referenced_ids": missing_ids,
+             "plugin_count": len(plugins)}
+    return findings, complete, verified, facts
+
+
+def _svg_export_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("svg-export-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code "
+                "and a reason")
+        elif code not in raw_codes:
+            add("svg-export-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "export" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _svg_export_evaluate(d):
+    raw, complete, verified, facts = \
+        _svg_export_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _svg_export_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _svg_export_normalise_side(side):
+    return {"bytes": side.get("bytes"),
+            "elements": side.get("elements"),
+            "view_box": side.get("view_box"),
+            "ids": _svg_export_strs(side.get("ids")),
+            "referenced_ids": _svg_export_strs(
+                side.get("referenced_ids")),
+            "texts": _svg_export_strs(side.get("texts"))}
+
+
+def _svg_export_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("svg_export must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    svg = d.get("svg") if isinstance(d.get("svg"), dict) \
+        else {}
+    measured = d.get("measured") \
+        if isinstance(d.get("measured"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "svg": {"name": svg.get("name"),
+                    "view_box": svg.get("view_box")},
+            "plugins": _svg_export_strs(d.get("plugins")),
+            "before": _svg_export_normalise_side(
+                _svg_export_side(d, "before")),
+            "after": _svg_export_normalise_side(
+                _svg_export_side(d, "after")),
+            "measured": {"render_diff":
+                         measured.get("render_diff"),
+                         "status": measured.get("status")},
+            "accepted": accepted}
+
+
+def svg_export_plan(d):
+    """Plan the SVG export gate for one optimised asset
+    (svgo model: plugin-based SVG optimisation — model +
+    contract only, no code copied).
+
+    ``d`` is a dict: {"film": {"name"}, "svg": {"name",
+    "view_box"}, "plugins": [names], "before"/"after":
+    {"bytes", "elements", "view_box", "ids",
+    "referenced_ids", "texts"}, "measured":
+    {"render_diff", "status"}, "accepted": [{"code",
+    "reason"}]}. Plugins must be named once each; unknown
+    or risky plugins (removeViewBox, cleanupIDs,
+    removeTitle, ...) warn. The gate computes the savings
+    fraction itself: no savings blocks, under 10% warns.
+    The after viewBox must equal the declared one, every
+    referenced id must survive, texts must be intact, and
+    over 25% of elements dropped warns. The rendered
+    difference must be measured: past 1 warns, past 4
+    blocks. ``svg_export_ready`` needs zero errors AND
+    completeness AND verification (real savings,
+    preservation, invisible render difference, no
+    unknown/risky plugins).
+
+    The demo optimises a real SVG string (comments,
+    metadata and whitespace stripped) and measures bytes,
+    ids, texts and viewBox off both versions.
+    """
+    normalised = _svg_export_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _svg_export_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "svg_export", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "svg_export_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "svg_export_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def svg_export_check(plan):
+    """Validate a :func:`svg_export_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "svg_export":
+        raise ValueError("not a svg_export_plan dict")
+    findings, waived, complete, verified, facts = \
+        _svg_export_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "svg_export_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "svg_export_verified": verified, "facts": facts,
+            "coverage": svg_export_coverage()}
+
+
+def svg_export_report(plan):
+    """Gate result + per-code counts for one export."""
+    result = svg_export_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = svg_export_text(plan)
+    return result
+
+
+def svg_export_text(plan):
+    """One-line summary + one line per finding."""
+    result = svg_export_check(plan)
+    lines = ["svg_export: %d error(s), %d warning(s), "
+             "svg_export_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["svg_export_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def svg_export_coverage():
+    """The six SVG-export guarantees, all enforced, plus
+    the honest pipeline coverage behind them: the gate
+    computes savings and preservation from the declared
+    before/after records and judges the measured render
+    difference. It does not run the optimiser or render
+    the SVG — that is the exporter's job."""
+    return {"total": len(SVG_EXPORT_GUARANTEES),
+            "enforced": len(SVG_EXPORT_GUARANTEES),
+            "guarantees": [g[0] for g in SVG_EXPORT_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, SVG and viewBox declared"},
+                {"stage": "plugins", "status": "covered",
+                 "note": "named once, unknown/risky warn"},
+                {"stage": "savings", "status": "covered",
+                 "note": "savings fraction computed"},
+                {"stage": "preserved", "status": "covered",
+                 "note": "viewBox/ids/texts/elements judged"},
+                {"stage": "fidelity", "status": "covered",
+                 "note": "rendered difference judged"},
+                {"stage": "output", "status": "covered",
+                 "note": "job status judged"},
+                {"stage": "optimise", "status": "new",
+                 "note": "running plugins is the "
+                 "optimiser's job"},
+                {"stage": "render", "status": "new",
+                 "note": "rendering before/after is the "
+                 "exporter's job"}]}
+
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -14432,7 +14926,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      loudnorm_job=None,
                      tiled_upscale=None,
                      palette=None,
-                     stitch=None):
+                     stitch=None,
+                     svg_export=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -14927,6 +15422,13 @@ def check_storyboard(board, layers=(), shot_tests=None,
     difference, exact union coverage — ``stitch_ready``
     is true only when there are no errors AND the stitch
     is complete AND verified.
+    ``svg_export`` is a dict with a ``plan`` (a
+    :func:`svg_export_plan` dict); when given, the SVG
+    export gate applies: plugins named, real savings,
+    viewBox/referenced ids/texts preserved, measured
+    render difference — ``svg_export_ready`` is true
+    only when there are no errors AND the export is
+    complete AND verified.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -15549,6 +16051,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if svg_export is not None:
+        bundle = svg_export
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "svg_export must be a dict with a plan")
+        for finding in svg_export_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "svg_export", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -15592,7 +16106,8 @@ def check_report(board, layers=(), shot_tests=None,
                  loudnorm_job=None,
                  tiled_upscale=None,
                  palette=None,
-                 stitch=None) -> dict:
+                 stitch=None,
+                 svg_export=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -15651,7 +16166,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 loudnorm_job=loudnorm_job,
                                 tiled_upscale=tiled_upscale,
                                 palette=palette,
-                                stitch=stitch)
+                                stitch=stitch,
+                                svg_export=svg_export)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

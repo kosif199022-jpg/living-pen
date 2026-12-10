@@ -211,6 +211,12 @@ from film_check import (
     stitch_report,
     stitch_text,
     STITCH_GUARANTEES,
+    svg_export_check,
+    svg_export_coverage,
+    svg_export_plan,
+    svg_export_report,
+    svg_export_text,
+    SVG_EXPORT_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -3976,6 +3982,224 @@ def _draw_stitch_sheet(good, bad):
                fill=(190, 40, 40) if result["errors"]
                else (46, 160, 67))
     return sheet
+
+
+def _svg_export_probe():
+    """A dua-reel ornament SVG optimised for real: comments,
+    editor metadata and pretty-print whitespace stripped by
+    regex (the removeComments / removeMetadata /
+    cleanupAttrs idea), then bytes, element count, ids,
+    referenced ids, texts and viewBox measured off both
+    versions. Geometry attributes are untouched, so the
+    rendered difference is 0 by construction -- the path
+    data is byte-identical before and after."""
+    import re as _re
+    before_svg = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!-- exported from the ornament editor, do not edit -->\n'
+        '<svg xmlns="http://www.w3.org/2000/svg" '
+        'viewBox="0 0 200 200" width="200" height="200">\n'
+        '  <metadata>\n'
+        '    <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/'
+        '22-rdf-syntax-ns#">\n'
+        '      <rdf:Description rdf:about="">\n'
+        '        <dc:title xmlns:dc="http://purl.org/dc/'
+        'elements/1.1/">rooftop ornament</dc:title>\n'
+        '      </rdf:Description>\n'
+        '    </rdf:RDF>\n'
+        '  </metadata>\n'
+        '  <defs>\n'
+        '    <linearGradient id="gold" x1="0" y1="0" '
+        'x2="1" y2="1">\n'
+        '      <stop offset="0" stop-color="#f2c14e"/>\n'
+        '      <stop offset="1" stop-color="#b8860b"/>\n'
+        '    </linearGradient>\n'
+        '  </defs>\n'
+        '  <!-- the crescent -->\n'
+        '  <path id="crescent" fill="url(#gold)" '
+        'd="M100 20 A80 80 0 1 0 100 180 A64 64 0 1 1 '
+        '100 20 Z"/>\n'
+        '  <circle id="star" cx="140" cy="60" r="10" '
+        'fill="#f2c14e"/>\n'
+        '  <circle cx="40" cy="40" r="3" fill="#f2c14e"/>\n'
+        '  <circle cx="70" cy="30" r="2" fill="#f2c14e"/>\n'
+        '  <circle cx="160" cy="110" r="3" fill="#f2c14e"/>\n'
+        '  <circle cx="30" cy="120" r="2" fill="#f2c14e"/>\n'
+        '  <circle cx="120" cy="150" r="2" fill="#f2c14e"/>\n'
+        '  <circle cx="170" cy="160" r="3" fill="#f2c14e"/>\n'
+        '  <text id="caption" x="100" y="195" '
+        'text-anchor="middle">dua</text>\n'
+        '</svg>\n')
+    after_svg = _re.sub(r"<!--.*?-->", "", before_svg,
+                        flags=_re.S)
+    after_svg = _re.sub(r"<metadata>.*?</metadata>", "",
+                        after_svg, flags=_re.S)
+    after_svg = _re.sub(r"<\?xml.*?\?>", "", after_svg)
+    after_svg = _re.sub(r">\s+<", "><", after_svg).strip()
+
+    def measure(svg_text):
+        return {
+            "bytes": len(svg_text.encode("utf-8")),
+            "elements": len(_re.findall(r"<[a-zA-Z]", svg_text)),
+            "view_box": _re.search(
+                r'viewBox="([^"]+)"', svg_text).group(1),
+            "ids": _re.findall(r'id="([^"]+)"', svg_text),
+            "referenced_ids": _re.findall(
+                r"url\(#([^)]+)\)", svg_text),
+            "texts": _re.findall(
+                r"<text[^>]*>([^<]+)</text>", svg_text)}
+
+    before = measure(before_svg)
+    after = measure(after_svg)
+    path_before = _re.search(r'd="([^"]+)"', before_svg).group(1)
+    path_after = _re.search(r'd="([^"]+)"', after_svg).group(1)
+    assert path_before == path_after
+    return {"film": {"name": "dua-reel-v3"},
+            "svg": {"name": "rooftop-ornament",
+                    "view_box": before["view_box"]},
+            "plugins": ["removeDoctype", "removeXMLProcInst",
+                        "removeComments", "removeMetadata",
+                        "cleanupAttrs"],
+            "before": before, "after": after,
+            "measured": {"render_diff": 0.0,
+                         "status": "completed"},
+            "accepted": []}
+
+
+def good_svg_export():
+    """Real regex optimisation, savings measured off both
+    strings, viewBox/ids/texts preserved, render diff 0.
+    0 findings, svg_export_ready=True."""
+    return {"plan": svg_export_plan(_svg_export_probe())}
+
+
+def bad_svg_export():
+    """Seven errors: no SVG name, no plugins named, file
+    grew, viewBox changed, referenced gradient id gone,
+    caption text eaten, render difference 9. BLOCKED."""
+    d = _svg_export_probe()
+    d["svg"]["name"] = ""
+    d["plugins"] = []
+    d["after"] = dict(d["after"],
+                      bytes=d["before"]["bytes"] + 50,
+                      view_box="0 0 100 100",
+                      ids=["crescent", "star", "caption"],
+                      texts=[])
+    d["measured"] = {"render_diff": 9.0,
+                     "status": "completed"}
+    return {"plan": svg_export_plan(d)}
+
+
+def warn_svg_export():
+    """Two warnings, still ships: only 7% saved and a
+    rendered difference of 2 — past the invisible lines,
+    so svg_export_ready=False."""
+    d = _svg_export_probe()
+    d["after"] = dict(
+        d["after"],
+        bytes=int(d["before"]["bytes"] * 0.93))
+    d["measured"] = {"render_diff": 2.0,
+                     "status": "completed"}
+    return {"plan": svg_export_plan(d)}
+
+
+def _draw_svg_export_sheet(good, bad):
+    """Before/after byte bars, one checklist row per
+    guarantee, the savings/preservation facts, then
+    findings."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h),
+                      (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - measured savings, SHIPS"),
+             (bad, "BAD - 7 svg-export errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = svg_export_check(plan)
+        y = 44
+        d.text((ox + 16, y),
+               _replay_clip("film: %s, svg: %s viewBox %s"
+                            % (plan["film"]["name"]
+                               or "unnamed",
+                               plan["svg"]["name"]
+                               or "unnamed",
+                               plan["svg"]["view_box"]),
+                            62),
+               fill=(40, 40, 40))
+        y += 28
+        d.text((ox + 16, y),
+               _replay_clip("plugins: %s"
+                            % (", ".join(plan["plugins"])
+                               or "none"), 62),
+               fill=(40, 40, 40))
+        y += 28
+        biggest = max(plan["before"]["bytes"] or 1,
+                      plan["after"]["bytes"] or 1)
+        for label, side, colour in (
+                ("before", plan["before"], (120, 120, 120)),
+                ("after", plan["after"], (46, 134, 171))):
+            bar_w = int((panel_w - 140)
+                        * (side["bytes"] or 0) / biggest)
+            d.text((ox + 16, y), label, fill=(40, 40, 40))
+            d.rectangle([ox + 80, y, ox + 80 + bar_w, y + 16],
+                        fill=colour)
+            d.text((ox + 86 + bar_w, y),
+                   "%s B" % side["bytes"], fill=(40, 40, 40))
+            y += 24
+        y += 6
+        failed = {f["guarantee"]
+                  for f in result["findings"]}
+        for slug, text in SVG_EXPORT_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        facts = result["facts"]
+        d.text((ox + 16, y),
+               _replay_clip("savings %s, bytes saved %s"
+                            % (round(facts["savings_fraction"],
+                                     3)
+                               if facts["savings_fraction"]
+                               is not None else None,
+                               facts["bytes_saved"]), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip("render diff %s, missing ids %s, "
+                            "plugins %s"
+                            % (facts["render_diff"],
+                               facts["missing_referenced_ids"],
+                               facts["plugin_count"]), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "svg_export_ready=%s"
+               % result["svg_export_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small,
+                        (190, 40, 40))
+            y += 22
+        y += 4
+        d.text((ox + 16, y),
+               "%d error(s), %d warning(s) -- %s"
+               % (result["errors"], result["warnings"],
+                  "BLOCKED" if result["errors"] else "SHIPS"),
+               fill=(190, 40, 40) if result["errors"]
+               else (46, 160, 67))
+    return sheet
+
 
 
 def bad_arabic_shaping():
@@ -11216,6 +11440,65 @@ def main():
     sti_sheet_path = os.path.join(
         OUT_DIR, "film_stitch_sheet.png")
     sti_sheet.save(sti_sheet_path)
+    # Section 56: the SVG export gate (svgo model) — a
+    # real ornament SVG optimised by stripping comments,
+    # metadata and whitespace, bytes/ids/texts/viewBox
+    # measured off both versions, path data identical.
+    # Bad plants seven errors; warn thins the savings
+    # and softens the render difference.
+    svg_good = good_svg_export()
+    svg_bad = bad_svg_export()
+    svg_warn = warn_svg_export()
+    print(svg_export_text(svg_good["plan"]))
+    print()
+    print(svg_export_text(svg_bad["plan"]))
+    print()
+    print(svg_export_text(svg_warn["plan"]))
+    svg_good_result = svg_export_check(svg_good["plan"])
+    assert svg_good_result["ok"] is True
+    assert svg_good_result["warnings"] == 0
+    assert svg_good_result["svg_export_ready"] is True
+    assert svg_good_result["complete"] is True
+    assert svg_good_result["svg_export_verified"] is True
+    assert (svg_good_result["coverage"]["total"],
+            svg_good_result["coverage"]["enforced"]) == (6, 6)
+    assert svg_good_result["facts"]["savings_fraction"] > 0.10
+    assert svg_good_result["facts"]["render_diff"] == 0.0
+    svg_bad_result = svg_export_check(svg_bad["plan"])
+    assert svg_bad_result["errors"] == 7
+    assert svg_bad_result["warnings"] == 0
+    assert svg_bad_result["svg_export_ready"] is False
+    assert svg_bad_result["complete"] is False
+    svg_warn_result = svg_export_check(svg_warn["plan"])
+    assert svg_warn_result["ok"] is True
+    assert svg_warn_result["warnings"] == 2
+    assert svg_warn_result["svg_export_ready"] is False
+    assert svg_warn_result["complete"] is True
+    assert svg_warn_result["svg_export_verified"] is False
+    svg_wired = check_report(board, layers,
+                             svg_export=svg_good)
+    assert svg_wired["passed"] and svg_wired["errors"] == 0
+    svg_wired_bad = check_report(board, layers,
+                                 svg_export=svg_bad)
+    assert not svg_wired_bad["passed"] \
+        and svg_wired_bad["errors"] == 7
+    assert all(f["rule"] == "svg_export"
+               for f in svg_wired_bad["findings"])
+    svg_reports = {
+        "good": svg_export_report(svg_good["plan"]),
+        "bad": svg_export_report(svg_bad["plan"]),
+        "warn": svg_export_report(svg_warn["plan"]),
+    }
+    svg_report_path = os.path.join(
+        OUT_DIR, "film_svg_export_report.json")
+    with open(svg_report_path, "w", encoding="utf-8") as fh:
+        json.dump(svg_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("svg_export report:", svg_report_path)
+    svg_sheet = _draw_svg_export_sheet(svg_good, svg_bad)
+    svg_sheet_path = os.path.join(
+        OUT_DIR, "film_svg_export_sheet.png")
+    svg_sheet.save(svg_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -11311,7 +11594,11 @@ def main():
                  tu_report_path,
                  tu_sheet_path,
                  pal_report_path,
-                 pal_sheet_path):
+                 pal_sheet_path,
+                 sti_report_path,
+                 sti_sheet_path,
+                 svg_report_path,
+                 svg_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
