@@ -3848,4 +3848,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1237/1237** (was 1232, 5 new), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 1 new lead grep-verified absent (tahadx/reel licence-to-verify LOW-MEDIUM).
+- **Upload:** main web UI 23:50-23:53, HEAD 547b46c held 2,138; no 2SV; no API writes: engine e70cd4f+proof 6a05316+root SKILL c6d12ef+skill SKILL af0a611+docs api 66a50b6+skill refs 893b022; HEAD 893b022, 2,144 commits, ls-remote verified; remote film_check.py sha256 identical to local (744184cf…). (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+## Run 97 — element-aware auto-zoom gate (2026-12-10 ~23:59 +03)
+- **Slice:** Screenize licence-to-verify run-95 lead, contract only (recorder/Vision host outside, no code copied): `elemzoom_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `ELEMZOOM_GUARANTEES` (6) + `elemzoom_plan/check/report/text/coverage` in film_check.py — click resolves to smallest detected element, zoom fitted to element+pad clamped min/max, ease/hold/merge regions, containment per hold frame; licence must be `contract-only`; wired opt-in `elemzoom`, demo section 138 (3 elements 3 clicks 3 regions 420f fit 2.17/2.17/1.76x contained 100% captions 100% SHIPS 0/0; bad GPL+outside 2 BLOCKED; warn unlabelled).
+- **Proof:** `film_elemzoom_report.json` sha256 `944de18c…` + demo `18207072…` + svg `aa8a1789…` + chapters `257e0e63…` + manifest `649539a9…` + sheet `1cfcaf6d…` byte-identical build==skill==program; sheet visually checked. Audit/deadcode proofs regenerated with new counts and synced too.
+- **Tests:** check_v2 **1249/1249** (was 1237, 12 new; gate-plan 78→79, gate-report 99→100, gate-text 90→91, gate-check 78→79, gate-apply 70→71, top_level_defs 1420→1437; film_check.py 61,837 lines, dead 0/dup 0), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
