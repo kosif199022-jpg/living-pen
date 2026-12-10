@@ -19681,7 +19681,7 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 99
+    assert src.count("return _gate_report(") == 100
     assert src.count('by_code[f["code"]]') == 1
     assert src.count("\n") < 63000  # vertfilm gate growth
 
@@ -20719,7 +20719,7 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 90
+    assert src.count("return _gate_text(") == 91
     assert src.count('result[kind + "_ready"]') == 1
     assert src.count("\n") < 63000  # demostudio gate growth
 
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 90
+    assert src.count("return _gate_text(") == 91
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,8 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 90
-    assert src.count("return _gate_report(") == 99
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
 
 
 from film_check import (liveboard_compile,
@@ -21347,8 +21347,8 @@ def test_liveboard_tamper_and_wiring():
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "liveboard=liveboard" in src
-    assert src.count("return _gate_text(") == 90
-    assert src.count("return _gate_report(") == 99
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
 
 
 
@@ -21550,8 +21550,8 @@ def test_vertfilm_tamper_and_wiring():
     assert "vertfilm_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "vertfilm=vertfilm" in src
-    assert src.count("return _gate_text(") == 90
-    assert src.count("return _gate_report(") == 99
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
 
 
 
@@ -21767,8 +21767,8 @@ def test_demostudio_tamper_and_wiring():
     assert "demostudio_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demostudio=demostudio" in src
-    assert src.count("return _gate_text(") == 90
-    assert src.count("return _gate_report(") == 99
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
 
 
 # --- audit run 84: gate *_plan collapse ---------------------------
@@ -21820,7 +21820,7 @@ def test_gate_plan_demostudio_exact_equivalence():
 def test_gate_plan_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 78
+    assert src.count("return _gate_plan(") == 79
     assert src.count('kind + "_ready":') == 2
     assert src.count("\n") < 63000
 
@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1420
+    assert audit["top_level_defs"] == 1437
 
 
 
@@ -22084,9 +22084,9 @@ def test_animatic_tamper_and_wiring():
     assert "animatic_seek" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "animatic=animatic" in src
-    assert src.count("return _gate_text(") == 90
-    assert src.count("return _gate_report(") == 99
-    assert src.count("return _gate_plan(") == 78
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_plan(") == 79
 
 
 from film_check import (aidemo_compile,
@@ -22295,9 +22295,9 @@ def test_aidemo_tamper_and_wiring():
     assert "aidemo_cursor_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "aidemo=aidemo" in src
-    assert src.count("return _gate_text(") == 90
-    assert src.count("return _gate_report(") == 99
-    assert src.count("return _gate_plan(") == 78
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_plan(") == 79
 
 
 
@@ -22524,9 +22524,9 @@ def test_demoreel_tamper_and_wiring():
     assert "demoreel_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demoreel=demoreel" in src
-    assert src.count("return _gate_text(") == 90
-    assert src.count("return _gate_report(") == 99
-    assert src.count("return _gate_plan(") == 78
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_plan(") == 79
 
 
 from film_check import (autokast_compile,
@@ -22727,9 +22727,9 @@ def test_autokast_tamper_and_wiring():
     assert "autokast_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "autokast=autokast" in src
-    assert src.count("return _gate_text(") == 90
-    assert src.count("return _gate_report(") == 99
-    assert src.count("return _gate_plan(") == 78
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_plan(") == 79
 
 
 from film_check import (openscreen_compile,
@@ -22968,9 +22968,9 @@ def test_openscreen_tamper_and_wiring():
     assert "openscreen_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "openscreen=openscreen" in src
-    assert src.count("return _gate_text(") == 90
-    assert src.count("return _gate_report(") == 99
-    assert src.count("return _gate_plan(") == 78
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_plan(") == 79
 
 
 
@@ -23203,10 +23203,10 @@ def test_recordly_tamper_and_wiring():
     assert "recordly_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "recordly=recordly" in src
-    assert src.count("return _gate_text(") == 90
-    assert src.count("return _gate_report(") == 99
-    assert src.count("return _gate_plan(") == 78
-    assert src.count("return _gate_check(") == 78
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_plan(") == 79
+    assert src.count("return _gate_check(") == 79
 
 
 
@@ -23444,10 +23444,10 @@ def test_focuszone_tamper_and_wiring():
     assert "focuszone_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "focuszone=focuszone" in src
-    assert src.count("return _gate_text(") == 90
-    assert src.count("return _gate_report(") == 99
-    assert src.count("return _gate_plan(") == 78
-    assert src.count("return _gate_check(") == 78
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_plan(") == 79
+    assert src.count("return _gate_check(") == 79
 
 
 
@@ -23505,7 +23505,7 @@ def test_gate_check_exact_error_messages():
 def test_gate_check_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_check(") == 78
+    assert src.count("return _gate_check(") == 79
     assert src.count('kind + "_verified":') == 2
     assert src.count("\n") < 63000
 
@@ -23517,7 +23517,7 @@ def test_gate_check_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1420
+    assert audit["top_level_defs"] == 1437
 
 
 # --- run 93: idle-speedup + spring-camera gate -------------------
@@ -23727,10 +23727,10 @@ def test_springcam_tamper_and_wiring():
     assert "springcam_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "springcam=springcam" in src
-    assert src.count("return _gate_text(") == 90
-    assert src.count("return _gate_report(") == 99
-    assert src.count("return _gate_plan(") == 78
-    assert src.count("return _gate_check(") == 78
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_plan(") == 79
+    assert src.count("return _gate_check(") == 79
 
 
 # --- run 94: multi-track timeline layout gate --------------------
@@ -23959,10 +23959,10 @@ def test_tracklay_tamper_and_wiring():
     assert "tracklay_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "tracklay=tracklay" in src
-    assert src.count("return _gate_text(") == 90
-    assert src.count("return _gate_report(") == 99
-    assert src.count("return _gate_plan(") == 78
-    assert src.count("return _gate_check(") == 78
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_plan(") == 79
+    assert src.count("return _gate_check(") == 79
 
 
 # --- run 95: caret-tracking auto-zoom gate -----------------------
@@ -24194,10 +24194,317 @@ def test_caretzoom_tamper_and_wiring():
     assert "caretzoom_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "caretzoom=caretzoom" in src
-    assert src.count("return _gate_text(") == 90
-    assert src.count("return _gate_report(") == 99
-    assert src.count("return _gate_plan(") == 78
-    assert src.count("return _gate_check(") == 78
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_plan(") == 79
+    assert src.count("return _gate_check(") == 79
+
+
+# --- run 97: element-aware zoom gate -----------------------------
+from film_check import (elemzoom_compile,
+                        elemzoom_at,
+                        elemzoom_png_bytes,
+                        elemzoom_svg_text,
+                        elemzoom_chapters_text,
+                        elemzoom_manifest_text,
+                        elemzoom_plan,
+                        elemzoom_check,
+                        elemzoom_report,
+                        elemzoom_text)
+
+
+def _elemzoom_elements_t():
+    return [
+        {"id": "search-box", "label": "Search box",
+         "kind": "input", "x": 600, "y": 220, "w": 520,
+         "h": 90, "confidence": 0.97},
+        {"id": "export-btn", "label": "Export button",
+         "kind": "button", "x": 1150, "y": 760, "w": 520,
+         "h": 110, "confidence": 0.95},
+        {"id": "caption-field", "label": "Caption field",
+         "kind": "input", "x": 420, "y": 620, "w": 640,
+         "h": 120, "confidence": 0.93}]
+
+
+def _elemzoom_clicks_t():
+    return [{"t": 2.0, "x": 860, "y": 265,
+             "label": "search"},
+            {"t": 6.5, "x": 1410, "y": 815,
+             "label": "export"},
+            {"t": 10.5, "x": 740, "y": 680,
+             "label": "caption"}]
+
+
+def _elemzoom_captions_t():
+    return [
+        {"start_s": 0, "end_s": 4.5,
+         "text": "open the dawn panel"},
+        {"start_s": 4.5, "end_s": 9,
+         "text": "search the export command"},
+        {"start_s": 9, "end_s": 14,
+         "text": "publish the reel now"}]
+
+
+def _elemzoom_good_t(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "elements": _elemzoom_elements_t(),
+              "clicks": _elemzoom_clicks_t(),
+              "duration_s": 14.0,
+              "captions": _elemzoom_captions_t(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = elemzoom_compile(
+            bundle["title"], bundle["elements"],
+            bundle["clicks"], bundle["duration_s"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_elemzoom_compile_fit_and_containment():
+    req = elemzoom_compile(
+        "dawn-demo", _elemzoom_elements_t(),
+        _elemzoom_clicks_t(), 14.0,
+        captions=_elemzoom_captions_t())
+    st = req["stats"]
+    assert st["regions"] == 3 and st["elements"] == 3
+    assert st["matched_clicks"] == 3
+    assert st["frames"] == 420
+    assert st["containment"] == 1.0
+    assert st["caption_coverage"] == 1.0
+    # 520px element + 35% pad each side fills 884px
+    # of 1920 -> fitted scale 1920/884.
+    assert req["elements"][0]["scale"] == round(
+        1920 / 884, 6)
+    assert req["regions"][0]["start_s"] == 1.4
+    assert req["regions"][0]["end_s"] == 3.2
+    assert req["regions"][0]["elements"] == ["search-box"]
+    again = elemzoom_compile(
+        "dawn-demo", _elemzoom_elements_t(),
+        _elemzoom_clicks_t(), 14.0,
+        captions=_elemzoom_captions_t())
+    assert again["sha256"] == req["sha256"]
+
+
+def test_elemzoom_at_element_and_refusal():
+    hit = elemzoom_at(
+        "dawn-demo", _elemzoom_elements_t(),
+        _elemzoom_clicks_t(), 14.0, 2.3,
+        captions=_elemzoom_captions_t())
+    assert hit["frame"] == 69
+    assert hit["region"] == "zoom-1"
+    assert hit["element"] == "search-box"
+    assert hit["scale"] > 1.9
+    for bad_t in (-1.0, 14.0, 99.0):
+        try:
+            elemzoom_at("dawn-demo",
+                        _elemzoom_elements_t(),
+                        _elemzoom_clicks_t(), 14.0, bad_t)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(
+                "out-of-range time must raise")
+
+
+def test_elemzoom_crop_clamped_and_travel():
+    req = elemzoom_compile(
+        "dawn-demo", _elemzoom_elements_t(),
+        _elemzoom_clicks_t(), 14.0,
+        captions=_elemzoom_captions_t())
+    for sample in req["samples"]:
+        left, top, w, h = sample["crop"]
+        assert left >= 0 and top >= 0
+        assert left + w <= 1920 + 1e-6
+        assert top + h <= 1080 + 1e-6
+    assert req["stats"]["camera_travel_px"] > 0
+    assert 0 < req["stats"]["peak_speed_px_s"] < 2400
+
+
+def test_elemzoom_smallest_containing_and_merge():
+    elements = [
+        {"id": "panel", "label": "Panel", "kind": "panel",
+         "x": 400, "y": 200, "w": 900, "h": 500,
+         "confidence": 0.9},
+        {"id": "ok-btn", "label": "OK", "kind": "button",
+         "x": 700, "y": 400, "w": 300, "h": 100,
+         "confidence": 0.9}]
+    clicks = [{"t": 2.0, "x": 850, "y": 450,
+               "label": "ok"},
+              {"t": 3.0, "x": 500, "y": 300,
+               "label": "panel"}]
+    req = elemzoom_compile(
+        "dawn-demo", elements, clicks, 14.0,
+        captions=_elemzoom_captions_t())
+    assert req["clicks"][0]["element"] == "ok-btn"
+    assert req["clicks"][0]["ambiguous"] is True
+    assert req["stats"]["ambiguous_clicks"] == [0]
+    # overlapping regions merge, keeping both elements
+    assert req["stats"]["regions"] == 1
+    assert req["regions"][0]["elements"] == [
+        "ok-btn", "panel"]
+
+
+def test_elemzoom_invalid_inputs_raise():
+    bad_calls = [
+        ("", _elemzoom_elements_t(),
+         _elemzoom_clicks_t(), 14.0),
+        ("dawn-demo", _elemzoom_elements_t(),
+         _elemzoom_clicks_t(), 0),
+        ("dawn-demo",
+         [{"id": "x", "x": 0, "y": 0, "w": 0, "h": 10}],
+         _elemzoom_clicks_t(), 14.0),
+        ("dawn-demo",
+         [{"id": "x", "x": 0, "y": 0, "w": 10, "h": 10,
+           "confidence": 2.0}],
+         _elemzoom_clicks_t(), 14.0),
+        ("dawn-demo", _elemzoom_elements_t(),
+         [{"t": 99, "x": 1, "y": 1}], 14.0),
+        ("dawn-demo", _elemzoom_elements_t(),
+         [{"t": 1, "x": float("nan"), "y": 1}], 14.0),
+    ]
+    for title, elements, clicks, duration in bad_calls:
+        try:
+            elemzoom_compile(title, elements, clicks,
+                             duration)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(
+                "invalid input must raise: %r" % (title,))
+    try:
+        elemzoom_compile("dawn-demo",
+                         _elemzoom_elements_t(),
+                         _elemzoom_clicks_t(), 14.0,
+                         min_zoom=3.0, max_zoom=2.0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("min>max zoom must raise")
+
+
+def test_elemzoom_png_svg_chapters_manifest():
+    png = elemzoom_png_bytes(
+        "dawn-demo", _elemzoom_elements_t(),
+        _elemzoom_clicks_t(), 14.0,
+        captions=_elemzoom_captions_t())
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = elemzoom_svg_text(
+        "dawn-demo", _elemzoom_elements_t(),
+        _elemzoom_clicks_t(), 14.0,
+        captions=_elemzoom_captions_t())
+    assert "elemzoom dawn-demo" in svg
+    assert "search-box" in svg
+    chapters = elemzoom_chapters_text(
+        "dawn-demo", _elemzoom_elements_t(),
+        _elemzoom_clicks_t(), 14.0,
+        captions=_elemzoom_captions_t())
+    assert "zoom-1 1.400..3.200" in chapters
+    assert "zoom-3 9.900..11.700" in chapters
+    manifest = elemzoom_manifest_text(
+        "dawn-demo", _elemzoom_elements_t(),
+        _elemzoom_clicks_t(), 14.0,
+        captions=_elemzoom_captions_t())
+    assert "contained 100%" in manifest
+    assert "element search-box" in manifest
+    assert "region zoom-1" in manifest
+
+
+def test_elemzoom_good_plan_ships():
+    check = elemzoom_check(
+        elemzoom_plan(_elemzoom_good_t()))
+    assert check["ok"] and check["warnings"] == 0
+    assert check["elemzoom_ready"]
+
+
+def test_elemzoom_bad_blocks_two():
+    elements = _elemzoom_elements_t() + [
+        {"id": "offscreen", "label": "Offscreen",
+         "kind": "panel", "x": 1800, "y": 220, "w": 520,
+         "h": 90, "confidence": 0.9}]
+    check = elemzoom_check(elemzoom_plan(
+        _elemzoom_good_t(licence="GPL-3.0",
+                         elements=elements)))
+    codes = {f["code"] for f in check["findings"]}
+    assert check["errors"] == 2
+    assert codes == {"elemzoom-licence",
+                     "elemzoom-element-outside"}
+
+
+def test_elemzoom_warn_unlabelled_ships():
+    elements = _elemzoom_elements_t()
+    for element in elements:
+        element["label"] = ""
+    clicks = _elemzoom_clicks_t()
+    for click in clicks:
+        click["label"] = ""
+    check = elemzoom_check(elemzoom_plan(
+        _elemzoom_good_t(elements=elements,
+                         clicks=clicks)))
+    codes = {f["code"] for f in check["findings"]}
+    assert check["ok"]
+    assert "elemzoom-unlabelled" in codes
+
+
+def test_elemzoom_unmatched_duplicate_and_empty():
+    clicks = _elemzoom_clicks_t() + [
+        {"t": 12.5, "x": 60, "y": 60, "label": "void"}]
+    check = elemzoom_check(elemzoom_plan(
+        _elemzoom_good_t(clicks=clicks)))
+    codes = {f["code"] for f in check["findings"]}
+    assert "elemzoom-unmatched-click" in codes
+    elements = _elemzoom_elements_t()
+    elements[1]["id"] = "search-box"
+    check = elemzoom_check(elemzoom_plan(
+        _elemzoom_good_t(elements=elements)))
+    codes = {f["code"] for f in check["findings"]}
+    assert "elemzoom-duplicate-id" in codes
+    check = elemzoom_check(elemzoom_plan(
+        _elemzoom_good_t(elements=[], clicks=[])))
+    codes = {f["code"] for f in check["findings"]}
+    assert "elemzoom-no-elements" in codes
+    assert "elemzoom-no-clicks" in codes
+
+
+def test_elemzoom_tiny_lowconf_excessive_warn():
+    elements = _elemzoom_elements_t() + [
+        {"id": "dot", "label": "Dot", "kind": "icon",
+         "x": 100, "y": 100, "w": 24, "h": 16,
+         "confidence": 0.4}]
+    check = elemzoom_check(elemzoom_plan(
+        _elemzoom_good_t(elements=elements)))
+    codes = {f["code"] for f in check["findings"]}
+    assert check["ok"]
+    assert "elemzoom-low-confidence" in codes
+    assert "elemzoom-tiny-element" in codes
+    assert "elemzoom-excessive-zoom" in codes
+
+
+def test_elemzoom_tamper_and_wiring():
+    tampered = _elemzoom_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = elemzoom_check(elemzoom_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "elemzoom-rendered-mismatch")
+    report = elemzoom_report(
+        elemzoom_plan(_elemzoom_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("elemzoom:")
+    import film_check as fc
+    assert "elemzoom_compile" in fc.__all__
+    assert "elemzoom_at" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "elemzoom=elemzoom" in src
+    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_plan(") == 79
+    assert src.count("return _gate_check(") == 79
 
 
 def _gate_apply_raw_t():
@@ -24212,8 +24519,8 @@ def _gate_apply_raw_t():
 def test_gate_apply_accepted_delegate_counts():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_apply_accepted(") == 70
-    assert src.count("errors_first=True") == 30
+    assert src.count("return _gate_apply_accepted(") == 71
+    assert src.count("errors_first=True") == 31
 
 
 def test_gate_apply_accepted_default_shape_exact():
@@ -24282,8 +24589,8 @@ def test_gate_apply_accepted_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1420
-    assert src.count("\n") == 60953
+    assert audit["top_level_defs"] == 1437
+    assert src.count("\n") == 61837
 
 
 

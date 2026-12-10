@@ -785,6 +785,17 @@ from film_check import (
     caretzoom_report,
     caretzoom_text,
     CARETZOOM_GUARANTEES,
+    elemzoom_compile,
+    elemzoom_at,
+    elemzoom_png_bytes,
+    elemzoom_svg_text,
+    elemzoom_chapters_text,
+    elemzoom_manifest_text,
+    elemzoom_plan,
+    elemzoom_check,
+    elemzoom_report,
+    elemzoom_text,
+    ELEMZOOM_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -17699,6 +17710,114 @@ def _draw_caretzoom_sheet(good):
 
 
 
+def _elemzoom_elements_demo():
+    return [
+        {"id": "search-box", "label": "Search box",
+         "kind": "input", "x": 600, "y": 220, "w": 520,
+         "h": 90, "confidence": 0.97},
+        {"id": "export-btn", "label": "Export button",
+         "kind": "button", "x": 1150, "y": 760, "w": 520,
+         "h": 110, "confidence": 0.95},
+        {"id": "caption-field", "label": "Caption field",
+         "kind": "input", "x": 420, "y": 620, "w": 640,
+         "h": 120, "confidence": 0.93}]
+
+
+def _elemzoom_clicks_demo():
+    return [{"t": 2.0, "x": 860, "y": 265,
+             "label": "search"},
+            {"t": 6.5, "x": 1410, "y": 815,
+             "label": "export"},
+            {"t": 10.5, "x": 740, "y": 680,
+             "label": "caption"}]
+
+
+def _elemzoom_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 4.5,
+         "text": "open the dawn panel"},
+        {"start_s": 4.5, "end_s": 9,
+         "text": "search the export command"},
+        {"start_s": 9, "end_s": 14,
+         "text": "publish the reel now"}]
+
+
+def _elemzoom_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "elements": _elemzoom_elements_demo(),
+              "clicks": _elemzoom_clicks_demo(),
+              "duration_s": 14.0, "fps": 30,
+              "width": 1920, "height": 1080,
+              "pad_frac": 0.35, "min_zoom": 1.2,
+              "max_zoom": 2.5, "hold_s": 1.2,
+              "ease_s": 0.6, "min_confidence": 0.6,
+              "captions": _elemzoom_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = elemzoom_compile(
+            bundle["title"], bundle["elements"],
+            bundle["clicks"], bundle["duration_s"],
+            fps=bundle["fps"], width=bundle["width"],
+            height=bundle["height"],
+            pad_frac=bundle["pad_frac"],
+            min_zoom=bundle["min_zoom"],
+            max_zoom=bundle["max_zoom"],
+            hold_s=bundle["hold_s"],
+            ease_s=bundle["ease_s"],
+            min_confidence=bundle["min_confidence"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_elemzoom():
+    return {"plan": elemzoom_plan(_elemzoom_bundle())}
+
+
+def bad_elemzoom():
+    elements = _elemzoom_elements_demo() + [
+        {"id": "offscreen", "label": "Offscreen",
+         "kind": "panel", "x": 1800, "y": 220, "w": 520,
+         "h": 90, "confidence": 0.9}]
+    return {"plan": elemzoom_plan(_elemzoom_bundle(
+        licence="GPL-3.0", elements=elements))}
+
+
+def warn_elemzoom():
+    elements = _elemzoom_elements_demo()
+    for element in elements:
+        element["label"] = ""
+    clicks = _elemzoom_clicks_demo()
+    for click in clicks:
+        click["label"] = ""
+    return {"plan": elemzoom_plan(
+        _elemzoom_bundle(elements=elements,
+                         clicks=clicks))}
+
+
+def _draw_elemzoom_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(elemzoom_png_bytes(
+        "dawn-demo", _elemzoom_elements_demo(),
+        _elemzoom_clicks_demo(), 14.0,
+        captions=_elemzoom_captions_demo())))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in ELEMZOOM_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -25052,7 +25171,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 99
+    assert _fc_src.count("return _gate_report(") == 100
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -25312,7 +25431,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 90
+    assert _gt_src.count("return _gate_text(") == 91
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -25600,7 +25719,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 78
+    assert _gp_src.count("return _gate_plan(") == 79
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -26002,7 +26121,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 78
+    assert _gc_src.count("return _gate_check(") == 79
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -26414,8 +26533,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 70
-    assert _ga_src.count("errors_first=True") == 30
+    assert _ga_src.count("return _gate_apply_accepted(") == 71
+    assert _ga_src.count("errors_first=True") == 31
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -26462,9 +26581,9 @@ def main():
         OUT_DIR, "film_gate_apply_accepted_audit_report.json")
     with open(ga_audit_path, "w", encoding="utf-8") as fh:
         json.dump(dict({
-            "delegates": 70,
+            "delegates": 71,
             "remaining_then_errors": 41,
-            "errors_first": 29,
+            "errors_first": 30,
             "apply_accepted_implementations": 1,
             "lines_before": 62698,
             "lines_after": _ga_src.count("\n"),
@@ -26473,6 +26592,81 @@ def main():
             "top_level_defs": _ga_audit["top_level_defs"],
         }, **_ga_hashes), fh, indent=2, ensure_ascii=False)
     print("gate apply_accepted audit:", ga_audit_path)
+    # 138. Element-aware auto-zoom gate.
+    ez_good = good_elemzoom()
+    ez_bad = bad_elemzoom()
+    ez_warn = warn_elemzoom()
+    for label, bundle in (("good", ez_good),
+                          ("bad", ez_bad),
+                          ("warn", ez_warn)):
+        print("elemzoom", label,
+              elemzoom_text(bundle["plan"]).splitlines()[0])
+    assert elemzoom_check(ez_good["plan"])["ok"]
+    assert elemzoom_check(ez_good["plan"])["warnings"] == 0
+    assert elemzoom_check(ez_bad["plan"])["errors"] == 2
+    assert elemzoom_check(ez_warn["plan"])["ok"]
+    ez_rendered = ez_good["plan"]["rendered"]
+    assert ez_rendered["stats"]["regions"] == 3
+    assert ez_rendered["stats"]["elements"] == 3
+    assert ez_rendered["stats"]["frames"] == 420
+    assert ez_rendered["stats"]["containment"] == 1.0
+    assert ez_rendered["stats"]["caption_coverage"] == 1.0
+    ez_at = elemzoom_at(
+        "dawn-demo", _elemzoom_elements_demo(),
+        _elemzoom_clicks_demo(), 14.0, 2.3,
+        captions=_elemzoom_captions_demo())
+    assert ez_at["frame"] == 69
+    assert ez_at["region"] == "zoom-1"
+    assert ez_at["element"] == "search-box"
+    ez_reports = {
+        "good": elemzoom_report(ez_good["plan"]),
+        "bad": elemzoom_report(ez_bad["plan"]),
+        "warn": elemzoom_report(ez_warn["plan"]),
+        "at_2_3": ez_at,
+    }
+    ez_report_path = os.path.join(
+        OUT_DIR, "film_elemzoom_report.json")
+    with open(ez_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ez_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("elemzoom report:", ez_report_path)
+    ez_demo_path = os.path.join(
+        OUT_DIR, "film_elemzoom_demo.json")
+    with open(ez_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(ez_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("elemzoom demo:", ez_demo_path)
+    ez_svg_path = os.path.join(
+        OUT_DIR, "film_elemzoom_dawn.svg")
+    with open(ez_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(elemzoom_svg_text(
+            "dawn-demo", _elemzoom_elements_demo(),
+            _elemzoom_clicks_demo(), 14.0,
+            captions=_elemzoom_captions_demo()))
+    print("elemzoom svg:", ez_svg_path)
+    ez_chapters_path = os.path.join(
+        OUT_DIR, "film_elemzoom_chapters.txt")
+    with open(ez_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(elemzoom_chapters_text(
+            "dawn-demo", _elemzoom_elements_demo(),
+            _elemzoom_clicks_demo(), 14.0,
+            captions=_elemzoom_captions_demo()))
+    print("elemzoom chapters:", ez_chapters_path)
+    ez_manifest_path = os.path.join(
+        OUT_DIR, "film_elemzoom_manifest.txt")
+    with open(ez_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(elemzoom_manifest_text(
+            "dawn-demo", _elemzoom_elements_demo(),
+            _elemzoom_clicks_demo(), 14.0,
+            captions=_elemzoom_captions_demo()))
+    print("elemzoom manifest:", ez_manifest_path)
+    ez_sheet_img = _draw_elemzoom_sheet(ez_good)
+    ez_sheet_path = os.path.join(
+        OUT_DIR, "film_elemzoom_sheet.png")
+    ez_sheet_img.save(ez_sheet_path)
+    print("elemzoom sheet:", ez_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
