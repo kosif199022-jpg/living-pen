@@ -3696,4 +3696,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1037/1037** (was 1027, 10 new), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** no new repos (paint-mcp/pixelart-mcp/PixelDraw/aseprite-ai-artist already logged).
+- **Upload:** main web UI 19:43-19:54, HEAD 3e0da51 held 2,006; engine 704073b+proof 9f6fc70+root SKILL c78969e+skill SKILL 5579831+docs api a42bcd9+skill refs ec6a6bd; HEAD ec6a6bd, 2,012 commits, snaplook_compile verified live on main. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+- **Dev-10min run 75 (2026-12-10 ~19:55 +03, rotation (b) skill + (g) sweep — DIAGRAM READ-BACK GATE):**
+- **Slice:** next-ai-drawio model (licence to verify, contract only): `readback_compile` diffs the latest diagram version against the agent's last (human added/removed/moved/relabelled/resized nodes, retargeted edges), outlines changes with bbox, pins agent version for restore + undo steps, measures components/orphans/cycle-rank + PNG sheet + SVG outlined + 6 guarantees + plan/check/report/text/coverage; wired opt-in `readback`, demo section 116 (3 human changes SHIPS; bad GPL+stale 2 BLOCKED; warn orphan).
+- **Proof:** `film_readback_report.json` sha256 `08433b8f…` + diff `d7c74f2b…` + svg `f4fd0ac8…` + sheet `9690088d…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1047/1047** (was 1037, 10 new), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 2 new leads grep-verified absent (paguilar1227/workflow-canvas MIT-per-listing LOW-MEDIUM; lksrz/cnvs-whiteboard-skills licence-to-verify LOW).
 - **Upload:** @@UPLOAD@@
