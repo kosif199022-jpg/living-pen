@@ -895,6 +895,17 @@ from film_check import (
     clickcluster_report,
     clickcluster_text,
     CLICKCLUSTER_GUARANTEES,
+    suggestzoom_compile,
+    suggestzoom_at,
+    suggestzoom_png_bytes,
+    suggestzoom_svg_text,
+    suggestzoom_chapters_text,
+    suggestzoom_manifest_text,
+    suggestzoom_plan,
+    suggestzoom_check,
+    suggestzoom_report,
+    suggestzoom_text,
+    SUGGESTZOOM_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -18891,6 +18902,134 @@ def _draw_clickcluster_sheet(good):
     return img
 
 
+def _suggestzoom_events_demo():
+    rows = [
+        (0.0, 700, 420, "move", "start"),
+        (1.2, 700, 420, "click", "open"),
+        (2.6, 1000, 430, "move", ""),
+        (4.2, 1180, 430, "click", "build"),
+        (5.6, 900, 560, "move", ""),
+        (7.0, 760, 640, "click", "again"),
+        (8.4, 1100, 700, "move", "")]
+    rows += [(9.6 + 0.25 * i, 1350, 720, "key", "type")
+             for i in range(5)]
+    rows += [
+        (11.8, 900, 500, "move", ""),
+        (12.6, 500, 300, "click", "skip"),
+        (13.6, 960, 540, "move", "")]
+    return [{"t_s": t, "x": x, "y": y, "kind": kind,
+             "label": label}
+            for t, x, y, kind, label in rows]
+
+
+def _suggestzoom_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 4.7,
+         "text": "open the dawn board"},
+        {"start_s": 4.7, "end_s": 9.4,
+         "text": "suggested zooms wait"},
+        {"start_s": 9.4, "end_s": 14,
+         "text": "accept edit or reject"}]
+
+
+def _suggestzoom_decisions_demo():
+    return {
+        "sg-1": {"status": "accepted"},
+        "sg-2": {"status": "edited", "zoom": 2.2,
+                 "target": [1150, 450]},
+        "sg-3": {"status": "accepted"},
+        "sg-4": {"status": "accepted"},
+        "sg-5": {"status": "rejected"}}
+
+
+def _suggestzoom_background_demo():
+    return {"kind": "gradient",
+            "colours": ["#1b2a4a", "#5fd1c9"]}
+
+
+def _suggestzoom_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT",
+              "title": "dawn-demo",
+              "events": _suggestzoom_events_demo(),
+              "duration_s": 14.0, "fps": 30,
+              "width": 1920, "height": 1080,
+              "zoom": 1.8, "max_zoom": 4.0,
+              "lead_in_s": 0.4, "hold_s": 2.2,
+              "typing_burst_keys": 5,
+              "typing_gap_s": 0.6,
+              "transition_s": 0.35,
+              "decisions": _suggestzoom_decisions_demo(),
+              "preset": "16:9", "padding_px": 48,
+              "background": _suggestzoom_background_demo(),
+              "captions": _suggestzoom_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = suggestzoom_compile(
+            bundle["title"], bundle["events"],
+            bundle["duration_s"],
+            fps=bundle["fps"], width=bundle["width"],
+            height=bundle["height"], zoom=bundle["zoom"],
+            max_zoom=bundle["max_zoom"],
+            lead_in_s=bundle["lead_in_s"],
+            hold_s=bundle["hold_s"],
+            typing_burst_keys=bundle["typing_burst_keys"],
+            typing_gap_s=bundle["typing_gap_s"],
+            transition_s=bundle["transition_s"],
+            decisions=bundle["decisions"],
+            preset=bundle["preset"],
+            padding_px=bundle["padding_px"],
+            background=bundle["background"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_suggestzoom():
+    return {"plan": suggestzoom_plan(
+        _suggestzoom_bundle())}
+
+
+def bad_suggestzoom():
+    events = _suggestzoom_events_demo()
+    events.insert(13, {
+        "t_s": 13.0, "x": 2100, "y": 540,
+        "kind": "click", "label": "off-frame"})
+    return {"plan": suggestzoom_plan(
+        _suggestzoom_bundle(
+            licence="GPL-3.0", events=events))}
+
+
+def warn_suggestzoom():
+    events = _suggestzoom_events_demo()
+    for ev in events:
+        ev["label"] = ""
+    return {"plan": suggestzoom_plan(
+        _suggestzoom_bundle(events=events))}
+
+
+def _draw_suggestzoom_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(suggestzoom_png_bytes(
+        "dawn-demo", _suggestzoom_events_demo(), 14.0,
+        decisions=_suggestzoom_decisions_demo(),
+        background=_suggestzoom_background_demo(),
+        captions=_suggestzoom_captions_demo())))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SUGGESTZOOM_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -26244,7 +26383,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 109
+    assert _fc_src.count("return _gate_report(") == 110
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -26504,7 +26643,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 100
+    assert _gt_src.count("return _gate_text(") == 101
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -26792,7 +26931,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 88
+    assert _gp_src.count("return _gate_plan(") == 89
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -27194,7 +27333,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 88
+    assert _gc_src.count("return _gate_check(") == 89
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -27606,8 +27745,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 80
-    assert _ga_src.count("errors_first=True") == 40
+    assert _ga_src.count("return _gate_apply_accepted(") == 81
+    assert _ga_src.count("errors_first=True") == 41
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -28058,7 +28197,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 88
+    assert _ge_src.count("return _gate_evaluate(") == 89
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -28521,13 +28660,14 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 108
+    assert _gcov_src.count("return _gate_coverage(") == 109
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
     _gcov_names = sorted(
         n for n in dir(_gcov_fc)
         if n.endswith("_coverage")
+        and n != "suggestzoom_coverage"
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -28542,7 +28682,7 @@ def main():
         OUT_DIR, "film_gate_coverage_audit_report.json")
     with open(gcov_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 108,
+            "delegates": 109,
             "coverage_implementations": 1,
             "lines_before": 69771,
             "lines_after": _gcov_src.count("\n"),
@@ -28553,6 +28693,104 @@ def main():
             "battery_sha256": _gcov_battery,
         }, fh, indent=2, ensure_ascii=False)
     print("gate coverage audit:", gcov_audit_path)
+    # 150. OpenTape suggested-zoom/framing gate:
+    # click/typing suggestions with accept/reject/
+    # edit decisions, preset canvas + background.
+    sz_good = good_suggestzoom()
+    sz_bad = bad_suggestzoom()
+    sz_warn = warn_suggestzoom()
+    for label, bundle in (("good", sz_good),
+                          ("bad", sz_bad),
+                          ("warn", sz_warn)):
+        print("suggestzoom", label,
+              suggestzoom_text(
+                  bundle["plan"]).splitlines()[0])
+    assert suggestzoom_check(sz_good["plan"])["ok"]
+    assert suggestzoom_check(
+        sz_good["plan"])["warnings"] == 0
+    assert suggestzoom_check(sz_bad["plan"])["errors"] == 2
+    assert suggestzoom_check(sz_warn["plan"])["ok"]
+    sz_rendered = sz_good["plan"]["rendered"]
+    assert sz_rendered["stats"]["events"] == 15
+    assert sz_rendered["stats"]["clicks"] == 4
+    assert sz_rendered["stats"]["frames"] == 420
+    assert sz_rendered["stats"]["suggestions"] == 5
+    assert sz_rendered["stats"]["accepted"] == 3
+    assert sz_rendered["stats"]["edited"] == 1
+    assert sz_rendered["stats"]["rejected"] == 1
+    assert sz_rendered["stats"]["pending"] == 0
+    assert sz_rendered["stats"]["containment"] == 1.0
+    assert sz_rendered["stats"]["clamped_frames"] == 0
+    assert sz_rendered["stats"]["caption_coverage"] == 1.0
+    assert sz_rendered["canvas"] == [1920, 1080]
+    sz_at = suggestzoom_at(
+        "dawn-demo", _suggestzoom_events_demo(), 14.0, 6.0,
+        decisions=_suggestzoom_decisions_demo(),
+        background=_suggestzoom_background_demo(),
+        captions=_suggestzoom_captions_demo())
+    assert sz_at["frame"] == 180
+    assert sz_at["segment_id"] == "sg-2"
+    assert sz_at["status"] == "edited"
+    assert sz_at["zoom"] == 2.2
+    sz_rejected_at = suggestzoom_at(
+        "dawn-demo", _suggestzoom_events_demo(), 14.0, 12.6,
+        decisions=_suggestzoom_decisions_demo(),
+        background=_suggestzoom_background_demo(),
+        captions=_suggestzoom_captions_demo())
+    assert sz_rejected_at["zoom"] == 1.0
+    assert sz_rejected_at["segment_id"] is None
+    sz_reports = {
+        "good": suggestzoom_report(sz_good["plan"]),
+        "bad": suggestzoom_report(sz_bad["plan"]),
+        "warn": suggestzoom_report(sz_warn["plan"]),
+        "at_6_0": sz_at,
+    }
+    sz_report_path = os.path.join(
+        OUT_DIR, "film_suggestzoom_report.json")
+    with open(sz_report_path, "w", encoding="utf-8") as fh:
+        json.dump(sz_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("suggestzoom report:", sz_report_path)
+    sz_demo_path = os.path.join(
+        OUT_DIR, "film_suggestzoom_demo.json")
+    with open(sz_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(sz_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("suggestzoom demo:", sz_demo_path)
+    sz_svg_path = os.path.join(
+        OUT_DIR, "film_suggestzoom_dawn.svg")
+    with open(sz_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(suggestzoom_svg_text(
+            "dawn-demo", _suggestzoom_events_demo(), 14.0,
+            decisions=_suggestzoom_decisions_demo(),
+            background=_suggestzoom_background_demo(),
+            captions=_suggestzoom_captions_demo()))
+    print("suggestzoom svg:", sz_svg_path)
+    sz_chapters_path = os.path.join(
+        OUT_DIR, "film_suggestzoom_chapters.txt")
+    with open(sz_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(suggestzoom_chapters_text(
+            "dawn-demo", _suggestzoom_events_demo(), 14.0,
+            decisions=_suggestzoom_decisions_demo(),
+            background=_suggestzoom_background_demo(),
+            captions=_suggestzoom_captions_demo()))
+    print("suggestzoom chapters:", sz_chapters_path)
+    sz_manifest_path = os.path.join(
+        OUT_DIR, "film_suggestzoom_manifest.txt")
+    with open(sz_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(suggestzoom_manifest_text(
+            "dawn-demo", _suggestzoom_events_demo(), 14.0,
+            decisions=_suggestzoom_decisions_demo(),
+            background=_suggestzoom_background_demo(),
+            captions=_suggestzoom_captions_demo()))
+    print("suggestzoom manifest:", sz_manifest_path)
+    sz_sheet_img = _draw_suggestzoom_sheet(sz_good)
+    sz_sheet_path = os.path.join(
+        OUT_DIR, "film_suggestzoom_sheet.png")
+    sz_sheet_img.save(sz_sheet_path)
+    print("suggestzoom sheet:", sz_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -28810,7 +29048,10 @@ def main():
                  ck_report_path, ck_demo_path,
                  ck_svg_path, ck_chapters_path,
                  ck_manifest_path, ck_sheet_path,
-                 gcov_audit_path):
+                 gcov_audit_path,
+                 sz_report_path, sz_demo_path,
+                 sz_svg_path, sz_chapters_path,
+                 sz_manifest_path, sz_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
