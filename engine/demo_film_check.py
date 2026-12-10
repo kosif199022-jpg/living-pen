@@ -443,6 +443,13 @@ from film_check import (
     fusealign_report,
     fusealign_text,
     FUSEALIGN_GUARANTEES,
+    codeswitch_caption_route,
+    darija_png_bytes,
+    darija_plan,
+    darija_check,
+    darija_report,
+    darija_text,
+    DARIJA_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -13491,6 +13498,141 @@ def _draw_fusealign_sheet(good, bad):
     return sheet_img
 
 
+
+def _darija_aligners():
+    return {"ar": {"model": "wav2vec2-ar",
+                   "licence": "Apache-2.0"},
+            "fr": {"model": "wav2vec2-fr",
+                   "licence": "Apache-2.0"},
+            "en": {"model": "wav2vec2-en",
+                   "licence": "MIT"}}
+
+
+def _darija_words(spec=None):
+    """Ten timed caption words switching Arabic -> French ->
+    Arabic -> English; Arabic words declare no language
+    (script infers ar), Latin words declare fr/en."""
+    if spec is None:
+        spec = [("اللهم", None), ("اشرح", None), ("لي", None),
+                ("صدري", None), ("merci", "fr"),
+                ("beaucoup", "fr"), ("ويسر", None),
+                ("لي", None), ("أمري", None), ("thanks", "en")]
+    words = []
+    for i, (text, lang) in enumerate(spec):
+        word = {"word": text, "start_s": i * 0.4,
+                "end_s": i * 0.4 + 0.32}
+        if lang:
+            word["lang"] = lang
+        words.append(word)
+    return words
+
+
+def _darija_bundle(words=None, rendered=None, film=None,
+                   source=None):
+    words = _darija_words() if words is None else words
+    source = ({"engine": "living-pen code-switch router "
+                         "(own code)",
+               "licence": "MIT"}
+              if source is None else source)
+    if rendered is None:
+        rendered = codeswitch_caption_route(
+            words, _darija_aligners(), duration_s=4.2,
+            source=source)
+    return {"film": film or {"name": "dua-v1"},
+            "source": source, "words": words,
+            "aligners": _darija_aligners(),
+            "duration_s": 4.2, "rendered": rendered,
+            "status": rendered.get("status"),
+            "accepted": []}
+
+
+def good_darija():
+    """7 Arabic + 2 French + 1 English words, 3 switches,
+    each routed to its language's aligner, script preserved,
+    captions verbatim. SHIPS."""
+    return {"plan": darija_plan(_darija_bundle())}
+
+
+def bad_darija():
+    """Four errors: film undeclared, licence unknown,
+    tampered routing, failed."""
+    rendered = copy.deepcopy(codeswitch_caption_route(
+        _darija_words(), _darija_aligners(), duration_s=4.2,
+        source={"engine": "living-pen code-switch router "
+                          "(own code)",
+                "licence": "MIT"}))
+    rendered["sha256"] = "0" * 64
+    rendered["status"] = "failed"
+    bundle = _darija_bundle(
+        rendered=rendered, film={"name": ""},
+        source={"engine": "borrowed router",
+                "licence": "unknown"})
+    return {"plan": darija_plan(bundle)}
+
+
+def warn_darija():
+    """One warning, still ships: 6 of 8 words Latin script
+    in an Arabic caption."""
+    spec = [("اللهم", None), ("اشرح", None),
+            ("merci", "fr"), ("beaucoup", "fr"),
+            ("pour", "fr"), ("thank", "en"),
+            ("you", "en"), ("friend", "en")]
+    return {"plan": darija_plan(
+        _darija_bundle(words=_darija_words(spec)))}
+
+
+def _draw_darija_sheet(good, bad):
+    """Real routing sheet (bars coloured by language) over
+    facts and the guarantee checklist, good vs bad."""
+    import io
+    strip = Image.open(io.BytesIO(darija_png_bytes(
+        good["plan"]["words"], good["plan"]["aligners"],
+        duration_s=good["plan"]["duration_s"],
+        source=good["plan"]["source"])))
+    band_h = 300
+    sheet_img = Image.new(
+        "RGB", (strip.size[0], strip.size[1] + band_h),
+        (245, 243, 238))
+    sheet_img.paste(strip, (0, 0))
+    d = ImageDraw.Draw(sheet_img)
+    panel_w = strip.size[0] // 2
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        y0 = strip.size[1]
+        d.rectangle([x0, y0, x0 + panel_w, y0 + 40],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, y0 + 12), title,
+               fill=(255, 255, 255))
+        rendered = bundle["plan"]["rendered"]
+        tx, y = x0 + 40, y0 + 56
+        d.text((tx, y),
+               "words %d  switches %d  latin %.0f%%"
+               % (rendered["word_count"],
+                  rendered["switch_count"],
+                  100 * rendered["latin_share"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "languages: %s"
+               % "/".join(rendered["languages"]),
+               fill=(40, 40, 40))
+        y += 24
+        result = darija_check(bundle["plan"])
+        for name in DARIJA_GUARANTEES:
+            name = name[0]
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 20
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -19281,6 +19423,93 @@ def main():
         OUT_DIR, "film_fusealign_sheet.png")
     fa_sheet_img.save(fa_sheet_path)
     print("fusealign sheet:", fa_sheet_path)
+    # Section 93: the code-switch caption routing gate
+    # (darija-word-captions model) -- 7 Arabic + 2 French +
+    # 1 English words, 3 switches, each word routed to its
+    # language's aligner with script preserved, captions
+    # verbatim SHIPS; undeclared/unknown-licence/tampered/
+    # failed blocks; Latin-heavy warns.
+    dj_good = good_darija()
+    dj_bad = bad_darija()
+    dj_warn = warn_darija()
+    print(darija_text(dj_good["plan"]))
+    print()
+    print(darija_text(dj_bad["plan"]))
+    print()
+    print(darija_text(dj_warn["plan"]))
+    print()
+    dj_good_result = darija_check(dj_good["plan"])
+    assert dj_good_result["ok"] is True
+    assert dj_good_result["warnings"] == 0
+    assert dj_good_result["darija_ready"] is True
+    assert dj_good_result["complete"] is True
+    assert dj_good_result["darija_verified"] is True
+    assert (dj_good_result["coverage"]["total"],
+            dj_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    dj_rendered = dj_good["plan"]["rendered"]
+    assert dj_rendered["word_count"] == 10
+    assert dj_rendered["language_counts"] == {
+        "ar": 7, "fr": 2, "en": 1}
+    assert dj_rendered["switch_count"] == 3
+    assert dj_rendered["latin_share"] == 0.3
+    assert [r["lang"] for r in dj_rendered["runs"]] == [
+        "ar", "fr", "ar", "en"]
+    assert dj_rendered["records"][4]["aligner"] \
+        == "wav2vec2-fr"
+    assert dj_rendered["records"][0]["lang_inferred"] is True
+    assert "merci" in dj_rendered["captions_vtt"]
+    assert "اللهم" in dj_rendered["captions_vtt"]
+    assert darija_png_bytes(
+        dj_good["plan"]["words"],
+        dj_good["plan"]["aligners"], 4.2)[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    dj_bad_result = darija_check(dj_bad["plan"])
+    assert dj_bad_result["errors"] == 4, dj_bad_result
+    assert dj_bad_result["darija_ready"] is False
+    dj_warn_result = darija_check(dj_warn["plan"])
+    assert dj_warn_result["ok"] is True
+    assert dj_warn_result["warnings"] == 1, dj_warn_result
+    assert {f["code"] for f in dj_warn_result["findings"]} \
+        == {"darija-latin-heavy"}
+    assert dj_warn_result["darija_ready"] is False
+    dj_wired = check_report(board, layers, darija=dj_good)
+    assert dj_wired["passed"] and dj_wired["errors"] == 0
+    dj_wired_bad = check_report(board, layers,
+                                darija=dj_bad)
+    assert not dj_wired_bad["passed"] \
+        and dj_wired_bad["errors"] == 4
+    assert all(f["rule"] == "darija"
+               for f in dj_wired_bad["findings"])
+    dj_reports = {
+        "good": darija_report(dj_good["plan"]),
+        "bad": darija_report(dj_bad["plan"]),
+        "warn": darija_report(dj_warn["plan"]),
+    }
+    dj_report_path = os.path.join(
+        OUT_DIR, "film_darija_report.json")
+    with open(dj_report_path, "w", encoding="utf-8") as fh:
+        json.dump(dj_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("darija report:", dj_report_path)
+    dj_route_path = os.path.join(
+        OUT_DIR, "film_darija_route.json")
+    with open(dj_route_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": dj_rendered,
+                   "warn": dj_warn["plan"]["rendered"],
+                   "bad": dj_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("darija route:", dj_route_path)
+    dj_vtt_path = os.path.join(
+        OUT_DIR, "film_darija_dua.vtt")
+    with open(dj_vtt_path, "w", encoding="utf-8") as fh:
+        fh.write(dj_rendered["captions_vtt"])
+    print("darija vtt:", dj_vtt_path)
+    dj_sheet_img = _draw_darija_sheet(dj_good, dj_bad)
+    dj_sheet_path = os.path.join(
+        OUT_DIR, "film_darija_sheet.png")
+    dj_sheet_img.save(dj_sheet_path)
+    print("darija sheet:", dj_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -19476,7 +19705,11 @@ def main():
                  fa_report_path,
                  fa_alignment_path,
                  fa_vtt_path,
-                 fa_sheet_path):
+                 fa_sheet_path,
+                 dj_report_path,
+                 dj_route_path,
+                 dj_vtt_path,
+                 dj_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

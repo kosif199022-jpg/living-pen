@@ -15551,6 +15551,243 @@ def test_fusealign_failed_exports_and_wiring():
 
 
 
+
+def _darija_aligners_t():
+    return {"ar": {"model": "wav2vec2-ar",
+                   "licence": "Apache-2.0"},
+            "fr": {"model": "wav2vec2-fr",
+                   "licence": "Apache-2.0"},
+            "en": {"model": "wav2vec2-en",
+                   "licence": "MIT"}}
+
+
+def _darija_words_t(spec=None):
+    if spec is None:
+        spec = [("اللهم", None), ("اشرح", None), ("لي", None),
+                ("صدري", None), ("merci", "fr"),
+                ("beaucoup", "fr"), ("ويسر", None),
+                ("لي", None), ("أمري", None), ("thanks", "en")]
+    words = []
+    for i, (text, lang) in enumerate(spec):
+        word = {"word": text, "start_s": i * 0.4,
+                "end_s": i * 0.4 + 0.32}
+        if lang:
+            word["lang"] = lang
+        words.append(word)
+    return words
+
+
+def _darija_good_t(words=None, rendered=None, film=None,
+                   source=None, status=None, accepted=None):
+    from film_check import codeswitch_caption_route
+    words = _darija_words_t() if words is None else words
+    source = ({"engine": "living-pen code-switch router "
+                         "(own code)",
+               "licence": "MIT"}
+              if source is None else source)
+    if rendered is None:
+        rendered = codeswitch_caption_route(
+            words, _darija_aligners_t(), duration_s=4.2,
+            source=source)
+    return {"film": film or {"name": "dua-v1"},
+            "source": source, "words": words,
+            "aligners": _darija_aligners_t(),
+            "duration_s": 4.2, "rendered": rendered,
+            "status": (rendered.get("status")
+                       if status is None else status),
+            "accepted": accepted or []}
+
+
+def test_darija_route_counts_and_runs():
+    rendered = _darija_good_t()["rendered"]
+    assert rendered["word_count"] == 10
+    assert rendered["language_counts"] == {
+        "ar": 7, "fr": 2, "en": 1}
+    assert rendered["switch_count"] == 3
+    assert rendered["latin_share"] == 0.3
+    assert [r["lang"] for r in rendered["runs"]] == [
+        "ar", "fr", "ar", "en"]
+    assert rendered["records"][4]["aligner"] == "wav2vec2-fr"
+    assert rendered["records"][9]["aligner"] == "wav2vec2-en"
+    # Arabic script infers ar; declared Latin stays declared.
+    assert rendered["records"][0]["lang_inferred"] is True
+    assert rendered["records"][4]["lang_inferred"] is False
+
+
+def test_darija_captions_verbatim():
+    rendered = _darija_good_t()["rendered"]
+    assert rendered["caption_word_count"] == 10
+    for text in ("اللهم", "merci", "beaucoup", "thanks"):
+        assert text in rendered["captions_vtt"]
+    assert rendered["captions_vtt"].startswith("WEBVTT")
+
+
+def test_darija_aliases_and_digits():
+    from film_check import codeswitch_caption_route
+    words = _darija_words_t(
+        [("بزاف", "darija"), ("merci", "french"),
+         ("2026", None), ("شكرا", "ar-MA")])
+    rendered = codeswitch_caption_route(
+        words, _darija_aligners_t(), duration_s=4.2)
+    assert [r["lang"] for r in rendered["records"]] == [
+        "ar", "fr", "num", "ar"]
+    assert rendered["records"][2]["aligner"] \
+        == "(digits: no aligner)"
+
+
+def test_darija_invalid_inputs_raise():
+    from film_check import codeswitch_caption_route
+    words = _darija_words_t()
+    # Latin word with no declared language: never guessed.
+    undeclared = [dict(w) for w in words]
+    del undeclared[4]["lang"]
+    _raises(ValueError, "no declared language",
+            codeswitch_caption_route, undeclared,
+            _darija_aligners_t(), 4.2)
+    # Transliterated Arabic declared ar: script mismatch.
+    translit = [dict(w) for w in words]
+    translit[0] = dict(translit[0], word="allahumma",
+                       lang="ar")
+    _raises(ValueError, "script is preserved",
+            codeswitch_caption_route, translit,
+            _darija_aligners_t(), 4.2)
+    # Misrouted: French word naming the Arabic aligner.
+    misrouted = [dict(w) for w in words]
+    misrouted[4]["aligner"] = "wav2vec2-ar"
+    _raises(ValueError, "misrouted",
+            codeswitch_caption_route, misrouted,
+            _darija_aligners_t(), 4.2)
+    # No aligner registered for a used language.
+    _raises(ValueError, "no aligner registered",
+            codeswitch_caption_route, words,
+            {"ar": "wav2vec2-ar"}, 4.2)
+    overlap = [dict(w) for w in words]
+    overlap[1]["start_s"] = 0.1
+    _raises(ValueError, "overlaps/out of order",
+            codeswitch_caption_route, overlap,
+            _darija_aligners_t(), 4.2)
+    _raises(ValueError, "need >=3 words",
+            codeswitch_caption_route, words[:2],
+            _darija_aligners_t(), 4.2)
+
+
+def test_darija_gate_ships_good():
+    from film_check import darija_check, darija_plan
+    result = darija_check(darija_plan(_darija_good_t()))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["darija_ready"] is True
+    assert result["coverage"]["total"] == 6
+    assert result["coverage"]["enforced"] == 6
+
+
+def test_darija_gate_blocks_bad():
+    from film_check import darija_check, darija_plan
+    import copy as _copy
+    rendered = _copy.deepcopy(_darija_good_t()["rendered"])
+    rendered["sha256"] = "0" * 64
+    rendered["status"] = "failed"
+    result = darija_check(darija_plan(
+        _darija_good_t(
+            rendered=rendered, film={"name": ""},
+            source={"engine": "borrowed router",
+                    "licence": "unknown"})))
+    assert result["errors"] == 4, result
+    assert {f["code"] for f in result["findings"]} == {
+        "darija-film-undeclared",
+        "darija-licence-unknown",
+        "darija-rendered-mismatch",
+        "darija-output-failed"}
+    assert result["darija_ready"] is False
+
+
+def test_darija_misroute_and_script_block():
+    from film_check import darija_check, darija_plan
+    words = _darija_words_t()
+    words[4]["aligner"] = "wav2vec2-ar"
+    result = darija_check(darija_plan(
+        _darija_good_t(words=words, rendered={})))
+    assert not result["ok"]
+    assert "darija-misrouted" in {
+        f["code"] for f in result["findings"]}
+    words = _darija_words_t()
+    words[0] = dict(words[0], word="allahumma", lang="ar")
+    result = darija_check(darija_plan(
+        _darija_good_t(words=words, rendered={})))
+    assert "darija-script-mismatch" in {
+        f["code"] for f in result["findings"]}
+
+
+def test_darija_warns_and_accepted():
+    from film_check import darija_check, darija_plan
+    spec = [("اللهم", None), ("اشرح", None),
+            ("merci", "fr"), ("beaucoup", "fr"),
+            ("pour", "fr"), ("thank", "en"),
+            ("you", "en"), ("friend", "en")]
+    words = _darija_words_t(spec)
+    result = darija_check(darija_plan(
+        _darija_good_t(words=words)))
+    assert result["ok"] and result["warnings"] == 1
+    assert {f["code"] for f in result["findings"]} == {
+        "darija-latin-heavy"}
+    accepted = darija_check(darija_plan(
+        _darija_good_t(words=words, accepted=[
+            {"code": "darija-latin-heavy",
+             "reason": "guest speaks French"}])))
+    assert accepted["warnings"] == 0
+    assert accepted["waived"] == ["darija-latin-heavy"]
+
+
+def test_darija_switch_storm_blocks():
+    from film_check import darija_check, darija_plan
+    # Alternating ar/fr 14 words: 13 switches > 12 blocks.
+    spec = []
+    for i in range(7):
+        spec.append(("شكرا", None))
+        spec.append(("merci", "fr"))
+    words = []
+    for i, (text, lang) in enumerate(spec):
+        word = {"word": text, "start_s": i * 0.3,
+                "end_s": i * 0.3 + 0.24}
+        if lang:
+            word["lang"] = lang
+        words.append(word)
+    result = darija_check(darija_plan(
+        _darija_good_t(words=words)))
+    assert not result["ok"]
+    assert "darija-switch-storm" in {
+        f["code"] for f in result["findings"]}
+
+
+def test_darija_failed_exports_and_wiring():
+    from film_check import (DARIJA_GUARANTEES, DARIJA_STATUSES,
+                            DARIJA_SWITCH_MAX, darija_check,
+                            darija_plan, darija_png_bytes)
+    assert [g[0] for g in DARIJA_GUARANTEES] == [
+        "declared", "language", "routing", "script",
+        "captions", "output"]
+    assert DARIJA_STATUSES == ("completed", "failed")
+    assert DARIJA_SWITCH_MAX == 12
+    assert darija_png_bytes(
+        _darija_words_t(), _darija_aligners_t(), 4.2)[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    failed = darija_check(darija_plan(
+        _darija_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == {
+        "darija-output-failed"}
+    good = {"plan": darija_plan(_darija_good_t())}
+    report = check_report(_rel_board(), darija=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": darija_plan(_darija_good_t(
+        film={"name": ""}))}
+    wired = check_report(_rel_board(), darija=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "darija"
+               for f in wired["findings"])
+    _raises(ValueError, "darija must be a dict with a plan",
+            check_report, _rel_board(), darija={"text": "x"})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
