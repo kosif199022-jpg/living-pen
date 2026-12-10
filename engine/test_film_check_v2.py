@@ -13375,6 +13375,190 @@ def test_notation_wired_and_constants():
 
 
 
+_CUESEG_WORDS_T = [
+    ("اللهم", 0.0, 0.45), ("اشرح", 0.5, 0.9),
+    ("لي", 0.95, 1.15), ("صدري،", 1.2, 1.65),
+    ("ويسر", 1.75, 2.15), ("لي", 2.2, 2.4),
+    ("أمري.", 2.45, 2.9), ("واحلل", 3.4, 3.85),
+    ("عقدة", 3.9, 4.3), ("من", 4.35, 4.55),
+    ("لساني،", 4.6, 5.05), ("يفقهوا", 5.15, 5.65),
+    ("قولي.", 5.7, 6.15),
+]
+
+
+def _cueseg_good_t(words=None, measured=None, film=None,
+                   source=None, params=None):
+    from film_check import cue_segment
+    words = _CUESEG_WORDS_T if words is None else words
+    if measured is None:
+        measured = cue_segment(words, params)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": ("aligned words v1"
+                       if source is None else source),
+            "words": words, "params": params,
+            "measured": measured,
+            "status": measured.get("status"),
+            "accepted": []}
+
+
+def test_cueseg_sentence_cut_balanced():
+    from film_check import cue_segment
+    m = cue_segment(_CUESEG_WORDS_T)
+    assert m["cue_count"] == 2
+    assert m["word_count"] == 13
+    assert m["max_cps"] == 12.0
+    assert m["sentence_breaks"] == 1
+    assert [c["break_after"] for c in m["cues"]] == [
+        "sentence", "end"]
+    assert all(len(c["lines"]) == 2 for c in m["cues"])
+    assert all(len(line) <= 32
+               for c in m["cues"] for line in c["lines"])
+    flat = [w["word"] for c in m["cues"]
+            for w in c["words"]]
+    assert flat == [w for w, _a, _b in _CUESEG_WORDS_T]
+    assert len(m["sha256"]) == 64
+
+
+def test_cueseg_gap_forces_break():
+    from film_check import cue_segment
+    words = [("واحد", 0.0, 0.4), ("اثنان،", 0.45, 0.9),
+             ("ثلاثة", 2.0, 2.4), ("أربعة.", 2.45, 2.9)]
+    m = cue_segment(words)
+    assert [c["break_after"] for c in m["cues"]] == [
+        "gap", "end"]
+    assert m["cues"][0]["text"] == "واحد اثنان،"
+
+
+def test_cueseg_params_and_validation():
+    from film_check import cue_segment
+    wide = cue_segment(_CUESEG_WORDS_T,
+                       {"max_chars": 42, "max_lines": 1})
+    assert all(len(c["lines"]) == 1
+               for c in wide["cues"])
+    _raises(ValueError, "unknown cue params",
+            cue_segment, _CUESEG_WORDS_T, {"bogus": 1})
+    _raises(ValueError, "out of range", cue_segment,
+            _CUESEG_WORDS_T, {"max_chars": 4})
+    _raises(ValueError, "non-empty", cue_segment, [])
+    _raises(ValueError, "start order", cue_segment,
+            [("ب", 1.0, 1.2), ("أ", 0.5, 0.7)])
+
+
+def test_cueseg_overflow_flagged_never_split():
+    from film_check import cue_segment
+    long_word = "كلمةطويلةجداجداجداجداجداجداجداجدا"
+    m = cue_segment([(long_word, 0.0, 2.0),
+                     ("قصيرة.", 2.2, 2.8)])
+    assert m["overflow_cues"] == 1
+    assert m["cues"][0]["lines"] == [long_word]
+    assert m["cues"][0]["overflow"] is True
+
+
+def test_cueseg_good_ships_ready():
+    from film_check import cueseg_check, cueseg_plan
+    result = cueseg_check(cueseg_plan(_cueseg_good_t()))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["cueseg_ready"] is True
+    assert result["complete"] is True
+    assert result["cueseg_verified"] is True
+    assert result["facts"]["cue_count"] == 2
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+
+
+def test_cueseg_bad_blocks_seven():
+    import copy as _copy
+    from film_check import (cue_segment, cueseg_check,
+                            cueseg_plan)
+    words = [("كلمةطويلةجداجداجداجداجداجداجداجدا",
+              0.0, 0.5), ("قصيرة.", 0.6, 1.0)]
+    measured = _copy.deepcopy(cue_segment(words))
+    measured["cues"][0]["text"] = "مزيفة"
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    result = cueseg_check(cueseg_plan(_cueseg_good_t(
+        words=words, measured=measured,
+        film={"name": ""}, source="")))
+    assert result["errors"] == 7, result
+    assert result["warnings"] == 2
+    assert result["cueseg_ready"] is False
+    codes = {f["code"] for f in result["findings"]}
+    assert "cueseg-line-overflow" in codes
+    assert "cueseg-reading-too-fast" in codes
+
+
+def test_cueseg_warn_reading_fast():
+    from film_check import cueseg_check, cueseg_plan
+    words = [(w, round(a * 0.7, 3), round(b * 0.7, 3))
+             for w, a, b in _CUESEG_WORDS_T]
+    result = cueseg_check(cueseg_plan(
+        _cueseg_good_t(words=words)))
+    assert result["ok"] and result["warnings"] == 1
+    assert {f["code"] for f in result["findings"]} == {
+        "cueseg-reading-fast"}
+    assert result["cueseg_ready"] is False
+
+
+def test_cueseg_tamper_and_accepted():
+    import copy as _copy
+    from film_check import cueseg_check, cueseg_plan
+    bundle = _cueseg_good_t()
+    bundle["measured"] = _copy.deepcopy(
+        bundle["measured"])
+    bundle["measured"]["sha256"] = "0" * 64
+    result = cueseg_check(cueseg_plan(bundle))
+    assert {f["code"] for f in result["findings"]} == {
+        "cueseg-sha-mismatch"}
+    bundle["accepted"] = [{
+        "code": "cueseg-sha-mismatch",
+        "reason": "pin refreshed next run"}]
+    waived = cueseg_check(cueseg_plan(bundle))
+    assert waived["ok"] and waived["waived"] == [
+        "cueseg-sha-mismatch"]
+    assert waived["cueseg_ready"] is False
+
+
+def test_cueseg_report_text_coverage():
+    from film_check import (cueseg_coverage, cueseg_plan,
+                            cueseg_report, cueseg_text)
+    plan = cueseg_plan(_cueseg_good_t())
+    report = cueseg_report(plan)
+    assert report["by_code"] == {}
+    assert "SHIPS" in cueseg_text(plan)
+    cov = cueseg_coverage()
+    assert cov["guarantees"] == [
+        "declared", "segmented", "readable", "timing",
+        "verbatim", "output"]
+
+
+def test_cueseg_wired_and_constants():
+    from film_check import (CUESEG_CPS_WARN,
+                            CUESEG_DEFAULTS,
+                            CUESEG_GUARANTEES,
+                            CUESEG_STATUSES, cueseg_plan)
+    assert [g[0] for g in CUESEG_GUARANTEES] == [
+        "declared", "segmented", "readable", "timing",
+        "verbatim", "output"]
+    assert CUESEG_STATUSES == ("completed", "failed")
+    assert CUESEG_DEFAULTS["max_chars"] == 32
+    assert 0 < CUESEG_CPS_WARN < CUESEG_DEFAULTS["max_cps"]
+    good = {"plan": cueseg_plan(_cueseg_good_t())}
+    report = check_report(_rel_board(), cueseg=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": cueseg_plan(_cueseg_good_t(
+        film={"name": ""}, source=""))}
+    wired = check_report(_rel_board(), cueseg=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "cueseg"
+               for f in wired["findings"])
+    _raises(ValueError, "cueseg must be a dict "
+            "with a plan", check_report, _rel_board(),
+            cueseg={"words": []})
+
+
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

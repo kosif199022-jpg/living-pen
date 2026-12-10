@@ -130,6 +130,12 @@ Rules (all pure Python, no rendering needed)
                       reversible route that does not round-
                       trip, or IPA turned back into invented
                       Arabic orthography.
+``cueseg``           a subtitle cue cut breaks the
+                      readable-cue contract: shipped cues
+                      not the cheapest readable cut, lines
+                      or reading speed over cap, duration
+                      or inter-cue gap broken, or words
+                      dropped/reordered.
 ``shot_frame_contract`` a shot's ``frame(t)`` breaks its contract:
                       a probe frame is not a uint8 RGB array, is not
                       the shot's declared geometry, or draws a
@@ -874,6 +880,17 @@ __all__ = [
     "NOTATION_STATUSES",
     "NOTATIONS",
     "NOTATION_FIDELITY_MIN",
+    # Cue segmentation gate (2026-12-10).
+    "cue_segment",
+    "cueseg_plan",
+    "cueseg_check",
+    "cueseg_report",
+    "cueseg_text",
+    "cueseg_coverage",
+    "CUESEG_GUARANTEES",
+    "CUESEG_STATUSES",
+    "CUESEG_DEFAULTS",
+    "CUESEG_CPS_WARN",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -27819,6 +27836,665 @@ def notation_coverage():
 
 
 
+
+# --- Cue segmentation gate (subcap model) ----------------
+# karaoke_cues groups greedily by word count; a readable
+# subtitle cue is a different job: aligned words must be
+# cut where a reader can finish them -- sentence and
+# clause breaks preferred, lines wrapped balanced under
+# a character cap, display duration long enough for the
+# reading speed (chars/s) but never past the next cue,
+# breath gaps forced as breaks. cue_segment solves the
+# cut exactly with dynamic programming over every
+# feasible span (cost: cue count, reading speed, line
+# imbalance, orphan words, mid-phrase breaks; sentence
+# breaks rewarded), so the shipped cues are the cheapest
+# readable cut, not the first greedy one. Words are
+# verbatim and tile the input; a single word wider than
+# the line or faster than the cap is flagged, never
+# silently split or retimed. This gate judges declared
+# film/source/words/params + measured cues: re-derived,
+# verbatim tiling, line/duration/cps caps, inter-cue
+# gap, sha pinned. subcap (STUDIED 641) transcript-
+# first cue-segmentation idea as executable code +
+# contract: model only, no code copied, its alignment
+# model weights excluded -- the Pen supplies timings.
+CUESEG_GUARANTEES = (
+    ("declared", "film, source, words, params declared"),
+    ("segmented", "cheapest readable cut re-derived"),
+    ("readable", "lines, chars and reading speed capped"),
+    ("timing", "duration and inter-cue gap honoured"),
+    ("verbatim", "words tile the input exactly"),
+    ("output", "cues re-derived, sha pinned, done"),
+)
+CUESEG_STATUSES = ("completed", "failed")
+CUESEG_CPS_WARN = 17.0
+CUESEG_DEFAULTS = {
+    "max_chars": 32, "max_lines": 2,
+    "min_duration_s": 1.0, "max_duration_s": 7.0,
+    "max_cps": 20.0, "min_gap_s": 0.08,
+    "force_gap_s": 0.8,
+}
+_CUESEG_SENTENCE = (".", "!", "?", "\u061f", "\u2026")
+_CUESEG_CLAUSE = (",", ";", ":", "\u060c", "\u061b")
+
+
+def _cueseg_params(params):
+    merged = dict(CUESEG_DEFAULTS)
+    if params:
+        if not isinstance(params, dict):
+            raise ValueError("params must be a dict")
+        unknown = set(params) - set(CUESEG_DEFAULTS)
+        if unknown:
+            raise ValueError(
+                "unknown cue params %s" % sorted(unknown))
+        merged.update(params)
+    merged["max_chars"] = int(merged["max_chars"])
+    merged["max_lines"] = int(merged["max_lines"])
+    for key in ("min_duration_s", "max_duration_s",
+                "max_cps", "min_gap_s", "force_gap_s"):
+        merged[key] = float(merged[key])
+    if merged["max_chars"] < 8 or merged["max_lines"] < 1 \
+            or merged["max_lines"] > 3 \
+            or merged["min_duration_s"] <= 0 \
+            or merged["max_duration_s"] \
+            < merged["min_duration_s"] \
+            or merged["max_cps"] <= 0 \
+            or merged["min_gap_s"] < 0 \
+            or merged["force_gap_s"] < 0:
+        raise ValueError("cue params out of range")
+    return merged
+
+
+def _cueseg_words(words):
+    out = []
+    for item in words or []:
+        if isinstance(item, dict):
+            word = item.get("word", item.get("text", ""))
+            start = item.get("start_s", item.get("start"))
+            end = item.get("end_s", item.get("end"))
+        else:
+            word, start, end = item
+        word = str(word).strip()
+        start, end = float(start), float(end)
+        if not word or start < 0 or end < start:
+            raise ValueError(
+                "each word needs text and 0<=start<=end")
+        if out and start < out[-1]["start_s"]:
+            raise ValueError(
+                "word timings must be in start order")
+        out.append({"word": word, "start_s": start,
+                    "end_s": end})
+    if not out:
+        raise ValueError("words must be non-empty")
+    return out
+
+
+def _cueseg_wrap(texts, max_chars, max_lines):
+    """Balanced wrap of word texts, or None if it does
+    not fit. A single over-wide word wraps to itself
+    (flagged by the caller, never split)."""
+    if len(texts) == 1 and len(texts[0]) > max_chars:
+        return [texts[0]]
+    joined = " ".join(texts)
+    if len(joined) <= max_chars:
+        return [joined]
+    if max_lines < 2:
+        return None
+    best = None
+    for cut in range(1, len(texts)):
+        left = " ".join(texts[:cut])
+        right = " ".join(texts[cut:])
+        if len(left) > max_chars \
+                or len(right) > max_chars:
+            continue
+        if max_lines >= 3 and len(right) > max_chars:
+            continue
+        score = (max(len(left), len(right)),
+                 abs(len(left) - len(right)))
+        if best is None or score < best[0]:
+            best = (score, [left, right])
+    if best is not None:
+        return best[1]
+    if max_lines >= 3:
+        # Greedy three-line fallback, still capped.
+        lines, cur = [], ""
+        for text in texts:
+            cand = (cur + " " + text).strip()
+            if len(cand) <= max_chars:
+                cur = cand
+            else:
+                lines.append(cur)
+                cur = text
+        lines.append(cur)
+        if len(lines) <= 3 and all(
+                len(line) <= max_chars for line in lines):
+            return lines
+    return None
+
+
+def _cueseg_candidate(words, i, j, p):
+    """Feasible cue words[i:j] with cost, or None."""
+    span = words[i:j]
+    texts = [w["word"] for w in span]
+    lines = _cueseg_wrap(texts, p["max_chars"],
+                         p["max_lines"])
+    if lines is None:
+        return None
+    for a, b in zip(span, span[1:]):
+        if b["start_s"] - a["end_s"] > p["force_gap_s"]:
+            return None
+    start = span[0]["start_s"]
+    speech_end = span[-1]["end_s"]
+    if speech_end - start > p["max_duration_s"]:
+        return None
+    text = " ".join(texts)
+    chars = len(text)
+    desired = max(speech_end - start,
+                  p["min_duration_s"],
+                  chars / p["max_cps"])
+    cap = p["max_duration_s"]
+    if j < len(words):
+        cap = min(cap, words[j]["start_s"]
+                  - p["min_gap_s"] - start)
+    duration = min(desired, cap)
+    duration = max(duration, speech_end - start)
+    duration = min(duration, p["max_duration_s"])
+    if duration <= 0:
+        return None
+    cps = chars / duration
+    single = len(span) == 1
+    if cps > p["max_cps"] and not single:
+        return None
+    overflow = any(len(line) > p["max_chars"]
+                   for line in lines)
+    last = texts[-1]
+    sentence = last.endswith(_CUESEG_SENTENCE)
+    clause = last.endswith(_CUESEG_CLAUSE)
+    cost = 1.0
+    cost += 2.0 * (cps / p["max_cps"]) ** 2
+    if len(lines) == 2:
+        cost += abs(len(lines[0]) - len(lines[1])) \
+            / p["max_chars"]
+    if single and not sentence:
+        cost += 3.0
+    elif len(span) == 2:
+        cost += 0.5
+    if duration < p["min_duration_s"]:
+        cost += 2.0 * (p["min_duration_s"] - duration)
+    if overflow:
+        cost += 10.0
+    if j < len(words):
+        gap = words[j]["start_s"] - speech_end
+        if gap > p["force_gap_s"]:
+            cost -= 1.0
+            reason = "gap"
+        elif sentence:
+            cost -= 1.5
+            reason = "sentence"
+        elif clause:
+            cost -= 0.7
+            reason = "clause"
+        else:
+            cost += 0.8
+            reason = "optimal"
+    else:
+        reason = "end"
+    return {
+        "start_s": round(start, 6),
+        "end_s": round(start + duration, 6),
+        "speech_start_s": round(start, 6),
+        "speech_end_s": round(speech_end, 6),
+        "duration_s": round(duration, 6),
+        "text": text, "lines": lines,
+        "words": [dict(w) for w in span],
+        "chars": chars, "cps": round(cps, 6),
+        "break_after": reason,
+        "overflow": overflow,
+        "cost": round(cost, 6),
+    }
+
+
+def cue_segment(words, params=None):
+    """Cut aligned ``words`` into readable subtitle cues.
+
+    ``words`` is an iterable of ``(word, start_s, end_s)``
+    or dicts; ``params`` overrides CUESEG_DEFAULTS
+    (portrait defaults: 32 chars, 2 lines, 1-7 s,
+    20 chars/s, 0.08 s inter-cue gap, breath gaps over
+    0.8 s force a break). The cut is the exact cheapest
+    feasible partition (dynamic programming): sentence
+    and clause breaks are rewarded, mid-phrase breaks,
+    orphan words, unbalanced lines and fast reading are
+    penalised. Returns cues with wrapped lines, display
+    timing, reading speed and break reason, plus totals
+    and a sha256 pin. Words ship verbatim; nothing is
+    retimed inside a cue."""
+    import hashlib as _hashlib
+    import json as _json
+    p = _cueseg_params(params)
+    ws = _cueseg_words(words)
+    n = len(ws)
+    # dp[j] = (cost, i) cheapest cut of words[:j].
+    dp = {0: (0.0, None)}
+    cand = {}
+    for j in range(1, n + 1):
+        best = None
+        for i in range(j - 1, -1, -1):
+            if i not in dp:
+                continue
+            c = _cueseg_candidate(ws, i, j, p)
+            if c is None:
+                # Wider spans only get longer/wider, but a
+                # forced gap or wrap failure can heal by
+                # shrinking, not growing: keep scanning
+                # smaller i only while text could fit.
+                if sum(len(w["word"]) + 1
+                       for w in ws[i:j]) \
+                        > p["max_chars"] * p["max_lines"] + 1 \
+                        and j - i > 1:
+                    break
+                continue
+            cand[(i, j)] = c
+            total = dp[i][0] + c["cost"]
+            if best is None or total < best[0]:
+                best = (total, i)
+        if best is not None:
+            dp[j] = best
+    if n not in dp:
+        raise ValueError(
+            "no readable cue cut exists under these "
+            "params; loosen max_chars/max_cps/max_duration")
+    cuts, j = [], n
+    while j > 0:
+        i = dp[j][1]
+        cuts.append((i, j))
+        j = i
+    cues = []
+    for index, (i, j) in enumerate(reversed(cuts)):
+        cue = dict(cand[(i, j)])
+        cue["index"] = index
+        cues.append(cue)
+    measured = {
+        "status": "completed",
+        "params": p,
+        "cues": cues,
+        "cue_count": len(cues),
+        "word_count": n,
+        "total_cost": round(dp[n][0], 6),
+        "max_cps": max(c["cps"] for c in cues),
+        "max_lines_used": max(len(c["lines"])
+                              for c in cues),
+        "sentence_breaks": sum(
+            1 for c in cues
+            if c["break_after"] == "sentence"),
+        "overflow_cues": sum(1 for c in cues
+                             if c["overflow"]),
+    }
+    canon = {"params": p,
+             "words": ws,
+             "cues": [{k: c[k] for k in (
+                 "start_s", "end_s", "text", "lines")}
+                 for c in cues]}
+    measured["sha256"] = _hashlib.sha256(_json.dumps(
+        canon, ensure_ascii=False,
+        sort_keys=True).encode("utf-8")).hexdigest()
+    return measured
+
+
+def _cueseg_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) \
+        else {}
+    measured = measured if isinstance(measured, dict) \
+        else {}
+    if isinstance(source, dict):
+        label = source.get("label") or source.get("name")
+        words = d.get("words", source.get("words"))
+        params = d.get("params", source.get("params"))
+    else:
+        label = source
+        words = d.get("words")
+        params = d.get("params")
+    complete = True
+    derived = None
+    if words:
+        try:
+            derived = cue_segment(words, params)
+        except (ValueError, TypeError):
+            derived = None
+    facts = {
+        "cue_count": derived["cue_count"] if derived else 0,
+        "word_count": derived["word_count"]
+        if derived else 0,
+        "max_cps": derived["max_cps"] if derived else None,
+        "max_lines_used": derived["max_lines_used"]
+        if derived else 0,
+        "sentence_breaks": derived["sentence_breaks"]
+        if derived else 0,
+        "total_cost": derived["total_cost"]
+        if derived else None,
+        "sha256": measured.get("sha256")}
+    if not str(film.get("name", "") or "").strip():
+        add("cueseg-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(label or "").strip():
+        add("cueseg-source-undeclared", "error",
+            "timing source not declared",
+            "declare source (aligned words)", "declared")
+        complete = False
+    if not words:
+        add("cueseg-words-undeclared", "error",
+            "no aligned words declared",
+            "declare words verbatim with timings",
+            "declared")
+        complete = False
+    elif derived is None:
+        add("cueseg-no-readable-cut", "error",
+            "no readable cue cut under declared params",
+            "loosen max_chars/max_cps or fix timings",
+            "segmented")
+        complete = False
+    if derived is not None:
+        p = derived["params"]
+        shipped = measured.get("cues")
+        if shipped != derived["cues"] \
+                or measured.get("cue_count") \
+                != derived["cue_count"] \
+                or measured.get("params") != p:
+            add("cueseg-measured-mismatch", "error",
+                "shipped cues are not the cheapest "
+                "readable cut of the declared words",
+                "ship cue_segment(...) verbatim",
+                "segmented")
+        flat = [w["word"] for c in derived["cues"]
+                for w in c["words"]]
+        declared = [w["word"]
+                    for w in _cueseg_words(words)]
+        if flat != declared:
+            add("cueseg-verbatim-broken", "error",
+                "cue words do not tile the declared words",
+                "never drop, reorder or rewrite a word",
+                "verbatim")
+        for cue in derived["cues"]:
+            if cue["overflow"]:
+                add("cueseg-line-overflow", "error",
+                    "cue %d has a word wider than %d chars"
+                    % (cue["index"], p["max_chars"]),
+                    "widen the line or shorten the word; "
+                    "never split it silently", "readable")
+            if len(cue["lines"]) > p["max_lines"]:
+                add("cueseg-too-many-lines", "error",
+                    "cue %d wraps to %d lines"
+                    % (cue["index"], len(cue["lines"])),
+                    "cut earlier", "readable")
+            if cue["cps"] > p["max_cps"]:
+                add("cueseg-reading-too-fast", "error",
+                    "cue %d reads at %.1f chars/s over %.1f"
+                    % (cue["index"], cue["cps"],
+                       p["max_cps"]),
+                    "cut earlier or hold the cue longer",
+                    "readable")
+            elif cue["cps"] > CUESEG_CPS_WARN:
+                add("cueseg-reading-fast", "warning",
+                    "cue %d reads at %.1f chars/s"
+                    % (cue["index"], cue["cps"]),
+                    "near the reading-speed cap",
+                    "readable")
+            if cue["duration_s"] > p["max_duration_s"] \
+                    or cue["duration_s"] < 0.4:
+                add("cueseg-duration-out", "error",
+                    "cue %d shows %.2fs"
+                    % (cue["index"], cue["duration_s"]),
+                    "keep cues inside the duration band",
+                    "timing")
+            elif cue["duration_s"] < p["min_duration_s"]:
+                add("cueseg-duration-short", "warning",
+                    "cue %d shows %.2fs under the %.1fs "
+                    "floor" % (cue["index"],
+                               cue["duration_s"],
+                               p["min_duration_s"]),
+                    "dense speech; check it can be read",
+                    "timing")
+        for a, b in zip(derived["cues"],
+                        derived["cues"][1:]):
+            if b["start_s"] - a["end_s"] \
+                    < p["min_gap_s"] - 1e-9:
+                add("cueseg-gap-too-small", "error",
+                    "cues %d-%d leave %.3fs gap"
+                    % (a["index"], b["index"],
+                       b["start_s"] - a["end_s"]),
+                    "leave the declared inter-cue gap",
+                    "timing")
+        orphans = [c for c in derived["cues"]
+                   if len(c["words"]) == 1
+                   and c["break_after"] not in
+                   ("sentence", "end")]
+        if orphans:
+            add("cueseg-orphan-cues", "warning",
+                "%d single-word cue(s) mid-phrase"
+                % len(orphans),
+                "orphans flash; merge if timing allows",
+                "readable")
+        if measured.get("sha256") != derived["sha256"]:
+            add("cueseg-sha-mismatch", "error",
+                "sha256 does not pin words+params+cues",
+                "pin the exact shipped bundle", "output")
+            complete = False
+    statuses = []
+    for status in (d.get("status"),
+                   measured.get("status")):
+        if status is not None and status not in statuses:
+            statuses.append(status)
+    if not statuses:
+        statuses = [None]
+    for status in statuses:
+        if status not in CUESEG_STATUSES:
+            add("cueseg-status-unknown", "error",
+                "job status %r is not completed/failed"
+                % (status,),
+                "report the job status honestly",
+                "output")
+            complete = False
+        elif status == "failed":
+            add("cueseg-output-failed", "error",
+                "the cue segmentation failed",
+                "fix the segmentation before shipping",
+                "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _cueseg_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "cueseg-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with "
+                           "no reason" % (code,),
+                "hint": "accept only with exact code + "
+                        "reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "cueseg-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no "
+                           "finding" % (code,),
+                "hint": "accept only a finding actually "
+                        "raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _cueseg_evaluate(d):
+    raw, complete, verified, facts = \
+        _cueseg_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) \
+        else []
+    accepted = accepted if isinstance(accepted, list) \
+        else []
+    final, waived = _cueseg_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _cueseg_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("cueseg bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    source = d.get("source")
+    if isinstance(source, dict):
+        label = source.get("label") or source.get("name")
+        words = d.get("words", source.get("words"))
+        params = d.get("params", source.get("params"))
+    else:
+        label = source
+        words = d.get("words")
+        params = d.get("params")
+    measured = dict(d.get("measured") or {})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": label,
+            "words": words,
+            "params": params,
+            "status": d.get("status",
+                            measured.get("status")),
+            "measured": measured,
+            "accepted": accepted}
+
+
+def cueseg_plan(d):
+    """Plan the cue-segmentation gate (subcap model --
+    model only, no code copied). ``d`` is {"film":
+    {"name"}, "source": <label>, "words": [...],
+    "params": {...}, "measured": <cue_segment output>,
+    "status", "accepted": [...]}. Ready needs zero
+    errors AND completeness AND verification (cut,
+    readability, timing, verbatim tiling and sha
+    re-derived)."""
+    normalised = _cueseg_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _cueseg_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "cueseg", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "cueseg_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "cueseg_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def cueseg_check(plan):
+    """Validate a :func:`cueseg_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "cueseg":
+        raise ValueError("not a cueseg_plan dict")
+    findings, waived, complete, verified, facts = \
+        _cueseg_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "cueseg_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "cueseg_verified": verified,
+            "facts": facts,
+            "coverage": cueseg_coverage()}
+
+
+def cueseg_report(plan):
+    """Gate result + per-code counts for one cut."""
+    result = cueseg_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = cueseg_text(plan)
+    return result
+
+
+def cueseg_text(plan):
+    """One-line summary + one line per finding."""
+    result = cueseg_check(plan)
+    lines = ["cueseg: %d error(s), %d warning(s), "
+             "cueseg_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["cueseg_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def cueseg_coverage():
+    """The six cueseg guarantees, all enforced, plus
+    honest pipeline coverage: cue_segment cuts aligned
+    words into the cheapest readable cues under declared
+    portrait/landscape params; alignment itself (which
+    word is spoken when) stays with the timing source,
+    never invented here."""
+    return {"total": len(CUESEG_GUARANTEES),
+            "enforced": len(CUESEG_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in CUESEG_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, source, words, params"},
+                {"stage": "segmented", "status": "covered",
+                 "note": "exact DP cheapest cut"},
+                {"stage": "readable", "status": "covered",
+                 "note": "lines/chars/cps capped"},
+                {"stage": "timing", "status": "covered",
+                 "note": "duration + gap honoured"},
+                {"stage": "verbatim", "status": "covered",
+                 "note": "words tile the input"},
+                {"stage": "output", "status": "covered",
+                 "note": "cues re-derived, sha"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -27871,7 +28547,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      arabic_fold=None, penfill=None, wordcaps=None,
                      rawi=None, fontstack=None,
                      phoneme=None, handtime=None,
-                     codeswitch=None, notation=None):
+                     codeswitch=None, notation=None,
+                     cueseg=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -29321,6 +29998,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if cueseg is not None:
+        bundle = cueseg
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "cueseg must be a dict with a plan")
+        for finding in cueseg_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "cueseg", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -29378,7 +30068,8 @@ def check_report(board, layers=(), shot_tests=None,
                      arabic_fold=None, penfill=None, wordcaps=None,
                      rawi=None, fontstack=None,
                  phoneme=None, handtime=None,
-                 codeswitch=None, notation=None) -> dict:
+                 codeswitch=None, notation=None,
+                 cueseg=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -29460,7 +30151,7 @@ def check_report(board, layers=(), shot_tests=None,
                                 phoneme=phoneme,
                                 handtime=handtime,
                                 codeswitch=codeswitch,
-                                notation=notation)
+                                notation=notation, cueseg=cueseg)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

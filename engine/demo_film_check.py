@@ -369,6 +369,12 @@ from film_check import (
     notation_report,
     notation_text,
     NOTATION_GUARANTEES,
+    cue_segment,
+    cueseg_plan,
+    cueseg_check,
+    cueseg_report,
+    cueseg_text,
+    CUESEG_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -11923,6 +11929,122 @@ def _draw_notation_sheet(good, bad):
     return sheet_img
 
 
+
+_CUESEG_DUA_WORDS = [
+    ("اللهم", 0.0, 0.45), ("اشرح", 0.5, 0.9),
+    ("لي", 0.95, 1.15), ("صدري،", 1.2, 1.65),
+    ("ويسر", 1.75, 2.15), ("لي", 2.2, 2.4),
+    ("أمري.", 2.45, 2.9), ("واحلل", 3.4, 3.85),
+    ("عقدة", 3.9, 4.3), ("من", 4.35, 4.55),
+    ("لساني،", 4.6, 5.05), ("يفقهوا", 5.15, 5.65),
+    ("قولي.", 5.7, 6.15),
+]
+
+
+def _cueseg_bundle(words=None, measured=None, film=None,
+                   source=None, params=None):
+    words = _CUESEG_DUA_WORDS if words is None else words
+    if measured is None:
+        measured = cue_segment(words, params)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": ("aligned words v1"
+                       if source is None else source),
+            "words": words, "params": params,
+            "measured": measured,
+            "status": measured.get("status"),
+            "accepted": []}
+
+
+def good_cueseg():
+    """13 aligned dua words cut into 2 sentence cues,
+    balanced 2-line wraps, max 12 chars/s. SHIPS."""
+    return {"plan": cueseg_plan(_cueseg_bundle())}
+
+
+def bad_cueseg():
+    """Seven errors, two warnings: film/source
+    undeclared, over-wide word, reading too fast,
+    tampered cue text + sha, failed; orphan + short
+    duration warn."""
+    words = [("كلمةطويلةجداجداجداجداجداجداجداجدا",
+              0.0, 0.5), ("قصيرة.", 0.6, 1.0)]
+    measured = copy.deepcopy(cue_segment(words))
+    measured["cues"][0]["text"] = "مزيفة"
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    return {"plan": cueseg_plan(_cueseg_bundle(
+        words=words, measured=measured,
+        film={"name": ""}, source=""))}
+
+
+def warn_cueseg():
+    """One warning, still ships: timings compressed to
+    70% read at 17.1 chars/s, near the cap."""
+    words = [(w, round(a * 0.7, 3), round(b * 0.7, 3))
+             for w, a, b in _CUESEG_DUA_WORDS]
+    return {"plan": cueseg_plan(
+        _cueseg_bundle(words=words))}
+
+
+def _draw_cueseg_sheet(good, bad):
+    """Cue rows (lines, timing, chars/s, break) +
+    checklist, good vs bad."""
+    panel_w, panel_h = 540, 760
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font_ar = _kinetic_font(14)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        plan = bundle["plan"]
+        measured = plan["measured"]
+        tx, y = x0 + 30, 84
+        for cue in measured.get("cues") or []:
+            d.text((tx, y),
+                   "cue %d  %.2f-%.2fs  %.1f cps  %s"
+                   % (cue["index"], cue["start_s"],
+                      cue["end_s"], cue["cps"],
+                      cue["break_after"]),
+                   fill=(40, 40, 40))
+            y += 24
+            for line in cue["lines"]:
+                _draw_mixed(d, tx + 16, y, line[:44],
+                            font_ar, (40, 40, 40))
+                y += 26
+            y += 8
+        result = cueseg_check(plan)
+        facts = result["facts"]
+        d.text((tx, y),
+               "cues %s  words %s  max_cps %s  "
+               "sentence_breaks %s"
+               % (facts["cue_count"], facts["word_count"],
+                  facts["max_cps"],
+                  facts["sentence_breaks"]),
+               fill=(40, 40, 40))
+        y += 34
+        for name, _desc in CUESEG_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 22
+        y += 8
+        for f in result["findings"][:7]:
+            line = "[%s] %s" % (f["code"], f["message"])
+            d.text((tx, y), line[:80],
+                   fill=(120, 40, 30))
+            y += 22
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -16845,6 +16967,82 @@ def main():
         OUT_DIR, "film_notation_sheet.png")
     nt_sheet_img.save(nt_sheet_path)
     print("notation sheet:", nt_sheet_path)
+    # Section 82: the cue segmentation gate (subcap
+    # model) -- 13 aligned dua words cut by exact DP
+    # into 2 sentence cues with balanced wraps; an
+    # over-wide, too-fast, tampered cut blocks; 70%
+    # timings ship with a reading-speed warning.
+    cg_good = good_cueseg()
+    cg_bad = bad_cueseg()
+    cg_warn = warn_cueseg()
+    print(cueseg_text(cg_good["plan"]))
+    print()
+    print(cueseg_text(cg_bad["plan"]))
+    print()
+    print(cueseg_text(cg_warn["plan"]))
+    print()
+    cg_good_result = cueseg_check(cg_good["plan"])
+    assert cg_good_result["ok"] is True
+    assert cg_good_result["warnings"] == 0
+    assert cg_good_result["cueseg_ready"] is True
+    assert cg_good_result["complete"] is True
+    assert cg_good_result["cueseg_verified"] is True
+    assert (cg_good_result["coverage"]["total"],
+            cg_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    cg_measured = cg_good["plan"]["measured"]
+    assert cg_measured["cue_count"] == 2
+    assert cg_measured["word_count"] == 13
+    assert cg_measured["max_cps"] == 12.0
+    assert cg_measured["sentence_breaks"] == 1
+    assert [c["break_after"]
+            for c in cg_measured["cues"]] \
+        == ["sentence", "end"]
+    assert all(len(c["lines"]) == 2
+               for c in cg_measured["cues"])
+    cg_bad_result = cueseg_check(cg_bad["plan"])
+    assert cg_bad_result["errors"] == 7, cg_bad_result
+    assert cg_bad_result["warnings"] == 2
+    assert cg_bad_result["cueseg_ready"] is False
+    cg_warn_result = cueseg_check(cg_warn["plan"])
+    assert cg_warn_result["ok"] is True
+    assert cg_warn_result["warnings"] == 1, cg_warn_result
+    assert {f["code"] for f in cg_warn_result["findings"]} \
+        == {"cueseg-reading-fast"}
+    assert cg_warn_result["cueseg_ready"] is False
+    cg_wired = check_report(board, layers,
+                            cueseg=cg_good)
+    assert cg_wired["passed"] and cg_wired["errors"] == 0
+    cg_wired_bad = check_report(board, layers,
+                                cueseg=cg_bad)
+    assert not cg_wired_bad["passed"] \
+        and cg_wired_bad["errors"] == 7
+    assert all(f["rule"] == "cueseg"
+               for f in cg_wired_bad["findings"])
+    cg_reports = {
+        "good": cueseg_report(cg_good["plan"]),
+        "bad": cueseg_report(cg_bad["plan"]),
+        "warn": cueseg_report(cg_warn["plan"]),
+    }
+    cg_report_path = os.path.join(
+        OUT_DIR, "film_cueseg_report.json")
+    with open(cg_report_path, "w", encoding="utf-8") as fh:
+        json.dump(cg_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("cueseg report:", cg_report_path)
+    cg_cues_path = os.path.join(
+        OUT_DIR, "film_cueseg_cues.json")
+    with open(cg_cues_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": cg_measured,
+                   "warn": cg_warn["plan"]["measured"],
+                   "bad": cg_bad["plan"]["measured"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("cueseg cues:", cg_cues_path)
+    cg_sheet_img = _draw_cueseg_sheet(cg_good, cg_bad)
+    cg_sheet_path = os.path.join(
+        OUT_DIR, "film_cueseg_sheet.png")
+    cg_sheet_img.save(cg_sheet_path)
+    print("cueseg sheet:", cg_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
