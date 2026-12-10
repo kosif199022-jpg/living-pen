@@ -1323,6 +1323,17 @@ __all__ = [
     "inklayer_text",
     "inklayer_coverage",
     "INKLAYER_GUARANTEES",
+    # Cooperative sprite journal gate (2026-12-10).
+    "cosprite_compile",
+    "cosprite_undo",
+    "cosprite_rollback",
+    "cosprite_png_bytes",
+    "cosprite_plan",
+    "cosprite_check",
+    "cosprite_report",
+    "cosprite_text",
+    "cosprite_coverage",
+    "COSPRITE_GUARANTEES",
     "INKLAYER_STATUSES",
     "INKLAYER_MAX_STROKES",
     "INKLAYER_MAX_POINTS",
@@ -43510,6 +43521,767 @@ def inklayer_coverage():
 
 
 
+# --- Cooperative sprite live-write journal gate (cosprite
+# model, MIT per listing, STUDIED 738; contract only) ---
+# The agent writes into a sprite project (layers x frames
+# x tags x palette) as named operations; every write is
+# journalled with its exact inverse so the human can undo
+# step by step, human-authored layers are never touched,
+# and a spritesheet renders from the compiled project.
+COSPRITE_GUARANTEES = (
+    ("declared", "film and licence declared; editor "
+     "host stays outside the Pen"),
+    ("read-project", "whole project read first: palette, "
+     "layers with authors, frames, tags; budgets refuse"),
+    ("human-locked", "agent ops never write a human or "
+     "locked layer; human layer sha before/after equal"),
+    ("journalled", "every agent write is one named "
+     "journal step with before/after sha"),
+    ("undoable", "each step carries its exact inverse; "
+     "undo N / rollback restores the snapshot hash"),
+    ("live-export", "live-review flag + spritesheet "
+     "render pinned by sha; nothing claimed written "
+     "to a host file"),
+)
+COSPRITE_STATUSES = ("completed", "failed")
+COSPRITE_MAX_FRAMES = 256
+COSPRITE_MAX_LAYERS = 32
+COSPRITE_MAX_OPS = 512
+COSPRITE_MAX_PIXELS = 200000
+COSPRITE_RATIO_WARN = 1.0
+COSPRITE_RATIO_MAX = 3.0
+_COSPRITE_OPS = ("set_pixels", "add_frame", "add_layer",
+                 "set_tag", "set_duration")
+
+
+def _cosprite_hash(obj):
+    import hashlib as _hashlib
+    import json as _json
+    return _hashlib.sha256(_json.dumps(
+        obj, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+
+
+def _cosprite_project(raw):
+    import copy as _copy
+    import re as _re
+    if not isinstance(raw, dict):
+        raise ValueError("project must be a dict")
+    w, h = raw.get("width"), raw.get("height")
+    for v, label in ((w, "width"), (h, "height")):
+        if isinstance(v, bool) or not isinstance(v, int) \
+                or not 1 <= v <= 512:
+            raise ValueError(
+                "project %s must be int 1..512" % label)
+    palette = raw.get("palette")
+    if not isinstance(palette, dict) or not palette \
+            or len(palette) > 64:
+        raise ValueError(
+            "palette must map 1..64 chars to #RRGGBB")
+    pal = {}
+    for ch, colour in palette.items():
+        if not isinstance(ch, str) or len(ch) != 1 \
+                or ch == ".":
+            raise ValueError(
+                "palette key %r must be one char, not '.'"
+                % (ch,))
+        colour = str(colour or "").strip().upper()
+        if not _re.fullmatch(r"#[0-9A-F]{6}", colour):
+            raise ValueError(
+                "palette %r colour %r not #RRGGBB"
+                % (ch, colour))
+        pal[ch] = colour
+    layers_raw = raw.get("layers")
+    if not isinstance(layers_raw, list) \
+            or not 1 <= len(layers_raw) \
+            <= COSPRITE_MAX_LAYERS:
+        raise ValueError("layers must list 1..%d"
+                         % COSPRITE_MAX_LAYERS)
+    layers, seen = [], set()
+    for lay in layers_raw:
+        if not isinstance(lay, dict):
+            raise ValueError("layer must be a dict")
+        name = str(lay.get("name") or "").strip()
+        author = str(lay.get("author") or "").strip().lower()
+        if not name or name in seen:
+            raise ValueError(
+                "layer name %r empty or duplicate" % name)
+        if author not in ("human", "agent"):
+            raise ValueError(
+                "layer %r author %r unknown" % (name, author))
+        seen.add(name)
+        layers.append({"name": name, "author": author,
+                       "locked": lay.get("locked") is True})
+    frames_raw = raw.get("frames")
+    if not isinstance(frames_raw, list) \
+            or not 1 <= len(frames_raw) \
+            <= COSPRITE_MAX_FRAMES:
+        raise ValueError("frames must list 1..%d"
+                         % COSPRITE_MAX_FRAMES)
+    frames = []
+    for fi, fr in enumerate(frames_raw):
+        if not isinstance(fr, dict):
+            raise ValueError("frame %d must be a dict" % fi)
+        dur = fr.get("duration_ms", 100)
+        if isinstance(dur, bool) \
+                or not isinstance(dur, (int, float)) \
+                or not 10 <= float(dur) <= 10000:
+            raise ValueError(
+                "frame %d duration_ms outside 10..10000" % fi)
+        cels_raw = fr.get("cels") or {}
+        if not isinstance(cels_raw, dict):
+            raise ValueError("frame %d cels must be a dict" % fi)
+        cels = {}
+        for lay in layers:
+            rows = cels_raw.get(lay["name"])
+            if rows is None:
+                rows = ["." * w for _ in range(h)]
+            if not isinstance(rows, list) or len(rows) != h \
+                    or any(not isinstance(r, str)
+                           or len(r) != w for r in rows):
+                raise ValueError(
+                    "frame %d layer %r cel must be %d rows "
+                    "of %d chars" % (fi, lay["name"], h, w))
+            bad = sorted({c for r in rows for c in r
+                          if c != "." and c not in pal})
+            if bad:
+                raise ValueError(
+                    "frame %d layer %r chars %r not in "
+                    "palette" % (fi, lay["name"], bad))
+            cels[lay["name"]] = list(rows)
+        extra = sorted(set(cels_raw) - seen)
+        if extra:
+            raise ValueError(
+                "frame %d cels for unknown layers %r"
+                % (fi, extra))
+        frames.append({"duration_ms": round(float(dur), 3),
+                       "cels": cels})
+    tags, tag_seen = [], set()
+    for tag in raw.get("tags") or []:
+        if not isinstance(tag, dict):
+            raise ValueError("tag must be a dict")
+        name = str(tag.get("name") or "").strip()
+        a, b = tag.get("from"), tag.get("to")
+        if not name or name in tag_seen:
+            raise ValueError("tag name %r empty/duplicate" % name)
+        if any(isinstance(v, bool) or not isinstance(v, int)
+               for v in (a, b)) \
+                or not 0 <= a <= b < len(frames):
+            raise ValueError(
+                "tag %r range %r..%r outside frames"
+                % (name, a, b))
+        tag_seen.add(name)
+        tags.append({"name": name, "from": a, "to": b})
+    return {"width": w, "height": h, "palette": pal,
+            "layers": layers, "frames": frames, "tags": tags}
+
+
+def _cosprite_human_sha(project):
+    human = [lay["name"] for lay in project["layers"]
+             if lay["author"] == "human"]
+    return _cosprite_hash({
+        name: [fr["cels"][name] for fr in project["frames"]]
+        for name in human})
+
+
+def _cosprite_apply(project, op):
+    """Apply one agent op in place; return (inverse, changed)."""
+    import copy as _copy
+    kind = op.get("op") if isinstance(op, dict) else None
+    if kind not in _COSPRITE_OPS:
+        raise ValueError("op %r unknown; use %s"
+                         % (kind, "/".join(_COSPRITE_OPS)))
+    w, h = project["width"], project["height"]
+    layers = {lay["name"]: lay for lay in project["layers"]}
+    if kind == "set_pixels":
+        name = str(op.get("layer") or "").strip()
+        lay = layers.get(name)
+        if lay is None:
+            raise ValueError("set_pixels layer %r unknown" % name)
+        if lay["author"] == "human" or lay["locked"]:
+            raise ValueError(
+                "set_pixels on %s layer %r refused; human "
+                "precise edits are never overwritten"
+                % (lay["author"], name))
+        fi = op.get("frame")
+        if isinstance(fi, bool) or not isinstance(fi, int) \
+                or not 0 <= fi < len(project["frames"]):
+            raise ValueError("set_pixels frame %r outside" % (fi,))
+        pixels = op.get("pixels")
+        if not isinstance(pixels, list) or not pixels \
+                or len(pixels) > COSPRITE_MAX_PIXELS:
+            raise ValueError("set_pixels needs 1..%d pixels"
+                             % COSPRITE_MAX_PIXELS)
+        rows = [list(r) for r in
+                project["frames"][fi]["cels"][name]]
+        inverse, changed = [], 0
+        for px in pixels:
+            if not isinstance(px, (list, tuple)) \
+                    or len(px) != 3:
+                raise ValueError("pixel %r must be [x, y, char]"
+                                 % (px,))
+            x, y, ch = px
+            if any(isinstance(v, bool)
+                   or not isinstance(v, int) for v in (x, y)) \
+                    or not 0 <= x < w or not 0 <= y < h:
+                raise ValueError("pixel (%r, %r) outside %dx%d"
+                                 % (x, y, w, h))
+            if ch != "." and ch not in project["palette"]:
+                raise ValueError("pixel char %r not in palette"
+                                 % (ch,))
+            if rows[y][x] != ch:
+                inverse.append([x, y, rows[y][x]])
+                rows[y][x] = ch
+                changed += 1
+        project["frames"][fi]["cels"][name] = \
+            ["".join(r) for r in rows]
+        return ({"op": "set_pixels", "layer": name,
+                 "frame": fi, "pixels": inverse}, changed)
+    if kind == "add_frame":
+        after = op.get("after")
+        if isinstance(after, bool) \
+                or not isinstance(after, int) \
+                or not -1 <= after < len(project["frames"]):
+            raise ValueError("add_frame after %r outside" % (after,))
+        if len(project["frames"]) >= COSPRITE_MAX_FRAMES:
+            raise ValueError("frame budget %d reached"
+                             % COSPRITE_MAX_FRAMES)
+        src = project["frames"][max(after, 0)]
+        dur = op.get("duration_ms", src["duration_ms"])
+        if isinstance(dur, bool) \
+                or not isinstance(dur, (int, float)) \
+                or not 10 <= float(dur) <= 10000:
+            raise ValueError("add_frame duration_ms outside")
+        copy_human = op.get("copy_human") is not False
+        cels = {}
+        for lay in project["layers"]:
+            if lay["author"] == "human" and not copy_human:
+                cels[lay["name"]] = ["." * w for _ in range(h)]
+            else:
+                cels[lay["name"]] = list(src["cels"][lay["name"]])
+        project["frames"].insert(
+            after + 1,
+            {"duration_ms": round(float(dur), 3), "cels": cels})
+        for tag in project["tags"]:
+            if tag["from"] > after:
+                tag["from"] += 1
+            if tag["to"] > after:
+                tag["to"] += 1
+        return ({"op": "_remove_frame", "frame": after + 1},
+                sum(c != "." for lay in project["layers"]
+                    if lay["author"] == "agent"
+                    for r in cels[lay["name"]] for c in r))
+    if kind == "add_layer":
+        name = str(op.get("name") or "").strip()
+        if not name or name in layers:
+            raise ValueError("add_layer name %r empty/duplicate"
+                             % name)
+        if len(project["layers"]) >= COSPRITE_MAX_LAYERS:
+            raise ValueError("layer budget %d reached"
+                             % COSPRITE_MAX_LAYERS)
+        project["layers"].append(
+            {"name": name, "author": "agent", "locked": False})
+        for fr in project["frames"]:
+            fr["cels"][name] = ["." * w for _ in range(h)]
+        return ({"op": "_remove_layer", "name": name}, 0)
+    if kind == "set_tag":
+        name = str(op.get("tag") or "").strip()
+        a, b = op.get("from"), op.get("to")
+        if not name:
+            raise ValueError("set_tag needs a name")
+        if any(isinstance(v, bool) or not isinstance(v, int)
+               for v in (a, b)) \
+                or not 0 <= a <= b < len(project["frames"]):
+            raise ValueError("set_tag range %r..%r outside"
+                             % (a, b))
+        old = next((t for t in project["tags"]
+                    if t["name"] == name), None)
+        inverse = ({"op": "set_tag", "tag": name,
+                    "from": old["from"], "to": old["to"]}
+                   if old else {"op": "_remove_tag",
+                                "name": name})
+        if old:
+            old["from"], old["to"] = a, b
+        else:
+            project["tags"].append(
+                {"name": name, "from": a, "to": b})
+        return inverse, 0
+    fi = op.get("frame")
+    if isinstance(fi, bool) or not isinstance(fi, int) \
+            or not 0 <= fi < len(project["frames"]):
+        raise ValueError("set_duration frame %r outside" % (fi,))
+    dur = op.get("duration_ms")
+    if isinstance(dur, bool) \
+            or not isinstance(dur, (int, float)) \
+            or not 10 <= float(dur) <= 10000:
+        raise ValueError("set_duration duration_ms outside")
+    old = project["frames"][fi]["duration_ms"]
+    project["frames"][fi]["duration_ms"] = round(float(dur), 3)
+    return ({"op": "set_duration", "frame": fi,
+             "duration_ms": old}, 0)
+
+
+def _cosprite_apply_inverse(project, inverse):
+    kind = inverse.get("op")
+    if kind == "_remove_frame":
+        fi = inverse["frame"]
+        del project["frames"][fi]
+        for tag in project["tags"]:
+            if tag["from"] > fi:
+                tag["from"] -= 1
+            if tag["to"] >= fi and tag["to"] > tag["from"]:
+                tag["to"] -= 1
+        return
+    if kind == "_remove_layer":
+        name = inverse["name"]
+        project["layers"] = [lay for lay in project["layers"]
+                             if lay["name"] != name]
+        for fr in project["frames"]:
+            fr["cels"].pop(name, None)
+        return
+    if kind == "_remove_tag":
+        project["tags"] = [t for t in project["tags"]
+                           if t["name"] != inverse["name"]]
+        return
+    if kind == "set_pixels":
+        # Inverse pixels restore agent-layer cells directly.
+        fi, name = inverse["frame"], inverse["layer"]
+        rows = [list(r) for r in
+                project["frames"][fi]["cels"][name]]
+        for x, y, ch in inverse["pixels"]:
+            rows[y][x] = ch
+        project["frames"][fi]["cels"][name] = \
+            ["".join(r) for r in rows]
+        return
+    _cosprite_apply(project, inverse)
+
+
+def cosprite_compile(project, agent_ops, live_review=True):
+    """Apply agent writes to a sprite project, journalled.
+
+    *project* is {width, height, palette, layers[{name,
+    author, locked}], frames[{duration_ms, cels}], tags};
+    *agent_ops* are named set_pixels / add_frame /
+    add_layer / set_tag / set_duration writes. Human or
+    locked layers refuse writes. Every step records its
+    exact inverse; undo/rollback restore the snapshot.
+    Nothing is written to a host file or claimed live in
+    an editor -- ``live_review`` is the declared flag the
+    gate warns on when off."""
+    import copy as _copy
+    if not isinstance(agent_ops, list) or not agent_ops \
+            or len(agent_ops) > COSPRITE_MAX_OPS:
+        raise ValueError("agent_ops must list 1..%d writes"
+                         % COSPRITE_MAX_OPS)
+    before = _cosprite_project(project)
+    work = _copy.deepcopy(before)
+    human_before = _cosprite_human_sha(before)
+    human_ink = sum(
+        c != "." for lay in before["layers"]
+        if lay["author"] == "human"
+        for fr in before["frames"]
+        for r in fr["cels"][lay["name"]] for c in r)
+    journal, changed_total = [], 0
+    for i, op in enumerate(agent_ops):
+        if not isinstance(op, dict):
+            raise ValueError("agent op %d must be a dict" % i)
+        name = str(op.get("name") or "").strip() \
+            or "%s %d" % (op.get("op"), i + 1)
+        pre = _cosprite_hash(work)
+        inverse, changed = _cosprite_apply(work, op)
+        changed_total += changed
+        journal.append({
+            "step": i + 1, "name": name, "op": op.get("op"),
+            "changed_pixels": changed,
+            "before_sha256": pre,
+            "after_sha256": _cosprite_hash(work),
+            "inverse": inverse})
+    human_names = [lay["name"] for lay in before["layers"]
+                   if lay["author"] == "human"]
+    human_preserved = all(
+        work["frames"][i]["cels"][name]
+        == before["frames"][i]["cels"][name]
+        for i in range(len(before["frames"]))
+        for name in human_names)
+    result = {
+        "width": work["width"], "height": work["height"],
+        "layer_count": len(work["layers"]),
+        "human_layer_count": sum(
+            1 for lay in work["layers"]
+            if lay["author"] == "human"),
+        "frame_count": len(work["frames"]),
+        "tag_count": len(work["tags"]),
+        "op_count": len(journal),
+        "changed_pixels": changed_total,
+        "human_ink_pixels": human_ink,
+        "changed_ratio": round(changed_total / human_ink, 4)
+        if human_ink else None,
+        "duration_ms_total": round(sum(
+            fr["duration_ms"] for fr in work["frames"]), 3),
+        "snapshot_sha256": _cosprite_hash(before),
+        "human_sha256": human_before,
+        "human_preserved": human_preserved,
+        "human_frame_count": len(before["frames"]),
+        "live_review": live_review is True,
+        "ctrl_z_steps": len(journal),
+        "undo_receipt": [
+            {"step": j["step"], "action": "undo",
+             "name": j["name"]}
+            for j in reversed(journal)],
+        "journal": journal,
+        "project": work,
+        "host_written": False,
+    }
+    result["sha256"] = _cosprite_hash(
+        {k: v for k, v in result.items()})
+    return result
+
+
+def cosprite_undo(compiled, steps=1):
+    """Undo the last *steps* journalled agent writes."""
+    import copy as _copy
+    if not isinstance(compiled, dict) \
+            or "journal" not in compiled \
+            or "project" not in compiled:
+        raise ValueError("not a cosprite_compile result")
+    if isinstance(steps, bool) or not isinstance(steps, int) \
+            or not 1 <= steps <= len(compiled["journal"]):
+        raise ValueError("steps must be 1..op_count (%d)"
+                         % len(compiled["journal"]))
+    work = _copy.deepcopy(compiled["project"])
+    undone = []
+    for entry in reversed(compiled["journal"][-steps:]):
+        _cosprite_apply_inverse(work, entry["inverse"])
+        undone.append(entry["name"])
+    return {"project": work, "undone": undone,
+            "remaining_ops": len(compiled["journal"]) - steps,
+            "snapshot_restored":
+                _cosprite_hash(work)
+                == compiled.get("snapshot_sha256"),
+            "human_preserved": _cosprite_human_sha(
+                {"layers": work["layers"],
+                 "frames": work["frames"][
+                     :compiled.get("human_frame_count",
+                                   len(work["frames"]))]})
+                == compiled.get("human_sha256")}
+
+
+def cosprite_rollback(compiled):
+    """Undo every agent write; snapshot hash must match."""
+    if not isinstance(compiled, dict) \
+            or not compiled.get("journal"):
+        raise ValueError("not a cosprite_compile result")
+    result = cosprite_undo(compiled, len(compiled["journal"]))
+    if not result["snapshot_restored"]:
+        raise ValueError(
+            "rollback hash mismatch; refusing a tampered "
+            "journal")
+    return result
+
+
+def cosprite_png_bytes(project, agent_ops, **kwargs):
+    """Spritesheet strip: frames left to right, layers
+    composited in order, integer scale, checkerboard
+    where transparent."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = cosprite_compile(project, agent_ops, **kwargs)
+    proj = req["project"]
+    w, h, n = proj["width"], proj["height"], len(proj["frames"])
+    scale = max(1, min(960 // max(1, w * n), 440 // max(1, h)))
+    img = Image.new("RGB", (960, 540), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    for fi, fr in enumerate(proj["frames"]):
+        ox = 40 + fi * (w * scale + 12)
+        for y in range(h):
+            for x in range(w):
+                ch = "."
+                for lay in proj["layers"]:
+                    cell = fr["cels"][lay["name"]][y][x]
+                    if cell != ".":
+                        ch = cell
+                if ch == ".":
+                    colour = (52, 52, 64) if (x + y) % 2 \
+                        else (40, 40, 52)
+                else:
+                    hexv = proj["palette"][ch]
+                    colour = tuple(int(hexv[i:i + 2], 16)
+                                   for i in (1, 3, 5))
+                draw.rectangle(
+                    [ox + x * scale, 40 + y * scale,
+                     ox + (x + 1) * scale - 1,
+                     40 + (y + 1) * scale - 1], fill=colour)
+        draw.text((ox, 48 + h * scale),
+                  "f%d %sms" % (fi, fr["duration_ms"]),
+                  fill=(180, 180, 195))
+    draw.text((40, 505),
+              "cosprite: %d ops, %d frames, human preserved=%s "
+              "sha %s" % (req["op_count"], req["frame_count"],
+                          req["human_preserved"],
+                          req["sha256"][:16]),
+              fill=(180, 180, 195))
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _cosprite_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint,
+            guarantee="declared"):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else None
+    if not isinstance(film, dict) \
+            or not str(film.get("name") or "").strip():
+        add("cosprite-film-undeclared", "error",
+            "film name not declared", "declare film {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "mit":
+        add("cosprite-licence", "error",
+            "licence %r is not the declared MIT"
+            % (d.get("licence"),),
+            "declare the model licence; the editor host "
+            "stays outside")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = cosprite_compile(
+            d.get("project"), d.get("agent_ops"),
+            live_review=d.get("live_review"))
+    except (ValueError, TypeError) as exc:
+        add("cosprite-invalid-input", "error", str(exc),
+            "read the whole project; write only agent "
+            "layers with named ops", "human-locked")
+        proof = None
+    if proof is not None:
+        facts = {k: proof[k] for k in (
+            "layer_count", "human_layer_count",
+            "frame_count", "tag_count", "op_count",
+            "changed_pixels", "changed_ratio",
+            "human_preserved", "ctrl_z_steps", "sha256")}
+        if proof["human_layer_count"] == 0:
+            add("cosprite-no-human-layer", "warning",
+                "no human layer; this is not cooperative "
+                "editing",
+                "read the human layers first or call it "
+                "agent-only", "read-project")
+        ratio = proof["changed_ratio"]
+        if ratio is not None and ratio > COSPRITE_RATIO_MAX:
+            add("cosprite-agent-dominates", "error",
+                "agent changed %.2fx the human ink, over "
+                "%.1fx" % (ratio, COSPRITE_RATIO_MAX),
+                "the agent is redrawing the sprite, not "
+                "assisting", "journalled")
+        elif ratio is not None \
+                and ratio > COSPRITE_RATIO_WARN:
+            add("cosprite-agent-heavy", "warning",
+                "agent changed %.2fx the human ink" % ratio,
+                "check the writes do not swamp the human "
+                "work", "journalled")
+        if not proof["live_review"]:
+            add("cosprite-no-live-review", "warning",
+                "live review off; writes will not show in "
+                "the open editor for undo review",
+                "enable live review or review the journal "
+                "before saving", "live-export")
+        if proof["op_count"] > 50:
+            add("cosprite-many-ops", "warning",
+                "%d journalled ops in one batch"
+                % proof["op_count"],
+                "split batches so undo review stays "
+                "readable", "journalled")
+        if not proof["human_preserved"]:
+            add("cosprite-human-modified", "error",
+                "human layers changed by the writes",
+                "ship cosprite_compile(...) verbatim",
+                "human-locked")
+        if complete:
+            if rendered != proof:
+                add("cosprite-rendered-mismatch", "error",
+                    "rendered journal differs from "
+                    "cosprite_compile output",
+                    "ship cosprite_compile(...) verbatim",
+                    "journalled")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in COSPRITE_STATUSES:
+        add("cosprite-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "undoable")
+    elif status == "failed":
+        add("cosprite-output-failed", "error",
+            "sprite edit marked failed",
+            "roll back the journal; do not ship",
+            "undoable")
+    return findings, complete, verified, facts
+
+
+def _cosprite_apply_accepted(raw, accepted):
+    final = []
+    known = {f["code"] for f in raw}
+    accepted_codes = set()
+    for entry in accepted or []:
+        if not isinstance(entry, dict) \
+                or not str(entry.get("reason") or "").strip():
+            final.append({
+                "code": "cosprite-accept-no-reason",
+                "severity": "error",
+                "message": "accepted finding without a "
+                           "reason",
+                "hint": "give a reason for every waiver",
+                "guarantee": "accepted"})
+            continue
+        code = entry.get("code")
+        if code not in known:
+            final.append({
+                "code": "cosprite-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted unknown code %r"
+                           % (code,),
+                "hint": "waive only findings that exist",
+                "guarantee": "accepted"})
+            continue
+        accepted_codes.add(code)
+    waived = sorted(accepted_codes)
+    final.extend(f for f in raw
+                 if f["code"] not in accepted_codes)
+    return final, waived
+
+
+def _cosprite_evaluate(d):
+    raw, complete, verified, facts = \
+        _cosprite_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _cosprite_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _cosprite_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("cosprite bundle must be a dict")
+    return {"film": d.get("film"),
+            "licence": d.get("licence"),
+            "project": d.get("project"),
+            "agent_ops": d.get("agent_ops"),
+            "live_review": True
+            if d.get("live_review") is None
+            else d.get("live_review"),
+            "rendered": d.get("rendered"),
+            "status": d.get("status", "completed"),
+            "accepted": d.get("accepted") or []}
+
+
+def cosprite_plan(d):
+    """Plan the cooperative sprite journal gate. ``d`` is
+    {"film": {"name"}, "licence", "project", "agent_ops",
+    "live_review", "rendered": <cosprite_compile output>,
+    "status", "accepted": [...]}. Ready needs zero errors
+    AND completeness AND verification."""
+    normalised = _cosprite_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _cosprite_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "cosprite", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "cosprite_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "cosprite_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def cosprite_check(plan):
+    """Validate a :func:`cosprite_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "cosprite":
+        raise ValueError("not a cosprite_plan dict")
+    findings, waived, complete, verified, facts = \
+        _cosprite_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "cosprite_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "cosprite_verified": verified,
+            "facts": facts,
+            "coverage": cosprite_coverage()}
+
+
+def cosprite_report(plan):
+    """Gate result + per-code counts for one job."""
+    result = cosprite_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = cosprite_text(plan)
+    return result
+
+
+def cosprite_text(plan):
+    """One-line summary + one line per finding."""
+    result = cosprite_check(plan)
+    lines = ["cosprite: %d error(s), %d warning(s), "
+             "cosprite_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["cosprite_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def cosprite_coverage():
+    """The six cosprite guarantees, all enforced, plus
+    honest pipeline coverage: the Pen reads the whole
+    project, journals every agent write with its inverse,
+    proves human layers untouched and renders the
+    spritesheet itself; the editor host stays outside and
+    no host file is written or claimed."""
+    return {"total": len(COSPRITE_GUARANTEES),
+            "enforced": len(COSPRITE_GUARANTEES),
+            "guarantees": [g[0] for g in COSPRITE_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, licence"},
+                {"stage": "read-project",
+                 "status": "covered",
+                 "note": "palette/layers/frames/tags"},
+                {"stage": "human-locked",
+                 "status": "covered",
+                 "note": "human sha before/after"},
+                {"stage": "journalled", "status": "covered",
+                 "note": "named steps, sha chain"},
+                {"stage": "undoable", "status": "covered",
+                 "note": "inverses, rollback hash"},
+                {"stage": "live-export",
+                 "status": "covered",
+                 "note": "spritesheet, live flag"}]}
+
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -43576,7 +44348,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      phonepost=None, g2p=None, ctc=None,
                      jais=None, cohere=None, deadcode=None,
                      tinyvoca=None, metro=None, egwhisper=None,
-                     inklayer=None):
+                     inklayer=None, cosprite=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -45351,6 +46123,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if cosprite is not None:
+        bundle = cosprite
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "cosprite must be a dict with a plan")
+        for finding in cosprite_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "cosprite", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -45423,7 +46208,7 @@ def check_report(board, layers=(), shot_tests=None,
                  jais=None, cohere=None,
                  deadcode=None, tinyvoca=None,
                  metro=None, egwhisper=None,
-                 inklayer=None) -> dict:
+                 inklayer=None, cosprite=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -45526,7 +46311,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 tinyvoca=tinyvoca,
                                 metro=metro,
                                 egwhisper=egwhisper,
-                                inklayer=inklayer)
+                                inklayer=inklayer,
+                                cosprite=cosprite)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

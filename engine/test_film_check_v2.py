@@ -18406,6 +18406,187 @@ def test_inklayer_wired_into_check_report():
             inklayer={"text": "x"})
 
 
+# --- Cooperative sprite live-write journal gate (2026-12-10) ---
+from film_check import (cosprite_compile,
+                        cosprite_undo,
+                        cosprite_rollback,
+                        cosprite_png_bytes,
+                        cosprite_plan,
+                        cosprite_check,
+                        cosprite_report,
+                        cosprite_text,
+                        COSPRITE_GUARANTEES)
+
+def _cosprite_project_t():
+    human = ["..GGGG..", ".G....G.", ".G....G.", ".G....G.",
+             ".G....G.", ".G....G.", "..GGGG..", "........"]
+    return {"width": 8, "height": 8,
+            "palette": {"G": "#C9A227", "F": "#E4572E",
+                        "Y": "#F2C14E"},
+            "layers": [{"name": "outline", "author": "human"},
+                       {"name": "flame", "author": "agent"}],
+            "frames": [{"duration_ms": 120,
+                        "cels": {"outline": human}}],
+            "tags": [{"name": "idle", "from": 0, "to": 0}]}
+
+
+def _cosprite_ops_t():
+    return [
+        {"op": "set_pixels", "name": "agent draws flame",
+         "layer": "flame", "frame": 0,
+         "pixels": [[3, 4, "F"], [4, 4, "F"], [3, 3, "Y"],
+                    [4, 3, "F"], [3, 5, "F"], [4, 5, "F"]]},
+        {"op": "add_frame", "name": "agent adds flicker frame",
+         "after": 0, "duration_ms": 90},
+        {"op": "set_pixels", "name": "agent shifts flame",
+         "layer": "flame", "frame": 1,
+         "pixels": [[3, 3, "."], [4, 2, "Y"]]},
+        {"op": "set_tag", "name": "agent tags flicker",
+         "tag": "idle", "from": 0, "to": 1},
+        {"op": "set_duration", "name": "agent holds frame 0",
+         "frame": 0, "duration_ms": 160},
+    ]
+
+
+def _cosprite_good_t(project=None, ops=None,
+                     rendered=None, **over):
+    bundle = {"film": {"name": "lantern-sprite"},
+              "licence": "MIT",
+              "project": _cosprite_project_t()
+              if project is None else project,
+              "agent_ops": _cosprite_ops_t()
+              if ops is None else ops,
+              "live_review": True,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    if rendered is None:
+        try:
+            rendered = cosprite_compile(
+                bundle["project"], bundle["agent_ops"],
+                live_review=bundle["live_review"])
+        except ValueError:
+            rendered = {"stale": True}
+    bundle["rendered"] = rendered
+    return bundle
+
+
+def test_cosprite_compile_facts():
+    r = cosprite_compile(_cosprite_project_t(),
+                         _cosprite_ops_t())
+    assert r["frame_count"] == 2 and r["op_count"] == 5
+    assert r["human_layer_count"] == 1
+    assert r["human_preserved"] is True
+    assert r["ctrl_z_steps"] == 5
+    assert r["duration_ms_total"] == 250
+    assert r["project"]["tags"][0] == {
+        "name": "idle", "from": 0, "to": 1}
+    assert len(r["sha256"]) == 64
+
+
+def test_cosprite_human_layer_refused():
+    ops = [{"op": "set_pixels", "layer": "outline",
+            "frame": 0, "pixels": [[2, 0, "F"]]}]
+    _raises(ValueError, "never overwritten",
+            cosprite_compile, _cosprite_project_t(), ops)
+
+
+def test_cosprite_locked_and_unknown_raise():
+    proj = _cosprite_project_t()
+    proj["layers"][1]["locked"] = True
+    _raises(ValueError, "refused", cosprite_compile,
+            proj, _cosprite_ops_t()[:1])
+    _raises(ValueError, "unknown", cosprite_compile,
+            _cosprite_project_t(),
+            [{"op": "erase_all"}])
+    _raises(ValueError, "outside", cosprite_compile,
+            _cosprite_project_t(),
+            [{"op": "set_pixels", "layer": "flame",
+              "frame": 0, "pixels": [[9, 0, "F"]]}])
+
+
+def test_cosprite_undo_and_rollback():
+    r = cosprite_compile(_cosprite_project_t(),
+                         _cosprite_ops_t())
+    undone = cosprite_undo(r, 2)
+    assert undone["undone"] == ["agent holds frame 0",
+                                "agent tags flicker"]
+    assert undone["human_preserved"] is True
+    assert undone["snapshot_restored"] is False
+    rolled = cosprite_rollback(r)
+    assert rolled["snapshot_restored"] is True
+    assert rolled["remaining_ops"] == 0
+
+
+def test_cosprite_journal_sha_chain():
+    r = cosprite_compile(_cosprite_project_t(),
+                         _cosprite_ops_t())
+    assert r["journal"][0]["before_sha256"] == \
+        r["snapshot_sha256"]
+    for a, b in zip(r["journal"], r["journal"][1:]):
+        assert a["after_sha256"] == b["before_sha256"]
+    assert [u["name"] for u in r["undo_receipt"]] == \
+        [j["name"] for j in reversed(r["journal"])]
+
+
+def test_cosprite_add_layer_undo():
+    ops = [{"op": "add_layer", "name": "glow"},
+           {"op": "set_pixels", "layer": "glow",
+            "frame": 0, "pixels": [[3, 3, "Y"]]}]
+    r = cosprite_compile(_cosprite_project_t(), ops)
+    assert r["layer_count"] == 3
+    assert cosprite_rollback(r)["snapshot_restored"] is True
+
+
+def test_cosprite_png_bytes():
+    data = cosprite_png_bytes(_cosprite_project_t(),
+                              _cosprite_ops_t())
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(data) > 1000
+
+
+def test_cosprite_plan_good_bad_warn():
+    good = cosprite_check(cosprite_plan(_cosprite_good_t()))
+    assert good["ok"] and good["warnings"] == 0
+    assert good["cosprite_ready"] is True
+    assert good["coverage"]["total"] == 6
+    bad = cosprite_check(cosprite_plan(
+        _cosprite_good_t(licence="GPL-3.0")))
+    assert bad["errors"] == 1
+    assert bad["cosprite_ready"] is False
+    warn = cosprite_check(cosprite_plan(
+        _cosprite_good_t(live_review=False)))
+    assert warn["ok"]
+    assert {f["code"] for f in warn["findings"]} == \
+        {"cosprite-no-live-review"}
+
+
+def test_cosprite_tampered_rendered_blocks():
+    bundle = _cosprite_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                              changed_pixels=999)
+    result = cosprite_check(cosprite_plan(bundle))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "cosprite-rendered-mismatch"
+
+
+def test_cosprite_wired_check_report():
+    good = {"plan": cosprite_plan(_cosprite_good_t())}
+    wired = check_report(_rel_board(), cosprite=good)
+    assert wired["passed"] and wired["errors"] == 0
+    bad = {"plan": cosprite_plan(
+        _cosprite_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), cosprite=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "cosprite"
+               for f in wired["findings"])
+    assert cosprite_report(good["plan"])["by_code"] == {}
+    _raises(ValueError,
+            "cosprite must be a dict with a plan",
+            check_report, _rel_board(),
+            cosprite={"text": "x"})
+
+
 
 
 

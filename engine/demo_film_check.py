@@ -543,6 +543,15 @@ from film_check import (
     inklayer_report,
     inklayer_text,
     INKLAYER_GUARANTEES,
+    cosprite_compile,
+    cosprite_undo,
+    cosprite_rollback,
+    cosprite_png_bytes,
+    cosprite_plan,
+    cosprite_check,
+    cosprite_report,
+    cosprite_text,
+    COSPRITE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -15175,6 +15184,95 @@ def _draw_inklayer_sheet(good):
 
 
 
+def _cosprite_project():
+    # Human lantern outline 8x8, one frame; agent layer empty.
+    human = ["..GGGG..", ".G....G.", ".G....G.", ".G....G.",
+             ".G....G.", ".G....G.", "..GGGG..", "........"]
+    return {"width": 8, "height": 8,
+            "palette": {"G": "#C9A227", "F": "#E4572E",
+                        "Y": "#F2C14E"},
+            "layers": [{"name": "outline", "author": "human"},
+                       {"name": "flame", "author": "agent"}],
+            "frames": [{"duration_ms": 120,
+                        "cels": {"outline": human}}],
+            "tags": [{"name": "idle", "from": 0, "to": 0}]}
+
+
+def _cosprite_ops():
+    return [
+        {"op": "set_pixels", "name": "agent draws flame",
+         "layer": "flame", "frame": 0,
+         "pixels": [[3, 4, "F"], [4, 4, "F"], [3, 3, "Y"],
+                    [4, 3, "F"], [3, 5, "F"], [4, 5, "F"]]},
+        {"op": "add_frame", "name": "agent adds flicker frame",
+         "after": 0, "duration_ms": 90},
+        {"op": "set_pixels", "name": "agent shifts flame",
+         "layer": "flame", "frame": 1,
+         "pixels": [[3, 3, "."], [4, 2, "Y"]]},
+        {"op": "set_tag", "name": "agent tags flicker",
+         "tag": "idle", "from": 0, "to": 1},
+        {"op": "set_duration", "name": "agent holds frame 0",
+         "frame": 0, "duration_ms": 160},
+    ]
+
+
+def _cosprite_bundle(project=None, ops=None, **over):
+    bundle = {"film": {"name": "lantern-sprite"},
+              "licence": "MIT",
+              "project": _cosprite_project()
+              if project is None else project,
+              "agent_ops": _cosprite_ops()
+              if ops is None else ops,
+              "live_review": True,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = cosprite_compile(
+            bundle["project"], bundle["agent_ops"],
+            live_review=bundle["live_review"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_cosprite():
+    """Agent flame + flicker frame; human outline untouched."""
+    return {"plan": cosprite_plan(_cosprite_bundle())}
+
+
+def bad_cosprite():
+    """Agent writes the human layer, GPL: blocks."""
+    ops = [{"op": "set_pixels", "name": "overwrite human",
+            "layer": "outline", "frame": 0,
+            "pixels": [[2, 0, "F"]]}]
+    return {"plan": cosprite_plan(_cosprite_bundle(
+        ops=ops, licence="GPL-3.0"))}
+
+
+def warn_cosprite():
+    """No live review: warns, still ships."""
+    return {"plan": cosprite_plan(_cosprite_bundle(
+        live_review=False))}
+
+
+def _draw_cosprite_sheet(good):
+    """Real spritesheet strip over the guarantee list."""
+    import io
+    strip = Image.open(io.BytesIO(cosprite_png_bytes(
+        _cosprite_project(), _cosprite_ops())))
+    width, height = 960, 760
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 560
+    for name, text in COSPRITE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -22057,6 +22155,76 @@ def main():
         OUT_DIR, "film_inklayer_sheet.png")
     il_sheet_img.save(il_sheet_path)
     print("inklayer sheet:", il_sheet_path)
+    # Section 107: cooperative sprite live-write journal
+    # -- agent flame + flicker frame over the human lantern
+    # outline SHIPS; writing the human layer + GPL BLOCK;
+    # no live review warns. Undo/rollback restore snapshot.
+    cs_good = good_cosprite()
+    cs_bad = bad_cosprite()
+    cs_warn = warn_cosprite()
+    print(cosprite_text(cs_good["plan"]))
+    print()
+    print(cosprite_text(cs_bad["plan"]))
+    print()
+    print(cosprite_text(cs_warn["plan"]))
+    print()
+    cs_good_result = cosprite_check(cs_good["plan"])
+    assert cs_good_result["ok"] is True
+    assert cs_good_result["warnings"] == 0, cs_good_result
+    assert cs_good_result["cosprite_ready"] is True
+    assert (cs_good_result["coverage"]["total"],
+            cs_good_result["coverage"]["enforced"]) == (6, 6)
+    cs_bad_result = cosprite_check(cs_bad["plan"])
+    assert cs_bad_result["errors"] == 2, cs_bad_result
+    assert cs_bad_result["cosprite_ready"] is False
+    cs_warn_result = cosprite_check(cs_warn["plan"])
+    assert cs_warn_result["ok"] is True
+    assert {f["code"] for f in cs_warn_result["findings"]} \
+        == {"cosprite-no-live-review"}, cs_warn_result
+    cs_wired = check_report(board, layers, cosprite=cs_good)
+    assert cs_wired["passed"] and cs_wired["errors"] == 0
+    cs_wired_bad = check_report(board, layers,
+                                cosprite=cs_bad)
+    assert not cs_wired_bad["passed"] \
+        and cs_wired_bad["errors"] == 2
+    assert all(f["rule"] == "cosprite"
+               for f in cs_wired_bad["findings"])
+    cs_rendered = cs_good["plan"]["rendered"]
+    assert cs_rendered["frame_count"] == 2
+    assert cs_rendered["op_count"] == 5
+    assert cs_rendered["human_preserved"] is True
+    assert cosprite_rollback(cs_rendered)[
+        "snapshot_restored"] is True
+    cs_undone = cosprite_undo(cs_rendered, 2)
+    assert cs_undone["human_preserved"] is True
+    print("cosprite lantern: %d ops, %d frames, "
+          "preserved=%s, undo=%d"
+          % (cs_rendered["op_count"],
+             cs_rendered["frame_count"],
+             cs_rendered["human_preserved"],
+             cs_rendered["ctrl_z_steps"]))
+    cs_reports = {
+        "good": cosprite_report(cs_good["plan"]),
+        "bad": cosprite_report(cs_bad["plan"]),
+        "warn": cosprite_report(cs_warn["plan"]),
+    }
+    cs_report_path = os.path.join(
+        OUT_DIR, "film_cosprite_report.json")
+    with open(cs_report_path, "w", encoding="utf-8") as fh:
+        json.dump(cs_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("cosprite report:", cs_report_path)
+    cs_journal_path = os.path.join(
+        OUT_DIR, "film_cosprite_journal.json")
+    with open(cs_journal_path, "w", encoding="utf-8") as fh:
+        json.dump(cs_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("cosprite journal:", cs_journal_path)
+    cs_sheet_img = _draw_cosprite_sheet(cs_good)
+    cs_sheet_path = os.path.join(
+        OUT_DIR, "film_cosprite_sheet.png")
+    cs_sheet_img.save(cs_sheet_path)
+    print("cosprite sheet:", cs_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
