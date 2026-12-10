@@ -4403,6 +4403,34 @@ def _gate_apply_accepted(prefix, raw, accepted,
     return final + extra, waived
 
 
+def _gate_evaluate(raw_findings, apply_accepted, d,
+                   guard_dict=False):
+    """Shared body of the 83 templated gate
+    ``*_evaluate`` functions (audit run 102): raw
+    findings, complete/verified flags and facts come
+    from the gate's own ``*_raw_findings``, the
+    ``accepted`` waiver list is coerced to a list
+    (anything else becomes no waivers), and the gate's
+    own ``*_apply_accepted`` splits final from waived.
+    Two historical shapes survive exactly: the default
+    reads ``d.get("accepted")`` directly, while
+    ``guard_dict=True`` first coerces a non-dict ``d``
+    to no waivers.  Each gate keeps its own name and
+    delegates here, so callers passing the evaluate
+    function object keep working; gates whose evaluate
+    returns a different tuple keep their own bodies."""
+    raw, complete, verified, facts = raw_findings(d)
+    if guard_dict:
+        accepted = d.get("accepted") \
+            if isinstance(d, dict) else []
+    else:
+        accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) \
+        else []
+    final, waived = apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
 
 def checkin_report(plan):
     """Gate result + per-code counts for one check-in plan."""
@@ -14650,11 +14678,10 @@ def _palette_apply_accepted(raw, accepted):
 
 
 def _palette_evaluate(d):
-    raw, complete, verified, facts = _palette_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _palette_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _palette_raw_findings,
+        _palette_apply_accepted, d,
+        guard_dict=True)
 
 
 def _palette_normalise(d):
@@ -15115,11 +15142,10 @@ def _stitch_apply_accepted(raw, accepted):
 
 
 def _stitch_evaluate(d):
-    raw, complete, verified, facts = _stitch_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _stitch_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _stitch_raw_findings,
+        _stitch_apply_accepted, d,
+        guard_dict=True)
 
 
 def _stitch_normalise(d):
@@ -15534,12 +15560,10 @@ def _svg_export_apply_accepted(raw, accepted):
 
 
 def _svg_export_evaluate(d):
-    raw, complete, verified, facts = \
-        _svg_export_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _svg_export_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _svg_export_raw_findings,
+        _svg_export_apply_accepted, d,
+        guard_dict=True)
 
 
 def _svg_export_normalise_side(side):
@@ -16056,12 +16080,10 @@ def _texture_atlas_apply_accepted(raw, accepted):
 
 
 def _texture_atlas_evaluate(d):
-    raw, complete, verified, facts = \
-        _texture_atlas_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _texture_atlas_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _texture_atlas_raw_findings,
+        _texture_atlas_apply_accepted, d,
+        guard_dict=True)
 
 
 def _texture_atlas_normalise(d):
@@ -16616,11 +16638,10 @@ def _arap_apply_accepted(raw, accepted):
 
 
 def _arap_evaluate(d):
-    raw, complete, verified, facts = _arap_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _arap_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _arap_raw_findings,
+        _arap_apply_accepted, d,
+        guard_dict=True)
 
 
 def _arap_normalise(d):
@@ -17094,11 +17115,10 @@ def _morph_apply_accepted(raw, accepted):
 
 
 def _morph_evaluate(d):
-    raw, complete, verified, facts = _morph_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _morph_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _morph_raw_findings,
+        _morph_apply_accepted, d,
+        guard_dict=True)
 
 
 def _morph_normalise(d):
@@ -17484,12 +17504,10 @@ def _shot_sheet_apply_accepted(raw, accepted):
 
 
 def _shot_sheet_evaluate(d):
-    raw, complete, verified, facts = \
-        _shot_sheet_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _shot_sheet_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _shot_sheet_raw_findings,
+        _shot_sheet_apply_accepted, d,
+        guard_dict=True)
 
 
 def _shot_sheet_normalise(d):
@@ -17909,12 +17927,10 @@ def _sprite_manifest_apply_accepted(raw, accepted):
 
 
 def _sprite_manifest_evaluate(d):
-    raw, complete, verified, facts = \
-        _sprite_manifest_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _sprite_manifest_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _sprite_manifest_raw_findings,
+        _sprite_manifest_apply_accepted, d,
+        guard_dict=True)
 
 
 def _sprite_manifest_normalise(d):
@@ -18365,11 +18381,10 @@ def _font_qa_apply_accepted(raw, accepted):
 
 
 def _font_qa_evaluate(d):
-    raw, complete, verified, facts = _font_qa_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _font_qa_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _font_qa_raw_findings,
+        _font_qa_apply_accepted, d,
+        guard_dict=True)
 
 
 def _font_qa_normalise(d):
@@ -18752,11 +18767,10 @@ def _caption_qa_apply_accepted(raw, accepted):
 
 
 def _caption_qa_evaluate(d):
-    raw, complete, verified, facts = _caption_qa_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _caption_qa_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _caption_qa_raw_findings,
+        _caption_qa_apply_accepted, d,
+        guard_dict=True)
 
 
 def _caption_qa_normalise(d):
@@ -19137,12 +19151,10 @@ def _arabic_spell_apply_accepted(raw, accepted):
 
 
 def _arabic_spell_evaluate(d):
-    raw, complete, verified, facts = \
-        _arabic_spell_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _arabic_spell_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _arabic_spell_raw_findings,
+        _arabic_spell_apply_accepted, d,
+        guard_dict=True)
 
 
 def _arabic_spell_normalise(d):
@@ -19615,12 +19627,10 @@ def _grade_lut_apply_accepted(raw, accepted):
 
 
 def _grade_lut_evaluate(d):
-    raw, complete, verified, facts = \
-        _grade_lut_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _grade_lut_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _grade_lut_raw_findings,
+        _grade_lut_apply_accepted, d,
+        guard_dict=True)
 
 
 def _grade_lut_normalise(d):
@@ -20031,12 +20041,10 @@ def _auto_grade_apply_accepted(raw, accepted):
 
 
 def _auto_grade_evaluate(d):
-    raw, complete, verified, facts = \
-        _auto_grade_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _auto_grade_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _auto_grade_raw_findings,
+        _auto_grade_apply_accepted, d,
+        guard_dict=True)
 
 
 def _auto_grade_normalise(d):
@@ -20388,12 +20396,10 @@ def _word_caption_apply_accepted(raw, accepted):
 
 
 def _word_caption_evaluate(d):
-    raw, complete, verified, facts = \
-        _word_caption_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _word_caption_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _word_caption_raw_findings,
+        _word_caption_apply_accepted, d,
+        guard_dict=True)
 
 
 def _word_caption_normalise(d):
@@ -20727,11 +20733,10 @@ def _vad_apply_accepted(raw, accepted):
 
 
 def _vad_evaluate(d):
-    raw, complete, verified, facts = _vad_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _vad_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _vad_raw_findings,
+        _vad_apply_accepted, d,
+        guard_dict=True)
 
 
 def _vad_normalise(d):
@@ -21150,12 +21155,10 @@ def _lyric_anchor_apply_accepted(raw, accepted):
 
 
 def _lyric_anchor_evaluate(d):
-    raw, complete, verified, facts = \
-        _lyric_anchor_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _lyric_anchor_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _lyric_anchor_raw_findings,
+        _lyric_anchor_apply_accepted, d,
+        guard_dict=True)
 
 
 def _lyric_anchor_normalise(d):
@@ -21475,11 +21478,10 @@ def _text_path_apply_accepted(raw, accepted):
 
 
 def _text_path_evaluate(d):
-    raw, complete, verified, facts = _text_path_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _text_path_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _text_path_raw_findings,
+        _text_path_apply_accepted, d,
+        guard_dict=True)
 
 
 def _text_path_normalise(d):
@@ -21821,12 +21823,10 @@ def _kinetic_text_apply_accepted(raw, accepted):
 
 
 def _kinetic_text_evaluate(d):
-    raw, complete, verified, facts = \
-        _kinetic_text_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _kinetic_text_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _kinetic_text_raw_findings,
+        _kinetic_text_apply_accepted, d,
+        guard_dict=True)
 
 
 def _kinetic_text_normalise(d):
@@ -22239,12 +22239,10 @@ def _arabic_fold_apply_accepted(raw, accepted):
 
 
 def _arabic_fold_evaluate(d):
-    raw, complete, verified, facts = \
-        _arabic_fold_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _arabic_fold_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _arabic_fold_raw_findings,
+        _arabic_fold_apply_accepted, d,
+        guard_dict=True)
 
 
 def _arabic_fold_normalise(d):
@@ -22808,12 +22806,10 @@ def _penfill_apply_accepted(raw, accepted):
 
 
 def _penfill_evaluate(d):
-    raw, complete, verified, facts = \
-        _penfill_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _penfill_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _penfill_raw_findings,
+        _penfill_apply_accepted, d,
+        guard_dict=True)
 
 
 def _penfill_normalise(d):
@@ -23280,11 +23276,10 @@ def _wordcaps_apply_accepted(raw, accepted):
 
 
 def _wordcaps_evaluate(d):
-    raw, complete, verified, facts = _wordcaps_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _wordcaps_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _wordcaps_raw_findings,
+        _wordcaps_apply_accepted, d,
+        guard_dict=True)
 
 
 def _wordcaps_normalise(d):
@@ -23739,11 +23734,10 @@ def _rawi_apply_accepted(raw, accepted):
 
 
 def _rawi_evaluate(d):
-    raw, complete, verified, facts = _rawi_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _rawi_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _rawi_raw_findings,
+        _rawi_apply_accepted, d,
+        guard_dict=True)
 
 
 def _rawi_normalise(d):
@@ -24184,12 +24178,10 @@ def _fontstack_apply_accepted(raw, accepted):
 
 
 def _fontstack_evaluate(d):
-    raw, complete, verified, facts = \
-        _fontstack_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _fontstack_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _fontstack_raw_findings,
+        _fontstack_apply_accepted, d,
+        guard_dict=True)
 
 
 def _fontstack_normalise(d):
@@ -24822,12 +24814,10 @@ def _phoneme_apply_accepted(raw, accepted):
 
 
 def _phoneme_evaluate(d):
-    raw, complete, verified, facts = \
-        _phoneme_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _phoneme_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _phoneme_raw_findings,
+        _phoneme_apply_accepted, d,
+        guard_dict=True)
 
 
 def _phoneme_normalise(d):
@@ -25414,13 +25404,10 @@ def _handtime_apply_accepted(raw, accepted):
 
 
 def _handtime_evaluate(d):
-    raw, complete, verified, facts = \
-        _handtime_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) \
-        else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _handtime_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _handtime_raw_findings,
+        _handtime_apply_accepted, d,
+        guard_dict=True)
 
 
 def _handtime_normalise(d):
@@ -26014,15 +26001,10 @@ def _codeswitch_apply_accepted(raw, accepted):
 
 
 def _codeswitch_evaluate(d):
-    raw, complete, verified, facts = \
-        _codeswitch_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) \
-        else []
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _codeswitch_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _codeswitch_raw_findings,
+        _codeswitch_apply_accepted, d,
+        guard_dict=True)
 
 
 def _codeswitch_normalise(d):
@@ -26543,15 +26525,10 @@ def _notation_apply_accepted(raw, accepted):
 
 
 def _notation_evaluate(d):
-    raw, complete, verified, facts = \
-        _notation_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) \
-        else []
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _notation_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _notation_raw_findings,
+        _notation_apply_accepted, d,
+        guard_dict=True)
 
 
 def _notation_normalise(d):
@@ -27141,14 +27118,10 @@ def _cueseg_apply_accepted(raw, accepted):
 
 
 def _cueseg_evaluate(d):
-    raw, complete, verified, facts = \
-        _cueseg_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) \
-        else []
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _cueseg_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _cueseg_raw_findings,
+        _cueseg_apply_accepted, d,
+        guard_dict=True)
 
 
 def _cueseg_normalise(d):
@@ -27646,14 +27619,10 @@ def _diactag_apply_accepted(raw, accepted):
 
 
 def _diactag_evaluate(d):
-    raw, complete, verified, facts = \
-        _diactag_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) \
-        else []
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _diactag_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _diactag_raw_findings,
+        _diactag_apply_accepted, d,
+        guard_dict=True)
 
 
 def _diactag_normalise(d):
@@ -28144,14 +28113,10 @@ def _avsync_apply_accepted(raw, accepted):
 
 
 def _avsync_evaluate(d):
-    raw, complete, verified, facts = \
-        _avsync_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) \
-        else []
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _avsync_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _avsync_raw_findings,
+        _avsync_apply_accepted, d,
+        guard_dict=True)
 
 
 def _avsync_normalise(d):
@@ -28597,14 +28562,10 @@ def _foldkey_apply_accepted(raw, accepted):
 
 
 def _foldkey_evaluate(d):
-    raw, complete, verified, facts = \
-        _foldkey_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) \
-        else []
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _foldkey_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _foldkey_raw_findings,
+        _foldkey_apply_accepted, d,
+        guard_dict=True)
 
 
 def _foldkey_normalise(d):
@@ -29162,15 +29123,10 @@ def _shapeoracle_apply_accepted(raw, accepted):
 
 
 def _shapeoracle_evaluate(d):
-    raw, complete, verified, facts = \
-        _shapeoracle_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) \
-        else []
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _shapeoracle_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _shapeoracle_raw_findings,
+        _shapeoracle_apply_accepted, d,
+        guard_dict=True)
 
 
 def _shapeoracle_normalise(d):
@@ -29689,15 +29645,10 @@ def _doodla_apply_accepted(raw, accepted):
 
 
 def _doodla_evaluate(d):
-    raw, complete, verified, facts = \
-        _doodla_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) \
-        else []
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _doodla_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _doodla_raw_findings,
+        _doodla_apply_accepted, d,
+        guard_dict=True)
 
 
 def _doodla_normalise(d):
@@ -30206,15 +30157,10 @@ def _retake_apply_accepted(raw, accepted):
 
 
 def _retake_evaluate(d):
-    raw, complete, verified, facts = \
-        _retake_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) \
-        else []
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _retake_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _retake_raw_findings,
+        _retake_apply_accepted, d,
+        guard_dict=True)
 
 
 def _retake_normalise(d):
@@ -30824,15 +30770,10 @@ def _glyphmorph_apply_accepted(raw, accepted):
 
 
 def _glyphmorph_evaluate(d):
-    raw, complete, verified, facts = \
-        _glyphmorph_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) \
-        else []
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _glyphmorph_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _glyphmorph_raw_findings,
+        _glyphmorph_apply_accepted, d,
+        guard_dict=True)
 
 
 def _glyphmorph_normalise(d):
@@ -31458,11 +31399,10 @@ def _strokeir_apply_accepted(raw, accepted):
 
 
 def _strokeir_evaluate(d):
-    raw, complete, verified, facts = _strokeir_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _strokeir_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _strokeir_raw_findings,
+        _strokeir_apply_accepted, d,
+        guard_dict=True)
 
 
 def _strokeir_normalise(d):
@@ -32082,11 +32022,10 @@ def _keylib_apply_accepted(raw, accepted):
 
 
 def _keylib_evaluate(d):
-    raw, complete, verified, facts = _keylib_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _keylib_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _keylib_raw_findings,
+        _keylib_apply_accepted, d,
+        guard_dict=True)
 
 
 def _keylib_normalise(d):
@@ -32603,12 +32542,10 @@ def _fusealign_apply_accepted(raw, accepted):
 
 
 def _fusealign_evaluate(d):
-    raw, complete, verified, facts = \
-        _fusealign_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _fusealign_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _fusealign_raw_findings,
+        _fusealign_apply_accepted, d,
+        guard_dict=True)
 
 
 def _fusealign_normalise(d):
@@ -33114,12 +33051,10 @@ def _darija_apply_accepted(raw, accepted):
 
 
 def _darija_evaluate(d):
-    raw, complete, verified, facts = \
-        _darija_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _darija_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _darija_raw_findings,
+        _darija_apply_accepted, d,
+        guard_dict=True)
 
 
 def _darija_normalise(d):
@@ -33604,12 +33539,10 @@ def _snapwords_apply_accepted(raw, accepted):
 
 
 def _snapwords_evaluate(d):
-    raw, complete, verified, facts = \
-        _snapwords_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _snapwords_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _snapwords_raw_findings,
+        _snapwords_apply_accepted, d,
+        guard_dict=True)
 
 
 def _snapwords_normalise(d):
@@ -34082,11 +34015,10 @@ def _pgrid_apply_accepted(raw, accepted):
 
 
 def _pgrid_evaluate(d):
-    raw, complete, verified, facts = _pgrid_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _pgrid_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _pgrid_raw_findings,
+        _pgrid_apply_accepted, d,
+        guard_dict=True)
 
 
 def _pgrid_normalise(d):
@@ -34707,12 +34639,10 @@ def _subalign_apply_accepted(raw, accepted):
 
 
 def _subalign_evaluate(d):
-    raw, complete, verified, facts = \
-        _subalign_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _subalign_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _subalign_raw_findings,
+        _subalign_apply_accepted, d,
+        guard_dict=True)
 
 
 def _subalign_normalise(d):
@@ -35310,13 +35240,10 @@ def _phonepost_apply_accepted(raw, accepted):
 
 
 def _phonepost_evaluate(d):
-    raw, complete, verified, facts = \
-        _phonepost_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) \
-        else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _phonepost_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _phonepost_raw_findings,
+        _phonepost_apply_accepted, d,
+        guard_dict=True)
 
 
 def _phonepost_normalise(d):
@@ -35819,12 +35746,10 @@ def _g2p_apply_accepted(raw, accepted):
 
 
 def _g2p_evaluate(d):
-    raw, complete, verified, facts = _g2p_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) \
-        else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _g2p_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _g2p_raw_findings,
+        _g2p_apply_accepted, d,
+        guard_dict=True)
 
 
 def _g2p_normalise(d):
@@ -36355,11 +36280,10 @@ def _ctc_apply_accepted(raw, accepted):
 
 
 def _ctc_evaluate(d):
-    raw, complete, verified, facts = _ctc_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _ctc_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _ctc_raw_findings,
+        _ctc_apply_accepted, d,
+        guard_dict=True)
 
 
 def _ctc_normalise(d):
@@ -36968,11 +36892,10 @@ def _jais_apply_accepted(raw, accepted):
 
 
 def _jais_evaluate(d):
-    raw, complete, verified, facts = _jais_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _jais_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _jais_raw_findings,
+        _jais_apply_accepted, d,
+        guard_dict=True)
 
 
 def _jais_normalise(d):
@@ -37568,11 +37491,10 @@ def _cohere_apply_accepted(raw, accepted):
 
 
 def _cohere_evaluate(d):
-    raw, complete, verified, facts = _cohere_raw_findings(d)
-    accepted = d.get("accepted") if isinstance(d, dict) else []
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _cohere_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _cohere_raw_findings,
+        _cohere_apply_accepted, d,
+        guard_dict=True)
 
 
 def _cohere_normalise(d):
@@ -37950,12 +37872,9 @@ def _deadcode_apply_accepted(raw, accepted):
 
 
 def _deadcode_evaluate(d):
-    raw, complete, verified, facts = \
-        _deadcode_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _deadcode_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _deadcode_raw_findings,
+        _deadcode_apply_accepted, d)
 
 
 def _deadcode_normalise(d):
@@ -38424,12 +38343,9 @@ def _tinyvoca_apply_accepted(raw, accepted):
 
 
 def _tinyvoca_evaluate(d):
-    raw, complete, verified, facts = \
-        _tinyvoca_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _tinyvoca_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _tinyvoca_raw_findings,
+        _tinyvoca_apply_accepted, d)
 
 
 def _tinyvoca_normalise(d):
@@ -39004,12 +38920,9 @@ def _metro_apply_accepted(raw, accepted):
 
 
 def _metro_evaluate(d):
-    raw, complete, verified, facts = \
-        _metro_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _metro_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _metro_raw_findings,
+        _metro_apply_accepted, d)
 
 
 def _metro_normalise(d):
@@ -39652,12 +39565,9 @@ def _egwhisper_apply_accepted(raw, accepted):
 
 
 def _egwhisper_evaluate(d):
-    raw, complete, verified, facts = \
-        _egwhisper_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _egwhisper_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _egwhisper_raw_findings,
+        _egwhisper_apply_accepted, d)
 
 
 def _egwhisper_normalise(d):
@@ -40156,12 +40066,9 @@ def _inklayer_apply_accepted(raw, accepted):
 
 
 def _inklayer_evaluate(d):
-    raw, complete, verified, facts = \
-        _inklayer_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _inklayer_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _inklayer_raw_findings,
+        _inklayer_apply_accepted, d)
 
 
 def _inklayer_normalise(d):
@@ -40849,12 +40756,9 @@ def _cosprite_apply_accepted(raw, accepted):
 
 
 def _cosprite_evaluate(d):
-    raw, complete, verified, facts = \
-        _cosprite_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _cosprite_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _cosprite_raw_findings,
+        _cosprite_apply_accepted, d)
 
 
 def _cosprite_normalise(d):
@@ -41462,12 +41366,9 @@ def _paintback_apply_accepted(raw, accepted):
 
 
 def _paintback_evaluate(d):
-    raw, complete, verified, facts = \
-        _paintback_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _paintback_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _paintback_raw_findings,
+        _paintback_apply_accepted, d)
 
 
 def _paintback_normalise(d):
@@ -42288,12 +42189,9 @@ def _brushstudio_apply_accepted(raw, accepted):
 
 
 def _brushstudio_evaluate(d):
-    raw, complete, verified, facts = \
-        _brushstudio_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _brushstudio_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _brushstudio_raw_findings,
+        _brushstudio_apply_accepted, d)
 
 
 def _brushstudio_normalise(d):
@@ -42907,12 +42805,9 @@ def _poseguide_apply_accepted(raw, accepted):
 
 
 def _poseguide_evaluate(d):
-    raw, complete, verified, facts = \
-        _poseguide_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _poseguide_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _poseguide_raw_findings,
+        _poseguide_apply_accepted, d)
 
 
 def _poseguide_normalise(d):
@@ -43666,12 +43561,9 @@ def _scatter_apply_accepted(raw, accepted):
 
 
 def _scatter_evaluate(d):
-    raw, complete, verified, facts = \
-        _scatter_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _scatter_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _scatter_raw_findings,
+        _scatter_apply_accepted, d)
 
 
 def _scatter_normalise(d):
@@ -44211,12 +44103,9 @@ def _feedback_apply_accepted(raw, accepted):
 
 
 def _feedback_evaluate(d):
-    raw, complete, verified, facts = \
-        _feedback_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _feedback_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _feedback_raw_findings,
+        _feedback_apply_accepted, d)
 
 
 def _feedback_normalise(d):
@@ -44754,12 +44643,9 @@ def _particles_apply_accepted(raw, accepted):
 
 
 def _particles_evaluate(d):
-    raw, complete, verified, facts = \
-        _particles_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _particles_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _particles_raw_findings,
+        _particles_apply_accepted, d)
 
 
 def _particles_normalise(d):
@@ -45254,12 +45140,9 @@ def _snaplook_apply_accepted(raw, accepted):
 
 
 def _snaplook_evaluate(d):
-    raw, complete, verified, facts = \
-        _snaplook_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) else []
-    final, waived = _snaplook_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _snaplook_raw_findings,
+        _snaplook_apply_accepted, d)
 
 
 def _snaplook_normalise(d):
@@ -45881,13 +45764,9 @@ def _readback_apply_accepted(raw, accepted):
 
 
 def _readback_evaluate(d):
-    raw, complete, verified, facts = \
-        _readback_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _readback_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _readback_raw_findings,
+        _readback_apply_accepted, d)
 
 
 def _readback_normalise(d):
@@ -46504,14 +46383,9 @@ def _gridinspect_apply_accepted(raw, accepted):
 
 
 def _gridinspect_evaluate(d):
-    raw, complete, verified, facts = \
-        _gridinspect_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _gridinspect_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _gridinspect_raw_findings,
+        _gridinspect_apply_accepted, d)
 
 
 def _gridinspect_normalise(d):
@@ -47059,14 +46933,9 @@ def _flowdesc_apply_accepted(raw, accepted):
 
 
 def _flowdesc_evaluate(d):
-    raw, complete, verified, facts = \
-        _flowdesc_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _flowdesc_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _flowdesc_raw_findings,
+        _flowdesc_apply_accepted, d)
 
 
 def _flowdesc_normalise(d):
@@ -47675,14 +47544,9 @@ def _coordgrid_apply_accepted(raw, accepted):
 
 
 def _coordgrid_evaluate(d):
-    raw, complete, verified, facts = \
-        _coordgrid_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _coordgrid_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _coordgrid_raw_findings,
+        _coordgrid_apply_accepted, d)
 
 
 def _coordgrid_normalise(d):
@@ -48150,14 +48014,9 @@ def _algostory_apply_accepted(raw, accepted):
 
 
 def _algostory_evaluate(d):
-    raw, complete, verified, facts = \
-        _algostory_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _algostory_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _algostory_raw_findings,
+        _algostory_apply_accepted, d)
 
 
 def _algostory_normalise(d):
@@ -48673,14 +48532,9 @@ def _liveboard_apply_accepted(raw, accepted):
 
 
 def _liveboard_evaluate(d):
-    raw, complete, verified, facts = \
-        _liveboard_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _liveboard_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _liveboard_raw_findings,
+        _liveboard_apply_accepted, d)
 
 
 def _liveboard_normalise(d):
@@ -49291,14 +49145,9 @@ def _vertfilm_apply_accepted(raw, accepted):
 
 
 def _vertfilm_evaluate(d):
-    raw, complete, verified, facts = \
-        _vertfilm_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _vertfilm_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _vertfilm_raw_findings,
+        _vertfilm_apply_accepted, d)
 
 
 def _vertfilm_normalise(d):
@@ -49944,14 +49793,9 @@ def _demostudio_apply_accepted(raw, accepted):
 
 
 def _demostudio_evaluate(d):
-    raw, complete, verified, facts = \
-        _demostudio_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _demostudio_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _demostudio_raw_findings,
+        _demostudio_apply_accepted, d)
 
 
 def _demostudio_normalise(d):
@@ -50601,14 +50445,9 @@ def _animatic_apply_accepted(raw, accepted):
 
 
 def _animatic_evaluate(d):
-    raw, complete, verified, facts = \
-        _animatic_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _animatic_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _animatic_raw_findings,
+        _animatic_apply_accepted, d)
 
 
 def _animatic_normalise(d):
@@ -51270,13 +51109,9 @@ def _aidemo_apply_accepted(raw, accepted):
 
 
 def _aidemo_evaluate(d):
-    raw, complete, verified, facts = \
-        _aidemo_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _aidemo_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _aidemo_raw_findings,
+        _aidemo_apply_accepted, d)
 
 
 def _aidemo_normalise(d):
@@ -51933,13 +51768,9 @@ def _demoreel_apply_accepted(raw, accepted):
 
 
 def _demoreel_evaluate(d):
-    raw, complete, verified, facts = \
-        _demoreel_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _demoreel_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _demoreel_raw_findings,
+        _demoreel_apply_accepted, d)
 
 
 def _demoreel_normalise(d):
@@ -52604,13 +52435,9 @@ def _autokast_apply_accepted(raw, accepted):
 
 
 def _autokast_evaluate(d):
-    raw, complete, verified, facts = \
-        _autokast_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _autokast_apply_accepted(raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _autokast_raw_findings,
+        _autokast_apply_accepted, d)
 
 
 def _autokast_normalise(d):
@@ -53540,14 +53367,9 @@ def _openscreen_apply_accepted(raw, accepted):
 
 
 def _openscreen_evaluate(d):
-    raw, complete, verified, facts = \
-        _openscreen_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _openscreen_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _openscreen_raw_findings,
+        _openscreen_apply_accepted, d)
 
 
 def _openscreen_normalise(d):
@@ -54468,14 +54290,9 @@ def _recordly_apply_accepted(raw, accepted):
 
 
 def _recordly_evaluate(d):
-    raw, complete, verified, facts = \
-        _recordly_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _recordly_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _recordly_raw_findings,
+        _recordly_apply_accepted, d)
 
 
 def _recordly_normalise(d):
@@ -55353,14 +55170,9 @@ def _focuszone_apply_accepted(raw, accepted):
 
 
 def _focuszone_evaluate(d):
-    raw, complete, verified, facts = \
-        _focuszone_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _focuszone_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _focuszone_raw_findings,
+        _focuszone_apply_accepted, d)
 
 
 def _focuszone_normalise(d):
@@ -56212,14 +56024,9 @@ def _springcam_apply_accepted(raw, accepted):
 
 
 def _springcam_evaluate(d):
-    raw, complete, verified, facts = \
-        _springcam_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _springcam_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _springcam_raw_findings,
+        _springcam_apply_accepted, d)
 
 
 def _springcam_normalise(d):
@@ -56993,14 +56800,9 @@ def _tracklay_apply_accepted(raw, accepted):
 
 
 def _tracklay_evaluate(d):
-    raw, complete, verified, facts = \
-        _tracklay_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _tracklay_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _tracklay_raw_findings,
+        _tracklay_apply_accepted, d)
 
 
 def _tracklay_normalise(d):
@@ -57763,14 +57565,9 @@ def _caretzoom_apply_accepted(raw, accepted):
 
 
 def _caretzoom_evaluate(d):
-    raw, complete, verified, facts = \
-        _caretzoom_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _caretzoom_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _caretzoom_raw_findings,
+        _caretzoom_apply_accepted, d)
 
 
 def _caretzoom_normalise(d):
@@ -58617,14 +58414,9 @@ def _elemzoom_apply_accepted(raw, accepted):
 
 
 def _elemzoom_evaluate(d):
-    raw, complete, verified, facts = \
-        _elemzoom_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _elemzoom_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _elemzoom_raw_findings,
+        _elemzoom_apply_accepted, d)
 
 
 def _elemzoom_normalise(d):
@@ -59571,14 +59363,9 @@ def _settlezoom_apply_accepted(raw, accepted):
 
 
 def _settlezoom_evaluate(d):
-    raw, complete, verified, facts = \
-        _settlezoom_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _settlezoom_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _settlezoom_raw_findings,
+        _settlezoom_apply_accepted, d)
 
 
 def _settlezoom_normalise(d):
@@ -60631,14 +60418,9 @@ def _clickblock_apply_accepted(raw, accepted):
 
 
 def _clickblock_evaluate(d):
-    raw, complete, verified, facts = \
-        _clickblock_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _clickblock_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _clickblock_raw_findings,
+        _clickblock_apply_accepted, d)
 
 
 def _clickblock_normalise(d):
@@ -61427,14 +61209,9 @@ def _springseg_apply_accepted(raw, accepted):
 
 
 def _springseg_evaluate(d):
-    raw, complete, verified, facts = \
-        _springseg_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _springseg_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _springseg_raw_findings,
+        _springseg_apply_accepted, d)
 
 
 def _springseg_normalise(d):
@@ -62197,14 +61974,9 @@ def _activeregion_apply_accepted(raw, accepted):
 
 
 def _activeregion_evaluate(d):
-    raw, complete, verified, facts = \
-        _activeregion_raw_findings(d)
-    accepted = d.get("accepted")
-    accepted = accepted if isinstance(accepted, list) \
-        else []
-    final, waived = _activeregion_apply_accepted(
-        raw, accepted)
-    return final, waived, complete, verified, facts
+    return _gate_evaluate(
+        _activeregion_raw_findings,
+        _activeregion_apply_accepted, d)
 
 
 def _activeregion_normalise(d):

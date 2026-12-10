@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1505
+    assert audit["top_level_defs"] == 1506
 
 
 
@@ -23517,7 +23517,7 @@ def test_gate_check_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1505
+    assert audit["top_level_defs"] == 1506
 
 
 # --- run 93: idle-speedup + spring-camera gate -------------------
@@ -25768,8 +25768,67 @@ def test_gate_apply_accepted_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1505
-    assert src.count("\n") == 65528
+    assert audit["top_level_defs"] == 1506
+    assert src.count("\n") == 65300
+
+
+def test_gate_evaluate_delegate_counts():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert src.count("return _gate_evaluate(") == 83
+    assert src.count("guard_dict=True") == 48
+    assert src.count("def _gate_evaluate(") == 1
+
+
+def test_gate_evaluate_direct_shape_exact():
+    import film_check as fc
+    final, waived, complete, verified, facts = \
+        fc._activeregion_evaluate({})
+    assert complete is False and verified is False
+    assert waived == [] and facts == {}
+    assert final[0]["code"] == "activeregion-board-undeclared"
+    try:
+        fc._activeregion_evaluate("x")
+    except AttributeError as exc:
+        assert "has no attribute 'get'" in str(exc)
+    else:
+        raise AssertionError("direct shape must raise")
+
+
+def test_gate_evaluate_guarded_shape_exact():
+    import film_check as fc
+    final, waived, complete, verified, facts = \
+        fc._svg_export_evaluate("x")
+    assert waived == []
+    assert complete is False and verified is False
+    assert isinstance(final, list) and final
+    assert isinstance(facts, dict)
+
+
+def test_gate_evaluate_waiver_and_coerce():
+    import film_check as fc
+    for fn in (fc._springseg_evaluate,
+               fc._clickblock_evaluate):
+        base = fn({})
+        waived_run = fn({"accepted": [
+            {"code": base[0][0]["code"],
+             "reason": "waive it"}]})
+        assert waived_run[1] == [base[0][0]["code"]]
+        assert len(waived_run[0]) == len(base[0]) - 1
+        junk = fn({"accepted": "junk"})
+        assert junk[1] == []
+        assert [f["code"] for f in junk[0]] == \
+            [f["code"] for f in base[0]]
+
+
+def test_gate_evaluate_audit_clean():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    audit = fc.dead_code_audit(src, module="film_check")
+    assert audit["dead_count"] == 0
+    assert audit["duplicate_count"] == 0
+    assert audit["top_level_defs"] == 1506
+    assert src.count("\n") == 65300
 
 
 

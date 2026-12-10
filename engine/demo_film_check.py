@@ -27456,6 +27456,82 @@ def main():
         OUT_DIR, "film_activeregion_sheet.png")
     ar_sheet_img.save(ar_sheet_path)
     print("activeregion sheet:", ar_sheet_path)
+    # 143. Audit run 102: 83 templated gate *_evaluate
+    # functions (36 direct d.get + 47 dict-guarded)
+    # collapsed into _gate_evaluate; prove one
+    # implementation, zero dead/duplicates, and
+    # evaluate results byte-identical to before the
+    # collapse (hashes captured pre-collapse; the full
+    # 83-gate battery diffed byte-identical).
+    import film_check as _ge_fc
+    _ge_src = open(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "film_check.py"), encoding="utf-8").read()
+    _ge_audit = dead_code_audit(_ge_src, module="film_check")
+    assert _ge_src.count("return _gate_evaluate(") == 83
+    assert _ge_src.count("guard_dict=True") == 48
+    assert _ge_audit["dead_count"] == 0
+    assert _ge_audit["duplicate_count"] == 0
+    def _ge_hash(result):
+        return hashlib.sha256(json.dumps(
+            result, sort_keys=True, ensure_ascii=False,
+            default=str).encode("utf-8")).hexdigest()
+    _ge_waiver = {"accepted": [{"code": "zz",
+                                "reason": "ok"}]}
+    _ge_hashes = {
+        "activeregion_empty_sha256": _ge_hash(
+            _ge_fc._activeregion_evaluate({})),
+        "activeregion_waiver_sha256": _ge_hash(
+            _ge_fc._activeregion_evaluate(_ge_waiver)),
+        "springseg_empty_sha256": _ge_hash(
+            _ge_fc._springseg_evaluate({})),
+        "springseg_waiver_sha256": _ge_hash(
+            _ge_fc._springseg_evaluate(_ge_waiver)),
+        "clickblock_empty_sha256": _ge_hash(
+            _ge_fc._clickblock_evaluate({})),
+        "clickblock_waiver_sha256": _ge_hash(
+            _ge_fc._clickblock_evaluate(_ge_waiver)),
+        "svg_export_nondict_sha256": _ge_hash(
+            _ge_fc._svg_export_evaluate("x")),
+    }
+    assert _ge_hashes == {
+        "activeregion_empty_sha256":
+            "68c3875dfa60289cdb9c8778603c03f1836f2d82b3b9"
+            "ab65bd385b9e30340f08",
+        "activeregion_waiver_sha256":
+            "eb6d53fe0371a2532d6e0e90c8ab0d5e9f1d7f6cbb03"
+            "17626870486813ce12b7",
+        "springseg_empty_sha256":
+            "048fd8b2790f2f179e572938b213d79b00193bd01a78"
+            "f145f2eea120a2c9a992",
+        "springseg_waiver_sha256":
+            "417a747e0a4212cbad822f8a732cb5fc02fc751ce58a"
+            "39d94d25262d760c8288",
+        "clickblock_empty_sha256":
+            "a294251b35d7f592bbdad00859fd5aa2f0427661aa71"
+            "4db3389116d13712f5a5",
+        "clickblock_waiver_sha256":
+            "add3b41d633bfef92706b802ab5d6b14bd0d2fb1dff2"
+            "88a2d59fa883418236ab",
+        "svg_export_nondict_sha256":
+            "5e53ab984b658f14b5ffc44b1fbe853570d0c8be2d05"
+            "74a1a97173eb91ea6061",
+    }
+    ge_audit_path = os.path.join(
+        OUT_DIR, "film_gate_evaluate_audit_report.json")
+    with open(ge_audit_path, "w", encoding="utf-8") as fh:
+        json.dump(dict({
+            "delegates": 83,
+            "direct_get": 36,
+            "dict_guarded": 47,
+            "evaluate_implementations": 1,
+            "lines_before": 65528,
+            "lines_after": _ge_src.count("\n"),
+            "dead_count": _ge_audit["dead_count"],
+            "duplicate_count": _ge_audit["duplicate_count"],
+            "top_level_defs": _ge_audit["top_level_defs"],
+        }, **_ge_hashes), fh, indent=2, ensure_ascii=False)
+    print("gate evaluate audit:", ge_audit_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -27705,7 +27781,8 @@ def main():
                  pt_svg_path,
                  pt_sheet_path,
                  gc_audit_path,
-                 ga_audit_path):
+                 ga_audit_path,
+                 ge_audit_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
