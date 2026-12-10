@@ -13,6 +13,7 @@ code-only, deterministic, 540x960 demo scale.
 import copy
 import hashlib
 import json
+import math
 import os
 import sys
 
@@ -171,6 +172,15 @@ from film_check import (
     PROJECT_BIBLE_STAGES,
     PROJECT_BIBLE_APPROVAL_STAGES,
     PROJECT_BIBLE_ANCHOR_MIN,
+    audio_health_check,
+    audio_health_coverage,
+    audio_health_plan,
+    audio_health_report,
+    audio_health_text,
+    AUDIO_HEALTH_GUARANTEES,
+    AUDIO_HEALTH_LUFS,
+    AUDIO_HEALTH_TRUE_PEAK_MAX_DB,
+    AUDIO_HEALTH_BOUNCE_LUFS_TOL,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -3120,6 +3130,138 @@ def warn_project_bible():
     d["bible"]["locations"][0]["anchor"] = "at home"
     d["bible"]["issues"][0]["shot"] = None
     plan = project_bible_plan(d)
+    return {"plan": plan}
+
+
+def _audio_health_measure(amplitude_l, amplitude_r, sr=48000,
+                          duration_s=2.0):
+    """Synthesise a stereo sine mix and measure it: render the
+    samples, then derive loudness, true peak, clipped count, DC
+    offset, longest silence and stereo balance from the samples
+    themselves — never hand-declared. Loudness is an RMS-based
+    estimate with the standard +0.7 dB K-weighting offset for a
+    midband tone, not a full BS.1770 meter; the gate judges the
+    declared number. A 50 ms fade at each end keeps the tone
+    from starting or ending on a click."""
+    n = int(sr * duration_s)
+    fade = int(0.05 * sr)
+    left = []
+    right = []
+    for i in range(n):
+        t = i / sr
+        ramp = min(1.0, i / fade, (n - 1 - i) / fade)
+        wave = math.sin(2.0 * math.pi * 440.0 * t)
+        left.append(amplitude_l * ramp * wave)
+        right.append(amplitude_r * ramp * wave)
+
+    def _stats(samples):
+        total = len(samples)
+        mean = sum(samples) / total
+        rms = math.sqrt(sum(v * v for v in samples) / total)
+        peak = max(abs(v) for v in samples)
+        clipped = sum(1 for v in samples if abs(v) >= 0.999)
+        longest = 0
+        run = 0
+        for v in samples:
+            if abs(v) < 0.001:
+                run += 1
+                longest = max(longest, run)
+            else:
+                run = 0
+        return {"rms": rms, "peak": peak, "clipped": clipped,
+                "mean": mean,
+                "longest_silence_s": longest / sr}
+
+    left_stats = _stats(left)
+    right_stats = _stats(right)
+    loudness = 20.0 * math.log10(left_stats["rms"]) + 0.7
+    peak_db = 20.0 * math.log10(
+        max(left_stats["peak"], right_stats["peak"]))
+    balance = abs(20.0 * math.log10(left_stats["rms"])
+                  - 20.0 * math.log10(right_stats["rms"]))
+    return {"duration_s": duration_s, "sample_rate": sr,
+            "channels": 2,
+            "loudness_lufs": round(loudness, 2),
+            "true_peak_db": round(peak_db, 2),
+            "clipped_samples":
+                left_stats["clipped"] + right_stats["clipped"],
+            "total_samples": n,
+            "dc_offset": round(
+                abs((left_stats["mean"]
+                     + right_stats["mean"]) / 2.0), 6),
+            "longest_silence_s": round(
+                max(left_stats["longest_silence_s"],
+                    right_stats["longest_silence_s"]), 4),
+            "stereo_balance_db": round(balance, 2)}
+
+
+def _audio_health_probe():
+    """The dua-reel-v3 mix, measured off a synthesised stereo
+    tone: a 2.0 s 48 kHz mix at -15.04 LUFS with a -12.58 dB
+    true peak, nothing clipping, no DC offset, a 0.0003 s
+    silence and the channels 0.45 dB apart — plus a bounce
+    re-measured from the same mix at 98% level, -15.21 LUFS,
+    0.17 LU away. The gate then checks these measured numbers
+    against its own loudness and peak tables, so a wrong probe
+    rule is caught by the gate, not hidden by it."""
+    mix = _audio_health_measure(0.235, 0.2232)
+    bounce = _audio_health_measure(0.235 * 0.98, 0.2232 * 0.98)
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "mix": {"name": "dua-reel-v3 mix",
+                "duration_s": mix["duration_s"],
+                "sample_rate": mix["sample_rate"],
+                "channels": mix["channels"]},
+        "measurements": {
+            "loudness_lufs": mix["loudness_lufs"],
+            "true_peak_db": mix["true_peak_db"],
+            "clipped_samples": mix["clipped_samples"],
+            "total_samples": mix["total_samples"],
+            "dc_offset": mix["dc_offset"],
+            "longest_silence_s": mix["longest_silence_s"],
+            "stereo_balance_db": mix["stereo_balance_db"]},
+        "bounce": {"loudness_lufs": bounce["loudness_lufs"],
+                   "true_peak_db": bounce["true_peak_db"]},
+        "accepted": []}
+
+
+def good_audio_health():
+    """A measured-healthy mix: -15.04 LUFS in the publish
+    band, true peak -12.58 dB, nothing clipping, no DC
+    offset, no silence, channels 0.45 dB apart, and a bounce
+    0.17 LU away. 0 findings, audio_health_ready=True,
+    SHIPS."""
+    plan = audio_health_plan(_audio_health_probe())
+    return {"plan": plan}
+
+
+def bad_audio_health():
+    """Eight errors: loudness -11.2 LUFS outside the band,
+    true peak -0.3 dB over the ceiling, 412 clipped samples,
+    DC offset 0.03, a 6.5 s silence, channels 5.2 dB apart,
+    and a bounce 1.8 LU away with its own peak over.
+    BLOCKED."""
+    d = _audio_health_probe()
+    d["measurements"]["loudness_lufs"] = -11.2
+    d["measurements"]["true_peak_db"] = -0.3
+    d["measurements"]["clipped_samples"] = 412
+    d["measurements"]["dc_offset"] = 0.03
+    d["measurements"]["longest_silence_s"] = 6.5
+    d["measurements"]["stereo_balance_db"] = 5.2
+    d["bounce"] = {"loudness_lufs": -13.0, "true_peak_db": -0.8}
+    plan = audio_health_plan(d)
+    return {"plan": plan}
+
+
+def warn_audio_health():
+    """Two warnings, still ships: no bounce is declared, and
+    a 3.0 s silence sits past the 2.0 s warning line.
+    audio_health_ready=False — nothing proves the shipped
+    file matches the mix."""
+    d = _audio_health_probe()
+    d["measurements"]["longest_silence_s"] = 3.0
+    d["bounce"] = {}
+    plan = audio_health_plan(d)
     return {"plan": plan}
 
 
@@ -6119,6 +6261,114 @@ def _draw_project_bible_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: one Bible, nine stages.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_audio_health_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding
+    on that guarantee, red dot = blocked), then the film,
+    mix, loudness/peak/clipping/DC/silence/balance and bounce
+    lines, then the findings. The good mix is measured off a
+    synthesised stereo tone by the probe; the bad panel plants
+    eight errors. Panel height 780 fits all eight findings
+    plus the summary line."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - measured mix, bounce matches, SHIPS"),
+             (bad, "BAD - 8 audio-health errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = audio_health_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s"
+                            % (plan["film"]["name"] or "unnamed"),
+                            62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in AUDIO_HEALTH_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        mix = plan["mix"]
+        measurements = plan["measurements"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "mix: %s, %.1f s, %d Hz, %s"
+                   % (mix["name"] or "?",
+                      mix["duration_s"] or 0,
+                      mix["sample_rate"] or 0,
+                      "stereo" if mix["channels"] == 2 else "mono"),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "loudness: %.2f LUFS (band %.0f to %.0f), "
+                   "peak %.2f dB"
+                   % (measurements["loudness_lufs"],
+                      AUDIO_HEALTH_LUFS[0], AUDIO_HEALTH_LUFS[1],
+                      measurements["true_peak_db"]),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "clipped: %s, DC %.4f, silence %.1f s, "
+                   "balance %.2f dB"
+                   % (measurements["clipped_samples"],
+                      measurements["dc_offset"],
+                      measurements["longest_silence_s"],
+                      measurements["stereo_balance_db"]),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        bounce = plan["bounce"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "bounce: %s LUFS, peak %s dB"
+                   % (bounce["loudness_lufs"],
+                      bounce["true_peak_db"]),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "audio_health_ready=%s"
+               % result["audio_health_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: one mix, one bounce.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -9519,6 +9769,86 @@ def main():
     bible_sheet_path = os.path.join(
         OUT_DIR, "film_project_bible_sheet.png")
     bible_sheet.save(bible_sheet_path)
+    # Section 50: the audio-health gate (soundcraft
+    # model) — the film and mix are declared with a real
+    # duration, sample rate and channel count, the integrated
+    # loudness sits in the -16 to -14 LUFS publish band, the
+    # true peak stays at or below -1.5 dBTP with no sample
+    # clipping, there is no DC offset and no long silence
+    # inside the mix, stereo channels stay balanced within 3
+    # dB, and the bounce matches the mix loudness within 0.5
+    # LU with its own peak in bounds. The good mix is
+    # measured off a synthesised stereo tone by the probe; the
+    # bad one plants eight errors; a third case ships with two
+    # warnings — no bounce and a 3.0 s silence.
+    health_good = good_audio_health()
+    health_bad = bad_audio_health()
+    health_warn = warn_audio_health()
+    print(audio_health_text(health_good["plan"]))
+    print()
+    print(audio_health_text(health_bad["plan"]))
+    print()
+    print(audio_health_text(health_warn["plan"]))
+    assert len(health_good["plan"]["measurements"]) == 7
+    health_good_result = audio_health_check(health_good["plan"])
+    assert health_good_result["ok"] is True
+    assert health_good_result["warnings"] == 0
+    assert health_good_result["audio_health_ready"] is True
+    assert health_good_result["complete"] is True
+    assert health_good_result["bounce_ok"] is True
+    assert (health_good_result["coverage"]["total"],
+            health_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_health_result = audio_health_check(health_bad["plan"])
+    assert bad_health_result["errors"] == 8
+    assert bad_health_result["warnings"] == 0
+    assert bad_health_result["audio_health_ready"] is False
+    assert bad_health_result["complete"] is True
+    assert bad_health_result["bounce_ok"] is False
+    assert {f["code"] for f in bad_health_result["findings"]} == {
+        "audio-health-loudness-outside-band",
+        "audio-health-true-peak-over",
+        "audio-health-clipped",
+        "audio-health-dc-offset",
+        "audio-health-long-silence",
+        "audio-health-stereo-imbalance",
+        "audio-health-bounce-loudness-drift",
+        "audio-health-bounce-true-peak-over"}
+    warn_health_result = audio_health_check(health_warn["plan"])
+    assert warn_health_result["ok"] is True
+    assert warn_health_result["warnings"] == 2
+    assert warn_health_result["audio_health_ready"] is False
+    assert warn_health_result["complete"] is True
+    assert warn_health_result["bounce_ok"] is False
+    assert warn_health_result["waived"] == []
+    assert [f["code"] for f in warn_health_result["findings"]] == [
+        "audio-health-silence-gap",
+        "audio-health-no-bounce"]
+    health_wired = check_report(board, layers,
+                                audio_health=health_good)
+    assert health_wired["passed"] \
+        and health_wired["errors"] == 0
+    health_wired_bad = check_report(
+        board, layers, audio_health=health_bad)
+    assert not health_wired_bad["passed"] \
+        and health_wired_bad["errors"] == 8
+    assert all(f["rule"] == "audio_health"
+               for f in health_wired_bad["findings"])
+    health_reports = {
+        "good": audio_health_report(health_good["plan"]),
+        "bad": audio_health_report(health_bad["plan"]),
+        "warn": audio_health_report(health_warn["plan"]),
+    }
+    health_report_path = os.path.join(
+        OUT_DIR, "film_audio_health_report.json")
+    with open(health_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(health_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("audio_health report:", health_report_path)
+    health_sheet = _draw_audio_health_sheet(health_good, health_bad)
+    health_sheet_path = os.path.join(
+        OUT_DIR, "film_audio_health_sheet.png")
+    health_sheet.save(health_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -9604,7 +9934,9 @@ def main():
                  vise_report_path,
                  vise_sheet_path,
                  bible_report_path,
-                 bible_sheet_path):
+                 bible_sheet_path,
+                 health_report_path,
+                 health_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
