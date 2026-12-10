@@ -664,6 +664,18 @@ __all__ = [
     "AUTO_GRADE_STATUSES",
     "AUTO_GRADE_MIN_SAMPLES",
     "AUTO_GRADE_CAST_MAX",
+    # Word-caption gate (lattifai-captions model, 2026-12-10).
+    "word_caption_compile",
+    "word_caption_parse_vtt",
+    "word_caption_plan",
+    "word_caption_check",
+    "word_caption_report",
+    "word_caption_text",
+    "word_caption_coverage",
+    "WORD_CAPTION_GUARANTEES",
+    "WORD_CAPTION_STATUSES",
+    "WORD_CAPTION_MIN_WORDS",
+    "WORD_CAPTION_DRIFT_MAX_S",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -20116,6 +20128,422 @@ def auto_grade_coverage():
                  "note": "creative look stays the owner's"}]}
 
 
+# --- Word-caption round-trip gate (lattifai-captions model) ---
+# Word timings from ASR must survive export: word_caption_compile
+# groups them with the existing karaoke_cues, writes real WebVTT
+# with inline word timestamps plus an SRT twin, then re-parses
+# the VTT and measures drift + verbatim survival. The gate ships
+# only when the round-trip is faithful and readable.
+# lattifai-captions (Apache-2.0, STUDIED 492) word-timed caption
+# idea as executable code + contract: model only, no code copied.
+WORD_CAPTION_GUARANTEES = (
+    ("declared", "film and word-timing source declared"),
+    ("words", "enough real word timings compiled"),
+    ("cues", "cues grouped short enough to read"),
+    ("timing", "word durations and order sane"),
+    ("roundtrip", "VTT re-parse drift tiny, text verbatim"),
+    ("output", "compile completed, VTT sha256 pinned"),
+)
+WORD_CAPTION_STATUSES = ("completed", "failed")
+WORD_CAPTION_MIN_WORDS = 3
+WORD_CAPTION_MAX_WORDS_PER_CUE = 6
+WORD_CAPTION_MAX_CUE_S = 3.5
+WORD_CAPTION_CPS_WARN = 17.0
+WORD_CAPTION_CPS_MAX = 25.0
+WORD_CAPTION_WORD_MIN_S = 0.08
+WORD_CAPTION_WORD_WARN_S = 0.12
+WORD_CAPTION_WORD_MAX_S = 2.0
+WORD_CAPTION_DRIFT_MAX_S = 0.005
+
+
+def _word_caption_stamp(seconds, comma=False):
+    ms = int(round(max(0.0, float(seconds)) * 1000))
+    h, ms = divmod(ms, 3600000)
+    m, ms = divmod(ms, 60000)
+    sec, ms = divmod(ms, 1000)
+    sep = "," if comma else "."
+    return "%02d:%02d:%02d%s%03d" % (h, m, sec, sep, ms)
+
+
+def word_caption_parse_vtt(text):
+    """Parse WebVTT with inline word timestamps back to words.
+
+    Returns {"status", "cues", "words", "parse_errors"}; each
+    word is {"word", "start_s"} from its inline stamp (the cue
+    start stamps the first word). Malformed stamps are recorded,
+    never silently dropped."""
+    import re as _re
+    raw = str(text or "").replace("\r\n", "\n")
+    errors, cues, words = [], [], []
+    if not raw.lstrip().startswith("WEBVTT"):
+        errors.append("missing WEBVTT header")
+    for block in raw.split("\n\n"):
+        lines = [ln.rstrip() for ln in block.split("\n")
+                 if ln.strip()]
+        timing = [ln for ln in lines if "-->" in ln]
+        if not timing:
+            continue
+        try:
+            start = _caption_time(timing[0].split("-->")[0])
+            end = _caption_time(
+                timing[0].split("-->")[1].split()[0])
+        except (ValueError, IndexError):
+            errors.append("bad timing line: %r" % timing[0][:60])
+            continue
+        body = " ".join(lines[lines.index(timing[0]) + 1:])
+        cue_words, cursor = [], start
+        for token in _re.split(r"(<[^>]+>)", body):
+            if not token:
+                continue
+            if token.startswith("<"):
+                stamp = token[1:-1].strip()
+                try:
+                    cursor = _caption_time(stamp)
+                except ValueError:
+                    errors.append("bad inline stamp %r" % stamp)
+                continue
+            for word in token.split():
+                entry = {"word": word,
+                         "start_s": round(cursor, 3)}
+                cue_words.append(entry)
+                words.append(entry)
+        cues.append({"start_s": round(start, 3),
+                     "end_s": round(end, 3),
+                     "text": " ".join(w["word"]
+                                       for w in cue_words),
+                     "words": cue_words})
+    return {"status": "completed", "cues": cues, "words": words,
+            "parse_errors": errors}
+
+
+def word_caption_compile(word_timings, max_words=6,
+                         max_duration_s=3.0, max_gap_s=0.8):
+    """Compile word timings to word-timed WebVTT + SRT, proven
+    by re-parsing the VTT: max start drift and verbatim text
+    are measured, not claimed. Reuses karaoke_cues grouping."""
+    import hashlib as _hashlib
+    cues = karaoke_cues(word_timings, max_words=max_words,
+                        max_duration_s=max_duration_s,
+                        max_gap_s=max_gap_s)
+    vtt_lines, srt_lines = ["WEBVTT", ""], []
+    for i, cue in enumerate(cues, 1):
+        vtt_lines.append("%s --> %s" % (
+            _word_caption_stamp(cue["start_s"]),
+            _word_caption_stamp(cue["end_s"])))
+        parts = []
+        for j, w in enumerate(cue["words"]):
+            if j:
+                parts.append("<%s>" % _word_caption_stamp(
+                    w["start_s"]))
+            parts.append(w["word"])
+        vtt_lines.append(" ".join(parts))
+        vtt_lines.append("")
+        srt_lines.append(str(i))
+        srt_lines.append("%s --> %s" % (
+            _word_caption_stamp(cue["start_s"], comma=True),
+            _word_caption_stamp(cue["end_s"], comma=True)))
+        srt_lines.append(cue["text"])
+        srt_lines.append("")
+    vtt = "\n".join(vtt_lines)
+    srt = "\n".join(srt_lines)
+    parsed = word_caption_parse_vtt(vtt)
+    source = [w for cue in cues for w in cue["words"]]
+    drift = 0.0
+    for want, got in zip(source, parsed["words"]):
+        drift = max(drift, abs(want["start_s"] - got["start_s"]))
+    verbatim = ([w["word"] for w in source]
+                == [w["word"] for w in parsed["words"]]
+                and not parsed["parse_errors"])
+    durations = [w["end_s"] - w["start_s"] for w in source]
+    cps = [len(cue["text"]) / max(0.001, cue["end_s"]
+                                   - cue["start_s"])
+           for cue in cues]
+    return {"status": "completed" if source else "failed",
+            "word_count": len(source), "cue_count": len(cues),
+            "max_words_per_cue": max(
+                (len(c["words"]) for c in cues), default=0),
+            "max_cue_s": round(max(
+                (c["end_s"] - c["start_s"] for c in cues),
+                default=0.0), 6),
+            "max_cps": round(max(cps, default=0.0), 6),
+            "min_word_s": round(min(durations, default=0.0), 6),
+            "max_word_s": round(max(durations, default=0.0), 6),
+            "max_drift_s": round(drift, 6),
+            "verbatim": verbatim, "cues": cues,
+            "vtt": vtt, "srt": srt,
+            "sha256": _hashlib.sha256(
+                vtt.encode("utf-8")).hexdigest()}
+
+
+def _word_caption_raw_findings(d):
+    import hashlib as _hashlib
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    facts = {k: measured.get(k) for k in (
+        "word_count", "cue_count", "max_words_per_cue",
+        "max_cue_s", "max_cps", "min_word_s", "max_word_s",
+        "max_drift_s", "verbatim", "sha256")}
+    complete = True
+    if not str(film.get("name", "") or "").strip():
+        add("word-caption-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(source.get("timings", "") or "").strip():
+        add("word-caption-source-undeclared", "error",
+            "word-timing source not declared",
+            "declare source.timings", "declared")
+        complete = False
+    words = measured.get("word_count")
+    if not isinstance(words, int) \
+            or words < WORD_CAPTION_MIN_WORDS:
+        add("word-caption-too-few-words", "error",
+            "only %r words compiled (min %d)"
+            % (words, WORD_CAPTION_MIN_WORDS),
+            "compile real word timings", "words")
+        complete = False
+    cues = measured.get("cue_count")
+    if not isinstance(cues, int) or cues < 1:
+        add("word-caption-no-cues", "error",
+            "no caption cues compiled",
+            "group words into cues", "cues")
+        complete = False
+    if isinstance(measured.get("max_words_per_cue"), int) \
+            and measured["max_words_per_cue"] \
+            > WORD_CAPTION_MAX_WORDS_PER_CUE:
+        add("word-caption-cue-too-many-words", "error",
+            "%d words in one cue (max %d)"
+            % (measured["max_words_per_cue"],
+               WORD_CAPTION_MAX_WORDS_PER_CUE),
+            "split the cue", "cues")
+    if isinstance(measured.get("max_cue_s"), (int, float)) \
+            and measured["max_cue_s"] > WORD_CAPTION_MAX_CUE_S:
+        add("word-caption-cue-too-long", "error",
+            "cue lasts %.2fs (max %.1fs)"
+            % (measured["max_cue_s"], WORD_CAPTION_MAX_CUE_S),
+            "split long cues", "cues")
+    cps = measured.get("max_cps")
+    if isinstance(cps, (int, float)) and cps > WORD_CAPTION_CPS_MAX:
+        add("word-caption-reading-too-fast", "error",
+            "%.1f chars/s (max %.0f)" % (cps, WORD_CAPTION_CPS_MAX),
+            "slow the cue or shorten the line", "cues")
+    elif isinstance(cps, (int, float)) \
+            and cps > WORD_CAPTION_CPS_WARN:
+        add("word-caption-reading-fast", "warning",
+            "%.1f chars/s is fast to read" % cps,
+            "check the line on a phone", "cues")
+    min_word = measured.get("min_word_s")
+    if isinstance(min_word, (int, float)) \
+            and min_word < WORD_CAPTION_WORD_MIN_S:
+        add("word-caption-word-flash", "error",
+            "shortest word %.3fs flashes by" % min_word,
+            "merge or retime flashing words", "timing")
+    elif isinstance(min_word, (int, float)) \
+            and min_word < WORD_CAPTION_WORD_WARN_S:
+        add("word-caption-word-short", "warning",
+            "shortest word %.3fs is brief" % min_word,
+            "check highlight legibility", "timing")
+    if isinstance(measured.get("max_word_s"), (int, float)) \
+            and measured["max_word_s"] > WORD_CAPTION_WORD_MAX_S:
+        add("word-caption-word-held", "error",
+            "longest word held %.2fs" % measured["max_word_s"],
+            "a held word is a timing error", "timing")
+    drift = measured.get("max_drift_s")
+    if not isinstance(drift, (int, float)) \
+            or drift > WORD_CAPTION_DRIFT_MAX_S:
+        add("word-caption-drift-high", "error",
+            "round-trip drift %r s (max %.3f)"
+            % (drift, WORD_CAPTION_DRIFT_MAX_S),
+            "export must not move word times", "roundtrip")
+    if measured.get("verbatim") is not True:
+        add("word-caption-not-verbatim", "error",
+            "re-parsed text differs from the source words",
+            "captions must carry the exact words", "roundtrip")
+    vtt = measured.get("vtt")
+    sha = str(measured.get("sha256", "") or "")
+    if not sha or not isinstance(vtt, str) or _hashlib.sha256(
+            vtt.encode("utf-8")).hexdigest() != sha:
+        add("word-caption-sha-mismatch", "error",
+            "sha256 does not pin the shipped VTT",
+            "pin the exact exported file", "output")
+        complete = False
+    status = measured.get("status")
+    if status not in WORD_CAPTION_STATUSES:
+        add("word-caption-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("word-caption-output-failed", "error",
+            "the word-caption compile failed",
+            "fix the compile before shipping", "output")
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _word_caption_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "word-caption-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "word-caption-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _word_caption_evaluate(d):
+    raw, complete, verified, facts = \
+        _word_caption_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _word_caption_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _word_caption_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("word caption bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    measured = dict(d.get("measured") or {})
+    return {"film": {"name": film.get("name")},
+            "source": {"timings": source.get("timings")},
+            "measured": measured,
+            "accepted": accepted}
+
+
+def word_caption_plan(d):
+    """Plan the word-caption gate (lattifai-captions model --
+    model only, no code copied). ``d`` is {"film": {"name"},
+    "source": {"timings"}, "measured": <word_caption_compile
+    output>, "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification (round-trip faithful)."""
+    normalised = _word_caption_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _word_caption_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "word_caption", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "word_caption_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "word_caption_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def word_caption_check(plan):
+    """Validate a :func:`word_caption_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "word_caption":
+        raise ValueError("not a word_caption_plan dict")
+    findings, waived, complete, verified, facts = \
+        _word_caption_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "word_caption_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "word_caption_verified": verified,
+            "facts": facts,
+            "coverage": word_caption_coverage()}
+
+
+def word_caption_report(plan):
+    """Gate result + per-code counts for one compile job."""
+    result = word_caption_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = word_caption_text(plan)
+    return result
+
+
+def word_caption_text(plan):
+    """One-line summary + one line per finding."""
+    result = word_caption_check(plan)
+    lines = ["word_caption: %d error(s), %d warning(s), "
+             "word_caption_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["word_caption_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def word_caption_coverage():
+    """The six word-caption guarantees, all enforced, plus
+    honest pipeline coverage."""
+    return {"total": len(WORD_CAPTION_GUARANTEES),
+            "enforced": len(WORD_CAPTION_GUARANTEES),
+            "guarantees": [g[0] for g in WORD_CAPTION_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and timings declared"},
+                {"stage": "words", "status": "covered",
+                 "note": "karaoke_cues groups real timings"},
+                {"stage": "cues", "status": "covered",
+                 "note": "cue size/duration/reading speed"},
+                {"stage": "timing", "status": "covered",
+                 "note": "word duration bounds"},
+                {"stage": "roundtrip", "status": "covered",
+                 "note": "VTT re-parsed, drift + verbatim"},
+                {"stage": "output", "status": "covered",
+                 "note": "VTT sha256 pinned"},
+                {"stage": "render", "status": "new",
+                 "note": "player highlight stays downstream"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -20161,7 +20589,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      morph=None, shot_sheet=None,
                      sprite_manifest=None, font_qa=None,
                      caption_qa=None, arabic_spell=None,
-                     grade_lut=None, auto_grade=None):
+                     grade_lut=None, auto_grade=None,
+                     word_caption=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -21430,6 +21859,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if word_caption is not None:
+        bundle = word_caption
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "word_caption must be a dict with a plan")
+        for finding in word_caption_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "word_caption", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -21480,7 +21922,8 @@ def check_report(board, layers=(), shot_tests=None,
                  morph=None, shot_sheet=None,
                  sprite_manifest=None, font_qa=None,
                  caption_qa=None, arabic_spell=None,
-                     grade_lut=None, auto_grade=None) -> dict:
+                     grade_lut=None, auto_grade=None,
+                     word_caption=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -21549,7 +21992,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 caption_qa=caption_qa,
                                 arabic_spell=arabic_spell,
                                 grade_lut=grade_lut,
-                                auto_grade=auto_grade)
+                                auto_grade=auto_grade,
+                                word_caption=word_caption)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

@@ -10747,6 +10747,141 @@ def test_auto_grade_constants():
     assert AUTO_GRADE_CAST_MAX == 0.08
 
 
+def _word_caption_words_t(step=0.4, dur=0.35):
+    words = ["اللهم", "ارحمنا", "برحمتك", "الواسعة", "يا",
+             "أرحم", "الراحمين", "واغفر", "لنا", "ذنوبنا"]
+    out, at = [], 0.0
+    for i, word in enumerate(words):
+        if i == 6:
+            at += 0.55
+        out.append((word, round(at, 3), round(at + dur, 3)))
+        at += step
+    return out
+
+
+def _word_caption_good_t(words=None):
+    from film_check import word_caption_compile
+    return {"film": {"name": "dua-reel-v3"},
+            "source": {"timings": "dua-whisper.json"},
+            "measured": word_caption_compile(
+                words if words is not None
+                else _word_caption_words_t()),
+            "accepted": []}
+
+
+def test_word_caption_compile_roundtrip():
+    from film_check import (word_caption_compile,
+                            word_caption_parse_vtt)
+    m = word_caption_compile(_word_caption_words_t())
+    assert m["word_count"] == 10 and m["cue_count"] == 2
+    assert m["max_drift_s"] == 0.0 and m["verbatim"] is True
+    assert m["vtt"].startswith("WEBVTT")
+    assert "<00:00:00.400>" in m["vtt"]
+    assert "00:00:00,000 --> 00:00:02,350" in m["srt"]
+    parsed = word_caption_parse_vtt(m["vtt"])
+    assert [w["word"] for w in parsed["words"]] == [
+        w for w, _a, _b in _word_caption_words_t()]
+    assert parsed["words"][1]["start_s"] == 0.4
+    assert parsed["parse_errors"] == []
+    broken = word_caption_parse_vtt("no header here")
+    assert broken["parse_errors"]
+
+
+def test_word_caption_good_ready():
+    from film_check import word_caption_check, word_caption_plan
+    result = word_caption_check(
+        word_caption_plan(_word_caption_good_t()))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["word_caption_ready"] is True
+    assert result["complete"] is True
+    assert result["word_caption_verified"] is True
+    assert result["facts"]["max_cps"] <= 17.0
+
+
+def test_word_caption_bad_blocked():
+    import hashlib as _hashlib
+    from film_check import word_caption_check, word_caption_plan
+    d = _word_caption_good_t()
+    d["film"] = {"name": ""}
+    d["source"] = {"timings": ""}
+    d["measured"] = {
+        "status": "failed", "word_count": 2, "cue_count": 0,
+        "max_words_per_cue": 2, "max_cue_s": 1.0,
+        "max_cps": 40.0, "min_word_s": 0.3, "max_word_s": 0.4,
+        "max_drift_s": 0.2, "verbatim": False,
+        "vtt": "", "srt": "",
+        "sha256": _hashlib.sha256(b"").hexdigest()}
+    result = word_caption_check(word_caption_plan(d))
+    assert result["errors"] == 8
+    assert result["warnings"] == 0
+    assert result["word_caption_ready"] is False
+    assert result["complete"] is False
+
+
+def test_word_caption_warn_fast():
+    from film_check import word_caption_check, word_caption_plan
+    result = word_caption_check(word_caption_plan(
+        _word_caption_good_t(
+            words=_word_caption_words_t(step=0.27, dur=0.25))))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "word-caption-reading-fast"
+    assert result["word_caption_ready"] is False
+
+
+def test_word_caption_sha_tamper_blocked():
+    from film_check import word_caption_check, word_caption_plan
+    d = _word_caption_good_t()
+    d["measured"] = dict(d["measured"])
+    d["measured"]["vtt"] = d["measured"]["vtt"].replace(
+        "اللهم", "يا رب")
+    result = word_caption_check(word_caption_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "word-caption-sha-mismatch"
+
+
+def test_word_caption_accepted_flow():
+    from film_check import word_caption_check, word_caption_plan
+    d = _word_caption_good_t(
+        words=_word_caption_words_t(step=0.27, dur=0.25))
+    d["accepted"] = [{
+        "code": "word-caption-reading-fast",
+        "reason": "owner keeps the fast dua pace"}]
+    result = word_caption_check(word_caption_plan(d))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["waived"] == ["word-caption-reading-fast"]
+    d["accepted"] = [{
+        "code": "word-caption-reading-fast", "reason": ""}]
+    result = word_caption_check(word_caption_plan(d))
+    assert {f["code"] for f in result["findings"]} == {
+        "word-caption-reading-fast",
+        "word-caption-accept-no-reason"}
+
+
+def test_word_caption_wired_and_constants():
+    from film_check import (WORD_CAPTION_DRIFT_MAX_S,
+                            WORD_CAPTION_GUARANTEES,
+                            WORD_CAPTION_MIN_WORDS,
+                            WORD_CAPTION_STATUSES,
+                            word_caption_plan)
+    assert [g[0] for g in WORD_CAPTION_GUARANTEES] == [
+        "declared", "words", "cues", "timing", "roundtrip",
+        "output"]
+    assert WORD_CAPTION_STATUSES == ("completed", "failed")
+    assert WORD_CAPTION_MIN_WORDS == 3
+    assert WORD_CAPTION_DRIFT_MAX_S == 0.005
+    good = {"plan": word_caption_plan(_word_caption_good_t())}
+    report = check_report(_rel_board(), word_caption=good)
+    assert report["passed"] and report["errors"] == 0
+    _raises(ValueError, "word_caption must be a dict "
+            "with a plan", check_report, _rel_board(),
+            word_caption={"words": []})
+
+
+
 
 
 if __name__ == "__main__":

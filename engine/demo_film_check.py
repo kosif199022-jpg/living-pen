@@ -283,6 +283,13 @@ from film_check import (
     auto_grade_report,
     auto_grade_text,
     AUTO_GRADE_GUARANTEES,
+    word_caption_check,
+    word_caption_compile,
+    word_caption_parse_vtt,
+    word_caption_plan,
+    word_caption_report,
+    word_caption_text,
+    WORD_CAPTION_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -9850,6 +9857,131 @@ def warn_auto_grade():
         _auto_grade_bundle(strength=0.9))}
 
 
+def _word_caption_words(step=0.4, dur=0.35):
+    """Real dua word timings (faster-whisper shape)."""
+    words = ["اللهم", "ارحمنا", "برحمتك", "الواسعة", "يا",
+             "أرحم", "الراحمين", "واغفر", "لنا", "ذنوبنا"]
+    out, t = [], 0.0
+    for i, word in enumerate(words):
+        if i == 6:
+            t += 0.55
+        out.append((word, round(t, 3), round(t + dur, 3)))
+        t += step
+    return out
+
+
+def _word_caption_bundle(words=None, film=None, source=None,
+                         measured=None):
+    if measured is None:
+        measured = word_caption_compile(
+            words if words is not None
+            else _word_caption_words())
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": source or {"timings": "dua-whisper.json"},
+            "measured": measured, "accepted": []}
+
+
+def good_word_caption():
+    """10 dua words -> 2 cues, VTT round-trip drift 0,
+    verbatim. 0 findings, ready=True."""
+    return {"plan": word_caption_plan(_word_caption_bundle())}
+
+
+def bad_word_caption():
+    """Eight errors: film/source undeclared, too few words,
+    no cues, reading too fast, drift high, not verbatim,
+    job failed (sha honestly pins the empty VTT)."""
+    measured = {
+        "status": "failed", "word_count": 2, "cue_count": 0,
+        "max_words_per_cue": 2, "max_cue_s": 1.0,
+        "max_cps": 40.0, "min_word_s": 0.3, "max_word_s": 0.4,
+        "max_drift_s": 0.2, "verbatim": False,
+        "vtt": "", "srt": "",
+        "sha256": hashlib.sha256(b"").hexdigest()}
+    return {"plan": word_caption_plan(_word_caption_bundle(
+        film={"name": ""}, source={"timings": ""},
+        measured=measured))}
+
+
+def warn_word_caption():
+    """One warning, still ships: fast dua words read at
+    >17 chars/s, ready=False."""
+    return {"plan": word_caption_plan(_word_caption_bundle(
+        words=_word_caption_words(step=0.27, dur=0.25)))}
+
+
+def _draw_word_caption_sheet(good, bad):
+    """Word-timing strip + cue text, one checklist row per
+    guarantee, then findings."""
+    panel_w, panel_h = 540, 780
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    compiled = word_caption_compile(_word_caption_words())
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - word captions round-trip, SHIPS"),
+             (bad, "BAD - 8 word-caption errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = word_caption_check(plan)
+        facts = result["facts"]
+        y = 44
+        d.text((ox + 16, y), "word timings (start -> end):",
+               fill=(40, 40, 40))
+        y += 24
+        for cue in compiled["cues"]:
+            for w in cue["words"]:
+                x0 = ox + 16 + int(w["start_s"] * 100)
+                x1 = ox + 16 + int(w["end_s"] * 100)
+                d.rectangle([x0, y, x1, y + 16],
+                            fill=(46, 160, 67) if i == 0
+                            else (190, 40, 40))
+            y += 24
+        y += 6
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "words %s, cues %s, max %.1f cps, "
+                   "drift %ss, verbatim %s"
+                   % (facts["word_count"], facts["cue_count"],
+                      facts["max_cps"] or 0,
+                      facts["max_drift_s"], facts["verbatim"]),
+                   62),
+               fill=(40, 40, 40))
+        y += 28
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in WORD_CAPTION_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        d.text((ox + 16, y),
+               "word_caption_ready=%s"
+               % result["word_caption_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            d.text((ox + 16, y),
+                   _replay_clip("[%s] %s" % (f["code"],
+                                              f["message"]),
+                                 72),
+                   fill=(190, 40, 40))
+            y += 22
+        y += 4
+        d.text((ox + 16, y),
+               "%d error(s), %d warning(s) -- %s"
+               % (result["errors"], result["warnings"],
+                  "BLOCKED" if result["errors"] else "SHIPS"),
+               fill=(190, 40, 40) if result["errors"]
+               else (46, 160, 67))
+    return sheet_img
+
+
+
 def _draw_auto_grade_sheet(good, bad):
     """Before/after still swatches corrected through the real
     recipe, one checklist row per guarantee, then findings."""
@@ -13759,6 +13891,75 @@ def main():
     ag_sheet_path = os.path.join(
         OUT_DIR, "film_auto_grade_sheet.png")
     ag_sheet_img.save(ag_sheet_path)
+    # Section 67: the word-caption round-trip gate
+    # (lattifai-captions model) -- dua word timings really
+    # compile to word-timed WebVTT + SRT and re-parse with
+    # zero drift. Bad plants eight errors; warn reads fast.
+    wc_good = good_word_caption()
+    wc_bad = bad_word_caption()
+    wc_warn = warn_word_caption()
+    print(word_caption_text(wc_good["plan"]))
+    print()
+    print(word_caption_text(wc_bad["plan"]))
+    print()
+    print(word_caption_text(wc_warn["plan"]))
+    wc_good_result = word_caption_check(wc_good["plan"])
+    assert wc_good_result["ok"] is True
+    assert wc_good_result["warnings"] == 0
+    assert wc_good_result["word_caption_ready"] is True
+    assert wc_good_result["complete"] is True
+    assert wc_good_result["word_caption_verified"] is True
+    assert (wc_good_result["coverage"]["total"],
+            wc_good_result["coverage"]["enforced"]) == (6, 6)
+    assert wc_good_result["facts"]["word_count"] == 10
+    assert wc_good_result["facts"]["cue_count"] == 2
+    assert wc_good_result["facts"]["max_drift_s"] == 0.0
+    assert wc_good_result["facts"]["verbatim"] is True
+    wc_parsed = word_caption_parse_vtt(
+        wc_good["plan"]["measured"]["vtt"])
+    assert [w["word"] for w in wc_parsed["words"]] == [
+        w for w, _a, _b in _word_caption_words()]
+    assert wc_parsed["parse_errors"] == []
+    wc_bad_result = word_caption_check(wc_bad["plan"])
+    assert wc_bad_result["errors"] == 8, wc_bad_result
+    assert wc_bad_result["warnings"] == 0
+    assert wc_bad_result["word_caption_ready"] is False
+    assert wc_bad_result["complete"] is False
+    wc_warn_result = word_caption_check(wc_warn["plan"])
+    assert wc_warn_result["ok"] is True
+    assert wc_warn_result["warnings"] == 1
+    assert wc_warn_result["word_caption_ready"] is False
+    assert wc_warn_result["complete"] is True
+    assert wc_warn_result["word_caption_verified"] is False
+    wc_wired = check_report(board, layers,
+                            word_caption=wc_good)
+    assert wc_wired["passed"] and wc_wired["errors"] == 0
+    wc_wired_bad = check_report(board, layers,
+                                word_caption=wc_bad)
+    assert not wc_wired_bad["passed"] \
+        and wc_wired_bad["errors"] == 8
+    assert all(f["rule"] == "word_caption"
+               for f in wc_wired_bad["findings"])
+    wc_reports = {
+        "good": word_caption_report(wc_good["plan"]),
+        "bad": word_caption_report(wc_bad["plan"]),
+        "warn": word_caption_report(wc_warn["plan"]),
+    }
+    wc_report_path = os.path.join(
+        OUT_DIR, "film_word_caption_report.json")
+    with open(wc_report_path, "w", encoding="utf-8") as fh:
+        json.dump(wc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("word caption report:", wc_report_path)
+    wc_vtt_path = os.path.join(
+        OUT_DIR, "film_word_caption_dua.vtt")
+    with open(wc_vtt_path, "w", encoding="utf-8") as fh:
+        fh.write(wc_good["plan"]["measured"]["vtt"])
+    print("word caption vtt:", wc_vtt_path)
+    wc_sheet_img = _draw_word_caption_sheet(wc_good, wc_bad)
+    wc_sheet_path = os.path.join(
+        OUT_DIR, "film_word_caption_sheet.png")
+    wc_sheet_img.save(wc_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -13879,7 +14080,10 @@ def main():
                  gl_sheet_path,
                  gl_cube_path,
                  ag_report_path,
-                 ag_sheet_path):
+                 ag_sheet_path,
+                 wc_report_path,
+                 wc_vtt_path,
+                 wc_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
