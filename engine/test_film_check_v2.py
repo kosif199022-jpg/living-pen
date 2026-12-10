@@ -10622,6 +10622,131 @@ def test_grade_lut_constants():
     assert GRADE_LUT_CLIP_MAX == 0.12
 
 
+def _auto_grade_pixels_t():
+    pixels = []
+    for i in range(60):
+        base = 0.12 + 0.45 * (i / 59)
+        pixels.append([base * 1.18, base, base * 0.72])
+    for _ in range(40):
+        pixels.append([0.48 * 1.18, 0.38, 0.27 * 0.72])
+    return pixels
+
+
+def _auto_grade_good_t(strength=1.0):
+    from film_check import auto_grade_correct
+    return {"film": {"name": "dua-reel-v3"},
+            "source": {"still": "tungsten-still.png"},
+            "measured": auto_grade_correct(
+                _auto_grade_pixels_t(), strength=strength),
+            "accepted": []}
+
+
+def test_auto_grade_measure_cast():
+    from film_check import auto_grade_measure
+    m = auto_grade_measure(_auto_grade_pixels_t())
+    assert m["samples"] == 100
+    assert m["cast"] > 0.6
+    assert m["illuminant"][0] > 1.3
+    assert m["illuminant"][2] < 0.75
+    neutral = auto_grade_measure(
+        [[v, v, v] for v in (0.2, 0.4, 0.6)] * 40)
+    assert neutral["cast"] < 0.01
+    assert auto_grade_measure([])["samples"] == 0
+
+
+def test_auto_grade_good_ready():
+    from film_check import auto_grade_check, auto_grade_plan
+    result = auto_grade_check(
+        auto_grade_plan(_auto_grade_good_t()))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["auto_grade_ready"] is True
+    assert result["complete"] is True
+    assert result["auto_grade_verified"] is True
+    assert result["facts"]["cast_after"] < 0.04
+    assert 0.36 <= result["facts"]["median_after"] <= 0.48
+    assert result["facts"]["clipped_share"] == 0.0
+
+
+def test_auto_grade_recipe_bakes_lut():
+    from film_check import (auto_grade_correct,
+                            grade_lut_compile, grade_lut_measure)
+    m = auto_grade_correct(_auto_grade_pixels_t())
+    compiled = grade_lut_compile(m["recipe"],
+                                 title="tungsten-corrected")
+    assert compiled["entry_count"] == 35937
+    probe = grade_lut_measure(compiled, _auto_grade_pixels_t())
+    assert probe["clipped_share"] == 0.0
+    assert probe["mean_apply_error"] < 0.002
+
+
+def test_auto_grade_dark_still_lifted():
+    from film_check import auto_grade_correct
+    dark = [[0.06, 0.05, 0.04]] * 50 + [[0.12, 0.10, 0.08]] * 50
+    m = auto_grade_correct(dark)
+    assert m["median_before"] < 0.12
+    assert m["recipe"]["exposure_ev"] > 1.0
+    assert m["median_after"] > m["median_before"]
+
+
+def test_auto_grade_bad_blocked():
+    from film_check import auto_grade_check, auto_grade_plan
+    d = _auto_grade_good_t()
+    d["film"] = {"name": ""}
+    d["source"] = {"still": ""}
+    d["measured"] = dict(d["measured"], status="failed",
+                         samples=12, strength=1.4,
+                         cast_before=0.30, cast_after=0.34)
+    d["measured"]["recipe"] = dict(
+        d["measured"]["recipe"], slope=[0.7, 1.0, 1.9])
+    result = auto_grade_check(auto_grade_plan(d))
+    assert result["errors"] == 8, result["findings"]
+    assert result["auto_grade_ready"] is False
+    assert result["complete"] is False
+
+
+def test_auto_grade_warn_strength():
+    from film_check import auto_grade_check, auto_grade_plan
+    result = auto_grade_check(
+        auto_grade_plan(_auto_grade_good_t(strength=0.9)))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "auto-grade-cast-warn"
+    assert result["auto_grade_ready"] is False
+    assert result["complete"] is True
+
+
+def test_auto_grade_accepted_flow():
+    from film_check import auto_grade_check, auto_grade_plan
+    d = _auto_grade_good_t(strength=0.9)
+    d["accepted"] = [{
+        "code": "auto-grade-cast-warn",
+        "reason": "owner keeps a hint of tungsten warmth"}]
+    result = auto_grade_check(auto_grade_plan(d))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["waived"] == ["auto-grade-cast-warn"]
+    d["accepted"] = [{
+        "code": "auto-grade-cast-warn", "reason": ""}]
+    result = auto_grade_check(auto_grade_plan(d))
+    assert {f["code"] for f in result["findings"]} == {
+        "auto-grade-cast-warn",
+        "auto-grade-accept-no-reason"}
+
+
+def test_auto_grade_constants():
+    from film_check import (AUTO_GRADE_CAST_MAX,
+                            AUTO_GRADE_GUARANTEES,
+                            AUTO_GRADE_MIN_SAMPLES,
+                            AUTO_GRADE_STATUSES)
+    assert [g[0] for g in AUTO_GRADE_GUARANTEES] == [
+        "declared", "measured", "correction", "neutrality",
+        "exposure", "output"]
+    assert AUTO_GRADE_STATUSES == ("completed", "failed")
+    assert AUTO_GRADE_MIN_SAMPLES == 100
+    assert AUTO_GRADE_CAST_MAX == 0.08
+
+
 
 
 if __name__ == "__main__":

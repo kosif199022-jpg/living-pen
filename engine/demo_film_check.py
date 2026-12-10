@@ -276,6 +276,13 @@ from film_check import (
     grade_lut_report,
     grade_lut_text,
     GRADE_LUT_GUARANTEES,
+    grade_lut_pixel,
+    auto_grade_check,
+    auto_grade_correct,
+    auto_grade_plan,
+    auto_grade_report,
+    auto_grade_text,
+    AUTO_GRADE_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -9783,6 +9790,150 @@ def _draw_grade_lut_sheet(good, bad):
     return sheet_img
 
 
+def _auto_grade_still_pixels():
+    """Synthetic tungsten still: a neutral ramp + skin tone
+    shot under warm light (R x1.18, B x0.72) -- 100 real
+    pixels carrying a strong orange cast."""
+    pixels = []
+    for i in range(60):
+        base = 0.12 + 0.45 * (i / 59)
+        pixels.append([base * 1.18, base, base * 0.72])
+    for _ in range(40):
+        pixels.append([0.48 * 1.18, 0.38, 0.27 * 0.72])
+    return pixels
+
+
+def _auto_grade_bundle(strength=1.0, film=None, source=None,
+                       measured=None):
+    """Real correction: auto_grade_correct measures the
+    tungsten still, solves gains/EV/contrast/saturation,
+    applies and re-measures."""
+    if measured is None:
+        measured = auto_grade_correct(
+            _auto_grade_still_pixels(), strength=strength)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": source or {"still": "tungsten-still.png"},
+            "measured": measured,
+            "accepted": []}
+
+
+def good_auto_grade():
+    """Real tungsten correction: cast 0.62 -> 0.02, median
+    lands on target, 0% clipped. 0 findings, ready=True."""
+    return {"plan": auto_grade_plan(_auto_grade_bundle())}
+
+
+def bad_auto_grade():
+    """Eight errors: film/source undeclared, too few samples,
+    strength invalid, gain out of range, cast remains and not
+    improved, job failed."""
+    measured = {
+        "status": "failed", "samples": 12, "strength": 1.4,
+        "target_mid": 0.42,
+        "recipe": {"exposure_ev": 0.2, "contrast": 1.0,
+                   "saturation": 1.0, "temperature": 0.0,
+                   "tint": 0.0, "slope": [0.7, 1.0, 1.9],
+                   "offset": [0.0, 0.0, 0.0],
+                   "power": [1.0, 1.0, 1.0]},
+        "cast_before": 0.30, "cast_after": 0.34,
+        "median_before": 0.40, "median_after": 0.42,
+        "clipped_share": 0.0, "sha256": "deadbeef"}
+    return {"plan": auto_grade_plan(_auto_grade_bundle(
+        film={"name": ""}, source={"still": ""},
+        measured=measured))}
+
+
+def warn_auto_grade():
+    """One warning, still ships: strength 0.9 leaves a small
+    cast (0.046), ready=False."""
+    return {"plan": auto_grade_plan(
+        _auto_grade_bundle(strength=0.9))}
+
+
+def _draw_auto_grade_sheet(good, bad):
+    """Before/after still swatches corrected through the real
+    recipe, one checklist row per guarantee, then findings."""
+    panel_w, panel_h = 540, 780
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font_small = _kinetic_font(16)
+    pixels = _auto_grade_still_pixels()
+    recipe = auto_grade_correct(pixels)["recipe"]
+    corrected = []
+    for pixel in pixels:
+        raw = grade_lut_pixel(pixel, recipe)
+        corrected.append([min(1.0, max(0.0, v)) for v in raw])
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - tungsten auto-grade, SHIPS"),
+             (bad, "BAD - 8 auto-grade errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = auto_grade_check(plan)
+        facts = result["facts"]
+        y = 44
+        d.text((ox + 16, y), "still before -> after (recipe):",
+               fill=(40, 40, 40))
+        y += 24
+        for row in range(4):
+            for col in range(10):
+                idx = row * 25 + col * 2
+                before = tuple(int(round(v * 255))
+                               for v in pixels[idx])
+                after = tuple(int(round(v * 255))
+                              for v in corrected[idx])
+                x0 = ox + 16 + col * 50
+                d.rectangle([x0, y, x0 + 22, y + 26],
+                            fill=before)
+                d.rectangle([x0 + 24, y, x0 + 46, y + 26],
+                            fill=after)
+            y += 32
+        y += 6
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "samples %s, cast %s -> %s, "
+                   "median %s -> %s, clipped %.1f%%"
+                   % (facts["samples"], facts["cast_before"],
+                      facts["cast_after"],
+                      facts["median_before"],
+                      facts["median_after"],
+                      (facts["clipped_share"] or 0) * 100), 62),
+               fill=(40, 40, 40))
+        y += 28
+        failed = {f["guarantee"]
+                  for f in result["findings"]}
+        for slug, text in AUTO_GRADE_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        d.text((ox + 16, y),
+               "auto_grade_ready=%s"
+               % result["auto_grade_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            d.text((ox + 16, y),
+                   _replay_clip("[%s] %s" % (f["code"],
+                                              f["message"]),
+                                 72),
+                   fill=(190, 40, 40))
+            y += 22
+        y += 4
+        d.text((ox + 16, y),
+               "%d error(s), %d warning(s) -- %s"
+               % (result["errors"], result["warnings"],
+                  "BLOCKED" if result["errors"] else "SHIPS"),
+               fill=(190, 40, 40) if result["errors"]
+               else (46, 160, 67))
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -13546,6 +13697,68 @@ def main():
     gl_sheet_path = os.path.join(
         OUT_DIR, "film_grade_lut_sheet.png")
     gl_sheet_img.save(gl_sheet_path)
+    # Section 66: the auto-grade gate (fullgrade model) --
+    # the tungsten still really measures, corrects and
+    # re-measures; its recipe bakes through grade_lut_compile.
+    # Bad plants eight errors; warn leaves a small cast.
+    ag_good = good_auto_grade()
+    ag_bad = bad_auto_grade()
+    ag_warn = warn_auto_grade()
+    print(auto_grade_text(ag_good["plan"]))
+    print()
+    print(auto_grade_text(ag_bad["plan"]))
+    print()
+    print(auto_grade_text(ag_warn["plan"]))
+    ag_good_result = auto_grade_check(ag_good["plan"])
+    assert ag_good_result["ok"] is True
+    assert ag_good_result["warnings"] == 0
+    assert ag_good_result["auto_grade_ready"] is True
+    assert ag_good_result["complete"] is True
+    assert ag_good_result["auto_grade_verified"] is True
+    assert (ag_good_result["coverage"]["total"],
+            ag_good_result["coverage"]["enforced"]) == (6, 6)
+    assert ag_good_result["facts"]["cast_before"] > 0.6
+    assert ag_good_result["facts"]["cast_after"] < 0.04
+    assert ag_good_result["facts"]["clipped_share"] == 0.0
+    ag_lut = grade_lut_compile(
+        ag_good_result["facts"]["recipe"],
+        title="tungsten-corrected")
+    assert ag_lut["entry_count"] == 35937
+    ag_bad_result = auto_grade_check(ag_bad["plan"])
+    assert ag_bad_result["errors"] == 8, ag_bad_result
+    assert ag_bad_result["warnings"] == 0
+    assert ag_bad_result["auto_grade_ready"] is False
+    assert ag_bad_result["complete"] is False
+    ag_warn_result = auto_grade_check(ag_warn["plan"])
+    assert ag_warn_result["ok"] is True
+    assert ag_warn_result["warnings"] == 1
+    assert ag_warn_result["auto_grade_ready"] is False
+    assert ag_warn_result["complete"] is True
+    assert ag_warn_result["auto_grade_verified"] is False
+    ag_wired = check_report(board, layers,
+                            auto_grade=ag_good)
+    assert ag_wired["passed"] and ag_wired["errors"] == 0
+    ag_wired_bad = check_report(board, layers,
+                                auto_grade=ag_bad)
+    assert not ag_wired_bad["passed"] \
+        and ag_wired_bad["errors"] == 8
+    assert all(f["rule"] == "auto_grade"
+               for f in ag_wired_bad["findings"])
+    ag_reports = {
+        "good": auto_grade_report(ag_good["plan"]),
+        "bad": auto_grade_report(ag_bad["plan"]),
+        "warn": auto_grade_report(ag_warn["plan"]),
+    }
+    ag_report_path = os.path.join(
+        OUT_DIR, "film_auto_grade_report.json")
+    with open(ag_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ag_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("auto grade report:", ag_report_path)
+    ag_sheet_img = _draw_auto_grade_sheet(ag_good, ag_bad)
+    ag_sheet_path = os.path.join(
+        OUT_DIR, "film_auto_grade_sheet.png")
+    ag_sheet_img.save(ag_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -13664,7 +13877,9 @@ def main():
                  as_sheet_path,
                  gl_report_path,
                  gl_sheet_path,
-                 gl_cube_path):
+                 gl_cube_path,
+                 ag_report_path,
+                 ag_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

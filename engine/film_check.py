@@ -652,6 +652,18 @@ __all__ = [
     "GRADE_LUT_SIZES",
     "GRADE_LUT_DEFAULT_SIZE",
     "GRADE_LUT_CLIP_MAX",
+    # Auto-grade gate (fullgrade model, 2026-12-10).
+    "auto_grade_measure",
+    "auto_grade_correct",
+    "auto_grade_plan",
+    "auto_grade_check",
+    "auto_grade_report",
+    "auto_grade_text",
+    "auto_grade_coverage",
+    "AUTO_GRADE_GUARANTEES",
+    "AUTO_GRADE_STATUSES",
+    "AUTO_GRADE_MIN_SAMPLES",
+    "AUTO_GRADE_CAST_MAX",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -19627,6 +19639,483 @@ def grade_lut_coverage():
                  "note": "ffmpeg lut3d applies it per frame"}]}
 
 
+# --- Auto-grade gate (fullgrade model) ---
+# A still shot under mixed light carries a colour cast and a
+# wrong exposure before any look is applied. auto_grade_measure
+# really measures the still (shades-of-grey illuminant estimate,
+# median luma, percentile spread, mean saturation),
+# auto_grade_correct really solves the correction recipe
+# (white-balance gains as CDL slope + exposure EV + gentle
+# contrast/saturation) in the exact recipe shape
+# grade_lut_compile bakes, applies it to the still pixels and
+# re-measures: the gate ships the correction only when the
+# cast is gone, the median lands near target and little clips.
+# sf-ryanyan/fullgrade (MIT listing, STUDIED 481) automatic
+# light/colour correction + shades-of-grey white balance idea
+# as executable code + contract: model only, no code copied.
+AUTO_GRADE_GUARANTEES = (
+    ("declared", "film and source still declared"),
+    ("measured", "enough still pixels really measured"),
+    ("correction", "recipe inside the grade-LUT sane ranges"),
+    ("neutrality", "colour cast removed, not just moved"),
+    ("exposure", "median luma lands near target, little clip"),
+    ("output", "correction completed, recipe sha256 pinned"),
+)
+AUTO_GRADE_STATUSES = ("completed", "failed")
+AUTO_GRADE_MIN_SAMPLES = 100
+AUTO_GRADE_TARGET_MID = 0.42
+AUTO_GRADE_CAST_WARN = 0.04
+AUTO_GRADE_CAST_MAX = 0.08
+AUTO_GRADE_MEDIAN_WARN = (0.36, 0.48)
+AUTO_GRADE_MEDIAN_MAX = (0.30, 0.55)
+AUTO_GRADE_CLIP_WARN = 0.03
+AUTO_GRADE_CLIP_MAX = 0.12
+AUTO_GRADE_EV_MAX = 1.5
+AUTO_GRADE_GAIN_RANGE = (0.5, 1.5)
+
+
+def _auto_grade_pixels(pixels):
+    out = []
+    for pixel in pixels or []:
+        try:
+            out.append([min(1.0, max(0.0, float(pixel[i])))
+                        for i in range(3)])
+        except (TypeError, ValueError, IndexError):
+            continue
+    return out
+
+
+def _auto_grade_percentile(sorted_values, q):
+    if not sorted_values:
+        return 0.0
+    pos = q * (len(sorted_values) - 1)
+    lo = int(pos)
+    hi = min(lo + 1, len(sorted_values) - 1)
+    return sorted_values[lo] + (sorted_values[hi]
+                                - sorted_values[lo]) * (pos - lo)
+
+
+def auto_grade_measure(pixels):
+    """Measure a still: shades-of-grey (Minkowski p=6)
+    illuminant, channel cast, median/percentile luma and mean
+    saturation, all off the real pixels."""
+    pixels = _auto_grade_pixels(pixels)
+    n = len(pixels)
+    if n == 0:
+        return {"samples": 0, "illuminant": [0.0, 0.0, 0.0],
+                "cast": 0.0, "median_luma": 0.0, "p05_luma": 0.0,
+                "p95_luma": 0.0, "mean_saturation": 0.0}
+    norms = []
+    for i in range(3):
+        norms.append((sum(p[i] ** 6 for p in pixels) / n)
+                     ** (1.0 / 6.0))
+    grey = (norms[0] * norms[1] * norms[2]) ** (1.0 / 3.0) \
+        if all(v > 0 for v in norms) else 0.0
+    illuminant = [v / grey if grey else 0.0 for v in norms]
+    cast = (max(illuminant) - min(illuminant)) \
+        if illuminant else 0.0
+    lumas = sorted(0.2126 * p[0] + 0.7152 * p[1]
+                   + 0.0722 * p[2] for p in pixels)
+    sats = []
+    for p in pixels:
+        hi, lo = max(p), min(p)
+        sats.append((hi - lo) / hi if hi > 0 else 0.0)
+    return {"samples": n,
+            "illuminant": [round(v, 6) for v in illuminant],
+            "cast": round(cast, 6),
+            "median_luma": round(
+                _auto_grade_percentile(lumas, 0.5), 6),
+            "p05_luma": round(
+                _auto_grade_percentile(lumas, 0.05), 6),
+            "p95_luma": round(
+                _auto_grade_percentile(lumas, 0.95), 6),
+            "mean_saturation": round(sum(sats) / n, 6)}
+
+
+def auto_grade_correct(pixels, target_mid=AUTO_GRADE_TARGET_MID,
+                       strength=1.0):
+    """Solve + apply the correction on real still *pixels*.
+
+    White-balance gains (grey / illuminant) become the CDL
+    slope, exposure EV lifts the median luma to *target_mid*,
+    contrast gently opens a narrow percentile spread and
+    saturation nudges toward a natural mean -- all blended by
+    *strength* toward identity, clamped to the grade-LUT sane
+    ranges, then re-measured on the corrected pixels. The
+    returned recipe feeds grade_lut_compile unchanged."""
+    import hashlib as _hashlib
+    import json as _json
+    import math as _math
+    pixels = _auto_grade_pixels(pixels)
+    before = auto_grade_measure(pixels)
+    strength = min(1.0, max(0.0, float(strength)))
+    target_mid = min(0.6, max(0.25, float(target_mid)))
+    gains = []
+    for v in before["illuminant"]:
+        gain = 1.0 / v if v > 0 else 1.0
+        gain = min(AUTO_GRADE_GAIN_RANGE[1],
+                   max(AUTO_GRADE_GAIN_RANGE[0], gain))
+        gains.append(1.0 + (gain - 1.0) * strength)
+    median = before["median_luma"]
+    ev = _math.log2(target_mid / median) if median > 0 else 0.0
+    ev = min(AUTO_GRADE_EV_MAX,
+             max(-AUTO_GRADE_EV_MAX, ev)) * strength
+    spread = before["p95_luma"] - before["p05_luma"]
+    contrast = 0.75 / spread if spread > 0 else 1.0
+    contrast = min(1.20, max(0.90, contrast))
+    contrast = 1.0 + (contrast - 1.0) * strength
+    sat = before["mean_saturation"]
+    saturation = 0.35 / sat if sat > 0 else 1.0
+    saturation = min(1.20, max(0.85, saturation))
+    saturation = 1.0 + (saturation - 1.0) * strength
+    recipe = {"exposure_ev": round(ev, 6),
+              "contrast": round(contrast, 6),
+              "saturation": round(saturation, 6),
+              "temperature": 0.0, "tint": 0.0,
+              "slope": [round(g, 6) for g in gains],
+              "offset": [0.0, 0.0, 0.0],
+              "power": [1.0, 1.0, 1.0]}
+    # Contrast/saturation move the median after EV is solved,
+    # so iterate: apply, re-measure, trim EV once toward the
+    # target. The shipped recipe is the iterated one.
+    corrected, clipped, after = [], 0, before
+    for _pass in range(2):
+        corrected, clipped = [], 0
+        for pixel in pixels:
+            raw = grade_lut_pixel(pixel, recipe)
+            if any(v < 0.0 or v > 1.0 for v in raw):
+                clipped += 1
+            corrected.append([min(1.0, max(0.0, v))
+                              for v in raw])
+        after = auto_grade_measure(corrected)
+        median_after = after["median_luma"]
+        if median_after <= 0 or _pass == 1:
+            break
+        trim = _math.log2(target_mid / median_after)
+        recipe["exposure_ev"] = round(min(
+            AUTO_GRADE_EV_MAX, max(-AUTO_GRADE_EV_MAX,
+                                   recipe["exposure_ev"]
+                                   + trim * strength)), 6)
+    n = len(pixels) or 1
+    return {"status": "completed" if pixels else "failed",
+            "samples": len(pixels),
+            "target_mid": target_mid,
+            "strength": strength,
+            "recipe": recipe,
+            "before": before, "after": after,
+            "cast_before": before["cast"],
+            "cast_after": after["cast"],
+            "median_before": before["median_luma"],
+            "median_after": after["median_luma"],
+            "clipped_share": round(clipped / n, 6),
+            "sha256": _hashlib.sha256(_json.dumps(
+                recipe, sort_keys=True).encode(
+                    "utf-8")).hexdigest()}
+
+
+def _auto_grade_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    recipe = _grade_lut_recipe(measured.get("recipe"))
+    facts = {"samples": measured.get("samples"),
+             "strength": measured.get("strength"),
+             "target_mid": measured.get("target_mid"),
+             "cast_before": measured.get("cast_before"),
+             "cast_after": measured.get("cast_after"),
+             "median_before": measured.get("median_before"),
+             "median_after": measured.get("median_after"),
+             "clipped_share": measured.get("clipped_share"),
+             "recipe": recipe,
+             "sha256": measured.get("sha256")}
+    complete = True
+    if not str(film.get("name", "") or "").strip():
+        add("auto-grade-film-undeclared", "error",
+            "film name not declared",
+            "declare film.name", "declared")
+        complete = False
+    if not str(source.get("still", "") or "").strip():
+        add("auto-grade-source-undeclared", "error",
+            "source still not declared",
+            "declare source.still", "declared")
+        complete = False
+    samples = measured.get("samples")
+    if not isinstance(samples, int) \
+            or samples < AUTO_GRADE_MIN_SAMPLES:
+        add("auto-grade-too-few-samples", "error",
+            "only %r still pixels measured (min %d)"
+            % (samples, AUTO_GRADE_MIN_SAMPLES),
+            "measure a real still, not a handful of pixels",
+            "measured")
+        complete = False
+    strength = measured.get("strength")
+    if not isinstance(strength, (int, float)) \
+            or isinstance(strength, bool) \
+            or not 0.0 < strength <= 1.0:
+        add("auto-grade-strength-invalid", "error",
+            "strength %r is not in (0, 1]" % (strength,),
+            "blend the correction with strength in (0, 1]",
+            "correction")
+    for key, (low, high) in GRADE_LUT_RANGES.items():
+        if not low <= recipe[key] <= high:
+            add("auto-grade-recipe-out-of-range", "error",
+                "%s %.3f outside %.2f..%.2f"
+                % (key, recipe[key], low, high),
+                "keep the correction in the sane range",
+                "correction")
+    if any(not AUTO_GRADE_GAIN_RANGE[0] <= v
+           <= AUTO_GRADE_GAIN_RANGE[1]
+           for v in recipe["slope"]):
+        add("auto-grade-gain-out-of-range", "error",
+            "white-balance gains %r outside %.2f..%.2f"
+            % (recipe["slope"], AUTO_GRADE_GAIN_RANGE[0],
+               AUTO_GRADE_GAIN_RANGE[1]),
+            "a gain that large is a lighting problem, "
+            "not a grade", "correction")
+    cast_before = measured.get("cast_before")
+    cast_after = measured.get("cast_after")
+    if isinstance(cast_after, (int, float)) \
+            and cast_after > AUTO_GRADE_CAST_MAX:
+        add("auto-grade-cast-remains", "error",
+            "cast %.3f remains after correction (max %.2f)"
+            % (cast_after, AUTO_GRADE_CAST_MAX),
+            "the illuminant estimate did not neutralise",
+            "neutrality")
+    elif isinstance(cast_after, (int, float)) \
+            and cast_after > AUTO_GRADE_CAST_WARN:
+        add("auto-grade-cast-warn", "warning",
+            "cast %.3f remains after correction" % cast_after,
+            "check skin tones on the still", "neutrality")
+    if isinstance(cast_before, (int, float)) \
+            and isinstance(cast_after, (int, float)) \
+            and cast_before > AUTO_GRADE_CAST_WARN \
+            and cast_after >= cast_before:
+        add("auto-grade-cast-not-improved", "error",
+            "cast %.3f -> %.3f: correction made it no better"
+            % (cast_before, cast_after),
+            "re-measure; do not ship a correction that "
+            "does not correct", "neutrality")
+    median_after = measured.get("median_after")
+    if isinstance(median_after, (int, float)):
+        if not AUTO_GRADE_MEDIAN_MAX[0] <= median_after \
+                <= AUTO_GRADE_MEDIAN_MAX[1]:
+            add("auto-grade-median-off-target", "error",
+                "median luma %.3f after correction "
+                "(allowed %.2f..%.2f)"
+                % (median_after, AUTO_GRADE_MEDIAN_MAX[0],
+                   AUTO_GRADE_MEDIAN_MAX[1]),
+                "exposure did not land; re-solve EV",
+                "exposure")
+        elif not AUTO_GRADE_MEDIAN_WARN[0] <= median_after \
+                <= AUTO_GRADE_MEDIAN_WARN[1]:
+            add("auto-grade-median-warn", "warning",
+                "median luma %.3f after correction"
+                % median_after,
+                "close to target, check the still",
+                "exposure")
+    clipped = measured.get("clipped_share")
+    if isinstance(clipped, (int, float)) \
+            and clipped > AUTO_GRADE_CLIP_MAX:
+        add("auto-grade-clipping-high", "error",
+            "%.1f%% of still pixels clip (max %.0f%%)"
+            % (clipped * 100, AUTO_GRADE_CLIP_MAX * 100),
+            "lower strength or target_mid", "exposure")
+    elif isinstance(clipped, (int, float)) \
+            and clipped > AUTO_GRADE_CLIP_WARN:
+        add("auto-grade-clipping-warn", "warning",
+            "%.1f%% of still pixels clip" % (clipped * 100),
+            "check highlights/shadows on the still",
+            "exposure")
+    if not str(measured.get("sha256", "") or "").strip():
+        add("auto-grade-sha-missing", "error",
+            "no sha256 pinned for the recipe",
+            "pin the correction recipe hash", "output")
+        complete = False
+    status = measured.get("status")
+    if status not in AUTO_GRADE_STATUSES:
+        add("auto-grade-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("auto-grade-output-failed", "error",
+            "the auto-grade job failed",
+            "fix the job before shipping", "output")
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _auto_grade_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "auto-grade-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "auto-grade-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _auto_grade_evaluate(d):
+    raw, complete, verified, facts = \
+        _auto_grade_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _auto_grade_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _auto_grade_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("auto grade bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    measured = dict(d.get("measured") or {})
+    return {"film": {"name": film.get("name")},
+            "source": {"still": source.get("still")},
+            "measured": measured,
+            "accepted": accepted}
+
+
+def auto_grade_plan(d):
+    """Plan the auto-grade gate for one still (fullgrade
+    model -- model only, no code copied).
+
+    ``d`` is {"film": {"name"}, "source": {"still"},
+    "measured": <auto_grade_correct output>,
+    "accepted": [...]}. ``auto_grade_ready`` needs zero
+    errors AND completeness AND verification (cast removed,
+    median on target, little clipping, recipe in range and
+    hash-pinned, ready to bake via grade_lut_compile).
+    """
+    normalised = _auto_grade_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _auto_grade_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "auto_grade", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "auto_grade_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "auto_grade_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def auto_grade_check(plan):
+    """Validate an :func:`auto_grade_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "auto_grade":
+        raise ValueError("not an auto_grade_plan dict")
+    findings, waived, complete, verified, facts = \
+        _auto_grade_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "auto_grade_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "auto_grade_verified": verified,
+            "facts": facts,
+            "coverage": auto_grade_coverage()}
+
+
+def auto_grade_report(plan):
+    """Gate result + per-code counts for one correction job."""
+    result = auto_grade_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = auto_grade_text(plan)
+    return result
+
+
+def auto_grade_text(plan):
+    """One-line summary + one line per finding."""
+    result = auto_grade_check(plan)
+    lines = ["auto_grade: %d error(s), %d warning(s), "
+             "auto_grade_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["auto_grade_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def auto_grade_coverage():
+    """The six auto-grade guarantees, all enforced, plus
+    honest pipeline coverage: auto_grade_measure reads the
+    still, auto_grade_correct solves + re-measures, this gate
+    judges it, grade_lut_compile bakes the recipe."""
+    return {"total": len(AUTO_GRADE_GUARANTEES),
+            "enforced": len(AUTO_GRADE_GUARANTEES),
+            "guarantees": [g[0] for g in AUTO_GRADE_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and still declared"},
+                {"stage": "measured", "status": "covered",
+                 "note": "shades-of-grey illuminant + luma"},
+                {"stage": "correction", "status": "covered",
+                 "note": "gains/EV/contrast/saturation solved"},
+                {"stage": "neutrality", "status": "covered",
+                 "note": "cast re-measured after correction"},
+                {"stage": "exposure", "status": "covered",
+                 "note": "median + clipping re-measured"},
+                {"stage": "output", "status": "covered",
+                 "note": "recipe sha256 pinned"},
+                {"stage": "bake", "status": "covered",
+                 "note": "recipe feeds grade_lut_compile"},
+                {"stage": "look", "status": "new",
+                 "note": "creative look stays the owner's"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -19672,7 +20161,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      morph=None, shot_sheet=None,
                      sprite_manifest=None, font_qa=None,
                      caption_qa=None, arabic_spell=None,
-                     grade_lut=None):
+                     grade_lut=None, auto_grade=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -20928,6 +21417,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if auto_grade is not None:
+        bundle = auto_grade
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "auto_grade must be a dict with a plan")
+        for finding in auto_grade_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "auto_grade", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -20978,7 +21480,7 @@ def check_report(board, layers=(), shot_tests=None,
                  morph=None, shot_sheet=None,
                  sprite_manifest=None, font_qa=None,
                  caption_qa=None, arabic_spell=None,
-                     grade_lut=None) -> dict:
+                     grade_lut=None, auto_grade=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -21046,7 +21548,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 font_qa=font_qa,
                                 caption_qa=caption_qa,
                                 arabic_spell=arabic_spell,
-                                grade_lut=grade_lut)
+                                grade_lut=grade_lut,
+                                auto_grade=auto_grade)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
