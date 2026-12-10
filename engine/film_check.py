@@ -416,6 +416,21 @@ __all__ = [
     "PROJECT_BIBLE_APPROVAL_STAGES",
     "PROJECT_BIBLE_STAGE_STATUSES",
     "PROJECT_BIBLE_ANCHOR_MIN",
+    # audio-health gate (soundcraft model, 2026-12-10).
+    "audio_health_plan",
+    "audio_health_check",
+    "audio_health_report",
+    "audio_health_text",
+    "audio_health_coverage",
+    "AUDIO_HEALTH_GUARANTEES",
+    "AUDIO_HEALTH_LUFS",
+    "AUDIO_HEALTH_TRUE_PEAK_MAX_DB",
+    "AUDIO_HEALTH_SAMPLE_RATES",
+    "AUDIO_HEALTH_DC_OFFSET_MAX",
+    "AUDIO_HEALTH_SILENCE_WARN_S",
+    "AUDIO_HEALTH_SILENCE_MAX_S",
+    "AUDIO_HEALTH_BALANCE_MAX_DB",
+    "AUDIO_HEALTH_BOUNCE_LUFS_TOL",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -11188,6 +11203,519 @@ def project_bible_coverage():
                  "is the film_pipeline / film_character job"}]}
 
 
+# --- audio-health gate (soundcraft model) ------------------------------
+# A mix is shippable only when it is measured healthy: the film and
+# mix are declared with a real duration, sample rate and channel
+# count; the integrated loudness sits in the -16 to -14 LUFS publish
+# band; the true peak stays at or below -1.5 dBTP and no sample
+# clips; there is no DC offset and no long silence inside the mix;
+# stereo channels stay balanced within 3 dB; and the bounce — the
+# file that actually ships — matches the mix loudness within 0.5 LU
+# with its own peak in bounds. Soundcraft's command-id, session
+# inspect, audio-health and bounce-loudness ideas, as a contract:
+# model + contract only, no code copied.
+AUDIO_HEALTH_GUARANTEES = (
+    ("declared", "the film and mix are declared: name, duration, "
+     "sample rate, channels"),
+    ("loudness", "integrated loudness sits in the -16 to -14 LUFS "
+     "publish band"),
+    ("peak", "true peak stays at or below -1.5 dBTP and no sample "
+     "clips"),
+    ("clean", "no DC offset and no long silence inside the mix"),
+    ("balance", "stereo channels stay balanced within 3 dB"),
+    ("bounce", "the bounce matches the mix loudness within 0.5 LU "
+     "and its own peak stays in bounds"),
+)
+
+# The publish loudness band, shared with the publish gate and the
+# explainer rubric (-16 to -14 LUFS, target -14).
+AUDIO_HEALTH_LUFS = (-16.0, -14.0)
+# True-peak ceiling for the mix and for the bounce.
+AUDIO_HEALTH_TRUE_PEAK_MAX_DB = -1.5
+# Sample rates a shippable mix may declare.
+AUDIO_HEALTH_SAMPLE_RATES = (44100, 48000, 96000)
+# A mean further from zero than this is a DC offset, not silence.
+AUDIO_HEALTH_DC_OFFSET_MAX = 0.01
+# A silence longer than this warns; longer than the max blocks.
+AUDIO_HEALTH_SILENCE_WARN_S = 2.0
+AUDIO_HEALTH_SILENCE_MAX_S = 5.0
+# Stereo channels further apart than this are out of balance.
+AUDIO_HEALTH_BALANCE_MAX_DB = 3.0
+# A bounce further than this from the mix loudness is a new mix.
+AUDIO_HEALTH_BOUNCE_LUFS_TOL = 0.5
+
+
+def _audio_health_num(value):
+    """A JSON number as a float, or None for anything else (a bool
+    is not a measurement, and a string is not a number)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _audio_health_raw_findings(d):
+    """Raw findings before acceptance is applied, plus whether
+    the mix is complete (film declared, mix declared with a
+    duration, a valid sample rate and channel count, and
+    loudness + true peak measured) and whether the bounce is
+    proven (a bounce declared with a loudness within 0.5 LU of
+    the mix and a peak in bounds). Acceptance waives by exact
+    code, so the raw list decides which codes are real."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    film_ok = bool(str(film.get("name", "") or "").strip())
+    if not film_ok:
+        add("audio-health-no-film", "error",
+            "no film name is declared",
+            "name the film this mix belongs to", "declared")
+    mix = d.get("mix")
+    mix = mix if isinstance(mix, dict) else {}
+    mix_ok = bool(str(mix.get("name", "") or "").strip())
+    if not mix_ok:
+        add("audio-health-no-mix", "error",
+            "no mix name is declared",
+            "name the mix (voiceover, music, final mix)",
+            "declared")
+    duration = _audio_health_num(mix.get("duration_s"))
+    duration_ok = duration is not None and duration > 0
+    if not duration_ok:
+        add("audio-health-no-duration", "error",
+            "no mix duration is declared",
+            "declare the mix duration in seconds", "declared")
+    rate = mix.get("sample_rate")
+    rate_ok = rate in AUDIO_HEALTH_SAMPLE_RATES
+    if not rate_ok:
+        add("audio-health-bad-sample-rate", "error",
+            "sample rate %r is not 44100, 48000 or 96000"
+            % (rate,),
+            "mix at 44100, 48000 or 96000 Hz", "declared")
+    channels = mix.get("channels")
+    channels_ok = channels in (1, 2)
+    if not channels_ok:
+        add("audio-health-bad-channels", "error",
+            "channel count %r is not 1 (mono) or 2 (stereo)"
+            % (channels,),
+            "declare 1 channel for mono, 2 for stereo",
+            "declared")
+    measurements = d.get("measurements")
+    measurements = measurements \
+        if isinstance(measurements, dict) else {}
+    loudness = _audio_health_num(
+        measurements.get("loudness_lufs"))
+    true_peak = _audio_health_num(
+        measurements.get("true_peak_db"))
+    measured_any = any(
+        value is not None for value in measurements.values())
+    if not measured_any:
+        add("audio-health-no-measurements", "error",
+            "no mix measurements are declared",
+            "measure the mix: loudness, true peak, clipped "
+            "samples, DC offset, silence, balance", "loudness")
+    else:
+        if loudness is None:
+            add("audio-health-no-loudness", "error",
+                "no integrated loudness is declared",
+                "measure the integrated loudness in LUFS",
+                "loudness")
+        elif not (AUDIO_HEALTH_LUFS[0] <= loudness
+                 <= AUDIO_HEALTH_LUFS[1]):
+            add("audio-health-loudness-outside-band", "error",
+                "mix loudness %.1f LUFS is outside the %g to %g "
+                "LUFS publish band"
+                % (loudness, AUDIO_HEALTH_LUFS[0],
+                   AUDIO_HEALTH_LUFS[1]),
+                "re-mix to -16 to -14 LUFS (target -14)",
+                "loudness")
+        if true_peak is None:
+            add("audio-health-no-true-peak", "error",
+                "no true peak is declared",
+                "measure the true peak in dBTP", "peak")
+        elif true_peak > AUDIO_HEALTH_TRUE_PEAK_MAX_DB:
+            add("audio-health-true-peak-over", "error",
+                "true peak %.1f dB exceeds the %.1f dB ceiling"
+                % (true_peak, AUDIO_HEALTH_TRUE_PEAK_MAX_DB),
+                "bring the true peak to -1.5 dB or lower",
+                "peak")
+        clipped = measurements.get("clipped_samples")
+        if clipped is None:
+            add("audio-health-no-clipped-count", "error",
+                "no clipped-sample count is declared",
+                "count the samples at full scale", "peak")
+        elif isinstance(clipped, bool) \
+                or not isinstance(clipped, (int, float)) \
+                or clipped < 0:
+            add("audio-health-bad-clipped-count", "error",
+                "clipped-sample count %r is not a count"
+                % (clipped,),
+                "count the samples at full scale", "peak")
+        elif clipped > 0:
+            add("audio-health-clipped", "error",
+                "%d sample(s) clip at full scale"
+                % int(clipped),
+                "lower the mix until nothing clips", "peak")
+        dc_offset = _audio_health_num(
+            measurements.get("dc_offset"))
+        if dc_offset is None:
+            add("audio-health-no-dc-offset", "error",
+                "no DC offset is declared",
+                "measure the mean sample value", "clean")
+        elif abs(dc_offset) > AUDIO_HEALTH_DC_OFFSET_MAX:
+            add("audio-health-dc-offset", "error",
+                "DC offset %.4f is past the %.2f limit"
+                % (dc_offset, AUDIO_HEALTH_DC_OFFSET_MAX),
+                "remove the DC offset before the bounce",
+                "clean")
+        silence = _audio_health_num(
+            measurements.get("longest_silence_s"))
+        if silence is None:
+            add("audio-health-no-silence", "error",
+                "no longest silence is declared",
+                "measure the longest run under -60 dBFS",
+                "clean")
+        elif silence > AUDIO_HEALTH_SILENCE_MAX_S:
+            add("audio-health-long-silence", "error",
+                "a %.1f s silence inside the mix is past the "
+                "%.1f s limit"
+                % (silence, AUDIO_HEALTH_SILENCE_MAX_S),
+                "cut the dead air or check the missing audio",
+                "clean")
+        elif silence > AUDIO_HEALTH_SILENCE_WARN_S:
+            add("audio-health-silence-gap", "warning",
+                "a %.1f s silence inside the mix is past the "
+                "%.1f s warning line"
+                % (silence, AUDIO_HEALTH_SILENCE_WARN_S),
+                "check the gap is a real pause, not lost audio",
+                "clean")
+        if channels == 2:
+            balance = _audio_health_num(
+                measurements.get("stereo_balance_db"))
+            if balance is None:
+                add("audio-health-no-balance", "error",
+                    "no stereo balance is declared",
+                    "measure the left/right level difference "
+                    "in dB", "balance")
+            elif abs(balance) > AUDIO_HEALTH_BALANCE_MAX_DB:
+                add("audio-health-stereo-imbalance", "error",
+                    "stereo channels sit %.1f dB apart, past "
+                    "the %.1f dB limit"
+                    % (balance, AUDIO_HEALTH_BALANCE_MAX_DB),
+                    "re-balance the stereo channels", "balance")
+    bounce = d.get("bounce")
+    bounce = bounce if isinstance(bounce, dict) else {}
+    bounce_loudness = _audio_health_num(
+        bounce.get("loudness_lufs"))
+    bounce_peak = _audio_health_num(
+        bounce.get("true_peak_db"))
+    bounce_declared = any(
+        value is not None for value in bounce.values())
+    if not bounce_declared:
+        add("audio-health-no-bounce", "warning",
+            "no bounce is declared, so nothing proves the "
+            "shipped file matches the mix",
+            "bounce the mix and measure it", "bounce")
+        bounce_ok = False
+    else:
+        if bounce_loudness is None:
+            add("audio-health-bounce-no-loudness", "error",
+                "no bounce loudness is declared",
+                "measure the bounce loudness in LUFS", "bounce")
+        elif loudness is not None and abs(
+                bounce_loudness - loudness) \
+                > AUDIO_HEALTH_BOUNCE_LUFS_TOL:
+            add("audio-health-bounce-loudness-drift", "error",
+                "bounce loudness %.1f LUFS sits %.1f LU from "
+                "the mix %.1f LUFS, past the %.1f LU tolerance"
+                % (bounce_loudness,
+                   abs(bounce_loudness - loudness), loudness,
+                   AUDIO_HEALTH_BOUNCE_LUFS_TOL),
+                "re-bounce from the same mix", "bounce")
+        if bounce_peak is None:
+            add("audio-health-bounce-no-true-peak", "error",
+                "no bounce true peak is declared",
+                "measure the bounce true peak in dBTP",
+                "bounce")
+        elif bounce_peak > AUDIO_HEALTH_TRUE_PEAK_MAX_DB:
+            add("audio-health-bounce-true-peak-over", "error",
+                "bounce true peak %.1f dB exceeds the %.1f dB "
+                "ceiling"
+                % (bounce_peak, AUDIO_HEALTH_TRUE_PEAK_MAX_DB),
+                "bring the bounce true peak to -1.5 dB or "
+                "lower", "bounce")
+        bounce_ok = bool(
+            bounce_loudness is not None
+            and bounce_peak is not None
+            and bounce_peak <= AUDIO_HEALTH_TRUE_PEAK_MAX_DB
+            and (loudness is None or abs(
+                bounce_loudness - loudness)
+                <= AUDIO_HEALTH_BOUNCE_LUFS_TOL))
+    complete = bool(film_ok and mix_ok and duration_ok
+                    and rate_ok and channels_ok
+                    and loudness is not None
+                    and true_peak is not None)
+    return findings, complete, bounce_ok
+
+
+def _audio_health_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives completeness or the bounce proof —
+    ``audio_health_ready`` still needs a declared film and mix,
+    measured loudness and true peak, and a matching bounce."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("audio-health-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("audio-health-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "mix" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _audio_health_evaluate(d):
+    """Final findings, waived codes and the completeness /
+    bounce flags for an audio-health dict (shared by the plan
+    and the check, so the check re-derives them instead of
+    trusting the plan's own list)."""
+    raw, complete, bounce_ok = _audio_health_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _audio_health_apply_accepted(raw, accepted)
+    return final, waived, complete, bounce_ok
+
+
+def _audio_health_findings(d):
+    """Final findings for an audio-health dict (plan/check
+    shape)."""
+    return _audio_health_evaluate(d)[0]
+
+
+def _audio_health_normalise(d):
+    """Normalise a raw audio-health dict into the plan's stored
+    shape; findings are computed from this shape, never from
+    the raw dict, so the check can re-derive them. A missing
+    film, mix, measurement or bounce stays an empty dict,
+    None or an empty list, so the missing-record error still
+    fires."""
+    if not isinstance(d, dict):
+        raise ValueError("audio_health must be a dict")
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    mix = d.get("mix")
+    mix = mix if isinstance(mix, dict) else {}
+    measurements = d.get("measurements")
+    measurements = measurements \
+        if isinstance(measurements, dict) else {}
+    bounce = d.get("bounce")
+    bounce = bounce if isinstance(bounce, dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {
+        "film": {"name": film.get("name")},
+        "mix": {"name": mix.get("name"),
+                "duration_s": mix.get("duration_s"),
+                "sample_rate": mix.get("sample_rate"),
+                "channels": mix.get("channels")},
+        "measurements": {
+            "loudness_lufs": measurements.get("loudness_lufs"),
+            "true_peak_db": measurements.get("true_peak_db"),
+            "clipped_samples":
+                measurements.get("clipped_samples"),
+            "total_samples": measurements.get("total_samples"),
+            "dc_offset": measurements.get("dc_offset"),
+            "longest_silence_s":
+                measurements.get("longest_silence_s"),
+            "stereo_balance_db":
+                measurements.get("stereo_balance_db")},
+        "bounce": {"loudness_lufs": bounce.get("loudness_lufs"),
+                   "true_peak_db": bounce.get("true_peak_db")},
+        "accepted": accepted}
+
+
+def audio_health_plan(d):
+    """Plan the audio-health gate for a mix (soundcraft model:
+    command-id, session inspect, audio health and bounce
+    loudness — model + contract only, no code copied).
+
+    ``d`` is a dict: {"film": {"name"}, "mix": {"name",
+    "duration_s", "sample_rate", "channels"}, "measurements":
+    {"loudness_lufs", "true_peak_db", "clipped_samples",
+    "total_samples", "dc_offset", "longest_silence_s",
+    "stereo_balance_db"}, "bounce": {"loudness_lufs",
+    "true_peak_db"}, "accepted": [{"code", "reason"}]}. The
+    film and mix must be named, with a duration over zero, a
+    sample rate of 44100, 48000 or 96000 Hz and 1 (mono) or 2
+    (stereo) channels; the integrated loudness must sit in the
+    -16 to -14 LUFS publish band and the true peak at or below
+    -1.5 dBTP, with no sample clipping; the DC offset must stay
+    within 0.01 and no silence inside the mix may run past 5.0
+    s (past 2.0 s warns); stereo channels must stay within 3
+    dB of each other (mono skips the balance check); and the
+    bounce — the file that actually ships — must carry its own
+    loudness within 0.5 LU of the mix and its own true peak in
+    bounds, or the mix warns that nothing proves the shipped
+    file matches it. Errors block shipping the mix. A finding
+    is waived only when an acceptance names its exact code with
+    a reason; ``audio_health_ready`` is true only when there
+    are no errors AND the film, the mix and the loudness and
+    true-peak measurements are declared AND the bounce is
+    proven — auto checks alone never ship a mix nobody
+    bounced.
+
+    This gate checks the declared contract evidence; it does
+    not run the mix itself. The measurements in the demo are
+    measured off a synthesised stereo mix by a probe, not
+    hand-declared: the probe renders a 2.0 s 48 kHz tone, counts
+    its samples and derives loudness, peak, clipping, DC
+    offset, silence and balance from the samples, so a wrong
+    probe rule is caught by the gate's own loudness and peak
+    tables, not hidden by it. The probe's loudness is an
+    RMS-based estimate with the standard +0.7 dB K-weighting
+    offset for a midband tone, not a full BS.1770 meter.
+    """
+    normalised = _audio_health_normalise(d)
+    findings, waived, complete, bounce_ok = \
+        _audio_health_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "audio_health", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "audio_health_ready": errors == 0 and complete
+        and bounce_ok,
+        "complete": complete,
+        "bounce_ok": bounce_ok})
+    return normalised
+
+
+def audio_health_check(plan):
+    """Validate an :func:`audio_health_plan` dict; findings
+    are re-derived from the stored audio-health dict, never
+    trusted from the plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "audio_health":
+        raise ValueError("not an audio_health_plan dict")
+    findings, waived, complete, bounce_ok = \
+        _audio_health_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "audio_health_ready": errors == 0 and complete
+            and bounce_ok,
+            "complete": complete,
+            "bounce_ok": bounce_ok,
+            "coverage": audio_health_coverage()}
+
+
+def audio_health_report(plan):
+    """Gate result + per-code counts for one audio-health
+    plan."""
+    result = audio_health_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = audio_health_text(plan)
+    return result
+
+
+def audio_health_text(plan):
+    """One-line summary + one line per finding."""
+    result = audio_health_check(plan)
+    lines = ["audio_health: %d error(s), %d warning(s), "
+             "audio_health_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["audio_health_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def audio_health_coverage():
+    """The six audio-health guarantees, all enforced by
+    this gate, plus the honest pipeline coverage behind them:
+    the gate checks that the film and mix are declared with a
+    real duration, sample rate and channel count, that the
+    integrated loudness sits in the -16 to -14 LUFS publish
+    band, that the true peak stays at or below -1.5 dBTP with
+    no sample clipping, that there is no DC offset and no long
+    silence inside the mix, that stereo channels stay balanced
+    within 3 dB, and that the bounce matches the mix loudness
+    within 0.5 LU with its own peak in bounds. It does not
+    measure the mix itself (the loudness, peak, clipping, DC
+    offset, silence and balance numbers are declared
+    measurements — measuring a real render is the film_audio
+    job) and it does not draw anything (turning a mix into
+    frames is the film_pipeline / film_audio job)."""
+    return {"total": len(AUDIO_HEALTH_GUARANTEES),
+            "enforced": len(AUDIO_HEALTH_GUARANTEES),
+            "guarantees": [g[0] for g in AUDIO_HEALTH_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "the film and mix are declared with a "
+                 "real duration, sample rate and channel count"},
+                {"stage": "loudness", "status": "covered",
+                 "note": "integrated loudness sits in the -16 "
+                 "to -14 LUFS publish band"},
+                {"stage": "peak", "status": "covered",
+                 "note": "true peak stays at or below -1.5 dBTP "
+                 "and no sample clips"},
+                {"stage": "clean", "status": "covered",
+                 "note": "no DC offset and no long silence "
+                 "inside the mix"},
+                {"stage": "balance", "status": "covered",
+                 "note": "stereo channels stay balanced within "
+                 "3 dB"},
+                {"stage": "bounce", "status": "covered",
+                 "note": "the bounce matches the mix loudness "
+                 "within 0.5 LU and its own peak stays in "
+                 "bounds"},
+                {"stage": "measure", "status": "new",
+                 "note": "the gate trusts declared measurements; "
+                 "measuring a real render is the film_audio "
+                 "job"},
+                {"stage": "draw", "status": "new",
+                 "note": "the gate checks the audio-health "
+                 "contract only; turning a mix into frames is "
+                 "the film_pipeline / film_audio job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -11220,7 +11748,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      expression_sheet=None,
                      avatar_package=None,
                      viseme_track=None,
-                     project_bible=None):
+                     project_bible=None,
+                     audio_health=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -11652,6 +12181,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
     order, an anchored character, a shot and the checkpoint
     text are declared AND the checkpoint is copyable with a
     next safe step.
+    ``audio_health`` is a dict with a ``plan`` (an
+    :func:`audio_health_plan` dict); when given, the
+    audio-health gate applies: the film and mix are declared
+    with a real duration, sample rate and channel count, the
+    integrated loudness sits in the -16 to -14 LUFS publish
+    band, the true peak stays at or below -1.5 dBTP with no
+    sample clipping, there is no DC offset and no long silence
+    inside the mix, stereo channels stay balanced within 3
+    dB, and the bounce matches the mix loudness within 0.5 LU
+    with its own peak in bounds — ``audio_health_ready`` is
+    true only when there are no errors AND the film, the mix
+    and the loudness and true-peak measurements are declared
+    AND the bounce is proven.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -12202,6 +12744,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if audio_health is not None:
+        bundle = audio_health
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "audio_health must be a dict with a plan")
+        for finding in audio_health_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "audio_health", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -12239,7 +12793,8 @@ def check_report(board, layers=(), shot_tests=None,
                  expression_sheet=None,
                  avatar_package=None,
                  viseme_track=None,
-                 project_bible=None) -> dict:
+                 project_bible=None,
+                 audio_health=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -12292,7 +12847,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 expression_sheet=expression_sheet,
                                 avatar_package=avatar_package,
                                 viseme_track=viseme_track,
-                                project_bible=project_bible)
+                                project_bible=project_bible,
+                                audio_health=audio_health)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
