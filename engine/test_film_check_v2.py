@@ -7872,6 +7872,244 @@ def test_loudnorm_job_constants():
     assert LOUDNORM_JOB_SKIP_TOL_LU == 0.5
 
 
+def _tiled_upscale_good():
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "source": {"name": "frame_0001.png", "width": 180,
+                   "height": 240},
+        "model": {"name": "lanczos-probe", "scale": 2},
+        "tiling": {"tile": 64, "tile_pad": 10, "pre_pad": 0},
+        "output": {"name": "frame_0001_x2.png", "width": 360,
+                   "height": 480},
+        "measured": {"tiles": 12, "seam_max": 0.0,
+                     "uncovered_pixels": 0},
+        "status": "completed", "accepted": []}
+
+
+def _tiled_upscale_bad():
+    d = _tiled_upscale_good()
+    d["model"] = dict(d["model"], name="")
+    d["output"] = dict(d["output"], width=300)
+    d["tiling"] = dict(d["tiling"], tile_pad=40)
+    d["measured"] = {"tiles": 9, "seam_max": 24.0,
+                     "uncovered_pixels": 120}
+    d["status"] = "failed"
+    return d
+
+
+def _tiled_upscale_warn():
+    d = _tiled_upscale_good()
+    d["tiling"] = dict(d["tiling"], tile_pad=4)
+    d["measured"] = dict(d["measured"], seam_max=4.0)
+    return d
+
+
+def test_tiled_upscale_good_ready():
+    from film_check import (tiled_upscale_check,
+                            tiled_upscale_coverage,
+                            tiled_upscale_plan,
+                            tiled_upscale_report,
+                            tiled_upscale_text)
+    plan = tiled_upscale_plan(_tiled_upscale_good())
+    result = tiled_upscale_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["ok"] is True
+    assert result["tiled_upscale_ready"] is True
+    assert result["complete"] is True
+    assert result["output_verified"] is True
+    assert result["expected_tiles"] == 12
+    assert result["expected_output"] == [360, 480]
+    assert tiled_upscale_coverage()["total"] == 6
+    report = tiled_upscale_report(plan)
+    assert report["tiled_upscale_ready"] is True
+    assert report["by_code"] == {}
+    assert "tiled_upscale_ready=True" in \
+        tiled_upscale_text(plan)
+
+
+def test_tiled_upscale_bad_blocks():
+    from film_check import (tiled_upscale_check,
+                            tiled_upscale_plan)
+    plan = tiled_upscale_plan(_tiled_upscale_bad())
+    result = tiled_upscale_check(plan)
+    assert result["errors"] == 7
+    assert result["warnings"] == 0
+    assert result["ok"] is False
+    assert result["tiled_upscale_ready"] is False
+    assert result["complete"] is False
+    assert result["output_verified"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "tiled-upscale-no-model",
+        "tiled-upscale-output-size",
+        "tiled-upscale-tile-count",
+        "tiled-upscale-bad-pad",
+        "tiled-upscale-seam-broken",
+        "tiled-upscale-uncovered-pixels",
+        "tiled-upscale-not-completed"}
+
+
+def test_tiled_upscale_warn_ships_not_ready():
+    from film_check import (tiled_upscale_check,
+                            tiled_upscale_plan)
+    plan = tiled_upscale_plan(_tiled_upscale_warn())
+    result = tiled_upscale_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    assert result["ok"] is True
+    assert result["tiled_upscale_ready"] is False
+    assert result["complete"] is True
+    assert result["output_verified"] is False
+    assert [f["code"] for f in result["findings"]] == [
+        "tiled-upscale-small-pad",
+        "tiled-upscale-seam-visible"]
+
+
+def test_tiled_upscale_whole_frame_small_ready():
+    from film_check import (tiled_upscale_check,
+                            tiled_upscale_plan)
+    d = _tiled_upscale_good()
+    d["tiling"] = {"tile": 0, "tile_pad": 0, "pre_pad": 0}
+    d["measured"] = {"tiles": 1, "seam_max": 0.0,
+                     "uncovered_pixels": 0}
+    result = tiled_upscale_check(tiled_upscale_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["tiled_upscale_ready"] is True
+    assert result["expected_tiles"] == 1
+
+
+def test_tiled_upscale_whole_frame_large_warns():
+    from film_check import (tiled_upscale_check,
+                            tiled_upscale_plan)
+    d = _tiled_upscale_good()
+    d["source"] = {"name": "big.png", "width": 1920,
+                   "height": 1080}
+    d["output"] = {"name": "big_x2.png", "width": 3840,
+                   "height": 2160}
+    d["tiling"] = {"tile": 0, "tile_pad": 0, "pre_pad": 0}
+    d["measured"] = {"tiles": 1, "seam_max": 0.0,
+                     "uncovered_pixels": 0}
+    result = tiled_upscale_check(tiled_upscale_plan(d))
+    assert result["errors"] == 0
+    assert [f["code"] for f in result["findings"]] == [
+        "tiled-upscale-no-tiling-large"]
+
+
+def test_tiled_upscale_bad_scale_and_tile():
+    from film_check import (tiled_upscale_check,
+                            tiled_upscale_plan)
+    d = _tiled_upscale_good()
+    d["model"] = dict(d["model"], scale=8)
+    d["tiling"] = dict(d["tiling"], tile=32)
+    result = tiled_upscale_check(tiled_upscale_plan(d))
+    codes = {f["code"] for f in result["findings"]}
+    assert "tiled-upscale-bad-scale" in codes
+    assert "tiled-upscale-bad-tile" in codes
+    assert result["ok"] is False
+
+
+def test_tiled_upscale_unmeasured_seam_blocks():
+    from film_check import (tiled_upscale_check,
+                            tiled_upscale_plan)
+    d = _tiled_upscale_good()
+    d["measured"] = {"tiles": 12, "seam_max": None,
+                     "uncovered_pixels": None}
+    result = tiled_upscale_check(tiled_upscale_plan(d))
+    assert {f["code"] for f in result["findings"]} == {
+        "tiled-upscale-no-seam-measure",
+        "tiled-upscale-no-coverage-measure"}
+    assert result["complete"] is False
+    assert result["output_verified"] is False
+
+
+def test_tiled_upscale_fractional_scale_geometry():
+    from film_check import (tiled_upscale_check,
+                            tiled_upscale_plan)
+    d = _tiled_upscale_good()
+    d["model"] = dict(d["model"], scale=1.5)
+    d["output"] = dict(d["output"], width=270, height=360)
+    result = tiled_upscale_check(tiled_upscale_plan(d))
+    assert result["errors"] == 0
+    assert result["expected_output"] == [270, 360]
+    assert result["tiled_upscale_ready"] is True
+
+
+def test_tiled_upscale_accepted_waiver():
+    from film_check import (tiled_upscale_check,
+                            tiled_upscale_plan)
+    d = _tiled_upscale_warn()
+    d["accepted"] = [
+        {"code": "tiled-upscale-small-pad",
+         "reason": "flat sky frame, seam measured anyway"},
+        {"code": "tiled-upscale-seam-visible",
+         "reason": "seam sits under the caption band"}]
+    result = tiled_upscale_check(tiled_upscale_plan(d))
+    assert result["warnings"] == 0
+    assert result["waived"] == [
+        "tiled-upscale-small-pad",
+        "tiled-upscale-seam-visible"]
+    # Acceptance never waives the verified-output line.
+    assert result["tiled_upscale_ready"] is False
+
+
+def test_tiled_upscale_accept_unknown_code():
+    from film_check import (tiled_upscale_check,
+                            tiled_upscale_plan)
+    d = _tiled_upscale_good()
+    d["accepted"] = [{"code": "tiled-upscale-nope",
+                      "reason": "because"}]
+    result = tiled_upscale_check(tiled_upscale_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "tiled-upscale-accept-unknown-code"
+
+
+def test_tiled_upscale_rejects_non_plan():
+    from film_check import (tiled_upscale_check,
+                            tiled_upscale_plan)
+    _raises(ValueError, "tiled_upscale must be a dict",
+            tiled_upscale_plan, [1, 2])
+    _raises(ValueError, "not a tiled_upscale_plan dict",
+            tiled_upscale_check, {"kind": "other"})
+
+
+def test_tiled_upscale_wired_into_check_report():
+    from film_check import tiled_upscale_plan
+    good = {"plan": tiled_upscale_plan(_tiled_upscale_good())}
+    report = check_report(_rel_board(), tiled_upscale=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": tiled_upscale_plan(_tiled_upscale_bad())}
+    report = check_report(_rel_board(), tiled_upscale=bad)
+    assert not report["passed"]
+    assert report["errors"] == 7
+    assert all(f["rule"] == "tiled_upscale"
+               for f in report["findings"])
+    _raises(ValueError, "tiled_upscale must be a dict "
+            "with a plan", check_report, _rel_board(),
+            tiled_upscale={"tiles": []})
+
+
+def test_tiled_upscale_constants():
+    from film_check import (TILED_UPSCALE_GUARANTEES,
+                            TILED_UPSCALE_PAD_WARN,
+                            TILED_UPSCALE_SCALE_MAX,
+                            TILED_UPSCALE_SEAM_MAX,
+                            TILED_UPSCALE_SEAM_WARN,
+                            TILED_UPSCALE_STATUSES,
+                            TILED_UPSCALE_TILE_MIN)
+    assert [g[0] for g in TILED_UPSCALE_GUARANTEES] == [
+        "declared", "geometry", "tiling", "overlap",
+        "seams", "output"]
+    assert TILED_UPSCALE_STATUSES == ("completed", "failed")
+    assert TILED_UPSCALE_SCALE_MAX == 4.0
+    assert TILED_UPSCALE_TILE_MIN == 64
+    assert TILED_UPSCALE_PAD_WARN == 8
+    assert TILED_UPSCALE_SEAM_WARN == 2.0
+    assert TILED_UPSCALE_SEAM_MAX == 8.0
+
+
+
 
 if __name__ == "__main__":
     import traceback

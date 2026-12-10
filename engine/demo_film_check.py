@@ -193,6 +193,12 @@ from film_check import (
     loudnorm_job_report,
     loudnorm_job_text,
     LOUDNORM_JOB_GUARANTEES,
+    tiled_upscale_check,
+    tiled_upscale_coverage,
+    tiled_upscale_plan,
+    tiled_upscale_report,
+    tiled_upscale_text,
+    TILED_UPSCALE_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -3485,6 +3491,109 @@ def warn_loudnorm_job():
     d["output"]["measured_lufs"] = round(
         d["target"]["lufs"] - 0.7, 2)
     plan = loudnorm_job_plan(d)
+    return {"plan": plan}
+
+
+def _tiled_upscale_probe():
+    """A 180x240 frame upscaled x2 in 64px tiles with a
+    10px pad, measured by a probe: a synthesised gradient
+    frame with a disc, a diagonal and a box is upscaled
+    whole and tile by tile (each tile borrows its pad
+    from the neighbours, then only its core is pasted),
+    the seam difference is measured on the tile-boundary
+    lines against the whole-frame upscale, and coverage
+    is counted pixel by pixel. Every number in the job
+    record comes from the pixels. Lanczos, not a neural
+    model — the contract is what is being proven."""
+    width, height, scale, tile, pad = 180, 240, 2, 64, 10
+    xs = np.linspace(30, 220, width)[None, :].repeat(height, 0)
+    ys = np.linspace(200, 40, height)[:, None].repeat(width, 1)
+    arr = np.stack([xs, ys, (xs + ys) / 2], axis=2)
+    img = Image.fromarray(arr.astype(np.uint8))
+    draw = ImageDraw.Draw(img)
+    draw.ellipse([50, 70, 130, 150], fill=(220, 60, 60))
+    draw.line([0, height, width, 0], fill=(255, 255, 0),
+              width=3)
+    draw.rectangle([120, 180, 170, 225], outline=(0, 0, 0),
+                   width=3)
+    whole = img.resize((width * scale, height * scale),
+                       Image.LANCZOS)
+    out = Image.new("RGB", (width * scale, height * scale))
+    cover = np.zeros((height * scale, width * scale), bool)
+    tiles = 0
+    for ty in range(0, height, tile):
+        for tx in range(0, width, tile):
+            tiles += 1
+            cx1, cy1 = min(tx + tile, width), min(ty + tile,
+                                                  height)
+            ex0, ey0 = max(tx - pad, 0), max(ty - pad, 0)
+            ex1 = min(cx1 + pad, width)
+            ey1 = min(cy1 + pad, height)
+            crop = img.crop((ex0, ey0, ex1, ey1)).resize(
+                ((ex1 - ex0) * scale, (ey1 - ey0) * scale),
+                Image.LANCZOS)
+            core = crop.crop(((tx - ex0) * scale,
+                              (ty - ey0) * scale,
+                              (cx1 - ex0) * scale,
+                              (cy1 - ey0) * scale))
+            out.paste(core, (tx * scale, ty * scale))
+            cover[ty * scale:cy1 * scale,
+                  tx * scale:cx1 * scale] = True
+    diff = np.abs(np.asarray(out, dtype=int)
+                  - np.asarray(whole, dtype=int))
+    seam = 0
+    for bx in range(tile, width, tile):
+        seam = max(seam, int(diff[:, bx * scale].max()))
+    for by in range(tile, height, tile):
+        seam = max(seam, int(diff[by * scale].max()))
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "source": {"name": "frame_0001.png", "width": width,
+                   "height": height},
+        "model": {"name": "lanczos-probe", "scale": scale},
+        "tiling": {"tile": tile, "tile_pad": pad,
+                   "pre_pad": 0},
+        "output": {"name": "frame_0001_x2.png",
+                   "width": width * scale,
+                   "height": height * scale},
+        "measured": {"tiles": tiles,
+                     "seam_max": float(seam),
+                     "uncovered_pixels": int((~cover).sum())},
+        "status": "completed", "accepted": []}
+
+
+def good_tiled_upscale():
+    """A measured tiled job: 12 tiles, pad 10, seams
+    measured invisible, no pixel uncovered. 0 findings,
+    tiled_upscale_ready=True, SHIPS."""
+    plan = tiled_upscale_plan(_tiled_upscale_probe())
+    return {"plan": plan}
+
+
+def bad_tiled_upscale():
+    """Seven errors: no model named, output not source x
+    scale, a pad over half the tile, 9 tiles measured
+    where 12 are needed, a broken seam, 120 uncovered
+    pixels, and a failed status. BLOCKED."""
+    d = _tiled_upscale_probe()
+    d["model"]["name"] = ""
+    d["output"]["width"] = 300
+    d["tiling"]["tile_pad"] = 40
+    d["measured"] = {"tiles": 9, "seam_max": 24.0,
+                     "uncovered_pixels": 120}
+    d["status"] = "failed"
+    plan = tiled_upscale_plan(d)
+    return {"plan": plan}
+
+
+def warn_tiled_upscale():
+    """Two warnings, still ships: a 4px pad and a seam
+    difference of 4.0 — past the invisible line, so
+    tiled_upscale_ready=False."""
+    d = _tiled_upscale_probe()
+    d["tiling"]["tile_pad"] = 4
+    d["measured"]["seam_max"] = 4.0
+    plan = tiled_upscale_plan(d)
     return {"plan": plan}
 
 
@@ -6796,6 +6905,110 @@ def _draw_loudnorm_job_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: measured, gained, verified.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_tiled_upscale_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no
+    finding on that guarantee, red dot = blocked), then
+    the film, source, model, tiling, measured and
+    readiness lines, then the findings. The good job is
+    measured off a synthesised frame by the probe; the
+    bad panel plants seven errors. Panel height 780
+    fits all seven findings plus the summary line."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h),
+                      (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - tiled, seamed invisible, SHIPS"),
+             (bad, "BAD - 7 tiled-upscale errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = tiled_upscale_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s, source: %s %sx%s"
+                            % (plan["film"]["name"]
+                               or "unnamed",
+                               plan["source"]["name"]
+                               or "unnamed",
+                               plan["source"]["width"],
+                               plan["source"]["height"]), 62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in TILED_UPSCALE_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        m = plan["measured"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "model: %s x%s, tile %s pad %s pre_pad %s"
+                   % (plan["model"]["name"] or "unnamed",
+                      plan["model"]["scale"],
+                      plan["tiling"]["tile"],
+                      plan["tiling"]["tile_pad"],
+                      plan["tiling"]["pre_pad"]), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "output: %sx%s (expected %s), status %s"
+                   % (plan["output"]["width"],
+                      plan["output"]["height"],
+                      result["expected_output"],
+                      plan["status"]), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "measured: %s tiles (expected %s), seam "
+                   "%s, uncovered %s"
+                   % (m["tiles"], result["expected_tiles"],
+                      m["seam_max"], m["uncovered_pixels"]),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "tiled_upscale_ready=%s"
+               % result["tiled_upscale_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small,
+                        (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"]
+                      else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: covered, seamed, exact size.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -10431,6 +10644,82 @@ def main():
     ln_sheet_path = os.path.join(
         OUT_DIR, "film_loudnorm_job_sheet.png")
     ln_sheet.save(ln_sheet_path)
+    # Section 53: the tiled-upscale gate (Real-ESRGAN
+    # model) — the film, source and model are declared,
+    # the output is exactly source x scale, the measured
+    # tiles are the ceil-division count, the tile pad is
+    # sane, the seams were measured invisible, no pixel
+    # is uncovered, and the job completed. The good job
+    # is measured off a synthesised frame by the probe
+    # (a real tiled Lanczos upscale); the bad one plants
+    # seven errors; a third case ships with two warnings
+    # — a 4px pad and a visible seam.
+    tu_good = good_tiled_upscale()
+    tu_bad = bad_tiled_upscale()
+    tu_warn = warn_tiled_upscale()
+    print(tiled_upscale_text(tu_good["plan"]))
+    print()
+    print(tiled_upscale_text(tu_bad["plan"]))
+    print()
+    print(tiled_upscale_text(tu_warn["plan"]))
+    tu_good_result = tiled_upscale_check(tu_good["plan"])
+    assert tu_good_result["ok"] is True
+    assert tu_good_result["warnings"] == 0
+    assert tu_good_result["tiled_upscale_ready"] is True
+    assert tu_good_result["complete"] is True
+    assert tu_good_result["output_verified"] is True
+    assert tu_good_result["expected_tiles"] == 12
+    assert tu_good_result["expected_output"] == [360, 480]
+    assert (tu_good_result["coverage"]["total"],
+            tu_good_result["coverage"]["enforced"]) == (6, 6)
+    tu_bad_result = tiled_upscale_check(tu_bad["plan"])
+    assert tu_bad_result["errors"] == 7
+    assert tu_bad_result["warnings"] == 0
+    assert tu_bad_result["tiled_upscale_ready"] is False
+    assert tu_bad_result["complete"] is False
+    assert tu_bad_result["output_verified"] is False
+    assert {f["code"] for f in tu_bad_result["findings"]} == {
+        "tiled-upscale-no-model",
+        "tiled-upscale-output-size",
+        "tiled-upscale-tile-count",
+        "tiled-upscale-bad-pad",
+        "tiled-upscale-seam-broken",
+        "tiled-upscale-uncovered-pixels",
+        "tiled-upscale-not-completed"}
+    tu_warn_result = tiled_upscale_check(tu_warn["plan"])
+    assert tu_warn_result["ok"] is True
+    assert tu_warn_result["warnings"] == 2
+    assert tu_warn_result["tiled_upscale_ready"] is False
+    assert tu_warn_result["complete"] is True
+    assert tu_warn_result["output_verified"] is False
+    assert tu_warn_result["waived"] == []
+    assert [f["code"] for f in tu_warn_result["findings"]] == [
+        "tiled-upscale-small-pad",
+        "tiled-upscale-seam-visible"]
+    tu_wired = check_report(board, layers,
+                            tiled_upscale=tu_good)
+    assert tu_wired["passed"] and tu_wired["errors"] == 0
+    tu_wired_bad = check_report(board, layers,
+                                tiled_upscale=tu_bad)
+    assert not tu_wired_bad["passed"] \
+        and tu_wired_bad["errors"] == 7
+    assert all(f["rule"] == "tiled_upscale"
+               for f in tu_wired_bad["findings"])
+    tu_reports = {
+        "good": tiled_upscale_report(tu_good["plan"]),
+        "bad": tiled_upscale_report(tu_bad["plan"]),
+        "warn": tiled_upscale_report(tu_warn["plan"]),
+    }
+    tu_report_path = os.path.join(
+        OUT_DIR, "film_tiled_upscale_report.json")
+    with open(tu_report_path, "w", encoding="utf-8") as fh:
+        json.dump(tu_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("tiled_upscale report:", tu_report_path)
+    tu_sheet = _draw_tiled_upscale_sheet(tu_good, tu_bad)
+    tu_sheet_path = os.path.join(
+        OUT_DIR, "film_tiled_upscale_sheet.png")
+    tu_sheet.save(tu_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -10522,7 +10811,9 @@ def main():
                  wa_report_path,
                  wa_sheet_path,
                  ln_report_path,
-                 ln_sheet_path):
+                 ln_sheet_path,
+                 tu_report_path,
+                 tu_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

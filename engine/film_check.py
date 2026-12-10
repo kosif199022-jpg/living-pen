@@ -469,6 +469,22 @@ __all__ = [
     "LOUDNORM_JOB_GAIN_TOL_DB",
     "LOUDNORM_JOB_GAIN_WARN_DB",
     "LOUDNORM_JOB_PEAK_TOL_DB",
+    # tiled-upscale gate (Real-ESRGAN model, 2026-12-10).
+    "tiled_upscale_plan",
+    "tiled_upscale_check",
+    "tiled_upscale_report",
+    "tiled_upscale_text",
+    "tiled_upscale_coverage",
+    "TILED_UPSCALE_GUARANTEES",
+    "TILED_UPSCALE_STATUSES",
+    "TILED_UPSCALE_SCALE_MAX",
+    "TILED_UPSCALE_TILE_MIN",
+    "TILED_UPSCALE_PAD_WARN",
+    "TILED_UPSCALE_PRE_PAD_MAX",
+    "TILED_UPSCALE_SEAM_WARN",
+    "TILED_UPSCALE_SEAM_MAX",
+    "TILED_UPSCALE_LARGE_SOURCE",
+    "TILED_UPSCALE_TILE_OUT_WARN",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -12896,6 +12912,467 @@ def loudnorm_job_coverage():
                  "silence, balance) is audio_health"}]}
 
 
+# --- tiled-upscale gate (Real-ESRGAN model, from scratch) -------
+# A tiled upscale job is shippable only when it proves itself:
+# the film, source and model are declared; the output geometry
+# is exactly source x scale; the tiling actually covers the
+# frame (the measured tile count is the ceil-division count,
+# no pixel left uncovered); the tile pad (the overlap each
+# tile borrows from its neighbours, Real-ESRGAN's tile_pad)
+# is present but never half the tile; the seams where tiles
+# meet were measured against a whole-frame upscale and stay
+# invisible; and the status says the job completed.
+# Real-ESRGAN's tile / tile_pad / pre_pad / outscale idea, as
+# a contract: model + contract only, no code copied (BSD-3,
+# STUDIED 355). Distinct from film_composite's resolution
+# plan (never upscales a master): this gate judges an
+# upscale job record before the enlarged frame is trusted.
+TILED_UPSCALE_GUARANTEES = (
+    ("declared", "the film, source frame and upscale model "
+     "are declared"),
+    ("geometry", "the output is exactly source size times "
+     "the scale"),
+    ("tiling", "the tiles cover the whole frame, counted "
+     "by ceil division"),
+    ("overlap", "each tile borrows a sane pad from its "
+     "neighbours"),
+    ("seams", "the tile seams were measured and stay "
+     "invisible"),
+    ("output", "no pixel is uncovered and the job "
+     "completed"),
+)
+
+TILED_UPSCALE_STATUSES = ("completed", "failed")
+# Netscale beyond this hallucinates more than it restores.
+TILED_UPSCALE_SCALE_MAX = 4.0
+# A tile smaller than this spends its life on pad overhead.
+TILED_UPSCALE_TILE_MIN = 64
+# Below this pad the seam has nothing to blend with (warns);
+# at half the tile the pad is the tile (blocks).
+TILED_UPSCALE_PAD_WARN = 8
+TILED_UPSCALE_PRE_PAD_MAX = 64
+# Seam difference vs a whole-frame upscale, in 0..255 units:
+# invisible at or below the warn line, broken past the max.
+TILED_UPSCALE_SEAM_WARN = 2.0
+TILED_UPSCALE_SEAM_MAX = 8.0
+# Whole-frame (tile=0) past this source size risks the
+# memory wall tiling exists to avoid: it warns.
+TILED_UPSCALE_LARGE_SOURCE = 1024
+# One upscaled tile wider than this defeats the tiling.
+TILED_UPSCALE_TILE_OUT_WARN = 2048
+
+
+def _tiled_upscale_num(value):
+    """A JSON number as a float, or None for anything else."""
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _tiled_upscale_raw_findings(d):
+    """Raw findings before acceptance, plus completeness,
+    whether the output is verified (tiles counted, seams
+    invisible, nothing uncovered, geometry exact), the
+    expected tile count and the expected output size."""
+    import math as _math
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+
+    def sub(key):
+        value = d.get(key)
+        return value if isinstance(value, dict) else {}
+
+    film, source, model = sub("film"), sub("source"), sub("model")
+    tiling, output, measured = (sub("tiling"), sub("output"),
+                                sub("measured"))
+    film_ok = bool(str(film.get("name", "") or "").strip())
+    if not film_ok:
+        add("tiled-upscale-no-film", "error",
+            "no film name is declared",
+            "name the film this upscale belongs to", "declared")
+    source_ok = bool(str(source.get("name", "") or "").strip())
+    if not source_ok:
+        add("tiled-upscale-no-source", "error",
+            "no source frame is declared",
+            "name the frame being upscaled", "declared")
+    sw = _tiled_upscale_num(source.get("width"))
+    sh = _tiled_upscale_num(source.get("height"))
+    size_ok = bool(sw and sh and sw > 0 and sh > 0
+                   and sw == int(sw) and sh == int(sh))
+    if not size_ok:
+        add("tiled-upscale-bad-source-size", "error",
+            "source size %sx%s is not a positive whole size"
+            % (source.get("width"), source.get("height")),
+            "declare the source width and height in pixels",
+            "declared")
+    model_ok = bool(str(model.get("name", "") or "").strip())
+    if not model_ok:
+        add("tiled-upscale-no-model", "error",
+            "no upscale model is declared",
+            "name the model (or the local resampler) that ran",
+            "declared")
+    scale = _tiled_upscale_num(model.get("scale"))
+    scale_ok = bool(scale and 1.0 < scale
+                    <= TILED_UPSCALE_SCALE_MAX)
+    if not scale_ok:
+        add("tiled-upscale-bad-scale", "error",
+            "scale %s is outside 1..%s"
+            % (model.get("scale"), TILED_UPSCALE_SCALE_MAX),
+            "upscale by more than 1 and at most %s"
+            % TILED_UPSCALE_SCALE_MAX, "geometry")
+    expected_out = None
+    geometry_ok = False
+    if size_ok and scale_ok:
+        expected_out = [int(round(sw * scale)),
+                        int(round(sh * scale))]
+        ow = _tiled_upscale_num(output.get("width"))
+        oh = _tiled_upscale_num(output.get("height"))
+        geometry_ok = bool(ow == expected_out[0]
+                           and oh == expected_out[1])
+        if not geometry_ok:
+            add("tiled-upscale-output-size", "error",
+                "output %sx%s is not source x scale %sx%s"
+                % (output.get("width"), output.get("height"),
+                   expected_out[0], expected_out[1]),
+                "the shipped frame must be exactly source "
+                "times scale", "geometry")
+    tile = _tiled_upscale_num(tiling.get("tile"))
+    tile_ok = bool(tile is not None and tile >= 0
+                   and tile == int(tile)
+                   and (tile == 0
+                        or tile >= TILED_UPSCALE_TILE_MIN))
+    if not tile_ok:
+        add("tiled-upscale-bad-tile", "error",
+            "tile %s is not 0 (whole frame) or at least %d"
+            % (tiling.get("tile"), TILED_UPSCALE_TILE_MIN),
+            "tile at %d or more, or 0 for a whole-frame job"
+            % TILED_UPSCALE_TILE_MIN, "tiling")
+    expected_tiles = None
+    tiles_ok = False
+    if size_ok and tile_ok:
+        if tile == 0:
+            expected_tiles = 1
+            if max(sw, sh) > TILED_UPSCALE_LARGE_SOURCE:
+                add("tiled-upscale-no-tiling-large", "warning",
+                    "whole-frame upscale of a %dx%d source "
+                    "risks the memory wall" % (sw, sh),
+                    "tile large sources; that is what tiling "
+                    "is for", "tiling")
+        else:
+            expected_tiles = int(_math.ceil(sw / tile)
+                                 * _math.ceil(sh / tile))
+            if scale_ok and tile * scale \
+                    > TILED_UPSCALE_TILE_OUT_WARN:
+                add("tiled-upscale-tile-output-large", "warning",
+                    "one tile upscales to %d px wide, past %d"
+                    % (tile * scale,
+                       TILED_UPSCALE_TILE_OUT_WARN),
+                    "smaller tiles keep the memory win",
+                    "tiling")
+        tiles = _tiled_upscale_num(measured.get("tiles"))
+        tiles_ok = bool(tiles is not None
+                        and tiles == expected_tiles)
+        if not tiles_ok:
+            add("tiled-upscale-tile-count", "error",
+                "measured %s tiles, the frame needs %d"
+                % (measured.get("tiles"), expected_tiles),
+                "every ceil-division tile must actually run",
+                "tiling")
+    pad = _tiled_upscale_num(tiling.get("tile_pad"))
+    pre_pad = _tiled_upscale_num(tiling.get("pre_pad"))
+    pad_ok = bool(pad is not None and pad >= 0
+                  and pad == int(pad)
+                  and pre_pad is not None and pre_pad >= 0
+                  and pre_pad <= TILED_UPSCALE_PRE_PAD_MAX
+                  and (not tile_ok or tile == 0
+                       or pad * 2 < tile))
+    if not pad_ok:
+        add("tiled-upscale-bad-pad", "error",
+            "tile_pad %s / pre_pad %s is not a sane overlap "
+            "for tile %s" % (tiling.get("tile_pad"),
+                             tiling.get("pre_pad"),
+                             tiling.get("tile")),
+            "pad at least 0 and under half the tile; "
+            "pre_pad at most %d" % TILED_UPSCALE_PRE_PAD_MAX,
+            "overlap")
+    elif tile_ok and tile > 0 and pad < TILED_UPSCALE_PAD_WARN:
+        add("tiled-upscale-small-pad", "warning",
+            "tile_pad %d leaves the seam almost nothing to "
+            "blend with" % pad,
+            "pad %d or more hides the seam"
+            % TILED_UPSCALE_PAD_WARN, "overlap")
+    seam = _tiled_upscale_num(measured.get("seam_max"))
+    seam_ok = bool(seam is not None and 0 <= seam
+                   <= TILED_UPSCALE_SEAM_WARN)
+    if seam is None or seam < 0:
+        add("tiled-upscale-no-seam-measure", "error",
+            "the tile seams were never measured",
+            "measure the seam against a whole-frame upscale",
+            "seams")
+    elif seam > TILED_UPSCALE_SEAM_MAX:
+        add("tiled-upscale-seam-broken", "error",
+            "seam difference %.2f is past %.1f: the tile "
+            "grid shows" % (seam, TILED_UPSCALE_SEAM_MAX),
+            "more pad, or a model that respects its borders",
+            "seams")
+    elif seam > TILED_UPSCALE_SEAM_WARN:
+        add("tiled-upscale-seam-visible", "warning",
+            "seam difference %.2f is past the invisible "
+            "line %.1f" % (seam, TILED_UPSCALE_SEAM_WARN),
+            "more pad usually closes the seam", "seams")
+    uncovered = _tiled_upscale_num(
+        measured.get("uncovered_pixels"))
+    uncovered_ok = bool(uncovered is not None
+                        and uncovered == 0)
+    if uncovered is None:
+        add("tiled-upscale-no-coverage-measure", "error",
+            "pixel coverage was never measured",
+            "count the output pixels no tile wrote", "output")
+    elif uncovered != 0:
+        add("tiled-upscale-uncovered-pixels", "error",
+            "%d output pixels were written by no tile"
+            % uncovered,
+            "the tiles must tile: no gaps, no leftovers",
+            "output")
+    status = d.get("status")
+    status_ok = status in TILED_UPSCALE_STATUSES
+    if not status_ok:
+        add("tiled-upscale-bad-status", "error",
+            "status %r is not one of %s"
+            % (status, TILED_UPSCALE_STATUSES),
+            "report completed or failed, honestly", "output")
+    elif status != "completed":
+        add("tiled-upscale-not-completed", "error",
+            "the upscale job did not complete",
+            "a failed job ships nothing", "output")
+    complete = bool(film_ok and source_ok and size_ok
+                    and model_ok and scale_ok and tile_ok
+                    and pad_ok and seam is not None
+                    and uncovered is not None and status_ok)
+    verified = bool(geometry_ok and tiles_ok and seam_ok
+                    and uncovered_ok
+                    and status == "completed")
+    return findings, complete, verified, expected_tiles, \
+        expected_out
+
+
+def _tiled_upscale_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; acceptance never waives completeness or the
+    verified-output line."""
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("tiled-upscale-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code "
+                "and a reason")
+        elif code not in raw_codes:
+            add("tiled-upscale-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "job" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _tiled_upscale_evaluate(d):
+    raw, complete, verified, tiles, out = \
+        _tiled_upscale_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _tiled_upscale_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, tiles, out
+
+
+def _tiled_upscale_findings(d):
+    return _tiled_upscale_evaluate(d)[0]
+
+
+def _tiled_upscale_normalise(d):
+    """Normalise a raw tiled-upscale dict into the plan's
+    stored shape; findings are computed from this shape."""
+    if not isinstance(d, dict):
+        raise ValueError("tiled_upscale must be a dict")
+
+    def sub(key, fields):
+        value = d.get(key)
+        value = value if isinstance(value, dict) else {}
+        return {f: value.get(f) for f in fields}
+
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {
+        "film": sub("film", ("name",)),
+        "source": sub("source", ("name", "width", "height")),
+        "model": sub("model", ("name", "scale")),
+        "tiling": sub("tiling", ("tile", "tile_pad",
+                                 "pre_pad")),
+        "output": sub("output", ("name", "width", "height")),
+        "measured": sub("measured", ("tiles", "seam_max",
+                                     "uncovered_pixels")),
+        "status": d.get("status"),
+        "accepted": accepted}
+
+
+def tiled_upscale_plan(d):
+    """Plan the tiled-upscale gate for one upscale job
+    (Real-ESRGAN model: tile / tile_pad / pre_pad /
+    outscale — model + contract only, no code copied).
+
+    ``d`` is a dict: {"film": {"name"}, "source": {"name",
+    "width", "height"}, "model": {"name", "scale"},
+    "tiling": {"tile", "tile_pad", "pre_pad"}, "output":
+    {"name", "width", "height"}, "measured": {"tiles",
+    "seam_max", "uncovered_pixels"}, "status":
+    "completed"|"failed", "accepted": [{"code", "reason"}]}.
+    The output must be exactly source x scale (scale in
+    1..4); tile is 0 (whole frame, warns on large sources)
+    or at least 64; the measured tile count must be the
+    ceil-division count; tile_pad must stay under half the
+    tile (under 8 warns); the seam difference against a
+    whole-frame upscale must be measured (past 2.0 warns,
+    past 8.0 blocks); no output pixel may be uncovered;
+    and the job must have completed.
+    ``tiled_upscale_ready`` needs zero errors AND
+    completeness AND a verified output (exact geometry,
+    counted tiles, invisible seams, full coverage).
+
+    This gate checks the declared job record; it does not
+    run a model itself. The demo job is measured off a
+    synthesised frame by a probe — a real tiled Lanczos
+    upscale with pad borrowing, seams measured against the
+    whole-frame upscale — not a neural model.
+    """
+    normalised = _tiled_upscale_normalise(d)
+    findings, waived, complete, verified, tiles, out = \
+        _tiled_upscale_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "tiled_upscale", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "tiled_upscale_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "output_verified": verified,
+        "expected_tiles": tiles,
+        "expected_output": out})
+    return normalised
+
+
+def tiled_upscale_check(plan):
+    """Validate a :func:`tiled_upscale_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "tiled_upscale":
+        raise ValueError("not a tiled_upscale_plan dict")
+    findings, waived, complete, verified, tiles, out = \
+        _tiled_upscale_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "tiled_upscale_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "output_verified": verified,
+            "expected_tiles": tiles,
+            "expected_output": out,
+            "coverage": tiled_upscale_coverage()}
+
+
+def tiled_upscale_report(plan):
+    """Gate result + per-code counts for one upscale job."""
+    result = tiled_upscale_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = tiled_upscale_text(plan)
+    return result
+
+
+def tiled_upscale_text(plan):
+    """One-line summary + one line per finding."""
+    result = tiled_upscale_check(plan)
+    lines = ["tiled_upscale: %d error(s), %d warning(s), "
+             "tiled_upscale_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["tiled_upscale_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def tiled_upscale_coverage():
+    """The six tiled-upscale guarantees, all enforced, plus
+    the honest pipeline coverage behind them: the gate
+    checks the declared model, the exact output geometry,
+    the ceil-division tile count, the pad overlap, the
+    measured seams and the pixel coverage. It does not run
+    a neural model and it does not judge whether the
+    upscale looks good — only that the job record proves
+    the frame was covered, seamed invisibly and shipped
+    at the promised size."""
+    return {"total": len(TILED_UPSCALE_GUARANTEES),
+            "enforced": len(TILED_UPSCALE_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in TILED_UPSCALE_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, source frame and model "
+                 "declared"},
+                {"stage": "geometry", "status": "covered",
+                 "note": "output is exactly source x scale"},
+                {"stage": "tiling", "status": "covered",
+                 "note": "measured tiles = ceil-division "
+                 "count"},
+                {"stage": "overlap", "status": "covered",
+                 "note": "tile_pad present, under half "
+                 "the tile"},
+                {"stage": "seams", "status": "covered",
+                 "note": "seam measured against whole-frame "
+                 "upscale"},
+                {"stage": "output", "status": "covered",
+                 "note": "no uncovered pixels, job "
+                 "completed"},
+                {"stage": "run", "status": "new",
+                 "note": "the gate trusts the job record; "
+                 "running a model is the upscaler's job"},
+                {"stage": "look", "status": "new",
+                 "note": "whether the upscale looks good "
+                 "is a human / critic call"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -12931,7 +13408,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      project_bible=None,
                      audio_health=None,
                      word_alignment=None,
-                     loudnorm_job=None):
+                     loudnorm_job=None,
+                     tiled_upscale=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -13400,6 +13878,16 @@ def check_storyboard(board, layers=(), shot_tests=None,
     matches the mode — ``loudnorm_job_ready`` is true only
     when there are no errors AND the job is complete AND
     the output is verified.
+    ``tiled_upscale`` is a dict with a ``plan`` (a
+    :func:`tiled_upscale_plan` dict); when given, the
+    tiled-upscale gate applies: the film, source and model
+    are declared, the output is exactly source x scale,
+    the measured tiles are the ceil-division count, the
+    tile pad is sane, the seams were measured invisible,
+    no pixel is uncovered, and the job completed —
+    ``tiled_upscale_ready`` is true only when there are
+    no errors AND the job is complete AND the output is
+    verified.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -13986,6 +14474,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if tiled_upscale is not None:
+        bundle = tiled_upscale
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "tiled_upscale must be a dict with a plan")
+        for finding in tiled_upscale_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "tiled_upscale", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -14026,7 +14526,8 @@ def check_report(board, layers=(), shot_tests=None,
                  project_bible=None,
                  audio_health=None,
                  word_alignment=None,
-                 loudnorm_job=None) -> dict:
+                 loudnorm_job=None,
+                 tiled_upscale=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -14082,7 +14583,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 project_bible=project_bible,
                                 audio_health=audio_health,
                                 word_alignment=word_alignment,
-                                loudnorm_job=loudnorm_job)
+                                loudnorm_job=loudnorm_job,
+                                tiled_upscale=tiled_upscale)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
