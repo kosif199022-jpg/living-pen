@@ -485,6 +485,26 @@ __all__ = [
     "TILED_UPSCALE_SEAM_MAX",
     "TILED_UPSCALE_LARGE_SOURCE",
     "TILED_UPSCALE_TILE_OUT_WARN",
+    # palette gate (color-analysis-tool model, 2026-12-10).
+    "palette_plan",
+    "palette_check",
+    "palette_report",
+    "palette_text",
+    "palette_coverage",
+    "palette_oklab",
+    "PALETTE_GUARANTEES",
+    "PALETTE_ROLES",
+    "PALETTE_MIN_COLORS",
+    "PALETTE_MAX_COLORS",
+    "PALETTE_SHARE_TOL",
+    "PALETTE_DISTINCT_MIN",
+    "PALETTE_DISTINCT_WARN",
+    "PALETTE_TEXT_CONTRAST_MIN",
+    "PALETTE_ACCENT_CONTRAST_MIN",
+    "PALETTE_SPREAD_MIN",
+    "PALETTE_SPREAD_WARN",
+    "PALETTE_MEASURED_WARN",
+    "PALETTE_MEASURED_MAX",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -13373,6 +13393,472 @@ def tiled_upscale_coverage():
                  "is a human / critic call"}]}
 
 
+# --- palette gate (color-analysis-tool model, from scratch) -------
+# A palette is shippable only when it proves itself in OKLab:
+# film and palette declared; 3-8 named colours with valid hex,
+# known roles (background, text and accent all present) and
+# shares summing to 1; every pair perceptually distinct in
+# OKLab (closest pair under 0.06 blocks, under 0.10 warns);
+# text on background clears WCAG 4.5:1 and accent on
+# background clears 3:1 (reusing contrast_ratio); the OKLab
+# lightness spread is wide enough to read as hierarchy; and
+# the measured shares from the actual frame match the declared
+# shares (past 0.03 warns, past 0.06 blocks) — a palette on
+# paper that the frame does not use ships nothing.
+# color-analysis-tool's OKLab palette + contrast idea, as a
+# contract: model + contract only, no code copied (MIT,
+# STUDIED 362). Distinct from design_v23 harmony palettes
+# (generates palettes) and the low_contrast storyboard rule
+# (one text layer): this gate judges a whole declared palette
+# against the frame that claims to use it.
+PALETTE_GUARANTEES = (
+    ("declared", "the film and palette are declared"),
+    ("roles", "3-8 colours, background/text/accent present"),
+    ("shares", "declared shares are positive and sum to 1"),
+    ("distinct", "every pair is distinct in OKLab"),
+    ("contrast", "text and accent clear contrast on background"),
+    ("measured", "measured frame shares match the palette"),
+)
+
+PALETTE_ROLES = ("background", "text", "accent", "secondary",
+                 "highlight")
+PALETTE_MIN_COLORS = 3
+PALETTE_MAX_COLORS = 8
+PALETTE_SHARE_TOL = 0.02
+PALETTE_DISTINCT_MIN = 0.06
+PALETTE_DISTINCT_WARN = 0.10
+PALETTE_TEXT_CONTRAST_MIN = 4.5
+PALETTE_ACCENT_CONTRAST_MIN = 3.0
+PALETTE_SPREAD_MIN = 0.30
+PALETTE_SPREAD_WARN = 0.45
+PALETTE_MEASURED_WARN = 0.03
+PALETTE_MEASURED_MAX = 0.06
+
+
+def palette_oklab(hex_color):
+    """sRGB ``#RRGGBB`` to OKLab (L, a, b), Bjorn Ottosson's
+    matrices; raises ValueError on a bad hex string."""
+    r, g, b = _parse_hex(hex_color)
+
+    def lin(v):
+        s = v / 255.0
+        return s / 12.92 if s <= 0.04045 \
+            else ((s + 0.055) / 1.055) ** 2.4
+
+    r, g, b = lin(r), lin(g), lin(b)
+    l = 0.4122214708 * r + 0.5363325363 * g \
+        + 0.0514459929 * b
+    m = 0.2119034982 * r + 0.6806995451 * g \
+        + 0.1073969566 * b
+    s = 0.0883024619 * r + 0.2817188376 * g \
+        + 0.6299787005 * b
+    l, m, s = l ** (1 / 3), m ** (1 / 3), s ** (1 / 3)
+    return (0.2104542553 * l + 0.7936177850 * m
+            - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m
+            + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m
+            - 0.8086757660 * s)
+
+
+def _palette_num(value):
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _palette_colors(d):
+    palette = d.get("palette") if isinstance(d, dict) else None
+    colors = palette.get("colors") \
+        if isinstance(palette, dict) else None
+    if not isinstance(colors, list):
+        return []
+    return [c if isinstance(c, dict) else {} for c in colors]
+
+
+def _palette_raw_findings(d):
+    """Raw findings, completeness, verified flag, and the
+    measured facts (closest OKLab pair, contrasts, spread,
+    worst measured deviation)."""
+    import math as _math
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    palette = d.get("palette") \
+        if isinstance(d.get("palette"), dict) else {}
+    measured = d.get("measured") \
+        if isinstance(d.get("measured"), dict) else {}
+    film_ok = bool(str(film.get("name", "") or "").strip())
+    if not film_ok:
+        add("palette-no-film", "error",
+            "no film name is declared",
+            "name the film this palette belongs to", "declared")
+    name_ok = bool(str(palette.get("name", "") or "").strip())
+    if not name_ok:
+        add("palette-no-name", "error",
+            "no palette name is declared",
+            "name the palette so frames can cite it", "declared")
+    colors = _palette_colors(d)
+    count_ok = PALETTE_MIN_COLORS <= len(colors) \
+        <= PALETTE_MAX_COLORS
+    if not count_ok:
+        add("palette-color-count", "error",
+            "%d colours, a palette carries %d-%d"
+            % (len(colors), PALETTE_MIN_COLORS,
+               PALETTE_MAX_COLORS),
+            "declare %d-%d colours" % (PALETTE_MIN_COLORS,
+                                       PALETTE_MAX_COLORS),
+            "roles")
+    names = [str(c.get("name", "") or "").strip()
+             for c in colors]
+    names_ok = bool(colors) and all(names) \
+        and len(set(names)) == len(names)
+    if colors and not names_ok:
+        add("palette-color-names", "error",
+            "colour names are missing or duplicated: %s"
+            % (names,),
+            "give every colour one unique name", "roles")
+    roles = [c.get("role") for c in colors]
+    roles_ok = all(r in PALETTE_ROLES for r in roles) \
+        and all(r in roles for r in
+                ("background", "text", "accent"))
+    if colors and not roles_ok:
+        add("palette-roles", "error",
+            "roles %s miss background/text/accent or carry "
+            "an unknown role" % (roles,),
+            "roles come from %s with background, text and "
+            "accent present" % (PALETTE_ROLES,), "roles")
+    labs = {}
+    hex_ok = bool(colors)
+    for c, name in zip(colors, names):
+        try:
+            labs[name] = palette_oklab(c.get("hex"))
+        except (ValueError, TypeError, AttributeError):
+            hex_ok = False
+    if colors and not hex_ok:
+        add("palette-bad-hex", "error",
+            "a colour hex is not #RRGGBB: %s"
+            % ([c.get("hex") for c in colors],),
+            "declare every colour as #RRGGBB", "roles")
+    shares = [_palette_num(c.get("share")) for c in colors]
+    shares_ok = bool(colors) and all(
+        s is not None and 0 < s <= 1 for s in shares) \
+        and abs(sum(s for s in shares if s is not None) - 1.0) \
+        <= PALETTE_SHARE_TOL
+    if colors and not shares_ok:
+        add("palette-shares", "error",
+            "shares %s are not positive parts of 1"
+            % (shares,),
+            "shares must be positive and sum to 1", "shares")
+    closest = None
+    distinct_ok = False
+    if hex_ok and names_ok and len(colors) >= 2:
+        pairs = []
+        for i in range(len(names)):
+            for j in range(i + 1, len(names)):
+                a, b = labs[names[i]], labs[names[j]]
+                dist = _math.sqrt(sum((x - y) ** 2
+                                      for x, y in zip(a, b)))
+                pairs.append((dist, names[i], names[j]))
+        closest = min(pairs)
+        distinct_ok = closest[0] >= PALETTE_DISTINCT_WARN
+        if closest[0] < PALETTE_DISTINCT_MIN:
+            add("palette-colors-too-close", "error",
+                "%s and %s are %.3f apart in OKLab, under "
+                "%.2f: one colour wearing two names"
+                % (closest[1], closest[2], closest[0],
+                   PALETTE_DISTINCT_MIN),
+                "merge them or move one until the eye can "
+                "tell them apart", "distinct")
+        elif closest[0] < PALETTE_DISTINCT_WARN:
+            add("palette-colors-close", "warning",
+                "%s and %s are only %.3f apart in OKLab"
+                % (closest[1], closest[2], closest[0]),
+                "%.2f or more reads as two colours"
+                % PALETTE_DISTINCT_WARN, "distinct")
+    by_role = {}
+    for c in colors:
+        by_role.setdefault(c.get("role"), c)
+    contrasts = {}
+    contrast_ok = False
+    if hex_ok and all(r in by_role for r in
+                      ("background", "text", "accent")):
+        bg = by_role["background"]["hex"]
+        contrasts["text"] = contrast_ratio(
+            by_role["text"]["hex"], bg)
+        contrasts["accent"] = contrast_ratio(
+            by_role["accent"]["hex"], bg)
+        contrast_ok = contrasts["text"] \
+            >= PALETTE_TEXT_CONTRAST_MIN \
+            and contrasts["accent"] \
+            >= PALETTE_ACCENT_CONTRAST_MIN
+        if contrasts["text"] < PALETTE_TEXT_CONTRAST_MIN:
+            add("palette-text-contrast", "error",
+                "text on background is %.2f:1, under %.1f:1"
+                % (contrasts["text"],
+                   PALETTE_TEXT_CONTRAST_MIN),
+                "lighten the text or darken the background",
+                "contrast")
+        if contrasts["accent"] < PALETTE_ACCENT_CONTRAST_MIN:
+            add("palette-accent-contrast", "error",
+                "accent on background is %.2f:1, under %.1f:1"
+                % (contrasts["accent"],
+                   PALETTE_ACCENT_CONTRAST_MIN),
+                "the accent must survive on the background",
+                "contrast")
+    spread = None
+    spread_ok = False
+    if hex_ok and labs:
+        lightness = [lab[0] for lab in labs.values()]
+        spread = max(lightness) - min(lightness)
+        spread_ok = spread >= PALETTE_SPREAD_WARN
+        if spread < PALETTE_SPREAD_MIN:
+            add("palette-flat-lightness", "error",
+                "OKLab lightness spread %.3f is under %.2f: "
+                "no hierarchy" % (spread, PALETTE_SPREAD_MIN),
+                "a palette needs a dark and a light end",
+                "contrast")
+        elif spread < PALETTE_SPREAD_WARN:
+            add("palette-narrow-lightness", "warning",
+                "OKLab lightness spread %.3f is narrow"
+                % spread,
+                "%.2f or more reads as hierarchy"
+                % PALETTE_SPREAD_WARN, "contrast")
+    worst_dev = None
+    measured_ok = False
+    measured_present = bool(names) and all(
+        _palette_num(measured.get(n)) is not None
+        for n in names)
+    if colors and not measured_present:
+        add("palette-no-measured", "error",
+            "measured frame shares are missing for %s"
+            % ([n for n in names
+                if _palette_num(measured.get(n)) is None],),
+            "measure the frame: count pixels per colour",
+            "measured")
+    elif measured_present and shares_ok:
+        devs = [(abs(measured[n] - s), n)
+                for n, s in zip(names, shares)]
+        worst_dev = max(devs)
+        measured_ok = worst_dev[0] <= PALETTE_MEASURED_WARN
+        for dev, n in devs:
+            if dev > PALETTE_MEASURED_MAX:
+                add("palette-measured-off", "error",
+                    "%s measures %.3f of the frame, declared "
+                    "%.3f" % (n, measured[n],
+                              shares[names.index(n)]),
+                    "the frame does not use the declared "
+                    "palette", "measured")
+            elif dev > PALETTE_MEASURED_WARN:
+                add("palette-measured-drift", "warning",
+                    "%s measures %.3f of the frame, declared "
+                    "%.3f" % (n, measured[n],
+                              shares[names.index(n)]),
+                    "drift past %.2f stops being the palette"
+                    % PALETTE_MEASURED_WARN, "measured")
+    complete = bool(film_ok and name_ok and count_ok
+                    and names_ok and roles_ok and hex_ok
+                    and shares_ok and measured_present)
+    verified = bool(distinct_ok and contrast_ok and spread_ok
+                    and measured_ok)
+    facts = {"closest_pair": list(closest) if closest else None,
+             "contrasts": contrasts,
+             "lightness_spread": spread,
+             "worst_measured_deviation":
+                 list(worst_dev) if worst_dev else None}
+    return findings, complete, verified, facts
+
+
+def _palette_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("palette-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code "
+                "and a reason")
+        elif code not in raw_codes:
+            add("palette-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "palette" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _palette_evaluate(d):
+    raw, complete, verified, facts = _palette_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _palette_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _palette_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("palette must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    palette = d.get("palette") \
+        if isinstance(d.get("palette"), dict) else {}
+    measured = d.get("measured") \
+        if isinstance(d.get("measured"), dict) else {}
+    colors = []
+    for c in _palette_colors(d):
+        colors.append({"name": c.get("name"),
+                       "hex": c.get("hex"),
+                       "role": c.get("role"),
+                       "share": c.get("share")})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "palette": {"name": palette.get("name"),
+                        "colors": colors},
+            "measured": dict(measured),
+            "accepted": accepted}
+
+
+def palette_plan(d):
+    """Plan the palette gate for one declared palette
+    (color-analysis-tool model: OKLab palette + contrast —
+    model + contract only, no code copied).
+
+    ``d`` is a dict: {"film": {"name"}, "palette": {"name",
+    "colors": [{"name", "hex", "role", "share"}]},
+    "measured": {colour_name: frame_share}, "accepted":
+    [{"code", "reason"}]}. 3-8 colours with background, text
+    and accent present; shares positive, summing to 1; the
+    closest pair at least 0.06 apart in OKLab (under 0.10
+    warns); text/background contrast at least 4.5:1, accent
+    at least 3:1; lightness spread at least 0.30 (under 0.45
+    warns); measured frame shares within 0.06 of declared
+    (past 0.03 warns). ``palette_ready`` needs zero errors
+    AND completeness AND verification (distinct, contrast,
+    spread and measured all past their warn lines).
+
+    The gate computes OKLab and contrast itself from the
+    hex values; the demo's measured shares are counted off
+    a synthesised frame pixel by pixel.
+    """
+    normalised = _palette_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _palette_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "palette", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "palette_ready": errors == 0 and complete and verified,
+        "complete": complete, "palette_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def palette_check(plan):
+    """Validate a :func:`palette_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "palette":
+        raise ValueError("not a palette_plan dict")
+    findings, waived, complete, verified, facts = \
+        _palette_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "palette_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "palette_verified": verified, "facts": facts,
+            "coverage": palette_coverage()}
+
+
+def palette_report(plan):
+    """Gate result + per-code counts for one palette."""
+    result = palette_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = palette_text(plan)
+    return result
+
+
+def palette_text(plan):
+    """One-line summary + one line per finding."""
+    result = palette_check(plan)
+    lines = ["palette: %d error(s), %d warning(s), "
+             "palette_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["palette_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def palette_coverage():
+    """The six palette guarantees, all enforced, plus the
+    honest pipeline coverage behind them: the gate computes
+    OKLab distinctness, WCAG contrast and lightness spread
+    from the hex values itself and judges the measured
+    frame shares against the declared ones. It does not
+    extract a palette from an image and it does not judge
+    whether the palette is beautiful — only that it is
+    distinct, readable and actually used."""
+    return {"total": len(PALETTE_GUARANTEES),
+            "enforced": len(PALETTE_GUARANTEES),
+            "guarantees": [g[0] for g in PALETTE_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and palette declared"},
+                {"stage": "roles", "status": "covered",
+                 "note": "background/text/accent present"},
+                {"stage": "shares", "status": "covered",
+                 "note": "shares positive, sum to 1"},
+                {"stage": "distinct", "status": "covered",
+                 "note": "closest OKLab pair measured"},
+                {"stage": "contrast", "status": "covered",
+                 "note": "WCAG text/accent contrast + "
+                 "lightness spread"},
+                {"stage": "measured", "status": "covered",
+                 "note": "frame shares vs declared shares"},
+                {"stage": "extract", "status": "new",
+                 "note": "extracting a palette from an image "
+                 "is the analyser's job"},
+                {"stage": "taste", "status": "new",
+                 "note": "whether it is beautiful is a human "
+                 "/ critic call"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -13409,7 +13895,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      audio_health=None,
                      word_alignment=None,
                      loudnorm_job=None,
-                     tiled_upscale=None):
+                     tiled_upscale=None,
+                     palette=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -13888,6 +14375,15 @@ def check_storyboard(board, layers=(), shot_tests=None,
     ``tiled_upscale_ready`` is true only when there are
     no errors AND the job is complete AND the output is
     verified.
+    ``palette`` is a dict with a ``plan`` (a
+    :func:`palette_plan` dict); when given, the palette
+    gate applies: film and palette declared, background/
+    text/accent present, shares sum to 1, every pair
+    distinct in OKLab, text and accent clear contrast on
+    the background, lightness spread reads as hierarchy,
+    and measured frame shares match the declared palette
+    — ``palette_ready`` is true only when there are no
+    errors AND the palette is complete AND verified.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -14486,6 +14982,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if palette is not None:
+        bundle = palette
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "palette must be a dict with a plan")
+        for finding in palette_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "palette", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -14527,7 +15035,8 @@ def check_report(board, layers=(), shot_tests=None,
                  audio_health=None,
                  word_alignment=None,
                  loudnorm_job=None,
-                 tiled_upscale=None) -> dict:
+                 tiled_upscale=None,
+                 palette=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -14584,7 +15093,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 audio_health=audio_health,
                                 word_alignment=word_alignment,
                                 loudnorm_job=loudnorm_job,
-                                tiled_upscale=tiled_upscale)
+                                tiled_upscale=tiled_upscale,
+                                palette=palette)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

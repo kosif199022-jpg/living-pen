@@ -8109,6 +8109,211 @@ def test_tiled_upscale_constants():
     assert TILED_UPSCALE_SEAM_MAX == 8.0
 
 
+def _palette_good():
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "palette": {"name": "night-gold", "colors": [
+            {"name": "ink", "hex": "#101820",
+             "role": "background", "share": 0.55},
+            {"name": "cream", "hex": "#F5EFE0",
+             "role": "text", "share": 0.15},
+            {"name": "ember", "hex": "#E67E22",
+             "role": "accent", "share": 0.15},
+            {"name": "sea", "hex": "#2E86AB",
+             "role": "secondary", "share": 0.15}]},
+        "measured": {"ink": 0.55, "cream": 0.15,
+                     "ember": 0.15, "sea": 0.15},
+        "accepted": []}
+
+
+def _palette_bad():
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "palette": {"name": "", "colors": [
+            {"name": "ink", "hex": "#202020",
+             "role": "background", "share": 0.4},
+            {"name": "grey", "hex": "#404040",
+             "role": "text", "share": 0.2},
+            {"name": "soot", "hex": "#232323",
+             "role": "accent", "share": 0.1},
+            {"name": "mud", "hex": "#303030",
+             "role": "glow", "share": 0.1}]},
+        "measured": {"ink": 0.4, "grey": 0.2,
+                     "soot": 0.1, "mud": 0.1},
+        "accepted": []}
+
+
+def _palette_warn():
+    d = _palette_good()
+    d["measured"] = dict(d["measured"], ink=0.51, ember=0.19)
+    return d
+
+
+def test_palette_good_ready():
+    from film_check import (palette_check, palette_coverage,
+                            palette_plan, palette_report,
+                            palette_text)
+    plan = palette_plan(_palette_good())
+    result = palette_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["ok"] is True
+    assert result["palette_ready"] is True
+    assert result["complete"] is True
+    assert result["palette_verified"] is True
+    assert result["facts"]["closest_pair"][0] > 0.25
+    assert result["facts"]["contrasts"]["text"] > 15
+    assert palette_coverage()["total"] == 6
+    assert palette_report(plan)["by_code"] == {}
+    assert "palette_ready=True" in palette_text(plan)
+
+
+def test_palette_bad_blocks():
+    from film_check import palette_check, palette_plan
+    result = palette_check(palette_plan(_palette_bad()))
+    assert result["errors"] == 7
+    assert result["warnings"] == 0
+    assert result["ok"] is False
+    assert result["palette_ready"] is False
+    assert result["complete"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "palette-no-name", "palette-roles",
+        "palette-shares", "palette-colors-too-close",
+        "palette-text-contrast",
+        "palette-accent-contrast",
+        "palette-flat-lightness"}
+
+
+def test_palette_warn_ships_not_ready():
+    from film_check import palette_check, palette_plan
+    result = palette_check(palette_plan(_palette_warn()))
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    assert result["ok"] is True
+    assert result["palette_ready"] is False
+    assert result["complete"] is True
+    assert result["palette_verified"] is False
+    assert [f["code"] for f in result["findings"]] == [
+        "palette-measured-drift",
+        "palette-measured-drift"]
+
+
+def test_palette_oklab_endpoints():
+    from film_check import palette_oklab
+    white = palette_oklab("#FFFFFF")
+    black = palette_oklab("#000000")
+    assert abs(white[0] - 1.0) < 0.001
+    assert abs(white[1]) < 0.001 and abs(white[2]) < 0.001
+    assert black == (0.0, 0.0, 0.0)
+    _raises(ValueError, "", palette_oklab, "red")
+
+
+def test_palette_measured_off_blocks():
+    from film_check import palette_check, palette_plan
+    d = _palette_good()
+    d["measured"] = dict(d["measured"], ink=0.35, sea=0.35)
+    result = palette_check(palette_plan(d))
+    assert result["errors"] == 2
+    assert {f["code"] for f in result["findings"]} == {
+        "palette-measured-off"}
+
+
+def test_palette_missing_measured_blocks():
+    from film_check import palette_check, palette_plan
+    d = _palette_good()
+    d["measured"] = {"ink": 0.55}
+    result = palette_check(palette_plan(d))
+    assert [f["code"] for f in result["findings"]] == [
+        "palette-no-measured"]
+    assert result["complete"] is False
+
+
+def test_palette_missing_text_role_blocks():
+    from film_check import palette_check, palette_plan
+    d = _palette_good()
+    d["palette"]["colors"][1] = dict(
+        d["palette"]["colors"][1], role="highlight")
+    result = palette_check(palette_plan(d))
+    assert "palette-roles" in {
+        f["code"] for f in result["findings"]}
+    assert result["ok"] is False
+
+
+def test_palette_close_pair_warns():
+    from film_check import palette_check, palette_plan
+    d = _palette_good()
+    # A secondary a shade off the accent: distinct enough
+    # not to block, close enough to warn.
+    d["palette"]["colors"][3] = dict(
+        d["palette"]["colors"][3], hex="#CA6F1E")
+    result = palette_check(palette_plan(d))
+    codes = [f["code"] for f in result["findings"]]
+    assert codes == ["palette-colors-close"], codes
+    assert result["ok"] is True
+    assert result["palette_ready"] is False
+
+
+def test_palette_accepted_waiver():
+    from film_check import palette_check, palette_plan
+    d = _palette_warn()
+    d["accepted"] = [{"code": "palette-measured-drift",
+                      "reason": "caption band covers ink"}]
+    result = palette_check(palette_plan(d))
+    assert result["warnings"] == 0
+    assert result["waived"] == ["palette-measured-drift"]
+    # Acceptance never waives the verified line.
+    assert result["palette_ready"] is False
+
+
+def test_palette_accept_unknown_code():
+    from film_check import palette_check, palette_plan
+    d = _palette_good()
+    d["accepted"] = [{"code": "palette-nope",
+                      "reason": "because"}]
+    result = palette_check(palette_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "palette-accept-unknown-code"
+
+
+def test_palette_rejects_non_plan():
+    from film_check import palette_check, palette_plan
+    _raises(ValueError, "palette must be a dict",
+            palette_plan, [1, 2])
+    _raises(ValueError, "not a palette_plan dict",
+            palette_check, {"kind": "other"})
+
+
+def test_palette_wired_into_check_report():
+    from film_check import palette_plan
+    good = {"plan": palette_plan(_palette_good())}
+    report = check_report(_rel_board(), palette=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": palette_plan(_palette_bad())}
+    report = check_report(_rel_board(), palette=bad)
+    assert not report["passed"]
+    assert report["errors"] == 7
+    assert all(f["rule"] == "palette"
+               for f in report["findings"])
+    _raises(ValueError, "palette must be a dict "
+            "with a plan", check_report, _rel_board(),
+            palette={"colors": []})
+
+
+def test_palette_constants():
+    from film_check import (PALETTE_DISTINCT_MIN,
+                            PALETTE_GUARANTEES,
+                            PALETTE_MEASURED_MAX,
+                            PALETTE_ROLES,
+                            PALETTE_TEXT_CONTRAST_MIN)
+    assert [g[0] for g in PALETTE_GUARANTEES] == [
+        "declared", "roles", "shares", "distinct",
+        "contrast", "measured"]
+    assert "background" in PALETTE_ROLES
+    assert PALETTE_DISTINCT_MIN == 0.06
+    assert PALETTE_TEXT_CONTRAST_MIN == 4.5
+    assert PALETTE_MEASURED_MAX == 0.06
+
 
 
 if __name__ == "__main__":

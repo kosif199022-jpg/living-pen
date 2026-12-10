@@ -199,6 +199,12 @@ from film_check import (
     tiled_upscale_report,
     tiled_upscale_text,
     TILED_UPSCALE_GUARANTEES,
+    palette_check,
+    palette_coverage,
+    palette_plan,
+    palette_report,
+    palette_text,
+    PALETTE_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -3595,6 +3601,171 @@ def warn_tiled_upscale():
     d["measured"]["seam_max"] = 4.0
     plan = tiled_upscale_plan(d)
     return {"plan": plan}
+
+def _palette_probe():
+    """A night-gold palette measured off a synthesised
+    frame: horizontal bands painted in exactly the
+    declared shares (ink 55%, cream/ember/sea 15% each
+    on a 200x200 frame), then counted pixel by pixel.
+    Every measured share comes from the pixels."""
+    colors = [
+        {"name": "ink", "hex": "#101820",
+         "role": "background", "share": 0.55},
+        {"name": "cream", "hex": "#F5EFE0",
+         "role": "text", "share": 0.15},
+        {"name": "ember", "hex": "#E67E22",
+         "role": "accent", "share": 0.15},
+        {"name": "sea", "hex": "#2E86AB",
+         "role": "secondary", "share": 0.15}]
+    width = height = 200
+    img = Image.new("RGB", (width, height))
+    draw = ImageDraw.Draw(img)
+    y = 0
+    for c in colors:
+        rows = int(round(c["share"] * height))
+        rgb = tuple(int(c["hex"][i:i + 2], 16)
+                    for i in (1, 3, 5))
+        draw.rectangle([0, y, width, y + rows], fill=rgb)
+        y += rows
+    arr = np.asarray(img).reshape(-1, 3)
+    measured = {}
+    for c in colors:
+        rgb = np.array([int(c["hex"][i:i + 2], 16)
+                        for i in (1, 3, 5)])
+        measured[c["name"]] = float(
+            (arr == rgb).all(axis=1).mean())
+    return {"film": {"name": "dua-reel-v3"},
+            "palette": {"name": "night-gold",
+                        "colors": colors},
+            "measured": measured, "accepted": []}
+
+
+def good_palette():
+    """Measured night-gold: closest OKLab pair 0.28,
+    text 15.6:1, accent 6.3:1, spread 0.75, measured
+    shares exact. 0 findings, palette_ready=True."""
+    return {"plan": palette_plan(_palette_probe())}
+
+
+def bad_palette():
+    """Seven errors: no palette name, an unknown role,
+    shares summing to 0.8, ink/soot 0.013 apart in
+    OKLab, text 1.6:1, accent 1.0:1, flat lightness
+    spread 0.13. BLOCKED."""
+    d = {"film": {"name": "dua-reel-v3"},
+         "palette": {"name": "", "colors": [
+             {"name": "ink", "hex": "#202020",
+              "role": "background", "share": 0.4},
+             {"name": "grey", "hex": "#404040",
+              "role": "text", "share": 0.2},
+             {"name": "soot", "hex": "#232323",
+              "role": "accent", "share": 0.1},
+             {"name": "mud", "hex": "#303030",
+              "role": "glow", "share": 0.1}]},
+         "measured": {"ink": 0.4, "grey": 0.2,
+                      "soot": 0.1, "mud": 0.1},
+         "accepted": []}
+    return {"plan": palette_plan(d)}
+
+
+def warn_palette():
+    """Two warnings, still ships: ink measures 4 points
+    under its declared share and ember 4 over — drift,
+    so palette_ready=False."""
+    d = _palette_probe()
+    d["measured"] = dict(d["measured"], ink=0.51,
+                         ember=0.19)
+    return {"plan": palette_plan(d)}
+
+
+def _draw_palette_sheet(good, bad):
+    """Swatches with role/share, one checklist row per
+    guarantee, the OKLab/contrast facts, then findings."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h),
+                      (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - OKLab distinct, readable, SHIPS"),
+             (bad, "BAD - 7 palette errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = palette_check(plan)
+        y = 44
+        d.text((ox + 16, y),
+               _replay_clip("film: %s, palette: %s"
+                            % (plan["film"]["name"]
+                               or "unnamed",
+                               plan["palette"]["name"]
+                               or "unnamed"), 62),
+               fill=(40, 40, 40))
+        y += 28
+        for c in plan["palette"]["colors"]:
+            try:
+                rgb = tuple(int(c["hex"][k:k + 2], 16)
+                            for k in (1, 3, 5))
+            except (TypeError, ValueError):
+                rgb = (128, 128, 128)
+            d.rectangle([ox + 16, y, ox + 76, y + 26],
+                        fill=rgb, outline=(90, 90, 90))
+            d.text((ox + 86, y + 4),
+                   _replay_clip(
+                       "%s %s %s share %s measured %s"
+                       % (c["name"], c["hex"], c["role"],
+                          c["share"],
+                          plan["measured"].get(c["name"])),
+                       58), fill=(40, 40, 40))
+            y += 34
+        y += 6
+        failed = {f["guarantee"]
+                  for f in result["findings"]}
+        for slug, text in PALETTE_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        facts = result["facts"]
+        d.text((ox + 16, y),
+               _replay_clip("closest OKLab pair: %s"
+                            % (facts["closest_pair"],), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip("contrast text %.2f accent %.2f, "
+                            "spread %.3f"
+                            % (facts["contrasts"].get(
+                                "text", 0),
+                               facts["contrasts"].get(
+                                   "accent", 0),
+                               facts["lightness_spread"]
+                               or 0), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "palette_ready=%s" % result["palette_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small,
+                        (190, 40, 40))
+            y += 22
+        y += 4
+        d.text((ox + 16, y),
+               "%d error(s), %d warning(s) -- %s"
+               % (result["errors"], result["warnings"],
+                  "BLOCKED" if result["errors"] else "SHIPS"),
+               fill=(190, 40, 40) if result["errors"]
+               else (46, 160, 67))
+    return sheet
 
 
 def bad_arabic_shaping():
@@ -10720,6 +10891,63 @@ def main():
     tu_sheet_path = os.path.join(
         OUT_DIR, "film_tiled_upscale_sheet.png")
     tu_sheet.save(tu_sheet_path)
+
+    # Section 54: the palette gate (color-analysis-tool
+    # model) — declared palette proven in OKLab: roles,
+    # shares, distinctness, WCAG contrast, lightness
+    # spread, measured frame shares counted off a
+    # synthesised frame. Bad plants seven errors; warn
+    # drifts measured shares by 4 points.
+    pal_good = good_palette()
+    pal_bad = bad_palette()
+    pal_warn = warn_palette()
+    print(palette_text(pal_good["plan"]))
+    print()
+    print(palette_text(pal_bad["plan"]))
+    print()
+    print(palette_text(pal_warn["plan"]))
+    pal_good_result = palette_check(pal_good["plan"])
+    assert pal_good_result["ok"] is True
+    assert pal_good_result["warnings"] == 0
+    assert pal_good_result["palette_ready"] is True
+    assert pal_good_result["complete"] is True
+    assert pal_good_result["palette_verified"] is True
+    assert (pal_good_result["coverage"]["total"],
+            pal_good_result["coverage"]["enforced"]) == (6, 6)
+    pal_bad_result = palette_check(pal_bad["plan"])
+    assert pal_bad_result["errors"] == 7
+    assert pal_bad_result["warnings"] == 0
+    assert pal_bad_result["palette_ready"] is False
+    assert pal_bad_result["complete"] is False
+    pal_warn_result = palette_check(pal_warn["plan"])
+    assert pal_warn_result["ok"] is True
+    assert pal_warn_result["warnings"] == 2
+    assert pal_warn_result["palette_ready"] is False
+    assert pal_warn_result["complete"] is True
+    assert pal_warn_result["palette_verified"] is False
+    pal_wired = check_report(board, layers, palette=pal_good)
+    assert pal_wired["passed"] and pal_wired["errors"] == 0
+    pal_wired_bad = check_report(board, layers,
+                                 palette=pal_bad)
+    assert not pal_wired_bad["passed"] \
+        and pal_wired_bad["errors"] == 7
+    assert all(f["rule"] == "palette"
+               for f in pal_wired_bad["findings"])
+    pal_reports = {
+        "good": palette_report(pal_good["plan"]),
+        "bad": palette_report(pal_bad["plan"]),
+        "warn": palette_report(pal_warn["plan"]),
+    }
+    pal_report_path = os.path.join(
+        OUT_DIR, "film_palette_report.json")
+    with open(pal_report_path, "w", encoding="utf-8") as fh:
+        json.dump(pal_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("palette report:", pal_report_path)
+    pal_sheet = _draw_palette_sheet(pal_good, pal_bad)
+    pal_sheet_path = os.path.join(
+        OUT_DIR, "film_palette_sheet.png")
+    pal_sheet.save(pal_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -10813,7 +11041,9 @@ def main():
                  ln_report_path,
                  ln_sheet_path,
                  tu_report_path,
-                 tu_sheet_path):
+                 tu_sheet_path,
+                 pal_report_path,
+                 pal_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
