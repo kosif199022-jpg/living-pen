@@ -698,6 +698,16 @@ __all__ = [
     "LYRIC_ANCHOR_STATUSES",
     "LYRIC_ANCHOR_MIN_ANCHORED",
     "LYRIC_ANCHOR_RATIO_MIN",
+    # Text-on-path gate (2026-12-10).
+    "text_on_path_layout",
+    "text_path_plan",
+    "text_path_check",
+    "text_path_report",
+    "text_path_text",
+    "text_path_coverage",
+    "TEXT_PATH_GUARANTEES",
+    "TEXT_PATH_STATUSES",
+    "TEXT_PATH_ANGLE_MAX_DEG",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -21463,6 +21473,390 @@ def lyric_anchor_coverage():
                  "note": "feeds word_caption_compile"}]}
 
 
+# --- Text-on-path gate (text_on_path lead model) ---
+# Dua/lyric titles often ride an arc or a pen-stroke curve.
+# Placing glyph-by-glyph breaks Arabic joining, so
+# text_on_path_layout places whole WORDS (shaping intact)
+# by arc length along a polyline: RTL reads right-to-left
+# along the path, each word carries its tangent angle, and
+# overflow / steep angle / sharp turn are measured, not
+# eyeballed. Model only, no code copied.
+TEXT_PATH_GUARANTEES = (
+    ("declared", "film and path source declared"),
+    ("fit", "words fit the path, no overflow"),
+    ("spacing", "gaps even, coverage sane"),
+    ("angle", "tangent angles and turns readable"),
+    ("verbatim", "placed words are the declared words"),
+    ("output", "layout completed, sha256 pinned"),
+)
+TEXT_PATH_STATUSES = ("completed", "failed")
+TEXT_PATH_COVERAGE_WARN = 0.90
+TEXT_PATH_ANGLE_WARN_DEG = 35.0
+TEXT_PATH_ANGLE_MAX_DEG = 60.0
+TEXT_PATH_TURN_WARN_DEG = 25.0
+TEXT_PATH_TURN_MAX_DEG = 45.0
+
+
+def _text_path_point(pts, cum, s):
+    import math as _math
+    if s <= 0:
+        (x1, y1), (x2, y2) = pts[0], pts[1]
+        return x1, y1, _math.degrees(_math.atan2(y2 - y1, x2 - x1))
+    for i in range(1, len(pts)):
+        if s <= cum[i] or i == len(pts) - 1:
+            seg = cum[i] - cum[i - 1] or 1.0
+            t = min(1.0, max(0.0, (s - cum[i - 1]) / seg))
+            (x1, y1), (x2, y2) = pts[i - 1], pts[i]
+            return (x1 + t * (x2 - x1), y1 + t * (y2 - y1),
+                    _math.degrees(_math.atan2(y2 - y1, x2 - x1)))
+    x, y = pts[-1]
+    return x, y, 0.0
+
+
+def text_on_path_layout(words, path_points, widths_px=None,
+                        font_px=48.0, gap_px=None,
+                        direction="rtl", align="center"):
+    """Lay whole words along a polyline by arc length.
+
+    ``words`` list or string; ``path_points`` [(x, y), ...];
+    ``widths_px`` measured word widths (estimated from
+    ``font_px`` when omitted). RTL: first word sits at the
+    largest arc position so it reads right-to-left on a
+    left-to-right path. Returns placements in original word
+    order + measured fit/angle facts, sha256-pinned."""
+    import hashlib as _hashlib
+    import json as _json
+    import math as _math
+    if isinstance(words, str):
+        words = words.split()
+    words = [str(w) for w in (words or [])]
+    pts = [(float(p[0]), float(p[1]))
+           for p in (path_points or [])]
+    empty_sha = _hashlib.sha256(b"[]").hexdigest()
+    if not words or len(pts) < 2:
+        return {"status": "failed", "word_count": len(words),
+                "path_length_px": 0.0, "text_width_px": 0.0,
+                "overflow_px": 0.0, "coverage": 0.0,
+                "max_angle_deg": 0.0, "max_turn_deg": 0.0,
+                "direction": direction, "placements": [],
+                "sha256": empty_sha}
+    if widths_px is None:
+        widths = [max(1, sum(1 for ch in w
+                              if not ("ً" <= ch <= "ٟ")))
+                  * 0.55 * float(font_px) for w in words]
+    else:
+        widths = [float(w) for w in widths_px]
+    gap = float(gap_px) if gap_px is not None \
+        else 0.35 * float(font_px)
+    cum = [0.0]
+    for i in range(1, len(pts)):
+        cum.append(cum[-1] + _math.hypot(
+            pts[i][0] - pts[i - 1][0],
+            pts[i][1] - pts[i - 1][1]))
+    path_len = cum[-1]
+    text_w = sum(widths) + gap * max(0, len(words) - 1)
+    start = (path_len - text_w) / 2.0 if align == "center" else 0.0
+    # slots in path order; RTL reverses word order along path
+    order = list(reversed(range(len(words)))) \
+        if direction == "rtl" else list(range(len(words)))
+    placements = [None] * len(words)
+    cursor = start
+    for idx in order:
+        s0, s1 = cursor, cursor + widths[idx]
+        x, y, ang = _text_path_point(pts, cum, (s0 + s1) / 2.0)
+        # normalise angle to (-90, 90] so text never upside down
+        while ang > 90.0:
+            ang -= 180.0
+        while ang <= -90.0:
+            ang += 180.0
+        placements[idx] = {
+            "word": words[idx], "index": idx,
+            "x": round(x, 2), "y": round(y, 2),
+            "angle_deg": round(ang, 2),
+            "s_start": round(s0, 2), "s_end": round(s1, 2),
+            "width_px": round(widths[idx], 2)}
+        cursor = s1 + gap
+    angles = [abs(p["angle_deg"]) for p in placements]
+    by_path = sorted(placements, key=lambda p: p["s_start"])
+    turns = [abs(by_path[i + 1]["angle_deg"]
+                 - by_path[i]["angle_deg"])
+             for i in range(len(by_path) - 1)]
+    canonical = _json.dumps(placements, sort_keys=True,
+                            separators=(",", ":"),
+                            ensure_ascii=False)
+    return {"status": "completed", "word_count": len(words),
+            "path_length_px": round(path_len, 2),
+            "text_width_px": round(text_w, 2),
+            "overflow_px": round(max(0.0, text_w - path_len), 2),
+            "coverage": round(text_w / path_len, 4)
+            if path_len else 0.0,
+            "max_angle_deg": round(max(angles), 2) if angles else 0.0,
+            "max_turn_deg": round(max(turns), 2) if turns else 0.0,
+            "direction": direction, "placements": placements,
+            "sha256": _hashlib.sha256(
+                canonical.encode("utf-8")).hexdigest()}
+
+
+def _text_path_raw_findings(d):
+    import hashlib as _hashlib
+    import json as _json
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    facts = {k: measured.get(k) for k in (
+        "word_count", "path_length_px", "text_width_px",
+        "overflow_px", "coverage", "max_angle_deg",
+        "max_turn_deg", "direction", "sha256")}
+    complete = True
+    if not str(film.get("name", "") or "").strip():
+        add("text-path-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(source.get("path", "") or "").strip():
+        add("text-path-path-undeclared", "error",
+            "path source not declared", "declare source.path",
+            "declared")
+        complete = False
+    declared = source.get("words")
+    declared = declared if isinstance(declared, list) else []
+    if not declared:
+        add("text-path-words-undeclared", "error",
+            "declared words missing", "declare source.words",
+            "declared")
+        complete = False
+    overflow = measured.get("overflow_px")
+    if not isinstance(overflow, (int, float)) or overflow > 0:
+        add("text-path-overflow", "error",
+            "text overflows the path by %r px" % (overflow,),
+            "shorten text, shrink font, or lengthen path", "fit")
+        complete = False
+    coverage = measured.get("coverage")
+    if isinstance(coverage, (int, float)) \
+            and coverage > TEXT_PATH_COVERAGE_WARN \
+            and not (isinstance(overflow, (int, float))
+                     and overflow > 0):
+        add("text-path-coverage-tight", "warning",
+            "text covers %.0f%% of the path" % (100 * coverage),
+            "leave breathing room at both ends", "spacing")
+    placements = measured.get("placements")
+    placements = placements if isinstance(placements, list) else []
+    by_path = sorted([p for p in placements
+                      if isinstance(p, dict)],
+                     key=lambda p: p.get("s_start", 0))
+    overlap = any(by_path[i + 1].get("s_start", 0)
+                  < by_path[i].get("s_end", 0) - 0.01
+                  for i in range(len(by_path) - 1))
+    if overlap:
+        add("text-path-overlap", "error",
+            "placed words overlap along the path",
+            "increase the gap or shrink the font", "spacing")
+    angle = measured.get("max_angle_deg")
+    if not isinstance(angle, (int, float)) \
+            or angle > TEXT_PATH_ANGLE_MAX_DEG:
+        add("text-path-angle-steep", "error",
+            "max tangent angle %r deg is unreadable" % (angle,),
+            "flatten the path where words sit", "angle")
+    elif angle > TEXT_PATH_ANGLE_WARN_DEG:
+        add("text-path-angle", "warning",
+            "max tangent angle %.1f deg" % angle,
+            "check readability at the steep word", "angle")
+    turn = measured.get("max_turn_deg")
+    if isinstance(turn, (int, float)) \
+            and turn > TEXT_PATH_TURN_MAX_DEG:
+        add("text-path-turn-sharp", "error",
+            "angle jumps %.1f deg between words" % turn,
+            "smooth the path curve", "angle")
+    elif isinstance(turn, (int, float)) \
+            and turn > TEXT_PATH_TURN_WARN_DEG:
+        add("text-path-turn", "warning",
+            "angle jumps %.1f deg between words" % turn,
+            "smooth the path curve", "angle")
+    if declared and [p.get("word") for p in placements
+                     if isinstance(p, dict)] != list(declared):
+        add("text-path-verbatim-mismatch", "error",
+            "placed words are not the declared words exactly",
+            "ship the owner's words verbatim", "verbatim")
+        complete = False
+    canonical = _json.dumps(placements, sort_keys=True,
+                            separators=(",", ":"),
+                            ensure_ascii=False)
+    if _hashlib.sha256(canonical.encode(
+            "utf-8")).hexdigest() != str(
+            measured.get("sha256", "") or ""):
+        add("text-path-sha-mismatch", "error",
+            "sha256 does not pin the placements",
+            "pin the exact layout shipped", "output")
+        complete = False
+    status = measured.get("status")
+    if status not in TEXT_PATH_STATUSES:
+        add("text-path-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("text-path-output-failed", "error",
+            "the text-on-path layout failed",
+            "fix the layout before shipping", "output")
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _text_path_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "text-path-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "text-path-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _text_path_evaluate(d):
+    raw, complete, verified, facts = _text_path_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _text_path_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _text_path_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("text_path bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    measured = dict(d.get("measured") or {})
+    return {"film": {"name": film.get("name")},
+            "source": {"words": source.get("words"),
+                       "path": source.get("path")},
+            "measured": measured, "accepted": accepted}
+
+
+def text_path_plan(d):
+    """Plan the text-on-path gate. ``d`` is {"film": {"name"},
+    "source": {"words": [...], "path"}, "measured":
+    <text_on_path_layout output>, "accepted": [...]}."""
+    normalised = _text_path_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _text_path_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "text_path", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "text_path_ready": errors == 0 and complete and verified,
+        "complete": complete, "text_path_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def text_path_check(plan):
+    """Validate a :func:`text_path_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "text_path":
+        raise ValueError("not a text_path_plan dict")
+    findings, waived, complete, verified, facts = \
+        _text_path_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "text_path_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "text_path_verified": verified, "facts": facts,
+            "coverage": text_path_coverage()}
+
+
+def text_path_report(plan):
+    """Gate result + per-code counts for one layout job."""
+    result = text_path_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = text_path_text(plan)
+    return result
+
+
+def text_path_text(plan):
+    """One-line summary + one line per finding."""
+    result = text_path_check(plan)
+    lines = ["text_path: %d error(s), %d warning(s), "
+             "text_path_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["text_path_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def text_path_coverage():
+    """The six text-on-path guarantees, all enforced."""
+    return {"total": len(TEXT_PATH_GUARANTEES),
+            "enforced": len(TEXT_PATH_GUARANTEES),
+            "guarantees": [g[0] for g in TEXT_PATH_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, words and path declared"},
+                {"stage": "fit", "status": "covered",
+                 "note": "arc-length fit, overflow measured"},
+                {"stage": "spacing", "status": "covered",
+                 "note": "no overlap, coverage bound"},
+                {"stage": "angle", "status": "covered",
+                 "note": "tangent and turn bounds"},
+                {"stage": "verbatim", "status": "covered",
+                 "note": "whole words, shaping intact"},
+                {"stage": "output", "status": "covered",
+                 "note": "placement sha256 pinned"},
+                {"stage": "render", "status": "new",
+                 "note": "rotated word sprites downstream"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -21510,7 +21904,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      caption_qa=None, arabic_spell=None,
                      grade_lut=None, auto_grade=None,
                      word_caption=None, vad=None,
-                     lyric_anchor=None):
+                     lyric_anchor=None,
+                     text_path=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -22817,6 +23212,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if text_path is not None:
+        bundle = text_path
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "text_path must be a dict with a plan")
+        for finding in text_path_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "text_path", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -22869,7 +23277,8 @@ def check_report(board, layers=(), shot_tests=None,
                  caption_qa=None, arabic_spell=None,
                      grade_lut=None, auto_grade=None,
                      word_caption=None, vad=None,
-                     lyric_anchor=None) -> dict:
+                     lyric_anchor=None,
+                     text_path=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -22941,7 +23350,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 auto_grade=auto_grade,
                                 word_caption=word_caption,
                                 vad=vad,
-                                lyric_anchor=lyric_anchor)
+                                lyric_anchor=lyric_anchor,
+                                text_path=text_path)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

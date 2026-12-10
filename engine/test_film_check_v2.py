@@ -11177,6 +11177,145 @@ def test_lyric_anchor_wired_and_constants():
             lyric_anchor={"timings": []})
 
 
+def _text_path_good_t():
+    import math
+    from film_check import text_on_path_layout
+    words = "اللهم اني اسالك العفو والعافية".split()
+    arc = [(40 + 900 * t, 340 - 170 * math.sin(math.pi * t))
+           for t in (i / 60 for i in range(61))]
+    widths = [78.14, 49.45, 104.61, 77.0, 119.84]
+    return {"film": {"name": "dua-reel-v3"},
+            "source": {"words": words, "path": "dawn-arc"},
+            "measured": text_on_path_layout(
+                words, arc, widths_px=widths, font_px=52),
+            "accepted": []}
+
+
+def test_text_path_layout_rtl_arc():
+    m = _text_path_good_t()["measured"]
+    assert m["status"] == "completed"
+    assert m["overflow_px"] == 0.0
+    assert 0.4 < m["coverage"] < 0.65
+    assert m["max_angle_deg"] < 35.0
+    words = [p["word"] for p in m["placements"]]
+    assert words == _text_path_good_t()["source"]["words"]
+    # RTL: first word furthest along the path, last nearest start
+    assert m["placements"][0]["s_start"] > \
+        m["placements"][-1]["s_start"]
+    from film_check import text_on_path_layout
+    assert text_on_path_layout([], [(0, 0), (1, 1)])["status"] \
+        == "failed"
+    ltr = text_on_path_layout(["a", "b"], [(0, 0), (500, 0)],
+                              widths_px=[50, 50],
+                              direction="ltr")
+    assert ltr["placements"][0]["s_start"] < \
+        ltr["placements"][1]["s_start"]
+    assert ltr["max_angle_deg"] == 0.0
+
+
+def test_text_path_good_ready():
+    from film_check import text_path_check, text_path_plan
+    result = text_path_check(text_path_plan(_text_path_good_t()))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["text_path_ready"] is True
+    assert result["text_path_verified"] is True
+    assert result["coverage"]["enforced"] == 6
+
+
+def test_text_path_bad_blocked():
+    from film_check import text_path_check, text_path_plan
+    d = _text_path_good_t()
+    d["film"] = {"name": ""}
+    d["source"] = {"words": d["source"]["words"], "path": ""}
+    d["measured"] = {
+        "status": "failed", "word_count": 5,
+        "path_length_px": 300.0, "text_width_px": 520.0,
+        "overflow_px": 220.0, "coverage": 1.73,
+        "max_angle_deg": 80.0, "max_turn_deg": 70.0,
+        "direction": "rtl",
+        "placements": [{"word": "شيء", "index": 0, "x": 10,
+                        "y": 10, "angle_deg": 80.0,
+                        "s_start": 0, "s_end": 90,
+                        "width_px": 90}],
+        "sha256": "0" * 64}
+    result = text_path_check(text_path_plan(d))
+    assert result["errors"] == 8, result["findings"]
+    assert result["text_path_ready"] is False
+    assert result["complete"] is False
+
+
+def test_text_path_warn_coverage_tight():
+    import math
+    from film_check import (text_on_path_layout,
+                            text_path_check, text_path_plan)
+    d = _text_path_good_t()
+    arc = [(40 + 520 * t, 340 - 60 * math.sin(math.pi * t))
+           for t in (i / 60 for i in range(61))]
+    d["measured"] = text_on_path_layout(
+        d["source"]["words"], arc,
+        widths_px=[78.14, 49.45, 104.61, 77.0, 119.84],
+        font_px=52)
+    result = text_path_check(text_path_plan(d))
+    assert result["ok"] and result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "text-path-coverage-tight"
+    assert result["text_path_ready"] is False
+
+
+def test_text_path_sha_tamper_blocked():
+    from film_check import text_path_check, text_path_plan
+    d = _text_path_good_t()
+    d["measured"] = dict(d["measured"])
+    placements = [dict(p) for p in d["measured"]["placements"]]
+    placements[0]["x"] = 0.0
+    d["measured"]["placements"] = placements
+    result = text_path_check(text_path_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == "text-path-sha-mismatch"
+
+
+def test_text_path_accepted_flow():
+    import math
+    from film_check import (text_on_path_layout,
+                            text_path_check, text_path_plan)
+    d = _text_path_good_t()
+    arc = [(40 + 520 * t, 340 - 60 * math.sin(math.pi * t))
+           for t in (i / 60 for i in range(61))]
+    d["measured"] = text_on_path_layout(
+        d["source"]["words"], arc,
+        widths_px=[78.14, 49.45, 104.61, 77.0, 119.84],
+        font_px=52)
+    d["accepted"] = [{"code": "text-path-coverage-tight",
+                      "reason": "checked on sheet"}]
+    result = text_path_check(text_path_plan(d))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["waived"] == ["text-path-coverage-tight"]
+    d["accepted"] = [{"code": "text-path-coverage-tight",
+                      "reason": ""}]
+    result = text_path_check(text_path_plan(d))
+    assert {f["code"] for f in result["findings"]} == {
+        "text-path-coverage-tight",
+        "text-path-accept-no-reason"}
+
+
+def test_text_path_wired_and_constants():
+    from film_check import (TEXT_PATH_ANGLE_MAX_DEG,
+                            TEXT_PATH_GUARANTEES,
+                            TEXT_PATH_STATUSES, text_path_plan)
+    assert [g[0] for g in TEXT_PATH_GUARANTEES] == [
+        "declared", "fit", "spacing", "angle", "verbatim",
+        "output"]
+    assert TEXT_PATH_STATUSES == ("completed", "failed")
+    assert TEXT_PATH_ANGLE_MAX_DEG == 60.0
+    good = {"plan": text_path_plan(_text_path_good_t())}
+    report = check_report(_rel_board(), text_path=good)
+    assert report["passed"] and report["errors"] == 0
+    _raises(ValueError, "text_path must be a dict "
+            "with a plan", check_report, _rel_board(),
+            text_path={"placements": []})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

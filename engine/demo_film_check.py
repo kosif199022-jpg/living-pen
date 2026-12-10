@@ -302,6 +302,12 @@ from film_check import (
     lyric_anchor_report,
     lyric_anchor_text,
     LYRIC_ANCHOR_GUARANTEES,
+    text_on_path_layout,
+    text_path_plan,
+    text_path_check,
+    text_path_report,
+    text_path_text,
+    TEXT_PATH_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -10095,6 +10101,128 @@ def _draw_lyric_anchor_sheet(good, bad):
     return sheet_img
 
 
+
+def _text_path_words():
+    return "اللهم اني اسالك العفو والعافية".split()
+
+
+def _text_path_arc(width=900, height=170):
+    return [(40 + width * t, 340 - height * math.sin(math.pi * t))
+            for t in (i / 60 for i in range(61))]
+
+
+def _text_path_bundle(measured=None, film=None, source=None,
+                      arc=None):
+    words = _text_path_words()
+    if measured is None:
+        font = _kinetic_font(52)
+        widths = [font.getlength(w) for w in words]
+        measured = text_on_path_layout(
+            words, arc or _text_path_arc(),
+            widths_px=widths, font_px=52)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": source or {"words": words,
+                                 "path": "dawn-arc"},
+            "measured": measured, "accepted": []}
+
+
+def good_text_path():
+    """5 dua words really laid along an arc, RTL, measured
+    widths, tangent angles. 0 findings, ready=True."""
+    return {"plan": text_path_plan(_text_path_bundle())}
+
+
+def bad_text_path():
+    """Eight errors: film/path undeclared, overflow, steep
+    angle, sharp turn, verbatim mismatch, sha mismatch,
+    job failed."""
+    measured = {
+        "status": "failed", "word_count": 5,
+        "path_length_px": 300.0, "text_width_px": 520.0,
+        "overflow_px": 220.0, "coverage": 1.73,
+        "max_angle_deg": 80.0, "max_turn_deg": 70.0,
+        "direction": "rtl",
+        "placements": [{"word": "شيء", "index": 0, "x": 10,
+                        "y": 10, "angle_deg": 80.0,
+                        "s_start": 0, "s_end": 90,
+                        "width_px": 90}],
+        "sha256": "0" * 64}
+    return {"plan": text_path_plan(_text_path_bundle(
+        measured=measured, film={"name": ""},
+        source={"words": _text_path_words(), "path": ""}))}
+
+
+def warn_text_path():
+    """One warning, still ships: text covers >90% of a
+    shorter shallow arc, ready=False."""
+    return {"plan": text_path_plan(_text_path_bundle(
+        arc=_text_path_arc(width=520, height=60)))}
+
+
+def _draw_text_path_sheet(good, bad):
+    """Arc with rotated whole-word sprites + checklist."""
+    panel_w, panel_h = 540, 780
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font = _kinetic_font(52)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"), (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        result = text_path_check(bundle["plan"])
+        arc = _text_path_arc()
+        scale = (panel_w - 36) / 980.0
+        pts = [(x0 + 18 + x * scale, 90 + (y - 170) * scale)
+               for x, y in arc]
+        d.line(pts, fill=(120, 120, 140), width=2)
+        if i == 0:
+            for p in bundle["plan"]["measured"]["placements"]:
+                w = int(font.getlength(p["word"])) + 16
+                sprite = Image.new("RGBA", (w, 84), (0, 0, 0, 0))
+                sd = ImageDraw.Draw(sprite)
+                sd.text((8, 8), p["word"], font=font,
+                        fill=(30, 60, 90, 255))
+                sprite = sprite.resize(
+                    (max(1, int(w * scale)),
+                     max(1, int(84 * scale))))
+                sprite = sprite.rotate(
+                    -p["angle_deg"], expand=True,
+                    resample=Image.BICUBIC)
+                cx = x0 + 18 + p["x"] * scale
+                cy = 90 + (p["y"] - 170) * scale
+                sheet_img.paste(
+                    sprite,
+                    (int(cx - sprite.width / 2),
+                     int(cy - sprite.height / 2)), sprite)
+        y = 330
+        d.text((x0 + 18, y),
+               "coverage %s  max angle %s  max turn %s"
+               % (result["facts"]["coverage"],
+                  result["facts"]["max_angle_deg"],
+                  result["facts"]["max_turn_deg"]),
+               fill=(40, 40, 40))
+        y += 36
+        for name, _desc in TEXT_PATH_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((x0 + 18, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 24
+        y += 12
+        for f in result["findings"][:8]:
+            d.text((x0 + 18, y), "[%s] %s" % (f["code"],
+                                               f["message"][:52]),
+                   fill=(120, 40, 30))
+            y += 24
+    return sheet_img
+
+
 def _draw_vad_sheet(good, bad):
     """Waveform strip with detected segments + checklist."""
     panel_w, panel_h = 540, 780
@@ -14345,6 +14473,70 @@ def main():
     la_sheet_path = os.path.join(
         OUT_DIR, "film_lyric_anchor_sheet.png")
     la_sheet_img.save(la_sheet_path)
+
+    # Section 70: the text-on-path gate (text_on_path model)
+    # -- whole dua words really laid along an arc by arc
+    # length, RTL, measured widths, tangent angles. Bad
+    # plants eight errors; warn covers >90% of the path.
+    tp_good = good_text_path()
+    tp_bad = bad_text_path()
+    tp_warn = warn_text_path()
+    print(text_path_text(tp_good["plan"]))
+    print()
+    print(text_path_text(tp_bad["plan"]))
+    print()
+    print(text_path_text(tp_warn["plan"]))
+    tp_good_result = text_path_check(tp_good["plan"])
+    assert tp_good_result["ok"] is True
+    assert tp_good_result["warnings"] == 0
+    assert tp_good_result["text_path_ready"] is True
+    assert tp_good_result["complete"] is True
+    assert tp_good_result["text_path_verified"] is True
+    assert (tp_good_result["coverage"]["total"],
+            tp_good_result["coverage"]["enforced"]) == (6, 6)
+    tp_placements = tp_good["plan"]["measured"]["placements"]
+    assert [p["word"] for p in tp_placements] == _text_path_words()
+    # RTL: first word sits furthest along the path
+    assert tp_placements[0]["s_start"] > tp_placements[-1]["s_start"]
+    assert tp_good_result["facts"]["overflow_px"] == 0.0
+    tp_bad_result = text_path_check(tp_bad["plan"])
+    assert tp_bad_result["errors"] == 8, tp_bad_result
+    assert tp_bad_result["warnings"] == 0
+    assert tp_bad_result["text_path_ready"] is False
+    assert tp_bad_result["complete"] is False
+    tp_warn_result = text_path_check(tp_warn["plan"])
+    assert tp_warn_result["ok"] is True
+    assert tp_warn_result["warnings"] == 1, tp_warn_result
+    assert tp_warn_result["text_path_ready"] is False
+    assert tp_warn_result["complete"] is True
+    assert tp_warn_result["text_path_verified"] is False
+    tp_wired = check_report(board, layers, text_path=tp_good)
+    assert tp_wired["passed"] and tp_wired["errors"] == 0
+    tp_wired_bad = check_report(board, layers, text_path=tp_bad)
+    assert not tp_wired_bad["passed"] \
+        and tp_wired_bad["errors"] == 8
+    assert all(f["rule"] == "text_path"
+               for f in tp_wired_bad["findings"])
+    tp_reports = {
+        "good": text_path_report(tp_good["plan"]),
+        "bad": text_path_report(tp_bad["plan"]),
+        "warn": text_path_report(tp_warn["plan"]),
+    }
+    tp_report_path = os.path.join(
+        OUT_DIR, "film_text_path_report.json")
+    with open(tp_report_path, "w", encoding="utf-8") as fh:
+        json.dump(tp_reports, fh, indent=2, ensure_ascii=False)
+    print("text path report:", tp_report_path)
+    tp_layout_path = os.path.join(
+        OUT_DIR, "film_text_path_layout.json")
+    with open(tp_layout_path, "w", encoding="utf-8") as fh:
+        json.dump(tp_good["plan"]["measured"], fh, indent=2,
+                  ensure_ascii=False)
+    print("text path layout:", tp_layout_path)
+    tp_sheet_img = _draw_text_path_sheet(tp_good, tp_bad)
+    tp_sheet_path = os.path.join(
+        OUT_DIR, "film_text_path_sheet.png")
+    tp_sheet_img.save(tp_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -14475,7 +14667,10 @@ def main():
                  la_report_path,
                  la_timings_path,
                  la_vtt_path,
-                 la_sheet_path):
+                 la_sheet_path,
+                 tp_report_path,
+                 tp_layout_path,
+                 tp_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
