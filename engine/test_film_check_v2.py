@@ -18777,6 +18777,260 @@ def test_paintback_wired_check_report():
 
 
 
+# --- Brush-studio gate (2026-12-10) ---
+from film_check import (brushstudio_compile,
+                        brushstudio_png_bytes,
+                        brushstudio_svg_text,
+                        brushstudio_plan,
+                        brushstudio_check,
+                        brushstudio_report,
+                        brushstudio_text,
+                        BRUSHSTUDIO_GUARANTEES)
+
+def _brushstudio_canvas_t():
+    return {"width": 32, "height": 24,
+            "background": "#101018"}
+
+
+def _brushstudio_brushes_t():
+    return [
+        {"name": "ink", "size": 2.0, "opacity": 0.9,
+         "hardness": 0.8, "spacing": 0.25},
+        {"name": "chalk", "size": 3.0, "opacity": 0.7,
+         "hardness": 0.3, "spacing": 0.4,
+         "texture": "chalk", "pressure_curve": "soft"},
+        {"name": "spray", "size": 4.0, "opacity": 0.5,
+         "hardness": 0.1, "spacing": 0.5,
+         "texture": "spray", "pressure_curve": "firm"}]
+
+
+def _brushstudio_strokes_t():
+    return [
+        {"name": "sun arc", "brush": "ink",
+         "colour": "#F2C14E", "symmetry": "vertical",
+         "points": [[4, 18, 0.5], [8, 6, 1.0],
+                    [12, 4, 0.8]]},
+        {"name": "ground", "brush": "chalk",
+         "colour": "#E4572E",
+         "points": [[2, 21, 0.6], [16, 22, 0.9],
+                    [30, 21, 0.6]]},
+        {"name": "dawn haze", "brush": "spray",
+         "colour": "#7FB2E5", "symmetry": "horizontal",
+         "points": [[6, 3, 0.7], [16, 2, 0.9],
+                    [26, 3, 0.7]]}]
+
+
+def _brushstudio_preview_t():
+    return {"url": "http://localhost:8766",
+            "feedback": [
+                {"kind": "click", "x": 0.25, "y": 0.25,
+                 "note": "sun here"},
+                {"kind": "box",
+                 "rect": [0.0, 0.75, 1.0, 0.25]}]}
+
+
+def _brushstudio_tween_t():
+    return {"brush": "ink",
+            "from_points": [[4, 18, 0.5], [12, 4, 0.8]],
+            "to_points": [[20, 18, 0.5], [12, 10, 1.0]],
+            "colour_from": "#F2C14E",
+            "colour_to": "#E4572E",
+            "frames": 8, "easing": "ease-in-out"}
+
+
+def _brushstudio_good_t(**over):
+    bundle = {"film": {"name": "dawn-studio"},
+              "licence": "MIT",
+              "canvas": _brushstudio_canvas_t(),
+              "brushes": _brushstudio_brushes_t(),
+              "strokes": _brushstudio_strokes_t(),
+              "preview": _brushstudio_preview_t(),
+              "tween": _brushstudio_tween_t(),
+              "exports": ["png", "svg", "apng"],
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = brushstudio_compile(
+            bundle["canvas"], bundle["brushes"],
+            bundle["strokes"], preview=bundle["preview"],
+            tween=bundle["tween"],
+            exports=bundle["exports"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_brushstudio_compile_facts():
+    r = brushstudio_compile(
+        _brushstudio_canvas_t(), _brushstudio_brushes_t(),
+        _brushstudio_strokes_t(),
+        preview=_brushstudio_preview_t(),
+        tween=_brushstudio_tween_t(),
+        exports=["png", "svg", "apng"])
+    assert r["stroke_count"] == 3
+    assert r["brush_count"] == 3
+    assert r["unused_brushes"] == []
+    assert r["symmetry_strokes"] == 2
+    assert r["final_ink_coverage"] > 0.1
+    assert len(r["sha256"]) == 64
+    assert len(r["final_pixels"]) == 24
+
+
+def test_brushstudio_symmetry_mirrors_stamps():
+    r = brushstudio_compile(
+        _brushstudio_canvas_t(), _brushstudio_brushes_t(),
+        _brushstudio_strokes_t())
+    arc = r["journal"][0]
+    assert arc["mirrored_stamps"] == 2 * arc["stamps"]
+    ground = r["journal"][1]
+    assert ground["mirrored_stamps"] == ground["stamps"]
+    # Mirrored arc paints the right half too.
+    assert r["final_pixels"][6][23] != "#101018"
+
+
+def test_brushstudio_brush_params_shape_pixels():
+    canvas = {"width": 16, "height": 16,
+              "background": "#000000"}
+    stroke = [{"name": "dot", "brush": "b",
+               "colour": "#FFFFFF",
+               "points": [[8, 8, 1.0]]}]
+    hard = brushstudio_compile(
+        canvas, [{"name": "b", "size": 3.0,
+                  "hardness": 1.0, "opacity": 1.0}], stroke)
+    soft = brushstudio_compile(
+        canvas, [{"name": "b", "size": 3.0,
+                  "hardness": 0.0, "opacity": 1.0}], stroke)
+    assert hard["final_pixels"][8][10] == "#FFFFFF"
+    assert soft["final_pixels"][8][10] != "#FFFFFF"
+    spray = brushstudio_compile(
+        canvas, [{"name": "b", "size": 4.0,
+                  "texture": "spray", "opacity": 1.0}],
+        stroke)
+    assert spray["final_ink_pixels"] < hard[
+        "final_ink_pixels"]
+
+
+def test_brushstudio_unknown_brush_refused():
+    strokes = _brushstudio_strokes_t()
+    strokes[0]["brush"] = "airbrush-pro"
+    _raises(ValueError, "not in the library",
+            brushstudio_compile, _brushstudio_canvas_t(),
+            _brushstudio_brushes_t(), strokes)
+
+
+def test_brushstudio_feedback_mapped_to_pixels():
+    r = brushstudio_compile(
+        _brushstudio_canvas_t(), _brushstudio_brushes_t(),
+        _brushstudio_strokes_t(),
+        preview=_brushstudio_preview_t())
+    click, box = r["preview"]["feedback"]
+    assert click["pixel"] == [8, 6]
+    assert click["on_ink"] is True
+    assert box["pixel_rect"] == [0, 18, 32, 6]
+    assert box["ink_coverage"] > 0
+    assert r["preview"]["blank_feedback"] == 0
+    _raises(ValueError, "inside the preview",
+            brushstudio_compile, _brushstudio_canvas_t(),
+            _brushstudio_brushes_t(),
+            _brushstudio_strokes_t(),
+            preview={"url": "http://localhost:8766",
+                     "feedback": [{"kind": "box",
+                                   "rect": [0.9, 0.9,
+                                            0.5, 0.5]}]})
+    _raises(ValueError, "localhost",
+            brushstudio_compile, _brushstudio_canvas_t(),
+            _brushstudio_brushes_t(),
+            _brushstudio_strokes_t(),
+            preview={"url": "http://example.com",
+                     "feedback": []})
+
+
+def test_brushstudio_tween_frames_rendered():
+    r = brushstudio_compile(
+        _brushstudio_canvas_t(), _brushstudio_brushes_t(),
+        _brushstudio_strokes_t(),
+        tween=_brushstudio_tween_t())
+    tween = r["tween"]
+    assert tween["frames"] == 8
+    assert tween["distinct_frames"] == 8
+    assert tween["frame_rows"][0]["colour"] == "#F2C14E"
+    assert tween["frame_rows"][-1]["colour"] == "#E4572E"
+    assert tween["frame_rows"][0]["t"] == 0.0
+    assert tween["frame_rows"][-1]["t"] == 1.0
+    bad = _brushstudio_tween_t()
+    bad["to_points"] = [[1, 1, 0.5]]
+    _raises(ValueError, "equal point counts",
+            brushstudio_compile, _brushstudio_canvas_t(),
+            _brushstudio_brushes_t(),
+            _brushstudio_strokes_t(), tween=bad)
+
+
+def test_brushstudio_svg_and_png():
+    svg = brushstudio_svg_text(
+        _brushstudio_canvas_t(), _brushstudio_brushes_t(),
+        _brushstudio_strokes_t())
+    assert svg.startswith("<svg")
+    # 3 strokes, 2 with symmetry copies = 5 polylines.
+    assert svg.count("<polyline") == 5
+    assert "#F2C14E" in svg
+    data = brushstudio_png_bytes(
+        _brushstudio_canvas_t(), _brushstudio_brushes_t(),
+        _brushstudio_strokes_t(),
+        preview=_brushstudio_preview_t(),
+        tween=_brushstudio_tween_t())
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(data) > 1000
+
+
+def test_brushstudio_plan_good_bad_warn():
+    good = brushstudio_check(
+        brushstudio_plan(_brushstudio_good_t()))
+    assert good["ok"] and good["warnings"] == 0
+    assert good["brushstudio_ready"] is True
+    assert good["coverage"]["total"] == 6
+    preview = _brushstudio_preview_t()
+    preview["feedback"] = [
+        {"kind": "box", "rect": [0.9, 0.9, 0.5, 0.5]}]
+    bad = brushstudio_check(brushstudio_plan(
+        _brushstudio_good_t(preview=preview,
+                            licence="GPL-3.0")))
+    assert bad["errors"] == 2
+    assert bad["brushstudio_ready"] is False
+    warn = brushstudio_check(brushstudio_plan(
+        _brushstudio_good_t(preview=None)))
+    assert warn["ok"]
+    assert {f["code"] for f in warn["findings"]} == \
+        {"brushstudio-no-preview"}
+
+
+def test_brushstudio_tampered_rendered_blocks():
+    bundle = _brushstudio_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                              stroke_count=99)
+    result = brushstudio_check(brushstudio_plan(bundle))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "brushstudio-rendered-mismatch"
+
+
+def test_brushstudio_wired_check_report():
+    good = {"plan": brushstudio_plan(_brushstudio_good_t())}
+    wired = check_report(_rel_board(), brushstudio=good)
+    assert wired["passed"] and wired["errors"] == 0
+    bad = {"plan": brushstudio_plan(
+        _brushstudio_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), brushstudio=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "brushstudio"
+               for f in wired["findings"])
+    assert brushstudio_report(good["plan"])["by_code"] == {}
+    _raises(ValueError,
+            "brushstudio must be a dict with a plan",
+            check_report, _rel_board(),
+            brushstudio={"text": "x"})
+
+
+
 
 # --- audit run 66: shared numeric coercion helpers ----------------------
 

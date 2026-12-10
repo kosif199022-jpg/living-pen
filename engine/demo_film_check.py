@@ -559,6 +559,14 @@ from film_check import (
     paintback_report,
     paintback_text,
     PAINTBACK_GUARANTEES,
+    brushstudio_compile,
+    brushstudio_png_bytes,
+    brushstudio_svg_text,
+    brushstudio_plan,
+    brushstudio_check,
+    brushstudio_report,
+    brushstudio_text,
+    BRUSHSTUDIO_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -15379,6 +15387,121 @@ def _draw_paintback_sheet(good):
     return img
 
 
+def _brushstudio_canvas():
+    return {"width": 32, "height": 24,
+            "background": "#101018"}
+
+
+def _brushstudio_brushes():
+    return [
+        {"name": "ink", "size": 2.0, "opacity": 0.9,
+         "hardness": 0.8, "spacing": 0.25},
+        {"name": "chalk", "size": 3.0, "opacity": 0.7,
+         "hardness": 0.3, "spacing": 0.4,
+         "texture": "chalk", "pressure_curve": "soft"},
+        {"name": "spray", "size": 4.0, "opacity": 0.5,
+         "hardness": 0.1, "spacing": 0.5,
+         "texture": "spray", "pressure_curve": "firm"}]
+
+
+def _brushstudio_strokes():
+    return [
+        {"name": "sun arc", "brush": "ink",
+         "colour": "#F2C14E", "symmetry": "vertical",
+         "points": [[4, 18, 0.5], [8, 6, 1.0],
+                    [12, 4, 0.8]]},
+        {"name": "ground", "brush": "chalk",
+         "colour": "#E4572E",
+         "points": [[2, 21, 0.6], [16, 22, 0.9],
+                    [30, 21, 0.6]]},
+        {"name": "dawn haze", "brush": "spray",
+         "colour": "#7FB2E5", "symmetry": "horizontal",
+         "points": [[6, 3, 0.7], [16, 2, 0.9],
+                    [26, 3, 0.7]]}]
+
+
+def _brushstudio_preview():
+    return {"url": "http://localhost:8766",
+            "feedback": [
+                {"kind": "click", "x": 0.25, "y": 0.25,
+                 "note": "sun here"},
+                {"kind": "box",
+                 "rect": [0.0, 0.75, 1.0, 0.25],
+                 "note": "ground band"}]}
+
+
+def _brushstudio_tween():
+    return {"brush": "ink",
+            "from_points": [[4, 18, 0.5], [12, 4, 0.8]],
+            "to_points": [[20, 18, 0.5], [12, 10, 1.0]],
+            "colour_from": "#F2C14E",
+            "colour_to": "#E4572E",
+            "frames": 8, "easing": "ease-in-out"}
+
+
+def _brushstudio_bundle(**over):
+    bundle = {"film": {"name": "dawn-studio"},
+              "licence": "MIT",
+              "canvas": _brushstudio_canvas(),
+              "brushes": _brushstudio_brushes(),
+              "strokes": _brushstudio_strokes(),
+              "preview": _brushstudio_preview(),
+              "tween": _brushstudio_tween(),
+              "exports": ["png", "svg", "apng"],
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = brushstudio_compile(
+            bundle["canvas"], bundle["brushes"],
+            bundle["strokes"], preview=bundle["preview"],
+            tween=bundle["tween"],
+            exports=bundle["exports"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_brushstudio():
+    """Brush library + symmetry + feedback + tween SHIPS."""
+    return {"plan": brushstudio_plan(_brushstudio_bundle())}
+
+
+def bad_brushstudio():
+    """Feedback outside preview + GPL: blocks."""
+    preview = _brushstudio_preview()
+    preview["feedback"] = [
+        {"kind": "box", "rect": [0.9, 0.9, 0.5, 0.5]}]
+    return {"plan": brushstudio_plan(_brushstudio_bundle(
+        preview=preview, licence="GPL-3.0"))}
+
+
+def warn_brushstudio():
+    """No live preview: warns, still ships."""
+    return {"plan": brushstudio_plan(_brushstudio_bundle(
+        preview=None))}
+
+
+def _draw_brushstudio_sheet(good):
+    """Final painting + feedback + tween + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(brushstudio_png_bytes(
+        _brushstudio_canvas(), _brushstudio_brushes(),
+        _brushstudio_strokes(),
+        preview=_brushstudio_preview(),
+        tween=_brushstudio_tween(),
+        exports=["png", "svg", "apng"])))
+    width, height = 960, 760
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 560
+    for name, text in BRUSHSTUDIO_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -22402,6 +22525,88 @@ def main():
         OUT_DIR, "film_paintback_sheet.png")
     pb_sheet_img.save(pb_sheet_path)
     print("paintback sheet:", pb_sheet_path)
+    # Section 109: brush studio -- brush library with
+    # symmetry, live-preview click/box feedback and an
+    # 8-frame tween SHIPS; feedback outside the preview
+    # + GPL BLOCK; no preview warns.
+    bs_good = good_brushstudio()
+    bs_bad = bad_brushstudio()
+    bs_warn = warn_brushstudio()
+    print(brushstudio_text(bs_good["plan"]))
+    print()
+    print(brushstudio_text(bs_bad["plan"]))
+    print()
+    print(brushstudio_text(bs_warn["plan"]))
+    print()
+    bs_good_result = brushstudio_check(bs_good["plan"])
+    assert bs_good_result["ok"] is True
+    assert bs_good_result["warnings"] == 0, bs_good_result
+    assert bs_good_result["brushstudio_ready"] is True
+    assert (bs_good_result["coverage"]["total"],
+            bs_good_result["coverage"]["enforced"]) == (6, 6)
+    bs_bad_result = brushstudio_check(bs_bad["plan"])
+    assert bs_bad_result["errors"] == 2, bs_bad_result
+    assert bs_bad_result["brushstudio_ready"] is False
+    bs_warn_result = brushstudio_check(bs_warn["plan"])
+    assert bs_warn_result["ok"] is True
+    assert {f["code"] for f in bs_warn_result["findings"]} \
+        == {"brushstudio-no-preview"}, bs_warn_result
+    bs_wired = check_report(board, layers,
+                            brushstudio=bs_good)
+    assert bs_wired["passed"] and bs_wired["errors"] == 0
+    bs_wired_bad = check_report(board, layers,
+                                brushstudio=bs_bad)
+    assert not bs_wired_bad["passed"] \
+        and bs_wired_bad["errors"] == 2
+    assert all(f["rule"] == "brushstudio"
+               for f in bs_wired_bad["findings"])
+    bs_rendered = bs_good["plan"]["rendered"]
+    assert bs_rendered["stroke_count"] == 3
+    assert bs_rendered["brush_count"] == 3
+    assert bs_rendered["unused_brushes"] == []
+    assert bs_rendered["symmetry_strokes"] == 2
+    assert bs_rendered["preview"]["clicks_on_ink"] == 1
+    assert bs_rendered["preview"]["blank_feedback"] == 0
+    assert bs_rendered["tween"]["frames"] == 8
+    assert bs_rendered["tween"]["distinct_frames"] == 8
+    print("brushstudio dawn: %d strokes, %d brushes, "
+          "symmetry=%d, feedback=%d, tween=%d frames, "
+          "ink=%.2f"
+          % (bs_rendered["stroke_count"],
+             bs_rendered["brush_count"],
+             bs_rendered["symmetry_strokes"],
+             bs_rendered["preview"]["feedback_count"],
+             bs_rendered["tween"]["frames"],
+             bs_rendered["final_ink_coverage"]))
+    bs_reports = {
+        "good": brushstudio_report(bs_good["plan"]),
+        "bad": brushstudio_report(bs_bad["plan"]),
+        "warn": brushstudio_report(bs_warn["plan"]),
+    }
+    bs_report_path = os.path.join(
+        OUT_DIR, "film_brushstudio_report.json")
+    with open(bs_report_path, "w", encoding="utf-8") as fh:
+        json.dump(bs_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("brushstudio report:", bs_report_path)
+    bs_journal_path = os.path.join(
+        OUT_DIR, "film_brushstudio_journal.json")
+    with open(bs_journal_path, "w", encoding="utf-8") as fh:
+        json.dump(bs_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("brushstudio journal:", bs_journal_path)
+    bs_svg_path = os.path.join(
+        OUT_DIR, "film_brushstudio_dawn.svg")
+    with open(bs_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(brushstudio_svg_text(
+            _brushstudio_canvas(), _brushstudio_brushes(),
+            _brushstudio_strokes()))
+    print("brushstudio svg:", bs_svg_path)
+    bs_sheet_img = _draw_brushstudio_sheet(bs_good)
+    bs_sheet_path = os.path.join(
+        OUT_DIR, "film_brushstudio_sheet.png")
+    bs_sheet_img.save(bs_sheet_path)
+    print("brushstudio sheet:", bs_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -22629,7 +22834,11 @@ def main():
                  ew_report_path,
                  ew_transcript_path,
                  ew_vtt_path,
-                 ew_sheet_path):
+                 ew_sheet_path,
+                 bs_report_path,
+                 bs_journal_path,
+                 bs_svg_path,
+                 bs_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
