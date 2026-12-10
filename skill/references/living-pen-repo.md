@@ -3647,3 +3647,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (agent-paint, next-ai-drawio). Discovery log 6,533→6,535.
 - **Upload:** @@UPLOAD@@
+
+## Dev run 68 — 2026-12-10 ~18:45 +03 (rotation (a) engine + (g) sweep)
+- **Slice (drawing-mcp, MIT per listing, run-64 lead — contract only, studio host outside):** searched first — paintback/inklayer none had brush library/symmetry/feedback/tween: `brushstudio_compile` (brush library size/opacity/hardness/spacing/texture/pressure-curve stamped, symmetry mirrors counted, localhost preview click/box feedback mapped to pixels + ink measured, tween frames rendered+hashed easing, exports declared + real SVG via `brushstudio_svg_text`) + `brushstudio_png_bytes` sheet + `BRUSHSTUDIO_GUARANTEES` (6) + `brushstudio_plan/check/report/text/coverage`; wired opt-in `brushstudio`, demo section 109 (dawn 3 strokes/3 brushes/symmetry 2/feedback 2/tween 8 distinct SHIPS; bad feedback-outside+GPL 2 BLOCKED; warn no-preview; sheet visually checked).
+- **Proof:** `film_brushstudio_report.json` sha256 `5800bdcb…` + `film_brushstudio_journal.json` `cbee4a0e…` + `film_brushstudio_dawn.svg` `c83f62c8…` + `film_brushstudio_sheet.png` `97519901…` byte-identical build==skill==program.
+- **Tests:** check_v2 **982/982** (was 972, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** no new repos (drawing-mcp re-verified, feedback-resolve/pose-guide/scatter queued; ASR results already logged). Discovery log 6,535→6,537.
+- **Upload:** @@UPLOAD@@
