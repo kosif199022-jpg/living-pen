@@ -492,6 +492,13 @@ from film_check import (
     ctc_report,
     ctc_text,
     CTC_GUARANTEES,
+    jais_asr_compile,
+    jais_png_bytes,
+    jais_plan,
+    jais_check,
+    jais_report,
+    jais_text,
+    JAIS_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -14429,6 +14436,155 @@ def _draw_ctc_sheet(good, bad):
     return sheet_img
 
 
+def _jais_segments(labels=("EG", "MSA")):
+    return [
+        {"start_s": 0.0, "end_s": 2.8,
+         "text": "اللَّهُمَّ اشْرَحْ لِي صَدْرِي",
+         "lang": "ar", "dialect": labels[0],
+         "no_speech_prob": 0.02,
+         "words": [
+             {"word": "اللَّهُمَّ", "start_s": 0.0,
+              "end_s": 0.8, "prob": 0.96},
+             {"word": "اشْرَحْ", "start_s": 0.9,
+              "end_s": 1.6, "prob": 0.94},
+             {"word": "لِي", "start_s": 1.7,
+              "end_s": 2.0, "prob": 0.97},
+             {"word": "صَدْرِي", "start_s": 2.1,
+              "end_s": 2.8, "prob": 0.95}]},
+        {"start_s": 3.0, "end_s": 5.8,
+         "text": "وَيَسِّرْ لِي أَمْرِي وَاحْلُلْ عُقْدَةً "
+                 "مِنْ لِسَانِي",
+         "lang": "ar", "dialect": labels[1],
+         "no_speech_prob": 0.03,
+         "words": [
+             {"word": "وَيَسِّرْ", "start_s": 3.0,
+              "end_s": 3.6, "prob": 0.93},
+             {"word": "لِي", "start_s": 3.7,
+              "end_s": 3.9, "prob": 0.96},
+             {"word": "أَمْرِي", "start_s": 4.0,
+              "end_s": 4.5, "prob": 0.94},
+             {"word": "وَاحْلُلْ", "start_s": 4.6,
+              "end_s": 4.9, "prob": 0.92},
+             {"word": "عُقْدَةً", "start_s": 4.95,
+              "end_s": 5.3, "prob": 0.91},
+             {"word": "مِنْ", "start_s": 5.35,
+              "end_s": 5.5, "prob": 0.95},
+             {"word": "لِسَانِي", "start_s": 5.52,
+              "end_s": 5.8, "prob": 0.93}]},
+        {"start_s": 6.0, "end_s": 6.6, "text": "",
+         "lang": "ar", "dialect": None,
+         "no_speech_prob": 0.93},
+    ]
+
+
+def _jais_bundle(rendered=None, film=None, source=None,
+                 segments=None):
+    source = ({"engine": "pen-jais-adapter",
+               "licence": "Apache-2.0",
+               "wer_percent": 12.4}
+              if source is None else source)
+    segments = _jais_segments() if segments is None \
+        else segments
+    if rendered is None:
+        rendered = jais_asr_compile(
+            segments, dialect_code="EG", diacritize=True,
+            duration_s=7.0, source=source)
+    return {"film": film or {"name": "dua-thursday-v1"},
+            "source": source, "segments": segments,
+            "dialect_code": "EG", "diacritize": True,
+            "duration_s": 7.0,
+            "rendered": rendered,
+            "status": rendered.get("status"),
+            "accepted": []}
+
+
+def good_jais():
+    """Vocalised dua, EG+MSA labels, one no-speech tail
+    dropped and listed. SHIPS."""
+    return {"plan": jais_plan(_jais_bundle())}
+
+
+def bad_jais():
+    """Four errors: film undeclared, licence unknown,
+    WER 38 over ceiling, tampered transcript."""
+    rendered = copy.deepcopy(jais_asr_compile(
+        _jais_segments(), dialect_code="EG",
+        diacritize=True, duration_s=7.0,
+        source={"engine": "pen-jais-adapter",
+                "licence": "Apache-2.0",
+                "wer_percent": 38.0}))
+    rendered["sha256"] = "0" * 64
+    bundle = _jais_bundle(
+        rendered=rendered, film={"name": ""},
+        source={"engine": "borrowed asr",
+                "licence": "unknown",
+                "wer_percent": 38.0})
+    return {"plan": jais_plan(bundle)}
+
+
+def warn_jais():
+    """Warnings, still ships: elevated WER 24% and one of
+    two labels SA against the requested EG."""
+    return {"plan": jais_plan(_jais_bundle(
+        segments=_jais_segments(labels=("EG", "SA")),
+        source={"engine": "pen-jais-adapter",
+                "licence": "Apache-2.0",
+                "wer_percent": 24.0}))}
+
+
+def _draw_jais_sheet(good, bad):
+    """Real adapter render (segment timeline) over facts
+    and the guarantee checklist."""
+    import io
+    strip = Image.open(io.BytesIO(jais_png_bytes(
+        good["plan"]["segments"], dialect_code="EG",
+        diacritize=True, duration_s=7.0)))
+    width = 900
+    top_h = strip.size[1] + 16
+    band_h = 300
+    sheet_img = Image.new(
+        "RGB", (width, top_h + band_h), (245, 243, 238))
+    sheet_img.paste(strip, ((width - strip.size[0]) // 2, 8))
+    d = ImageDraw.Draw(sheet_img)
+    panel_w = width // 2
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        y0 = top_h
+        d.rectangle([x0, y0, x0 + panel_w, y0 + 40],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, y0 + 12), title,
+               fill=(255, 255, 255))
+        rendered = bundle["plan"]["rendered"]
+        tx, y = x0 + 40, y0 + 56
+        d.text((tx, y),
+               "kept %d  dropped %d  words %d"
+               % (rendered["kept_count"],
+                  rendered["dropped_count"],
+                  rendered["word_count"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "diacritic %.2f  mismatch %s"
+               % (rendered["diacritic_coverage"],
+                  rendered["dialect_mismatch_share"]),
+               fill=(40, 40, 40))
+        y += 24
+        result = jais_check(bundle["plan"])
+        for name in JAIS_GUARANTEES:
+            name = name[0]
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 20
+    return sheet_img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -20793,6 +20949,80 @@ def main():
         OUT_DIR, "film_ctc_sheet.png")
     ct_sheet_img.save(ct_sheet_path)
     print("ctc sheet:", ct_sheet_path)
+    # Section 100: the Arabic ASR adapter gate (Jais-ASR
+    # model) -- vocalised dua, EG+MSA labels, no-speech tail
+    # dropped-but-listed SHIPS; undeclared/unknown-licence/
+    # WER-high/tampered blocks; elevated WER + SA label warns.
+    ja_good = good_jais()
+    ja_bad = bad_jais()
+    ja_warn = warn_jais()
+    print(jais_text(ja_good["plan"]))
+    print()
+    print(jais_text(ja_bad["plan"]))
+    print()
+    print(jais_text(ja_warn["plan"]))
+    print()
+    ja_good_result = jais_check(ja_good["plan"])
+    assert ja_good_result["ok"] is True
+    assert ja_good_result["warnings"] == 0, ja_good_result
+    assert ja_good_result["jais_ready"] is True
+    assert ja_good_result["complete"] is True
+    assert ja_good_result["jais_verified"] is True
+    assert (ja_good_result["coverage"]["total"],
+            ja_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    ja_rendered = ja_good["plan"]["rendered"]
+    assert ja_rendered["kept_count"] == 2
+    assert ja_rendered["dropped_count"] == 1
+    assert ja_rendered["word_count"] == 11
+    assert ja_rendered["dialect_mismatch_share"] == 0.0
+    assert ja_rendered["diacritic_coverage"] > 0.8
+    assert ja_rendered["transcript"].startswith("اللَّهُمَّ")
+    assert jais_png_bytes(
+        ja_good["plan"]["segments"], dialect_code="EG",
+        diacritize=True, duration_s=7.0)[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    ja_bad_result = jais_check(ja_bad["plan"])
+    assert ja_bad_result["errors"] == 4, ja_bad_result
+    assert ja_bad_result["jais_ready"] is False
+    ja_warn_result = jais_check(ja_warn["plan"])
+    assert ja_warn_result["ok"] is True
+    assert {f["code"] for f in ja_warn_result["findings"]} \
+        == {"jais-wer-elevated",
+            "jais-dialect-mismatch-many"}, ja_warn_result
+    assert ja_warn_result["jais_ready"] is False
+    ja_wired = check_report(board, layers, jais=ja_good)
+    assert ja_wired["passed"] and ja_wired["errors"] == 0
+    ja_wired_bad = check_report(board, layers, jais=ja_bad)
+    assert not ja_wired_bad["passed"] \
+        and ja_wired_bad["errors"] == 4
+    assert all(f["rule"] == "jais"
+               for f in ja_wired_bad["findings"])
+    ja_reports = {
+        "good": jais_report(ja_good["plan"]),
+        "bad": jais_report(ja_bad["plan"]),
+        "warn": jais_report(ja_warn["plan"]),
+    }
+    ja_report_path = os.path.join(
+        OUT_DIR, "film_jais_report.json")
+    with open(ja_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ja_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("jais report:", ja_report_path)
+    ja_transcript_path = os.path.join(
+        OUT_DIR, "film_jais_transcript.json")
+    with open(ja_transcript_path, "w",
+              encoding="utf-8") as fh:
+        json.dump({"good": ja_rendered,
+                   "warn": ja_warn["plan"]["rendered"],
+                   "bad": ja_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("jais transcript:", ja_transcript_path)
+    ja_sheet_img = _draw_jais_sheet(ja_good, ja_bad)
+    ja_sheet_path = os.path.join(
+        OUT_DIR, "film_jais_sheet.png")
+    ja_sheet_img.save(ja_sheet_path)
+    print("jais sheet:", ja_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

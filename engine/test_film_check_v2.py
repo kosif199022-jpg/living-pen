@@ -16973,6 +16973,231 @@ def test_ctc_failed_exports_and_wiring():
             ctc={"text": "x"})
 
 
+
+from film_check import (jais_asr_compile,
+                        jais_png_bytes,
+                        jais_plan,
+                        jais_check,
+                        jais_report,
+                        jais_text)
+
+
+def _jais_segments_t(labels=("EG", "MSA")):
+    return [
+        {"start_s": 0.0, "end_s": 2.8,
+         "text": "اللَّهُمَّ اشْرَحْ لِي صَدْرِي",
+         "lang": "ar", "dialect": labels[0],
+         "no_speech_prob": 0.02,
+         "words": [
+             {"word": "اللَّهُمَّ", "start_s": 0.0,
+              "end_s": 0.8, "prob": 0.96},
+             {"word": "اشْرَحْ", "start_s": 0.9,
+              "end_s": 1.6, "prob": 0.94},
+             {"word": "لِي", "start_s": 1.7,
+              "end_s": 2.0, "prob": 0.97},
+             {"word": "صَدْرِي", "start_s": 2.1,
+              "end_s": 2.8, "prob": 0.95}]},
+        {"start_s": 3.0, "end_s": 5.8,
+         "text": "وَيَسِّرْ لِي أَمْرِي وَاحْلُلْ عُقْدَةً "
+                 "مِنْ لِسَانِي",
+         "lang": "ar", "dialect": labels[1],
+         "no_speech_prob": 0.03,
+         "words": [
+             {"word": "وَيَسِّرْ", "start_s": 3.0,
+              "end_s": 3.6, "prob": 0.93},
+             {"word": "لِي", "start_s": 3.7,
+              "end_s": 3.9, "prob": 0.96},
+             {"word": "أَمْرِي", "start_s": 4.0,
+              "end_s": 4.5, "prob": 0.94},
+             {"word": "وَاحْلُلْ", "start_s": 4.6,
+              "end_s": 4.9, "prob": 0.92},
+             {"word": "عُقْدَةً", "start_s": 4.95,
+              "end_s": 5.3, "prob": 0.91},
+             {"word": "مِنْ", "start_s": 5.35,
+              "end_s": 5.5, "prob": 0.95},
+             {"word": "لِسَانِي", "start_s": 5.52,
+              "end_s": 5.8, "prob": 0.93}]},
+        {"start_s": 6.0, "end_s": 6.6, "text": "",
+         "lang": "ar", "dialect": None,
+         "no_speech_prob": 0.93},
+    ]
+
+
+def _jais_source_t(**over):
+    source = {"engine": "pen-jais-adapter",
+              "licence": "Apache-2.0",
+              "wer_percent": 12.4}
+    source.update(over)
+    return source
+
+
+def _jais_good_t(segments=None, rendered=None, source=None,
+                 film=None, status="completed",
+                 diacritize=True):
+    segments = _jais_segments_t() if segments is None \
+        else segments
+    source = _jais_source_t() if source is None else source
+    if rendered is None:
+        rendered = jais_asr_compile(
+            segments, dialect_code="EG",
+            diacritize=diacritize, duration_s=7.0,
+            source=source)
+    return {"film": {"name": "dua"} if film is None else film,
+            "source": source, "segments": segments,
+            "dialect_code": "EG", "diacritize": diacritize,
+            "duration_s": 7.0,
+            "rendered": rendered, "status": status}
+
+
+def test_jais_compile_transcript_and_facts():
+    c = jais_asr_compile(
+        _jais_segments_t(), dialect_code="EG",
+        diacritize=True, duration_s=7.0,
+        source=_jais_source_t())
+    assert c["kept_count"] == 2
+    assert c["dropped_count"] == 1
+    assert c["dropped_conflicts"] == 0
+    assert c["word_count"] == 11
+    assert c["dialect_mismatch_share"] == 0.0
+    assert c["diacritic_coverage"] > 0.8
+    assert c["word_timed_share"] == 1.0
+    assert c["transcript"].startswith("اللَّهُمَّ")
+    assert len(c["sha256"]) == 64
+
+
+def test_jais_nospeech_conflict_and_codeswitch():
+    segs = _jais_segments_t()
+    segs[2] = {"start_s": 6.0, "end_s": 6.6,
+               "text": "آمين", "lang": "ar", "dialect": "EG",
+               "no_speech_prob": 0.95}
+    c = jais_asr_compile(segs, dialect_code="EG",
+                         diacritize=True, duration_s=7.0)
+    assert c["dropped_conflicts"] == 1
+    assert "آمين" not in c["transcript"]
+    segs[1] = dict(segs[1], lang="en", dialect=None)
+    c = jais_asr_compile(segs, dialect_code="EG",
+                         diacritize=True, duration_s=7.0)
+    assert c["code_switches"] == 1
+    assert c["non_arabic_share"] > 0.5
+
+
+def test_jais_invalid_inputs_raise():
+    _raises(ValueError, "non-empty",
+            jais_asr_compile, [])
+    _raises(ValueError, "dialect_code",
+            jais_asr_compile, _jais_segments_t(),
+            dialect_code="XX")
+    bad = _jais_segments_t()
+    bad[1] = dict(bad[1], start_s=2.0)
+    _raises(ValueError, "overlaps",
+            jais_asr_compile, bad)
+    bad = _jais_segments_t()
+    bad[0] = dict(bad[0], no_speech_prob=1.5)
+    _raises(ValueError, "no_speech_prob",
+            jais_asr_compile, bad)
+    bad = _jais_segments_t()
+    bad[0] = dict(bad[0], lang="de")
+    _raises(ValueError, "lang",
+            jais_asr_compile, bad)
+
+
+def test_jais_png_sheet():
+    png = jais_png_bytes(_jais_segments_t(),
+                         dialect_code="EG",
+                         diacritize=True, duration_s=7.0)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 1000
+
+
+def test_jais_good_ships():
+    result = jais_check(jais_plan(_jais_good_t()))
+    assert result["ok"] is True
+    assert result["warnings"] == 0
+    assert result["jais_ready"] is True
+    assert result["jais_verified"] is True
+    assert "SHIPS" in jais_text(jais_plan(_jais_good_t()))
+
+
+def test_jais_wer_high_and_tampered_block():
+    rendered = dict(jais_asr_compile(
+        _jais_segments_t(), dialect_code="EG",
+        diacritize=True, duration_s=7.0,
+        source=_jais_source_t(wer_percent=38.0)))
+    rendered["sha256"] = "0" * 64
+    result = jais_check(jais_plan(_jais_good_t(
+        rendered=rendered,
+        source=_jais_source_t(wer_percent=38.0,
+                              licence="unknown"),
+        film={"name": ""})))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"jais-film-undeclared",
+                     "jais-licence-unknown",
+                     "jais-wer-high",
+                     "jais-rendered-mismatch"}
+    assert result["jais_ready"] is False
+
+
+def test_jais_dialect_mismatch_blocks():
+    bundle = _jais_good_t(
+        segments=_jais_segments_t(labels=("SA", "KW")))
+    result = jais_check(jais_plan(bundle))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"jais-dialect-mismatch-high"}
+
+
+def test_jais_diacritize_missing_blocks():
+    segs = _jais_segments_t()
+    segs[0] = dict(segs[0], text="اللهم اشرح لي صدري",
+                   words=[])
+    segs[1] = dict(segs[1],
+                   text="ويسر لي أمري واحلل عقدة من لساني",
+                   words=[])
+    result = jais_check(jais_plan(
+        _jais_good_t(segments=segs)))
+    codes = {f["code"] for f in result["findings"]}
+    assert "jais-diacritize-missing" in codes
+    assert result["jais_ready"] is False
+
+
+def test_jais_warn_wer_and_mismatch():
+    result = jais_check(jais_plan(_jais_good_t(
+        segments=_jais_segments_t(labels=("EG", "SA")),
+        source=_jais_source_t(wer_percent=24.0))))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"jais-wer-elevated",
+                     "jais-dialect-mismatch-many"}
+    assert result["ok"] is True
+    assert result["jais_ready"] is False
+
+
+def test_jais_failed_exports_and_wiring():
+    from film_check import (JAIS_GUARANTEES, JAIS_DIALECTS,
+                            JAIS_NO_SPEECH)
+    assert [g[0] for g in JAIS_GUARANTEES] == [
+        "declared", "dialect", "diacritize", "nospeech",
+        "timing", "output"]
+    assert len(JAIS_DIALECTS) == 20
+    assert JAIS_NO_SPEECH == 0.80
+    failed = jais_check(jais_plan(
+        _jais_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == {
+        "jais-output-failed"}
+    assert jais_report(jais_plan(
+        _jais_good_t()))["by_code"] == {}
+    good = {"plan": jais_plan(_jais_good_t())}
+    report = check_report(_rel_board(), jais=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": jais_plan(_jais_good_t(
+        film={"name": ""}))}
+    wired = check_report(_rel_board(), jais=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "jais"
+               for f in wired["findings"])
+    _raises(ValueError, "jais must be a dict with a plan",
+            check_report, _rel_board(),
+            jais={"text": "x"})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
