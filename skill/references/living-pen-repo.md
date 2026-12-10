@@ -3738,4 +3738,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1092/1092** (was 1082, 10 new; gate-report delegates 85→86, gate-text 76→77), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 3 new leads grep-verified absent (Pawangunjkar/demo-studio-mcp LOW-MEDIUM; ahmedkhaleel2004/gitdiagram LOW; nonuiucode/video-storyboard-mcp LOW).
+- **Upload:** main web UI 20:53-20:58, HEAD 62be4cc held 2,042; no 2SV; no API writes: engine 9b2e35e+proof 3a73622+root SKILL 728af27+skill SKILL 66096a8+docs api ee58488+skill refs b46144e; HEAD b46144e, 2,048 commits, ls-remote verified; algostory_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+- **Dev-10min run 81 (2026-12-10 ~21:05 +03, rotation (b) skill + (g) sweep — LIVE SHARED-BOARD GATE):**
+- **Slice:** AlbertoBarrago/markasso model (MIT per listing, contract only): `liveboard_compile` replays add/update/move/delete ops in lamport/actor/seq order — arrival-order independent convergence, duplicate op ids applied once, element versions, stale-base conflicts/post-delete writes/out-of-bounds/unlabelled/idle/cursorless measured, tombstones + presence cursors + board PNG/SVG + 6 guarantees + plan/check/report/text/coverage; wired opt-in `liveboard`, demo section 122 (dawn board 3 elements 5/5 ops SHIPS 0/0; bad GPL+empty 2 BLOCKED; warn idle).
+- **Proof:** `film_liveboard_report.json` sha256 `9f29a4b2…` + board `39a93024…` + svg `ce55e4fe…` + sheet `d1b8d467…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1102/1102** (was 1092, 10 new; gate-report delegates 86→87, gate-text 77→78), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 2 new leads grep-verified absent (antonber/freero MIT-per-listing LOW-MEDIUM; skundu42/infinite-canvas licence-to-verify LOW).
 - **Upload:** @@UPLOAD@@
