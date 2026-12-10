@@ -686,6 +686,17 @@ from film_check import (
     animatic_report,
     animatic_text,
     ANIMATIC_GUARANTEES,
+    aidemo_compile,
+    aidemo_cursor_at,
+    aidemo_png_bytes,
+    aidemo_svg_text,
+    aidemo_srt_text,
+    aidemo_manifest_text,
+    aidemo_plan,
+    aidemo_check,
+    aidemo_report,
+    aidemo_text,
+    AIDEMO_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -16817,6 +16828,93 @@ def _draw_animatic_sheet(good):
     return img
 
 
+def _aidemo_steps_demo():
+    return [
+        {"id": "open", "action": "goto",
+         "url": "https://example.com/app",
+         "duration_s": 3.0,
+         "narration": "we open the dawn board",
+         "caption": "we open the dawn board"},
+        {"id": "search", "action": "click",
+         "target": {"selector": "#search", "x": 0.65,
+                    "y": 0.08, "w": 0.2, "h": 0.06},
+         "zoom": 1.6, "duration_s": 3.0,
+         "narration": "click the search box",
+         "caption": "click the search box"},
+        {"id": "type", "action": "type",
+         "target": {"selector": "#search", "x": 0.65,
+                    "y": 0.08, "w": 0.2, "h": 0.06},
+         "text": "dawn reel", "zoom": 1.6,
+         "duration_s": 3.0,
+         "narration": "type the dawn reel query",
+         "caption": "type the dawn reel query"},
+        {"id": "results", "action": "assert",
+         "target": {"selector": "#results", "x": 0.1,
+                    "y": 0.3, "w": 0.5, "h": 0.3},
+         "text": "dawn reel", "duration_s": 3.0,
+         "narration": "the results show the reel",
+         "caption": "the results show the reel"},
+        {"id": "publish", "action": "click",
+         "target": {"selector": "#publish", "x": 0.8,
+                    "y": 0.85, "w": 0.14, "h": 0.07},
+         "zoom": 1.8,
+         "narration": "and publish the finished demo",
+         "caption": "and publish the finished demo"}]
+
+
+def _aidemo_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT", "title": "dawn-demo",
+              "steps": _aidemo_steps_demo(),
+              "width": 1280, "height": 720, "fps": 30,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = aidemo_compile(
+            bundle["title"], bundle["steps"],
+            bundle["width"], bundle["height"],
+            bundle["fps"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_aidemo():
+    return {"plan": aidemo_plan(_aidemo_bundle())}
+
+
+def bad_aidemo():
+    steps = _aidemo_steps_demo()
+    steps[3]["action"] = "wait"
+    return {"plan": aidemo_plan(_aidemo_bundle(
+        licence="GPL-3.0", steps=steps))}
+
+
+def warn_aidemo():
+    steps = _aidemo_steps_demo()
+    steps[4]["narration"] = ""
+    steps[4]["duration_s"] = 2.5
+    return {"plan": aidemo_plan(
+        _aidemo_bundle(steps=steps))}
+
+
+def _draw_aidemo_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(aidemo_png_bytes(
+        "dawn-demo", _aidemo_steps_demo(), 1280, 720, 30)))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in AIDEMO_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -24170,7 +24268,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 90
+    assert _fc_src.count("return _gate_report(") == 91
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -24430,7 +24528,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 81
+    assert _gt_src.count("return _gate_text(") == 82
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -24718,7 +24816,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 69
+    assert _gp_src.count("return _gate_plan(") == 70
     assert _gp_src.count('kind + "_ready":') == 1
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -24835,6 +24933,74 @@ def main():
         OUT_DIR, "film_animatic_sheet.png")
     an_sheet_img.save(an_sheet_path)
     print("animatic sheet:", an_sheet_path)
+    # 127. Storyboard-replay gate: JSON steps to demo.
+    ad_good = good_aidemo()
+    ad_bad = bad_aidemo()
+    ad_warn = warn_aidemo()
+    for label, bundle in (("good", ad_good),
+                          ("bad", ad_bad),
+                          ("warn", ad_warn)):
+        print("aidemo", label,
+              aidemo_text(bundle["plan"]).splitlines()[0])
+    assert aidemo_check(ad_good["plan"])["ok"]
+    assert aidemo_check(ad_good["plan"])["warnings"] == 0
+    assert aidemo_check(ad_bad["plan"])["errors"] == 2
+    assert aidemo_check(ad_warn["plan"])["ok"]
+    ad_rendered = ad_good["plan"]["rendered"]
+    assert ad_rendered["stats"]["steps"] == 5
+    assert ad_rendered["stats"]["duration_s"] == 14.5
+    assert ad_rendered["stats"]["frames"] == 435
+    assert ad_rendered["stats"]["caption_coverage"] == 1.0
+    ad_cursor = aidemo_cursor_at(
+        "dawn-demo", _aidemo_steps_demo(), 4.5,
+        1280, 720, 30)
+    assert ad_cursor["step"] == "search"
+    assert ad_cursor["frame"] == 135
+    ad_reports = {
+        "good": aidemo_report(ad_good["plan"]),
+        "bad": aidemo_report(ad_bad["plan"]),
+        "warn": aidemo_report(ad_warn["plan"]),
+        "cursor_4_5": ad_cursor,
+    }
+    ad_report_path = os.path.join(
+        OUT_DIR, "film_aidemo_report.json")
+    with open(ad_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ad_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("aidemo report:", ad_report_path)
+    ad_demo_path = os.path.join(
+        OUT_DIR, "film_aidemo_demo.json")
+    with open(ad_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(ad_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("aidemo demo:", ad_demo_path)
+    ad_svg_path = os.path.join(
+        OUT_DIR, "film_aidemo_dawn.svg")
+    with open(ad_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(aidemo_svg_text(
+            "dawn-demo", _aidemo_steps_demo(),
+            1280, 720, 30))
+    print("aidemo svg:", ad_svg_path)
+    ad_srt_path = os.path.join(
+        OUT_DIR, "film_aidemo_dawn.srt")
+    with open(ad_srt_path, "w", encoding="utf-8") as fh:
+        fh.write(aidemo_srt_text(
+            "dawn-demo", _aidemo_steps_demo(),
+            1280, 720, 30))
+    print("aidemo srt:", ad_srt_path)
+    ad_manifest_path = os.path.join(
+        OUT_DIR, "film_aidemo_manifest.txt")
+    with open(ad_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(aidemo_manifest_text(
+            "dawn-demo", _aidemo_steps_demo(),
+            1280, 720, 30))
+    print("aidemo manifest:", ad_manifest_path)
+    ad_sheet_img = _draw_aidemo_sheet(ad_good)
+    ad_sheet_path = os.path.join(
+        OUT_DIR, "film_aidemo_sheet.png")
+    ad_sheet_img.save(ad_sheet_path)
+    print("aidemo sheet:", ad_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

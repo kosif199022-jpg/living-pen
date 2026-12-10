@@ -19681,7 +19681,7 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 90
+    assert src.count("return _gate_report(") == 91
     assert src.count('by_code[f["code"]]') == 1
     assert src.count("\n") < 57000  # vertfilm gate growth
 
@@ -20719,7 +20719,7 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 81
+    assert src.count("return _gate_text(") == 82
     assert src.count('result[kind + "_ready"]') == 1
     assert src.count("\n") < 57000  # demostudio gate growth
 
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 81
+    assert src.count("return _gate_text(") == 82
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,8 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 81
-    assert src.count("return _gate_report(") == 90
+    assert src.count("return _gate_text(") == 82
+    assert src.count("return _gate_report(") == 91
 
 
 from film_check import (liveboard_compile,
@@ -21347,8 +21347,8 @@ def test_liveboard_tamper_and_wiring():
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "liveboard=liveboard" in src
-    assert src.count("return _gate_text(") == 81
-    assert src.count("return _gate_report(") == 90
+    assert src.count("return _gate_text(") == 82
+    assert src.count("return _gate_report(") == 91
 
 
 
@@ -21550,8 +21550,8 @@ def test_vertfilm_tamper_and_wiring():
     assert "vertfilm_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "vertfilm=vertfilm" in src
-    assert src.count("return _gate_text(") == 81
-    assert src.count("return _gate_report(") == 90
+    assert src.count("return _gate_text(") == 82
+    assert src.count("return _gate_report(") == 91
 
 
 
@@ -21767,8 +21767,8 @@ def test_demostudio_tamper_and_wiring():
     assert "demostudio_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demostudio=demostudio" in src
-    assert src.count("return _gate_text(") == 81
-    assert src.count("return _gate_report(") == 90
+    assert src.count("return _gate_text(") == 82
+    assert src.count("return _gate_report(") == 91
 
 
 # --- audit run 84: gate *_plan collapse ---------------------------
@@ -21820,7 +21820,7 @@ def test_gate_plan_demostudio_exact_equivalence():
 def test_gate_plan_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 69
+    assert src.count("return _gate_plan(") == 70
     assert src.count('kind + "_ready":') == 1
     assert src.count("\n") < 57000
 
@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1254
+    assert audit["top_level_defs"] == 1274
 
 
 
@@ -22084,9 +22084,220 @@ def test_animatic_tamper_and_wiring():
     assert "animatic_seek" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "animatic=animatic" in src
-    assert src.count("return _gate_text(") == 81
-    assert src.count("return _gate_report(") == 90
-    assert src.count("return _gate_plan(") == 69
+    assert src.count("return _gate_text(") == 82
+    assert src.count("return _gate_report(") == 91
+    assert src.count("return _gate_plan(") == 70
+
+
+from film_check import (aidemo_compile,
+                        aidemo_cursor_at,
+                        aidemo_png_bytes,
+                        aidemo_svg_text,
+                        aidemo_srt_text,
+                        aidemo_manifest_text,
+                        aidemo_plan,
+                        aidemo_check,
+                        aidemo_report,
+                        aidemo_text)
+
+
+def _aidemo_steps_t():
+    return [
+        {"id": "open", "action": "goto",
+         "url": "https://example.com/app",
+         "duration_s": 3.0,
+         "narration": "we open the dawn board",
+         "caption": "we open the dawn board"},
+        {"id": "search", "action": "click",
+         "target": {"selector": "#search", "x": 0.65,
+                    "y": 0.08, "w": 0.2, "h": 0.06},
+         "zoom": 1.6, "duration_s": 3.0,
+         "narration": "click the search box",
+         "caption": "click the search box"},
+        {"id": "type", "action": "type",
+         "target": {"selector": "#search", "x": 0.65,
+                    "y": 0.08, "w": 0.2, "h": 0.06},
+         "text": "dawn reel", "zoom": 1.6,
+         "duration_s": 3.0,
+         "narration": "type the dawn reel query",
+         "caption": "type the dawn reel query"},
+        {"id": "results", "action": "assert",
+         "target": {"selector": "#results", "x": 0.1,
+                    "y": 0.3, "w": 0.5, "h": 0.3},
+         "text": "dawn reel", "duration_s": 3.0,
+         "narration": "the results show the reel",
+         "caption": "the results show the reel"},
+        {"id": "publish", "action": "click",
+         "target": {"selector": "#publish", "x": 0.8,
+                    "y": 0.85, "w": 0.14, "h": 0.07},
+         "zoom": 1.8,
+         "narration": "and publish the finished demo",
+         "caption": "and publish the finished demo"}]
+
+
+def _aidemo_good_t(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT", "title": "dawn-demo",
+              "steps": _aidemo_steps_t(),
+              "width": 1280, "height": 720, "fps": 30,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = aidemo_compile(
+            bundle["title"], bundle["steps"],
+            bundle["width"], bundle["height"],
+            bundle["fps"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_aidemo_compile_tiles_and_derives():
+    req = aidemo_compile("dawn-demo", _aidemo_steps_t(),
+                         1280, 720, 30)
+    assert [s["start_s"] for s in req["steps"]] == [
+        0.0, 3.0, 6.0, 9.0, 12.0]
+    assert req["steps"][4]["duration_derived"]
+    assert req["steps"][4]["duration_s"] == 2.5
+    assert req["stats"]["duration_s"] == 14.5
+    assert req["stats"]["frames"] == 435
+    assert req["stats"]["caption_coverage"] == 1.0
+    assert req["assertions"] == ["results"]
+    again = aidemo_compile("dawn-demo", _aidemo_steps_t(),
+                           1280, 720, 30)
+    assert req["sha256"] == again["sha256"]
+
+
+def test_aidemo_cursor_at_interpolates():
+    hit = aidemo_cursor_at("dawn-demo", _aidemo_steps_t(),
+                           4.5, 1280, 720, 30)
+    assert hit["step"] == "search"
+    assert hit["frame"] == 135
+    assert hit["cursor"] == {"x": 0.625, "y": 0.305}
+    assert hit["crop"]["contains_target"]
+    for bad_t in (-0.1, 14.5, 99.0):
+        try:
+            aidemo_cursor_at("dawn-demo",
+                             _aidemo_steps_t(), bad_t,
+                             1280, 720, 30)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad_t)
+
+
+def test_aidemo_cursor_and_zoom_measured():
+    req = aidemo_compile("dawn-demo", _aidemo_steps_t(),
+                         1280, 720, 30)
+    assert req["steps"][1]["cursor_distance_px"] > 400
+    assert req["steps"][2]["cursor_distance_px"] == 0.0
+    assert req["steps"][2]["typing_cps"] == 3.0
+    crop = req["steps"][4]["crop"]
+    assert 0.0 <= crop["x"] and crop["x"] + crop["w"] <= 1.0
+    assert crop["contains_target"]
+    assert req["stats"]["cursor_travel_px"] > 1700
+
+
+def test_aidemo_invalid_inputs_raise():
+    steps = _aidemo_steps_t()
+    for bad in (
+            ("", steps, 1280, 720, 30),
+            ("t", [], 1280, 720, 30),
+            ("t", steps + steps[:1], 1280, 720, 30),
+            ("t", [dict(steps[1], action="drag")],
+             1280, 720, 30),
+            ("t", [dict(steps[1], zoom=0.5)],
+             1280, 720, 30),
+            ("t", [dict(steps[1],
+                        target={"x": 0.5, "y": 0.5,
+                                "w": 0.0, "h": 0.1})],
+             1280, 720, 30)):
+        try:
+            aidemo_compile(*bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad)
+
+
+def test_aidemo_png_svg_srt_manifest():
+    png = aidemo_png_bytes("dawn-demo", _aidemo_steps_t(),
+                           1280, 720, 30)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = aidemo_svg_text("dawn-demo", _aidemo_steps_t(),
+                          1280, 720, 30)
+    assert svg.startswith("<svg")
+    assert "5 steps" in svg and "435 frames" in svg
+    srt = aidemo_srt_text("dawn-demo", _aidemo_steps_t(),
+                          1280, 720, 30)
+    assert "00:00:03,000 --> 00:00:06,000" in srt
+    manifest = aidemo_manifest_text(
+        "dawn-demo", _aidemo_steps_t(), 1280, 720, 30)
+    assert "step publish click" in manifest
+    assert "#publish" in manifest
+
+
+def test_aidemo_good_plan_ships():
+    check = aidemo_check(aidemo_plan(_aidemo_good_t()))
+    assert check["ok"] and check["errors"] == 0
+    assert check["warnings"] == 0
+    assert check["aidemo_ready"]
+    assert check["coverage"]["enforced"] == 6
+
+
+def test_aidemo_bad_blocks_two():
+    steps = _aidemo_steps_t()
+    steps[3]["action"] = "wait"
+    check = aidemo_check(aidemo_plan(
+        _aidemo_good_t(licence="GPL-3.0", steps=steps)))
+    assert check["errors"] == 2
+    codes = {f["code"] for f in check["findings"]}
+    assert codes == {"aidemo-licence",
+                     "aidemo-no-assertions"}
+
+
+def test_aidemo_warn_silent_ships():
+    steps = _aidemo_steps_t()
+    steps[4]["narration"] = ""
+    steps[4]["duration_s"] = 2.5
+    check = aidemo_check(aidemo_plan(
+        _aidemo_good_t(steps=steps)))
+    assert check["ok"] and check["warnings"] == 1
+    assert check["findings"][0]["code"] == (
+        "aidemo-silent-step")
+
+
+def test_aidemo_missing_target_and_payload_block():
+    steps = _aidemo_steps_t()
+    del steps[1]["target"]
+    steps[0]["url"] = ""
+    check = aidemo_check(aidemo_plan(
+        _aidemo_good_t(steps=steps)))
+    assert not check["ok"]
+    codes = {f["code"] for f in check["findings"]}
+    assert "aidemo-missing-target" in codes
+    assert "aidemo-missing-payload" in codes
+
+
+def test_aidemo_tamper_and_wiring():
+    tampered = _aidemo_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = aidemo_check(aidemo_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "aidemo-rendered-mismatch")
+    report = aidemo_report(aidemo_plan(_aidemo_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("aidemo:")
+    import film_check as fc
+    assert "aidemo_compile" in fc.__all__
+    assert "aidemo_cursor_at" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "aidemo=aidemo" in src
+    assert src.count("return _gate_text(") == 82
+    assert src.count("return _gate_report(") == 91
+    assert src.count("return _gate_plan(") == 70
 
 
 if __name__ == "__main__":
