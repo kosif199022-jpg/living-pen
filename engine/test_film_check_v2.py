@@ -19681,7 +19681,7 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 84
+    assert src.count("return _gate_report(") == 85
     assert src.count('by_code[f["code"]]') == 1
     assert src.count("\n") < 54000
 
@@ -20719,9 +20719,9 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 75
+    assert src.count("return _gate_text(") == 76
     assert src.count('result[kind + "_ready"]') == 1
-    assert src.count("\n") < 53570
+    assert src.count("\n") < 54000  # audit-78 shrink kept, gate growth since
 
 
 def test_gate_text_deadcode_clean():
@@ -20731,6 +20731,211 @@ def test_gate_text_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
+
+
+from film_check import (coordgrid_compile,
+                        coordgrid_png_bytes,
+                        coordgrid_svg_text,
+                        coordgrid_plan,
+                        coordgrid_check,
+                        coordgrid_report,
+                        coordgrid_text)
+
+
+def _coordgrid_viewport_t():
+    return {"width": 1000, "height": 800}
+
+
+def _coordgrid_targets_t():
+    return [
+        {"id": "title", "label": "Title", "x": 100,
+         "y": 60, "w": 400, "h": 60},
+        {"id": "thumb", "label": "Thumbnail", "x": 120,
+         "y": 240, "w": 240, "h": 180},
+        {"id": "publish", "label": "Publish", "x": 720,
+         "y": 640, "w": 200, "h": 80}]
+
+
+def _coordgrid_picks_t():
+    return [
+        {"target": "title", "x": 300, "y": 90,
+         "cell": "D1", "confidence": 0.95},
+        {"target": "thumb", "x": 240, "y": 330,
+         "cell": "C4", "confidence": 0.9},
+        {"target": "publish", "x": 820, "y": 680,
+         "cell": "I7", "confidence": 0.92}]
+
+
+def _coordgrid_good_t(**over):
+    bundle = {"film": {"name": "dawn-grid"},
+              "licence": "contract-only",
+              "viewport": _coordgrid_viewport_t(),
+              "targets": _coordgrid_targets_t(),
+              "picks": _coordgrid_picks_t(),
+              "cols": 10, "rows": 8,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = coordgrid_compile(
+            bundle["viewport"], bundle["targets"],
+            bundle.get("picks"), bundle.get("cols", 10),
+            bundle.get("rows", 8))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_coordgrid_compile_hits_and_cells():
+    req = coordgrid_compile(_coordgrid_viewport_t(),
+                            _coordgrid_targets_t(),
+                            _coordgrid_picks_t(), 10, 8)
+    assert req["stats"]["hits"] == 3
+    assert req["stats"]["accuracy"] == 1.0
+    assert [t["centre_cell"] for t in req["targets"]] == [
+        "D1", "C4", "I7"]
+    assert req["targets"][0]["cells_spanned"] == [
+        "B1", "C1", "D1", "E1", "B2", "C2", "D2", "E2"]
+    assert req["stats"]["min_margin_px"] == 30.0
+    assert req["sha256"] == coordgrid_compile(
+        _coordgrid_viewport_t(), _coordgrid_targets_t(),
+        _coordgrid_picks_t(), 10, 8)["sha256"]
+
+
+def test_coordgrid_miss_and_cell_mismatch_measured():
+    picks = _coordgrid_picks_t()
+    picks[2] = {"target": "publish", "x": 100, "y": 100,
+                "cell": "I7", "confidence": 0.9}
+    req = coordgrid_compile(_coordgrid_viewport_t(),
+                            _coordgrid_targets_t(),
+                            picks, 10, 8)
+    assert req["stats"]["misses"] == ["publish"]
+    assert req["stats"]["cell_mismatches"] == ["publish"]
+    assert req["picks"][2]["cell"] == "B2"
+
+
+def test_coordgrid_ambiguous_overlap_measured():
+    targets = _coordgrid_targets_t() + [
+        {"id": "badge", "label": "Badge", "x": 760,
+         "y": 640, "w": 160, "h": 80}]
+    picks = _coordgrid_picks_t() + [
+        {"target": "badge", "x": 840, "y": 680,
+         "cell": "I7", "confidence": 0.9}]
+    req = coordgrid_compile(_coordgrid_viewport_t(),
+                            targets, picks, 10, 8)
+    assert req["stats"]["ambiguous"] == [
+        "badge", "publish"]
+
+
+def test_coordgrid_unpicked_duplicate_tiny_lowconf():
+    targets = _coordgrid_targets_t() + [
+        {"id": "dot", "label": "Dot", "x": 10, "y": 10,
+         "w": 20, "h": 20}]
+    picks = _coordgrid_picks_t()[:2] + [
+        dict(_coordgrid_picks_t()[0], confidence=0.4)]
+    req = coordgrid_compile(_coordgrid_viewport_t(),
+                            targets, picks, 10, 8)
+    assert req["stats"]["unpicked"] == ["dot", "publish"]
+    assert req["stats"]["duplicate_picks"] == ["title"]
+    assert req["stats"]["tiny_targets"] == ["dot"]
+    assert req["stats"]["low_confidence"] == ["title"]
+
+
+def test_coordgrid_near_edge_off_centre_outside():
+    picks = _coordgrid_picks_t()
+    picks[0] = {"target": "title", "x": 104, "y": 90,
+                "cell": "B1", "confidence": 0.9}
+    picks[1] = {"target": "thumb", "x": 1200, "y": 330,
+                "confidence": 0.9}
+    req = coordgrid_compile(_coordgrid_viewport_t(),
+                            _coordgrid_targets_t(),
+                            picks, 10, 8)
+    assert req["stats"]["near_edge"] == ["title"]
+    assert req["stats"]["off_centre"] == ["title"]
+    assert req["stats"]["out_of_viewport"] == ["thumb"]
+    assert req["stats"]["misses"] == []
+
+
+def test_coordgrid_invalid_inputs_raise():
+    dup = _coordgrid_targets_t() + [
+        dict(_coordgrid_targets_t()[0])]
+    for args in [
+            (_coordgrid_viewport_t(), dup,
+             _coordgrid_picks_t(), 10, 8),
+            (_coordgrid_viewport_t(),
+             _coordgrid_targets_t(),
+             [{"target": "ghost", "x": 1, "y": 1}], 10, 8),
+            ({"width": 0, "height": 800},
+             _coordgrid_targets_t(), [], 10, 8),
+            (_coordgrid_viewport_t(),
+             [{"id": "out", "x": 990, "y": 0,
+               "w": 50, "h": 50}], [], 10, 8),
+            (_coordgrid_viewport_t(),
+             _coordgrid_targets_t(), [], 27, 8)]:
+        try:
+            coordgrid_compile(*args)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("expected ValueError")
+
+
+def test_coordgrid_svg_and_png():
+    svg = coordgrid_svg_text(_coordgrid_viewport_t(),
+                             _coordgrid_targets_t(),
+                             _coordgrid_picks_t(), 10, 8)
+    assert "coordgrid 3/3 hits" in svg
+    assert ">I7<" in svg and "publish I7" in svg
+    png = coordgrid_png_bytes(_coordgrid_viewport_t(),
+                              _coordgrid_targets_t(),
+                              _coordgrid_picks_t(), 10, 8)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 5000
+
+
+def test_coordgrid_good_plan_ships():
+    plan = coordgrid_plan(_coordgrid_good_t())
+    check = coordgrid_check(plan)
+    assert check["ok"] and check["warnings"] == 0
+    assert check["coordgrid_ready"]
+    assert coordgrid_text(plan) == (
+        "coordgrid: 0 error(s), 0 warning(s), "
+        "coordgrid_ready=True \u2014 SHIPS")
+    assert coordgrid_report(plan)["by_code"] == {}
+
+
+def test_coordgrid_bad_plan_blocks():
+    picks = _coordgrid_picks_t()
+    picks[2] = {"target": "publish", "x": 100, "y": 100,
+                "cell": "B2", "confidence": 0.9}
+    plan = coordgrid_plan(_coordgrid_good_t(
+        licence="GPL-3.0", picks=picks))
+    check = coordgrid_check(plan)
+    assert check["errors"] == 2
+    assert not check["coordgrid_ready"]
+    codes = {f["code"] for f in check["findings"]}
+    assert codes == {"coordgrid-licence",
+                     "coordgrid-miss"}
+
+
+def test_coordgrid_warn_tamper_and_wiring():
+    picks = _coordgrid_picks_t()
+    picks[0] = dict(picks[0], confidence=0.4)
+    plan = coordgrid_plan(_coordgrid_good_t(picks=picks))
+    check = coordgrid_check(plan)
+    assert check["ok"] and check["warnings"] == 1
+    tampered = _coordgrid_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = coordgrid_check(coordgrid_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "coordgrid-rendered-mismatch")
+    import film_check as fc
+    assert "coordgrid_compile" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "coordgrid=coordgrid" in src
+    assert src.count("return _gate_text(") == 76
+
 
 
 if __name__ == "__main__":

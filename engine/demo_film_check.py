@@ -631,6 +631,14 @@ from film_check import (
     flowdesc_report,
     flowdesc_text,
     FLOWDESC_GUARANTEES,
+    coordgrid_compile,
+    coordgrid_png_bytes,
+    coordgrid_svg_text,
+    coordgrid_plan,
+    coordgrid_check,
+    coordgrid_report,
+    coordgrid_text,
+    COORDGRID_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -16202,6 +16210,90 @@ def _draw_flowdesc_sheet(good):
     return img
 
 
+def _coordgrid_viewport_demo():
+    return {"width": 1000, "height": 800}
+
+
+def _coordgrid_targets_demo():
+    return [
+        {"id": "title", "label": "Title", "x": 100,
+         "y": 60, "w": 400, "h": 60},
+        {"id": "thumb", "label": "Thumbnail", "x": 120,
+         "y": 240, "w": 240, "h": 180},
+        {"id": "publish", "label": "Publish", "x": 720,
+         "y": 640, "w": 200, "h": 80}]
+
+
+def _coordgrid_picks_demo():
+    return [
+        {"target": "title", "x": 300, "y": 90,
+         "cell": "D1", "confidence": 0.95},
+        {"target": "thumb", "x": 240, "y": 330,
+         "cell": "C4", "confidence": 0.9},
+        {"target": "publish", "x": 820, "y": 680,
+         "cell": "I7", "confidence": 0.92}]
+
+
+def _coordgrid_bundle(**over):
+    bundle = {"film": {"name": "dawn-grid"},
+              "licence": "contract-only",
+              "viewport": _coordgrid_viewport_demo(),
+              "targets": _coordgrid_targets_demo(),
+              "picks": _coordgrid_picks_demo(),
+              "cols": 10, "rows": 8,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = coordgrid_compile(
+            bundle["viewport"], bundle["targets"],
+            bundle.get("picks"), bundle.get("cols", 10),
+            bundle.get("rows", 8))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_coordgrid():
+    """Three centred picks on the grid: ships."""
+    return {"plan": coordgrid_plan(_coordgrid_bundle())}
+
+
+def bad_coordgrid():
+    """GPL + publish picked in B2, far outside: blocks."""
+    picks = _coordgrid_picks_demo()
+    picks[2] = {"target": "publish", "x": 100, "y": 100,
+                "cell": "B2", "confidence": 0.9}
+    return {"plan": coordgrid_plan(_coordgrid_bundle(
+        licence="GPL-3.0", picks=picks))}
+
+
+def warn_coordgrid():
+    """Title picked at 0.4 confidence: warns, ships."""
+    picks = _coordgrid_picks_demo()
+    picks[0] = dict(picks[0], confidence=0.4)
+    return {"plan": coordgrid_plan(
+        _coordgrid_bundle(picks=picks))}
+
+
+def _draw_coordgrid_sheet(good):
+    """Grid overlay sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(coordgrid_png_bytes(
+        _coordgrid_viewport_demo(),
+        _coordgrid_targets_demo(),
+        _coordgrid_picks_demo(), 10, 8)))
+    width, height = 960, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in COORDGRID_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -23555,7 +23647,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 84
+    assert _fc_src.count("return _gate_report(") == 85
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -23815,7 +23907,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 75
+    assert _gt_src.count("return _gate_text(") == 76
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -23826,7 +23918,7 @@ def main():
         OUT_DIR, "film_gate_text_audit_report.json")
     with open(gt_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 75,
+            "delegates": 76,
             "text_implementations": 1,
             "lines_before": 53570,
             "lines_after": _gt_src.count("\n"),
@@ -23837,6 +23929,55 @@ def main():
             "flowdesc_bad_text": flowdesc_text(fd_bad["plan"]),
         }, fh, indent=2, ensure_ascii=False)
     print("gate text audit:", gt_audit_path)
+    # 120. Coordinate-grid grounding gate: picks judged.
+    cg_good = good_coordgrid()
+    cg_bad = bad_coordgrid()
+    cg_warn = warn_coordgrid()
+    for label, bundle in (("good", cg_good),
+                          ("bad", cg_bad),
+                          ("warn", cg_warn)):
+        print("coordgrid", label,
+              coordgrid_text(bundle["plan"]).splitlines()[0])
+    assert coordgrid_check(cg_good["plan"])["ok"]
+    assert coordgrid_check(cg_good["plan"])["warnings"] == 0
+    assert coordgrid_check(cg_bad["plan"])["errors"] == 2
+    assert coordgrid_check(cg_warn["plan"])["ok"]
+    cg_rendered = cg_good["plan"]["rendered"]
+    assert cg_rendered["stats"]["hits"] == 3
+    assert cg_rendered["stats"]["accuracy"] == 1.0
+    assert [t["centre_cell"]
+            for t in cg_rendered["targets"]] == [
+                "D1", "C4", "I7"]
+    cg_reports = {
+        "good": coordgrid_report(cg_good["plan"]),
+        "bad": coordgrid_report(cg_bad["plan"]),
+        "warn": coordgrid_report(cg_warn["plan"]),
+    }
+    cg_report_path = os.path.join(
+        OUT_DIR, "film_coordgrid_report.json")
+    with open(cg_report_path, "w", encoding="utf-8") as fh:
+        json.dump(cg_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("coordgrid report:", cg_report_path)
+    cg_grid_path = os.path.join(
+        OUT_DIR, "film_coordgrid_grid.json")
+    with open(cg_grid_path, "w", encoding="utf-8") as fh:
+        json.dump(cg_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("coordgrid grid:", cg_grid_path)
+    cg_svg_path = os.path.join(
+        OUT_DIR, "film_coordgrid_dawn.svg")
+    with open(cg_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(coordgrid_svg_text(
+            _coordgrid_viewport_demo(),
+            _coordgrid_targets_demo(),
+            _coordgrid_picks_demo(), 10, 8))
+    print("coordgrid svg:", cg_svg_path)
+    cg_sheet_img = _draw_coordgrid_sheet(cg_good)
+    cg_sheet_path = os.path.join(
+        OUT_DIR, "film_coordgrid_sheet.png")
+    cg_sheet_img.save(cg_sheet_path)
+    print("coordgrid sheet:", cg_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
