@@ -1084,6 +1084,23 @@ __all__ = [
     "DARIJA_LATIN_WARN",
     "DARIJA_LANG_ALIASES",
     "DARIJA_LANG_SCRIPT",
+    # Snap-to-words trim gate (2026-12-10).
+    "trim_snap_to_words",
+    "snapwords_png_bytes",
+    "snapwords_plan",
+    "snapwords_check",
+    "snapwords_report",
+    "snapwords_text",
+    "snapwords_coverage",
+    "SNAPWORDS_GUARANTEES",
+    "SNAPWORDS_STATUSES",
+    "SNAPWORDS_MIN_WORDS",
+    "SNAPWORDS_MAX_WORDS",
+    "SNAPWORDS_PAD_DEFAULT",
+    "SNAPWORDS_PAD_MAX",
+    "SNAPWORDS_MAX_SNAP_DEFAULT",
+    "SNAPWORDS_SHIFT_WARN",
+    "SNAPWORDS_KEPT_SHARE_WARN",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -35453,6 +35470,567 @@ def darija_coverage():
                  "note": "routing re-derived, sha pinned"}]}
 
 
+# Snap-to-words trim gate (moviestar model, Apache-2.0 per
+# README/PyPI, STUDIED 710; model only, no code copied, hosted
+# sharing excluded). A rough trim typed by ear (start/end in
+# seconds) almost always cuts through a word. Given measured
+# word timings, the trim snaps outward/inward to whole words:
+# a boundary inside a word keeps that whole word, a boundary
+# in a pause moves to the nearest kept word, and a small pad
+# into the surrounding pause is kept -- never into a dropped
+# word. A snap that would move a boundary too far is refused
+# instead of guessed. Distinct from retake_splice (pause-
+# snapped cuts between takes) and cue_segment (cuts aligned
+# words into readable cues): this gate judges one requested
+# trim range against the word timings.
+SNAPWORDS_GUARANTEES = (
+    ("declared", "film, trim source and licence declared"),
+    ("words", "word timings ordered, inside the audio"),
+    ("snap", "boundaries land on whole words, never through "
+     "one, and never move farther than declared"),
+    ("margins", "pad kept into the pause only, never into a "
+     "dropped word"),
+    ("captions", "kept words verbatim, rebased to the trim"),
+    ("output", "trim re-derived, sha pinned, done"),
+)
+SNAPWORDS_STATUSES = ("completed", "failed")
+SNAPWORDS_MIN_WORDS = 3
+SNAPWORDS_MAX_WORDS = 2000
+SNAPWORDS_PAD_DEFAULT = 0.04
+SNAPWORDS_PAD_MAX = 0.25
+SNAPWORDS_MAX_SNAP_DEFAULT = 0.60
+SNAPWORDS_SHIFT_WARN = 0.35
+SNAPWORDS_KEPT_SHARE_WARN = 0.40
+
+
+def trim_snap_to_words(words, start_s, end_s, duration_s=None,
+                       pad_s=SNAPWORDS_PAD_DEFAULT,
+                       max_snap_s=SNAPWORDS_MAX_SNAP_DEFAULT,
+                       source=None):
+    """Snap a rough trim range to whole timed words.
+
+    ``words`` is [{word|text, start_s|start, end_s|end}]
+    ordered and non-overlapping. Words overlapping the
+    requested [start_s, end_s] are kept whole -- a boundary
+    through a word never cuts it. The snapped start is the
+    first kept word's start minus ``pad_s``, clipped at the
+    previous dropped word's end (or 0); the snapped end is
+    the last kept word's end plus ``pad_s``, clipped at the
+    next dropped word's start (or ``duration_s``). If either
+    boundary would move more than ``max_snap_s`` the trim is
+    refused (raise) rather than guessed. Returns kept/
+    dropped words, snapped range, signed shifts, pause
+    margins, verbatim WebVTT of the kept words rebased to
+    the snapped start, and a sha256 pin."""
+    import hashlib as _hashlib
+    import json as _json
+    if not isinstance(words, (list, tuple)) \
+            or len(words) < SNAPWORDS_MIN_WORDS:
+        raise ValueError("need >=%d words"
+                         % SNAPWORDS_MIN_WORDS)
+    if len(words) > SNAPWORDS_MAX_WORDS:
+        raise ValueError(">%d words (budget)"
+                         % SNAPWORDS_MAX_WORDS)
+    req_start = _darija_num(start_s, "start_s")
+    req_end = _darija_num(end_s, "end_s")
+    pad = _darija_num(pad_s, "pad_s")
+    max_snap = _darija_num(max_snap_s, "max_snap_s")
+    if not 0.0 <= pad <= SNAPWORDS_PAD_MAX:
+        raise ValueError("pad_s must be 0..%.2f"
+                         % SNAPWORDS_PAD_MAX)
+    if not 0.05 <= max_snap <= 2.0:
+        raise ValueError("max_snap_s must be 0.05..2.0")
+    duration = None
+    if duration_s is not None:
+        duration = _darija_num(duration_s, "duration_s")
+        if duration <= 0:
+            raise ValueError("duration_s must be positive")
+    records = []
+    prev_end = None
+    for index, raw in enumerate(words):
+        if not isinstance(raw, dict):
+            raise ValueError("word %d must be a dict" % index)
+        text = str(raw.get("word", raw.get("text", ""))
+                   or "").strip()
+        if not text:
+            raise ValueError("word %d has no text" % index)
+        start = _darija_num(
+            raw.get("start_s", raw.get("start")),
+            "word %d start_s" % index)
+        end = _darija_num(
+            raw.get("end_s", raw.get("end")),
+            "word %d end_s" % index)
+        if start < 0 or end <= start:
+            raise ValueError(
+                "word %d needs 0<=start<end" % index)
+        if duration is not None and end > duration + 0.05:
+            raise ValueError(
+                "word %d ends past the audio" % index)
+        if prev_end is not None and start < prev_end - 1e-9:
+            raise ValueError(
+                "word %d overlaps/out of order" % index)
+        prev_end = end
+        records.append({"index": index, "word": text,
+                        "start_s": round(start, 3),
+                        "end_s": round(end, 3)})
+    limit = duration if duration is not None \
+        else records[-1]["end_s"]
+    if req_start < 0 or req_end <= req_start \
+            or req_end > limit + 0.05:
+        raise ValueError(
+            "trim needs 0<=start<end inside the audio")
+    kept = [r for r in records
+            if r["end_s"] > req_start + 1e-9
+            and r["start_s"] < req_end - 1e-9]
+    if not kept:
+        raise ValueError(
+            "no words inside the requested trim "
+            "%.3f..%.3f" % (req_start, req_end))
+    first, last = kept[0], kept[-1]
+    before = records[:first["index"]]
+    after = records[last["index"] + 1:]
+    floor = before[-1]["end_s"] if before else 0.0
+    ceiling = after[0]["start_s"] if after else limit
+    snapped_start = max(floor, first["start_s"] - pad)
+    snapped_end = min(ceiling, last["end_s"] + pad)
+    start_shift = snapped_start - req_start
+    end_shift = snapped_end - req_end
+    if abs(start_shift) > max_snap + 1e-9 \
+            or abs(end_shift) > max_snap + 1e-9:
+        raise ValueError(
+            "snap too far: start moves %+.3fs, end moves "
+            "%+.3fs (max %.2fs); declare the trim closer "
+            "to the words" % (start_shift, end_shift,
+                              max_snap))
+    captions = word_caption_compile(
+        [(r["word"], round(r["start_s"] - snapped_start, 3),
+          round(r["end_s"] - snapped_start, 3))
+         for r in kept])
+    canonical = _json.dumps(
+        {"records": records, "req": [req_start, req_end],
+         "pad_s": pad, "max_snap_s": max_snap,
+         "snapped": [round(snapped_start, 3),
+                     round(snapped_end, 3)]},
+        sort_keys=True, ensure_ascii=False)
+    return {
+        "status": "completed",
+        "duration_s": (round(duration, 3)
+                       if duration is not None else None),
+        "source": source,
+        "word_count": len(records),
+        "requested_start_s": round(req_start, 3),
+        "requested_end_s": round(req_end, 3),
+        "snapped_start_s": round(snapped_start, 3),
+        "snapped_end_s": round(snapped_end, 3),
+        "trim_duration_s": round(snapped_end
+                                 - snapped_start, 3),
+        "start_shift_s": round(start_shift, 3),
+        "end_shift_s": round(end_shift, 3),
+        "max_abs_shift_s": round(max(abs(start_shift),
+                                     abs(end_shift)), 3),
+        "pad_s": pad,
+        "max_snap_s": max_snap,
+        "lead_margin_s": round(first["start_s"]
+                               - snapped_start, 3),
+        "tail_margin_s": round(snapped_end
+                               - last["end_s"], 3),
+        "cut_through_start": bool(
+            first["start_s"] < req_start < first["end_s"]),
+        "cut_through_end": bool(
+            last["start_s"] < req_end < last["end_s"]),
+        "kept_count": len(kept),
+        "kept_share": round(len(kept) / len(records), 4),
+        "kept_words": [r["word"] for r in kept],
+        "kept_text": " ".join(r["word"] for r in kept),
+        "dropped_before": [r["word"] for r in before],
+        "dropped_after": [r["word"] for r in after],
+        "captions_vtt": captions["vtt"],
+        "sha256": _hashlib.sha256(
+            canonical.encode("utf-8")).hexdigest(),
+    }
+
+
+def snapwords_png_bytes(words, start_s, end_s,
+                        duration_s=None,
+                        pad_s=SNAPWORDS_PAD_DEFAULT,
+                        max_snap_s=SNAPWORDS_MAX_SNAP_DEFAULT,
+                        source=None):
+    """Trim sheet PNG: one row per word (kept green,
+    dropped grey) at its measured time, requested range in
+    orange outline, snapped range in green outline.
+    Deterministic for the same input."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    compiled = trim_snap_to_words(
+        words, start_s, end_s, duration_s=duration_s,
+        pad_s=pad_s, max_snap_s=max_snap_s, source=source)
+    kept = set(compiled["kept_words"])
+    width, row_h, top = 900, 34, 56
+    height = top + row_h * len(words) + 16
+    img = Image.new("RGB", (width, height), (245, 243, 238))
+    draw = ImageDraw.Draw(img)
+    draw.text((16, 14),
+              "snap-to-words trim: kept %d/%d words, "
+              "%.3f..%.3fs (shift %+.3f/%+.3f)"
+              % (compiled["kept_count"],
+                 compiled["word_count"],
+                 compiled["snapped_start_s"],
+                 compiled["snapped_end_s"],
+                 compiled["start_shift_s"],
+                 compiled["end_shift_s"]),
+              fill=(40, 40, 40))
+    span = max(compiled["duration_s"]
+               or compiled["snapped_end_s"], 0.001)
+    x0, x1 = 90, width - 170
+
+    def x_at(t):
+        return x0 + (x1 - x0) * t / span
+
+    for i, raw in enumerate(words):
+        text = str(raw.get("word", raw.get("text", "")))
+        start = float(raw.get("start_s", raw.get("start")))
+        end = float(raw.get("end_s", raw.get("end")))
+        y = top + i * row_h
+        draw.text((16, y + 8), "%d" % i, fill=(90, 90, 90))
+        draw.rectangle(
+            [x_at(start), y + 6,
+             max(x_at(end), x_at(start) + 3), y + row_h - 8],
+            fill=(46, 140, 67) if text in kept
+            and compiled["snapped_start_s"] <= start
+            and end <= compiled["snapped_end_s"]
+            else (170, 170, 170))
+        draw.text((width - 150, y + 8), text[:18],
+                  fill=(40, 40, 40))
+    for t, colour in (
+            (compiled["requested_start_s"], (214, 130, 40)),
+            (compiled["requested_end_s"], (214, 130, 40)),
+            (compiled["snapped_start_s"], (46, 140, 67)),
+            (compiled["snapped_end_s"], (46, 140, 67))):
+        draw.line([x_at(t), top - 6, x_at(t), height - 10],
+                  fill=colour, width=2)
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _snapwords_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else None
+    source = source if isinstance(source, dict) else {}
+    words = d.get("words") if isinstance(d, dict) else None
+    rendered = d.get("rendered") if isinstance(d, dict) else {}
+    rendered = rendered if isinstance(rendered, dict) else {}
+    complete = True
+    facts = {"kept_count": rendered.get("kept_count"),
+             "snapped_start_s":
+                 rendered.get("snapped_start_s"),
+             "snapped_end_s": rendered.get("snapped_end_s"),
+             "max_abs_shift_s":
+                 rendered.get("max_abs_shift_s"),
+             "sha256": rendered.get("sha256")}
+    if not str(film.get("name", "") or "").strip():
+        add("snapwords-film-undeclared", "error",
+            "film not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(source.get("engine", "") or "").strip():
+        add("snapwords-source-undeclared", "error",
+            "trim source engine not declared",
+            "declare source.engine", "declared")
+        complete = False
+    if not _strokeir_licence_ok(source.get("licence")):
+        add("snapwords-licence-unknown", "error",
+            "trim licence %r unknown/unlicensed"
+            % (source.get("licence"),),
+            "declare a known licence for the trimmer",
+            "declared")
+        complete = False
+    words_ok = True
+    if not isinstance(words, (list, tuple)) \
+            or len(words) < SNAPWORDS_MIN_WORDS:
+        add("snapwords-too-few-words", "error",
+            "need >=%d words" % SNAPWORDS_MIN_WORDS,
+            "snap against the whole word timing track",
+            "words")
+        complete = False
+        words_ok = False
+    if words_ok:
+        try:
+            proof = trim_snap_to_words(
+                words, d.get("start_s"), d.get("end_s"),
+                duration_s=d.get("duration_s"),
+                pad_s=d.get("pad_s",
+                            SNAPWORDS_PAD_DEFAULT),
+                max_snap_s=d.get(
+                    "max_snap_s", SNAPWORDS_MAX_SNAP_DEFAULT),
+                source=source)
+        except (ValueError, TypeError) as exc:
+            proof = None
+            text = str(exc)
+            if "snap too far" in text:
+                code, guarantee = ("snapwords-snap-too-far",
+                                   "snap")
+            elif "no words inside" in text:
+                code, guarantee = ("snapwords-no-words",
+                                   "snap")
+            else:
+                code, guarantee = ("snapwords-invalid-input",
+                                   "words")
+            add(code, "error", text,
+                "fix the trim inside the snap-to-words "
+                "contract", guarantee)
+            complete = False
+        if proof is not None:
+            if rendered.get("sha256") != proof["sha256"]:
+                add("snapwords-rendered-mismatch", "error",
+                    "shipped trim is not the re-derived "
+                    "snap-to-words trim",
+                    "ship trim_snap_to_words(...) verbatim",
+                    "output")
+                complete = False
+            elif any(rendered.get(key) != proof[key]
+                     for key in ("kept_count", "kept_words",
+                                 "snapped_start_s",
+                                 "snapped_end_s",
+                                 "lead_margin_s",
+                                 "tail_margin_s",
+                                 "captions_vtt")):
+                add("snapwords-measured-mismatch", "error",
+                    "shipped trim facts/captions differ "
+                    "from the re-derived measurements",
+                    "ship the measured facts verbatim",
+                    "captions")
+                complete = False
+            if proof["kept_count"] < 2:
+                add("snapwords-trim-too-short", "error",
+                    "trim keeps only %d word(s)"
+                    % proof["kept_count"],
+                    "a one-word trim is a cut, not a clip",
+                    "snap")
+                complete = False
+            if proof["max_abs_shift_s"] \
+                    > SNAPWORDS_SHIFT_WARN:
+                add("snapwords-large-shift", "warning",
+                    "a boundary moved %.3fs to reach a "
+                    "whole word" % proof["max_abs_shift_s"],
+                    "check the rough trim was typed "
+                    "against the right moment", "snap")
+            if proof["lead_margin_s"] < 0.01 \
+                    or proof["tail_margin_s"] < 0.01:
+                add("snapwords-tight-margin", "warning",
+                    "pad clipped to %.3f/%.3fs by the "
+                    "neighbouring word"
+                    % (proof["lead_margin_s"],
+                       proof["tail_margin_s"]),
+                    "the kept word starts/ends hard "
+                    "against its neighbour", "margins")
+            if proof["kept_share"] \
+                    < SNAPWORDS_KEPT_SHARE_WARN:
+                add("snapwords-mostly-dropped", "warning",
+                    "trim keeps only %.0f%% of the words"
+                    % (100 * proof["kept_share"]),
+                    "check most of the take is really "
+                    "meant to go", "snap")
+    statuses = []
+    for status in (d.get("status") if isinstance(d, dict)
+                   else None, rendered.get("status")):
+        if status is not None and status not in statuses:
+            statuses.append(status)
+    if not statuses:
+        statuses = [None]
+    for status in statuses:
+        if status not in SNAPWORDS_STATUSES:
+            add("snapwords-status-unknown", "error",
+                "job status %r is not completed/failed"
+                % (status,), "report the job status honestly",
+                "output")
+            complete = False
+        elif status == "failed":
+            add("snapwords-output-failed", "error",
+                "the snap-to-words trim job failed",
+                "fix the job before shipping", "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _snapwords_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "snapwords-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with "
+                           "no reason" % (code,),
+                "hint": "accept only with exact code + "
+                        "reason", "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "snapwords-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no "
+                           "finding" % (code,),
+                "hint": "accept only a finding actually "
+                        "raised", "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _snapwords_evaluate(d):
+    raw, complete, verified, facts = \
+        _snapwords_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _snapwords_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _snapwords_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("snapwords bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    rendered = dict(d.get("rendered") or {})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": d.get("source"),
+            "words": d.get("words"),
+            "start_s": d.get("start_s"),
+            "end_s": d.get("end_s"),
+            "duration_s": d.get("duration_s"),
+            "pad_s": d.get("pad_s", SNAPWORDS_PAD_DEFAULT),
+            "max_snap_s": d.get(
+                "max_snap_s", SNAPWORDS_MAX_SNAP_DEFAULT),
+            "rendered": rendered,
+            "status": d.get("status",
+                            rendered.get("status")),
+            "accepted": accepted}
+
+
+def snapwords_plan(d):
+    """Plan the snap-to-words trim gate (moviestar model --
+    model only). ``d`` is {"film": {"name"}, "source":
+    {"engine", "licence"}, "words": [{word, start_s,
+    end_s}], "start_s", "end_s", "duration_s", "pad_s",
+    "max_snap_s", "rendered": <trim_snap_to_words output>,
+    "status", "accepted": [...]}. Ready needs zero errors
+    AND completeness AND verification (whole words, pause
+    margins, verbatim rebased captions and sha
+    re-derived)."""
+    normalised = _snapwords_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _snapwords_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "snapwords", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "snapwords_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "snapwords_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def snapwords_check(plan):
+    """Validate a :func:`snapwords_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "snapwords":
+        raise ValueError("not a snapwords_plan dict")
+    findings, waived, complete, verified, facts = \
+        _snapwords_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "snapwords_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "snapwords_verified": verified,
+            "facts": facts,
+            "coverage": snapwords_coverage()}
+
+
+def snapwords_report(plan):
+    """Gate result + per-code counts for one job."""
+    result = snapwords_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = snapwords_text(plan)
+    return result
+
+
+def snapwords_text(plan):
+    """One-line summary + one line per finding."""
+    result = snapwords_check(plan)
+    lines = ["snapwords: %d error(s), %d warning(s), "
+             "snapwords_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["snapwords_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def snapwords_coverage():
+    """The six snapwords guarantees, all enforced, plus
+    honest pipeline coverage: trim_snap_to_words really
+    keeps whole words, pads into the pause only, refuses
+    far snaps and compiles verbatim rebased captions;
+    whether the word timings themselves are right stays
+    the aligner's job."""
+    return {"total": len(SNAPWORDS_GUARANTEES),
+            "enforced": len(SNAPWORDS_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in SNAPWORDS_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and trimmer declared"},
+                {"stage": "words", "status": "covered",
+                 "note": "ordered timings inside audio"},
+                {"stage": "snap", "status": "covered",
+                 "note": "whole words, far snaps refused"},
+                {"stage": "margins", "status": "covered",
+                 "note": "pad into pause only"},
+                {"stage": "captions", "status": "covered",
+                 "note": "kept words verbatim, rebased"},
+                {"stage": "output", "status": "covered",
+                 "note": "trim re-derived, sha pinned"}]}
+
+
 
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
@@ -35514,7 +36092,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      retake=None,
                      glyphmorph=None,
                      strokeir=None, keylib=None,
-                     fusealign=None, darija=None):
+                     fusealign=None, darija=None,
+                     snapwords=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -37120,6 +37699,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if snapwords is not None:
+        bundle = snapwords
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "snapwords must be a dict with a plan")
+        for finding in snapwords_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "snapwords", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -37185,7 +37777,8 @@ def check_report(board, layers=(), shot_tests=None,
                      retake=None,
                      glyphmorph=None,
                  strokeir=None, keylib=None,
-                 fusealign=None, darija=None) -> dict:
+                 fusealign=None, darija=None,
+                 snapwords=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -37278,7 +37871,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 strokeir=strokeir,
                                 keylib=keylib,
                                 fusealign=fusealign,
-                                darija=darija)
+                                darija=darija,
+                                snapwords=snapwords)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

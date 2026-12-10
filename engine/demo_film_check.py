@@ -450,6 +450,13 @@ from film_check import (
     darija_report,
     darija_text,
     DARIJA_GUARANTEES,
+    trim_snap_to_words,
+    snapwords_png_bytes,
+    snapwords_plan,
+    snapwords_check,
+    snapwords_report,
+    snapwords_text,
+    SNAPWORDS_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -13633,6 +13640,123 @@ def _draw_darija_sheet(good, bad):
     return sheet_img
 
 
+def _snapwords_words():
+    """Ten timed dua words, 0.4s apart, 0.32s long."""
+    texts = ["اللهم", "اشرح", "لي", "صدري", "ويسر",
+             "لي", "أمري", "واحلل", "عقدة", "لساني"]
+    return [{"word": t, "start_s": i * 0.4,
+             "end_s": i * 0.4 + 0.32}
+            for i, t in enumerate(texts)]
+
+
+def _snapwords_bundle(start_s=1.70, end_s=3.00,
+                      rendered=None, film=None, source=None):
+    words = _snapwords_words()
+    source = ({"engine": "living-pen snap-to-words trim "
+                         "(own code)",
+               "licence": "MIT"}
+              if source is None else source)
+    if rendered is None:
+        rendered = trim_snap_to_words(
+            words, start_s, end_s, duration_s=4.2,
+            source=source)
+    return {"film": film or {"name": "dua-v1"},
+            "source": source, "words": words,
+            "start_s": start_s, "end_s": end_s,
+            "duration_s": 4.2, "pad_s": 0.04,
+            "max_snap_s": 0.60, "rendered": rendered,
+            "status": rendered.get("status"),
+            "accepted": []}
+
+
+def good_snapwords():
+    """Rough trim 1.70..3.00 cuts through ويسر and واحلل;
+    snapped to whole words 1.56..3.16, 4 words kept,
+    pad in the pauses. SHIPS."""
+    return {"plan": snapwords_plan(_snapwords_bundle())}
+
+
+def bad_snapwords():
+    """Four errors: film undeclared, licence unknown,
+    tampered trim, failed."""
+    rendered = copy.deepcopy(trim_snap_to_words(
+        _snapwords_words(), 1.70, 3.00, duration_s=4.2,
+        source={"engine": "living-pen snap-to-words trim "
+                          "(own code)",
+                "licence": "MIT"}))
+    rendered["sha256"] = "0" * 64
+    rendered["status"] = "failed"
+    bundle = _snapwords_bundle(
+        rendered=rendered, film={"name": ""},
+        source={"engine": "borrowed trimmer",
+                "licence": "unknown"})
+    return {"plan": snapwords_plan(bundle)}
+
+
+def warn_snapwords():
+    """One warning, still ships: trim keeps 3 of 10 words."""
+    return {"plan": snapwords_plan(
+        _snapwords_bundle(start_s=1.70, end_s=2.60))}
+
+
+def _draw_snapwords_sheet(good, bad):
+    """Real trim sheet (kept green, dropped grey, requested
+    vs snapped boundary lines) over facts and the guarantee
+    checklist, good vs bad."""
+    import io
+    strip = Image.open(io.BytesIO(snapwords_png_bytes(
+        good["plan"]["words"], good["plan"]["start_s"],
+        good["plan"]["end_s"],
+        duration_s=good["plan"]["duration_s"],
+        source=good["plan"]["source"])))
+    band_h = 300
+    sheet_img = Image.new(
+        "RGB", (strip.size[0], strip.size[1] + band_h),
+        (245, 243, 238))
+    sheet_img.paste(strip, (0, 0))
+    d = ImageDraw.Draw(sheet_img)
+    panel_w = strip.size[0] // 2
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        y0 = strip.size[1]
+        d.rectangle([x0, y0, x0 + panel_w, y0 + 40],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, y0 + 12), title,
+               fill=(255, 255, 255))
+        rendered = bundle["plan"]["rendered"]
+        tx, y = x0 + 40, y0 + 56
+        d.text((tx, y),
+               "kept %d/%d  %.2f..%.2fs"
+               % (rendered["kept_count"],
+                  rendered["word_count"],
+                  rendered["snapped_start_s"],
+                  rendered["snapped_end_s"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "shift %+.2f/%+.2fs  pad %.2f/%.2fs"
+               % (rendered["start_shift_s"],
+                  rendered["end_shift_s"],
+                  rendered["lead_margin_s"],
+                  rendered["tail_margin_s"]),
+               fill=(40, 40, 40))
+        y += 24
+        result = snapwords_check(bundle["plan"])
+        for name in SNAPWORDS_GUARANTEES:
+            name = name[0]
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 20
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -19510,6 +19634,93 @@ def main():
         OUT_DIR, "film_darija_sheet.png")
     dj_sheet_img.save(dj_sheet_path)
     print("darija sheet:", dj_sheet_path)
+    # Section 94: the snap-to-words trim gate (moviestar
+    # model) -- rough trim 1.70..3.00 cuts through two
+    # words, snapped to whole words 1.56..3.16 with pause
+    # pad, kept captions rebased verbatim SHIPS;
+    # undeclared/unknown-licence/tampered/failed blocks;
+    # mostly-dropped warns.
+    sn_good = good_snapwords()
+    sn_bad = bad_snapwords()
+    sn_warn = warn_snapwords()
+    print(snapwords_text(sn_good["plan"]))
+    print()
+    print(snapwords_text(sn_bad["plan"]))
+    print()
+    print(snapwords_text(sn_warn["plan"]))
+    print()
+    sn_good_result = snapwords_check(sn_good["plan"])
+    assert sn_good_result["ok"] is True
+    assert sn_good_result["warnings"] == 0
+    assert sn_good_result["snapwords_ready"] is True
+    assert sn_good_result["complete"] is True
+    assert sn_good_result["snapwords_verified"] is True
+    assert (sn_good_result["coverage"]["total"],
+            sn_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    sn_rendered = sn_good["plan"]["rendered"]
+    assert sn_rendered["kept_count"] == 4
+    assert sn_rendered["kept_words"] == [
+        "ويسر", "لي", "أمري", "واحلل"]
+    assert sn_rendered["snapped_start_s"] == 1.56
+    assert sn_rendered["snapped_end_s"] == 3.16
+    assert sn_rendered["start_shift_s"] == -0.14
+    assert sn_rendered["end_shift_s"] == 0.16
+    assert sn_rendered["cut_through_start"] is True
+    assert sn_rendered["cut_through_end"] is True
+    assert sn_rendered["lead_margin_s"] == 0.04
+    assert "ويسر" in sn_rendered["captions_vtt"]
+    assert "اللهم" not in sn_rendered["captions_vtt"]
+    assert snapwords_png_bytes(
+        sn_good["plan"]["words"], 1.70, 3.00, 4.2)[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    sn_bad_result = snapwords_check(sn_bad["plan"])
+    assert sn_bad_result["errors"] == 4, sn_bad_result
+    assert sn_bad_result["snapwords_ready"] is False
+    sn_warn_result = snapwords_check(sn_warn["plan"])
+    assert sn_warn_result["ok"] is True
+    assert sn_warn_result["warnings"] == 1, sn_warn_result
+    assert {f["code"] for f in sn_warn_result["findings"]} \
+        == {"snapwords-mostly-dropped"}
+    assert sn_warn_result["snapwords_ready"] is False
+    sn_wired = check_report(board, layers,
+                            snapwords=sn_good)
+    assert sn_wired["passed"] and sn_wired["errors"] == 0
+    sn_wired_bad = check_report(board, layers,
+                                snapwords=sn_bad)
+    assert not sn_wired_bad["passed"] \
+        and sn_wired_bad["errors"] == 4
+    assert all(f["rule"] == "snapwords"
+               for f in sn_wired_bad["findings"])
+    sn_reports = {
+        "good": snapwords_report(sn_good["plan"]),
+        "bad": snapwords_report(sn_bad["plan"]),
+        "warn": snapwords_report(sn_warn["plan"]),
+    }
+    sn_report_path = os.path.join(
+        OUT_DIR, "film_snapwords_report.json")
+    with open(sn_report_path, "w", encoding="utf-8") as fh:
+        json.dump(sn_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("snapwords report:", sn_report_path)
+    sn_trim_path = os.path.join(
+        OUT_DIR, "film_snapwords_trim.json")
+    with open(sn_trim_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": sn_rendered,
+                   "warn": sn_warn["plan"]["rendered"],
+                   "bad": sn_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("snapwords trim:", sn_trim_path)
+    sn_vtt_path = os.path.join(
+        OUT_DIR, "film_snapwords_dua.vtt")
+    with open(sn_vtt_path, "w", encoding="utf-8") as fh:
+        fh.write(sn_rendered["captions_vtt"])
+    print("snapwords vtt:", sn_vtt_path)
+    sn_sheet_img = _draw_snapwords_sheet(sn_good, sn_bad)
+    sn_sheet_path = os.path.join(
+        OUT_DIR, "film_snapwords_sheet.png")
+    sn_sheet_img.save(sn_sheet_path)
+    print("snapwords sheet:", sn_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -19709,7 +19920,11 @@ def main():
                  dj_report_path,
                  dj_route_path,
                  dj_vtt_path,
-                 dj_sheet_path):
+                 dj_sheet_path,
+                 sn_report_path,
+                 sn_trim_path,
+                 sn_vtt_path,
+                 sn_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

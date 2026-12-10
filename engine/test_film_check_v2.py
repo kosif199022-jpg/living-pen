@@ -15788,6 +15788,187 @@ def test_darija_failed_exports_and_wiring():
             check_report, _rel_board(), darija={"text": "x"})
 
 
+
+from film_check import (trim_snap_to_words,
+                        snapwords_png_bytes,
+                        snapwords_plan,
+                        snapwords_check,
+                        snapwords_report,
+                        snapwords_text,
+                        SNAPWORDS_GUARANTEES)
+
+
+def _snapwords_words_t():
+    texts = ["اللهم", "اشرح", "لي", "صدري", "ويسر",
+             "لي", "أمري", "واحلل", "عقدة", "لساني"]
+    return [{"word": t, "start_s": i * 0.4,
+             "end_s": i * 0.4 + 0.32}
+            for i, t in enumerate(texts)]
+
+
+def _snapwords_good_t(start_s=1.70, end_s=3.00,
+                      rendered=None, film=None, source=None,
+                      status=None, words=None):
+    words = _snapwords_words_t() if words is None else words
+    source = ({"engine": "living-pen snap-to-words trim "
+                         "(own code)",
+               "licence": "MIT"}
+              if source is None else source)
+    if rendered is None:
+        rendered = trim_snap_to_words(
+            words, start_s, end_s, duration_s=4.2,
+            source=source)
+    bundle = {"film": film or {"name": "dua-v1"},
+              "source": source, "words": words,
+              "start_s": start_s, "end_s": end_s,
+              "duration_s": 4.2, "pad_s": 0.04,
+              "max_snap_s": 0.60, "rendered": rendered,
+              "status": rendered.get("status"),
+              "accepted": []}
+    if status is not None:
+        bundle["status"] = status
+    return bundle
+
+
+def test_snapwords_keeps_whole_words():
+    rendered = trim_snap_to_words(
+        _snapwords_words_t(), 1.70, 3.00, duration_s=4.2)
+    assert rendered["kept_words"] == [
+        "ويسر", "لي", "أمري", "واحلل"]
+    assert rendered["snapped_start_s"] == 1.56
+    assert rendered["snapped_end_s"] == 3.16
+    assert rendered["dropped_before"] == [
+        "اللهم", "اشرح", "لي", "صدري"]
+    assert rendered["dropped_after"] == ["عقدة", "لساني"]
+
+
+def test_snapwords_pause_boundary_moves_inward():
+    # 1.55 is in the pause after صدري (ends 1.52);
+    # 2.75 is in the pause before واحلل (starts 2.80).
+    rendered = trim_snap_to_words(
+        _snapwords_words_t(), 1.55, 2.75, duration_s=4.2)
+    assert rendered["kept_words"] == ["ويسر", "لي", "أمري"]
+    assert rendered["snapped_start_s"] == 1.56
+    assert rendered["snapped_end_s"] == 2.76
+    assert rendered["cut_through_start"] is False
+
+
+def test_snapwords_pad_never_into_dropped_word():
+    words = [{"word": "أ", "start_s": 0.0, "end_s": 0.38},
+             {"word": "ب", "start_s": 0.40, "end_s": 0.72},
+             {"word": "ج", "start_s": 0.74, "end_s": 1.06},
+             {"word": "د", "start_s": 1.40, "end_s": 1.72}]
+    rendered = trim_snap_to_words(
+        words, 0.45, 1.00, duration_s=2.0, pad_s=0.10)
+    # pad 0.10 clipped by neighbours ending 0.38 /
+    # starting 1.40 -> margins 0.02 / 0.10.
+    assert rendered["snapped_start_s"] == 0.38
+    assert rendered["lead_margin_s"] == 0.02
+    assert rendered["tail_margin_s"] == 0.10
+
+
+def test_snapwords_captions_rebased_verbatim():
+    rendered = trim_snap_to_words(
+        _snapwords_words_t(), 1.70, 3.00, duration_s=4.2)
+    assert "ويسر" in rendered["captions_vtt"]
+    assert "اللهم" not in rendered["captions_vtt"]
+    assert "00:00:00.040" in rendered["captions_vtt"]
+
+
+def test_snapwords_invalid_inputs_raise():
+    words = _snapwords_words_t()
+    _raises(ValueError, "no words inside",
+            trim_snap_to_words, words, 1.53, 1.59, 4.2)
+    _raises(ValueError, "snap too far",
+            trim_snap_to_words, words, 0.30, 3.95, 4.2,
+            0.04, 0.10)
+    _raises(ValueError, "pad_s",
+            trim_snap_to_words, words, 1.7, 3.0, 4.2, 0.5)
+    bad = _snapwords_words_t()
+    bad[3]["start_s"] = 1.0
+    _raises(ValueError, "overlaps",
+            trim_snap_to_words, bad, 1.7, 3.0, 4.2)
+    _raises(ValueError, "inside the audio",
+            trim_snap_to_words, words, 3.0, 9.0, 4.2)
+
+
+def test_snapwords_good_ships():
+    result = snapwords_check(
+        snapwords_plan(_snapwords_good_t()))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["snapwords_ready"] is True
+    assert result["coverage"]["enforced"] == 6
+
+
+def test_snapwords_tampered_and_undeclared_block():
+    rendered = dict(trim_snap_to_words(
+        _snapwords_words_t(), 1.70, 3.00, duration_s=4.2))
+    rendered["sha256"] = "0" * 64
+    result = snapwords_check(snapwords_plan(
+        _snapwords_good_t(rendered=rendered,
+                          film={"name": ""},
+                          source={"engine": "x",
+                                  "licence": "unknown"})))
+    codes = {f["code"] for f in result["findings"]}
+    assert {"snapwords-film-undeclared",
+            "snapwords-licence-unknown",
+            "snapwords-rendered-mismatch"} <= codes
+    assert not result["ok"]
+
+
+def test_snapwords_too_short_and_far_block():
+    one = snapwords_check(snapwords_plan(
+        _snapwords_good_t(start_s=1.70, end_s=1.80)))
+    assert "snapwords-trim-too-short" in {
+        f["code"] for f in one["findings"]}
+    bundle = _snapwords_good_t()
+    bundle["max_snap_s"] = 0.10
+    far = snapwords_check(snapwords_plan(bundle))
+    assert "snapwords-snap-too-far" in {
+        f["code"] for f in far["findings"]}
+
+
+def test_snapwords_warn_mostly_dropped():
+    result = snapwords_check(snapwords_plan(
+        _snapwords_good_t(start_s=1.70, end_s=2.60)))
+    assert result["ok"] and result["warnings"] == 1
+    assert {f["code"] for f in result["findings"]} == {
+        "snapwords-mostly-dropped"}
+
+
+def test_snapwords_failed_exports_and_wiring():
+    from film_check import (SNAPWORDS_GUARANTEES,
+                            SNAPWORDS_STATUSES,
+                            SNAPWORDS_PAD_DEFAULT,
+                            snapwords_check, snapwords_plan,
+                            snapwords_png_bytes)
+    assert [g[0] for g in SNAPWORDS_GUARANTEES] == [
+        "declared", "words", "snap", "margins",
+        "captions", "output"]
+    assert SNAPWORDS_STATUSES == ("completed", "failed")
+    assert SNAPWORDS_PAD_DEFAULT == 0.04
+    assert snapwords_png_bytes(
+        _snapwords_words_t(), 1.70, 3.00, 4.2)[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    failed = snapwords_check(snapwords_plan(
+        _snapwords_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == {
+        "snapwords-output-failed"}
+    good = {"plan": snapwords_plan(_snapwords_good_t())}
+    report = check_report(_rel_board(), snapwords=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": snapwords_plan(_snapwords_good_t(
+        film={"name": ""}))}
+    wired = check_report(_rel_board(), snapwords=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "snapwords"
+               for f in wired["findings"])
+    _raises(ValueError,
+            "snapwords must be a dict with a plan",
+            check_report, _rel_board(),
+            snapwords={"text": "x"})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
