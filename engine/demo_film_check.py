@@ -674,6 +674,18 @@ from film_check import (
     demostudio_report,
     demostudio_text,
     DEMOSTUDIO_GUARANTEES,
+    animatic_compile,
+    animatic_seek,
+    animatic_png_bytes,
+    animatic_svg_text,
+    animatic_srt_text,
+    animatic_chapters_text,
+    animatic_manifest_text,
+    animatic_plan,
+    animatic_check,
+    animatic_report,
+    animatic_text,
+    ANIMATIC_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -16702,6 +16714,109 @@ def _draw_demostudio_sheet(good):
     return img
 
 
+def _animatic_panels_demo():
+    return [
+        {"id": "dawn", "duration_s": 3.0,
+         "action": "sun rises over the rooftops",
+         "dialogue": "the city wakes at dawn",
+         "caption": "the city wakes at dawn",
+         "camera": {"move": "pan",
+                    "from": {"x": 0.3, "y": 0.5,
+                             "scale": 1.0},
+                    "to": {"x": 0.7, "y": 0.5,
+                           "scale": 1.0}},
+         "transition": {"kind": "dissolve",
+                        "duration_s": 0.5},
+         "audio_cue": "birds"},
+        {"id": "street", "duration_s": 4.0,
+         "action": "she crosses the quiet street",
+         "dialogue": "she crosses before the crowd",
+         "caption": "she crosses before the crowd",
+         "camera": {"move": "zoom",
+                    "from": {"x": 0.5, "y": 0.5,
+                             "scale": 1.0},
+                    "to": {"x": 0.5, "y": 0.5,
+                           "scale": 1.5}},
+         "transition": {"kind": "cut"},
+         "audio_cue": "footsteps"},
+        {"id": "door", "duration_s": 5.0,
+         "action": "the old door opens slowly",
+         "dialogue": "the door was never locked",
+         "caption": "the door was never locked",
+         "camera": {"move": "pan-zoom",
+                    "from": {"x": 0.4, "y": 0.6,
+                             "scale": 1.0},
+                    "to": {"x": 0.6, "y": 0.45,
+                           "scale": 1.4}},
+         "transition": {"kind": "fade",
+                        "duration_s": 0.8},
+         "audio_cue": "hinge creak"},
+        {"id": "light",
+         "action": "light spills across the floor",
+         "dialogue": "and the light came home",
+         "caption": "and the light came home",
+         "camera": {"move": "static"},
+         "audio_cue": "warm chord"}]
+
+
+def _animatic_bundle(**over):
+    bundle = {"board": {"name": "dawn-animatic"},
+              "licence": "contract-only",
+              "title": "dawn-animatic",
+              "panels": _animatic_panels_demo(),
+              "width": 1280, "height": 720, "fps": 24,
+              "seek_times": [0.0, 4.5, 10.0],
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = animatic_compile(
+            bundle["title"], bundle["panels"],
+            bundle["width"], bundle["height"],
+            bundle["fps"],
+            seek_times=bundle["seek_times"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_animatic():
+    return {"plan": animatic_plan(_animatic_bundle())}
+
+
+def bad_animatic():
+    panels = _animatic_panels_demo()
+    panels[0]["transition"] = {"kind": "dissolve",
+                               "duration_s": 9.0}
+    return {"plan": animatic_plan(_animatic_bundle(
+        licence="GPL-3.0", panels=panels))}
+
+
+def warn_animatic():
+    panels = _animatic_panels_demo()
+    panels[3]["dialogue"] = ""
+    panels[3]["duration_s"] = 2.5
+    return {"plan": animatic_plan(
+        _animatic_bundle(panels=panels))}
+
+
+def _draw_animatic_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(animatic_png_bytes(
+        "dawn-animatic", _animatic_panels_demo(),
+        1280, 720, 24)))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in ANIMATIC_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -24055,7 +24170,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 89
+    assert _fc_src.count("return _gate_report(") == 90
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -24315,7 +24430,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 80
+    assert _gt_src.count("return _gate_text(") == 81
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -24603,7 +24718,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 68
+    assert _gp_src.count("return _gate_plan(") == 69
     assert _gp_src.count('kind + "_ready":') == 1
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -24627,7 +24742,7 @@ def main():
         OUT_DIR, "film_gate_plan_audit_report.json")
     with open(gp_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 68,
+            "delegates": 69,
             "plan_implementations": 1,
             "lines_before": 56294,
             "lines_after": _gp_src.count("\n"),
@@ -24644,6 +24759,82 @@ def main():
                 _gp_hash(pal_good["plan"]),
         }, fh, indent=2, ensure_ascii=False)
     print("gate plan audit:", gp_audit_path)
+    # 126. Seekable-animatic gate: frame-exact seek index.
+    an_good = good_animatic()
+    an_bad = bad_animatic()
+    an_warn = warn_animatic()
+    for label, bundle in (("good", an_good),
+                          ("bad", an_bad),
+                          ("warn", an_warn)):
+        print("animatic", label,
+              animatic_text(bundle["plan"]).splitlines()[0])
+    assert animatic_check(an_good["plan"])["ok"]
+    assert animatic_check(an_good["plan"])["warnings"] == 0
+    assert animatic_check(an_bad["plan"])["errors"] == 2
+    assert animatic_check(an_warn["plan"])["ok"]
+    an_rendered = an_good["plan"]["rendered"]
+    assert an_rendered["stats"]["panels"] == 4
+    assert an_rendered["stats"]["duration_s"] == 14.5
+    assert an_rendered["stats"]["frames"] == 348
+    assert an_rendered["stats"]["caption_coverage"] == 1.0
+    an_seek = animatic_seek(
+        "dawn-animatic", _animatic_panels_demo(), 4.5,
+        1280, 720, 24)
+    assert an_seek["panel"] == "street"
+    assert an_seek["frame"] == 108
+    an_reports = {
+        "good": animatic_report(an_good["plan"]),
+        "bad": animatic_report(an_bad["plan"]),
+        "warn": animatic_report(an_warn["plan"]),
+        "seek_4_5": an_seek,
+    }
+    an_report_path = os.path.join(
+        OUT_DIR, "film_animatic_report.json")
+    with open(an_report_path, "w", encoding="utf-8") as fh:
+        json.dump(an_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("animatic report:", an_report_path)
+    an_demo_path = os.path.join(
+        OUT_DIR, "film_animatic_demo.json")
+    with open(an_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(an_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("animatic demo:", an_demo_path)
+    an_svg_path = os.path.join(
+        OUT_DIR, "film_animatic_dawn.svg")
+    with open(an_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(animatic_svg_text(
+            "dawn-animatic", _animatic_panels_demo(),
+            1280, 720, 24))
+    print("animatic svg:", an_svg_path)
+    an_srt_path = os.path.join(
+        OUT_DIR, "film_animatic_dawn.srt")
+    with open(an_srt_path, "w", encoding="utf-8") as fh:
+        fh.write(animatic_srt_text(
+            "dawn-animatic", _animatic_panels_demo(),
+            1280, 720, 24))
+    print("animatic srt:", an_srt_path)
+    an_chapters_path = os.path.join(
+        OUT_DIR, "film_animatic_chapters.txt")
+    with open(an_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(animatic_chapters_text(
+            "dawn-animatic", _animatic_panels_demo(),
+            1280, 720, 24))
+    print("animatic chapters:", an_chapters_path)
+    an_manifest_path = os.path.join(
+        OUT_DIR, "film_animatic_manifest.txt")
+    with open(an_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(animatic_manifest_text(
+            "dawn-animatic", _animatic_panels_demo(),
+            1280, 720, 24))
+    print("animatic manifest:", an_manifest_path)
+    an_sheet_img = _draw_animatic_sheet(an_good)
+    an_sheet_path = os.path.join(
+        OUT_DIR, "film_animatic_sheet.png")
+    an_sheet_img.save(an_sheet_path)
+    print("animatic sheet:", an_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

@@ -19681,7 +19681,7 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 89
+    assert src.count("return _gate_report(") == 90
     assert src.count('by_code[f["code"]]') == 1
     assert src.count("\n") < 57000  # vertfilm gate growth
 
@@ -20719,7 +20719,7 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 80
+    assert src.count("return _gate_text(") == 81
     assert src.count('result[kind + "_ready"]') == 1
     assert src.count("\n") < 57000  # demostudio gate growth
 
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 80
+    assert src.count("return _gate_text(") == 81
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,8 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 80
-    assert src.count("return _gate_report(") == 89
+    assert src.count("return _gate_text(") == 81
+    assert src.count("return _gate_report(") == 90
 
 
 from film_check import (liveboard_compile,
@@ -21347,8 +21347,8 @@ def test_liveboard_tamper_and_wiring():
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "liveboard=liveboard" in src
-    assert src.count("return _gate_text(") == 80
-    assert src.count("return _gate_report(") == 89
+    assert src.count("return _gate_text(") == 81
+    assert src.count("return _gate_report(") == 90
 
 
 
@@ -21550,8 +21550,8 @@ def test_vertfilm_tamper_and_wiring():
     assert "vertfilm_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "vertfilm=vertfilm" in src
-    assert src.count("return _gate_text(") == 80
-    assert src.count("return _gate_report(") == 89
+    assert src.count("return _gate_text(") == 81
+    assert src.count("return _gate_report(") == 90
 
 
 
@@ -21767,8 +21767,8 @@ def test_demostudio_tamper_and_wiring():
     assert "demostudio_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demostudio=demostudio" in src
-    assert src.count("return _gate_text(") == 80
-    assert src.count("return _gate_report(") == 89
+    assert src.count("return _gate_text(") == 81
+    assert src.count("return _gate_report(") == 90
 
 
 # --- audit run 84: gate *_plan collapse ---------------------------
@@ -21820,7 +21820,7 @@ def test_gate_plan_demostudio_exact_equivalence():
 def test_gate_plan_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 68
+    assert src.count("return _gate_plan(") == 69
     assert src.count('kind + "_ready":') == 1
     assert src.count("\n") < 57000
 
@@ -21832,7 +21832,261 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1233
+    assert audit["top_level_defs"] == 1254
+
+
+
+from film_check import (animatic_compile,
+                        animatic_seek,
+                        animatic_png_bytes,
+                        animatic_svg_text,
+                        animatic_srt_text,
+                        animatic_chapters_text,
+                        animatic_manifest_text,
+                        animatic_plan,
+                        animatic_check,
+                        animatic_report,
+                        animatic_text)
+
+
+def _animatic_panels_t():
+    return [
+        {"id": "dawn", "duration_s": 3.0,
+         "action": "sun rises over the rooftops",
+         "dialogue": "the city wakes at dawn",
+         "caption": "the city wakes at dawn",
+         "camera": {"move": "pan",
+                    "from": {"x": 0.3, "y": 0.5,
+                             "scale": 1.0},
+                    "to": {"x": 0.7, "y": 0.5,
+                           "scale": 1.0}},
+         "transition": {"kind": "dissolve",
+                        "duration_s": 0.5},
+         "audio_cue": "birds"},
+        {"id": "street", "duration_s": 4.0,
+         "action": "she crosses the quiet street",
+         "dialogue": "she crosses before the crowd",
+         "caption": "she crosses before the crowd",
+         "camera": {"move": "zoom",
+                    "from": {"x": 0.5, "y": 0.5,
+                             "scale": 1.0},
+                    "to": {"x": 0.5, "y": 0.5,
+                           "scale": 1.5}},
+         "transition": {"kind": "cut"},
+         "audio_cue": "footsteps"},
+        {"id": "door", "duration_s": 5.0,
+         "action": "the old door opens slowly",
+         "dialogue": "the door was never locked",
+         "caption": "the door was never locked",
+         "camera": {"move": "pan-zoom",
+                    "from": {"x": 0.4, "y": 0.6,
+                             "scale": 1.0},
+                    "to": {"x": 0.6, "y": 0.45,
+                           "scale": 1.4}},
+         "transition": {"kind": "fade",
+                        "duration_s": 0.8},
+         "audio_cue": "hinge creak"},
+        {"id": "light",
+         "action": "light spills across the floor",
+         "dialogue": "and the light came home",
+         "caption": "and the light came home",
+         "camera": {"move": "static"},
+         "audio_cue": "warm chord"}]
+
+
+def _animatic_good_t(**over):
+    bundle = {"board": {"name": "dawn-animatic"},
+              "licence": "contract-only",
+              "title": "dawn-animatic",
+              "panels": _animatic_panels_t(),
+              "width": 1280, "height": 720, "fps": 24,
+              "seek_times": [0.0, 4.5, 10.0],
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = animatic_compile(
+            bundle["title"], bundle["panels"],
+            bundle["width"], bundle["height"],
+            bundle["fps"],
+            seek_times=bundle["seek_times"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_animatic_compile_tiles_and_derives():
+    req = animatic_compile("dawn-animatic",
+                           _animatic_panels_t(),
+                           1280, 720, 24)
+    assert [p["start_s"] for p in req["panels"]] == [
+        0.0, 3.0, 7.0, 12.0]
+    assert req["panels"][3]["duration_derived"]
+    assert req["panels"][3]["duration_s"] == 2.5
+    assert req["stats"]["duration_s"] == 14.5
+    assert req["stats"]["frames"] == 348
+    assert req["stats"]["caption_coverage"] == 1.0
+    again = animatic_compile("dawn-animatic",
+                             _animatic_panels_t(),
+                             1280, 720, 24)
+    assert req["sha256"] == again["sha256"]
+
+
+def test_animatic_seek_resolves_panel_camera_frame():
+    hit = animatic_seek("dawn-animatic",
+                        _animatic_panels_t(), 4.5,
+                        1280, 720, 24)
+    assert hit["panel"] == "street"
+    assert hit["offset_s"] == 1.5
+    assert hit["frame"] == 108
+    assert hit["camera"]["scale"] == 1.1875
+    blend = animatic_seek("dawn-animatic",
+                          _animatic_panels_t(), 2.75,
+                          1280, 720, 24)
+    assert blend["panel"] == "dawn"
+    assert blend["transition_blend"] == 0.5
+    for bad_t in (-0.1, 14.5, 99.0):
+        try:
+            animatic_seek("dawn-animatic",
+                          _animatic_panels_t(), bad_t,
+                          1280, 720, 24)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad_t)
+
+
+def test_animatic_camera_and_transition_measured():
+    req = animatic_compile("dawn-animatic",
+                           _animatic_panels_t(),
+                           1280, 720, 24,
+                           seek_times=[0.0, 4.5, 99.0])
+    assert req["panels"][0]["camera"]["distance"] == 0.4
+    assert req["panels"][1]["camera"]["zoom_ratio"] == 1.5
+    assert all(p["transition"]["fits"]
+               for p in req["panels"])
+    assert req["stats"]["seek_unresolved"] == [99.0]
+    panels = _animatic_panels_t()
+    panels[0]["transition"]["duration_s"] = 9.0
+    bad = animatic_compile("dawn-animatic", panels,
+                           1280, 720, 24)
+    assert bad["stats"]["transition_too_long"] == ["dawn"]
+
+
+def test_animatic_invalid_inputs_raise():
+    panels = _animatic_panels_t()
+    for bad in (
+            ("", panels, 1280, 720, 24),
+            ("t", [], 1280, 720, 24),
+            ("t", panels + panels[:1], 1280, 720, 24),
+            ("t", [dict(panels[0],
+                        camera={"move": "orbit"})],
+             1280, 720, 24),
+            ("t", [dict(panels[0],
+                        transition={"kind": "wipe"})],
+             1280, 720, 24),
+            ("t", [dict(panels[0],
+                        transition={"kind": "cut",
+                                    "duration_s": 1.0})],
+             1280, 720, 24)):
+        try:
+            animatic_compile(*bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad)
+
+
+def test_animatic_png_svg_srt_chapters_manifest():
+    png = animatic_png_bytes("dawn-animatic",
+                             _animatic_panels_t(),
+                             1280, 720, 24)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = animatic_svg_text("dawn-animatic",
+                            _animatic_panels_t(),
+                            1280, 720, 24)
+    assert svg.startswith("<svg")
+    assert "4 panels" in svg and "348 frames" in svg
+    srt = animatic_srt_text("dawn-animatic",
+                            _animatic_panels_t(),
+                            1280, 720, 24)
+    assert "00:00:03,000 --> 00:00:07,000" in srt
+    chapters = animatic_chapters_text(
+        "dawn-animatic", _animatic_panels_t(),
+        1280, 720, 24)
+    assert chapters.count("[CHAPTER]") == 4
+    assert "START=7000" in chapters
+    manifest = animatic_manifest_text(
+        "dawn-animatic", _animatic_panels_t(),
+        1280, 720, 24)
+    assert "file 'panels/door.mp4'" in manifest
+    assert "duration 5.000" in manifest
+
+
+def test_animatic_good_plan_ships():
+    check = animatic_check(
+        animatic_plan(_animatic_good_t()))
+    assert check["ok"] and check["errors"] == 0
+    assert check["warnings"] == 0
+    assert check["animatic_ready"]
+    assert check["coverage"]["enforced"] == 6
+
+
+def test_animatic_bad_blocks_two():
+    panels = _animatic_panels_t()
+    panels[0]["transition"] = {"kind": "dissolve",
+                               "duration_s": 9.0}
+    check = animatic_check(animatic_plan(
+        _animatic_good_t(licence="GPL-3.0",
+                         panels=panels)))
+    assert check["errors"] == 2
+    codes = {f["code"] for f in check["findings"]}
+    assert codes == {"animatic-licence",
+                     "animatic-transition-too-long"}
+
+
+def test_animatic_warn_silent_ships():
+    panels = _animatic_panels_t()
+    panels[3]["dialogue"] = ""
+    panels[3]["duration_s"] = 2.5
+    check = animatic_check(animatic_plan(
+        _animatic_good_t(panels=panels)))
+    assert check["ok"] and check["warnings"] == 1
+    assert check["findings"][0]["code"] == (
+        "animatic-silent-panel")
+
+
+def test_animatic_overflow_and_seek_block():
+    panels = _animatic_panels_t()
+    panels[0]["duration_s"] = 1.0
+    check = animatic_check(animatic_plan(
+        _animatic_good_t(panels=panels,
+                         seek_times=[99.0])))
+    assert not check["ok"]
+    codes = {f["code"] for f in check["findings"]}
+    assert "animatic-dialogue-overflow" in codes
+    assert "animatic-seek-unresolved" in codes
+
+
+def test_animatic_tamper_and_wiring():
+    tampered = _animatic_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = animatic_check(animatic_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "animatic-rendered-mismatch")
+    report = animatic_report(
+        animatic_plan(_animatic_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("animatic:")
+    import film_check as fc
+    assert "animatic_compile" in fc.__all__
+    assert "animatic_seek" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "animatic=animatic" in src
+    assert src.count("return _gate_text(") == 81
+    assert src.count("return _gate_report(") == 90
+    assert src.count("return _gate_plan(") == 69
 
 
 if __name__ == "__main__":
