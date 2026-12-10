@@ -3633,3 +3633,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (NajdiKit, pixelpad-mcp). Discovery log 6,529→6,531.
 - **Upload:** @@UPLOAD@@
+- **Dev-10min run 66 — 2026-12-10 ~18:25 +03 (rotation (a) engine + (g) sweep, every-6th audit/refactor):**
+- **Audit:** exact-body scan found 27 per-gate `_*_num` copies in film_check.py (5 flavours); collapsed into `_gate_num`/`_gate_num_strict`/`_gate_num_required`/`_gate_num_finite`/`_gate_is_num`, 313 call sites rewritten flavour-exact; `_strokeir_num`/`_cinema_num` kept (distinct semantics/messages). 47,044→46,881 lines; dead_code_audit(module): 0 dead, 0 duplicates.
+- **Proof:** `film_gate_num_audit_report.json` sha256 `bccf49ad…` (55 old-vs-new equivalence cases, all equal) byte-identical build==skill==program.
+- **Tests:** check_v2 **962/962** (was 956, 6 new), py_compile clean, demo exit 0 (full suite not re-run).
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 1 new lead grep-verified absent (aseprite-claude-connector). Discovery log 6,531→6,533.
+- **Upload:** @@UPLOAD@@
