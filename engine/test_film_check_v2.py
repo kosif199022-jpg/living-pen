@@ -17951,6 +17951,221 @@ def test_metro_wired_into_check_report():
             check_report, _rel_board(), metro={"text": "x"})
 
 
+# --- Egyptian Whisper word-timestamp gate (2026-12-10) --
+from film_check import (egwhisper_compile,
+                        egwhisper_png_bytes,
+                        egwhisper_plan,
+                        egwhisper_check,
+                        egwhisper_report,
+                        egwhisper_text,
+                        EGWHISPER_GUARANTEES)
+
+def _egwhisper_words_t(warn=False):
+    words = [
+        {"word": "اللهم", "start": 0.0, "end": 0.4},
+        {"word": "اشرح", "start": 0.44, "end": 0.84},
+        {"word": "لي", "start": 0.88, "end": 1.08},
+        {"word": "صدري", "start": 1.12, "end": 1.52},
+        {"word": "ويسر", "start": 1.56, "end": 1.96},
+        {"word": "أمري", "start": 2.0, "end": 2.4},
+        {"word": "واحلل", "start": None, "end": None},
+        {"word": "وارزقني", "start": 3.6, "end": 4.0},
+        {"word": "من", "start": 4.04, "end": 4.24},
+        {"word": "حيث", "start": 4.28, "end": 4.56},
+        {"word": "لا", "start": 4.6, "end": 4.8},
+        {"word": "أحتسب", "start": 4.84, "end": 5.24},
+    ]
+    if warn:
+        words[0] = dict(words[0], word="ٱللَّهُمَّ")
+        words[11] = dict(words[11], word="3مرات")
+    return words
+
+
+def _egwhisper_good_t(words=None, rendered=None, **over):
+    words = _egwhisper_words_t() if words is None else words
+    bundle = {"film": {"name": "dua-eg-whisper"},
+              "licence": "Apache-2.0", "wer": 14.0,
+              "words": words, "predict_timestamps": True,
+              "timestamp_mix_pct": 23.4,
+              "group_gap_s": 0.80, "max_cue_s": 7.0,
+              "max_cue_chars": 42, "speakers": 1,
+              "register": "formal", "purpose": "navigation",
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    if rendered is None:
+        try:
+            rendered = egwhisper_compile(
+                bundle["words"],
+                predict_timestamps=bundle[
+                    "predict_timestamps"],
+                timestamp_mix_pct=bundle[
+                    "timestamp_mix_pct"],
+                group_gap_s=bundle["group_gap_s"],
+                max_cue_s=bundle["max_cue_s"],
+                max_cue_chars=bundle["max_cue_chars"],
+                speakers=bundle["speakers"],
+                register=bundle["register"],
+                purpose=bundle["purpose"])
+        except ValueError:
+            rendered = {"stale": True}
+    bundle["rendered"] = rendered
+    return bundle
+
+
+def test_egwhisper_compile_facts():
+    r = egwhisper_compile(_egwhisper_words_t())
+    assert (r["word_count"], r["timed_count"],
+            r["dropped_count"], r["cue_count"]) \
+        == (12, 11, 1, 2)
+    assert r["dropped_share"] == 0.0833
+    assert r["off_grid_share"] == 0.0
+    assert r["segments_ignored"] is True
+    assert r["weights_embedded"] is False
+    assert r["is_forced_alignment"] is False
+    assert len(r["sha256"]) == 64
+
+
+def test_egwhisper_dropped_word_kept():
+    r = egwhisper_compile(_egwhisper_words_t())
+    assert r["words"][6]["start_s"] is None
+    assert r["words"][6]["end_s"] is None
+    assert "واحلل" in r["text"]
+    assert "واحلل" in r["cues"][0]["text"]
+    assert r["cues"][0]["end_s"] == 2.4
+    drop = r["dropped"][0]
+    assert drop["index"] == 6 and drop["estimated"] is True
+    assert (drop["estimated_start_s"],
+            drop["estimated_end_s"]) == (2.4, 3.6)
+    assert "NOTE dropped" in r["vtt"]
+    assert r["vtt_parse_errors"] == []
+
+
+def test_egwhisper_routing_and_limits_raise():
+    _raises(ValueError, "routing flag",
+            egwhisper_compile, _egwhisper_words_t(),
+            predict_timestamps=False)
+    _raises(ValueError, "timestamp_mix_pct",
+            egwhisper_compile, _egwhisper_words_t(),
+            timestamp_mix_pct=0)
+    _raises(ValueError, "one-speaker",
+            egwhisper_compile, _egwhisper_words_t(),
+            speakers=2)
+    _raises(ValueError, "navigation aid",
+            egwhisper_compile, _egwhisper_words_t(),
+            purpose="quran")
+    _raises(ValueError, "unknown register",
+            egwhisper_compile, _egwhisper_words_t(),
+            register="street")
+
+
+def test_egwhisper_bad_words_raise():
+    half = _egwhisper_words_t()
+    half[6] = {"word": "واحلل", "start": 2.4, "end": None}
+    _raises(ValueError, "exactly one",
+            egwhisper_compile, half)
+    overlap = _egwhisper_words_t()
+    overlap[1] = {"word": "اشرح", "start": 0.2, "end": 0.84}
+    _raises(ValueError, "overlaps",
+            egwhisper_compile, overlap)
+    _raises(ValueError, "at least",
+            egwhisper_compile, _egwhisper_words_t()[:2])
+    _raises(ValueError, "over budget",
+            egwhisper_compile,
+            [{"word": "ك", "start": i * 0.02,
+              "end": i * 0.02 + 0.02}
+             for i in range(5001)])
+
+
+def test_egwhisper_offgrid_measured_not_snapped():
+    words = _egwhisper_words_t()
+    words[0] = {"word": "اللهم", "start": 0.0, "end": 0.41}
+    r = egwhisper_compile(words)
+    assert r["words"][0]["end_s"] == 0.41
+    assert r["off_grid_count"] == 1
+    assert r["max_grid_deviation_s"] == 0.01
+    result = egwhisper_check(egwhisper_plan(
+        _egwhisper_good_t(words=words)))
+    assert {f["code"] for f in result["findings"]} == {
+        "egwhisper-offgrid-warn"}
+
+
+def test_egwhisper_orthography_measured():
+    r = egwhisper_compile(_egwhisper_words_t(warn=True))
+    assert r["tashkeel_marks"] > 0
+    assert r["digit_tokens"] == ["3مرات"]
+    result = egwhisper_check(egwhisper_plan(
+        _egwhisper_good_t(
+            words=_egwhisper_words_t(warn=True), wer=None)))
+    assert result["ok"] is True
+    assert {f["code"] for f in result["findings"]} == {
+        "egwhisper-wer-undeclared",
+        "egwhisper-tashkeel", "egwhisper-digits"}
+
+
+def test_egwhisper_good_ships_and_png():
+    result = egwhisper_check(
+        egwhisper_plan(_egwhisper_good_t()))
+    assert result["ok"] is True
+    assert result["warnings"] == 0
+    assert result["egwhisper_ready"] is True
+    assert result["egwhisper_verified"] is True
+    assert egwhisper_png_bytes(
+        _egwhisper_words_t())[:8] == b"\x89PNG\r\n\x1a\n"
+    assert "SHIPS" in egwhisper_text(
+        egwhisper_plan(_egwhisper_good_t()))
+
+
+def test_egwhisper_bad_blocks_three_errors():
+    result = egwhisper_check(egwhisper_plan(
+        _egwhisper_good_t(predict_timestamps=False,
+                          licence="GPL-3.0", wer=40.0)))
+    assert result["errors"] == 3
+    assert {f["code"] for f in result["findings"]} == {
+        "egwhisper-licence", "egwhisper-wer-high",
+        "egwhisper-invalid-input"}
+    assert result["egwhisper_ready"] is False
+
+
+def test_egwhisper_tampered_failed_and_waiver():
+    bundle = _egwhisper_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                              cue_count=99)
+    result = egwhisper_check(egwhisper_plan(bundle))
+    assert {f["code"] for f in result["findings"]} == {
+        "egwhisper-rendered-mismatch"}
+    failed = egwhisper_check(egwhisper_plan(
+        _egwhisper_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == {
+        "egwhisper-output-failed"}
+    waived = egwhisper_check(egwhisper_plan(
+        _egwhisper_good_t(
+            wer=None,
+            accepted=[{"code":
+                       "egwhisper-wer-undeclared",
+                       "reason": "checked by ear"}])))
+    assert waived["findings"] == []
+    assert waived["waived"] == ["egwhisper-wer-undeclared"]
+
+
+def test_egwhisper_wired_into_check_report():
+    assert len(EGWHISPER_GUARANTEES) == 6
+    good = {"plan": egwhisper_plan(_egwhisper_good_t())}
+    report = check_report(_rel_board(), egwhisper=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": egwhisper_plan(
+        _egwhisper_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), egwhisper=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "egwhisper"
+               for f in wired["findings"])
+    assert egwhisper_report(good["plan"])["by_code"] == {}
+    _raises(ValueError,
+            "egwhisper must be a dict with a plan",
+            check_report, _rel_board(),
+            egwhisper={"text": "x"})
+
+
+
 
 if __name__ == "__main__":
     import traceback

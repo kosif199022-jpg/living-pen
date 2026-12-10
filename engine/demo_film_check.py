@@ -527,6 +527,13 @@ from film_check import (
     metro_report,
     metro_text,
     METRO_GUARANTEES,
+    egwhisper_compile,
+    egwhisper_png_bytes,
+    egwhisper_plan,
+    egwhisper_check,
+    egwhisper_report,
+    egwhisper_text,
+    EGWHISPER_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -14977,6 +14984,90 @@ def _draw_metro_sheet(good):
     return img
 
 
+def _egwhisper_words(warn=False):
+    words = [
+        {"word": "اللهم", "start": 0.0, "end": 0.4},
+        {"word": "اشرح", "start": 0.44, "end": 0.84},
+        {"word": "لي", "start": 0.88, "end": 1.08},
+        {"word": "صدري", "start": 1.12, "end": 1.52},
+        {"word": "ويسر", "start": 1.56, "end": 1.96},
+        {"word": "أمري", "start": 2.0, "end": 2.4},
+        {"word": "واحلل", "start": None, "end": None},
+        {"word": "وارزقني", "start": 3.6, "end": 4.0},
+        {"word": "من", "start": 4.04, "end": 4.24},
+        {"word": "حيث", "start": 4.28, "end": 4.56},
+        {"word": "لا", "start": 4.6, "end": 4.8},
+        {"word": "أحتسب", "start": 4.84, "end": 5.24},
+    ]
+    if warn:
+        words[0] = dict(words[0], word="ٱللَّهُمَّ")
+        words[11] = dict(words[11], word="3مرات")
+    return words
+
+
+def _egwhisper_bundle(words=None, **over):
+    words = _egwhisper_words() if words is None else words
+    bundle = {"film": {"name": "dua-eg-whisper"},
+              "licence": "Apache-2.0", "wer": 14.0,
+              "words": words, "predict_timestamps": True,
+              "timestamp_mix_pct": 23.4,
+              "group_gap_s": 0.80, "max_cue_s": 7.0,
+              "max_cue_chars": 42, "speakers": 1,
+              "register": "formal", "purpose": "navigation",
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = egwhisper_compile(
+            bundle["words"],
+            predict_timestamps=bundle["predict_timestamps"],
+            timestamp_mix_pct=bundle["timestamp_mix_pct"],
+            group_gap_s=bundle["group_gap_s"],
+            max_cue_s=bundle["max_cue_s"],
+            max_cue_chars=bundle["max_cue_chars"],
+            speakers=bundle["speakers"],
+            register=bundle["register"],
+            purpose=bundle["purpose"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_egwhisper():
+    """Egyptian dua, one dropped word kept, two cues."""
+    return {"plan": egwhisper_plan(_egwhisper_bundle())}
+
+
+def bad_egwhisper():
+    """Routing flag off, GPL licence, WER 40: blocks."""
+    return {"plan": egwhisper_plan(_egwhisper_bundle(
+        predict_timestamps=False, licence="GPL-3.0",
+        wer=40.0))}
+
+
+def warn_egwhisper():
+    """WER missing, tashkeel + digit token: warns."""
+    return {"plan": egwhisper_plan(_egwhisper_bundle(
+        words=_egwhisper_words(warn=True), wer=None))}
+
+
+def _draw_egwhisper_sheet(good):
+    """Real transcript render over the guarantee list."""
+    import io
+    strip = Image.open(io.BytesIO(egwhisper_png_bytes(
+        _egwhisper_words())))
+    width, height = 960, 640
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 440
+    for name, text in EGWHISPER_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -21702,6 +21793,84 @@ def main():
         OUT_DIR, "film_metro_sheet.png")
     mt_sheet_img.save(mt_sheet_path)
     print("metro sheet:", mt_sheet_path)
+    # Section 105: the Egyptian Whisper word-timestamp
+    # gate -- clean dua with one dropped word SHIPS;
+    # routing flag off + GPL + WER 40 BLOCK; tashkeel +
+    # digit token + missing WER warn.
+    ew_good = good_egwhisper()
+    ew_bad = bad_egwhisper()
+    ew_warn = warn_egwhisper()
+    print(egwhisper_text(ew_good["plan"]))
+    print()
+    print(egwhisper_text(ew_bad["plan"]))
+    print()
+    print(egwhisper_text(ew_warn["plan"]))
+    print()
+    ew_good_result = egwhisper_check(ew_good["plan"])
+    assert ew_good_result["ok"] is True
+    assert ew_good_result["warnings"] == 0, ew_good_result
+    assert ew_good_result["egwhisper_ready"] is True
+    assert ew_good_result["complete"] is True
+    assert ew_good_result["egwhisper_verified"] is True
+    assert (ew_good_result["coverage"]["total"],
+            ew_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    ew_bad_result = egwhisper_check(ew_bad["plan"])
+    assert ew_bad_result["errors"] == 3, ew_bad_result
+    assert ew_bad_result["egwhisper_ready"] is False
+    ew_warn_result = egwhisper_check(ew_warn["plan"])
+    assert ew_warn_result["ok"] is True
+    assert {f["code"] for f in ew_warn_result["findings"]} \
+        == {"egwhisper-wer-undeclared",
+            "egwhisper-tashkeel",
+            "egwhisper-digits"}, ew_warn_result
+    ew_wired = check_report(board, layers,
+                            egwhisper=ew_good)
+    assert ew_wired["passed"] and ew_wired["errors"] == 0
+    ew_wired_bad = check_report(board, layers,
+                                egwhisper=ew_bad)
+    assert not ew_wired_bad["passed"] \
+        and ew_wired_bad["errors"] == 3
+    assert all(f["rule"] == "egwhisper"
+               for f in ew_wired_bad["findings"])
+    ew_rendered = ew_good["plan"]["rendered"]
+    assert ew_rendered["dropped_count"] == 1
+    assert ew_rendered["cue_count"] == 2
+    assert "واحلل" in ew_rendered["text"]
+    assert "واحلل" in ew_rendered["cues"][0]["text"]
+    print("egwhisper dua: %s (%d words, %d dropped, "
+          "%d cues)" % (ew_rendered["text"],
+                        ew_rendered["word_count"],
+                        ew_rendered["dropped_count"],
+                        ew_rendered["cue_count"]))
+    ew_reports = {
+        "good": egwhisper_report(ew_good["plan"]),
+        "bad": egwhisper_report(ew_bad["plan"]),
+        "warn": egwhisper_report(ew_warn["plan"]),
+    }
+    ew_report_path = os.path.join(
+        OUT_DIR, "film_egwhisper_report.json")
+    with open(ew_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ew_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("egwhisper report:", ew_report_path)
+    ew_transcript_path = os.path.join(
+        OUT_DIR, "film_egwhisper_transcript.json")
+    with open(ew_transcript_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(ew_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("egwhisper transcript:", ew_transcript_path)
+    ew_vtt_path = os.path.join(
+        OUT_DIR, "film_egwhisper_dua.vtt")
+    with open(ew_vtt_path, "w", encoding="utf-8") as fh:
+        fh.write(ew_rendered["vtt"])
+    print("egwhisper vtt:", ew_vtt_path)
+    ew_sheet_img = _draw_egwhisper_sheet(ew_good)
+    ew_sheet_path = os.path.join(
+        OUT_DIR, "film_egwhisper_sheet.png")
+    ew_sheet_img.save(ew_sheet_path)
+    print("egwhisper sheet:", ew_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -21925,7 +22094,11 @@ def main():
                  tv_sheet_path,
                  mt_report_path,
                  mt_decode_path,
-                 mt_sheet_path):
+                 mt_sheet_path,
+                 ew_report_path,
+                 ew_transcript_path,
+                 ew_vtt_path,
+                 ew_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
