@@ -237,6 +237,12 @@ from film_check import (
     morph_shapes,
     morph_text,
     MORPH_GUARANTEES,
+    shot_sheet_check,
+    shot_sheet_plan,
+    shot_sheet_report,
+    shot_sheet_schedule,
+    shot_sheet_text,
+    SHOT_SHEET_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -310,7 +316,8 @@ from film_audio import (picture_sound_delay_check,
                         picture_sound_delay_report,
                         picture_sound_delay_text)
 from film_export import VERTICAL_9_16, frames_to_mp4
-from film_pipeline import (director_beats_check, director_beats_frame,
+from film_pipeline import (shot_sheet_plan as compile_shot_sheet,
+                           director_beats_check, director_beats_frame,
                            director_beats_plan, director_beats_report,
                            director_beats_text,
                            effort_budget_check, effort_budget_plan,
@@ -8759,6 +8766,187 @@ def _draw_morph_sheet(good, bad):
     return sheet
 
 
+def _shot_sheet_probe(extra_hex=False):
+    """A real closed sheet compiled by film_pipeline, expanded
+    to 144 frames by shot_sheet_schedule; measured drawings are
+    counted off the schedule, hexes off the sheet."""
+    pal = ["#101828", "#f2c14e", "#2e86ab", "#f5f3ee"]
+    if extra_hex:
+        pal = pal + ["#123456"]
+    sheet = compile_shot_sheet(
+        "the girl catches the falling star", [
+            {"name": "open", "seconds": 3, "drawings": 3,
+             "hexes": [pal[0], pal[3]]},
+            {"name": "rain", "seconds": 2, "drawings": 2,
+             "hexes": [pal[0], pal[2]],
+             "fast_elements": ["rain"]},
+            {"name": "catch", "seconds": 4, "drawings": 24,
+             "sakuga": True,
+             "hexes": [pal[0], pal[1], pal[3]]},
+            {"name": "close", "seconds": 3, "drawings": 3,
+             "hexes": [pal[2], pal[3]]}],
+        pal, dialogue="got you", aspect="9:16")
+    sched = shot_sheet_schedule(sheet, fps=12)
+    assert len(sched["frames"]) == 144
+    measured = {"status": "completed",
+                "dialogue_spoken": "got you", "shots": [
+                    {"name": s["name"],
+                     "seconds": s["seconds"],
+                     "drawings": len({
+                         f["drawing"]
+                         for f in sched["frames"]
+                         if f["shot"] == s["name"]}),
+                     "hexes_used": list(s["hexes"])}
+                    for s in sheet["shots"]]}
+    return {"film": {"name": "dua-reel-v3"}, "sheet": sheet,
+            "measured": measured, "accepted": []}
+
+
+def good_shot_sheet():
+    """12s sheet, one hero, closed palette kept in the render.
+    0 findings, shot_sheet_ready=True."""
+    return {"plan": shot_sheet_plan(_shot_sheet_probe())}
+
+
+def bad_shot_sheet():
+    """Seven errors: film unnamed, 10s total, two heroes, hex
+    off the sheet, non-hero over drawing budget, dialogue not
+    verbatim, job failed."""
+    pal = ["#101828", "#f2c14e", "#f5f3ee"]
+    sheet = {"logline": "two heroes fight the budget",
+             "total_seconds": 10.0, "palette": pal,
+             "dialogue": "got you", "shots": [
+                 {"name": "a", "start": 0.0, "seconds": 3.0,
+                  "drawings": 20, "sakuga": True,
+                  "hexes": [pal[0]]},
+                 {"name": "b", "start": 3.0, "seconds": 4.0,
+                  "drawings": 20, "sakuga": True,
+                  "hexes": [pal[1]]},
+                 {"name": "c", "start": 7.0, "seconds": 3.0,
+                  "drawings": 3, "sakuga": False,
+                  "hexes": [pal[2]]}]}
+    measured = {"status": "failed",
+                "dialogue_spoken": "gotcha", "shots": [
+                    {"name": "a", "seconds": 3.0,
+                     "drawings": 20,
+                     "hexes_used": [pal[0], "#ff0000"]},
+                    {"name": "b", "seconds": 4.0,
+                     "drawings": 20, "hexes_used": [pal[1]]},
+                    {"name": "c", "seconds": 3.0,
+                     "drawings": 9, "hexes_used": [pal[2]]}]}
+    return {"plan": shot_sheet_plan(
+        {"film": {"name": ""}, "sheet": sheet,
+         "measured": measured, "accepted": []})}
+
+
+def warn_shot_sheet():
+    """One warning, still ships: a sheet hex never rendered,
+    ready=False."""
+    return {"plan": shot_sheet_plan(
+        _shot_sheet_probe(extra_hex=True))}
+
+
+def _draw_shot_sheet_sheet(good, bad):
+    """Shot timeline bars in sheet colours, one checklist row
+    per guarantee, measured facts, then findings."""
+    panel_w, panel_h = 540, 780
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - closed sheet obeyed, SHIPS"),
+             (bad, "BAD - 7 shot-sheet errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = shot_sheet_check(plan)
+        sheet = plan["sheet"]
+        y = 44
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "film: %s, total %ss, %d shots, palette %s"
+                   % (plan["film"]["name"] or "unnamed",
+                      sheet.get("total_seconds"),
+                      len(sheet.get("shots") or []),
+                      " ".join(sheet.get("palette") or [])),
+                   62),
+               fill=(40, 40, 40))
+        y += 28
+        total = sheet.get("total_seconds") or 1.0
+        for s in sheet.get("shots") or []:
+            x0 = ox + 16 + int(508 * (s.get("start") or 0)
+                               / total)
+            x1 = ox + 16 + int(508 * ((s.get("start") or 0)
+                                      + (s.get("seconds")
+                                         or 0)) / total)
+            hexv = (s.get("hexes") or ["#888888"])[0]
+            rgb = tuple(int(hexv[j:j + 2], 16)
+                        for j in (1, 3, 5))
+            d.rectangle([x0, y, max(x1 - 2, x0 + 4), y + 54],
+                        fill=rgb,
+                        outline=(190, 40, 40)
+                        if s.get("sakuga") else (90, 90, 90),
+                        width=3 if s.get("sakuga") else 1)
+            d.text((x0 + 4, y + 58),
+                   "%s %ss%s" % (s.get("name"),
+                                 s.get("seconds"),
+                                 " HERO" if s.get("sakuga")
+                                 else ""),
+                   fill=(40, 40, 40))
+        y += 96
+        for hx in sheet.get("palette") or []:
+            rgb = tuple(int(hx[j:j + 2], 16)
+                        for j in (1, 3, 5))
+            d.rectangle([ox + 16, y, ox + 44, y + 18],
+                        fill=rgb, outline=(90, 90, 90))
+            d.text((ox + 52, y + 2), hx, fill=(40, 40, 40))
+            y += 24
+        y += 8
+        failed = {f["guarantee"]
+                  for f in result["findings"]}
+        for slug, text in SHOT_SHEET_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        facts = result["facts"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "heroes %s, hero share %s, outside %s, "
+                   "max non-hero drawings %s"
+                   % (facts["hero_shots"],
+                      facts["hero_share"],
+                      facts["outside_hexes"],
+                      facts["max_nonhero_drawings"]), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "shot_sheet_ready=%s"
+               % result["shot_sheet_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small,
+                        (190, 40, 40))
+            y += 22
+        y += 4
+        d.text((ox + 16, y),
+               "%d error(s), %d warning(s) -- %s"
+               % (result["errors"], result["warnings"],
+                  "BLOCKED" if result["errors"] else "SHIPS"),
+               fill=(190, 40, 40) if result["errors"]
+               else (46, 160, 67))
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -12164,6 +12352,65 @@ def main():
     morph_sheet_path = os.path.join(
         OUT_DIR, "film_morph_sheet.png")
     morph_sheet.save(morph_sheet_path)
+
+    # Section 60: the closed shot-sheet gate (html-anime
+    # model) -- film_pipeline compiles the sheet, the schedule
+    # expands it to 144 frames, measured drawings counted off
+    # the schedule. Bad plants seven errors; warn leaves a
+    # sheet hex unrendered.
+    ss_good = good_shot_sheet()
+    ss_bad = bad_shot_sheet()
+    ss_warn = warn_shot_sheet()
+    print(shot_sheet_text(ss_good["plan"]))
+    print()
+    print(shot_sheet_text(ss_bad["plan"]))
+    print()
+    print(shot_sheet_text(ss_warn["plan"]))
+    ss_good_result = shot_sheet_check(ss_good["plan"])
+    assert ss_good_result["ok"] is True
+    assert ss_good_result["warnings"] == 0
+    assert ss_good_result["shot_sheet_ready"] is True
+    assert ss_good_result["complete"] is True
+    assert ss_good_result["shot_sheet_verified"] is True
+    assert (ss_good_result["coverage"]["total"],
+            ss_good_result["coverage"]["enforced"]) == (6, 6)
+    assert ss_good_result["facts"]["hero_shots"] == 1
+    assert ss_good_result["facts"]["outside_hexes"] == []
+    ss_bad_result = shot_sheet_check(ss_bad["plan"])
+    assert ss_bad_result["errors"] == 7
+    assert ss_bad_result["warnings"] == 0
+    assert ss_bad_result["shot_sheet_ready"] is False
+    assert ss_bad_result["complete"] is False
+    ss_warn_result = shot_sheet_check(ss_warn["plan"])
+    assert ss_warn_result["ok"] is True
+    assert ss_warn_result["warnings"] == 1
+    assert ss_warn_result["shot_sheet_ready"] is False
+    assert ss_warn_result["complete"] is True
+    assert ss_warn_result["shot_sheet_verified"] is False
+    ss_wired = check_report(board, layers,
+                            shot_sheet=ss_good)
+    assert ss_wired["passed"] and ss_wired["errors"] == 0
+    ss_wired_bad = check_report(board, layers,
+                                shot_sheet=ss_bad)
+    assert not ss_wired_bad["passed"] \
+        and ss_wired_bad["errors"] == 7
+    assert all(f["rule"] == "shot_sheet"
+               for f in ss_wired_bad["findings"])
+    ss_reports = {
+        "good": shot_sheet_report(ss_good["plan"]),
+        "bad": shot_sheet_report(ss_bad["plan"]),
+        "warn": shot_sheet_report(ss_warn["plan"]),
+    }
+    ss_report_path = os.path.join(
+        OUT_DIR, "film_shot_sheet_report.json")
+    with open(ss_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ss_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("shot sheet report:", ss_report_path)
+    ss_sheet_img = _draw_shot_sheet_sheet(ss_good, ss_bad)
+    ss_sheet_path = os.path.join(
+        OUT_DIR, "film_shot_sheet_sheet.png")
+    ss_sheet_img.save(ss_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -12269,7 +12516,9 @@ def main():
                  arap_report_path,
                  arap_sheet_path,
                  morph_report_path,
-                 morph_sheet_path):
+                 morph_sheet_path,
+                 ss_report_path,
+                 ss_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

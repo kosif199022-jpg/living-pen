@@ -9481,6 +9481,242 @@ def test_morph_constants():
 
 
 
+
+def _shot_sheet_good(extra_hex=False):
+    from film_check import shot_sheet_schedule
+    from film_pipeline import shot_sheet_plan as compile_sheet
+    pal = ["#101828", "#f2c14e", "#2e86ab", "#f5f3ee"]
+    if extra_hex:
+        pal = pal + ["#123456"]
+    sheet = compile_sheet(
+        "the girl catches the falling star", [
+            {"name": "open", "seconds": 3, "drawings": 3,
+             "hexes": [pal[0], pal[3]]},
+            {"name": "rain", "seconds": 2, "drawings": 2,
+             "hexes": [pal[0], pal[2]],
+             "fast_elements": ["rain"]},
+            {"name": "catch", "seconds": 4, "drawings": 24,
+             "sakuga": True,
+             "hexes": [pal[0], pal[1], pal[3]]},
+            {"name": "close", "seconds": 3, "drawings": 3,
+             "hexes": [pal[2], pal[3]]}],
+        pal, dialogue="got you", aspect="9:16")
+    sched = shot_sheet_schedule(sheet, fps=12)
+    measured = {"status": "completed",
+                "dialogue_spoken": "got you", "shots": [
+                    {"name": s["name"],
+                     "seconds": s["seconds"],
+                     "drawings": len({
+                         f["drawing"]
+                         for f in sched["frames"]
+                         if f["shot"] == s["name"]}),
+                     "hexes_used": list(s["hexes"])}
+                    for s in sheet["shots"]]}
+    return {"film": {"name": "dua-reel-v3"}, "sheet": sheet,
+            "measured": measured, "accepted": []}
+
+
+def _shot_sheet_bad():
+    pal = ["#101828", "#f2c14e", "#f5f3ee"]
+    sheet = {"logline": "two heroes fight the budget",
+             "total_seconds": 10.0, "palette": pal,
+             "dialogue": "got you", "shots": [
+                 {"name": "a", "start": 0.0, "seconds": 3.0,
+                  "drawings": 20, "sakuga": True,
+                  "hexes": [pal[0]]},
+                 {"name": "b", "start": 3.0, "seconds": 4.0,
+                  "drawings": 20, "sakuga": True,
+                  "hexes": [pal[1]]},
+                 {"name": "c", "start": 7.0, "seconds": 3.0,
+                  "drawings": 3, "sakuga": False,
+                  "hexes": [pal[2]]}]}
+    measured = {"status": "failed",
+                "dialogue_spoken": "gotcha", "shots": [
+                    {"name": "a", "seconds": 3.0,
+                     "drawings": 20,
+                     "hexes_used": [pal[0], "#ff0000"]},
+                    {"name": "b", "seconds": 4.0,
+                     "drawings": 20, "hexes_used": [pal[1]]},
+                    {"name": "c", "seconds": 3.0,
+                     "drawings": 9, "hexes_used": [pal[2]]}]}
+    return {"film": {"name": ""}, "sheet": sheet,
+            "measured": measured, "accepted": []}
+
+
+def test_shot_sheet_good_ready():
+    from film_check import (shot_sheet_check,
+                            shot_sheet_coverage,
+                            shot_sheet_plan, shot_sheet_report,
+                            shot_sheet_text)
+    plan = shot_sheet_plan(_shot_sheet_good())
+    result = shot_sheet_check(plan)
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["shot_sheet_ready"] is True
+    assert result["complete"] is True
+    assert result["shot_sheet_verified"] is True
+    assert result["facts"]["hero_shots"] == 1
+    assert result["facts"]["outside_hexes"] == []
+    assert result["facts"]["total_seconds"] == 12.0
+    assert shot_sheet_coverage()["total"] == 6
+    assert shot_sheet_coverage()["enforced"] == 6
+    assert "SHIPS" in shot_sheet_text(plan)
+    assert shot_sheet_report(plan)["by_code"] == {}
+
+
+def test_shot_sheet_schedule_expands_frames():
+    from film_check import shot_sheet_schedule
+    d = _shot_sheet_good()
+    sched = shot_sheet_schedule(d["sheet"], fps=12)
+    assert len(sched["frames"]) == 144
+    assert sched["frames"][0]["shot"] == "open"
+    assert sched["frames"][60]["shot"] == "catch"
+    assert sched["frames"][60]["sakuga"] is True
+    assert sched["frames"][-1]["t"] == 11.916667
+    rain = [f for f in sched["frames"]
+            if f["shot"] == "rain"]
+    assert rain[0]["fast_on_ones"] == ["rain"]
+    hero_drawings = {f["drawing"] for f in sched["frames"]
+                     if f["shot"] == "catch"}
+    assert len(hero_drawings) == 24
+
+
+def test_shot_sheet_bad_seven_errors():
+    from film_check import shot_sheet_check, shot_sheet_plan
+    result = shot_sheet_check(
+        shot_sheet_plan(_shot_sheet_bad()))
+    assert result["errors"] == 7
+    assert result["warnings"] == 0
+    assert result["ok"] is False
+    assert result["shot_sheet_ready"] is False
+    assert result["complete"] is False
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {
+        "shot-sheet-film-unnamed",
+        "shot-sheet-runtime-total",
+        "shot-sheet-hero-count",
+        "shot-sheet-drawings-budget",
+        "shot-sheet-palette-outside",
+        "shot-sheet-dialogue-verbatim",
+        "shot-sheet-output-failed"}
+
+
+def test_shot_sheet_warn_unused_hex():
+    from film_check import shot_sheet_check, shot_sheet_plan
+    result = shot_sheet_check(shot_sheet_plan(
+        _shot_sheet_good(extra_hex=True)))
+    assert result["ok"] is True
+    assert result["warnings"] == 1
+    assert result["shot_sheet_ready"] is False
+    assert result["complete"] is True
+    assert result["findings"][0]["code"] == \
+        "shot-sheet-palette-unused"
+
+
+def test_shot_sheet_hero_dominant_warns():
+    from film_check import shot_sheet_check, shot_sheet_plan
+    d = _shot_sheet_good()
+    d["sheet"] = dict(d["sheet"], total_seconds=8.0, shots=[
+        {"name": "open", "start": 0.0, "seconds": 1.0,
+         "drawings": 2, "sakuga": False,
+         "hexes": ["#101828"]},
+        {"name": "catch", "start": 1.0, "seconds": 6.0,
+         "drawings": 30, "sakuga": True,
+         "hexes": ["#f2c14e"]},
+        {"name": "close", "start": 7.0, "seconds": 1.0,
+         "drawings": 2, "sakuga": False,
+         "hexes": ["#2e86ab", "#f5f3ee"]}])
+    d["measured"] = {"status": "completed",
+                     "dialogue_spoken": "got you", "shots": [
+                         {"name": "open", "seconds": 1.0,
+                          "drawings": 2,
+                          "hexes_used": ["#101828"]},
+                         {"name": "catch", "seconds": 6.0,
+                          "drawings": 30,
+                          "hexes_used": ["#f2c14e"]},
+                         {"name": "close", "seconds": 1.0,
+                          "drawings": 2,
+                          "hexes_used": ["#2e86ab",
+                                         "#f5f3ee"]}]}
+    result = shot_sheet_check(shot_sheet_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 1
+    assert result["facts"]["hero_share"] == 0.75
+
+
+def test_shot_sheet_gap_and_mismatch():
+    from film_check import shot_sheet_check, shot_sheet_plan
+    d = _shot_sheet_good()
+    d["sheet"]["shots"][1]["start"] = 3.5
+    result = shot_sheet_check(shot_sheet_plan(d))
+    assert any(f["code"] == "shot-sheet-runtime-gap"
+               for f in result["findings"])
+    d = _shot_sheet_good()
+    d["measured"]["shots"] = d["measured"]["shots"][:-1]
+    result = shot_sheet_check(shot_sheet_plan(d))
+    assert any(f["code"] == "shot-sheet-measured-mismatch"
+               for f in result["findings"])
+    assert result["complete"] is False
+
+
+def test_shot_sheet_accepted_waiver():
+    from film_check import shot_sheet_check, shot_sheet_plan
+    d = _shot_sheet_good(extra_hex=True)
+    d["accepted"] = [{"code": "shot-sheet-palette-unused",
+                      "reason": "hex reserved for outro"}]
+    result = shot_sheet_check(shot_sheet_plan(d))
+    assert result["warnings"] == 0
+    assert result["waived"] == ["shot-sheet-palette-unused"]
+    d["accepted"] = [{"code": "shot-sheet-nope",
+                      "reason": "x"}]
+    result = shot_sheet_check(shot_sheet_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][-1]["code"] == \
+        "shot-sheet-accept-unknown-code"
+
+
+def test_shot_sheet_rejects_non_plan():
+    from film_check import (shot_sheet_check, shot_sheet_plan,
+                            shot_sheet_schedule)
+    _raises(ValueError, "must be a dict",
+            shot_sheet_plan, [1, 2])
+    _raises(ValueError, "not a shot_sheet_plan dict",
+            shot_sheet_check, {"kind": "other"})
+    _raises(ValueError, "sheet with shots",
+            shot_sheet_schedule, {"shots": []})
+    _raises(ValueError, "fps",
+            shot_sheet_schedule,
+            _shot_sheet_good()["sheet"], 0)
+
+
+def test_shot_sheet_wired_into_check_report():
+    from film_check import shot_sheet_plan
+    good = {"plan": shot_sheet_plan(_shot_sheet_good())}
+    report = check_report(_rel_board(), shot_sheet=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": shot_sheet_plan(_shot_sheet_bad())}
+    report = check_report(_rel_board(), shot_sheet=bad)
+    assert not report["passed"]
+    assert report["errors"] == 7
+    assert all(f["rule"] == "shot_sheet"
+               for f in report["findings"])
+    _raises(ValueError, "shot_sheet must be a dict "
+            "with a plan", check_report, _rel_board(),
+            shot_sheet={"frames": []})
+
+
+def test_shot_sheet_constants():
+    from film_check import (SHOT_SHEET_GUARANTEES,
+                            SHOT_SHEET_MAX_DRAWINGS,
+                            SHOT_SHEET_STATUSES,
+                            SHOT_SHEET_TOTALS)
+    assert [g[0] for g in SHOT_SHEET_GUARANTEES] == [
+        "declared", "runtime", "hero", "palette",
+        "drawings", "output"]
+    assert SHOT_SHEET_STATUSES == ("completed", "failed")
+    assert SHOT_SHEET_TOTALS == (8.0, 12.0, 20.0)
+    assert SHOT_SHEET_MAX_DRAWINGS == 3
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

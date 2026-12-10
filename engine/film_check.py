@@ -578,6 +578,12 @@ __all__ = [
     "morph_shapes",
     "morph_plan",
     "morph_check",
+    "shot_sheet_check",
+    "shot_sheet_coverage",
+    "shot_sheet_plan",
+    "shot_sheet_report",
+    "shot_sheet_schedule",
+    "shot_sheet_text",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -16602,6 +16608,469 @@ def morph_coverage():
                  "renderer's job"}]}
 
 
+
+# --- closed shot-sheet gate (html-anime model, from scratch) --------
+# film_pipeline.shot_sheet_plan already compiles the closed sheet
+# (fixed 8/12/20 s total, exactly one sakuga shot, closed palette,
+# dialogue verbatim). What was missing is proof the RENDER obeyed
+# the sheet: this gate judges the measured output against it --
+# film/logline declared; shot times sum to an allowed total and
+# tile contiguously; exactly one hero (sakuga) shot; every hex the
+# render actually used is on the sheet (closed colour script, no
+# invented mood colour); non-hero shots stay inside the drawing
+# budget in the measured output too; spoken dialogue is verbatim;
+# and the render job completed. shot_sheet_schedule really expands
+# a sheet into a per-frame schedule (acting on twos, fast elements
+# on ones, drawings spread across each shot) so the Pen can time
+# frames from the sheet itself, not just judge a record.
+# html-anime's idea as executable code + contract: model only, no
+# code copied (MIT, STUDIED 420).
+SHOT_SHEET_GUARANTEES = (
+    ("declared", "the film and logline are declared"),
+    ("runtime", "shot times sum to an allowed total, tiling"),
+    ("hero", "exactly one sakuga (hero) shot"),
+    ("palette", "rendered hexes stay inside the closed palette"),
+    ("drawings", "non-hero shots keep the drawing budget"),
+    ("output", "dialogue verbatim and the job completed"),
+)
+
+SHOT_SHEET_STATUSES = ("completed", "failed")
+SHOT_SHEET_TOTALS = (8.0, 12.0, 20.0)
+SHOT_SHEET_MAX_DRAWINGS = 3
+SHOT_SHEET_HERO_SHARE_WARN = 0.60
+SHOT_SHEET_TIME_TOL = 0.05
+
+
+def _shot_sheet_num(value):
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _shot_sheet_hex(value):
+    if not isinstance(value, str):
+        return None
+    h = value.strip().lower()
+    if len(h) != 7 or not h.startswith("#") or any(
+            c not in "0123456789abcdef" for c in h[1:]):
+        return None
+    return h
+
+
+def shot_sheet_schedule(sheet, fps=12):
+    """Expand a closed shot sheet into a per-frame schedule.
+
+    Acting runs on twos (a drawing holds two frames); each shot's
+    drawings are spread evenly across its seconds; fast elements
+    are flagged on ones. Returns {"fps", "total_seconds",
+    "frames": [{"frame", "t", "shot", "drawing", "sakuga",
+    "fast_on_ones"}]}. Bad input raises ValueError."""
+    if not isinstance(sheet, dict) \
+            or not isinstance(sheet.get("shots"), list) \
+            or not sheet["shots"]:
+        raise ValueError("sheet with shots required")
+    if isinstance(fps, bool) or not isinstance(fps, int) \
+            or not 1 <= fps <= 60:
+        raise ValueError("fps must be an int in 1..60")
+    frames = []
+    for shot in sheet["shots"]:
+        if not isinstance(shot, dict):
+            raise ValueError("shot must be a dict")
+        name = str(shot.get("name", "") or "").strip()
+        seconds = _shot_sheet_num(shot.get("seconds"))
+        start = _shot_sheet_num(shot.get("start"))
+        drawings = shot.get("drawings")
+        if not name or seconds is None or seconds <= 0 \
+                or start is None or start < 0 \
+                or isinstance(drawings, bool) \
+                or not isinstance(drawings, int) or drawings < 1:
+            raise ValueError("shot needs name/start/seconds/"
+                             "drawings")
+        count = int(round(seconds * fps))
+        if count < 1:
+            raise ValueError("shot shorter than one frame")
+        fast = [str(e) for e in shot.get("fast_on_ones") or ()]
+        for i in range(count):
+            frac = i / count
+            drawing = min(drawings - 1,
+                          int(frac * drawings))
+            frames.append({
+                "frame": len(frames),
+                "t": round(start + i / fps, 6),
+                "shot": name, "drawing": drawing,
+                "hold": 2 if i % 2 == 0 else 1,
+                "sakuga": bool(shot.get("sakuga")),
+                "fast_on_ones": list(fast)})
+    total = _shot_sheet_num(sheet.get("total_seconds"))
+    return {"fps": fps,
+            "total_seconds": total if total is not None
+            else round(frames[-1]["t"] + 1.0 / fps, 6),
+            "frames": frames}
+
+
+def _shot_sheet_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    sheet = d.get("sheet") if isinstance(d, dict) else {}
+    sheet = sheet if isinstance(sheet, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    shots = sheet.get("shots") \
+        if isinstance(sheet.get("shots"), list) else []
+    shots = [s if isinstance(s, dict) else {} for s in shots]
+    mshots = measured.get("shots") \
+        if isinstance(measured.get("shots"), list) else []
+    mshots = [s if isinstance(s, dict) else {} for s in mshots]
+    palette = [_shot_sheet_hex(h)
+               for h in sheet.get("palette") or ()]
+    palette_set = {h for h in palette if h}
+    facts = {"shots": len(shots), "total_seconds": None,
+             "hero_shots": 0, "hero_share": None,
+             "palette_size": len(palette_set),
+             "outside_hexes": [],
+             "max_nonhero_drawings": None,
+             "measured_total": None}
+    complete = True
+
+    if not str(film.get("name", "") or "").strip():
+        add("shot-sheet-film-unnamed", "error",
+            "the film is not named",
+            "declare film.name", "declared")
+        complete = False
+    if not str(sheet.get("logline", "") or "").strip():
+        add("shot-sheet-no-logline", "error",
+            "the sheet has no logline",
+            "the logline's verb is the hero shot", "declared")
+        complete = False
+    if not shots:
+        add("shot-sheet-no-shots", "error",
+            "the sheet declares no shots",
+            "compile the sheet before drawing", "runtime")
+        complete = False
+    if not palette_set or None in palette:
+        add("shot-sheet-palette-open", "error",
+            "the palette is empty or carries a bad hex",
+            "close the colour script: sheet hexes only",
+            "palette")
+        complete = False
+
+    total = _shot_sheet_num(sheet.get("total_seconds"))
+    seconds = [_shot_sheet_num(s.get("seconds")) for s in shots]
+    starts = [_shot_sheet_num(s.get("start")) for s in shots]
+    if shots and (total is None or None in seconds
+                  or None in starts
+                  or any(s <= 0 for s in seconds)):
+        add("shot-sheet-times-missing", "error",
+            "shot starts/seconds or the total are missing",
+            "every shot declares start and seconds", "runtime")
+        complete = False
+    elif shots:
+        summed = sum(seconds)
+        facts["total_seconds"] = round(summed, 6)
+        if not any(abs(total - t) < 1e-9
+                   for t in SHOT_SHEET_TOTALS) \
+                or abs(summed - total) > SHOT_SHEET_TIME_TOL:
+            add("shot-sheet-runtime-total", "error",
+                "shots sum to %.3fs, sheet total %ss; allowed "
+                "totals are 8/12/20s" % (summed, total),
+                "retime the shots to an allowed total",
+                "runtime")
+        clock = 0.0
+        for s, start, secs in zip(shots, starts, seconds):
+            if abs(start - clock) > SHOT_SHEET_TIME_TOL:
+                add("shot-sheet-runtime-gap", "error",
+                    "shot %r starts at %.3fs, expected %.3fs"
+                    % (s.get("name"), start, clock),
+                    "shots tile contiguously, no gaps/overlaps",
+                    "runtime")
+                break
+            clock += secs
+
+    heroes = [s for s in shots if s.get("sakuga")]
+    facts["hero_shots"] = len(heroes)
+    if shots and len(heroes) != 1:
+        add("shot-sheet-hero-count", "error",
+            "%d sakuga shots declared, exactly one allowed"
+            % len(heroes),
+            "spend the budget on the logline's verb only",
+            "hero")
+    elif heroes and facts["total_seconds"]:
+        share = (_shot_sheet_num(heroes[0].get("seconds")) or 0) \
+            / facts["total_seconds"]
+        facts["hero_share"] = round(share, 6)
+        if share > SHOT_SHEET_HERO_SHARE_WARN:
+            add("shot-sheet-hero-dominant", "warning",
+                "the hero shot is %.0f%% of the runtime"
+                % (share * 100),
+                "a hero that is most of the film is no hero",
+                "hero")
+
+    names = [str(s.get("name", "") or "").strip() for s in shots]
+    if shots and (not all(names)
+                  or len(set(names)) != len(names)):
+        add("shot-sheet-shot-names", "error",
+            "shot names must be unique and non-empty",
+            "name every shot once", "declared")
+        complete = False
+    by_name = {str(m.get("name", "") or "").strip(): m
+               for m in mshots}
+    if shots and set(by_name) != set(names):
+        add("shot-sheet-measured-mismatch", "error",
+            "measured shots %s do not match the sheet %s"
+            % (sorted(by_name), sorted(names)),
+            "measure every sheet shot, nothing extra", "output")
+        complete = False
+    else:
+        outside = []
+        used = set()
+        mtotal = 0.0
+        max_nonhero = 0
+        for s in shots:
+            m = by_name[str(s.get("name")).strip()]
+            msec = _shot_sheet_num(m.get("seconds"))
+            if msec is None or abs(
+                    msec - (_shot_sheet_num(s.get("seconds"))
+                            or 0)) > SHOT_SHEET_TIME_TOL:
+                add("shot-sheet-measured-seconds", "error",
+                    "shot %r rendered %ss, sheet says %ss"
+                    % (s.get("name"), msec, s.get("seconds")),
+                    "render the sheet's timing", "runtime")
+            else:
+                mtotal += msec
+            for h in m.get("hexes_used") or ():
+                hx = _shot_sheet_hex(h)
+                if hx is None or hx not in palette_set:
+                    outside.append(str(h))
+                else:
+                    used.add(hx)
+            drawings = m.get("drawings")
+            if isinstance(drawings, bool) \
+                    or not isinstance(drawings, int) \
+                    or drawings < 1:
+                add("shot-sheet-drawings-unmeasured", "error",
+                    "shot %r has no measured drawing count"
+                    % (s.get("name"),),
+                    "count the drawings actually rendered",
+                    "drawings")
+                complete = False
+            elif not s.get("sakuga"):
+                max_nonhero = max(max_nonhero, drawings)
+                if drawings > SHOT_SHEET_MAX_DRAWINGS:
+                    add("shot-sheet-drawings-budget", "error",
+                        "non-hero shot %r used %d drawings, "
+                        "budget is %d"
+                        % (s.get("name"), drawings,
+                           SHOT_SHEET_MAX_DRAWINGS),
+                        "only the hero shot may exceed the "
+                        "budget", "drawings")
+        facts["measured_total"] = round(mtotal, 6)
+        facts["max_nonhero_drawings"] = max_nonhero or None
+        facts["outside_hexes"] = sorted(set(outside))
+        if outside:
+            add("shot-sheet-palette-outside", "error",
+                "render used hexes off the sheet: %s"
+                % ", ".join(sorted(set(outside))),
+                "closed colour script: no invented colours",
+                "palette")
+        unused = sorted(palette_set - used)
+        if unused and not outside:
+            add("shot-sheet-palette-unused", "warning",
+                "sheet hexes never rendered: %s"
+                % ", ".join(unused),
+                "drop them from the sheet or use them",
+                "palette")
+
+    spoken = measured.get("dialogue_spoken", "")
+    if str(spoken or "") != str(sheet.get("dialogue", "")
+                                 or ""):
+        add("shot-sheet-dialogue-verbatim", "error",
+            "spoken dialogue is not the sheet's line verbatim",
+            "dialogue verbatim or none", "output")
+    status = measured.get("status")
+    if status not in SHOT_SHEET_STATUSES:
+        add("shot-sheet-status-unknown", "error",
+            "render status %r is not completed/failed"
+            % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("shot-sheet-output-failed", "error",
+            "the render job failed",
+            "fix the render before shipping", "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _shot_sheet_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "shot-sheet-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "shot-sheet-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _shot_sheet_evaluate(d):
+    raw, complete, verified, facts = \
+        _shot_sheet_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _shot_sheet_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _shot_sheet_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("shot sheet bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "sheet": d.get("sheet") or {},
+            "measured": d.get("measured") or {},
+            "accepted": accepted}
+
+
+def shot_sheet_plan(d):
+    """Plan the closed shot-sheet gate for one render
+    (html-anime model — model only, no code copied).
+
+    ``d`` is {"film": {"name"}, "sheet": <shot_sheet_plan dict
+    from film_pipeline>, "measured": {"status", "shots":
+    [{"name", "seconds", "drawings", "hexes_used"}],
+    "dialogue_spoken"}, "accepted": [...]}.
+    ``shot_sheet_ready`` needs zero errors AND completeness AND
+    verification (allowed total, one hero, closed palette in the
+    render, drawing budget kept, dialogue verbatim)."""
+    normalised = _shot_sheet_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _shot_sheet_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "shot_sheet", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "shot_sheet_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "shot_sheet_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def shot_sheet_check(plan):
+    """Validate a :func:`shot_sheet_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "shot_sheet":
+        raise ValueError("not a shot_sheet_plan dict")
+    findings, waived, complete, verified, facts = \
+        _shot_sheet_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "shot_sheet_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "shot_sheet_verified": verified, "facts": facts,
+            "coverage": shot_sheet_coverage()}
+
+
+def shot_sheet_report(plan):
+    """Gate result + per-code counts for one shot sheet."""
+    result = shot_sheet_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = shot_sheet_text(plan)
+    return result
+
+
+def shot_sheet_text(plan):
+    """One-line summary + one line per finding."""
+    result = shot_sheet_check(plan)
+    lines = ["shot_sheet: %d error(s), %d warning(s), "
+             "shot_sheet_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["shot_sheet_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def shot_sheet_coverage():
+    """The six shot-sheet guarantees, all enforced, plus the
+    honest pipeline coverage: shot_sheet_plan (film_pipeline)
+    compiles the sheet, shot_sheet_schedule expands it to
+    frames, and this gate judges the measured render."""
+    return {"total": len(SHOT_SHEET_GUARANTEES),
+            "enforced": len(SHOT_SHEET_GUARANTEES),
+            "guarantees": [g[0] for g in SHOT_SHEET_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and logline declared"},
+                {"stage": "runtime", "status": "covered",
+                 "note": "allowed total, contiguous tiling"},
+                {"stage": "hero", "status": "covered",
+                 "note": "exactly one sakuga shot"},
+                {"stage": "palette", "status": "covered",
+                 "note": "rendered hexes inside the sheet"},
+                {"stage": "drawings", "status": "covered",
+                 "note": "non-hero drawing budget measured"},
+                {"stage": "output", "status": "covered",
+                 "note": "dialogue verbatim, job completed"},
+                {"stage": "schedule", "status": "covered",
+                 "note": "shot_sheet_schedule expands frames"},
+                {"stage": "render", "status": "new",
+                 "note": "drawing the frames is the "
+                 "renderer's job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -16644,7 +17113,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      svg_export=None,
                      texture_atlas=None,
                      arap=None,
-                     morph=None):
+                     morph=None, shot_sheet=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -17823,6 +18292,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if shot_sheet is not None:
+        bundle = shot_sheet
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "shot_sheet must be a dict with a plan")
+        for finding in shot_sheet_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "shot_sheet", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -17870,7 +18351,7 @@ def check_report(board, layers=(), shot_tests=None,
                  svg_export=None,
                  texture_atlas=None,
                  arap=None,
-                 morph=None) -> dict:
+                 morph=None, shot_sheet=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -17933,7 +18414,7 @@ def check_report(board, layers=(), shot_tests=None,
                                 svg_export=svg_export,
                                 texture_atlas=texture_atlas,
                                 arap=arap,
-                                morph=morph)
+                                morph=morph, shot_sheet=shot_sheet)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
