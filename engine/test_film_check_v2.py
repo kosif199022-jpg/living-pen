@@ -19681,9 +19681,9 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 87
+    assert src.count("return _gate_report(") == 88
     assert src.count('by_code[f["code"]]') == 1
-    assert src.count("\n") < 56000  # liveboard gate growth
+    assert src.count("\n") < 57000  # vertfilm gate growth
 
 
 def test_gate_report_deadcode_clean():
@@ -20719,9 +20719,9 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 78
+    assert src.count("return _gate_text(") == 79
     assert src.count('result[kind + "_ready"]') == 1
-    assert src.count("\n") < 55000  # audit-78 shrink kept, gate growth since
+    assert src.count("\n") < 56000  # audit-78 shrink kept, gate growth since
 
 
 def test_gate_text_deadcode_clean():
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 78
+    assert src.count("return _gate_text(") == 79
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,8 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 78
-    assert src.count("return _gate_report(") == 87
+    assert src.count("return _gate_text(") == 79
+    assert src.count("return _gate_report(") == 88
 
 
 from film_check import (liveboard_compile,
@@ -21347,9 +21347,211 @@ def test_liveboard_tamper_and_wiring():
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "liveboard=liveboard" in src
-    assert src.count("return _gate_text(") == 78
-    assert src.count("return _gate_report(") == 87
+    assert src.count("return _gate_text(") == 79
+    assert src.count("return _gate_report(") == 88
 
+
+
+
+from film_check import (vertfilm_compile,
+                        vertfilm_png_bytes,
+                        vertfilm_svg_text,
+                        vertfilm_wav_bytes,
+                        vertfilm_plan,
+                        vertfilm_check,
+                        vertfilm_report,
+                        vertfilm_text)
+
+
+def _vertfilm_scenes_t():
+    return [
+        {"id": "dawn", "duration_s": 2.0,
+         "caption": "the sun rises",
+         "shapes": [
+             {"id": "sun", "kind": "circle", "x": 200,
+              "y": 620, "r": 70, "vy": -120},
+             {"id": "ground", "kind": "rect", "x": 0,
+              "y": 820, "w": 540, "h": 140}],
+         "cues": [{"id": "tone-dawn", "kind": "tone",
+                   "start": 0.0, "duration": 1.6,
+                   "freq": 392, "gain": 0.5}]},
+        {"id": "flight", "duration_s": 2.0,
+         "caption": "a bird crosses",
+         "shapes": [
+             {"id": "bird", "kind": "line", "x": 40,
+              "y": 300, "x2": 120, "y2": 260, "vx": 140}],
+         "cues": [{"id": "tone-flight", "kind": "tone",
+                   "start": 0.2, "duration": 1.4,
+                   "freq": 523, "gain": 0.5}]},
+        {"id": "title", "duration_s": 2.0,
+         "caption": "dawn film",
+         "shapes": [
+             {"id": "word", "kind": "text", "x": 150,
+              "y": 700, "text": "DAWN", "vy": -60}],
+         "cues": [{"id": "noise-title", "kind": "noise",
+                   "start": 0.0, "duration": 0.8,
+                   "gain": 0.3},
+                  {"id": "tone-title", "kind": "tone",
+                   "start": 1.0, "duration": 0.9,
+                   "freq": 659, "gain": 0.5}]}]
+
+
+def _vertfilm_good_t(**over):
+    bundle = {"film": {"name": "dawn-film"},
+              "licence": "MIT", "title": "dawn-film",
+              "scenes": _vertfilm_scenes_t(),
+              "width": 540, "height": 960, "fps": 24,
+              "sample_rate": 8000,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = vertfilm_compile(
+            bundle["title"], bundle["scenes"],
+            bundle["width"], bundle["height"],
+            bundle["fps"], bundle["sample_rate"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_vertfilm_compile_tiles_and_counts():
+    req = vertfilm_compile("dawn-film",
+                           _vertfilm_scenes_t(),
+                           540, 960, 24, 8000)
+    assert [s["start_s"] for s in req["scenes"]] == [
+        0.0, 2.0, 4.0]
+    assert req["stats"]["frames"] == 144
+    assert req["stats"]["duration_s"] == 6.0
+    assert req["stats"]["samples"] == 48000
+    assert req["stats"]["caption_coverage"] == 1.0
+    again = vertfilm_compile("dawn-film",
+                             _vertfilm_scenes_t(),
+                             540, 960, 24, 8000)
+    assert req["sha256"] == again["sha256"]
+    assert req["audio_sha256"] == again["audio_sha256"]
+
+
+def test_vertfilm_audio_measured_on_samples():
+    req = vertfilm_compile("dawn-film",
+                           _vertfilm_scenes_t(),
+                           540, 960, 24, 8000)
+    assert 0.4 < req["stats"]["peak"] <= 0.99
+    assert req["stats"]["rms"] > 0.05
+    scenes = _vertfilm_scenes_t()
+    scenes[0]["cues"][0]["gain"] = 1.4
+    loud = vertfilm_compile("dawn-film", scenes,
+                            540, 960, 24, 8000)
+    assert loud["stats"]["peak"] > 0.99
+
+
+def test_vertfilm_overlap_overrun_static_measured():
+    scenes = _vertfilm_scenes_t()
+    scenes[1]["cues"].append(
+        {"id": "extra", "kind": "tone", "start": 0.5,
+         "duration": 2.5, "freq": 440, "gain": 0.2})
+    scenes[2]["shapes"][0]["vy"] = 0
+    req = vertfilm_compile("dawn-film", scenes,
+                           540, 960, 24, 8000)
+    assert req["stats"]["audio_overlaps"]
+    assert req["stats"]["audio_overruns"] == ["extra"]
+    assert req["stats"]["static_scenes"] == ["title"]
+
+
+def test_vertfilm_invalid_inputs_raise():
+    scenes = _vertfilm_scenes_t()
+    for bad in (
+            ("", scenes, 540, 960, 24, 8000),
+            ("t", [], 540, 960, 24, 8000),
+            ("t", scenes, 960, 540, 24, 8000),
+            ("t", scenes + scenes[:1], 540, 960, 24, 8000),
+            ("t", [dict(scenes[0], duration_s=0)],
+             540, 960, 24, 8000),
+            ("t", [dict(scenes[0], shapes=[
+                {"kind": "blob"}])], 540, 960, 24, 8000)):
+        try:
+            vertfilm_compile(*bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad)
+
+
+def test_vertfilm_png_svg_wav_render():
+    png = vertfilm_png_bytes("dawn-film",
+                             _vertfilm_scenes_t(),
+                             540, 960, 24, 8000)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = vertfilm_svg_text("dawn-film",
+                            _vertfilm_scenes_t(),
+                            540, 960, 24, 8000)
+    assert svg.startswith("<svg")
+    assert "3 scenes" in svg and "144 frames" in svg
+    wav = vertfilm_wav_bytes("dawn-film",
+                             _vertfilm_scenes_t(),
+                             540, 960, 24, 8000)
+    assert wav[:4] == b"RIFF" and wav[8:12] == b"WAVE"
+    assert len(wav) == 44 + 48000 * 2
+
+
+def test_vertfilm_good_plan_ships():
+    check = vertfilm_check(
+        vertfilm_plan(_vertfilm_good_t()))
+    assert check["ok"] and check["errors"] == 0
+    assert check["warnings"] == 0
+    assert check["vertfilm_ready"]
+    assert check["coverage"]["enforced"] == 6
+
+
+def test_vertfilm_bad_blocks_two():
+    scenes = _vertfilm_scenes_t()
+    scenes[0]["shapes"][0]["x"] = 520
+    check = vertfilm_check(vertfilm_plan(
+        _vertfilm_good_t(licence="GPL-3.0",
+                         scenes=scenes)))
+    assert check["errors"] == 2
+    codes = {f["code"] for f in check["findings"]}
+    assert codes == {"vertfilm-licence",
+                     "vertfilm-out-of-frame"}
+
+
+def test_vertfilm_warn_silent_ships():
+    scenes = _vertfilm_scenes_t()
+    scenes[1]["cues"] = []
+    check = vertfilm_check(vertfilm_plan(
+        _vertfilm_good_t(scenes=scenes)))
+    assert check["ok"] and check["warnings"] == 1
+    assert check["findings"][0]["code"] == (
+        "vertfilm-silent-scene")
+
+
+def test_vertfilm_clipping_blocks():
+    scenes = _vertfilm_scenes_t()
+    scenes[0]["cues"][0]["gain"] = 1.4
+    check = vertfilm_check(vertfilm_plan(
+        _vertfilm_good_t(scenes=scenes)))
+    assert not check["ok"]
+    assert "vertfilm-clipping" in {
+        f["code"] for f in check["findings"]}
+
+
+def test_vertfilm_tamper_and_wiring():
+    tampered = _vertfilm_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = vertfilm_check(vertfilm_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "vertfilm-rendered-mismatch")
+    report = vertfilm_report(
+        vertfilm_plan(_vertfilm_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("vertfilm:")
+    import film_check as fc
+    assert "vertfilm_compile" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "vertfilm=vertfilm" in src
+    assert src.count("return _gate_text(") == 79
+    assert src.count("return _gate_report(") == 88
 
 
 if __name__ == "__main__":

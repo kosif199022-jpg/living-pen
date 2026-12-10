@@ -655,6 +655,15 @@ from film_check import (
     liveboard_report,
     liveboard_text,
     LIVEBOARD_GUARANTEES,
+    vertfilm_compile,
+    vertfilm_png_bytes,
+    vertfilm_svg_text,
+    vertfilm_wav_bytes,
+    vertfilm_plan,
+    vertfilm_check,
+    vertfilm_report,
+    vertfilm_text,
+    VERTFILM_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -16503,6 +16512,97 @@ def _draw_liveboard_sheet(good):
     return img
 
 
+def _vertfilm_scenes_demo():
+    return [
+        {"id": "dawn", "duration_s": 2.0,
+         "caption": "the sun rises",
+         "shapes": [
+             {"id": "sun", "kind": "circle", "x": 200,
+              "y": 620, "r": 70, "vy": -120},
+             {"id": "ground", "kind": "rect", "x": 0,
+              "y": 820, "w": 540, "h": 140}],
+         "cues": [{"id": "tone-dawn", "kind": "tone",
+                   "start": 0.0, "duration": 1.6,
+                   "freq": 392, "gain": 0.5}]},
+        {"id": "flight", "duration_s": 2.0,
+         "caption": "a bird crosses",
+         "shapes": [
+             {"id": "bird", "kind": "line", "x": 40,
+              "y": 300, "x2": 120, "y2": 260, "vx": 140},
+             {"id": "sun", "kind": "circle", "x": 200,
+              "y": 380, "r": 70, "vy": -30}],
+         "cues": [{"id": "tone-flight", "kind": "tone",
+                   "start": 0.2, "duration": 1.4,
+                   "freq": 523, "gain": 0.5}]},
+        {"id": "title", "duration_s": 2.0,
+         "caption": "dawn film",
+         "shapes": [
+             {"id": "word", "kind": "text", "x": 150,
+              "y": 700, "text": "DAWN", "vy": -60},
+             {"id": "sun", "kind": "circle", "x": 200,
+              "y": 320, "r": 70}],
+         "cues": [{"id": "noise-title", "kind": "noise",
+                   "start": 0.0, "duration": 0.8,
+                   "gain": 0.3},
+                  {"id": "tone-title", "kind": "tone",
+                   "start": 1.0, "duration": 0.9,
+                   "freq": 659, "gain": 0.5}]}]
+
+
+def _vertfilm_bundle(**over):
+    bundle = {"film": {"name": "dawn-film"},
+              "licence": "MIT", "title": "dawn-film",
+              "scenes": _vertfilm_scenes_demo(),
+              "width": 540, "height": 960, "fps": 24,
+              "sample_rate": 8000,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = vertfilm_compile(
+            bundle["title"], bundle["scenes"],
+            bundle["width"], bundle["height"],
+            bundle["fps"], bundle["sample_rate"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_vertfilm():
+    return {"plan": vertfilm_plan(_vertfilm_bundle())}
+
+
+def bad_vertfilm():
+    scenes = _vertfilm_scenes_demo()
+    scenes[0]["shapes"][0]["x"] = 520
+    return {"plan": vertfilm_plan(_vertfilm_bundle(
+        licence="GPL-3.0", scenes=scenes))}
+
+
+def warn_vertfilm():
+    scenes = _vertfilm_scenes_demo()
+    scenes[1]["cues"] = []
+    return {"plan": vertfilm_plan(
+        _vertfilm_bundle(scenes=scenes))}
+
+
+def _draw_vertfilm_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(vertfilm_png_bytes(
+        "dawn-film", _vertfilm_scenes_demo(),
+        540, 960, 24, 8000)))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in VERTFILM_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -23856,7 +23956,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 87
+    assert _fc_src.count("return _gate_report(") == 88
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -24116,7 +24216,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 78
+    assert _gt_src.count("return _gate_text(") == 79
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -24281,6 +24381,61 @@ def main():
         OUT_DIR, "film_liveboard_sheet.png")
     lb_sheet_img.save(lb_sheet_path)
     print("liveboard sheet:", lb_sheet_path)
+    # 123. Procedural vertical-film gate: code shapes + synth cues.
+    vf_good = good_vertfilm()
+    vf_bad = bad_vertfilm()
+    vf_warn = warn_vertfilm()
+    for label, bundle in (("good", vf_good),
+                          ("bad", vf_bad),
+                          ("warn", vf_warn)):
+        print("vertfilm", label,
+              vertfilm_text(bundle["plan"]).splitlines()[0])
+    assert vertfilm_check(vf_good["plan"])["ok"]
+    assert vertfilm_check(vf_good["plan"])["warnings"] == 0
+    assert vertfilm_check(vf_bad["plan"])["errors"] == 2
+    assert vertfilm_check(vf_warn["plan"])["ok"]
+    vf_rendered = vf_good["plan"]["rendered"]
+    assert vf_rendered["stats"]["scenes"] == 3
+    assert vf_rendered["stats"]["frames"] == 144
+    assert vf_rendered["stats"]["duration_s"] == 6.0
+    assert vf_rendered["stats"]["peak"] <= 0.99
+    assert vf_rendered["stats"]["caption_coverage"] == 1.0
+    vf_reports = {
+        "good": vertfilm_report(vf_good["plan"]),
+        "bad": vertfilm_report(vf_bad["plan"]),
+        "warn": vertfilm_report(vf_warn["plan"]),
+    }
+    vf_report_path = os.path.join(
+        OUT_DIR, "film_vertfilm_report.json")
+    with open(vf_report_path, "w", encoding="utf-8") as fh:
+        json.dump(vf_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("vertfilm report:", vf_report_path)
+    vf_film_path = os.path.join(
+        OUT_DIR, "film_vertfilm_film.json")
+    with open(vf_film_path, "w", encoding="utf-8") as fh:
+        json.dump(vf_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("vertfilm film:", vf_film_path)
+    vf_svg_path = os.path.join(
+        OUT_DIR, "film_vertfilm_dawn.svg")
+    with open(vf_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(vertfilm_svg_text(
+            "dawn-film", _vertfilm_scenes_demo(),
+            540, 960, 24, 8000))
+    print("vertfilm svg:", vf_svg_path)
+    vf_wav_path = os.path.join(
+        OUT_DIR, "film_vertfilm_dawn.wav")
+    with open(vf_wav_path, "wb") as fh:
+        fh.write(vertfilm_wav_bytes(
+            "dawn-film", _vertfilm_scenes_demo(),
+            540, 960, 24, 8000))
+    print("vertfilm wav:", vf_wav_path)
+    vf_sheet_img = _draw_vertfilm_sheet(vf_good)
+    vf_sheet_path = os.path.join(
+        OUT_DIR, "film_vertfilm_sheet.png")
+    vf_sheet_img.save(vf_sheet_path)
+    print("vertfilm sheet:", vf_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
