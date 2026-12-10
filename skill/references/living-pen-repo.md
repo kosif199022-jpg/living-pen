@@ -3724,4 +3724,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1072/1072** (was 1067, 5 new), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 5 new leads grep-verified absent (AlbertoBarrago/markasso MIT-per-listing LOW-MEDIUM; JKZeng-cell/moki-whiteboard MIT-per-listing LOW-MEDIUM; J-ARTS/sketchdraw.io licence-to-verify LOW; kamiazya/whiteboard licence-to-verify LOW; kuhnhomeuk-cell/procedural-film MIT-per-listing LOW-MEDIUM).
+- **Upload:** main web UI 20:32-20:37, HEAD e0f0515 held 2,030; no 2SV; no API writes: engine 764fec6+proof 46e630e+root SKILL d6e7368+skill SKILL 023a3c2+docs api 537ded4+skill refs edd747d; HEAD edd747d, 2,036 commits, ls-remote verified; _gate_text verified live on main raw.
+- **Dev-10min run 79 (2026-12-10 ~20:45 +03, rotation (b) skill + (g) sweep — COORDINATE-GRID GROUNDING GATE):**
+- **Slice:** Nishan277/playwright-grid-mcp model (licence to verify, contract only): `coordgrid_compile` labels a coordinate grid over a viewport and judges grounding picks — hit/margin/centre-distance, ambiguous overlap picks, claimed-cell mismatches, unpicked/duplicate/tiny/low-confidence + PNG overlay + SVG labelled + 6 guarantees + plan/check/report/text/coverage; wired opt-in `coordgrid`, demo section 120 (3/3 hits SHIPS 0/0; bad GPL+miss 2 BLOCKED; warn low-confidence).
+- **Proof:** `film_coordgrid_report.json` sha256 `e0ccfde4…` + grid `ae7cc34d…` + svg `30fcd01b…` + sheet `30e48a85…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1082/1082** (was 1072, 10 new; gate-report delegates 84→85, gate-text 75→76), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 4 new leads grep-verified absent (dahuam/screenpilot LOW-MEDIUM; mlnima/computer-use-win-opencv-mcp LOW-MEDIUM; ZSeven-W/openpencil LOW; tridha643/draugh LOW).
 - **Upload:** @@UPLOAD@@
