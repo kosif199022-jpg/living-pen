@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1419
+    assert audit["top_level_defs"] == 1420
 
 
 
@@ -23517,7 +23517,7 @@ def test_gate_check_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1419
+    assert audit["top_level_defs"] == 1420
 
 
 # --- run 93: idle-speedup + spring-camera gate -------------------
@@ -24199,6 +24199,91 @@ def test_caretzoom_tamper_and_wiring():
     assert src.count("return _gate_plan(") == 78
     assert src.count("return _gate_check(") == 78
 
+
+def _gate_apply_raw_t():
+    return [{"code": "b-code", "severity": "error",
+             "message": "m1", "hint": "h", "guarantee": "g"},
+            {"code": "a-code", "severity": "warning",
+             "message": "m2", "hint": "h", "guarantee": "g"},
+            {"code": "c-code", "severity": "error",
+             "message": "m3", "hint": "h", "guarantee": "g"}]
+
+
+def test_gate_apply_accepted_delegate_counts():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert src.count("return _gate_apply_accepted(") == 70
+    assert src.count("errors_first=True") == 30
+
+
+def test_gate_apply_accepted_default_shape_exact():
+    import film_check as fc
+    final, waived = fc._vad_apply_accepted(
+        _gate_apply_raw_t(),
+        [{"code": "b-code", "reason": "ok"},
+         {"code": "a-code", "reason": "ok"},
+         {"code": "b-code", "reason": "dup"},
+         {"code": "zz", "reason": "ok"},
+         {"code": "c-code"}, "junk", None])
+    # waived in accepted order; remaining findings first,
+    # waiver errors after, exact codes/messages/hints.
+    assert waived == ["b-code", "a-code"]
+    assert [f["code"] for f in final] == [
+        "c-code", "vad-accept-unknown-code",
+        "vad-accept-no-reason", "vad-accept-no-reason",
+        "vad-accept-no-reason"]
+    assert final[1]["message"] == (
+        "accepted code 'zz' matches no finding")
+    assert final[2]["message"] == (
+        "finding 'c-code' is accepted with no reason")
+    assert final[3]["message"] == (
+        "finding None is accepted with no reason")
+
+
+def test_gate_apply_accepted_errors_first_exact():
+    import film_check as fc
+    final, waived = fc._metro_apply_accepted(
+        _gate_apply_raw_t(),
+        [{"code": "b-code", "reason": "ok"},
+         {"code": "a-code", "reason": "ok"},
+         {"code": "b-code", "reason": "dup"},
+         {"code": "zz", "reason": "ok"},
+         {"code": "c-code"}, "junk", None])
+    # waived sorted; waiver errors first, remaining after.
+    assert waived == ["a-code", "b-code"]
+    assert [f["code"] for f in final] == [
+        "metro-accept-unknown-code",
+        "metro-accept-no-reason", "metro-accept-no-reason",
+        "metro-accept-no-reason", "c-code"]
+    assert final[0]["message"] == "accepted unknown code 'zz'"
+    assert final[1]["message"] == (
+        "accepted finding without a reason")
+    assert final[1]["hint"] == "give a reason for every waiver"
+
+
+def test_gate_apply_accepted_prefixes_and_none():
+    import film_check as fc
+    final, waived = fc._shot_sheet_apply_accepted(
+        _gate_apply_raw_t(),
+        [{"code": "zz", "reason": "ok"}])
+    assert waived == []
+    assert final[-1]["code"] == "shot-sheet-accept-unknown-code"
+    for fn in (fc._vad_apply_accepted, fc._metro_apply_accepted,
+               fc._caretzoom_apply_accepted):
+        final, waived = fn(_gate_apply_raw_t(), None)
+        assert waived == []
+        assert [f["code"] for f in final] == [
+            "b-code", "a-code", "c-code"]
+
+
+def test_gate_apply_accepted_audit_clean():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    audit = fc.dead_code_audit(src, module="film_check")
+    assert audit["dead_count"] == 0
+    assert audit["duplicate_count"] == 0
+    assert audit["top_level_defs"] == 1420
+    assert src.count("\n") == 60953
 
 
 

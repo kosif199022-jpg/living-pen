@@ -26402,6 +26402,77 @@ def main():
         OUT_DIR, "film_caretzoom_sheet.png")
     cz_sheet_img.save(cz_sheet_path)
     print("caretzoom sheet:", cz_sheet_path)
+    # 137. Audit run 96: 70 templated gate *_apply_accepted
+    # waiver filters (41 remaining-then-errors + 29
+    # errors-first) collapsed into _gate_apply_accepted;
+    # prove one implementation, zero dead/duplicates, and
+    # waiver results byte-identical to before the collapse
+    # (hashes captured pre-collapse on mixed batteries:
+    # waived/duplicate/unknown/no-reason/non-dict entries).
+    import film_check as _ga_fc
+    _ga_src = open(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "film_check.py"), encoding="utf-8").read()
+    _ga_audit = dead_code_audit(_ga_src, module="film_check")
+    assert _ga_src.count("return _gate_apply_accepted(") == 70
+    assert _ga_src.count("errors_first=True") == 30
+    assert _ga_audit["dead_count"] == 0
+    assert _ga_audit["duplicate_count"] == 0
+    _ga_raw = [
+        {"code": "b-code", "severity": "error",
+         "message": "m1", "hint": "h", "guarantee": "g"},
+        {"code": "a-code", "severity": "warning",
+         "message": "m2", "hint": "h", "guarantee": "g"},
+        {"code": "c-code", "severity": "error",
+         "message": "m3", "hint": "h", "guarantee": "g"}]
+    _ga_mixed = [{"code": "b-code", "reason": "ok"},
+                 {"code": "a-code", "reason": "ok"},
+                 {"code": "b-code", "reason": "dup"},
+                 {"code": "zz", "reason": "ok"},
+                 {"code": "c-code"},
+                 {"code": "c-code", "reason": "  "},
+                 "junk", None]
+    def _ga_hash(result):
+        return hashlib.sha256(json.dumps(
+            result, sort_keys=True, ensure_ascii=False,
+            default=str).encode("utf-8")).hexdigest()
+    _ga_hashes = {
+        "vad_mixed_sha256": _ga_hash(
+            _ga_fc._vad_apply_accepted(_ga_raw, _ga_mixed)),
+        "metro_mixed_sha256": _ga_hash(
+            _ga_fc._metro_apply_accepted(
+                _ga_raw, _ga_mixed[:5] + _ga_mixed[6:])),
+        "caretzoom_mixed_sha256": _ga_hash(
+            _ga_fc._caretzoom_apply_accepted(
+                _ga_raw, [{"code": "c-code", "reason": "ok"},
+                          {"code": "zz", "reason": "ok"}])),
+    }
+    assert _ga_hashes == {
+        "vad_mixed_sha256":
+            "b126b6ab6d16cc99737e6768126fc1b7fc5ba514"
+            "199ed3d4c114ee60119efca2",
+        "metro_mixed_sha256":
+            "79900b464507ac23e53737087ac2a175a3f5bc49"
+            "869d1573211e7c140fd3f568",
+        "caretzoom_mixed_sha256":
+            "ca8ad286eb49d1d02ccbad70b7c88f1041230948"
+            "f12f5ded29ee4f4d58253182",
+    }
+    ga_audit_path = os.path.join(
+        OUT_DIR, "film_gate_apply_accepted_audit_report.json")
+    with open(ga_audit_path, "w", encoding="utf-8") as fh:
+        json.dump(dict({
+            "delegates": 70,
+            "remaining_then_errors": 41,
+            "errors_first": 29,
+            "apply_accepted_implementations": 1,
+            "lines_before": 62698,
+            "lines_after": _ga_src.count("\n"),
+            "dead_count": _ga_audit["dead_count"],
+            "duplicate_count": _ga_audit["duplicate_count"],
+            "top_level_defs": _ga_audit["top_level_defs"],
+        }, **_ga_hashes), fh, indent=2, ensure_ascii=False)
+    print("gate apply_accepted audit:", ga_audit_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -26648,7 +26719,8 @@ def main():
                  pt_frames_path,
                  pt_svg_path,
                  pt_sheet_path,
-                 gc_audit_path):
+                 gc_audit_path,
+                 ga_audit_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

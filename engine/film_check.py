@@ -4272,6 +4272,80 @@ def _gate_text(kind, check, plan):
     return "\n".join(lines)
 
 
+def _gate_apply_accepted(prefix, raw, accepted,
+                         errors_first=False):
+    """Shared body of the 70 templated gate
+    ``*_apply_accepted`` waiver filters (audit run 96):
+    an accepted finding needs its exact code plus a
+    reason; waived findings leave the final list and
+    bad waivers become ``<prefix>-accept-*`` errors.
+    Two historical shapes survive exactly: the default
+    keeps waived codes in accepted order and appends
+    waiver errors after the remaining findings, while
+    ``errors_first=True`` sorts waived codes and puts
+    waiver errors before the remaining findings, each
+    with its own message/hint wording.  Each gate keeps
+    its own name and delegates here, so the waiver
+    wiring exists exactly once; gates with a different
+    waiver shape keep their own bodies."""
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    accepted_codes = set()
+    for entry in accepted or []:
+        if errors_first:
+            if not isinstance(entry, dict) \
+                    or not str(entry.get("reason")
+                               or "").strip():
+                extra.append({
+                    "code": prefix + "-accept-no-reason",
+                    "severity": "error",
+                    "message": "accepted finding without a "
+                               "reason",
+                    "hint": "give a reason for every waiver",
+                    "guarantee": "accepted"})
+                continue
+            code = entry.get("code")
+            if code not in raw_codes:
+                extra.append({
+                    "code": prefix + "-accept-unknown-code",
+                    "severity": "error",
+                    "message": "accepted unknown code %r"
+                               % (code,),
+                    "hint": "waive only findings that exist",
+                    "guarantee": "accepted"})
+                continue
+            accepted_codes.add(code)
+            continue
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": prefix + "-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": prefix + "-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    if errors_first:
+        final = extra + [f for f in raw
+                         if f["code"] not in accepted_codes]
+        return final, sorted(accepted_codes)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+
 def checkin_report(plan):
     """Gate result + per-code counts for one check-in plan."""
     return _gate_report(checkin_check, checkin_text, plan)
@@ -17348,32 +17422,7 @@ def _shot_sheet_raw_findings(d):
 
 
 def _shot_sheet_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "shot-sheet-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "shot-sheet-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('shot-sheet', raw, accepted)
 
 
 def _shot_sheet_evaluate(d):
@@ -17798,32 +17847,7 @@ def _sprite_manifest_raw_findings(d):
 
 
 def _sprite_manifest_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "sprite-manifest-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "sprite-manifest-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('sprite-manifest', raw, accepted)
 
 
 def _sprite_manifest_evaluate(d):
@@ -18279,32 +18303,7 @@ def _font_qa_raw_findings(d):
 
 
 def _font_qa_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "font-qa-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "font-qa-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('font-qa', raw, accepted)
 
 
 def _font_qa_evaluate(d):
@@ -18691,32 +18690,7 @@ def _caption_qa_raw_findings(d):
 
 
 def _caption_qa_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "caption-qa-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "caption-qa-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('caption-qa', raw, accepted)
 
 
 def _caption_qa_evaluate(d):
@@ -19101,32 +19075,7 @@ def _arabic_spell_raw_findings(d):
 
 
 def _arabic_spell_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "arabic-spell-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "arabic-spell-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('arabic-spell', raw, accepted)
 
 
 def _arabic_spell_evaluate(d):
@@ -19604,32 +19553,7 @@ def _grade_lut_raw_findings(d):
 
 
 def _grade_lut_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "grade-lut-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "grade-lut-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('grade-lut', raw, accepted)
 
 
 def _grade_lut_evaluate(d):
@@ -20045,32 +19969,7 @@ def _auto_grade_raw_findings(d):
 
 
 def _auto_grade_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "auto-grade-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "auto-grade-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('auto-grade', raw, accepted)
 
 
 def _auto_grade_evaluate(d):
@@ -20427,32 +20326,7 @@ def _word_caption_raw_findings(d):
 
 
 def _word_caption_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "word-caption-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "word-caption-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('word-caption', raw, accepted)
 
 
 def _word_caption_evaluate(d):
@@ -20791,32 +20665,7 @@ def _vad_raw_findings(d):
 
 
 def _vad_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "vad-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "vad-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('vad', raw, accepted)
 
 
 def _vad_evaluate(d):
@@ -21239,32 +21088,7 @@ def _lyric_anchor_raw_findings(d):
 
 
 def _lyric_anchor_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "lyric-anchor-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "lyric-anchor-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('lyric-anchor', raw, accepted)
 
 
 def _lyric_anchor_evaluate(d):
@@ -21589,32 +21413,7 @@ def _text_path_raw_findings(d):
 
 
 def _text_path_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "text-path-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "text-path-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('text-path', raw, accepted)
 
 
 def _text_path_evaluate(d):
@@ -21960,32 +21759,7 @@ def _kinetic_text_raw_findings(d):
 
 
 def _kinetic_text_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "kinetic-text-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "kinetic-text-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('kinetic-text', raw, accepted)
 
 
 def _kinetic_text_evaluate(d):
@@ -22403,32 +22177,7 @@ def _arabic_fold_raw_findings(d):
 
 
 def _arabic_fold_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "arabic-fold-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "arabic-fold-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('arabic-fold', raw, accepted)
 
 
 def _arabic_fold_evaluate(d):
@@ -22997,32 +22746,7 @@ def _penfill_raw_findings(d):
 
 
 def _penfill_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "penfill-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "penfill-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('penfill', raw, accepted)
 
 
 def _penfill_evaluate(d):
@@ -23494,32 +23218,7 @@ def _wordcaps_raw_findings(d):
 
 
 def _wordcaps_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "wordcaps-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "wordcaps-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('wordcaps', raw, accepted)
 
 
 def _wordcaps_evaluate(d):
@@ -23978,32 +23677,7 @@ def _rawi_raw_findings(d):
 
 
 def _rawi_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "rawi-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "rawi-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('rawi', raw, accepted)
 
 
 def _rawi_evaluate(d):
@@ -24448,32 +24122,7 @@ def _fontstack_raw_findings(d):
 
 
 def _fontstack_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "fontstack-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "fontstack-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('fontstack', raw, accepted)
 
 
 def _fontstack_evaluate(d):
@@ -25111,32 +24760,7 @@ def _phoneme_raw_findings(d):
 
 
 def _phoneme_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "phoneme-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "phoneme-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no finding"
-                           % (code,),
-                "hint": "accept only a finding actually raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('phoneme', raw, accepted)
 
 
 def _phoneme_evaluate(d):
@@ -25728,34 +25352,7 @@ def _handtime_raw_findings(d):
 
 
 def _handtime_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "handtime-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with no "
-                           "reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "handtime-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('handtime', raw, accepted)
 
 
 def _handtime_evaluate(d):
@@ -26355,34 +25952,7 @@ def _codeswitch_raw_findings(d):
 
 
 def _codeswitch_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "codeswitch-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "codeswitch-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('codeswitch', raw, accepted)
 
 
 def _codeswitch_evaluate(d):
@@ -26911,34 +26481,7 @@ def _notation_raw_findings(d):
 
 
 def _notation_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "notation-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "notation-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('notation', raw, accepted)
 
 
 def _notation_evaluate(d):
@@ -27536,34 +27079,7 @@ def _cueseg_raw_findings(d):
 
 
 def _cueseg_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "cueseg-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "cueseg-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('cueseg', raw, accepted)
 
 
 def _cueseg_evaluate(d):
@@ -28068,34 +27584,7 @@ def _diactag_raw_findings(d):
 
 
 def _diactag_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "diactag-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "diactag-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('diactag', raw, accepted)
 
 
 def _diactag_evaluate(d):
@@ -28593,34 +28082,7 @@ def _avsync_raw_findings(d):
 
 
 def _avsync_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "avsync-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "avsync-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('avsync', raw, accepted)
 
 
 def _avsync_evaluate(d):
@@ -29073,34 +28535,7 @@ def _foldkey_raw_findings(d):
 
 
 def _foldkey_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "foldkey-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "foldkey-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('foldkey', raw, accepted)
 
 
 def _foldkey_evaluate(d):
@@ -29665,34 +29100,7 @@ def _shapeoracle_raw_findings(d):
 
 
 def _shapeoracle_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "shapeoracle-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "shapeoracle-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('shapeoracle', raw, accepted)
 
 
 def _shapeoracle_evaluate(d):
@@ -30219,34 +29627,7 @@ def _doodla_raw_findings(d):
 
 
 def _doodla_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "doodla-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "doodla-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('doodla', raw, accepted)
 
 
 def _doodla_evaluate(d):
@@ -30763,34 +30144,7 @@ def _retake_raw_findings(d):
 
 
 def _retake_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "retake-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "retake-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('retake', raw, accepted)
 
 
 def _retake_evaluate(d):
@@ -31408,34 +30762,7 @@ def _glyphmorph_raw_findings(d):
 
 
 def _glyphmorph_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "glyphmorph-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason",
-                "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "glyphmorph-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised",
-                "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('glyphmorph', raw, accepted)
 
 
 def _glyphmorph_evaluate(d):
@@ -32069,32 +31396,7 @@ def _strokeir_raw_findings(d):
 
 
 def _strokeir_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "strokeir-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason", "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "strokeir-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised", "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('strokeir', raw, accepted)
 
 
 def _strokeir_evaluate(d):
@@ -32718,32 +32020,7 @@ def _keylib_raw_findings(d):
 
 
 def _keylib_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "keylib-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason", "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "keylib-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised", "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('keylib', raw, accepted)
 
 
 def _keylib_evaluate(d):
@@ -33264,32 +32541,7 @@ def _fusealign_raw_findings(d):
 
 
 def _fusealign_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "fusealign-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason", "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "fusealign-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised", "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('fusealign', raw, accepted)
 
 
 def _fusealign_evaluate(d):
@@ -33800,32 +33052,7 @@ def _darija_raw_findings(d):
 
 
 def _darija_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "darija-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason", "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "darija-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised", "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('darija', raw, accepted)
 
 
 def _darija_evaluate(d):
@@ -34315,32 +33542,7 @@ def _snapwords_raw_findings(d):
 
 
 def _snapwords_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "snapwords-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason", "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "snapwords-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised", "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('snapwords', raw, accepted)
 
 
 def _snapwords_evaluate(d):
@@ -34818,32 +34020,7 @@ def _pgrid_raw_findings(d):
 
 
 def _pgrid_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "pgrid-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason", "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "pgrid-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised", "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('pgrid', raw, accepted)
 
 
 def _pgrid_evaluate(d):
@@ -35468,32 +34645,7 @@ def _subalign_raw_findings(d):
 
 
 def _subalign_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "subalign-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason", "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "subalign-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised", "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('subalign', raw, accepted)
 
 
 def _subalign_evaluate(d):
@@ -36096,32 +35248,7 @@ def _phonepost_raw_findings(d):
 
 
 def _phonepost_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "phonepost-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason", "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "phonepost-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised", "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('phonepost', raw, accepted)
 
 
 def _phonepost_evaluate(d):
@@ -36630,32 +35757,7 @@ def _g2p_raw_findings(d):
 
 
 def _g2p_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "g2p-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason", "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "g2p-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised", "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('g2p', raw, accepted)
 
 
 def _g2p_evaluate(d):
@@ -37191,32 +36293,7 @@ def _ctc_raw_findings(d):
 
 
 def _ctc_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "ctc-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason", "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "ctc-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised", "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('ctc', raw, accepted)
 
 
 def _ctc_evaluate(d):
@@ -37829,32 +36906,7 @@ def _jais_raw_findings(d):
 
 
 def _jais_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "jais-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason", "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "jais-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised", "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('jais', raw, accepted)
 
 
 def _jais_evaluate(d):
@@ -38454,32 +37506,7 @@ def _cohere_raw_findings(d):
 
 
 def _cohere_apply_accepted(raw, accepted):
-    raw_codes = {f["code"] for f in raw}
-    waived, extra = [], []
-    for entry in accepted or []:
-        entry = entry if isinstance(entry, dict) else {}
-        code = entry.get("code")
-        reason = str(entry.get("reason", "") or "").strip()
-        if not reason:
-            extra.append({
-                "code": "cohere-accept-no-reason",
-                "severity": "error",
-                "message": "finding %r is accepted with "
-                           "no reason" % (code,),
-                "hint": "accept only with exact code + "
-                        "reason", "guarantee": "accepted"})
-        elif code not in raw_codes:
-            extra.append({
-                "code": "cohere-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted code %r matches no "
-                           "finding" % (code,),
-                "hint": "accept only a finding actually "
-                        "raised", "guarantee": "accepted"})
-        elif code not in waived:
-            waived.append(code)
-    final = [f for f in raw if f["code"] not in waived]
-    return final + extra, waived
+    return _gate_apply_accepted('cohere', raw, accepted)
 
 
 def _cohere_evaluate(d):
@@ -39913,35 +38940,9 @@ def _metro_raw_findings(d):
 
 
 def _metro_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason") or "").strip():
-            final.append({
-                "code": "metro-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "metro-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'metro', raw, accepted,
+        errors_first=True)
 
 
 def _metro_evaluate(d):
@@ -40587,35 +39588,9 @@ def _egwhisper_raw_findings(d):
 
 
 def _egwhisper_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason") or "").strip():
-            final.append({
-                "code": "egwhisper-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "egwhisper-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'egwhisper', raw, accepted,
+        errors_first=True)
 
 
 def _egwhisper_evaluate(d):
@@ -41117,35 +40092,9 @@ def _inklayer_raw_findings(d):
 
 
 def _inklayer_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason") or "").strip():
-            final.append({
-                "code": "inklayer-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "inklayer-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'inklayer', raw, accepted,
+        errors_first=True)
 
 
 def _inklayer_evaluate(d):
@@ -41836,35 +40785,9 @@ def _cosprite_raw_findings(d):
 
 
 def _cosprite_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason") or "").strip():
-            final.append({
-                "code": "cosprite-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "cosprite-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'cosprite', raw, accepted,
+        errors_first=True)
 
 
 def _cosprite_evaluate(d):
@@ -42475,35 +41398,9 @@ def _paintback_raw_findings(d):
 
 
 def _paintback_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason") or "").strip():
-            final.append({
-                "code": "paintback-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "paintback-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'paintback', raw, accepted,
+        errors_first=True)
 
 
 def _paintback_evaluate(d):
@@ -43327,35 +42224,9 @@ def _brushstudio_raw_findings(d):
 
 
 def _brushstudio_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason") or "").strip():
-            final.append({
-                "code": "brushstudio-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "brushstudio-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'brushstudio', raw, accepted,
+        errors_first=True)
 
 
 def _brushstudio_evaluate(d):
@@ -43972,35 +42843,9 @@ def _poseguide_raw_findings(d):
 
 
 def _poseguide_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason") or "").strip():
-            final.append({
-                "code": "poseguide-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "poseguide-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'poseguide', raw, accepted,
+        errors_first=True)
 
 
 def _poseguide_evaluate(d):
@@ -44757,35 +43602,9 @@ def _scatter_raw_findings(d):
 
 
 def _scatter_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason") or "").strip():
-            final.append({
-                "code": "scatter-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "scatter-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'scatter', raw, accepted,
+        errors_first=True)
 
 
 def _scatter_evaluate(d):
@@ -45328,35 +44147,9 @@ def _feedback_raw_findings(d):
 
 
 def _feedback_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason") or "").strip():
-            final.append({
-                "code": "feedback-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "feedback-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'feedback', raw, accepted,
+        errors_first=True)
 
 
 def _feedback_evaluate(d):
@@ -45897,35 +44690,9 @@ def _particles_raw_findings(d):
 
 
 def _particles_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason") or "").strip():
-            final.append({
-                "code": "particles-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "particles-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'particles', raw, accepted,
+        errors_first=True)
 
 
 def _particles_evaluate(d):
@@ -46423,35 +45190,9 @@ def _snaplook_raw_findings(d):
 
 
 def _snaplook_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason") or "").strip():
-            final.append({
-                "code": "snaplook-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "snaplook-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'snaplook', raw, accepted,
+        errors_first=True)
 
 
 def _snaplook_evaluate(d):
@@ -47076,36 +45817,9 @@ def _readback_raw_findings(d):
 
 
 def _readback_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "readback-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "readback-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'readback', raw, accepted,
+        errors_first=True)
 
 
 def _readback_evaluate(d):
@@ -47726,36 +46440,9 @@ def _gridinspect_raw_findings(d):
 
 
 def _gridinspect_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "gridinspect-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "gridinspect-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'gridinspect', raw, accepted,
+        errors_first=True)
 
 
 def _gridinspect_evaluate(d):
@@ -48308,36 +46995,9 @@ def _flowdesc_raw_findings(d):
 
 
 def _flowdesc_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "flowdesc-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "flowdesc-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'flowdesc', raw, accepted,
+        errors_first=True)
 
 
 def _flowdesc_evaluate(d):
@@ -48951,36 +47611,9 @@ def _coordgrid_raw_findings(d):
 
 
 def _coordgrid_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "coordgrid-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "coordgrid-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'coordgrid', raw, accepted,
+        errors_first=True)
 
 
 def _coordgrid_evaluate(d):
@@ -49453,36 +48086,9 @@ def _algostory_raw_findings(d):
 
 
 def _algostory_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "algostory-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "algostory-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'algostory', raw, accepted,
+        errors_first=True)
 
 
 def _algostory_evaluate(d):
@@ -50003,36 +48609,9 @@ def _liveboard_raw_findings(d):
 
 
 def _liveboard_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "liveboard-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "liveboard-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'liveboard', raw, accepted,
+        errors_first=True)
 
 
 def _liveboard_evaluate(d):
@@ -50648,36 +49227,9 @@ def _vertfilm_raw_findings(d):
 
 
 def _vertfilm_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "vertfilm-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "vertfilm-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'vertfilm', raw, accepted,
+        errors_first=True)
 
 
 def _vertfilm_evaluate(d):
@@ -51328,36 +49880,9 @@ def _demostudio_raw_findings(d):
 
 
 def _demostudio_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "demostudio-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "demostudio-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'demostudio', raw, accepted,
+        errors_first=True)
 
 
 def _demostudio_evaluate(d):
@@ -52012,36 +50537,9 @@ def _animatic_raw_findings(d):
 
 
 def _animatic_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "animatic-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "animatic-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'animatic', raw, accepted,
+        errors_first=True)
 
 
 def _animatic_evaluate(d):
@@ -52708,36 +51206,9 @@ def _aidemo_raw_findings(d):
 
 
 def _aidemo_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "aidemo-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "aidemo-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'aidemo', raw, accepted,
+        errors_first=True)
 
 
 def _aidemo_evaluate(d):
@@ -53398,36 +51869,9 @@ def _demoreel_raw_findings(d):
 
 
 def _demoreel_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "demoreel-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "demoreel-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'demoreel', raw, accepted,
+        errors_first=True)
 
 
 def _demoreel_evaluate(d):
@@ -54096,36 +52540,9 @@ def _autokast_raw_findings(d):
 
 
 def _autokast_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "autokast-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "autokast-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'autokast', raw, accepted,
+        errors_first=True)
 
 
 def _autokast_evaluate(d):
@@ -55059,36 +53476,9 @@ def _openscreen_raw_findings(d):
 
 
 def _openscreen_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "openscreen-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "openscreen-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'openscreen', raw, accepted,
+        errors_first=True)
 
 
 def _openscreen_evaluate(d):
@@ -56014,36 +54404,9 @@ def _recordly_raw_findings(d):
 
 
 def _recordly_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "recordly-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "recordly-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'recordly', raw, accepted,
+        errors_first=True)
 
 
 def _recordly_evaluate(d):
@@ -56926,36 +55289,9 @@ def _focuszone_raw_findings(d):
 
 
 def _focuszone_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "focuszone-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "focuszone-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'focuszone', raw, accepted,
+        errors_first=True)
 
 
 def _focuszone_evaluate(d):
@@ -57812,36 +56148,9 @@ def _springcam_raw_findings(d):
 
 
 def _springcam_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "springcam-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "springcam-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'springcam', raw, accepted,
+        errors_first=True)
 
 
 def _springcam_evaluate(d):
@@ -58620,36 +56929,9 @@ def _tracklay_raw_findings(d):
 
 
 def _tracklay_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "tracklay-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "tracklay-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'tracklay', raw, accepted,
+        errors_first=True)
 
 
 def _tracklay_evaluate(d):
@@ -59417,36 +57699,9 @@ def _caretzoom_raw_findings(d):
 
 
 def _caretzoom_apply_accepted(raw, accepted):
-    final = []
-    known = {f["code"] for f in raw}
-    accepted_codes = set()
-    for entry in accepted or []:
-        if not isinstance(entry, dict) \
-                or not str(entry.get("reason")
-                           or "").strip():
-            final.append({
-                "code": "caretzoom-accept-no-reason",
-                "severity": "error",
-                "message": "accepted finding without a "
-                           "reason",
-                "hint": "give a reason for every waiver",
-                "guarantee": "accepted"})
-            continue
-        code = entry.get("code")
-        if code not in known:
-            final.append({
-                "code": "caretzoom-accept-unknown-code",
-                "severity": "error",
-                "message": "accepted unknown code %r"
-                           % (code,),
-                "hint": "waive only findings that exist",
-                "guarantee": "accepted"})
-            continue
-        accepted_codes.add(code)
-    waived = sorted(accepted_codes)
-    final.extend(f for f in raw
-                 if f["code"] not in accepted_codes)
-    return final, waived
+    return _gate_apply_accepted(
+        'caretzoom', raw, accepted,
+        errors_first=True)
 
 
 def _caretzoom_evaluate(d):
