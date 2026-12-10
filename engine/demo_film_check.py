@@ -478,6 +478,13 @@ from film_check import (
     phonepost_report,
     phonepost_text,
     PHONEPOST_GUARANTEES,
+    g2p_lattice_compile,
+    g2p_png_bytes,
+    g2p_plan,
+    g2p_check,
+    g2p_report,
+    g2p_text,
+    G2P_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -14171,6 +14178,123 @@ def _draw_phonepost_sheet(good, bad):
             y += 20
     return sheet_img
 
+_G2P_TEXT = "اللَّهُمَّ اشْرَحْ لِي صَدْرِي وَيَسِّرْ لِي أَمْرِي"
+
+
+def _g2p_bundle(rendered=None, film=None, source=None):
+    source = ({"engine": "pen-g2p-spec",
+               "licence": "Apache-2.0",
+               "tier": "production",
+               "per_percent": 4.2,
+               "use": "production"}
+              if source is None else source)
+    if rendered is None:
+        rendered = g2p_lattice_compile(
+            _G2P_TEXT,
+            tier=source.get("tier", "production")
+            if source.get("tier") in (
+                "stub", "skeleton", "beta", "production")
+            else "production",
+            per_percent=source.get("per_percent"),
+            source=source)
+    return {"film": film or {"name": "dua-thursday-v1"},
+            "source": source, "text": _G2P_TEXT,
+            "dialect": "msa", "rendered": rendered,
+            "status": rendered.get("status"),
+            "accepted": []}
+
+
+def good_g2p():
+    """Vocalised dua, production tier, PER 4.2 declared:
+    ranked lattice, 0 ambiguous words. SHIPS."""
+    return {"plan": g2p_plan(_g2p_bundle())}
+
+
+def bad_g2p():
+    """Four errors: film undeclared, licence unknown,
+    production use of a skeleton spec, tampered lattice."""
+    rendered = copy.deepcopy(g2p_lattice_compile(
+        _G2P_TEXT, tier="skeleton", per_percent=4.2,
+        source={"engine": "pen-g2p-spec",
+                "licence": "Apache-2.0",
+                "tier": "skeleton",
+                "per_percent": 4.2,
+                "use": "production"}))
+    rendered["sha256"] = "0" * 64
+    bundle = _g2p_bundle(
+        rendered=rendered, film={"name": ""},
+        source={"engine": "borrowed g2p",
+                "licence": "unknown",
+                "tier": "skeleton",
+                "per_percent": 4.2,
+                "use": "production"})
+    return {"plan": g2p_plan(bundle)}
+
+
+def warn_g2p():
+    """Warnings, still ships: beta tier in production
+    with an elevated declared PER of 18%."""
+    return {"plan": g2p_plan(_g2p_bundle(
+        source={"engine": "pen-g2p-spec",
+                "licence": "Apache-2.0",
+                "tier": "beta",
+                "per_percent": 18.0,
+                "use": "production"}))}
+
+
+def _draw_g2p_sheet(good, bad):
+    """Real lattice render (candidate probability bars)
+    over facts and the guarantee checklist."""
+    import io
+    strip = Image.open(io.BytesIO(g2p_png_bytes(
+        good["plan"]["text"], tier="production",
+        per_percent=4.2, source=good["plan"]["source"])))
+    width = 900
+    top_h = strip.size[1] + 16
+    band_h = 300
+    sheet_img = Image.new(
+        "RGB", (width, top_h + band_h), (245, 243, 238))
+    sheet_img.paste(strip, ((width - strip.size[0]) // 2, 8))
+    d = ImageDraw.Draw(sheet_img)
+    panel_w = width // 2
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        y0 = top_h
+        d.rectangle([x0, y0, x0 + panel_w, y0 + 40],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, y0 + 12), title,
+               fill=(255, 255, 255))
+        rendered = bundle["plan"]["rendered"]
+        tx, y = x0 + 40, y0 + 56
+        d.text((tx, y),
+               "words %d  ambiguous %.0f%%  entropy %.2f"
+               % (rendered["word_count"],
+                  100 * rendered["ambiguous_share"],
+                  rendered["mean_entropy"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "tier %s  production_allowed %s"
+               % (rendered["tier"],
+                  rendered["production_allowed"]),
+               fill=(40, 40, 40))
+        y += 24
+        result = g2p_check(bundle["plan"])
+        for name in G2P_GUARANTEES:
+            name = name[0]
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 20
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -20391,6 +20515,77 @@ def main():
         OUT_DIR, "film_phonepost_sheet.png")
     pp_sheet_img.save(pp_sheet_path)
     print("phonepost sheet:", pp_sheet_path)
+    # Section 98: the G2P lattice / quality-tier gate
+    # (orthography2ipa model) -- vocalised dua compiled to
+    # a ranked IPA lattice SHIPS; undeclared/unknown-
+    # licence/below-tier/tampered blocks; beta tier +
+    # elevated PER warns.
+    g2_good = good_g2p()
+    g2_bad = bad_g2p()
+    g2_warn = warn_g2p()
+    print(g2p_text(g2_good["plan"]))
+    print()
+    print(g2p_text(g2_bad["plan"]))
+    print()
+    print(g2p_text(g2_warn["plan"]))
+    print()
+    g2_good_result = g2p_check(g2_good["plan"])
+    assert g2_good_result["ok"] is True
+    assert g2_good_result["warnings"] == 0
+    assert g2_good_result["g2p_ready"] is True
+    assert g2_good_result["complete"] is True
+    assert g2_good_result["g2p_verified"] is True
+    assert (g2_good_result["coverage"]["total"],
+            g2_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    g2_rendered = g2_good["plan"]["rendered"]
+    assert g2_rendered["word_count"] == 7
+    assert g2_rendered["best_ipa"] == (
+        "allahumma aʃraħ liː sˤadriː wajassir liː ʔamriː")
+    assert g2_rendered["ambiguous_share"] == 0.0
+    assert g2_rendered["production_allowed"] is True
+    assert g2p_png_bytes(
+        g2_good["plan"]["text"], tier="production",
+        per_percent=4.2)[:8] == b"\x89PNG\r\n\x1a\n"
+    g2_bad_result = g2p_check(g2_bad["plan"])
+    assert g2_bad_result["errors"] == 4, g2_bad_result
+    assert g2_bad_result["g2p_ready"] is False
+    g2_warn_result = g2p_check(g2_warn["plan"])
+    assert g2_warn_result["ok"] is True
+    assert {f["code"] for f in g2_warn_result["findings"]} \
+        == {"g2p-beta-production", "g2p-per-elevated"}
+    assert g2_warn_result["g2p_ready"] is False
+    g2_wired = check_report(board, layers, g2p=g2_good)
+    assert g2_wired["passed"] and g2_wired["errors"] == 0
+    g2_wired_bad = check_report(board, layers, g2p=g2_bad)
+    assert not g2_wired_bad["passed"] \
+        and g2_wired_bad["errors"] == 4
+    assert all(f["rule"] == "g2p"
+               for f in g2_wired_bad["findings"])
+    g2_reports = {
+        "good": g2p_report(g2_good["plan"]),
+        "bad": g2p_report(g2_bad["plan"]),
+        "warn": g2p_report(g2_warn["plan"]),
+    }
+    g2_report_path = os.path.join(
+        OUT_DIR, "film_g2p_report.json")
+    with open(g2_report_path, "w", encoding="utf-8") as fh:
+        json.dump(g2_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("g2p report:", g2_report_path)
+    g2_lattice_path = os.path.join(
+        OUT_DIR, "film_g2p_lattice.json")
+    with open(g2_lattice_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": g2_rendered,
+                   "warn": g2_warn["plan"]["rendered"],
+                   "bad": g2_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("g2p lattice:", g2_lattice_path)
+    g2_sheet_img = _draw_g2p_sheet(g2_good, g2_bad)
+    g2_sheet_path = os.path.join(
+        OUT_DIR, "film_g2p_sheet.png")
+    g2_sheet_img.save(g2_sheet_path)
+    print("g2p sheet:", g2_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

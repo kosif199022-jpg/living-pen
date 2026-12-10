@@ -16606,6 +16606,184 @@ def test_phonepost_failed_exports_and_wiring():
             check_report, _rel_board(),
             phonepost={"text": "x"})
 
+from film_check import (g2p_lattice_compile,
+                        g2p_png_bytes,
+                        g2p_plan,
+                        g2p_check,
+                        g2p_report,
+                        g2p_text)
+
+_G2P_TEXT_T = "اللَّهُمَّ اشْرَحْ لِي صَدْرِي وَيَسِّرْ لِي أَمْرِي"
+
+
+def _g2p_source_t(**over):
+    source = {"engine": "pen-g2p-spec",
+              "licence": "Apache-2.0",
+              "tier": "production",
+              "per_percent": 4.2,
+              "use": "production"}
+    source.update(over)
+    return source
+
+
+def _g2p_good_t(text=None, rendered=None, source=None,
+                film=None, status="completed"):
+    text = _G2P_TEXT_T if text is None else text
+    source = _g2p_source_t() if source is None else source
+    if rendered is None:
+        rendered = g2p_lattice_compile(
+            text, tier=source.get("tier", "production")
+            if source.get("tier") in (
+                "stub", "skeleton", "beta", "production")
+            else "production",
+            per_percent=source.get("per_percent"),
+            source=source)
+    return {"film": {"name": "dua"} if film is None else film,
+            "source": source, "text": text,
+            "dialect": "msa", "rendered": rendered,
+            "status": status}
+
+
+def test_g2p_lattice_ranked_candidates():
+    c = g2p_lattice_compile(
+        _G2P_TEXT_T, tier="production", per_percent=4.2,
+        source=_g2p_source_t())
+    assert c["word_count"] == 7
+    assert c["best_ipa"] == (
+        "allahumma aʃraħ liː sˤadriː wajassir liː ʔamriː")
+    first = c["words"][0]["candidates"]
+    assert [(x["ipa"], x["cost"]) for x in first] == [
+        ("allahumma", 0.0), ("allahumm", 0.8),
+        ("illahumm", 1.2)]
+    assert abs(sum(x["prob"] for x in first) - 1.0) < 1e-5
+    assert c["ambiguous_share"] == 0.0
+    assert c["vocal_ratio"] == 1.0
+    assert c["production_allowed"] is True
+    assert len(c["sha256"]) == 64
+
+
+def test_g2p_unvocalised_lattice_honest():
+    c = g2p_lattice_compile("قلب جميل نور",
+                            dialect="egyptian",
+                            tier="skeleton")
+    assert c["best_ipa"] == "ʔlb gmjl nwr"
+    rules = [x["rule"]
+             for x in c["words"][0]["candidates"]]
+    assert "other-dialect:msa" in rules
+    assert "unwritten-vowel:a" in rules
+    assert c["ambiguous_share"] == 1.0
+    assert c["production_allowed"] is False
+
+
+def test_g2p_invalid_inputs_raise():
+    _raises(ValueError, "non-empty",
+            g2p_lattice_compile, "  ")
+    _raises(ValueError, "tier must be",
+            g2p_lattice_compile, _G2P_TEXT_T, tier="gold")
+    _raises(ValueError, "dialect must be",
+            g2p_lattice_compile, _G2P_TEXT_T,
+            dialect="levantine")
+    _raises(ValueError, "outside 0..100",
+            g2p_lattice_compile, _G2P_TEXT_T,
+            per_percent=140)
+    _raises(ValueError, "budget",
+            g2p_lattice_compile, "نور " * 600)
+
+
+def test_g2p_png_sheet():
+    png = g2p_png_bytes(_G2P_TEXT_T, tier="production",
+                        per_percent=4.2)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 1000
+
+
+def test_g2p_good_ships():
+    result = g2p_check(g2p_plan(_g2p_good_t()))
+    assert result["ok"] is True
+    assert result["warnings"] == 0
+    assert result["g2p_ready"] is True
+    assert result["g2p_verified"] is True
+    assert "SHIPS" in g2p_text(g2p_plan(_g2p_good_t()))
+
+
+def test_g2p_below_tier_and_tampered_block():
+    rendered = dict(g2p_lattice_compile(
+        _G2P_TEXT_T, tier="skeleton", per_percent=4.2,
+        source=_g2p_source_t(tier="skeleton")))
+    rendered["sha256"] = "0" * 64
+    result = g2p_check(g2p_plan(_g2p_good_t(
+        rendered=rendered,
+        source=_g2p_source_t(tier="skeleton",
+                             licence="unknown"),
+        film={"name": ""})))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"g2p-film-undeclared",
+                     "g2p-licence-unknown",
+                     "g2p-production-below-tier",
+                     "g2p-rendered-mismatch"}
+    assert result["g2p_ready"] is False
+
+
+def test_g2p_per_high_blocks():
+    result = g2p_check(g2p_plan(_g2p_good_t(
+        source=_g2p_source_t(per_percent=31.0))))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"g2p-per-high"}
+
+
+def test_g2p_ambiguous_unvocalised_blocks():
+    bundle = _g2p_good_t(text="قلب جميل نور")
+    bundle["dialect"] = "egyptian"
+    bundle["rendered"] = g2p_lattice_compile(
+        "قلب جميل نور", dialect="egyptian",
+        tier="production", per_percent=4.2,
+        source=_g2p_source_t())
+    result = g2p_check(g2p_plan(bundle))
+    codes = {f["code"] for f in result["findings"]}
+    assert "g2p-ambiguous-high" in codes
+    assert "g2p-weak-vocalisation" in codes
+    assert result["g2p_ready"] is False
+
+
+def test_g2p_warn_beta_and_per():
+    result = g2p_check(g2p_plan(_g2p_good_t(
+        source=_g2p_source_t(tier="beta",
+                             per_percent=18.0))))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"g2p-beta-production",
+                     "g2p-per-elevated"}
+    assert result["ok"] is True
+    assert result["g2p_ready"] is False
+
+
+def test_g2p_failed_exports_and_wiring():
+    from film_check import (G2P_GUARANTEES, G2P_TIERS,
+                            G2P_MIN_WORDS)
+    assert [g[0] for g in G2P_GUARANTEES] == [
+        "declared", "lattice", "ambiguity", "tier",
+        "honesty", "output"]
+    assert G2P_TIERS == ("stub", "skeleton", "beta",
+                         "production")
+    assert G2P_MIN_WORDS == 3
+    failed = g2p_check(g2p_plan(
+        _g2p_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == {
+        "g2p-output-failed"}
+    assert g2p_report(g2p_plan(
+        _g2p_good_t()))["by_code"] == {}
+    good = {"plan": g2p_plan(_g2p_good_t())}
+    report = check_report(_rel_board(), g2p=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": g2p_plan(_g2p_good_t(
+        film={"name": ""}))}
+    wired = check_report(_rel_board(), g2p=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "g2p"
+               for f in wired["findings"])
+    _raises(ValueError, "g2p must be a dict with a plan",
+            check_report, _rel_board(),
+            g2p={"text": "x"})
+
 
 if __name__ == "__main__":
     import traceback
