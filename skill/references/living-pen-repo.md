@@ -3773,4 +3773,12 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1137/1137** (was 1127, 10 new; gate-plan delegates 68→69, gate-report 89→90, gate-text 80→81), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 1 new lead grep-verified absent (dkackman/diffusers-workflow Apache-2.0-per-listing LOW).
+- **Upload:** main web UI 21:43-21:48, HEAD 845b76e held 2,072; no 2SV; no API writes: engine 96977b1+proof fc55f55+root SKILL 82be51f+skill SKILL af02f75+docs api c5272ab+skill refs 639ff41; HEAD 639ff41, 2,078 commits, ls-remote verified; animatic_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+## Run 86 — storyboard-replay gate (2026-12-10 ~21:55 +03)
+- **Slice:** tandryukha/aidemo MIT-per-listing run-83 lead, contract only (browser replay host outside). `aidemo_compile` + `aidemo_cursor_at` + png/svg/srt/manifest + `AIDEMO_GUARANTEES` (6) + plan/check/report/text/coverage; wired opt-in `aidemo`, demo section 127 (dawn demo 5 steps 14.5s 435 frames 24 words captions 100% 1 assert SHIPS 0/0; bad GPL+no-assert 2 BLOCKED; warn silent).
+- **Proof:** `film_aidemo_report.json` sha256 `ab43a0a4…` + demo `4b005bc8…` + svg `dd7ed730…` + srt `28a0ea63…` + manifest `e437af48…` + sheet `1dadca3f…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1147/1147** (was 1137, 10 new; gate-plan 69→70, gate-report 90→91, gate-text 81→82), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 2 new leads grep-verified absent (phil65/demoreel MIT-per-listing LOW-MEDIUM; AIOProductOS/studio-mcp MIT-per-listing LOW).
 - **Upload:** @@UPLOAD@@
+
