@@ -862,6 +862,17 @@ from film_check import (
     a11ytarget_report,
     a11ytarget_text,
     A11YTARGET_GUARANTEES,
+    camkey_compile,
+    camkey_at,
+    camkey_png_bytes,
+    camkey_svg_text,
+    camkey_chapters_text,
+    camkey_manifest_text,
+    camkey_plan,
+    camkey_check,
+    camkey_report,
+    camkey_text,
+    CAMKEY_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -18545,6 +18556,106 @@ def _draw_a11ytarget_sheet(good):
     return img
 
 
+def _camkey_keyframes_demo():
+    rows = [
+        (0.0, [960, 540], 1.0, 0.0, "smoothstep",
+         "wide"),
+        (2.0, [960, 540], 1.0, 0.0, "ease-in-out",
+         "wide-hold"),
+        (5.0, [560, 360], 1.8, -4.0, "smoothstep",
+         "search"),
+        (7.5, [560, 360], 1.8, -4.0, "cubic-bezier",
+         "search-hold"),
+        (10.0, [1400, 700], 2.0, 3.0, "smoothstep",
+         "publish"),
+        (12.5, [1400, 700], 2.0, 3.0, "linear",
+         "publish-hold"),
+        (14.0, [960, 540], 1.0, 0.0, "smoothstep",
+         "wide-out")]
+    out = []
+    for t, centre, zoom, rot, easing, label in rows:
+        kf = {"t_s": t, "centre": centre, "zoom": zoom,
+              "rotation_deg": rot, "easing": easing,
+              "label": label, "focus": list(centre)}
+        if easing == "cubic-bezier":
+            kf["bezier"] = [0.42, 0.0, 0.58, 1.0]
+        out.append(kf)
+    return out
+
+
+def _camkey_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 4.5,
+         "text": "open the dawn panel"},
+        {"start_s": 4.5, "end_s": 9,
+         "text": "type the caption text"},
+        {"start_s": 9, "end_s": 14,
+         "text": "publish the reel now"}]
+
+
+def _camkey_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT",
+              "title": "dawn-demo",
+              "keyframes": _camkey_keyframes_demo(),
+              "duration_s": 14.0, "fps": 30,
+              "width": 1920, "height": 1080,
+              "max_zoom": 4.0,
+              "captions": _camkey_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = camkey_compile(
+            bundle["title"], bundle["keyframes"],
+            bundle["duration_s"],
+            fps=bundle["fps"], width=bundle["width"],
+            height=bundle["height"],
+            max_zoom=bundle["max_zoom"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_camkey():
+    return {"plan": camkey_plan(_camkey_bundle())}
+
+
+def bad_camkey():
+    keyframes = _camkey_keyframes_demo()
+    keyframes.insert(6, {
+        "t_s": 13.0, "centre": [2100, 540], "zoom": 1.5,
+        "label": "off-frame", "focus": [2100, 540]})
+    return {"plan": camkey_plan(_camkey_bundle(
+        licence="GPL-3.0", keyframes=keyframes))}
+
+
+def warn_camkey():
+    keyframes = _camkey_keyframes_demo()
+    for kf in keyframes:
+        kf["label"] = ""
+    return {"plan": camkey_plan(
+        _camkey_bundle(keyframes=keyframes))}
+
+
+def _draw_camkey_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(camkey_png_bytes(
+        "dawn-demo", _camkey_keyframes_demo(), 14.0,
+        captions=_camkey_captions_demo())))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in CAMKEY_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -25899,7 +26010,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 106
+    assert _fc_src.count("return _gate_report(") == 107
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -26159,7 +26270,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 97
+    assert _gt_src.count("return _gate_text(") == 98
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -26447,7 +26558,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 85
+    assert _gp_src.count("return _gate_plan(") == 86
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -26849,7 +26960,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 85
+    assert _gc_src.count("return _gate_check(") == 86
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -27261,8 +27372,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 77
-    assert _ga_src.count("errors_first=True") == 37
+    assert _ga_src.count("return _gate_apply_accepted(") == 78
+    assert _ga_src.count("errors_first=True") == 38
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -27713,7 +27824,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 85
+    assert _ge_src.count("return _gate_evaluate(") == 86
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -27933,6 +28044,81 @@ def main():
         OUT_DIR, "film_a11ytarget_sheet.png")
     at_sheet_img.save(at_sheet_path)
     print("a11ytarget sheet:", at_sheet_path)
+    # 146. tilo-motion-studio camera-keyframe gate:
+    # declared spatial keyframes, eased per segment.
+    ck_good = good_camkey()
+    ck_bad = bad_camkey()
+    ck_warn = warn_camkey()
+    for label, bundle in (("good", ck_good),
+                          ("bad", ck_bad),
+                          ("warn", ck_warn)):
+        print("camkey", label,
+              camkey_text(bundle["plan"]).splitlines()[0])
+    assert camkey_check(ck_good["plan"])["ok"]
+    assert camkey_check(ck_good["plan"])["warnings"] == 0
+    assert camkey_check(ck_bad["plan"])["errors"] == 2
+    assert camkey_check(ck_warn["plan"])["ok"]
+    ck_rendered = ck_good["plan"]["rendered"]
+    assert ck_rendered["stats"]["keyframes"] == 7
+    assert ck_rendered["stats"]["segments"] == 6
+    assert ck_rendered["stats"]["frames"] == 420
+    assert ck_rendered["stats"]["containment"] == 1.0
+    assert ck_rendered["stats"]["clamped_frames"] == 0
+    assert ck_rendered["stats"]["dwell_segments"] == 3
+    assert ck_rendered["stats"]["caption_coverage"] == 1.0
+    ck_at = camkey_at(
+        "dawn-demo", _camkey_keyframes_demo(), 14.0, 6.0,
+        captions=_camkey_captions_demo())
+    assert ck_at["frame"] == 180
+    assert ck_at["centre"] == [560.0, 360.0]
+    assert ck_at["zoom"] == 1.8
+    assert ck_at["segment"] == "seg-3"
+    ck_reports = {
+        "good": camkey_report(ck_good["plan"]),
+        "bad": camkey_report(ck_bad["plan"]),
+        "warn": camkey_report(ck_warn["plan"]),
+        "at_6_0": ck_at,
+    }
+    ck_report_path = os.path.join(
+        OUT_DIR, "film_camkey_report.json")
+    with open(ck_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ck_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("camkey report:", ck_report_path)
+    ck_demo_path = os.path.join(
+        OUT_DIR, "film_camkey_demo.json")
+    with open(ck_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(ck_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("camkey demo:", ck_demo_path)
+    ck_svg_path = os.path.join(
+        OUT_DIR, "film_camkey_dawn.svg")
+    with open(ck_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(camkey_svg_text(
+            "dawn-demo", _camkey_keyframes_demo(), 14.0,
+            captions=_camkey_captions_demo()))
+    print("camkey svg:", ck_svg_path)
+    ck_chapters_path = os.path.join(
+        OUT_DIR, "film_camkey_chapters.txt")
+    with open(ck_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(camkey_chapters_text(
+            "dawn-demo", _camkey_keyframes_demo(), 14.0,
+            captions=_camkey_captions_demo()))
+    print("camkey chapters:", ck_chapters_path)
+    ck_manifest_path = os.path.join(
+        OUT_DIR, "film_camkey_manifest.txt")
+    with open(ck_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(camkey_manifest_text(
+            "dawn-demo", _camkey_keyframes_demo(), 14.0,
+            captions=_camkey_captions_demo()))
+    print("camkey manifest:", ck_manifest_path)
+    ck_sheet_img = _draw_camkey_sheet(ck_good)
+    ck_sheet_path = os.path.join(
+        OUT_DIR, "film_camkey_sheet.png")
+    ck_sheet_img.save(ck_sheet_path)
+    print("camkey sheet:", ck_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -28186,7 +28372,10 @@ def main():
                  ge_audit_path,
                  at_report_path, at_demo_path,
                  at_svg_path, at_chapters_path,
-                 at_manifest_path, at_sheet_path):
+                 at_manifest_path, at_sheet_path,
+                 ck_report_path, ck_demo_path,
+                 ck_svg_path, ck_chapters_path,
+                 ck_manifest_path, ck_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
