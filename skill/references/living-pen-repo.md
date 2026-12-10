@@ -3654,4 +3654,12 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **982/982** (was 972, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** no new repos (drawing-mcp re-verified, feedback-resolve/pose-guide/scatter queued; ASR results already logged). Discovery log 6,535→6,537.
+- **Upload:** main web UI 18:42-18:46, HEAD d8b2195 held 1,970; engine 923113f+proof 752e234+root SKILL 1b34696+skill SKILL 5fb0b93+docs api ccf1633+skill refs 37190d1; HEAD 37190d1, 1,976 commits, brushstudio_compile verified live on main. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+
+## Dev run 69 — 2026-12-10 ~18:55 +03 (rotation (b) skill + (g) sweep)
+- **Slice (drawing-mcp, MIT per listing, run-64 lead — contract only, studio host outside):** searched first — no pose/skeleton/proportion gate existed: `poseguide_compile` (17 required joints normalised, measured in real canvas pixels; 16 default bones; head unit + height in head units vs chibi/child/realistic/heroic style; limb asymmetry; pelvis balance over ankles; joint angles; foreshortened/folded flags; head-unit grid) + `poseguide_png_bytes` sheet + `poseguide_svg_text` overlay + `POSEGUIDE_GUARANTEES` (6) + `poseguide_plan/check/report/text/coverage`; wired opt-in `poseguide`, demo section 110 (7.20 heads SHIPS; bad chibi+GPL 2 BLOCKED; warn no-ground; sheet visually checked).
+- **Proof:** `film_poseguide_report.json` sha256 `f9c9c324…` + `film_poseguide_guide.json` `46701365…` + `film_poseguide_dawn.svg` `5f4215d1…` + `film_poseguide_sheet.png` `d86bbd13…` byte-identical build==skill==program.
+- **Tests:** check_v2 **992/992** (was 982, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 1 new lead grep-verified absent (UmutFarukDilli/spine-mcp, licence to verify). Discovery log 6,537→6,539.
 - **Upload:** @@UPLOAD@@
