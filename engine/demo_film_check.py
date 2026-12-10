@@ -457,6 +457,13 @@ from film_check import (
     snapwords_report,
     snapwords_text,
     SNAPWORDS_GUARANTEES,
+    pgrid_compile,
+    pgrid_png_bytes,
+    pgrid_plan,
+    pgrid_check,
+    pgrid_report,
+    pgrid_text,
+    PGRID_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -13757,6 +13764,144 @@ def _draw_snapwords_sheet(good, bad):
     return sheet_img
 
 
+def _pgrid_rows():
+    """Authored 14x16 lantern sprite, vertically symmetric,
+    no orphan pixels."""
+    return [".....KKKK.....",
+            "....KGGGGK....",
+            "...KKKKKKKK...",
+            "..KKRRRRRRKK..",
+            ".KRYYYYYYYYRK.",
+            ".KRYWWWWWWYRK.",
+            ".KRYWWYYWWYRK.",
+            ".KRYWWYYWWYRK.",
+            ".KRYWWWWWWYRK.",
+            ".KRYYYYYYYYRK.",
+            "..KKRRRRRRKK..",
+            "...KKKKKKKK...",
+            "....KGGGGK....",
+            ".....KKKK.....",
+            ".....KRRK.....",
+            ".....KRRK....."]
+
+
+def _pgrid_palette():
+    return {".": "transparent", "K": "#2B2118",
+            "G": "#E8A33D", "R": "#B03040",
+            "Y": "#FFD75E", "W": "#FFF3D6"}
+
+
+def _pgrid_bundle(rows=None, palette=None, max_orphans=0,
+                  rendered=None, film=None, source=None):
+    rows = _pgrid_rows() if rows is None else rows
+    palette = _pgrid_palette() if palette is None else palette
+    source = ({"engine": "living-pen .pgrid sprite lint "
+                         "(own code)",
+               "licence": "MIT"}
+              if source is None else source)
+    if rendered is None:
+        rendered = pgrid_compile(rows, palette,
+                                 max_orphans=max_orphans,
+                                 source=source)
+    return {"film": film or {"name": "lantern-v1"},
+            "source": source, "rows": rows,
+            "palette": palette, "max_orphans": max_orphans,
+            "rendered": rendered,
+            "status": rendered.get("status"),
+            "accepted": []}
+
+
+def good_pgrid():
+    """Lantern: locked palette, 136 ink cells, coverage
+    60.7%, zero orphans, vertical symmetry 1.0. SHIPS."""
+    return {"plan": pgrid_plan(_pgrid_bundle())}
+
+
+def bad_pgrid():
+    """Four errors: film undeclared, licence unknown,
+    tampered sprite, failed."""
+    rendered = copy.deepcopy(pgrid_compile(
+        _pgrid_rows(), _pgrid_palette(),
+        source={"engine": "living-pen .pgrid sprite lint "
+                          "(own code)",
+                "licence": "MIT"}))
+    rendered["sha256"] = "0" * 64
+    rendered["status"] = "failed"
+    bundle = _pgrid_bundle(
+        rendered=rendered, film={"name": ""},
+        source={"engine": "borrowed spriter",
+                "licence": "unknown"})
+    return {"plan": pgrid_plan(bundle)}
+
+
+def warn_pgrid():
+    """One warning, still ships: one stray spark pixel
+    inside the declared orphan threshold of 2."""
+    rows = ["Y....KKKK....."] + _pgrid_rows()[1:]
+    return {"plan": pgrid_plan(
+        _pgrid_bundle(rows=rows, max_orphans=2))}
+
+
+def _draw_pgrid_sheet(good, bad):
+    """Real sprite render (integer scale, checkerboard
+    transparency) over facts and the guarantee checklist,
+    good vs bad."""
+    import io
+    strip = Image.open(io.BytesIO(pgrid_png_bytes(
+        good["plan"]["rows"], good["plan"]["palette"],
+        scale=18)))
+    width = 900
+    top_h = strip.size[1] + 64
+    band_h = 300
+    sheet_img = Image.new(
+        "RGB", (width, top_h + band_h), (245, 243, 238))
+    sheet_img.paste(strip, ((width - strip.size[0]) // 2, 48))
+    d = ImageDraw.Draw(sheet_img)
+    d.text((16, 14),
+           "pgrid lantern 14x16: ink 136, coverage 60.7%, "
+           "orphans 0, vertical symmetry 1.0",
+           fill=(40, 40, 40))
+    panel_w = width // 2
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        y0 = top_h
+        d.rectangle([x0, y0, x0 + panel_w, y0 + 40],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, y0 + 12), title,
+               fill=(255, 255, 255))
+        rendered = bundle["plan"]["rendered"]
+        tx, y = x0 + 40, y0 + 56
+        d.text((tx, y),
+               "ink %d/%d  coverage %.1f%%  orphans %d"
+               % (rendered["ink_cells"], rendered["cells"],
+                  100 * rendered["coverage"],
+                  rendered["orphan_count"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "bbox %dx%d  colours %d  unused %d"
+               % (rendered["bbox"]["width"],
+                  rendered["bbox"]["height"],
+                  len(rendered["colour_counts"]),
+                  len(rendered["unused_palette"])),
+               fill=(40, 40, 40))
+        y += 24
+        result = pgrid_check(bundle["plan"])
+        for name in PGRID_GUARANTEES:
+            name = name[0]
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 20
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -19721,6 +19866,97 @@ def main():
         OUT_DIR, "film_snapwords_sheet.png")
     sn_sheet_img.save(sn_sheet_path)
     print("snapwords sheet:", sn_sheet_path)
+    # Section 95: the .pgrid text-grid sprite lint gate
+    # (pixelsmith model) -- authored lantern sprite against
+    # a locked palette, zero same-char orphans SHIPS;
+    # undeclared/unknown-licence/tampered/failed blocks;
+    # ragged rows and unknown chars block; one stray spark
+    # inside the declared threshold warns.
+    pg_good = good_pgrid()
+    pg_bad = bad_pgrid()
+    pg_warn = warn_pgrid()
+    print(pgrid_text(pg_good["plan"]))
+    print()
+    print(pgrid_text(pg_bad["plan"]))
+    print()
+    print(pgrid_text(pg_warn["plan"]))
+    print()
+    pg_good_result = pgrid_check(pg_good["plan"])
+    assert pg_good_result["ok"] is True
+    assert pg_good_result["warnings"] == 0
+    assert pg_good_result["pgrid_ready"] is True
+    assert pg_good_result["complete"] is True
+    assert pg_good_result["pgrid_verified"] is True
+    assert (pg_good_result["coverage"]["total"],
+            pg_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    pg_rendered = pg_good["plan"]["rendered"]
+    assert (pg_rendered["width"],
+            pg_rendered["height"]) == (14, 16)
+    assert pg_rendered["ink_cells"] == 136
+    assert pg_rendered["coverage"] == 0.6071
+    assert pg_rendered["orphan_count"] == 0
+    assert pg_rendered["unused_palette"] == []
+    assert pg_rendered["symmetry"]["vertical"] == 1.0
+    assert pg_rendered["colour_counts"]["K"]["count"] == 52
+    assert pgrid_png_bytes(
+        pg_good["plan"]["rows"],
+        pg_good["plan"]["palette"], scale=18)[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    pg_bad_result = pgrid_check(pg_bad["plan"])
+    assert pg_bad_result["errors"] == 4, pg_bad_result
+    assert pg_bad_result["pgrid_ready"] is False
+    pg_ragged = pgrid_check(pgrid_plan(_pgrid_bundle(
+        rows=["KKK", "KK"], rendered=pg_rendered)))
+    assert "pgrid-ragged-grid" in {
+        f["code"] for f in pg_ragged["findings"]}
+    pg_unknown = pgrid_check(pgrid_plan(_pgrid_bundle(
+        rows=["KZK", "KKK"], rendered=pg_rendered)))
+    assert "pgrid-unknown-char" in {
+        f["code"] for f in pg_unknown["findings"]}
+    pg_warn_result = pgrid_check(pg_warn["plan"])
+    assert pg_warn_result["ok"] is True
+    assert pg_warn_result["warnings"] == 1, pg_warn_result
+    assert {f["code"] for f in pg_warn_result["findings"]} \
+        == {"pgrid-orphans-present"}
+    assert pg_warn_result["pgrid_ready"] is False
+    pg_wired = check_report(board, layers, pgrid=pg_good)
+    assert pg_wired["passed"] and pg_wired["errors"] == 0
+    pg_wired_bad = check_report(board, layers,
+                                pgrid=pg_bad)
+    assert not pg_wired_bad["passed"] \
+        and pg_wired_bad["errors"] == 4
+    assert all(f["rule"] == "pgrid"
+               for f in pg_wired_bad["findings"])
+    pg_reports = {
+        "good": pgrid_report(pg_good["plan"]),
+        "bad": pgrid_report(pg_bad["plan"]),
+        "warn": pgrid_report(pg_warn["plan"]),
+    }
+    pg_report_path = os.path.join(
+        OUT_DIR, "film_pgrid_report.json")
+    with open(pg_report_path, "w", encoding="utf-8") as fh:
+        json.dump(pg_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("pgrid report:", pg_report_path)
+    pg_sprite_path = os.path.join(
+        OUT_DIR, "film_pgrid_sprite.json")
+    with open(pg_sprite_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": pg_rendered,
+                   "warn": pg_warn["plan"]["rendered"],
+                   "bad": pg_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("pgrid sprite:", pg_sprite_path)
+    pg_text_path = os.path.join(
+        OUT_DIR, "film_pgrid_lantern.pgrid")
+    with open(pg_text_path, "w", encoding="utf-8") as fh:
+        fh.write(pg_rendered["pgrid_text"])
+    print("pgrid text:", pg_text_path)
+    pg_sheet_img = _draw_pgrid_sheet(pg_good, pg_bad)
+    pg_sheet_path = os.path.join(
+        OUT_DIR, "film_pgrid_sheet.png")
+    pg_sheet_img.save(pg_sheet_path)
+    print("pgrid sheet:", pg_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -19924,7 +20160,11 @@ def main():
                  sn_report_path,
                  sn_trim_path,
                  sn_vtt_path,
-                 sn_sheet_path):
+                 sn_sheet_path,
+                 pg_report_path,
+                 pg_sprite_path,
+                 pg_text_path,
+                 pg_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

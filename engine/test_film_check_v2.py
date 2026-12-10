@@ -15969,6 +15969,247 @@ def test_snapwords_failed_exports_and_wiring():
             snapwords={"text": "x"})
 
 
+
+
+
+from film_check import (pgrid_compile,
+                        pgrid_png_bytes,
+                        pgrid_plan,
+                        pgrid_check,
+                        pgrid_report,
+                        pgrid_text,
+                        PGRID_GUARANTEES)
+
+
+def _pgrid_rows_t():
+    return [".....KKKK.....",
+            "....KGGGGK....",
+            "...KKKKKKKK...",
+            "..KKRRRRRRKK..",
+            ".KRYYYYYYYYRK.",
+            ".KRYWWWWWWYRK.",
+            ".KRYWWYYWWYRK.",
+            ".KRYWWYYWWYRK.",
+            ".KRYWWWWWWYRK.",
+            ".KRYYYYYYYYRK.",
+            "..KKRRRRRRKK..",
+            "...KKKKKKKK...",
+            "....KGGGGK....",
+            ".....KKKK.....",
+            ".....KRRK.....",
+            ".....KRRK....."]
+
+
+def _pgrid_palette_t():
+    return {".": "transparent", "K": "#2B2118",
+            "G": "#E8A33D", "R": "#B03040",
+            "Y": "#FFD75E", "W": "#FFF3D6"}
+
+
+def _pgrid_good_t(rows=None, palette=None, max_orphans=0,
+                  rendered=None, film=None, source=None,
+                  status=None):
+    rows = _pgrid_rows_t() if rows is None else rows
+    palette = (_pgrid_palette_t() if palette is None
+               else palette)
+    source = ({"engine": "living-pen .pgrid sprite lint "
+                         "(own code)",
+               "licence": "MIT"}
+              if source is None else source)
+    if rendered is None:
+        rendered = pgrid_compile(rows, palette,
+                                 max_orphans=max_orphans,
+                                 source=source)
+    bundle = {"film": film or {"name": "lantern-v1"},
+              "source": source, "rows": rows,
+              "palette": palette,
+              "max_orphans": max_orphans,
+              "rendered": rendered,
+              "status": rendered.get("status"),
+              "accepted": []}
+    if status is not None:
+        bundle["status"] = status
+    return bundle
+
+
+def test_pgrid_compile_measures_lantern():
+    rendered = pgrid_compile(_pgrid_rows_t(),
+                             _pgrid_palette_t())
+    assert (rendered["width"],
+            rendered["height"]) == (14, 16)
+    assert rendered["ink_cells"] == 136
+    assert rendered["transparent_cells"] == 88
+    assert rendered["coverage"] == 0.6071
+    assert rendered["orphans"] == []
+    assert rendered["unused_palette"] == []
+    assert rendered["symmetry"]["vertical"] == 1.0
+    assert rendered["bbox"] == {
+        "x0": 1, "y0": 0, "x1": 12, "y1": 15,
+        "width": 12, "height": 16}
+    assert rendered["colour_counts"]["K"] == {
+        "colour": "#2B2118", "count": 52, "share": 0.3824}
+    assert len(rendered["pixels"]) == 136
+    assert rendered["pgrid_text"].endswith(".....KRRK.....\n")
+
+
+def test_pgrid_text_input_and_palette_normalised():
+    text = "\n".join(_pgrid_rows_t()) + "\n"
+    palette = dict(_pgrid_palette_t())
+    palette["K"] = "#2b2118"
+    palette["."] = None
+    rendered = pgrid_compile(text, palette)
+    assert rendered["palette"]["K"] == "#2B2118"
+    assert rendered["palette"]["."] == "transparent"
+    assert rendered["sha256"] == pgrid_compile(
+        _pgrid_rows_t(), _pgrid_palette_t())["sha256"]
+
+
+def test_pgrid_orphan_same_char_measured():
+    # A Y touching only K/R neighbours is still an orphan:
+    # same-char adjacency is the rule, not any-filled.
+    rows = ["Y....KKKK....."] + _pgrid_rows_t()[1:]
+    rendered = pgrid_compile(rows, _pgrid_palette_t(),
+                             max_orphans=2)
+    assert rendered["orphans"] == [
+        {"x": 0, "y": 0, "char": "Y"}]
+    assert rendered["orphans_over"] is False
+    strict = pgrid_compile(rows, _pgrid_palette_t())
+    assert strict["orphans_over"] is True
+
+
+def test_pgrid_invalid_inputs_raise():
+    _raises(ValueError, "ragged",
+            pgrid_compile, ["KKK", "KK"],
+            _pgrid_palette_t())
+    _raises(ValueError, "unknown palette",
+            pgrid_compile, ["KZK", "KKK"],
+            _pgrid_palette_t())
+    _raises(ValueError, "not #RRGGBB",
+            pgrid_compile, ["KK", "KK"],
+            {"K": "brown"})
+    _raises(ValueError, "draws nothing",
+            pgrid_compile, ["..", ".."],
+            {".": "transparent", "K": "#000000"})
+    _raises(ValueError, "budget",
+            pgrid_compile, ["K" * 129],
+            {"K": "#000000"})
+    _raises(ValueError, "whitespace",
+            pgrid_compile, ["K K", "KKK"],
+            {"K": "#000000"})
+
+
+def test_pgrid_png_integer_scale_exact_colours():
+    import io
+    from PIL import Image
+    png = pgrid_png_bytes(_pgrid_rows_t(),
+                          _pgrid_palette_t(), scale=4)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    img = Image.open(io.BytesIO(png))
+    assert img.size == (56, 64)
+    # K cell (5,0) exact palette colour; transparent (0,0)
+    # checkerboard, declared background honoured.
+    assert img.getpixel((5 * 4, 0)) == (0x2B, 0x21, 0x18)
+    assert img.getpixel((0, 0)) == (205, 205, 205)
+    bg = Image.open(io.BytesIO(pgrid_png_bytes(
+        _pgrid_rows_t(), _pgrid_palette_t(), scale=2,
+        background="#102030")))
+    assert bg.getpixel((0, 0)) == (0x10, 0x20, 0x30)
+    _raises(ValueError, "scale",
+            pgrid_png_bytes, _pgrid_rows_t(),
+            _pgrid_palette_t(), 0)
+
+
+def test_pgrid_good_ships():
+    result = pgrid_check(pgrid_plan(_pgrid_good_t()))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["pgrid_ready"] is True
+    assert result["coverage"]["enforced"] == 6
+    assert "SHIPS" in pgrid_text(pgrid_plan(_pgrid_good_t()))
+
+
+def test_pgrid_tampered_and_undeclared_block():
+    rendered = dict(pgrid_compile(_pgrid_rows_t(),
+                                  _pgrid_palette_t()))
+    rendered["sha256"] = "0" * 64
+    result = pgrid_check(pgrid_plan(_pgrid_good_t(
+        rendered=rendered, film={"name": ""},
+        source={"engine": "x", "licence": "unknown"})))
+    codes = {f["code"] for f in result["findings"]}
+    assert {"pgrid-film-undeclared",
+            "pgrid-licence-unknown",
+            "pgrid-rendered-mismatch"} <= codes
+    assert not result["ok"]
+
+
+def test_pgrid_ragged_unknown_and_orphan_block():
+    good = pgrid_compile(_pgrid_rows_t(),
+                         _pgrid_palette_t())
+    ragged = pgrid_check(pgrid_plan(_pgrid_good_t(
+        rows=["KKK", "KK"], rendered=good)))
+    assert "pgrid-ragged-grid" in {
+        f["code"] for f in ragged["findings"]}
+    unknown = pgrid_check(pgrid_plan(_pgrid_good_t(
+        rows=["KZK", "KKK"], rendered=good)))
+    assert "pgrid-unknown-char" in {
+        f["code"] for f in unknown["findings"]}
+    rows = ["Y....KKKK....."] + _pgrid_rows_t()[1:]
+    over = pgrid_check(pgrid_plan(_pgrid_good_t(
+        rows=rows, max_orphans=0)))
+    assert "pgrid-orphan-over-threshold" in {
+        f["code"] for f in over["findings"]}
+    assert not over["ok"]
+
+
+def test_pgrid_warn_orphan_unused_coverage():
+    rows = ["Y....KKKK....."] + _pgrid_rows_t()[1:]
+    result = pgrid_check(pgrid_plan(_pgrid_good_t(
+        rows=rows, max_orphans=2)))
+    assert result["ok"] and result["warnings"] == 1
+    assert {f["code"] for f in result["findings"]} == {
+        "pgrid-orphans-present"}
+    palette = dict(_pgrid_palette_t())
+    palette["B"] = "#2244AA"
+    unused = pgrid_check(pgrid_plan(_pgrid_good_t(
+        palette=palette)))
+    assert {f["code"] for f in unused["findings"]} == {
+        "pgrid-unused-palette"}
+    sparse = pgrid_check(pgrid_plan(_pgrid_good_t(
+        rows=["KK........"] * 2
+        + [".........."] * 8)))
+    assert "pgrid-coverage-extreme" in {
+        f["code"] for f in sparse["findings"]}
+
+
+def test_pgrid_failed_exports_and_wiring():
+    from film_check import (PGRID_GUARANTEES,
+                            PGRID_STATUSES,
+                            PGRID_MAX_DIM,
+                            pgrid_check, pgrid_plan)
+    assert [g[0] for g in PGRID_GUARANTEES] == [
+        "declared", "grid", "palette", "orphans",
+        "render", "output"]
+    assert PGRID_STATUSES == ("completed", "failed")
+    assert PGRID_MAX_DIM == 128
+    failed = pgrid_check(pgrid_plan(
+        _pgrid_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == {
+        "pgrid-output-failed"}
+    assert pgrid_report(pgrid_plan(
+        _pgrid_good_t()))["by_code"] == {}
+    good = {"plan": pgrid_plan(_pgrid_good_t())}
+    report = check_report(_rel_board(), pgrid=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": pgrid_plan(_pgrid_good_t(
+        film={"name": ""}))}
+    wired = check_report(_rel_board(), pgrid=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "pgrid"
+               for f in wired["findings"])
+    _raises(ValueError, "pgrid must be a dict with a plan",
+            check_report, _rel_board(),
+            pgrid={"text": "x"})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
