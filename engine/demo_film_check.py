@@ -513,6 +513,13 @@ from film_check import (
     deadcode_report,
     deadcode_text,
     DEADCODE_GUARANTEES,
+    tinyvoca_compile,
+    tinyvoca_png_bytes,
+    tinyvoca_plan,
+    tinyvoca_check,
+    tinyvoca_report,
+    tinyvoca_text,
+    TINYVOCA_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -14747,6 +14754,68 @@ def _draw_deadcode_sheet(real_source):
     return img
 
 
+
+_TINYVOCA_TEXT = ("اَللّٰهُمَّ اشْرَحْ لِي صَدْرِي "
+                  "وَيَسِّرْ لِي أَمْرِي. "
+                  "وَاحْلُلْ عُقْدَةً مِنْ لِسَانِي.")
+
+
+def _tinyvoca_bundle(text=None, **over):
+    text = _TINYVOCA_TEXT if text is None else text
+    bundle = {"film": {"name": "dua-draft"},
+              "licence": "Apache-2.0", "wer": 3.40,
+              "text": text, "voice": "a000",
+              "dialect": "msa", "sample_rate": 24000,
+              "diacritizer": "catt", "rate": 1.0,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    bundle["rendered"] = tinyvoca_compile(
+        bundle["text"], voice=bundle["voice"],
+        dialect=bundle["dialect"],
+        sample_rate=bundle["sample_rate"],
+        diacritizer=bundle["diacritizer"],
+        rate=bundle["rate"])
+    return bundle
+
+
+def good_tinyvoca():
+    """Vocalised MSA dua, declared Apache-2.0 + WER 3.40."""
+    return {"plan": tinyvoca_plan(_tinyvoca_bundle())}
+
+
+def bad_tinyvoca():
+    """Bare text, no diacritizer, GPL licence, and a claim
+    to replace the reference audio: all block."""
+    return {"plan": tinyvoca_plan(_tinyvoca_bundle(
+        text="اللهم اشرح لي صدري ويسر لي امري واحلل عقدة",
+        diacritizer=None, licence="GPL-3.0",
+        replaces_reference=True))}
+
+
+def warn_tinyvoca():
+    """Numbers expanded + WER undeclared: warns, ships."""
+    return {"plan": tinyvoca_plan(_tinyvoca_bundle(
+        text="قَرَأْتُ ٢٥ صَفْحَةً فِي 3 أَيَّامٍ.",
+        wer=None))}
+
+
+def _draw_tinyvoca_sheet(good):
+    """Real request render over the guarantee checklist."""
+    import io
+    strip = Image.open(io.BytesIO(tinyvoca_png_bytes(
+        _TINYVOCA_TEXT, diacritizer="catt")))
+    width, height = 960, 640
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 440
+    for name, text in TINYVOCA_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def _draw_cohere_sheet(good, bad):
     """Real backend render (word timeline) over facts
     and the guarantee checklist."""
@@ -21400,6 +21469,71 @@ def main():
         OUT_DIR, "film_deadcode_sheet.png")
     dc_sheet_img.save(dc_sheet_path)
     print("deadcode sheet:", dc_sheet_path)
+    # Section 103: the tiny-voca MSA TTS backend gate --
+    # vocalised dua SHIPS; bare text + GPL + replace-
+    # reference BLOCK; numbers expanded warns.
+    tv_good = good_tinyvoca()
+    tv_bad = bad_tinyvoca()
+    tv_warn = warn_tinyvoca()
+    print(tinyvoca_text(tv_good["plan"]))
+    print()
+    print(tinyvoca_text(tv_bad["plan"]))
+    print()
+    print(tinyvoca_text(tv_warn["plan"]))
+    print()
+    tv_good_result = tinyvoca_check(tv_good["plan"])
+    assert tv_good_result["ok"] is True
+    assert tv_good_result["warnings"] == 0, tv_good_result
+    assert tv_good_result["tinyvoca_ready"] is True
+    assert tv_good_result["complete"] is True
+    assert tv_good_result["tinyvoca_verified"] is True
+    assert (tv_good_result["coverage"]["total"],
+            tv_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    tv_bad_result = tinyvoca_check(tv_bad["plan"])
+    assert tv_bad_result["errors"] == 3, tv_bad_result
+    assert tv_bad_result["tinyvoca_ready"] is False
+    tv_warn_result = tinyvoca_check(tv_warn["plan"])
+    assert tv_warn_result["ok"] is True
+    assert {f["code"] for f in tv_warn_result["findings"]} \
+        == {"tinyvoca-numbers-expanded",
+            "tinyvoca-wer-undeclared"}, tv_warn_result
+    tv_wired = check_report(board, layers, tinyvoca=tv_good)
+    assert tv_wired["passed"] and tv_wired["errors"] == 0
+    tv_wired_bad = check_report(board, layers,
+                                tinyvoca=tv_bad)
+    assert not tv_wired_bad["passed"] \
+        and tv_wired_bad["errors"] == 3
+    assert all(f["rule"] == "tinyvoca"
+               for f in tv_wired_bad["findings"])
+    tv_rendered = tv_good["plan"]["rendered"]
+    print("tinyvoca dua: %d phonemes, %.2fs, %d samples, "
+          "vocal %.2f" % (tv_rendered["phoneme_count"],
+                          tv_rendered["duration_s"],
+                          tv_rendered["samples"],
+                          tv_rendered["vocal_ratio"]))
+    tv_reports = {
+        "good": tinyvoca_report(tv_good["plan"]),
+        "bad": tinyvoca_report(tv_bad["plan"]),
+        "warn": tinyvoca_report(tv_warn["plan"]),
+    }
+    tv_report_path = os.path.join(
+        OUT_DIR, "film_tinyvoca_report.json")
+    with open(tv_report_path, "w", encoding="utf-8") as fh:
+        json.dump(tv_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("tinyvoca report:", tv_report_path)
+    tv_request_path = os.path.join(
+        OUT_DIR, "film_tinyvoca_request.json")
+    with open(tv_request_path, "w", encoding="utf-8") as fh:
+        json.dump(tv_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("tinyvoca request:", tv_request_path)
+    tv_sheet_img = _draw_tinyvoca_sheet(tv_good)
+    tv_sheet_path = os.path.join(
+        OUT_DIR, "film_tinyvoca_sheet.png")
+    tv_sheet_img.save(tv_sheet_path)
+    print("tinyvoca sheet:", tv_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -21617,7 +21751,10 @@ def main():
                  co_sheet_path,
                  dc_report_path,
                  dc_audit_path,
-                 dc_sheet_path):
+                 dc_sheet_path,
+                 tv_report_path,
+                 tv_request_path,
+                 tv_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

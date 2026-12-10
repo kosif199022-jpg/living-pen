@@ -17569,6 +17569,172 @@ def test_deadcode_wired_into_check_report():
             deadcode={"text": "x"})
 
 
+# --- tiny-voca MSA TTS backend gate (2026-12-10) --------------
+from film_check import (tinyvoca_compile,
+                        tinyvoca_png_bytes,
+                        tinyvoca_plan,
+                        tinyvoca_check,
+                        tinyvoca_report,
+                        tinyvoca_text,
+                        TINYVOCA_GUARANTEES)
+
+_TINYVOCA_TEXT = ("اَللّٰهُمَّ اشْرَحْ لِي صَدْرِي "
+                  "وَيَسِّرْ لِي أَمْرِي. "
+                  "وَاحْلُلْ عُقْدَةً مِنْ لِسَانِي.")
+
+
+def _tinyvoca_good_t(text=None, rendered=None, **over):
+    text = _TINYVOCA_TEXT if text is None else text
+    bundle = {"film": {"name": "dua-draft"},
+              "licence": "Apache-2.0", "wer": 3.40,
+              "text": text, "voice": "a000",
+              "dialect": "msa", "sample_rate": 24000,
+              "diacritizer": "catt", "rate": 1.0,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    if rendered is None:
+        rendered = tinyvoca_compile(
+            bundle["text"], voice=bundle["voice"],
+            dialect=bundle["dialect"],
+            sample_rate=bundle["sample_rate"],
+            diacritizer=bundle["diacritizer"],
+            rate=bundle["rate"])
+    bundle["rendered"] = rendered
+    return bundle
+
+
+def test_tinyvoca_compile_facts():
+    r = tinyvoca_compile(_TINYVOCA_TEXT, diacritizer="catt")
+    assert r["voice"] == "a000" and r["dialect"] == "msa"
+    assert r["sample_rate"] == 24000
+    assert r["vocal_ratio"] == 1.0
+    assert r["draft_only"] is True
+    assert r["replaces_reference"] is False
+    assert r["samples"] == round(r["duration_s"] * 24000)
+    assert r["chunk_count"] == 1
+    assert len(r["sha256"]) == 64
+
+
+def test_tinyvoca_numbers_expanded():
+    r = tinyvoca_compile("قَرَأْتُ ٢٥ صَفْحَةً فِي 3 أَيَّامٍ.")
+    assert [e["value"] for e in r["expansions"]] == [25, 3]
+    assert "خَمْسَة وَعِشْرُون" in r["expanded_text"]
+    assert "25" not in r["expanded_text"]
+    result = tinyvoca_check(tinyvoca_plan(_tinyvoca_good_t(
+        text="قَرَأْتُ ٢٥ صَفْحَةً فِي 3 أَيَّامٍ.")))
+    assert result["ok"] is True
+    assert {f["code"] for f in result["findings"]} \
+        == {"tinyvoca-numbers-expanded"}
+
+
+def test_tinyvoca_number_words_edges():
+    assert tinyvoca_compile("عَدَدٌ 0.")["expansions"][0][
+        "words"] == "صِفْر"
+    assert tinyvoca_compile("عَدَدٌ 115.")["expansions"][0][
+        "words"] == "مِائَة وَخَمْسَةَ عَشَرَ"
+    assert tinyvoca_compile("عَدَدٌ 999.")["expansions"][0][
+        "words"] == "تِسْعُمِائَة وَتِسْعَة وَتِسْعُون"
+
+
+def test_tinyvoca_bad_input_raises():
+    _raises(ValueError, "MSA only", tinyvoca_compile,
+            _TINYVOCA_TEXT, dialect="egyptian")
+    _raises(ValueError, "unknown voice", tinyvoca_compile,
+            _TINYVOCA_TEXT, voice="narrator-x")
+    _raises(ValueError, "24000", tinyvoca_compile,
+            _TINYVOCA_TEXT, sample_rate=16000)
+    _raises(ValueError, "over 999", tinyvoca_compile,
+            "عَدَدٌ 1000.")
+    _raises(ValueError, "decimal", tinyvoca_compile,
+            "عَدَدٌ 1.5.")
+    _raises(ValueError, "non-empty", tinyvoca_compile, "  ")
+
+
+def test_tinyvoca_chunking_bounded():
+    text = " ".join([_TINYVOCA_TEXT] * 6)
+    r = tinyvoca_compile(text, max_chunk_chars=120)
+    assert r["chunk_count"] > 1
+    assert all(c["chars"] <= 120 for c in r["chunks"])
+    assert sum(c["samples"] for c in r["chunks"]) > 0
+
+
+def test_tinyvoca_good_ships_and_png():
+    result = tinyvoca_check(tinyvoca_plan(
+        _tinyvoca_good_t()))
+    assert result["ok"] is True
+    assert result["warnings"] == 0
+    assert result["tinyvoca_ready"] is True
+    assert result["tinyvoca_verified"] is True
+    assert tinyvoca_png_bytes(
+        _TINYVOCA_TEXT)[:8] == b"\x89PNG\r\n\x1a\n"
+    assert "SHIPS" in tinyvoca_text(
+        tinyvoca_plan(_tinyvoca_good_t()))
+
+
+def test_tinyvoca_thin_diacritics_block():
+    bare = "اللهم اشرح لي صدري ويسر لي امري واحلل عقدة"
+    result = tinyvoca_check(tinyvoca_plan(
+        _tinyvoca_good_t(text=bare, diacritizer=None)))
+    assert {f["code"] for f in result["findings"]} \
+        == {"tinyvoca-thin-diacritics"}
+    assert result["tinyvoca_ready"] is False
+
+
+def test_tinyvoca_licence_wer_reference_block():
+    result = tinyvoca_check(tinyvoca_plan(
+        _tinyvoca_good_t(licence="GPL-3.0")))
+    assert {f["code"] for f in result["findings"]} \
+        == {"tinyvoca-licence"}
+    result = tinyvoca_check(tinyvoca_plan(
+        _tinyvoca_good_t(wer=20.0)))
+    assert {f["code"] for f in result["findings"]} \
+        == {"tinyvoca-wer-high"}
+    result = tinyvoca_check(tinyvoca_plan(
+        _tinyvoca_good_t(replaces_reference=True)))
+    assert {f["code"] for f in result["findings"]} \
+        == {"tinyvoca-replaces-reference"}
+    result = tinyvoca_check(tinyvoca_plan(
+        _tinyvoca_good_t(wer=None)))
+    assert {f["code"] for f in result["findings"]} \
+        == {"tinyvoca-wer-undeclared"}
+    assert result["ok"] is True
+
+
+def test_tinyvoca_tampered_and_undeclared_block():
+    bundle = _tinyvoca_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                               duration_s=99.0)
+    result = tinyvoca_check(tinyvoca_plan(bundle))
+    assert {f["code"] for f in result["findings"]} \
+        == {"tinyvoca-rendered-mismatch"}
+    result = tinyvoca_check(tinyvoca_plan(
+        _tinyvoca_good_t(film={"name": ""})))
+    assert {f["code"] for f in result["findings"]} \
+        == {"tinyvoca-film-undeclared"}
+    failed = tinyvoca_check(tinyvoca_plan(
+        _tinyvoca_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} \
+        == {"tinyvoca-output-failed"}
+
+
+def test_tinyvoca_wired_into_check_report():
+    assert len(TINYVOCA_GUARANTEES) == 6
+    good = {"plan": tinyvoca_plan(_tinyvoca_good_t())}
+    report = check_report(_rel_board(), tinyvoca=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": tinyvoca_plan(
+        _tinyvoca_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), tinyvoca=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "tinyvoca"
+               for f in wired["findings"])
+    assert tinyvoca_report(good["plan"])["by_code"] == {}
+    _raises(ValueError, "tinyvoca must be a dict with a plan",
+            check_report, _rel_board(),
+            tinyvoca={"text": "x"})
+
+
+
 
 
 if __name__ == "__main__":
