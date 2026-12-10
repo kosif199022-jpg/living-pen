@@ -3731,4 +3731,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1082/1082** (was 1072, 10 new; gate-report delegates 84→85, gate-text 75→76), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 4 new leads grep-verified absent (dahuam/screenpilot LOW-MEDIUM; mlnima/computer-use-win-opencv-mcp LOW-MEDIUM; ZSeven-W/openpencil LOW; tridha643/draugh LOW).
+- **Upload:** main web UI 20:42-20:46, HEAD edd747d held 2,036; no 2SV; no API writes: engine 270e5a1+proof 3cf999a+root SKILL 67981de+skill SKILL 1ce2bb9+docs api 2ea1e51+skill refs 62be4cc; HEAD 62be4cc, 2,042 commits, ls-remote verified; coordgrid_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+- **Dev-10min run 80 (2026-12-10 ~20:55 +03, rotation (a) engine + (g) sweep — ALGORITHM-STORYBOARD GATE):**
+- **Slice:** claudiu-deving/workflow-atlas model (MIT per listing, contract only): `algostory_compile` replays compare/swap/write/mark/note steps on the real array — per-frame state/changed cells/inversions/timing, noop/silent/fast-narration/duplicate-label measured, narration coverage + bar-strip PNG/SVG + 6 guarantees + plan/check/report/text/coverage; wired opt-in `algostory`, demo section 121 (bubble [5,2,4,1]->[1,2,4,5] inversions 5->0 SHIPS 0/0; bad GPL+unsorted 2 BLOCKED; warn silent).
+- **Proof:** `film_algostory_report.json` sha256 `ab60acab…` + frames `7602d78a…` + svg `3c15fd01…` + sheet `77f26563…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1092/1092** (was 1082, 10 new; gate-report delegates 85→86, gate-text 76→77), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 3 new leads grep-verified absent (Pawangunjkar/demo-studio-mcp LOW-MEDIUM; ahmedkhaleel2004/gitdiagram LOW; nonuiucode/video-storyboard-mcp LOW).
 - **Upload:** @@UPLOAD@@
