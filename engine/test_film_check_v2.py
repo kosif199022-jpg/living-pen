@@ -17737,6 +17737,221 @@ def test_tinyvoca_wired_into_check_report():
 
 
 
+# --- Metro-ASR Egyptian CTC + language-head gate (2026-12-10) --
+from film_check import (metro_decode_compile,
+                        metro_png_bytes,
+                        metro_plan,
+                        metro_check,
+                        metro_report,
+                        metro_text,
+                        METRO_GUARANTEES)
+
+def _metro_frames(ambiguous=False):
+    blank = "<blank>"
+
+    def fr(**kw):
+        row = {blank: -3.0}
+        row.update(kw)
+        return row
+
+    second = ({"اشرح": -0.75, "اسرح": -0.55}
+              if ambiguous else {"اشرح": -0.25})
+    return [
+        fr(**{"اللهم": -0.2}), fr(**{"اللهم": -0.3}), fr(),
+        fr(**second), fr(**second), fr(),
+        fr(**{"لي": -0.25}), fr(**{"لي": -0.35}), fr(),
+        fr(**{"صدري": -0.3}), fr(**{"صدري": -0.4}), fr(),
+        fr(**{"ok": -0.4}), fr(**{"ok": -0.5}), fr(),
+    ]
+
+
+def _metro_head():
+    return {"name": "dua-eg-5gram", "domain": "dua",
+            "sha256": "a" * 64, "order": 5,
+            "ngrams": {"<s>|اللهم": -0.3,
+                       "اللهم|اشرح": -0.2,
+                       "اللهم|اسرح": -6.0,
+                       "اشرح|لي": -0.4,
+                       "لي|صدري": -0.4,
+                       "صدري|ok": -1.5},
+            "unknown": -8.0}
+
+
+def _metro_previous():
+    return {"name": "general-eg-5gram",
+            "domain": "general",
+            "sha256": "b" * 64, "order": 5}
+
+
+def _metro_good_t(frames=None, rendered=None, **over):
+    frames = _metro_frames() if frames is None else frames
+    bundle = {"film": {"name": "dua-asr"},
+              "licence": "MIT", "wer": 12.0,
+              "frames": frames, "mode": "beam",
+              "beam_width": 8,
+              "language_head": _metro_head(),
+              "previous_head": _metro_previous(),
+              "alpha": 0.5, "beta": 0.0,
+              "frame_seconds": 0.04,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    if rendered is None:
+        try:
+            rendered = metro_decode_compile(
+                bundle["frames"], mode=bundle["mode"],
+                beam_width=bundle["beam_width"],
+                language_head=bundle["language_head"],
+                previous_head=bundle["previous_head"],
+                alpha=bundle["alpha"], beta=bundle["beta"],
+                frame_seconds=bundle["frame_seconds"])
+        except ValueError:
+            rendered = {"stale": True}
+    bundle["rendered"] = rendered
+    return bundle
+
+
+def test_metro_beam_decode_facts():
+    r = metro_decode_compile(_metro_frames(),
+                             language_head=_metro_head(),
+                             previous_head=_metro_previous())
+    assert r["text"] == "اللهم اشرح لي صدري ok"
+    assert r["lm_changed"] is False
+    assert r["token_count"] == 5
+    assert r["arabic_tokens"] == 4 and r["latin_tokens"] == 1
+    assert r["code_switches"] == 1
+    assert r["duration_s"] == 0.6
+    assert r["spans"][1]["start_s"] == 0.12
+    assert r["spans"][1]["end_s"] == 0.2
+    assert r["swap"]["head_changed"] is True
+    assert r["swap"]["acoustic_sha256"] == r["acoustic_sha256"]
+    assert r["weights_embedded"] is False
+    assert len(r["sha256"]) == 64
+
+
+def test_metro_lm_fixes_greedy():
+    frames = _metro_frames(ambiguous=True)
+    greedy = metro_decode_compile(frames, mode="greedy")
+    assert greedy["text"] == "اللهم اسرح لي صدري ok"
+    beam = metro_decode_compile(frames,
+                                language_head=_metro_head())
+    assert beam["text"] == "اللهم اشرح لي صدري ok"
+    assert beam["lm_changed"] is True
+    result = metro_check(metro_plan(
+        _metro_good_t(frames=frames, wer=None)))
+    assert result["ok"] is True
+    assert {f["code"] for f in result["findings"]} == {
+        "metro-lm-changed", "metro-wer-undeclared"}
+
+
+def test_metro_bad_input_raises():
+    _raises(ValueError, "needs a declared",
+            metro_decode_compile, _metro_frames())
+    _raises(ValueError, "at least 3 frames",
+            metro_decode_compile, [{}])
+    _raises(ValueError, "logprob",
+            metro_decode_compile,
+            [{"x": 0.5}] * 3, mode="greedy")
+    _raises(ValueError, "sha256 must be 64",
+            metro_decode_compile, _metro_frames(),
+            language_head={"name": "h", "domain": "d",
+                           "sha256": "zz"})
+    _raises(ValueError, "alpha must be",
+            metro_decode_compile, _metro_frames(),
+            language_head=_metro_head(), alpha=3.0)
+    _raises(ValueError, "unknown mode",
+            metro_decode_compile, _metro_frames(),
+            mode="stream")
+
+
+def test_metro_repeat_needs_blank():
+    blank = "<blank>"
+    frames = [{"لي": -0.2}, {blank: -0.2}, {"لي": -0.2},
+              {blank: -0.2}]
+    r = metro_decode_compile(frames, mode="greedy")
+    assert r["tokens"] == ["لي", "لي"]
+    merged = metro_decode_compile(
+        [{"لي": -0.2}, {"لي": -0.2}, {blank: -0.2}],
+        mode="greedy")
+    assert merged["tokens"] == ["لي"]
+
+
+def test_metro_good_ships_and_png():
+    result = metro_check(metro_plan(_metro_good_t()))
+    assert result["ok"] is True
+    assert result["warnings"] == 0
+    assert result["metro_ready"] is True
+    assert result["metro_verified"] is True
+    assert metro_png_bytes(
+        _metro_frames(),
+        language_head=_metro_head())[:8] == b"\x89PNG\r\n\x1a\n"
+    assert "SHIPS" in metro_text(metro_plan(_metro_good_t()))
+
+
+def test_metro_beam_without_head_blocks():
+    result = metro_check(metro_plan(
+        _metro_good_t(language_head=None,
+                      previous_head=None)))
+    assert "metro-invalid-input" in {
+        f["code"] for f in result["findings"]}
+    assert result["metro_ready"] is False
+
+
+def test_metro_licence_wer_block():
+    result = metro_check(metro_plan(
+        _metro_good_t(licence="GPL-3.0")))
+    assert {f["code"] for f in result["findings"]} == {
+        "metro-licence"}
+    result = metro_check(metro_plan(_metro_good_t(wer=40.0)))
+    assert {f["code"] for f in result["findings"]} == {
+        "metro-wer-high"}
+    result = metro_check(metro_plan(_metro_good_t(wer=24.0)))
+    assert {f["code"] for f in result["findings"]} == {
+        "metro-wer-warn"}
+    assert result["ok"] is True
+
+
+def test_metro_swap_and_unused_head_warn():
+    same = dict(_metro_previous(), sha256="a" * 64)
+    result = metro_check(metro_plan(
+        _metro_good_t(previous_head=same)))
+    assert {f["code"] for f in result["findings"]} == {
+        "metro-swap-same-head"}
+    result = metro_check(metro_plan(
+        _metro_good_t(mode="greedy")))
+    assert {f["code"] for f in result["findings"]} == {
+        "metro-head-unused"}
+
+
+def test_metro_tampered_and_failed_block():
+    bundle = _metro_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                              text="tampered")
+    result = metro_check(metro_plan(bundle))
+    assert {f["code"] for f in result["findings"]} == {
+        "metro-rendered-mismatch"}
+    failed = metro_check(metro_plan(
+        _metro_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == {
+        "metro-output-failed"}
+
+
+def test_metro_wired_into_check_report():
+    assert len(METRO_GUARANTEES) == 6
+    good = {"plan": metro_plan(_metro_good_t())}
+    report = check_report(_rel_board(), metro=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": metro_plan(
+        _metro_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), metro=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "metro"
+               for f in wired["findings"])
+    assert metro_report(good["plan"])["by_code"] == {}
+    _raises(ValueError, "metro must be a dict with a plan",
+            check_report, _rel_board(), metro={"text": "x"})
+
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

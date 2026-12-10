@@ -520,6 +520,13 @@ from film_check import (
     tinyvoca_report,
     tinyvoca_text,
     TINYVOCA_GUARANTEES,
+    metro_decode_compile,
+    metro_png_bytes,
+    metro_plan,
+    metro_check,
+    metro_report,
+    metro_text,
+    METRO_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -14872,6 +14879,104 @@ def _draw_cohere_sheet(good, bad):
 
 
 
+def _metro_frames(ambiguous=False):
+    blank = "<blank>"
+
+    def fr(**kw):
+        row = {blank: -3.0}
+        row.update(kw)
+        return row
+
+    second = ({"اشرح": -0.75, "اسرح": -0.55}
+              if ambiguous else {"اشرح": -0.25})
+    return [
+        fr(**{"اللهم": -0.2}), fr(**{"اللهم": -0.3}), fr(),
+        fr(**second), fr(**second), fr(),
+        fr(**{"لي": -0.25}), fr(**{"لي": -0.35}), fr(),
+        fr(**{"صدري": -0.3}), fr(**{"صدري": -0.4}), fr(),
+        fr(**{"ok": -0.4}), fr(**{"ok": -0.5}), fr(),
+    ]
+
+
+def _metro_head():
+    return {"name": "dua-eg-5gram", "domain": "dua",
+            "sha256": "a" * 64, "order": 5,
+            "ngrams": {"<s>|اللهم": -0.3,
+                       "اللهم|اشرح": -0.2,
+                       "اللهم|اسرح": -6.0,
+                       "اشرح|لي": -0.4,
+                       "لي|صدري": -0.4,
+                       "صدري|ok": -1.5},
+            "unknown": -8.0}
+
+
+def _metro_previous():
+    return {"name": "general-eg-5gram",
+            "domain": "general",
+            "sha256": "b" * 64, "order": 5}
+
+
+def _metro_bundle(frames=None, **over):
+    frames = _metro_frames() if frames is None else frames
+    bundle = {"film": {"name": "dua-asr"},
+              "licence": "MIT", "wer": 12.0,
+              "frames": frames, "mode": "beam",
+              "beam_width": 8,
+              "language_head": _metro_head(),
+              "previous_head": _metro_previous(),
+              "alpha": 0.5, "beta": 0.0,
+              "frame_seconds": 0.04,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = metro_decode_compile(
+            bundle["frames"], mode=bundle["mode"],
+            beam_width=bundle["beam_width"],
+            language_head=bundle["language_head"],
+            previous_head=bundle["previous_head"],
+            alpha=bundle["alpha"], beta=bundle["beta"],
+            frame_seconds=bundle["frame_seconds"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_metro():
+    """Clean Egyptian dua frames, dua head swapped in."""
+    return {"plan": metro_plan(_metro_bundle())}
+
+
+def bad_metro():
+    """Beam without a head, GPL licence, WER 40: blocks."""
+    return {"plan": metro_plan(_metro_bundle(
+        language_head=None, previous_head=None,
+        licence="GPL-3.0", wer=40.0))}
+
+
+def warn_metro():
+    """Ambiguous acoustics: head fixes اسرح, WER missing."""
+    return {"plan": metro_plan(_metro_bundle(
+        frames=_metro_frames(ambiguous=True), wer=None))}
+
+
+def _draw_metro_sheet(good):
+    """Real decode render over the guarantee checklist."""
+    import io
+    strip = Image.open(io.BytesIO(metro_png_bytes(
+        _metro_frames(), language_head=_metro_head(),
+        previous_head=_metro_previous())))
+    width, height = 960, 640
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 440
+    for name, text in METRO_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -21534,6 +21639,69 @@ def main():
         OUT_DIR, "film_tinyvoca_sheet.png")
     tv_sheet_img.save(tv_sheet_path)
     print("tinyvoca sheet:", tv_sheet_path)
+    # Section 104: the Metro-ASR Egyptian CTC gate --
+    # clean dua frames SHIP; beam without a head + GPL +
+    # WER 40 BLOCK; head fixing greedy warns.
+    mt_good = good_metro()
+    mt_bad = bad_metro()
+    mt_warn = warn_metro()
+    print(metro_text(mt_good["plan"]))
+    print()
+    print(metro_text(mt_bad["plan"]))
+    print()
+    print(metro_text(mt_warn["plan"]))
+    print()
+    mt_good_result = metro_check(mt_good["plan"])
+    assert mt_good_result["ok"] is True
+    assert mt_good_result["warnings"] == 0, mt_good_result
+    assert mt_good_result["metro_ready"] is True
+    assert mt_good_result["complete"] is True
+    assert mt_good_result["metro_verified"] is True
+    assert (mt_good_result["coverage"]["total"],
+            mt_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    mt_bad_result = metro_check(mt_bad["plan"])
+    assert mt_bad_result["errors"] == 3, mt_bad_result
+    assert mt_bad_result["metro_ready"] is False
+    mt_warn_result = metro_check(mt_warn["plan"])
+    assert mt_warn_result["ok"] is True
+    assert {f["code"] for f in mt_warn_result["findings"]} \
+        == {"metro-lm-changed", "metro-wer-undeclared"}, \
+        mt_warn_result
+    mt_wired = check_report(board, layers, metro=mt_good)
+    assert mt_wired["passed"] and mt_wired["errors"] == 0
+    mt_wired_bad = check_report(board, layers, metro=mt_bad)
+    assert not mt_wired_bad["passed"] \
+        and mt_wired_bad["errors"] == 3
+    assert all(f["rule"] == "metro"
+               for f in mt_wired_bad["findings"])
+    mt_rendered = mt_good["plan"]["rendered"]
+    print("metro dua: %s (%d tokens, %.2fs, switches %d)"
+          % (mt_rendered["text"], mt_rendered["token_count"],
+             mt_rendered["duration_s"],
+             mt_rendered["code_switches"]))
+    mt_reports = {
+        "good": metro_report(mt_good["plan"]),
+        "bad": metro_report(mt_bad["plan"]),
+        "warn": metro_report(mt_warn["plan"]),
+    }
+    mt_report_path = os.path.join(
+        OUT_DIR, "film_metro_report.json")
+    with open(mt_report_path, "w", encoding="utf-8") as fh:
+        json.dump(mt_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("metro report:", mt_report_path)
+    mt_decode_path = os.path.join(
+        OUT_DIR, "film_metro_decode.json")
+    with open(mt_decode_path, "w", encoding="utf-8") as fh:
+        json.dump(mt_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("metro decode:", mt_decode_path)
+    mt_sheet_img = _draw_metro_sheet(mt_good)
+    mt_sheet_path = os.path.join(
+        OUT_DIR, "film_metro_sheet.png")
+    mt_sheet_img.save(mt_sheet_path)
+    print("metro sheet:", mt_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -21754,7 +21922,10 @@ def main():
                  dc_sheet_path,
                  tv_report_path,
                  tv_request_path,
-                 tv_sheet_path):
+                 tv_sheet_path,
+                 mt_report_path,
+                 mt_decode_path,
+                 mt_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
