@@ -3704,3 +3704,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (paguilar1227/workflow-canvas MIT-per-listing LOW-MEDIUM; lksrz/cnvs-whiteboard-skills licence-to-verify LOW).
 - **Upload:** @@UPLOAD@@
+- **Dev-10min run 76 (2026-12-10 ~20:05 +03, rotation (a) engine + (g) sweep — GRID-OVERLAY INSPECTION GATE):**
+- **Slice:** pica model (licence to verify, contract only): `gridinspect_compile` measures a vector element list against a labelled cell grid (A..T x 1..12), applies #id patches (unknown ids/fields refused), cells spanned, deviation + snap targets, overlaps, occupancy/crowded/empty, coverage, margins, aligned edges, reading order + PNG overlay + SVG labelled + 6 guarantees + plan/check/report/text/coverage; wired opt-in `gridinspect`, demo section 117 (#sun patched to D2 SHIPS 0/0; bad GPL+out-of-canvas 2 BLOCKED; warn off-grid).
+- **Proof:** `film_gridinspect_report.json` sha256 `e83222fe…` + grid `089d26d7…` + svg `f9a12a99…` + sheet `33f1584c…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1057/1057** (was 1047, 10 new; delegate count 82→83), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 3 new leads grep-verified absent (Nishan277/playwright-grid-mcp LOW-MEDIUM; jackspooner/agentcanvas MIT-per-listing LOW-MEDIUM; sshwarts/napkin LOW).
+- **Upload:** @@UPLOAD@@
