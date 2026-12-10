@@ -884,6 +884,17 @@ from film_check import (
     lookspring_report,
     lookspring_text,
     LOOKSPRING_GUARANTEES,
+    clickcluster_compile,
+    clickcluster_at,
+    clickcluster_png_bytes,
+    clickcluster_svg_text,
+    clickcluster_chapters_text,
+    clickcluster_manifest_text,
+    clickcluster_plan,
+    clickcluster_check,
+    clickcluster_report,
+    clickcluster_text,
+    CLICKCLUSTER_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -18763,6 +18774,123 @@ def _draw_lookspring_sheet(good):
     return img
 
 
+def _clickcluster_events_demo():
+    rows = [
+        (0.0, 420, 340, "move", "start"),
+        (0.8, 420, 340, "click", "open"),
+        (1.6, 455, 355, "click", "peek"),
+        (2.6, 900, 420, "move", ""),
+        (3.2, 1180, 430, "click", "build"),
+        (3.9, 1210, 445, "click", "build"),
+        (4.6, 1155, 415, "click", "build"),
+        (6.0, 1000, 600, "move", ""),
+        (7.6, 700, 700, "click", "again"),
+        (8.0, 725, 712, "click", "again"),
+        (8.4, 680, 688, "click", "again"),
+        (9.6, 1200, 720, "move", ""),
+        (10.2, 1350, 720, "key", "type"),
+        (10.45, 1350, 720, "key", "type"),
+        (10.7, 1350, 720, "key", "type"),
+        (10.95, 1350, 720, "key", "type"),
+        (11.2, 1350, 720, "key", "type"),
+        (12.6, 1350, 720, "scroll", "scroll"),
+        (13.4, 960, 540, "move", "")]
+    return [{"t_s": t, "x": x, "y": y, "kind": kind,
+             "label": label}
+            for t, x, y, kind, label in rows]
+
+
+def _clickcluster_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 4.7,
+         "text": "open the dawn board"},
+        {"start_s": 4.7, "end_s": 9.4,
+         "text": "cluster clicks zoom in"},
+        {"start_s": 9.4, "end_s": 14,
+         "text": "typing then scroll out"}]
+
+
+def _clickcluster_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT",
+              "title": "dawn-demo",
+              "events": _clickcluster_events_demo(),
+              "duration_s": 14.0, "fps": 30,
+              "width": 1920, "height": 1080,
+              "zoom": 1.9, "max_zoom": 4.0,
+              "cluster_clicks": 3,
+              "cluster_window_s": 4.5,
+              "cluster_radius_px": None,
+              "cooldown_s": 2.0, "hold_s": 2.5,
+              "typing_burst_keys": 5,
+              "typing_gap_s": 0.6,
+              "stiffness": 28.0, "damping_ratio": 1.0,
+              "captions": _clickcluster_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = clickcluster_compile(
+            bundle["title"], bundle["events"],
+            bundle["duration_s"],
+            fps=bundle["fps"], width=bundle["width"],
+            height=bundle["height"], zoom=bundle["zoom"],
+            max_zoom=bundle["max_zoom"],
+            cluster_clicks=bundle["cluster_clicks"],
+            cluster_window_s=bundle["cluster_window_s"],
+            cluster_radius_px=bundle["cluster_radius_px"],
+            cooldown_s=bundle["cooldown_s"],
+            hold_s=bundle["hold_s"],
+            typing_burst_keys=bundle["typing_burst_keys"],
+            typing_gap_s=bundle["typing_gap_s"],
+            stiffness=bundle["stiffness"],
+            damping_ratio=bundle["damping_ratio"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_clickcluster():
+    return {"plan": clickcluster_plan(
+        _clickcluster_bundle())}
+
+
+def bad_clickcluster():
+    events = _clickcluster_events_demo()
+    events.insert(18, {
+        "t_s": 13.0, "x": 2100, "y": 540,
+        "kind": "click", "label": "off-frame"})
+    return {"plan": clickcluster_plan(
+        _clickcluster_bundle(
+            licence="GPL-3.0", events=events))}
+
+
+def warn_clickcluster():
+    events = _clickcluster_events_demo()
+    for ev in events:
+        ev["label"] = ""
+    return {"plan": clickcluster_plan(
+        _clickcluster_bundle(events=events))}
+
+
+def _draw_clickcluster_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(clickcluster_png_bytes(
+        "dawn-demo", _clickcluster_events_demo(), 14.0,
+        captions=_clickcluster_captions_demo())))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in CLICKCLUSTER_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -26116,7 +26244,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 108
+    assert _fc_src.count("return _gate_report(") == 109
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -26376,7 +26504,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 99
+    assert _gt_src.count("return _gate_text(") == 100
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -26664,7 +26792,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 87
+    assert _gp_src.count("return _gate_plan(") == 88
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -27066,7 +27194,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 87
+    assert _gc_src.count("return _gate_check(") == 88
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -27478,8 +27606,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 79
-    assert _ga_src.count("errors_first=True") == 39
+    assert _ga_src.count("return _gate_apply_accepted(") == 80
+    assert _ga_src.count("errors_first=True") == 40
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -27930,7 +28058,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 87
+    assert _ge_src.count("return _gate_evaluate(") == 88
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -28299,6 +28427,88 @@ def main():
         OUT_DIR, "film_lookspring_sheet.png")
     ls_sheet_img.save(ls_sheet_path)
     print("lookspring sheet:", ls_sheet_path)
+    # 148. Booya click-cluster/cooldown zoom gate:
+    # threshold-only trigger, cooldown suppression,
+    # typing burst, scroll zoom-out.
+    cc_good = good_clickcluster()
+    cc_bad = bad_clickcluster()
+    cc_warn = warn_clickcluster()
+    for label, bundle in (("good", cc_good),
+                          ("bad", cc_bad),
+                          ("warn", cc_warn)):
+        print("clickcluster", label,
+              clickcluster_text(
+                  bundle["plan"]).splitlines()[0])
+    assert clickcluster_check(cc_good["plan"])["ok"]
+    assert clickcluster_check(
+        cc_good["plan"])["warnings"] == 0
+    assert clickcluster_check(cc_bad["plan"])["errors"] == 2
+    assert clickcluster_check(cc_warn["plan"])["ok"]
+    cc_rendered = cc_good["plan"]["rendered"]
+    assert cc_rendered["stats"]["events"] == 19
+    assert cc_rendered["stats"]["clicks"] == 8
+    assert cc_rendered["stats"]["frames"] == 420
+    assert cc_rendered["stats"]["episodes"] == 2
+    assert cc_rendered["stats"]["cluster_triggers"] == 1
+    assert cc_rendered["stats"]["typing_triggers"] == 1
+    assert cc_rendered["stats"]["suppressed"] == 1
+    assert cc_rendered["stats"]["ignored_clicks"] == 2
+    assert cc_rendered["stats"]["scroll_zoomouts"] == 1
+    assert cc_rendered["stats"]["containment"] == 1.0
+    assert cc_rendered["stats"]["clamped_frames"] == 0
+    assert cc_rendered["stats"]["caption_coverage"] == 1.0
+    cc_at = clickcluster_at(
+        "dawn-demo", _clickcluster_events_demo(), 14.0, 6.0,
+        captions=_clickcluster_captions_demo())
+    assert cc_at["frame"] == 180
+    assert cc_at["in_episode"]
+    assert cc_at["episode_id"] == "ep-1"
+    cc_reports = {
+        "good": clickcluster_report(cc_good["plan"]),
+        "bad": clickcluster_report(cc_bad["plan"]),
+        "warn": clickcluster_report(cc_warn["plan"]),
+        "at_6_0": cc_at,
+    }
+    cc_report_path = os.path.join(
+        OUT_DIR, "film_clickcluster_report.json")
+    with open(cc_report_path, "w", encoding="utf-8") as fh:
+        json.dump(cc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("clickcluster report:", cc_report_path)
+    cc_demo_path = os.path.join(
+        OUT_DIR, "film_clickcluster_demo.json")
+    with open(cc_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(cc_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("clickcluster demo:", cc_demo_path)
+    cc_svg_path = os.path.join(
+        OUT_DIR, "film_clickcluster_dawn.svg")
+    with open(cc_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(clickcluster_svg_text(
+            "dawn-demo", _clickcluster_events_demo(), 14.0,
+            captions=_clickcluster_captions_demo()))
+    print("clickcluster svg:", cc_svg_path)
+    cc_chapters_path = os.path.join(
+        OUT_DIR, "film_clickcluster_chapters.txt")
+    with open(cc_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(clickcluster_chapters_text(
+            "dawn-demo", _clickcluster_events_demo(), 14.0,
+            captions=_clickcluster_captions_demo()))
+    print("clickcluster chapters:", cc_chapters_path)
+    cc_manifest_path = os.path.join(
+        OUT_DIR, "film_clickcluster_manifest.txt")
+    with open(cc_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(clickcluster_manifest_text(
+            "dawn-demo", _clickcluster_events_demo(), 14.0,
+            captions=_clickcluster_captions_demo()))
+    print("clickcluster manifest:", cc_manifest_path)
+    cc_sheet_img = _draw_clickcluster_sheet(cc_good)
+    cc_sheet_path = os.path.join(
+        OUT_DIR, "film_clickcluster_sheet.png")
+    cc_sheet_img.save(cc_sheet_path)
+    print("clickcluster sheet:", cc_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
