@@ -19681,9 +19681,9 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 86
+    assert src.count("return _gate_report(") == 87
     assert src.count('by_code[f["code"]]') == 1
-    assert src.count("\n") < 55000  # algostory gate growth
+    assert src.count("\n") < 56000  # liveboard gate growth
 
 
 def test_gate_report_deadcode_clean():
@@ -20719,7 +20719,7 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 77
+    assert src.count("return _gate_text(") == 78
     assert src.count('result[kind + "_ready"]') == 1
     assert src.count("\n") < 55000  # audit-78 shrink kept, gate growth since
 
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 77
+    assert src.count("return _gate_text(") == 78
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,226 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 77
-    assert src.count("return _gate_report(") == 86
+    assert src.count("return _gate_text(") == 78
+    assert src.count("return _gate_report(") == 87
+
+
+from film_check import (liveboard_compile,
+                        liveboard_png_bytes,
+                        liveboard_svg_text,
+                        liveboard_plan,
+                        liveboard_check,
+                        liveboard_report,
+                        liveboard_text)
+
+
+def _liveboard_people_t():
+    return [{"id": "pen", "name": "Pen",
+             "cursor": {"x": 300, "y": 200}},
+            {"id": "rose", "name": "Rose",
+             "cursor": {"x": 800, "y": 420}}]
+
+
+def _liveboard_ops_t():
+    return [
+        {"id": "o3", "actor": "rose", "seq": 1, "lamport": 3,
+         "op": "add", "base_version": 0,
+         "element": {"id": "note", "kind": "note",
+                     "x": 700, "y": 380, "w": 260, "h": 120,
+                     "text": "dawn note"}},
+        {"id": "o1", "actor": "pen", "seq": 1, "lamport": 1,
+         "op": "add", "base_version": 0,
+         "element": {"id": "title", "kind": "text",
+                     "x": 80, "y": 60, "w": 520, "h": 80,
+                     "text": "Dawn board"}},
+        {"id": "o2", "actor": "pen", "seq": 2, "lamport": 2,
+         "op": "add", "base_version": 0,
+         "element": {"id": "sun", "kind": "rect",
+                     "x": 180, "y": 220, "w": 220, "h": 220,
+                     "text": "sun"}},
+        {"id": "o4", "actor": "rose", "seq": 2, "lamport": 4,
+         "op": "move", "base_version": 1,
+         "element": {"id": "sun", "kind": "rect",
+                     "x": 260, "y": 200, "w": 220, "h": 220,
+                     "text": "sun"}},
+        {"id": "o5", "actor": "pen", "seq": 3, "lamport": 5,
+         "op": "update", "base_version": 1,
+         "element": {"id": "title", "kind": "text",
+                     "x": 80, "y": 60, "w": 520, "h": 80,
+                     "text": "Dawn board v2"}}]
+
+
+def _liveboard_good_t(**over):
+    bundle = {"film": {"name": "dawn-board"},
+              "licence": "MIT", "title": "dawn-board",
+              "participants": _liveboard_people_t(),
+              "ops": _liveboard_ops_t(),
+              "width": 1280, "height": 720,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = liveboard_compile(
+            bundle["title"], bundle["participants"],
+            bundle["ops"], bundle["width"],
+            bundle["height"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_liveboard_converges_any_arrival_order():
+    req = liveboard_compile("dawn-board",
+                            _liveboard_people_t(),
+                            _liveboard_ops_t(), 1280, 720)
+    assert [a["id"] for a in req["applied"]] == [
+        "o1", "o2", "o3", "o4", "o5"]
+    assert req["stats"]["elements"] == 3
+    sun = [e for e in req["elements"]
+           if e["id"] == "sun"][0]
+    assert (sun["x"], sun["version"]) == (260.0, 2)
+    shuffled = list(reversed(_liveboard_ops_t()))
+    assert req["sha256"] == liveboard_compile(
+        "dawn-board", _liveboard_people_t(), shuffled,
+        1280, 720)["sha256"]
+
+
+def test_liveboard_duplicate_op_applied_once():
+    ops = _liveboard_ops_t()
+    ops.append(dict(ops[1]))
+    req = liveboard_compile("dawn-board",
+                            _liveboard_people_t(), ops,
+                            1280, 720)
+    assert req["stats"]["duplicate_ops"] == ["o1"]
+    assert req["stats"]["ops_applied"] == 5
+
+
+def test_liveboard_conflict_and_post_delete_measured():
+    ops = _liveboard_ops_t() + [
+        {"id": "o6", "actor": "rose", "seq": 3, "lamport": 6,
+         "op": "update", "base_version": 1,
+         "element": {"id": "title", "kind": "text",
+                     "x": 80, "y": 60, "w": 520, "h": 80,
+                     "text": "stale write"}},
+        {"id": "o7", "actor": "pen", "seq": 4, "lamport": 7,
+         "op": "delete", "base_version": 3,
+         "element": {"id": "note", "kind": "note"}},
+        {"id": "o8", "actor": "rose", "seq": 4, "lamport": 8,
+         "op": "update", "base_version": 2,
+         "element": {"id": "note", "kind": "note",
+                     "x": 700, "y": 380, "w": 260, "h": 120,
+                     "text": "ghost"}}]
+    req = liveboard_compile("dawn-board",
+                            _liveboard_people_t(), ops,
+                            1280, 720)
+    assert req["stats"]["conflicts"] == ["o6"]
+    assert req["stats"]["post_delete_writes"] == ["o8"]
+    assert req["tombstones"] == ["note"]
+
+
+def test_liveboard_invalid_inputs_raise():
+    people, ops = _liveboard_people_t(), _liveboard_ops_t()
+    for bad in (
+            ("", people, ops),
+            ("t", [], ops),
+            ("t", people, []),
+            ("t", people, [dict(ops[0], actor="ghost")]),
+            ("t", people, [dict(ops[0], op="paint")]),
+            ("t", people, [dict(ops[0], lamport=-1)]),
+            ("t", people + people[:1], ops)):
+        try:
+            liveboard_compile(*bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad)
+
+
+def test_liveboard_png_svg_render():
+    png = liveboard_png_bytes("dawn-board",
+                              _liveboard_people_t(),
+                              _liveboard_ops_t(), 1280, 720)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = liveboard_svg_text("dawn-board",
+                             _liveboard_people_t(),
+                             _liveboard_ops_t(), 1280, 720)
+    assert svg.startswith("<svg")
+    assert "3 elements" in svg and "Pen" in svg
+
+
+def test_liveboard_good_plan_ships():
+    check = liveboard_check(
+        liveboard_plan(_liveboard_good_t()))
+    assert check["ok"] and check["errors"] == 0
+    assert check["warnings"] == 0
+    assert check["liveboard_ready"]
+    assert check["coverage"]["enforced"] == 6
+
+
+def test_liveboard_bad_blocks_two():
+    ops = _liveboard_ops_t() + [
+        {"id": "d1", "actor": "pen", "seq": 9, "lamport": 9,
+         "op": "delete", "base_version": 2,
+         "element": {"id": "title", "kind": "text"}},
+        {"id": "d2", "actor": "rose", "seq": 9, "lamport": 10,
+         "op": "delete", "base_version": 2,
+         "element": {"id": "sun", "kind": "rect"}},
+        {"id": "d3", "actor": "pen", "seq": 10, "lamport": 11,
+         "op": "delete", "base_version": 1,
+         "element": {"id": "note", "kind": "note"}}]
+    check = liveboard_check(liveboard_plan(
+        _liveboard_good_t(licence="GPL-3.0", ops=ops)))
+    assert check["errors"] == 2
+    codes = {f["code"] for f in check["findings"]}
+    assert codes == {"liveboard-licence",
+                     "liveboard-empty-board"}
+
+
+def test_liveboard_warn_idle_ships():
+    people = _liveboard_people_t() + [
+        {"id": "guest", "name": "Guest",
+         "cursor": {"x": 100, "y": 600}}]
+    check = liveboard_check(liveboard_plan(
+        _liveboard_good_t(participants=people)))
+    assert check["ok"] and check["warnings"] == 1
+    assert check["findings"][0]["code"] == "liveboard-idle"
+
+
+def test_liveboard_post_delete_blocks():
+    ops = _liveboard_ops_t() + [
+        {"id": "o7", "actor": "pen", "seq": 4, "lamport": 7,
+         "op": "delete", "base_version": 1,
+         "element": {"id": "note", "kind": "note"}},
+        {"id": "o8", "actor": "rose", "seq": 4, "lamport": 8,
+         "op": "update", "base_version": 2,
+         "element": {"id": "note", "kind": "note",
+                     "x": 700, "y": 380, "w": 260, "h": 120,
+                     "text": "ghost"}}]
+    check = liveboard_check(liveboard_plan(
+        _liveboard_good_t(ops=ops)))
+    assert not check["ok"]
+    assert "liveboard-post-delete" in {
+        f["code"] for f in check["findings"]}
+
+
+def test_liveboard_tamper_and_wiring():
+    tampered = _liveboard_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = liveboard_check(liveboard_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "liveboard-rendered-mismatch")
+    report = liveboard_report(
+        liveboard_plan(_liveboard_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("liveboard:")
+    import film_check as fc
+    assert "liveboard_compile" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "liveboard=liveboard" in src
+    assert src.count("return _gate_text(") == 78
+    assert src.count("return _gate_report(") == 87
+
 
 
 if __name__ == "__main__":

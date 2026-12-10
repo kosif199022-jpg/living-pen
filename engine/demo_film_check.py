@@ -647,6 +647,14 @@ from film_check import (
     algostory_report,
     algostory_text,
     ALGOSTORY_GUARANTEES,
+    liveboard_compile,
+    liveboard_png_bytes,
+    liveboard_svg_text,
+    liveboard_plan,
+    liveboard_check,
+    liveboard_report,
+    liveboard_text,
+    LIVEBOARD_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -16396,6 +16404,105 @@ def _draw_algostory_sheet(good):
     return img
 
 
+def _liveboard_people_demo():
+    return [{"id": "pen", "name": "Pen",
+             "cursor": {"x": 300, "y": 200}},
+            {"id": "rose", "name": "Rose",
+             "cursor": {"x": 800, "y": 420}}]
+
+
+def _liveboard_ops_demo():
+    return [
+        {"id": "o3", "actor": "rose", "seq": 1, "lamport": 3,
+         "op": "add", "base_version": 0,
+         "element": {"id": "note", "kind": "note",
+                     "x": 700, "y": 380, "w": 260, "h": 120,
+                     "text": "dawn note"}},
+        {"id": "o1", "actor": "pen", "seq": 1, "lamport": 1,
+         "op": "add", "base_version": 0,
+         "element": {"id": "title", "kind": "text",
+                     "x": 80, "y": 60, "w": 520, "h": 80,
+                     "text": "Dawn board"}},
+        {"id": "o2", "actor": "pen", "seq": 2, "lamport": 2,
+         "op": "add", "base_version": 0,
+         "element": {"id": "sun", "kind": "rect",
+                     "x": 180, "y": 220, "w": 220, "h": 220,
+                     "text": "sun"}},
+        {"id": "o4", "actor": "rose", "seq": 2, "lamport": 4,
+         "op": "move", "base_version": 1,
+         "element": {"id": "sun", "kind": "rect",
+                     "x": 260, "y": 200, "w": 220, "h": 220,
+                     "text": "sun"}},
+        {"id": "o5", "actor": "pen", "seq": 3, "lamport": 5,
+         "op": "update", "base_version": 1,
+         "element": {"id": "title", "kind": "text",
+                     "x": 80, "y": 60, "w": 520, "h": 80,
+                     "text": "Dawn board v2"}}]
+
+
+def _liveboard_bundle(**over):
+    bundle = {"film": {"name": "dawn-board"},
+              "licence": "MIT", "title": "dawn-board",
+              "participants": _liveboard_people_demo(),
+              "ops": _liveboard_ops_demo(),
+              "width": 1280, "height": 720,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = liveboard_compile(
+            bundle["title"], bundle["participants"],
+            bundle["ops"], bundle["width"],
+            bundle["height"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_liveboard():
+    return {"plan": liveboard_plan(_liveboard_bundle())}
+
+
+def bad_liveboard():
+    ops = _liveboard_ops_demo() + [
+        {"id": "d1", "actor": "pen", "seq": 9, "lamport": 9,
+         "op": "delete", "base_version": 2,
+         "element": {"id": "title", "kind": "text"}},
+        {"id": "d2", "actor": "rose", "seq": 9, "lamport": 10,
+         "op": "delete", "base_version": 2,
+         "element": {"id": "sun", "kind": "rect"}},
+        {"id": "d3", "actor": "pen", "seq": 10, "lamport": 11,
+         "op": "delete", "base_version": 1,
+         "element": {"id": "note", "kind": "note"}}]
+    return {"plan": liveboard_plan(_liveboard_bundle(
+        licence="GPL-3.0", ops=ops))}
+
+
+def warn_liveboard():
+    people = _liveboard_people_demo() + [
+        {"id": "guest", "name": "Guest",
+         "cursor": {"x": 100, "y": 600}}]
+    return {"plan": liveboard_plan(
+        _liveboard_bundle(participants=people))}
+
+
+def _draw_liveboard_sheet(good):
+    """Converged board sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(liveboard_png_bytes(
+        "dawn-board", _liveboard_people_demo(),
+        _liveboard_ops_demo(), 1280, 720)))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in LIVEBOARD_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -23749,7 +23856,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 86
+    assert _fc_src.count("return _gate_report(") == 87
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -24009,7 +24116,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 77
+    assert _gt_src.count("return _gate_text(") == 78
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -24127,6 +24234,53 @@ def main():
         OUT_DIR, "film_algostory_sheet.png")
     as_sheet_img.save(as_sheet_path)
     print("algostory sheet:", as_sheet_path)
+    # 122. Live shared-board gate: op log converges.
+    lb_good = good_liveboard()
+    lb_bad = bad_liveboard()
+    lb_warn = warn_liveboard()
+    for label, bundle in (("good", lb_good),
+                          ("bad", lb_bad),
+                          ("warn", lb_warn)):
+        print("liveboard", label,
+              liveboard_text(bundle["plan"]).splitlines()[0])
+    assert liveboard_check(lb_good["plan"])["ok"]
+    assert liveboard_check(lb_good["plan"])["warnings"] == 0
+    assert liveboard_check(lb_bad["plan"])["errors"] == 2
+    assert liveboard_check(lb_warn["plan"])["ok"]
+    lb_rendered = lb_good["plan"]["rendered"]
+    assert lb_rendered["stats"]["elements"] == 3
+    assert lb_rendered["stats"]["ops_applied"] == 5
+    assert [a["id"] for a in lb_rendered["applied"]] == [
+        "o1", "o2", "o3", "o4", "o5"]
+    lb_reports = {
+        "good": liveboard_report(lb_good["plan"]),
+        "bad": liveboard_report(lb_bad["plan"]),
+        "warn": liveboard_report(lb_warn["plan"]),
+    }
+    lb_report_path = os.path.join(
+        OUT_DIR, "film_liveboard_report.json")
+    with open(lb_report_path, "w", encoding="utf-8") as fh:
+        json.dump(lb_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("liveboard report:", lb_report_path)
+    lb_board_path = os.path.join(
+        OUT_DIR, "film_liveboard_board.json")
+    with open(lb_board_path, "w", encoding="utf-8") as fh:
+        json.dump(lb_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("liveboard board:", lb_board_path)
+    lb_svg_path = os.path.join(
+        OUT_DIR, "film_liveboard_dawn.svg")
+    with open(lb_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(liveboard_svg_text(
+            "dawn-board", _liveboard_people_demo(),
+            _liveboard_ops_demo(), 1280, 720))
+    print("liveboard svg:", lb_svg_path)
+    lb_sheet_img = _draw_liveboard_sheet(lb_good)
+    lb_sheet_path = os.path.join(
+        OUT_DIR, "film_liveboard_sheet.png")
+    lb_sheet_img.save(lb_sheet_path)
+    print("liveboard sheet:", lb_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
