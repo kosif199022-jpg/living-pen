@@ -818,6 +818,17 @@ from film_check import (
     clickblock_report,
     clickblock_text,
     CLICKBLOCK_GUARANTEES,
+    springseg_compile,
+    springseg_at,
+    springseg_png_bytes,
+    springseg_svg_text,
+    springseg_chapters_text,
+    springseg_manifest_text,
+    springseg_plan,
+    springseg_check,
+    springseg_report,
+    springseg_text,
+    SPRINGSEG_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -18083,6 +18094,106 @@ def _draw_clickblock_sheet(good):
     return img
 
 
+def _springseg_segments_demo():
+    return [
+        {"start_s": 1.2, "end_s": 3.4,
+         "centre": [710, 310], "scale": 2.0,
+         "label": "search"},
+        {"start_s": 3.5, "end_s": 5.0,
+         "centre": [730, 320], "scale": 2.1,
+         "label": "search"},
+        {"start_s": 6.0, "end_s": 8.5,
+         "centre": [785, 680], "scale": 2.2,
+         "label": "caption"},
+        {"start_s": 10.0, "end_s": 12.4,
+         "centre": [1410, 810], "scale": 1.8,
+         "label": "export"},
+        {"start_s": 12.5, "end_s": 13.2,
+         "centre": [1420, 815], "scale": 1.85,
+         "label": "export"}]
+
+
+def _springseg_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 4.5,
+         "text": "open the dawn panel"},
+        {"start_s": 4.5, "end_s": 9,
+         "text": "type the caption text"},
+        {"start_s": 9, "end_s": 14,
+         "text": "publish the reel now"}]
+
+
+def _springseg_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT",
+              "title": "dawn-demo",
+              "segments": _springseg_segments_demo(),
+              "duration_s": 14.0, "fps": 30,
+              "width": 1920, "height": 1080,
+              "merge_gap_s": 0.3, "merge_dist": 260,
+              "scale_tol": 0.25, "stiffness": 90,
+              "damping_ratio": 1.0,
+              "min_zoom": 1.15, "max_zoom": 2.6,
+              "captions": _springseg_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = springseg_compile(
+            bundle["title"], bundle["segments"],
+            bundle["duration_s"], fps=bundle["fps"],
+            width=bundle["width"], height=bundle["height"],
+            merge_gap_s=bundle["merge_gap_s"],
+            merge_dist=bundle["merge_dist"],
+            scale_tol=bundle["scale_tol"],
+            stiffness=bundle["stiffness"],
+            damping_ratio=bundle["damping_ratio"],
+            min_zoom=bundle["min_zoom"],
+            max_zoom=bundle["max_zoom"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_springseg():
+    return {"plan": springseg_plan(_springseg_bundle())}
+
+
+def bad_springseg():
+    segments = _springseg_segments_demo() + [
+        {"start_s": 13.4, "end_s": 13.9,
+         "centre": [2400, 300], "scale": 2.0,
+         "label": "offscreen"}]
+    return {"plan": springseg_plan(_springseg_bundle(
+        licence="GPL-3.0", segments=segments))}
+
+
+def warn_springseg():
+    segments = _springseg_segments_demo()
+    for segment in segments:
+        segment["label"] = ""
+    return {"plan": springseg_plan(
+        _springseg_bundle(segments=segments))}
+
+
+def _draw_springseg_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(springseg_png_bytes(
+        "dawn-demo", _springseg_segments_demo(), 14.0,
+        captions=_springseg_captions_demo())))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SPRINGSEG_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -25436,7 +25547,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 102
+    assert _fc_src.count("return _gate_report(") == 103
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -25696,7 +25807,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 93
+    assert _gt_src.count("return _gate_text(") == 94
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -25984,7 +26095,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 81
+    assert _gp_src.count("return _gate_plan(") == 82
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -26386,7 +26497,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 81
+    assert _gc_src.count("return _gate_check(") == 82
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -26798,8 +26909,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 73
-    assert _ga_src.count("errors_first=True") == 33
+    assert _ga_src.count("return _gate_apply_accepted(") == 74
+    assert _ga_src.count("errors_first=True") == 34
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -27089,6 +27200,81 @@ def main():
         OUT_DIR, "film_clickblock_sheet.png")
     cb_sheet_img.save(cb_sheet_path)
     print("clickblock sheet:", cb_sheet_path)
+    # 141. velvet-cast spring-segment merge gate.
+    ss_good = good_springseg()
+    ss_bad = bad_springseg()
+    ss_warn = warn_springseg()
+    for label, bundle in (("good", ss_good),
+                          ("bad", ss_bad),
+                          ("warn", ss_warn)):
+        print("springseg", label,
+              springseg_text(bundle["plan"]).splitlines()[0])
+    assert springseg_check(ss_good["plan"])["ok"]
+    assert springseg_check(ss_good["plan"])["warnings"] == 0
+    assert springseg_check(ss_bad["plan"])["errors"] == 2
+    assert springseg_check(ss_warn["plan"])["ok"]
+    ss_rendered = ss_good["plan"]["rendered"]
+    assert ss_rendered["stats"]["raw_segments"] == 5
+    assert ss_rendered["stats"]["segments"] == 3
+    assert ss_rendered["stats"]["merged"] == 2
+    assert ss_rendered["stats"]["adjacent"] == 2
+    assert ss_rendered["stats"]["frames"] == 420
+    assert ss_rendered["stats"]["containment"] == 1.0
+    assert ss_rendered["stats"]["caption_coverage"] == 1.0
+    assert ss_rendered["stats"]["overshoot_pct"] == 0.0
+    assert ss_rendered["stats"]["settle_max_s"] < 1.0
+    ss_at = springseg_at(
+        "dawn-demo", _springseg_segments_demo(), 14.0, 7.0,
+        captions=_springseg_captions_demo())
+    assert ss_at["frame"] == 210
+    assert ss_at["segment"] == "seg-2"
+    assert ss_at["labels"] == ["caption"]
+    ss_reports = {
+        "good": springseg_report(ss_good["plan"]),
+        "bad": springseg_report(ss_bad["plan"]),
+        "warn": springseg_report(ss_warn["plan"]),
+        "at_7_0": ss_at,
+    }
+    ss_report_path = os.path.join(
+        OUT_DIR, "film_springseg_report.json")
+    with open(ss_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ss_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("springseg report:", ss_report_path)
+    ss_demo_path = os.path.join(
+        OUT_DIR, "film_springseg_demo.json")
+    with open(ss_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(ss_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("springseg demo:", ss_demo_path)
+    ss_svg_path = os.path.join(
+        OUT_DIR, "film_springseg_dawn.svg")
+    with open(ss_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(springseg_svg_text(
+            "dawn-demo", _springseg_segments_demo(), 14.0,
+            captions=_springseg_captions_demo()))
+    print("springseg svg:", ss_svg_path)
+    ss_chapters_path = os.path.join(
+        OUT_DIR, "film_springseg_chapters.txt")
+    with open(ss_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(springseg_chapters_text(
+            "dawn-demo", _springseg_segments_demo(), 14.0,
+            captions=_springseg_captions_demo()))
+    print("springseg chapters:", ss_chapters_path)
+    ss_manifest_path = os.path.join(
+        OUT_DIR, "film_springseg_manifest.txt")
+    with open(ss_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(springseg_manifest_text(
+            "dawn-demo", _springseg_segments_demo(), 14.0,
+            captions=_springseg_captions_demo()))
+    print("springseg manifest:", ss_manifest_path)
+    ss_sheet_img = _draw_springseg_sheet(ss_good)
+    ss_sheet_path = os.path.join(
+        OUT_DIR, "film_springseg_sheet.png")
+    ss_sheet_img.save(ss_sheet_path)
+    print("springseg sheet:", ss_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

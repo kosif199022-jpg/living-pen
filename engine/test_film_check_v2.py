@@ -19681,9 +19681,9 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 102
+    assert src.count("return _gate_report(") == 103
     assert src.count('by_code[f["code"]]') == 1
-    assert src.count("\n") < 64000  # vertfilm gate growth
+    assert src.count("\n") < 65000  # vertfilm gate growth
 
 
 def test_gate_report_deadcode_clean():
@@ -20719,9 +20719,9 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 93
+    assert src.count("return _gate_text(") == 94
     assert src.count('result[kind + "_ready"]') == 1
-    assert src.count("\n") < 64000  # demostudio gate growth
+    assert src.count("\n") < 65000  # demostudio gate growth
 
 
 def test_gate_text_deadcode_clean():
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 93
+    assert src.count("return _gate_text(") == 94
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,8 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
 
 
 from film_check import (liveboard_compile,
@@ -21347,8 +21347,8 @@ def test_liveboard_tamper_and_wiring():
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "liveboard=liveboard" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
 
 
 
@@ -21550,8 +21550,8 @@ def test_vertfilm_tamper_and_wiring():
     assert "vertfilm_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "vertfilm=vertfilm" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
 
 
 
@@ -21767,8 +21767,8 @@ def test_demostudio_tamper_and_wiring():
     assert "demostudio_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demostudio=demostudio" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
 
 
 # --- audit run 84: gate *_plan collapse ---------------------------
@@ -21820,9 +21820,9 @@ def test_gate_plan_demostudio_exact_equivalence():
 def test_gate_plan_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 81
+    assert src.count("return _gate_plan(") == 82
     assert src.count('kind + "_ready":') == 2
-    assert src.count("\n") < 64000
+    assert src.count("\n") < 65000
 
 
 def test_gate_plan_deadcode_clean():
@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1471
+    assert audit["top_level_defs"] == 1488
 
 
 
@@ -22084,9 +22084,9 @@ def test_animatic_tamper_and_wiring():
     assert "animatic_seek" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "animatic=animatic" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
-    assert src.count("return _gate_plan(") == 81
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
+    assert src.count("return _gate_plan(") == 82
 
 
 from film_check import (aidemo_compile,
@@ -22295,9 +22295,9 @@ def test_aidemo_tamper_and_wiring():
     assert "aidemo_cursor_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "aidemo=aidemo" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
-    assert src.count("return _gate_plan(") == 81
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
+    assert src.count("return _gate_plan(") == 82
 
 
 
@@ -22524,9 +22524,9 @@ def test_demoreel_tamper_and_wiring():
     assert "demoreel_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demoreel=demoreel" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
-    assert src.count("return _gate_plan(") == 81
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
+    assert src.count("return _gate_plan(") == 82
 
 
 from film_check import (autokast_compile,
@@ -22727,9 +22727,9 @@ def test_autokast_tamper_and_wiring():
     assert "autokast_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "autokast=autokast" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
-    assert src.count("return _gate_plan(") == 81
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
+    assert src.count("return _gate_plan(") == 82
 
 
 from film_check import (openscreen_compile,
@@ -22968,9 +22968,9 @@ def test_openscreen_tamper_and_wiring():
     assert "openscreen_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "openscreen=openscreen" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
-    assert src.count("return _gate_plan(") == 81
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
+    assert src.count("return _gate_plan(") == 82
 
 
 
@@ -23203,10 +23203,10 @@ def test_recordly_tamper_and_wiring():
     assert "recordly_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "recordly=recordly" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
-    assert src.count("return _gate_plan(") == 81
-    assert src.count("return _gate_check(") == 81
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
+    assert src.count("return _gate_plan(") == 82
+    assert src.count("return _gate_check(") == 82
 
 
 
@@ -23444,10 +23444,10 @@ def test_focuszone_tamper_and_wiring():
     assert "focuszone_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "focuszone=focuszone" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
-    assert src.count("return _gate_plan(") == 81
-    assert src.count("return _gate_check(") == 81
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
+    assert src.count("return _gate_plan(") == 82
+    assert src.count("return _gate_check(") == 82
 
 
 
@@ -23505,9 +23505,9 @@ def test_gate_check_exact_error_messages():
 def test_gate_check_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_check(") == 81
+    assert src.count("return _gate_check(") == 82
     assert src.count('kind + "_verified":') == 2
-    assert src.count("\n") < 64000
+    assert src.count("\n") < 65000
 
 
 def test_gate_check_deadcode_clean():
@@ -23517,7 +23517,7 @@ def test_gate_check_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1471
+    assert audit["top_level_defs"] == 1488
 
 
 # --- run 93: idle-speedup + spring-camera gate -------------------
@@ -23727,10 +23727,10 @@ def test_springcam_tamper_and_wiring():
     assert "springcam_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "springcam=springcam" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
-    assert src.count("return _gate_plan(") == 81
-    assert src.count("return _gate_check(") == 81
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
+    assert src.count("return _gate_plan(") == 82
+    assert src.count("return _gate_check(") == 82
 
 
 # --- run 94: multi-track timeline layout gate --------------------
@@ -23959,10 +23959,10 @@ def test_tracklay_tamper_and_wiring():
     assert "tracklay_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "tracklay=tracklay" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
-    assert src.count("return _gate_plan(") == 81
-    assert src.count("return _gate_check(") == 81
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
+    assert src.count("return _gate_plan(") == 82
+    assert src.count("return _gate_check(") == 82
 
 
 # --- run 95: caret-tracking auto-zoom gate -----------------------
@@ -24194,10 +24194,10 @@ def test_caretzoom_tamper_and_wiring():
     assert "caretzoom_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "caretzoom=caretzoom" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
-    assert src.count("return _gate_plan(") == 81
-    assert src.count("return _gate_check(") == 81
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
+    assert src.count("return _gate_plan(") == 82
+    assert src.count("return _gate_check(") == 82
 
 
 # --- run 97: element-aware zoom gate -----------------------------
@@ -24501,10 +24501,10 @@ def test_elemzoom_tamper_and_wiring():
     assert "elemzoom_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "elemzoom=elemzoom" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
-    assert src.count("return _gate_plan(") == 81
-    assert src.count("return _gate_check(") == 81
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
+    assert src.count("return _gate_plan(") == 82
+    assert src.count("return _gate_check(") == 82
 
 
 
@@ -24808,10 +24808,10 @@ def test_settlezoom_tamper_and_wiring():
     assert "settlezoom_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "settlezoom=settlezoom" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
-    assert src.count("return _gate_plan(") == 81
-    assert src.count("return _gate_check(") == 81
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
+    assert src.count("return _gate_plan(") == 82
+    assert src.count("return _gate_check(") == 82
 
 
 # --- run 99: tahadx/reel click-block zoom gate -------------------
@@ -25125,10 +25125,283 @@ def test_clickblock_excessive_out_of_order_tamper_wiring():
     assert "clickblock_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "clickblock=clickblock" in src
-    assert src.count("return _gate_text(") == 93
-    assert src.count("return _gate_report(") == 102
-    assert src.count("return _gate_plan(") == 81
-    assert src.count("return _gate_check(") == 81
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
+    assert src.count("return _gate_plan(") == 82
+    assert src.count("return _gate_check(") == 82
+
+
+# --- run 100: velvet-cast spring-segment merge gate --------------
+from film_check import (springseg_compile,
+                        springseg_at,
+                        springseg_png_bytes,
+                        springseg_svg_text,
+                        springseg_chapters_text,
+                        springseg_manifest_text,
+                        springseg_plan,
+                        springseg_check,
+                        springseg_report,
+                        springseg_text)
+
+
+def _springseg_segments_t():
+    return [
+        {"start_s": 1.2, "end_s": 3.4,
+         "centre": [710, 310], "scale": 2.0,
+         "label": "search"},
+        {"start_s": 3.5, "end_s": 5.0,
+         "centre": [730, 320], "scale": 2.1,
+         "label": "search"},
+        {"start_s": 6.0, "end_s": 8.5,
+         "centre": [785, 680], "scale": 2.2,
+         "label": "caption"},
+        {"start_s": 10.0, "end_s": 12.4,
+         "centre": [1410, 810], "scale": 1.8,
+         "label": "export"},
+        {"start_s": 12.5, "end_s": 13.2,
+         "centre": [1420, 815], "scale": 1.85,
+         "label": "export"}]
+
+
+def _springseg_captions_t():
+    return [
+        {"start_s": 0, "end_s": 4.5,
+         "text": "open the dawn panel"},
+        {"start_s": 4.5, "end_s": 9,
+         "text": "type the caption text"},
+        {"start_s": 9, "end_s": 14,
+         "text": "publish the reel now"}]
+
+
+def _springseg_good_t(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT",
+              "title": "dawn-demo",
+              "segments": _springseg_segments_t(),
+              "duration_s": 14.0,
+              "captions": _springseg_captions_t(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = springseg_compile(
+            bundle["title"], bundle["segments"],
+            bundle["duration_s"],
+            captions=bundle["captions"],
+            **{k: bundle[k] for k in
+               ("max_zoom", "damping_ratio")
+               if k in bundle})
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_springseg_compile_merge_and_spring():
+    req = springseg_compile(
+        "dawn-demo", _springseg_segments_t(), 14.0,
+        captions=_springseg_captions_t())
+    st = req["stats"]
+    assert st["raw_segments"] == 5
+    assert st["segments"] == 3
+    assert st["merged"] == 2
+    assert st["adjacent"] == 2
+    assert st["overlaps"] == 0
+    assert st["frames"] == 420
+    assert st["containment"] == 1.0
+    assert st["caption_coverage"] == 1.0
+    assert st["overshoot_pct"] == 0.0
+    assert 0 < st["settle_max_s"] < 1.0
+    assert req["segments"][0]["members"] == [0, 1]
+    assert req["segments"][0]["labels"] == ["search", "search"]
+    assert req["segments"][0]["start_s"] == 1.2
+    assert req["segments"][0]["end_s"] == 5.0
+    again = springseg_compile(
+        "dawn-demo", _springseg_segments_t(), 14.0,
+        captions=_springseg_captions_t())
+    assert again["sha256"] == req["sha256"]
+
+
+def test_springseg_underdamped_overshoots():
+    req = springseg_compile(
+        "dawn-demo", _springseg_segments_t(), 14.0,
+        damping_ratio=0.25,
+        captions=_springseg_captions_t())
+    assert req["stats"]["overshoot_pct"] > 0
+    check = springseg_check(springseg_plan(
+        _springseg_good_t(damping_ratio=0.25)))
+    codes = {f["code"] for f in check["findings"]}
+    assert "springseg-underdamped" in codes
+
+
+def test_springseg_at_segment_gap_and_refusal():
+    hit = springseg_at(
+        "dawn-demo", _springseg_segments_t(), 14.0, 7.0,
+        captions=_springseg_captions_t())
+    assert hit["frame"] == 210
+    assert hit["segment"] == "seg-2"
+    assert hit["labels"] == ["caption"]
+    assert hit["scale"] > 2.0
+    gap = springseg_at(
+        "dawn-demo", _springseg_segments_t(), 14.0, 9.2,
+        captions=_springseg_captions_t())
+    assert gap["segment"] is None
+    assert gap["scale"] < 1.1
+    for bad_t in (-1.0, 14.0, 99.0):
+        try:
+            springseg_at("dawn-demo",
+                         _springseg_segments_t(), 14.0,
+                         bad_t)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(
+                "out-of-range time must raise")
+
+
+def test_springseg_crop_clamped_and_travel():
+    req = springseg_compile(
+        "dawn-demo", _springseg_segments_t(), 14.0,
+        captions=_springseg_captions_t())
+    for sample in req["samples"]:
+        left, top, w, h = sample["crop"]
+        assert left >= 0 and top >= 0
+        assert left + w <= 1920 + 1e-6
+        assert top + h <= 1080 + 1e-6
+    assert req["stats"]["camera_travel_px"] > 0
+    assert 0 < req["stats"]["peak_speed_px_s"] < 2400
+    assert req["stats"]["zoom_coverage"] > 0.6
+
+
+def test_springseg_no_segments_and_far_overlap():
+    check = springseg_check(springseg_plan(
+        _springseg_good_t(segments=[])))
+    codes = {f["code"] for f in check["findings"]}
+    assert "springseg-no-segments" in codes
+    far = [{"start_s": 1.4, "end_s": 3.0,
+            "centre": [1700, 900], "scale": 2.0,
+            "label": "far"}]
+    check = springseg_check(springseg_plan(
+        _springseg_good_t(
+            segments=_springseg_segments_t() + far)))
+    codes = {f["code"] for f in check["findings"]}
+    assert "springseg-overlap" in codes
+
+
+def test_springseg_invalid_inputs_raise():
+    bad_calls = [
+        ("", _springseg_segments_t(), 14.0),
+        ("dawn-demo", _springseg_segments_t(), 0),
+        ("dawn-demo",
+         [{"start_s": 5, "end_s": 4, "x": 1, "y": 1}],
+         14.0),
+        ("dawn-demo",
+         [{"start_s": 1, "end_s": 2, "x": 1, "y": 1,
+           "scale": 0.5}], 14.0),
+        ("dawn-demo",
+         [{"start_s": 1, "end_s": 99, "x": 1, "y": 1}],
+         14.0),
+        ("dawn-demo",
+         [{"start_s": 1, "end_s": 2, "x": 1, "y": 1,
+           "stiffness": 0}], 14.0),
+        ("dawn-demo", "nope", 14.0),
+    ]
+    for title, segments, duration in bad_calls:
+        try:
+            springseg_compile(title, segments, duration)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(
+                "invalid input must raise: %r" % (title,))
+
+
+def test_springseg_png_svg_chapters_manifest():
+    png = springseg_png_bytes(
+        "dawn-demo", _springseg_segments_t(), 14.0,
+        captions=_springseg_captions_t())
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = springseg_svg_text(
+        "dawn-demo", _springseg_segments_t(), 14.0,
+        captions=_springseg_captions_t())
+    assert "springseg dawn-demo" in svg
+    assert "seg-1" in svg
+    chapters = springseg_chapters_text(
+        "dawn-demo", _springseg_segments_t(), 14.0,
+        captions=_springseg_captions_t())
+    assert "seg-1 1.200..5.000" in chapters
+    assert "seg-3 10.000..13.200" in chapters
+    manifest = springseg_manifest_text(
+        "dawn-demo", _springseg_segments_t(), 14.0,
+        captions=_springseg_captions_t())
+    assert "contained 100%" in manifest
+    assert "segment seg-1" in manifest
+    assert "overshoot 0.0%" in manifest
+
+
+def test_springseg_good_plan_ships():
+    check = springseg_check(
+        springseg_plan(_springseg_good_t()))
+    assert check["ok"] and check["warnings"] == 0
+    assert check["springseg_ready"]
+
+
+def test_springseg_bad_blocks_two():
+    segments = _springseg_segments_t() + [
+        {"start_s": 13.4, "end_s": 13.9,
+         "centre": [2400, 300], "scale": 2.0,
+         "label": "offscreen"}]
+    check = springseg_check(springseg_plan(
+        _springseg_good_t(licence="GPL-3.0",
+                          segments=segments)))
+    codes = {f["code"] for f in check["findings"]
+             if f["severity"] == "error"}
+    assert check["errors"] == 2
+    assert codes == {"springseg-licence",
+                     "springseg-segment-outside"}
+
+
+def test_springseg_warn_unlabelled_ships():
+    segments = _springseg_segments_t()
+    for segment in segments:
+        segment["label"] = ""
+    check = springseg_check(springseg_plan(
+        _springseg_good_t(segments=segments)))
+    codes = {f["code"] for f in check["findings"]}
+    assert check["ok"]
+    assert "springseg-unlabelled" in codes
+
+
+def test_springseg_excessive_out_of_order_tamper_wiring():
+    check = springseg_check(springseg_plan(
+        _springseg_good_t(max_zoom=1.5)))
+    codes = {f["code"] for f in check["findings"]}
+    assert "springseg-excessive-zoom" in codes
+    segments = _springseg_segments_t()
+    segments[0], segments[2] = segments[2], segments[0]
+    check = springseg_check(springseg_plan(
+        _springseg_good_t(segments=segments)))
+    codes = {f["code"] for f in check["findings"]}
+    assert "springseg-out-of-order" in codes
+    tampered = _springseg_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = springseg_check(springseg_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "springseg-rendered-mismatch")
+    report = springseg_report(
+        springseg_plan(_springseg_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("springseg:")
+    import film_check as fc
+    assert "springseg_compile" in fc.__all__
+    assert "springseg_at" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "springseg=springseg" in src
+    assert src.count("return _gate_text(") == 94
+    assert src.count("return _gate_report(") == 103
+    assert src.count("return _gate_plan(") == 82
+    assert src.count("return _gate_check(") == 82
+
 
 
 
@@ -25144,8 +25417,8 @@ def _gate_apply_raw_t():
 def test_gate_apply_accepted_delegate_counts():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_apply_accepted(") == 73
-    assert src.count("errors_first=True") == 33
+    assert src.count("return _gate_apply_accepted(") == 74
+    assert src.count("errors_first=True") == 34
 
 
 def test_gate_apply_accepted_default_shape_exact():
@@ -25214,8 +25487,8 @@ def test_gate_apply_accepted_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1471
-    assert src.count("\n") == 63913
+    assert audit["top_level_defs"] == 1488
+    assert src.count("\n") == 64732
 
 
 
