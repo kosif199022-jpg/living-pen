@@ -3801,7 +3801,7 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1177/1177** (was 1167, 10 new; gate-plan 72→73, gate-report 93→94, gate-text 84→85; line budget 59000→60000), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (webadderall/Recordly licence-to-verify LOW-MEDIUM; editin-labs/editin-record MIT-per-listing LOW-MEDIUM).
-- **Upload:** @@UPLOAD@@
+- **Upload:** main web UI 23:13-23:17, HEAD 3ce9b87 held 2,120; no 2SV; no API writes: engine 75aa6d3+proof 89c2ef2+root SKILL f58f6b8+skill SKILL d1a1fe7+docs api 4e1c99a+skill refs 1144aad; HEAD 1144aad, 2,126 commits, ls-remote verified; springcam_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
 ## Run 90 — audit: gate check collapse (2026-12-10 ~22:35 +03)
 - **Slice:** audit/refactor (every 6th run). 73 templated gate `*_check` bodies collapsed into `_gate_check(kind, article, evaluate, coverage, plan)`; public names/docstrings kept, exact error messages preserved (incl. algostory "a"); differing check shapes untouched. film_check.py 59,294→58,200 lines; demo section 131.
 - **Proof:** `film_gate_check_audit_report.json` sha256 `71d2deec…` byte-identical build==skill==program; openscreen/autokast/demoreel good+bad check hashes identical before/after.
@@ -3828,4 +3828,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1212/1212** (was 1202, 10 new; gate-plan 75→76, gate-report 96→97, gate-text 87→88, gate-check 75→76, top_level_defs 1368→1385; line budget 61000→62000, film_check.py 61,040 lines), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 1 new lead grep-verified absent (connerkward/screen-studio-alternative, published code repo distinct from the skill, MIT-per-listing LOW-MEDIUM).
+- **Upload:** main web UI 23:13-23:17, HEAD 3ce9b87 held 2,120; no 2SV; no API writes: engine 75aa6d3+proof 89c2ef2+root SKILL f58f6b8+skill SKILL d1a1fe7+docs api 4e1c99a+skill refs 1144aad; HEAD 1144aad, 2,126 commits, ls-remote verified; springcam_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+## Run 94 — multi-track timeline layout gate (2026-12-10 ~23:25 +03)
+- **Slice:** maitrungduc1410/NativeScreen MIT-per-listing run-92 lead, contract only (recorder host outside, no code copied): `tracklay_compile/at/png_bytes/svg_text/edl_text/manifest_text` + `TRACKLAY_GUARANTEES` (6) + `tracklay_plan/check/report/text/coverage`; wired opt-in `tracklay`, demo section 135 (6 tracks 9 clips 14.0s 420f video/captions 100% peak 0.627 SHIPS 0/0; bad GPL+overlap 2 BLOCKED; warn unlabelled+empty).
+- **Proof:** `film_tracklay_report.json` sha256 `5fa42509…` + demo `415ae68f…` + svg `a69d74eb…` + edl `a1226983…` + manifest `08737b88…` + sheet `5c6da882…` byte-identical build==skill==program; sheet visually checked.
+- **Tests:** check_v2 **1222/1222** (was 1212, 10 new; gate-plan 76→77, gate-report 97→98, gate-text 88→89, gate-check 76→77, top_level_defs 1385→1402; film_check.py 61,871 lines), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 2 new leads grep-verified absent (screenforgeai/screenforge AGPL-3.0 record-only LOW; SudhirDevOps1/recast GPL-3.0-or-later record-only LOW).
 - **Upload:** @@UPLOAD@@
