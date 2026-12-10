@@ -13180,6 +13180,199 @@ def test_codeswitch_wired_and_constants():
             codeswitch={"text": "x"})
 
 
+_NOTATION_DUA_T = "اللَّهُمَّ اشْرَحْ لِي صَدْرِي"
+_NOTATION_IPA_T = "allahumma ʃraħ liː sˤadriː"
+
+
+def _notation_good_t(text=None, measured=None, film=None,
+                     source=None, src="arabic",
+                     dst="buckwalter", dialect="msa",
+                     status=None):
+    from film_check import notation_convert
+    text = _NOTATION_DUA_T if text is None else text
+    if measured is None:
+        measured = notation_convert(
+            text, src, dst, dialect=dialect)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": ("phoneme track v2"
+                       if source is None else source),
+            "text": text, "source_notation": src,
+            "target_notation": dst, "dialect": dialect,
+            "measured": measured,
+            "status": status or measured.get("status"),
+            "accepted": []}
+
+
+def test_notation_buckwalter_roundtrip_lossless():
+    from film_check import notation_convert
+    m = notation_convert(_NOTATION_DUA_T, "arabic",
+                         "buckwalter")
+    assert m["output"] == "Alla~huma~ A$oraHo liy Sadoriy"
+    assert m["path"] == ["arabic", "buckwalter"]
+    assert m["fidelity"] == 1.0 and m["lossless"] is True
+    assert m["unknown_count"] == 0
+    assert m["roundtrip"]["exact"] is True
+    assert m["roundtrip"]["back"] == _NOTATION_DUA_T
+    assert len(m["sha256"]) == 64
+    back = notation_convert(m["output"], "bw", "ar")
+    assert back["output"] == _NOTATION_DUA_T
+
+
+def test_notation_xsampa_roundtrip_longest_token():
+    from film_check import notation_convert
+    m = notation_convert(_NOTATION_IPA_T, "ipa", "x-sampa")
+    assert m["output"] == \
+        "allahumma SraX\\ li: s_?\\adri:"
+    assert m["lossless"] is True
+    assert m["roundtrip"]["exact"] is True
+    # ?\ (ayin) must not collapse into ? (hamza).
+    ayin = notation_convert("ʕalbiː", "ipa", "xsampa")
+    assert ayin["output"] == "?\\albi:"
+    assert ayin["roundtrip"]["back"] == "ʕalbiː"
+    hamza = notation_convert("?albi:", "xsampa", "ipa")
+    assert hamza["output"] == "ʔalbiː"
+
+
+def test_notation_arabic_ipa_lossy_measured():
+    from film_check import notation_convert
+    m = notation_convert(_NOTATION_DUA_T, "arabic", "ipa")
+    assert m["output"] == _NOTATION_IPA_T
+    assert m["fidelity"] == 0.9
+    assert m["lossless"] is False
+    assert m["reversible"] is False
+    assert m["roundtrip"] is None
+    eg = notation_convert("قَلْبِي", "arabic", "ipa",
+                          dialect="egyptian")
+    assert eg["output"] == "ʔalbiː"
+
+
+def test_notation_graph_prefers_lossless_path():
+    from film_check import notation_convert
+    m = notation_convert("Alla~huma~", "buckwalter",
+                         "xsampa")
+    assert m["path"] == ["buckwalter", "arabic", "ipa",
+                         "xsampa"]
+    assert m["fidelity"] == 0.9
+    same = notation_convert("allah", "ipa", "ipa")
+    assert same["output"] == "allah"
+    assert same["fidelity"] == 1.0
+
+
+def test_notation_unknown_listed_never_invented():
+    from film_check import notation_convert
+    m = notation_convert("allah ☾ ʃraħ", "ipa", "xsampa")
+    assert m["unknown_count"] == 1
+    assert m["unknown"][0]["token"] == "☾"
+    assert "☾" in m["output"]  # passed through, not faked
+    assert m["fidelity"] < 1.0
+    assert m["lossless"] is False
+
+
+def test_notation_no_honest_path_raises():
+    from film_check import notation_convert
+    _raises(ValueError, "no honest path",
+            notation_convert, "allah", "ipa", "arabic")
+    _raises(ValueError, "no honest path",
+            notation_convert, "allah", "xsampa",
+            "buckwalter")
+    _raises(ValueError, "non-empty",
+            notation_convert, "  ", "ipa", "xsampa")
+    _raises(ValueError, "notation must be",
+            notation_convert, "allah", "arpabet", "ipa")
+    _raises(ValueError, "dialect",
+            notation_convert, _NOTATION_DUA_T, "arabic",
+            "ipa", dialect="levantine")
+
+
+def test_notation_good_ships():
+    from film_check import notation_check, notation_plan
+    result = notation_check(notation_plan(
+        _notation_good_t()))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["notation_ready"] is True
+    assert result["complete"] is True
+    assert result["notation_verified"] is True
+    assert result["facts"]["fidelity"] == 1.0
+    assert result["facts"]["roundtrip_exact"] is True
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+
+
+def test_notation_bad_blocked_many_errors():
+    import copy as _copy
+    from film_check import (notation_check, notation_plan,
+                            notation_convert)
+    measured = _copy.deepcopy(notation_convert(
+        "allah ☾ ʃraħ", "ipa", "xsampa"))
+    measured["output"] = "allah SraX"
+    measured["lossless"] = True
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    result = notation_check(notation_plan(
+        _notation_good_t(
+            text="allah ☾ ʃraħ", measured=measured,
+            film={"name": ""}, source="",
+            src="ipa", dst="xsampa")))
+    assert result["ok"] is False
+    assert result["errors"] == 7, result
+    assert result["warnings"] == 1, result
+    assert result["notation_ready"] is False
+    codes = {f["code"] for f in result["findings"]}
+    assert "notation-unknown-tokens" in codes
+    assert "notation-lossless-claim" in codes
+    assert "notation-measured-mismatch" in codes
+
+
+def test_notation_warn_lossy_and_tamper_accepted():
+    import copy as _copy
+    from film_check import notation_check, notation_plan
+    warn = notation_check(notation_plan(
+        _notation_good_t(dst="ipa")))
+    assert warn["ok"] and warn["errors"] == 0
+    assert warn["warnings"] == 1, warn
+    assert {f["code"] for f in warn["findings"]} == {
+        "notation-lossy"}
+    assert warn["notation_ready"] is False
+    bundle = _notation_good_t()
+    bundle["measured"] = _copy.deepcopy(bundle["measured"])
+    bundle["measured"]["sha256"] = "0" * 64
+    result = notation_check(notation_plan(bundle))
+    assert {f["code"] for f in result["findings"]} == {
+        "notation-sha-mismatch"}
+    bundle["accepted"] = [{
+        "code": "notation-sha-mismatch",
+        "reason": "pin refreshed next run"}]
+    waived = notation_check(notation_plan(bundle))
+    assert waived["ok"] and waived["waived"] == [
+        "notation-sha-mismatch"]
+    assert waived["notation_ready"] is False
+
+
+def test_notation_wired_and_constants():
+    from film_check import (NOTATION_FIDELITY_MIN,
+                            NOTATION_GUARANTEES,
+                            NOTATION_STATUSES, NOTATIONS,
+                            notation_plan)
+    assert [g[0] for g in NOTATION_GUARANTEES] == [
+        "declared", "converted", "unknown", "fidelity",
+        "roundtrip", "output"]
+    assert NOTATION_STATUSES == ("completed", "failed")
+    assert NOTATIONS == ("arabic", "buckwalter", "ipa",
+                         "xsampa")
+    assert 0 < NOTATION_FIDELITY_MIN < 1
+    good = {"plan": notation_plan(_notation_good_t())}
+    report = check_report(_rel_board(), notation=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": notation_plan(_notation_good_t(
+        text="allah ☾", src="ipa", dst="xsampa"))}
+    wired = check_report(_rel_board(), notation=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "notation"
+               for f in wired["findings"])
+    _raises(ValueError, "notation must be a dict "
+            "with a plan", check_report, _rel_board(),
+            notation={"text": "x"})
+
 
 
 if __name__ == "__main__":

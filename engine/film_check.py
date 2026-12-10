@@ -123,6 +123,13 @@ Rules (all pure Python, no rendering needed)
                       the verbatim text, switch density is
                       too high, or Latin share breaks the
                       Arabic-first ceiling.
+``notation``         a phoneme-track notation conversion
+                      breaks the fidelity contract: unknown
+                      tokens passed off as converted, a
+                      lossy edge shipped as lossless, a
+                      reversible route that does not round-
+                      trip, or IPA turned back into invented
+                      Arabic orthography.
 ``shot_frame_contract`` a shot's ``frame(t)`` breaks its contract:
                       a probe frame is not a uint8 RGB array, is not
                       the shot's declared geometry, or draws a
@@ -856,6 +863,17 @@ __all__ = [
     "CODESWITCH_VOCAL_WARN",
     "CODESWITCH_EN_SYLLABLE_S",
     "CODESWITCH_DIGIT_S",
+    # Notation fidelity gate (2026-12-10).
+    "notation_convert",
+    "notation_plan",
+    "notation_check",
+    "notation_report",
+    "notation_text",
+    "notation_coverage",
+    "NOTATION_GUARANTEES",
+    "NOTATION_STATUSES",
+    "NOTATIONS",
+    "NOTATION_FIDELITY_MIN",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -27192,6 +27210,614 @@ def codeswitch_coverage():
                 {"stage": "output", "status": "covered",
                  "note": "spans re-derived, sha pinned"}]}
 
+# --- Notation fidelity gate (scriptconv model) ----------
+# A phoneme track leaves the Pen for other tools in other
+# notations (IPA, X-SAMPA, Buckwalter, Arabic script).
+# notation_convert really converts from scratch over a
+# small declared graph -- arabic<->buckwalter (letter
+# table incl. harakat/shadda), ipa<->xsampa (the Arabic
+# phoneme inventory arabic_phoneme_timing emits, longest
+# token first), arabic->ipa (reusing arabic_phoneme_
+# timing, honestly lossy: orthography does not survive)
+# -- preferring the highest-fidelity, then shortest,
+# path. Unknown tokens pass through listed, never
+# invented; reversible routes are round-tripped and
+# measured; ipa->arabic has NO path, because turning
+# sounds back into spelling would invent orthography.
+# This gate judges declared film/source/text/notations
+# + measured conversion: re-derived, unknowns zero,
+# fidelity at/above the floor, lossy edges never
+# shipped as lossless, round-trip exact when reversible,
+# sha pinned. scriptconv (STUDIED 621) notation-fidelity
+# idea as executable code + contract: model only, no
+# code copied, its copyleft/nonfree siblings excluded.
+NOTATION_GUARANTEES = (
+    ("declared", "film, source, text, notations declared"),
+    ("converted", "conversion re-derived over the graph"),
+    ("unknown", "unknown tokens listed, never invented"),
+    ("fidelity", "lossy edges measured, floor enforced"),
+    ("roundtrip", "reversible routes round-trip exact"),
+    ("output", "conversion re-derived, sha pinned, done"),
+)
+NOTATION_STATUSES = ("completed", "failed")
+NOTATIONS = ("arabic", "buckwalter", "ipa", "xsampa")
+NOTATION_FIDELITY_MIN = 0.85
+_NOTATION_ALIASES = {
+    "arabic": "arabic", "ar": "arabic",
+    "buckwalter": "buckwalter", "bw": "buckwalter",
+    "ipa": "ipa", "xsampa": "xsampa",
+    "x-sampa": "xsampa", "x_sampa": "xsampa",
+}
+# Standard Buckwalter letter table (harakat included).
+_NOTATION_BW = {
+    "\u0621": "'", "\u0622": "|", "\u0623": ">",
+    "\u0624": "&", "\u0625": "<", "\u0626": "}",
+    "\u0627": "A", "\u0628": "b", "\u0629": "p",
+    "\u062a": "t", "\u062b": "v", "\u062c": "j",
+    "\u062d": "H", "\u062e": "x", "\u062f": "d",
+    "\u0630": "*", "\u0631": "r", "\u0632": "z",
+    "\u0633": "s", "\u0634": "$", "\u0635": "S",
+    "\u0636": "D", "\u0637": "T", "\u0638": "Z",
+    "\u0639": "E", "\u063a": "g", "\u0641": "f",
+    "\u0642": "q", "\u0643": "k", "\u0644": "l",
+    "\u0645": "m", "\u0646": "n", "\u0647": "h",
+    "\u0648": "w", "\u0649": "Y", "\u064a": "y",
+    "\u064b": "F", "\u064c": "N", "\u064d": "K",
+    "\u064e": "a", "\u064f": "u", "\u0650": "i",
+    "\u0651": "~", "\u0652": "o", "\u0670": "`",
+    "\u0671": "{", "\u0640": "_",
+}
+_NOTATION_BW_REV = {v: k for k, v in _NOTATION_BW.items()}
+# IPA -> X-SAMPA for the Pen's phoneme inventory.
+_NOTATION_XS = {
+    "d\u0292": "dZ", "t\u0283": "tS",
+    "s\u02e4": "s_?\\", "d\u02e4": "d_?\\",
+    "t\u02e4": "t_?\\", "\u00f0\u02e4": "D_?\\",
+    "\u0294": "?", "\u03b8": "T", "\u0283": "S",
+    "\u0127": "X\\", "\u00f0": "D", "\u0295": "?\\",
+    "\u0263": "G", "\u0292": "Z", "\u014b": "N",
+    "\u02d0": ":", "\u02c8": '"', "\u02cc": "%",
+    "\u0259": "@", "\u025b": "E", "\u0254": "O",
+    "\u026a": "I", "\u028a": "U", "\u00e6": "{",
+    "\u027e": "4", "\u0281": "R\\",
+}
+_NOTATION_XS_REV = {v: k for k, v in _NOTATION_XS.items()}
+_NOTATION_PLAIN = set(
+    "pbtdkgqfvszxhmnlrwj") | set("aeiou")
+_NOTATION_PASS = set(" \t\n.,;:!?\u060c\u061b\u061f-()")
+
+
+def _notation_name(value):
+    return _NOTATION_ALIASES.get(
+        str(value or "").strip().lower())
+
+
+def _notation_table(text, table, plain=()):
+    """Longest-token table conversion; unknown tokens
+    pass through and are listed, never invented."""
+    keys = sorted(table, key=len, reverse=True)
+    out, unknown, mapped = [], [], 0
+    i = 0
+    while i < len(text):
+        hit = None
+        for key in keys:
+            if text.startswith(key, i):
+                hit = key
+                break
+        if hit is not None:
+            out.append(table[hit])
+            mapped += 1
+            i += len(hit)
+        elif text[i] in plain or text[i] in _NOTATION_PASS:
+            out.append(text[i])
+            if text[i] not in _NOTATION_PASS:
+                mapped += 1
+            i += 1
+        else:
+            out.append(text[i])
+            unknown.append({"token": text[i], "at": i})
+            i += 1
+    return "".join(out), unknown, mapped
+
+
+def _notation_edge(text, src, dst, dialect):
+    """One graph edge -> (output, unknown, mapped,
+    fidelity)."""
+    if (src, dst) == ("arabic", "buckwalter"):
+        out, unk, mapped = _notation_table(
+            text, _NOTATION_BW)
+        return out, unk, mapped, 1.0
+    if (src, dst) == ("buckwalter", "arabic"):
+        out, unk, mapped = _notation_table(
+            text, _NOTATION_BW_REV)
+        return out, unk, mapped, 1.0
+    if (src, dst) == ("ipa", "xsampa"):
+        out, unk, mapped = _notation_table(
+            text, _NOTATION_XS, _NOTATION_PLAIN)
+        return out, unk, mapped, 1.0
+    if (src, dst) == ("xsampa", "ipa"):
+        out, unk, mapped = _notation_table(
+            text, _NOTATION_XS_REV, _NOTATION_PLAIN)
+        return out, unk, mapped, 1.0
+    if (src, dst) == ("arabic", "ipa"):
+        timed = arabic_phoneme_timing(
+            text, dialect=dialect)
+        unk = [{"token": u, "at": None}
+               for u in timed.get("unknown", [])]
+        return timed["said"], unk, timed["letters"], 0.9
+    raise ValueError("no notation edge %s->%s"
+                     % (src, dst))
+
+
+_NOTATION_EDGES = (
+    ("arabic", "buckwalter", 1.0),
+    ("buckwalter", "arabic", 1.0),
+    ("ipa", "xsampa", 1.0),
+    ("xsampa", "ipa", 1.0),
+    ("arabic", "ipa", 0.9),
+)
+
+
+def _notation_path(src, dst):
+    """Highest-fidelity, then shortest, graph path."""
+    if src == dst:
+        return [src]
+    best = {src: (1.0, [src])}
+    frontier = [src]
+    while frontier:
+        nxt = []
+        for node in frontier:
+            fid, path = best[node]
+            for a, b, edge_fid in _NOTATION_EDGES:
+                if a != node or b in path:
+                    continue
+                cand = (fid * edge_fid, path + [b])
+                cur = best.get(b)
+                if cur is None or cand[0] > cur[0] or (
+                        cand[0] == cur[0]
+                        and len(cand[1]) < len(cur[1])):
+                    best[b] = cand
+                    nxt.append(b)
+        frontier = nxt
+    return best[dst][1] if dst in best else None
+
+
+def notation_convert(text, source, target,
+                     dialect="msa"):
+    """Convert ``text`` between notations with fidelity.
+
+    Notations: ``arabic``, ``buckwalter``, ``ipa``,
+    ``xsampa`` (aliases ar/bw/x-sampa). The graph prefers
+    lossless edges; arabic->ipa is lossy (0.9, via
+    :func:`arabic_phoneme_timing` in ``dialect``) and
+    ipa->arabic does not exist -- it would invent
+    spelling, so it raises. Unknown tokens pass through
+    listed in ``unknown`` and drag fidelity down;
+    reversible routes are round-tripped and measured.
+    Returns input/output, path, per-edge record,
+    fidelity, lossless flag, round-trip verdict and a
+    sha256 pin. Empty text or an unknown notation
+    raises instead of guessing."""
+    import hashlib as _hashlib
+    import json as _json
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("text must be a non-empty string")
+    src = _notation_name(source)
+    dst = _notation_name(target)
+    if src is None or dst is None:
+        raise ValueError(
+            "notation must be one of %s" % (NOTATIONS,))
+    conv = PHONEME_DIALECTS.get(
+        str(dialect or "").strip().lower())
+    if conv is None:
+        raise ValueError("dialect must be msa or egyptian")
+    path = _notation_path(src, dst)
+    if path is None:
+        raise ValueError(
+            "no honest path %s->%s: sounds do not "
+            "invent spelling" % (src, dst))
+    current, unknown, edges = text, [], []
+    fidelity = 1.0
+    for a, b in zip(path, path[1:]):
+        current, unk, mapped, edge_fid = _notation_edge(
+            current, a, b, conv)
+        total = mapped + len(unk)
+        share = mapped / total if total else 1.0
+        fidelity *= edge_fid * share
+        unknown.extend(dict(u, edge="%s->%s" % (a, b))
+                       for u in unk)
+        edges.append({"from": a, "to": b,
+                      "fidelity": edge_fid,
+                      "mapped": mapped,
+                      "unknown": len(unk)})
+    fidelity = round(fidelity, 6)
+    back_path = _notation_path(dst, src)
+    reversible = back_path is not None and src != dst
+    roundtrip = None
+    if reversible:
+        back = current
+        for a, b in zip(back_path, back_path[1:]):
+            back, _u, _m, _f = _notation_edge(
+                back, a, b, conv)
+        roundtrip = {
+            "exact": back == text,
+            "back": back,
+            "diff_chars": sum(
+                1 for x, y in zip(back, text) if x != y)
+            + abs(len(back) - len(text))}
+    measured = {
+        "status": "completed",
+        "input": text, "output": current,
+        "source": src, "target": dst, "dialect": conv,
+        "path": path, "edges": edges,
+        "unknown": unknown,
+        "unknown_count": len(unknown),
+        "fidelity": fidelity,
+        "lossless": fidelity == 1.0 and not unknown,
+        "reversible": reversible,
+        "roundtrip": roundtrip,
+    }
+    canon = {k: measured[k] for k in (
+        "input", "output", "source", "target",
+        "dialect", "path", "fidelity", "unknown")}
+    measured["sha256"] = _hashlib.sha256(_json.dumps(
+        canon, ensure_ascii=False,
+        sort_keys=True).encode("utf-8")).hexdigest()
+    return measured
+
+
+def _notation_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) \
+        else {}
+    measured = measured if isinstance(measured, dict) \
+        else {}
+    if isinstance(source, dict):
+        label = source.get("label") or source.get("name")
+        text = d.get("text", source.get("text"))
+        src = d.get("source_notation",
+                    source.get("source_notation"))
+        dst = d.get("target_notation",
+                    source.get("target_notation"))
+        dialect = d.get("dialect",
+                        source.get("dialect", "msa"))
+    else:
+        label = source
+        text = d.get("text")
+        src = d.get("source_notation")
+        dst = d.get("target_notation")
+        dialect = d.get("dialect", "msa")
+    complete = True
+    derived = None
+    if isinstance(text, str) and text.strip() \
+            and _notation_name(src) \
+            and _notation_name(dst):
+        try:
+            derived = notation_convert(
+                text, src, dst, dialect=dialect)
+        except (ValueError, TypeError):
+            derived = None
+    facts = {
+        "path": derived["path"] if derived else [],
+        "fidelity": derived["fidelity"]
+        if derived else None,
+        "lossless": derived["lossless"]
+        if derived else None,
+        "unknown_count": derived["unknown_count"]
+        if derived else 0,
+        "reversible": derived["reversible"]
+        if derived else None,
+        "roundtrip_exact": bool(
+            derived and derived["roundtrip"]
+            and derived["roundtrip"]["exact"]),
+        "output": derived["output"] if derived else None,
+        "sha256": measured.get("sha256")}
+    if not str(film.get("name", "") or "").strip():
+        add("notation-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(label or "").strip():
+        add("notation-source-undeclared", "error",
+            "track source not declared",
+            "declare source (phoneme track)", "declared")
+        complete = False
+    if not isinstance(text, str) or not text.strip():
+        add("notation-text-undeclared", "error",
+            "no exact text declared",
+            "declare text verbatim", "declared")
+        complete = False
+    if not _notation_name(src) or not _notation_name(dst):
+        add("notation-notation-undeclared", "error",
+            "source/target notation not declared or "
+            "unknown",
+            "declare notations from %s" % (NOTATIONS,),
+            "declared")
+        complete = False
+    if text and _notation_name(src) \
+            and _notation_name(dst) and derived is None:
+        add("notation-no-honest-path", "error",
+            "no honest conversion path %s->%s"
+            % (src, dst),
+            "sounds never invent spelling; convert "
+            "the other way", "declared")
+        complete = False
+    if derived is not None:
+        if measured.get("output") != derived["output"] \
+                or measured.get("path") != derived["path"] \
+                or measured.get("fidelity") \
+                != derived["fidelity"] \
+                or measured.get("unknown") \
+                != derived["unknown"]:
+            add("notation-measured-mismatch", "error",
+                "shipped conversion is not the declared "
+                "text's conversion",
+                "ship notation_convert(...) verbatim",
+                "converted")
+        if derived["unknown_count"]:
+            add("notation-unknown-tokens", "error",
+                "%d token(s) not in the %s table: %s"
+                % (derived["unknown_count"], src,
+                   ", ".join(u["token"] for u in
+                             derived["unknown"][:6])),
+                "extend the table or fix the track; "
+                "never ship invented conversions",
+                "unknown")
+        if derived["fidelity"] < NOTATION_FIDELITY_MIN:
+            add("notation-fidelity-low", "error",
+                "fidelity %.3f below floor %.2f"
+                % (derived["fidelity"],
+                   NOTATION_FIDELITY_MIN),
+                "use a lossless route or fix unknowns",
+                "fidelity")
+        elif not derived["lossless"]:
+            add("notation-lossy", "warning",
+                "lossy conversion (fidelity %.3f): %s"
+                % (derived["fidelity"],
+                   "->".join(derived["path"])),
+                "ship only where the loss is accepted",
+                "fidelity")
+        if measured.get("lossless") is True \
+                and not derived["lossless"]:
+            add("notation-lossless-claim", "error",
+                "shipped as lossless but the route "
+                "loses information",
+                "label the conversion lossy", "fidelity")
+        if derived["reversible"] and not (
+                derived["roundtrip"]
+                and derived["roundtrip"]["exact"]):
+            add("notation-roundtrip-broken", "error",
+                "reversible route does not round-trip "
+                "to the input",
+                "fix the table before shipping",
+                "roundtrip")
+        if measured.get("sha256") != derived["sha256"]:
+            add("notation-sha-mismatch", "error",
+                "sha256 does not pin text+conversion",
+                "pin the exact shipped bundle", "output")
+            complete = False
+    statuses = []
+    for status in (d.get("status"),
+                   measured.get("status")):
+        if status is not None and status not in statuses:
+            statuses.append(status)
+    if not statuses:
+        statuses = [None]
+    for status in statuses:
+        if status not in NOTATION_STATUSES:
+            add("notation-status-unknown", "error",
+                "job status %r is not completed/failed"
+                % (status,),
+                "report the job status honestly",
+                "output")
+            complete = False
+        elif status == "failed":
+            add("notation-output-failed", "error",
+                "the notation conversion failed",
+                "fix the conversion before shipping",
+                "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _notation_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "notation-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with "
+                           "no reason" % (code,),
+                "hint": "accept only with exact code + "
+                        "reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "notation-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no "
+                           "finding" % (code,),
+                "hint": "accept only a finding actually "
+                        "raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _notation_evaluate(d):
+    raw, complete, verified, facts = \
+        _notation_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) \
+        else []
+    accepted = accepted if isinstance(accepted, list) \
+        else []
+    final, waived = _notation_apply_accepted(
+        raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _notation_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("notation bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    source = d.get("source")
+    if isinstance(source, dict):
+        label = source.get("label") or source.get("name")
+        text = d.get("text", source.get("text"))
+        src = d.get("source_notation",
+                    source.get("source_notation"))
+        dst = d.get("target_notation",
+                    source.get("target_notation"))
+        dialect = d.get("dialect",
+                        source.get("dialect", "msa"))
+    else:
+        label = source
+        text = d.get("text")
+        src = d.get("source_notation")
+        dst = d.get("target_notation")
+        dialect = d.get("dialect", "msa")
+    measured = dict(d.get("measured") or {})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": label,
+            "text": text,
+            "source_notation": src,
+            "target_notation": dst,
+            "dialect": dialect,
+            "status": d.get("status",
+                            measured.get("status")),
+            "measured": measured,
+            "accepted": accepted}
+
+
+def notation_plan(d):
+    """Plan the notation gate (scriptconv model -- model
+    only, no code copied). ``d`` is {"film": {"name"},
+    "source": <label>, "text", "source_notation",
+    "target_notation", "dialect", "measured":
+    <notation_convert output>, "status", "accepted":
+    [...]}. Ready needs zero errors AND completeness AND
+    verification (conversion, unknowns, fidelity,
+    round-trip and sha re-derived)."""
+    normalised = _notation_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _notation_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "notation", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "notation_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "notation_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def notation_check(plan):
+    """Validate a :func:`notation_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "notation":
+        raise ValueError("not a notation_plan dict")
+    findings, waived, complete, verified, facts = \
+        _notation_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "notation_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "notation_verified": verified,
+            "facts": facts,
+            "coverage": notation_coverage()}
+
+
+def notation_report(plan):
+    """Gate result + per-code counts for one conversion."""
+    result = notation_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = notation_text(plan)
+    return result
+
+
+def notation_text(plan):
+    """One-line summary + one line per finding."""
+    result = notation_check(plan)
+    lines = ["notation: %d error(s), %d warning(s), "
+             "notation_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["notation_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def notation_coverage():
+    """The six notation guarantees, all enforced, plus
+    honest pipeline coverage: notation_convert converts
+    arabic/buckwalter/ipa/xsampa over the declared graph
+    with measured fidelity; wider inventories (ARPABET,
+    other scripts) stay outside until tabled."""
+    return {"total": len(NOTATION_GUARANTEES),
+            "enforced": len(NOTATION_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in NOTATION_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, source, text, notations"},
+                {"stage": "converted", "status": "covered",
+                 "note": "graph path re-derived"},
+                {"stage": "unknown", "status": "covered",
+                 "note": "listed, never invented"},
+                {"stage": "fidelity", "status": "covered",
+                 "note": "lossy measured, floor held"},
+                {"stage": "roundtrip",
+                 "status": "covered",
+                 "note": "reversible routes exact"},
+                {"stage": "output", "status": "covered",
+                 "note": "conversion re-derived, sha"}]}
+
+
 
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
@@ -27245,7 +27871,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      arabic_fold=None, penfill=None, wordcaps=None,
                      rawi=None, fontstack=None,
                      phoneme=None, handtime=None,
-                     codeswitch=None):
+                     codeswitch=None, notation=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -28682,6 +29308,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if notation is not None:
+        bundle = notation
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "notation must be a dict with a plan")
+        for finding in notation_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "notation", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -28739,7 +29378,7 @@ def check_report(board, layers=(), shot_tests=None,
                      arabic_fold=None, penfill=None, wordcaps=None,
                      rawi=None, fontstack=None,
                  phoneme=None, handtime=None,
-                 codeswitch=None) -> dict:
+                 codeswitch=None, notation=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -28820,7 +29459,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 fontstack=fontstack,
                                 phoneme=phoneme,
                                 handtime=handtime,
-                                codeswitch=codeswitch)
+                                codeswitch=codeswitch,
+                                notation=notation)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

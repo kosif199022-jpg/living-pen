@@ -363,6 +363,12 @@ from film_check import (
     codeswitch_report,
     codeswitch_text,
     CODESWITCH_GUARANTEES,
+    notation_convert,
+    notation_plan,
+    notation_check,
+    notation_report,
+    notation_text,
+    NOTATION_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -11813,6 +11819,110 @@ def _draw_codeswitch_sheet(good, bad):
     return sheet_img
 
 
+_NOTATION_DUA = "اللَّهُمَّ اشْرَحْ لِي صَدْرِي"
+
+
+def _notation_bundle(text=None, measured=None, film=None,
+                     source=None, src="arabic",
+                     dst="buckwalter"):
+    text = _NOTATION_DUA if text is None else text
+    if measured is None:
+        measured = notation_convert(text, src, dst)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": ("phoneme track v2"
+                       if source is None else source),
+            "text": text, "source_notation": src,
+            "target_notation": dst, "dialect": "msa",
+            "measured": measured,
+            "status": measured.get("status"),
+            "accepted": []}
+
+
+def good_notation():
+    """Vocalised dua, arabic->buckwalter: lossless,
+    round-trips exact. SHIPS."""
+    return {"plan": notation_plan(_notation_bundle())}
+
+
+def bad_notation():
+    """Seven errors, one warning: film/source
+    undeclared, unknown token, tampered output +
+    lossless claim + sha, failed; lossy warns."""
+    measured = copy.deepcopy(notation_convert(
+        "allah ☾ ʃraħ", "ipa", "xsampa"))
+    measured["output"] = "allah SraX"
+    measured["lossless"] = True
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    return {"plan": notation_plan(_notation_bundle(
+        text="allah ☾ ʃraħ", measured=measured,
+        film={"name": ""}, source="",
+        src="ipa", dst="xsampa"))}
+
+
+def warn_notation():
+    """One warning, still ships: arabic->ipa is lossy
+    (fidelity 0.9), ready=False."""
+    return {"plan": notation_plan(
+        _notation_bundle(dst="ipa"))}
+
+
+def _draw_notation_sheet(good, bad):
+    """Conversion rows (input -> output, path, fidelity)
+    + checklist, good vs bad."""
+    panel_w, panel_h = 540, 760
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font_ar = _kinetic_font(14)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        plan = bundle["plan"]
+        measured = plan["measured"]
+        tx, y = x0 + 30, 84
+        d.text((tx, y), "path: " + " -> ".join(
+            measured.get("path") or []),
+            fill=(40, 40, 40))
+        y += 30
+        for label, value in (
+                ("in ", plan.get("text") or ""),
+                ("out", measured.get("output") or "")):
+            _draw_mixed(d, tx, y, label + " " + value[:48],
+                        font_ar, (40, 40, 40))
+            y += 28
+        result = notation_check(plan)
+        facts = result["facts"]
+        d.text((tx, y),
+               "fidelity %s  lossless %s  unknown %s  "
+               "roundtrip %s"
+               % (facts["fidelity"], facts["lossless"],
+                  facts["unknown_count"],
+                  facts["roundtrip_exact"]),
+               fill=(40, 40, 40))
+        y += 34
+        for name, _desc in NOTATION_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 22
+        y += 8
+        for f in result["findings"][:7]:
+            line = "[%s] %s" % (f["code"], f["message"])
+            d.text((tx, y), line[:80],
+                   fill=(120, 40, 30))
+            y += 22
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -16659,6 +16769,82 @@ def main():
         OUT_DIR, "film_codeswitch_sheet.png")
     cs_sheet_img.save(cs_sheet_path)
     print("codeswitch sheet:", cs_sheet_path)
+    # Section 81: the notation fidelity gate (scriptconv
+    # model) -- the vocalised dua converts arabic ->
+    # buckwalter losslessly and round-trips exact; an
+    # unknown-token, tampered conversion blocks; the
+    # arabic -> ipa route ships lossy with a warning.
+    nt_good = good_notation()
+    nt_bad = bad_notation()
+    nt_warn = warn_notation()
+    print(notation_text(nt_good["plan"]))
+    print()
+    print(notation_text(nt_bad["plan"]))
+    print()
+    print(notation_text(nt_warn["plan"]))
+    print()
+    nt_good_result = notation_check(nt_good["plan"])
+    assert nt_good_result["ok"] is True
+    assert nt_good_result["warnings"] == 0
+    assert nt_good_result["notation_ready"] is True
+    assert nt_good_result["complete"] is True
+    assert nt_good_result["notation_verified"] is True
+    assert (nt_good_result["coverage"]["total"],
+            nt_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    nt_measured = nt_good["plan"]["measured"]
+    assert nt_measured["output"] == \
+        "Alla~huma~ A$oraHo liy Sadoriy"
+    assert nt_measured["fidelity"] == 1.0
+    assert nt_measured["lossless"] is True
+    assert nt_measured["roundtrip"]["exact"] is True
+    assert nt_measured["roundtrip"]["back"] == \
+        _NOTATION_DUA
+    nt_bad_result = notation_check(nt_bad["plan"])
+    assert nt_bad_result["errors"] == 7, nt_bad_result
+    assert nt_bad_result["warnings"] == 1
+    assert nt_bad_result["notation_ready"] is False
+    nt_warn_result = notation_check(nt_warn["plan"])
+    assert nt_warn_result["ok"] is True
+    assert nt_warn_result["warnings"] == 1, nt_warn_result
+    assert {f["code"] for f in nt_warn_result["findings"]} \
+        == {"notation-lossy"}
+    assert nt_warn_result["notation_ready"] is False
+    assert nt_warn["plan"]["measured"]["output"] == \
+        "allahumma ʃraħ liː sˤadriː"
+    nt_wired = check_report(board, layers,
+                            notation=nt_good)
+    assert nt_wired["passed"] and nt_wired["errors"] == 0
+    nt_wired_bad = check_report(board, layers,
+                                notation=nt_bad)
+    assert not nt_wired_bad["passed"] \
+        and nt_wired_bad["errors"] == 7
+    assert all(f["rule"] == "notation"
+               for f in nt_wired_bad["findings"])
+    nt_reports = {
+        "good": notation_report(nt_good["plan"]),
+        "bad": notation_report(nt_bad["plan"]),
+        "warn": notation_report(nt_warn["plan"]),
+    }
+    nt_report_path = os.path.join(
+        OUT_DIR, "film_notation_report.json")
+    with open(nt_report_path, "w", encoding="utf-8") as fh:
+        json.dump(nt_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("notation report:", nt_report_path)
+    nt_conv_path = os.path.join(
+        OUT_DIR, "film_notation_conversion.json")
+    with open(nt_conv_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": nt_measured,
+                   "warn": nt_warn["plan"]["measured"],
+                   "bad": nt_bad["plan"]["measured"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("notation conversion:", nt_conv_path)
+    nt_sheet_img = _draw_notation_sheet(nt_good, nt_bad)
+    nt_sheet_path = os.path.join(
+        OUT_DIR, "film_notation_sheet.png")
+    nt_sheet_img.save(nt_sheet_path)
+    print("notation sheet:", nt_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
