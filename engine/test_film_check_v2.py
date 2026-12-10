@@ -17198,6 +17198,216 @@ def test_jais_failed_exports_and_wiring():
             jais={"text": "x"})
 
 
+from film_check import (cohere_asr_compile,
+                        cohere_png_bytes,
+                        cohere_plan,
+                        cohere_check,
+                        cohere_report,
+                        cohere_text)
+
+
+def _cohere_words_t():
+    texts = ["يعني", "اللهم", "اشرح", "لي", "صدري",
+             "ويسر", "لي", "أمري", "واحلل", "عقدة",
+             "من", "لساني"]
+    return [{"word": w, "start_s": round(i * 0.5, 2),
+             "end_s": round(i * 0.5 + 0.4, 2),
+             "prob": 0.95}
+            for i, w in enumerate(texts)]
+
+
+def _cohere_source_t(**over):
+    source = {"engine": "pen-cohere-adapter",
+              "licence": "Apache-2.0",
+              "wer_percent": 18.0}
+    source.update(over)
+    return source
+
+
+def _cohere_good_t(words=None, rendered=None, source=None,
+                   film=None, status=None, **over):
+    words = _cohere_words_t() if words is None else words
+    source = _cohere_source_t() if source is None else source
+    kw = {"mode": "clean", "language": "ar",
+          "detected_language": "ar",
+          "detect_confidence": 0.97,
+          "duration_s": 6.5, "runtime": "transformers",
+          "clean_text": "اللهم اشرح لي صدري ويسر لي أمري "
+                        "واحلل عقدة من لساني"}
+    kw.update(over)
+    if rendered is None:
+        rendered = cohere_asr_compile(
+            words, source=source, **kw)
+    bundle = {"film": film or {"name": "dua-thursday-v1"},
+              "source": source, "words": words,
+              "rendered": rendered,
+              "status": status or rendered.get("status"),
+              "accepted": []}
+    bundle.update(kw)
+    return bundle
+
+
+def test_cohere_compile_diff_and_facts():
+    c = cohere_asr_compile(
+        _cohere_words_t(), mode="clean", language="ar",
+        detected_language="ar", detect_confidence=0.97,
+        duration_s=6.5,
+        clean_text="اللهم اشرح لي صدري ويسر لي أمري "
+                   "واحلل عقدة من لساني",
+        source=_cohere_source_t())
+    assert c["word_count"] == 12
+    assert c["deleted_words"] == ["يعني"]
+    assert c["inserted_words"] == []
+    assert c["replaced"] == []
+    assert c["non_filler_deleted"] == []
+    assert c["off_grid_share"] == 0.0
+    assert c["grid_ms"] == 10.0
+    assert c["language_agrees"] is True
+    assert c["vtt_verbatim"] is True
+    assert "يعني" in c["vtt"]
+
+
+def test_cohere_clean_invents_and_replaces():
+    c = cohere_asr_compile(
+        _cohere_words_t(), mode="clean", language="ar",
+        duration_s=6.5,
+        clean_text="اللهم اشرح لي صدري ويسر لي أمري "
+                   "واحلل عقدة من لساني آمين")
+    assert c["inserted_words"] == ["آمين"]
+    result = cohere_check(cohere_plan(_cohere_good_t(
+        clean_text="اللهم اشرح لي قلبي ويسر لي أمري "
+                   "واحلل عقدة من لساني")))
+    codes = {f["code"] for f in result["findings"]}
+    assert "cohere-clean-invents" in codes
+    assert result["cohere_ready"] is False
+
+
+def test_cohere_short_clip_auto_blocks():
+    words = _cohere_words_t()[:4]
+    result = cohere_check(cohere_plan(_cohere_good_t(
+        words=words, mode="verbatim", language="auto",
+        detected_language="ar", duration_s=2.5,
+        clean_text=None)))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"cohere-short-clip-auto"}, codes
+
+
+def test_cohere_language_mismatch_blocks():
+    result = cohere_check(cohere_plan(_cohere_good_t(
+        detected_language="fr")))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"cohere-language-mismatch"}
+
+
+def test_cohere_offgrid_measured_not_snapped():
+    words = _cohere_words_t()
+    for w in words:
+        w["start_s"] = round(w["start_s"] + 0.037, 3)
+        w["end_s"] = round(w["end_s"] + 0.037, 3)
+    c = cohere_asr_compile(words, mode="verbatim",
+                           language="ar", duration_s=6.5)
+    assert c["off_grid_share"] == 1.0
+    assert c["max_grid_deviation_ms"] > 2.0
+    assert c["words"][0]["start_s"] == 0.037
+    result = cohere_check(cohere_plan(_cohere_good_t(
+        words=words, mode="verbatim", clean_text=None)))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"cohere-offgrid-heavy"}
+
+
+def test_cohere_vllm_grid():
+    words = [{"word": w, "start_s": round(i * 0.48, 2),
+              "end_s": round(i * 0.48 + 0.40, 2)}
+             for i, w in enumerate(
+                 ["اللهم", "اشرح", "لي", "صدري"])]
+    c = cohere_asr_compile(words, mode="verbatim",
+                           language="ar", duration_s=2.5,
+                           runtime="vllm")
+    assert c["grid_ms"] == 80.0
+    assert c["off_grid_share"] == 0.0
+    assert c["short_clip"] is True
+    assert c["short_clip_auto"] is False
+
+
+def test_cohere_invalid_inputs_raise():
+    _raises(ValueError, "words must be a non-empty list",
+            cohere_asr_compile, [])
+    _raises(ValueError, "mode",
+            cohere_asr_compile, _cohere_words_t(),
+            mode="polished")
+    _raises(ValueError, "clean mode needs clean_text",
+            cohere_asr_compile, _cohere_words_t(),
+            mode="clean")
+    bad = _cohere_words_t()
+    bad[1] = dict(bad[1], start_s=0.1)
+    _raises(ValueError, "overlaps",
+            cohere_asr_compile, bad)
+    _raises(ValueError, "runtime",
+            cohere_asr_compile, _cohere_words_t(),
+            runtime="onnx")
+
+
+def test_cohere_png_sheet():
+    png = cohere_png_bytes(
+        _cohere_words_t(), mode="clean", language="ar",
+        detected_language="ar", detect_confidence=0.97,
+        duration_s=6.5,
+        clean_text="اللهم اشرح لي صدري ويسر لي أمري "
+                   "واحلل عقدة من لساني")
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 2000
+
+
+def test_cohere_good_ships_and_warns():
+    result = cohere_check(cohere_plan(_cohere_good_t()))
+    assert result["ok"] is True
+    assert result["cohere_ready"] is True
+    assert result["cohere_verified"] is True
+    assert "SHIPS" in cohere_text(
+        cohere_plan(_cohere_good_t()))
+    warn = cohere_check(cohere_plan(_cohere_good_t(
+        source=_cohere_source_t(wer_percent=24.0),
+        clean_text="اللهم اشرح لي صدري ويسر لي أمري "
+                   "واحلل من لساني")))
+    codes = {f["code"] for f in warn["findings"]}
+    assert codes == {"cohere-wer-elevated",
+                     "cohere-clean-deletes-many",
+                     "cohere-clean-deletes-content"}
+    assert warn["ok"] is True
+    assert warn["cohere_ready"] is False
+
+
+def test_cohere_failed_exports_and_wiring():
+    from film_check import (COHERE_GUARANTEES,
+                            COHERE_RUNTIMES,
+                            COHERE_SHORT_CLIP_S)
+    assert [g[0] for g in COHERE_GUARANTEES] == [
+        "declared", "mode", "language", "grid",
+        "timing", "output"]
+    assert COHERE_RUNTIMES == {"transformers": 0.010,
+                               "vllm": 0.080}
+    assert COHERE_SHORT_CLIP_S == 4.0
+    failed = cohere_check(cohere_plan(
+        _cohere_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == {
+        "cohere-output-failed"}
+    assert cohere_report(cohere_plan(
+        _cohere_good_t()))["by_code"] == {}
+    good = {"plan": cohere_plan(_cohere_good_t())}
+    report = check_report(_rel_board(), cohere=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": cohere_plan(_cohere_good_t(
+        film={"name": ""}))}
+    wired = check_report(_rel_board(), cohere=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "cohere"
+               for f in wired["findings"])
+    _raises(ValueError, "cohere must be a dict with a plan",
+            check_report, _rel_board(),
+            cohere={"text": "x"})
+
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

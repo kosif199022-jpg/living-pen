@@ -499,6 +499,13 @@ from film_check import (
     jais_report,
     jais_text,
     JAIS_GUARANTEES,
+    cohere_asr_compile,
+    cohere_png_bytes,
+    cohere_plan,
+    cohere_check,
+    cohere_report,
+    cohere_text,
+    COHERE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -14585,6 +14592,135 @@ def _draw_jais_sheet(good, bad):
     return sheet_img
 
 
+def _cohere_words():
+    texts = ["يعني", "اللهم", "اشرح", "لي", "صدري",
+             "ويسر", "لي", "أمري", "واحلل", "عقدة",
+             "من", "لساني"]
+    return [{"word": w, "start_s": round(i * 0.5, 2),
+             "end_s": round(i * 0.5 + 0.4, 2),
+             "prob": 0.95}
+            for i, w in enumerate(texts)]
+
+
+def _cohere_bundle(rendered=None, film=None, source=None,
+                   words=None, **over):
+    source = ({"engine": "pen-cohere-adapter",
+               "licence": "Apache-2.0",
+               "wer_percent": 18.0}
+              if source is None else source)
+    words = _cohere_words() if words is None else words
+    kw = {"mode": "clean", "language": "ar",
+          "detected_language": "ar",
+          "detect_confidence": 0.97,
+          "duration_s": 6.5, "runtime": "transformers",
+          "clean_text": "اللهم اشرح لي صدري ويسر لي أمري "
+                        "واحلل عقدة من لساني"}
+    kw.update(over)
+    if rendered is None:
+        rendered = cohere_asr_compile(
+            words, source=source, **kw)
+    bundle = {"film": film or {"name": "dua-thursday-v1"},
+              "source": source, "words": words,
+              "rendered": rendered,
+              "status": rendered.get("status"),
+              "accepted": []}
+    bundle.update(kw)
+    return bundle
+
+
+def good_cohere():
+    """Clean mode drops only the filler يعني, explicit ar,
+    10ms grid exact, VTT verbatim. SHIPS."""
+    return {"plan": cohere_plan(_cohere_bundle())}
+
+
+def bad_cohere():
+    """Four errors: film undeclared, licence unknown,
+    WER 38 over ceiling, tampered transcript."""
+    rendered = copy.deepcopy(cohere_asr_compile(
+        _cohere_words(), mode="clean", language="ar",
+        detected_language="ar", detect_confidence=0.97,
+        duration_s=6.5,
+        clean_text="اللهم اشرح لي صدري ويسر لي أمري "
+                   "واحلل عقدة من لساني",
+        source={"engine": "pen-cohere-adapter",
+                "licence": "Apache-2.0",
+                "wer_percent": 38.0}))
+    rendered["sha256"] = "0" * 64
+    bundle = _cohere_bundle(
+        rendered=rendered, film={"name": ""},
+        source={"engine": "borrowed asr",
+                "licence": "unknown",
+                "wer_percent": 38.0})
+    return {"plan": cohere_plan(bundle)}
+
+
+def warn_cohere():
+    """Warnings, still ships: elevated WER 24% and clean
+    text also deletes the content word عقدة."""
+    return {"plan": cohere_plan(_cohere_bundle(
+        source={"engine": "pen-cohere-adapter",
+                "licence": "Apache-2.0",
+                "wer_percent": 24.0},
+        clean_text="اللهم اشرح لي صدري ويسر لي أمري "
+                   "واحلل من لساني"))}
+
+
+def _draw_cohere_sheet(good, bad):
+    """Real backend render (word timeline) over facts
+    and the guarantee checklist."""
+    import io
+    strip = Image.open(io.BytesIO(cohere_png_bytes(
+        good["plan"]["words"], mode="clean", language="ar",
+        detected_language="ar", detect_confidence=0.97,
+        duration_s=6.5,
+        clean_text=good["plan"]["clean_text"])))
+    width = 900
+    top_h = strip.size[1] + 16
+    band_h = 300
+    sheet_img = Image.new(
+        "RGB", (width, top_h + band_h), (245, 243, 238))
+    sheet_img.paste(strip, ((width - strip.size[0]) // 2, 8))
+    d = ImageDraw.Draw(sheet_img)
+    panel_w = width // 2
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        y0 = top_h
+        d.rectangle([x0, y0, x0 + panel_w, y0 + 40],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, y0 + 12), title,
+               fill=(255, 255, 255))
+        rendered = bundle["plan"]["rendered"]
+        tx, y = x0 + 40, y0 + 56
+        d.text((tx, y),
+               "words %d  deleted %d  inserted %d"
+               % (rendered["word_count"],
+                  len(rendered["deleted_words"]),
+                  len(rendered["inserted_words"])),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "off-grid %.0f%%  grid %.0fms"
+               % (100 * rendered["off_grid_share"],
+                  rendered["grid_ms"]),
+               fill=(40, 40, 40))
+        y += 24
+        result = cohere_check(bundle["plan"])
+        for name in COHERE_GUARANTEES:
+            name = name[0]
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 20
+    return sheet_img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -21023,6 +21159,90 @@ def main():
         OUT_DIR, "film_jais_sheet.png")
     ja_sheet_img.save(ja_sheet_path)
     print("jais sheet:", ja_sheet_path)
+    # Section 101: the word-timestamp ASR backend gate
+    # (Cohere model) -- clean mode drops only the filler,
+    # explicit ar, 10ms grid exact SHIPS; undeclared/
+    # unknown-licence/WER-high/tampered blocks; elevated
+    # WER + content deletion warns.
+    co_good = good_cohere()
+    co_bad = bad_cohere()
+    co_warn = warn_cohere()
+    print(cohere_text(co_good["plan"]))
+    print()
+    print(cohere_text(co_bad["plan"]))
+    print()
+    print(cohere_text(co_warn["plan"]))
+    print()
+    co_good_result = cohere_check(co_good["plan"])
+    assert co_good_result["ok"] is True
+    assert co_good_result["warnings"] == 0, co_good_result
+    assert co_good_result["cohere_ready"] is True
+    assert co_good_result["complete"] is True
+    assert co_good_result["cohere_verified"] is True
+    assert (co_good_result["coverage"]["total"],
+            co_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    co_rendered = co_good["plan"]["rendered"]
+    assert co_rendered["word_count"] == 12
+    assert co_rendered["deleted_words"] == ["يعني"]
+    assert co_rendered["inserted_words"] == []
+    assert co_rendered["off_grid_share"] == 0.0
+    assert co_rendered["vtt_verbatim"] is True
+    assert "يعني" in co_rendered["vtt"]
+    assert cohere_png_bytes(
+        co_good["plan"]["words"], mode="clean",
+        language="ar", detected_language="ar",
+        detect_confidence=0.97, duration_s=6.5,
+        clean_text=co_good["plan"]["clean_text"])[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    co_bad_result = cohere_check(co_bad["plan"])
+    assert co_bad_result["errors"] == 4, co_bad_result
+    assert co_bad_result["cohere_ready"] is False
+    co_warn_result = cohere_check(co_warn["plan"])
+    assert co_warn_result["ok"] is True
+    assert {f["code"] for f in co_warn_result["findings"]} \
+        == {"cohere-wer-elevated",
+            "cohere-clean-deletes-many",
+            "cohere-clean-deletes-content"}, co_warn_result
+    assert co_warn_result["cohere_ready"] is False
+    co_wired = check_report(board, layers, cohere=co_good)
+    assert co_wired["passed"] and co_wired["errors"] == 0
+    co_wired_bad = check_report(board, layers,
+                                cohere=co_bad)
+    assert not co_wired_bad["passed"] \
+        and co_wired_bad["errors"] == 4
+    assert all(f["rule"] == "cohere"
+               for f in co_wired_bad["findings"])
+    co_reports = {
+        "good": cohere_report(co_good["plan"]),
+        "bad": cohere_report(co_bad["plan"]),
+        "warn": cohere_report(co_warn["plan"]),
+    }
+    co_report_path = os.path.join(
+        OUT_DIR, "film_cohere_report.json")
+    with open(co_report_path, "w", encoding="utf-8") as fh:
+        json.dump(co_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("cohere report:", co_report_path)
+    co_transcript_path = os.path.join(
+        OUT_DIR, "film_cohere_transcript.json")
+    with open(co_transcript_path, "w",
+              encoding="utf-8") as fh:
+        json.dump({"good": co_rendered,
+                   "warn": co_warn["plan"]["rendered"],
+                   "bad": co_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("cohere transcript:", co_transcript_path)
+    co_vtt_path = os.path.join(
+        OUT_DIR, "film_cohere_dua.vtt")
+    with open(co_vtt_path, "w", encoding="utf-8") as fh:
+        fh.write(co_rendered["vtt"])
+    print("cohere vtt:", co_vtt_path)
+    co_sheet_img = _draw_cohere_sheet(co_good, co_bad)
+    co_sheet_path = os.path.join(
+        OUT_DIR, "film_cohere_sheet.png")
+    co_sheet_img.save(co_sheet_path)
+    print("cohere sheet:", co_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -21230,7 +21450,14 @@ def main():
                  pg_report_path,
                  pg_sprite_path,
                  pg_text_path,
-                 pg_sheet_path):
+                 pg_sheet_path,
+                 ja_report_path,
+                 ja_transcript_path,
+                 ja_sheet_path,
+                 co_report_path,
+                 co_transcript_path,
+                 co_vtt_path,
+                 co_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
