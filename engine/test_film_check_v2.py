@@ -7339,6 +7339,265 @@ def test_picture_sound_rejects_non_bundle():
             picture_sound={"plan": {"kind": "nope"}})
 
 
+
+
+def _word_alignment_good():
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "transcript": "اللهم ارزقنا نورا",
+        "language": "ar",
+        "audio": {"duration_s": 2.0},
+        "aligner": {"name": "sherpa-onnx-local",
+                    "sample_rate": 16000},
+        "tokens": [
+            {"text": "اللهم", "start_s": 0.10, "end_s": 0.60,
+             "confidence": 0.97},
+            {"text": "ارزقنا", "start_s": 0.75, "end_s": 1.25,
+             "confidence": 0.95},
+            {"text": "نورا", "start_s": 1.40, "end_s": 1.85,
+             "confidence": 0.96}],
+        "accepted": []}
+
+
+def _word_alignment_bad():
+    d = _word_alignment_good()
+    d["language"] = ""
+    d["aligner"] = {"name": "sherpa-onnx-local",
+                    "sample_rate": 8000}
+    d["tokens"] = [
+        {"text": "اللهم", "start_s": -0.2, "end_s": 0.60,
+         "confidence": 0.42},
+        {"text": "اعطنا", "start_s": 0.75, "end_s": 1.25,
+         "confidence": 0.95},
+        {"text": "نورا", "start_s": 1.15, "end_s": 1.85,
+         "confidence": 1.4}]
+    return d
+
+
+def _word_alignment_warn():
+    d = _word_alignment_good()
+    d["tokens"][0] = dict(d["tokens"][0], confidence=0.99)
+    d["tokens"][1] = dict(d["tokens"][1], confidence=0.45)
+    d["tokens"][2] = {"text": "نورا", "start_s": 4.25,
+                      "end_s": 4.70, "confidence": 0.99}
+    d["audio"] = {"duration_s": 5.0}
+    return d
+
+
+def test_word_alignment_good_ready():
+    from film_check import (word_alignment_check,
+                            word_alignment_coverage,
+                            word_alignment_plan,
+                            word_alignment_report,
+                            word_alignment_text)
+    plan = word_alignment_plan(_word_alignment_good())
+    result = word_alignment_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["ok"] is True
+    assert result["word_alignment_ready"] is True
+    assert result["complete"] is True
+    assert result["coverage_ok"] is True
+    assert result["mean_confidence"] == 0.96
+    assert word_alignment_coverage()["total"] == 6
+    report = word_alignment_report(plan)
+    assert report["word_alignment_ready"] is True
+    assert report["by_code"] == {}
+    assert "word_alignment_ready=True" in \
+        word_alignment_text(plan)
+
+
+def test_word_alignment_bad_blocks():
+    from film_check import (word_alignment_check,
+                            word_alignment_plan)
+    plan = word_alignment_plan(_word_alignment_bad())
+    result = word_alignment_check(plan)
+    assert result["errors"] == 6
+    assert result["warnings"] == 1
+    assert result["ok"] is False
+    assert result["word_alignment_ready"] is False
+    assert result["complete"] is False
+    assert result["coverage_ok"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "word-alignment-no-language",
+        "word-alignment-bad-sample-rate",
+        "word-alignment-before-audio",
+        "word-alignment-low-confidence",
+        "word-alignment-coverage-text",
+        "word-alignment-overlap",
+        "word-alignment-bad-confidence"}
+
+
+def test_word_alignment_warn_ships_not_ready():
+    from film_check import (word_alignment_check,
+                            word_alignment_plan)
+    plan = word_alignment_plan(_word_alignment_warn())
+    result = word_alignment_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    assert result["ok"] is True
+    assert result["word_alignment_ready"] is False
+    assert result["complete"] is True
+    assert result["coverage_ok"] is True
+    assert [f["code"] for f in result["findings"]] == [
+        "word-alignment-low-confidence",
+        "word-alignment-gap"]
+
+
+def test_word_alignment_no_transcript_blocks():
+    from film_check import (word_alignment_check,
+                            word_alignment_plan)
+    d = _word_alignment_good()
+    d["transcript"] = ""
+    result = word_alignment_check(word_alignment_plan(d))
+    assert result["word_alignment_ready"] is False
+    assert result["complete"] is False
+    assert result["coverage_ok"] is False
+    assert "word-alignment-no-transcript" in {
+        f["code"] for f in result["findings"]}
+
+
+def test_word_alignment_missing_token_blocks():
+    from film_check import (word_alignment_check,
+                            word_alignment_plan)
+    d = _word_alignment_good()
+    d["tokens"] = d["tokens"][:2]
+    result = word_alignment_check(word_alignment_plan(d))
+    assert result["errors"] >= 1
+    assert result["coverage_ok"] is False
+    assert "word-alignment-coverage-count" in {
+        f["code"] for f in result["findings"]}
+
+
+def test_word_alignment_past_audio_blocks():
+    from film_check import (word_alignment_check,
+                            word_alignment_plan)
+    d = _word_alignment_good()
+    d["tokens"][2] = dict(d["tokens"][2], end_s=2.5)
+    result = word_alignment_check(word_alignment_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "word-alignment-past-audio"
+
+
+def test_word_alignment_empty_span_blocks():
+    from film_check import (word_alignment_check,
+                            word_alignment_plan)
+    d = _word_alignment_good()
+    d["tokens"][1] = dict(d["tokens"][1], end_s=0.75)
+    result = word_alignment_check(word_alignment_plan(d))
+    assert result["word_alignment_ready"] is False
+    assert "word-alignment-empty-span" in {
+        f["code"] for f in result["findings"]}
+
+
+def test_word_alignment_mean_confidence_blocks():
+    from film_check import (word_alignment_check,
+                            word_alignment_plan)
+    d = _word_alignment_good()
+    for tok in d["tokens"]:
+        tok["confidence"] = 0.70
+    result = word_alignment_check(word_alignment_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "word-alignment-mean-confidence"
+
+
+def test_word_alignment_long_gap_blocks():
+    from film_check import (word_alignment_check,
+                            word_alignment_plan)
+    d = _word_alignment_good()
+    d["tokens"][2] = {"text": "نورا", "start_s": 7.25,
+                      "end_s": 7.70, "confidence": 0.96}
+    d["audio"] = {"duration_s": 8.0}
+    result = word_alignment_check(word_alignment_plan(d))
+    assert result["errors"] == 1
+    assert "word-alignment-long-gap" in {
+        f["code"] for f in result["findings"]}
+
+
+def test_word_alignment_accepted_waives_by_code():
+    from film_check import (word_alignment_check,
+                            word_alignment_plan)
+    d = _word_alignment_warn()
+    d["accepted"] = [
+        {"code": "word-alignment-gap",
+         "reason": "the pause is in the reference audio"},
+        {"code": "word-alignment-low-confidence",
+         "reason": "listened: the word is clear"}]
+    result = word_alignment_check(word_alignment_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert sorted(result["waived"]) == [
+        "word-alignment-gap",
+        "word-alignment-low-confidence"]
+    # Waiving warnings never lifts the ready confidence line.
+    assert result["word_alignment_ready"] is False
+
+
+def test_word_alignment_accept_unknown_code_blocks():
+    from film_check import (word_alignment_check,
+                            word_alignment_plan)
+    d = _word_alignment_good()
+    d["accepted"] = [{"code": "word-alignment-gap",
+                      "reason": "no gap here"}]
+    result = word_alignment_check(word_alignment_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "word-alignment-accept-unknown-code"
+
+
+def test_word_alignment_accept_no_reason_blocks():
+    from film_check import (word_alignment_check,
+                            word_alignment_plan)
+    d = _word_alignment_warn()
+    d["accepted"] = [{"code": "word-alignment-gap",
+                      "reason": ""}]
+    result = word_alignment_check(word_alignment_plan(d))
+    assert result["errors"] == 1
+    assert "word-alignment-accept-no-reason" in {
+        f["code"] for f in result["findings"]}
+
+
+def test_word_alignment_check_rejects_foreign_plan():
+    from film_check import word_alignment_check
+    _raises(ValueError, "not a word_alignment_plan dict",
+            word_alignment_check, {"kind": "nope"})
+    _raises(ValueError, "word_alignment must be a dict",
+            __import__("film_check").word_alignment_plan, [])
+
+
+def test_word_alignment_wired_into_check_report():
+    from film_check import check_report, word_alignment_plan
+    good = {"plan": word_alignment_plan(
+        _word_alignment_good())}
+    report = check_report(_rel_board(),
+                          word_alignment=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": word_alignment_plan(_word_alignment_bad())}
+    report = check_report(_rel_board(), word_alignment=bad)
+    assert not report["passed"]
+    assert all(f["rule"] == "word_alignment"
+               for f in report["findings"])
+    _raises(ValueError, "word_alignment must be a dict "
+            "with a plan", check_report, _rel_board(),
+            word_alignment={"tokens": []})
+
+
+def test_word_alignment_constants():
+    from film_check import (WORD_ALIGNMENT_CONF_MEAN_MIN,
+                            WORD_ALIGNMENT_CONF_READY,
+                            WORD_ALIGNMENT_GAP_MAX_S,
+                            WORD_ALIGNMENT_GUARANTEES,
+                            WORD_ALIGNMENT_SAMPLE_RATES)
+    assert [g[0] for g in WORD_ALIGNMENT_GUARANTEES] == [
+        "declared", "coverage", "ordered", "confidence",
+        "gaps", "span"]
+    assert WORD_ALIGNMENT_SAMPLE_RATES == (16000, 44100, 48000)
+    assert WORD_ALIGNMENT_CONF_MEAN_MIN == 0.80
+    assert WORD_ALIGNMENT_CONF_READY == 0.90
+    assert WORD_ALIGNMENT_GAP_MAX_S == 5.0
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

@@ -431,6 +431,24 @@ __all__ = [
     "AUDIO_HEALTH_SILENCE_MAX_S",
     "AUDIO_HEALTH_BALANCE_MAX_DB",
     "AUDIO_HEALTH_BOUNCE_LUFS_TOL",
+    # word-alignment gate (sherpa-onnx model, 2026-12-10).
+    "word_alignment_plan",
+    "word_alignment_check",
+    "word_alignment_report",
+    "word_alignment_text",
+    "word_alignment_coverage",
+    "WORD_ALIGNMENT_GUARANTEES",
+    "WORD_ALIGNMENT_SAMPLE_RATES",
+    "WORD_ALIGNMENT_CONF_MEAN_MIN",
+    "WORD_ALIGNMENT_CONF_READY",
+    "WORD_ALIGNMENT_CONF_TOKEN_WARN",
+    "WORD_ALIGNMENT_GAP_WARN_S",
+    "WORD_ALIGNMENT_GAP_MAX_S",
+    "WORD_ALIGNMENT_WORD_MIN_S",
+    "WORD_ALIGNMENT_WORD_MAX_S",
+    "WORD_ALIGNMENT_EDGE_WARN_S",
+    "WORD_ALIGNMENT_SPAN_MIN",
+    "WORD_ALIGNMENT_END_TOL_S",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -11716,6 +11734,562 @@ def audio_health_coverage():
                  "the film_pipeline / film_audio job"}]}
 
 
+
+# --- word-alignment gate (sherpa-onnx model) ---------------------------
+# A forced alignment is shippable only when it proves itself: the
+# film, transcript, audio duration, language and aligner are
+# declared; every transcript word is aligned exactly once, in
+# order, with the same text; every token sits inside the audio,
+# starts before it ends, and never overlaps its neighbour; every
+# token carries a confidence, the mean clears the publish line,
+# and no token is a guess; no silence gap inside the speech runs
+# long; and the speech span actually covers the audio instead of
+# huddling in one corner. Sherpa-onnx's local forced-alignment /
+# word-timestamp idea, as a contract: model + contract only, no
+# code copied. Distinct from lyric_align (placed-vs-aligned
+# honesty per word) and check_word_alignment (measured timings
+# against a spine plan): this gate judges the aligner's own
+# output against the transcript it claims to have aligned.
+WORD_ALIGNMENT_GUARANTEES = (
+    ("declared", "the film, transcript, audio duration, language "
+     "and aligner are declared"),
+    ("coverage", "every transcript word is aligned exactly once, "
+     "in order, with the same text"),
+    ("ordered", "every token sits inside the audio, starts before "
+     "it ends, and never overlaps its neighbour"),
+    ("confidence", "every token carries a confidence and the mean "
+     "clears the publish line"),
+    ("gaps", "no silence gap inside the speech runs long"),
+    ("span", "the speech span covers the audio, not one corner"),
+)
+
+# Sample rates an aligner may declare (16 kHz is the speech-model
+# standard; 44.1/48 kHz are the mix rates).
+WORD_ALIGNMENT_SAMPLE_RATES = (16000, 44100, 48000)
+# Mean token confidence below this blocks; ready needs the
+# higher line, so a merely-passing alignment still warns the
+# shipper by staying not-ready.
+WORD_ALIGNMENT_CONF_MEAN_MIN = 0.80
+WORD_ALIGNMENT_CONF_READY = 0.90
+# A token below this confidence is a guess: it warns.
+WORD_ALIGNMENT_CONF_TOKEN_WARN = 0.50
+# A silence gap longer than this warns; longer than the max
+# blocks (same lines as the audio-health silence gate).
+WORD_ALIGNMENT_GAP_WARN_S = 2.0
+WORD_ALIGNMENT_GAP_MAX_S = 5.0
+# A word shorter than this is a click, not a word; longer than
+# the max warns (a stretched token usually swallowed a pause).
+WORD_ALIGNMENT_WORD_MIN_S = 0.04
+WORD_ALIGNMENT_WORD_MAX_S = 3.0
+# Leading/trailing silence past this warns; speech covering
+# less than this share of the audio warns.
+WORD_ALIGNMENT_EDGE_WARN_S = 2.0
+WORD_ALIGNMENT_SPAN_MIN = 0.25
+# A token may end this far past the declared duration (frame
+# rounding) before it counts as outside the audio.
+WORD_ALIGNMENT_END_TOL_S = 0.05
+
+
+def _word_alignment_num(value):
+    """A JSON number as a float, or None for anything else (a
+    bool is not a measurement, and a string is not a number)."""
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _word_alignment_raw_findings(d):
+    """Raw findings before acceptance is applied, plus whether
+    the alignment is complete (film, transcript, duration,
+    language, aligner and at least one token declared),
+    whether coverage is exact (token texts equal the
+    transcript words, in order) and the mean confidence.
+    Acceptance waives by exact code, so the raw list decides
+    which codes are real."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    film_ok = bool(str(film.get("name", "") or "").strip())
+    if not film_ok:
+        add("word-alignment-no-film", "error",
+            "no film name is declared",
+            "name the film this alignment belongs to",
+            "declared")
+    transcript = str(d.get("transcript", "") or "")
+    words = transcript.split()
+    transcript_ok = bool(words)
+    if not transcript_ok:
+        add("word-alignment-no-transcript", "error",
+            "no transcript is declared",
+            "declare the exact words that were spoken",
+            "declared")
+    audio = d.get("audio")
+    audio = audio if isinstance(audio, dict) else {}
+    duration = _word_alignment_num(audio.get("duration_s"))
+    duration_ok = duration is not None and duration > 0
+    if not duration_ok:
+        add("word-alignment-no-duration", "error",
+            "no audio duration is declared",
+            "declare the audio duration in seconds", "declared")
+    language_ok = bool(str(d.get("language", "") or "").strip())
+    if not language_ok:
+        add("word-alignment-no-language", "error",
+            "no language is declared",
+            "declare the spoken language (ar, en, ...)",
+            "declared")
+    aligner = d.get("aligner")
+    aligner = aligner if isinstance(aligner, dict) else {}
+    aligner_ok = bool(
+        str(aligner.get("name", "") or "").strip())
+    if not aligner_ok:
+        add("word-alignment-no-aligner", "error",
+            "no aligner is declared",
+            "name the aligner that produced the tokens",
+            "declared")
+    rate = aligner.get("sample_rate")
+    rate_ok = rate in WORD_ALIGNMENT_SAMPLE_RATES
+    if not rate_ok:
+        add("word-alignment-bad-sample-rate", "error",
+            "aligner sample rate %r is not 16000, 44100 or 48000"
+            % (rate,),
+            "align at 16000, 44100 or 48000 Hz", "declared")
+    tokens = d.get("tokens")
+    tokens = tokens if isinstance(tokens, list) else []
+    tokens_ok = bool(tokens)
+    if not tokens_ok:
+        add("word-alignment-no-tokens", "error",
+            "no aligned tokens are declared",
+            "align every transcript word to a time span",
+            "coverage")
+    texts = []
+    spans = []
+    confidences = []
+    for i, raw in enumerate(tokens):
+        tok = raw if isinstance(raw, dict) else {}
+        text = str(tok.get("text", "") or "")
+        texts.append(text)
+        start = _word_alignment_num(tok.get("start_s"))
+        end = _word_alignment_num(tok.get("end_s"))
+        spans.append((start, end))
+        conf = _word_alignment_num(tok.get("confidence"))
+        confidences.append(conf)
+        if not text.strip():
+            add("word-alignment-empty-token", "error",
+                "token %d has no text" % i,
+                "every token names the word it aligns",
+                "coverage")
+        if start is None or end is None:
+            add("word-alignment-no-span", "error",
+                "token %d (%s) has no start/end span"
+                % (i, text or "?"),
+                "give every token a start_s and end_s",
+                "ordered")
+        else:
+            if start < 0:
+                add("word-alignment-before-audio", "error",
+                    "token %d (%s) starts at %.2f s, before the "
+                    "audio" % (i, text, start),
+                    "clamp the token inside the audio",
+                    "ordered")
+            if end <= start:
+                add("word-alignment-empty-span", "error",
+                    "token %d (%s) ends at %.2f s, not after "
+                    "its start %.2f s" % (i, text, end, start),
+                    "a word starts before it ends", "ordered")
+            elif end - start < WORD_ALIGNMENT_WORD_MIN_S:
+                add("word-alignment-word-too-short", "error",
+                    "token %d (%s) spans %.3f s, under the "
+                    "%.2f s word floor"
+                    % (i, text, end - start,
+                       WORD_ALIGNMENT_WORD_MIN_S),
+                    "re-align: that span is a click, not a word",
+                    "ordered")
+            elif end - start > WORD_ALIGNMENT_WORD_MAX_S:
+                add("word-alignment-word-too-long", "warning",
+                    "token %d (%s) spans %.1f s, past the "
+                    "%.1f s word line"
+                    % (i, text, end - start,
+                       WORD_ALIGNMENT_WORD_MAX_S),
+                    "check the token did not swallow a pause",
+                    "ordered")
+            if duration_ok and end > duration \
+                    + WORD_ALIGNMENT_END_TOL_S:
+                add("word-alignment-past-audio", "error",
+                    "token %d (%s) ends at %.2f s, past the "
+                    "%.2f s audio" % (i, text, end, duration),
+                    "the alignment outruns its own audio",
+                    "ordered")
+        if conf is None or not (0.0 <= conf <= 1.0):
+            add("word-alignment-bad-confidence", "error",
+                "token %d (%s) confidence %r is not in 0..1"
+                % (i, text or "?", tok.get("confidence")),
+                "every token carries a 0..1 confidence",
+                "confidence")
+        elif conf < WORD_ALIGNMENT_CONF_TOKEN_WARN:
+            add("word-alignment-low-confidence", "warning",
+                "token %d (%s) confidence %.2f is under the "
+                "%.2f guess line"
+                % (i, text, conf,
+                   WORD_ALIGNMENT_CONF_TOKEN_WARN),
+                "listen to that word before shipping its timing",
+                "confidence")
+    coverage_ok = bool(tokens_ok and transcript_ok
+                       and texts == words)
+    if tokens_ok and transcript_ok and not coverage_ok:
+        if len(texts) != len(words):
+            add("word-alignment-coverage-count", "error",
+                "%d tokens align %d transcript words"
+                % (len(texts), len(words)),
+                "align every transcript word exactly once",
+                "coverage")
+        else:
+            for i, (got, want) in enumerate(zip(texts, words)):
+                if got != want:
+                    add("word-alignment-coverage-text", "error",
+                        "token %d is %r, transcript word is %r"
+                        % (i, got, want),
+                        "the tokens must be the transcript, "
+                        "word for word", "coverage")
+                    break
+    valid = [(s, e) for s, e in spans
+             if s is not None and e is not None and e > s]
+    for i in range(1, len(spans)):
+        prev_start, prev_end = spans[i - 1]
+        start, end = spans[i]
+        if None in (prev_start, prev_end, start, end):
+            continue
+        if start < prev_end:
+            add("word-alignment-overlap", "error",
+                "token %d starts at %.2f s, before token %d "
+                "ends at %.2f s" % (i, start, i - 1, prev_end),
+                "words do not overlap; re-align the boundary",
+                "ordered")
+        else:
+            gap = start - prev_end
+            if gap > WORD_ALIGNMENT_GAP_MAX_S:
+                add("word-alignment-long-gap", "error",
+                    "a %.1f s silence gap before token %d is "
+                    "past the %.1f s limit"
+                    % (gap, i, WORD_ALIGNMENT_GAP_MAX_S),
+                    "cut the dead air or check for lost speech",
+                    "gaps")
+            elif gap > WORD_ALIGNMENT_GAP_WARN_S:
+                add("word-alignment-gap", "warning",
+                    "a %.1f s silence gap before token %d is "
+                    "past the %.1f s warning line"
+                    % (gap, i, WORD_ALIGNMENT_GAP_WARN_S),
+                    "check the gap is a real pause",
+                    "gaps")
+    known = [c for c in confidences
+             if c is not None and 0.0 <= c <= 1.0]
+    mean_conf = (sum(known) / len(known)) if known else None
+    if tokens_ok and mean_conf is not None \
+            and len(known) == len(tokens) \
+            and mean_conf < WORD_ALIGNMENT_CONF_MEAN_MIN:
+        add("word-alignment-mean-confidence", "error",
+            "mean token confidence %.2f is under the %.2f "
+            "publish line"
+            % (mean_conf, WORD_ALIGNMENT_CONF_MEAN_MIN),
+            "re-align with a better model or cleaner audio",
+            "confidence")
+    if valid and duration_ok:
+        first_start = min(s for s, e in valid)
+        last_end = max(e for s, e in valid)
+        if first_start > WORD_ALIGNMENT_EDGE_WARN_S:
+            add("word-alignment-leading-silence", "warning",
+                "speech starts at %.1f s, past the %.1f s "
+                "edge line"
+                % (first_start, WORD_ALIGNMENT_EDGE_WARN_S),
+                "trim the leading silence or check the offset",
+                "span")
+        trailing = duration - last_end
+        if trailing > WORD_ALIGNMENT_EDGE_WARN_S:
+            add("word-alignment-trailing-silence", "warning",
+                "%.1f s of audio runs after the last word, "
+                "past the %.1f s edge line"
+                % (trailing, WORD_ALIGNMENT_EDGE_WARN_S),
+                "trim the trailing silence or check the offset",
+                "span")
+        speech = sum(e - s for s, e in valid)
+        if speech / duration < WORD_ALIGNMENT_SPAN_MIN:
+            add("word-alignment-thin-span", "warning",
+                "aligned speech covers %.0f%% of the audio, "
+                "under the %.0f%% span line"
+                % (100.0 * speech / duration,
+                   100.0 * WORD_ALIGNMENT_SPAN_MIN),
+                "most of the audio is unaligned: check for "
+                "missing speech", "span")
+    complete = bool(film_ok and transcript_ok and duration_ok
+                    and language_ok and aligner_ok and rate_ok
+                    and tokens_ok)
+    return findings, complete, coverage_ok, mean_conf
+
+
+def _word_alignment_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives completeness, exact coverage or
+    the ready confidence line — ``word_alignment_ready`` still
+    needs a declared alignment whose tokens are the transcript
+    at a mean confidence of 0.90 or better."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("word-alignment-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and "
+                "a reason")
+        elif code not in raw_codes:
+            add("word-alignment-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "alignment" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _word_alignment_evaluate(d):
+    """Final findings, waived codes and the completeness /
+    coverage / mean-confidence values for a word-alignment
+    dict (shared by the plan and the check, so the check
+    re-derives them instead of trusting the plan's own
+    list)."""
+    raw, complete, coverage_ok, mean_conf = \
+        _word_alignment_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _word_alignment_apply_accepted(raw, accepted)
+    return final, waived, complete, coverage_ok, mean_conf
+
+
+def _word_alignment_findings(d):
+    """Final findings for a word-alignment dict (plan/check
+    shape)."""
+    return _word_alignment_evaluate(d)[0]
+
+
+def _word_alignment_normalise(d):
+    """Normalise a raw word-alignment dict into the plan's
+    stored shape; findings are computed from this shape,
+    never from the raw dict, so the check can re-derive
+    them. A missing film, transcript, audio, aligner or
+    token stays an empty dict, None or an empty list, so the
+    missing-record error still fires."""
+    if not isinstance(d, dict):
+        raise ValueError("word_alignment must be a dict")
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    audio = d.get("audio")
+    audio = audio if isinstance(audio, dict) else {}
+    aligner = d.get("aligner")
+    aligner = aligner if isinstance(aligner, dict) else {}
+    tokens = []
+    for raw in d.get("tokens", []) or []:
+        tok = raw if isinstance(raw, dict) else {}
+        tokens.append({"text": tok.get("text"),
+                       "start_s": tok.get("start_s"),
+                       "end_s": tok.get("end_s"),
+                       "confidence": tok.get("confidence")})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {
+        "film": {"name": film.get("name")},
+        "transcript": d.get("transcript"),
+        "language": d.get("language"),
+        "audio": {"duration_s": audio.get("duration_s")},
+        "aligner": {"name": aligner.get("name"),
+                    "sample_rate": aligner.get("sample_rate")},
+        "tokens": tokens,
+        "accepted": accepted}
+
+
+def word_alignment_plan(d):
+    """Plan the word-alignment gate for a forced alignment
+    (sherpa-onnx model: local forced alignment and word
+    timestamps — model + contract only, no code copied).
+
+    ``d`` is a dict: {"film": {"name"}, "transcript": str,
+    "language": str, "audio": {"duration_s"}, "aligner":
+    {"name", "sample_rate"}, "tokens": [{"text", "start_s",
+    "end_s", "confidence"}], "accepted": [{"code",
+    "reason"}]}. The film, transcript, audio duration,
+    language and aligner must be declared, at 16000, 44100
+    or 48000 Hz; the tokens must be the transcript words
+    exactly once, in order, with the same text; every token
+    must sit inside the audio, start before it ends, span at
+    least 0.04 s and never overlap its neighbour; every
+    token must carry a 0..1 confidence, a token under 0.50
+    warns as a guess, and the mean must clear 0.80; no
+    silence gap inside the speech may run past 5.0 s (past
+    2.0 s warns); and the speech must cover the audio —
+    leading or trailing silence past 2.0 s warns, as does
+    aligned speech under 25% of the audio. Errors block
+    shipping the alignment. A finding is waived only when
+    an acceptance names its exact code with a reason;
+    ``word_alignment_ready`` is true only when there are no
+    errors AND the alignment is complete AND coverage is
+    exact AND the mean confidence clears 0.90 — auto checks
+    alone never ship timings nobody proved.
+
+    This gate checks the declared contract evidence; it does
+    not run the aligner itself. The tokens in the demo are
+    aligned by a probe, not hand-declared: the probe
+    synthesises one tone burst per transcript word at
+    16 kHz, detects the bursts by frame energy, and derives
+    each token's span and confidence from the samples, so a
+    wrong probe rule is caught by the gate's own coverage
+    and ordering tables, not hidden by it. The probe is an
+    energy aligner over synthetic bursts, not a speech
+    model.
+    """
+    normalised = _word_alignment_normalise(d)
+    findings, waived, complete, coverage_ok, mean_conf = \
+        _word_alignment_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "word_alignment", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "word_alignment_ready": errors == 0 and complete
+        and coverage_ok and mean_conf is not None
+        and mean_conf >= WORD_ALIGNMENT_CONF_READY,
+        "complete": complete,
+        "coverage_ok": coverage_ok,
+        "mean_confidence": (round(mean_conf, 4)
+                            if mean_conf is not None
+                            else None)})
+    return normalised
+
+
+def word_alignment_check(plan):
+    """Validate a :func:`word_alignment_plan` dict; findings
+    are re-derived from the stored word-alignment dict,
+    never trusted from the plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "word_alignment":
+        raise ValueError("not a word_alignment_plan dict")
+    findings, waived, complete, coverage_ok, mean_conf = \
+        _word_alignment_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "word_alignment_ready": errors == 0 and complete
+            and coverage_ok and mean_conf is not None
+            and mean_conf >= WORD_ALIGNMENT_CONF_READY,
+            "complete": complete,
+            "coverage_ok": coverage_ok,
+            "mean_confidence": (round(mean_conf, 4)
+                                if mean_conf is not None
+                                else None),
+            "coverage": word_alignment_coverage()}
+
+
+def word_alignment_report(plan):
+    """Gate result + per-code counts for one word-alignment
+    plan."""
+    result = word_alignment_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = word_alignment_text(plan)
+    return result
+
+
+def word_alignment_text(plan):
+    """One-line summary + one line per finding."""
+    result = word_alignment_check(plan)
+    lines = ["word_alignment: %d error(s), %d warning(s), "
+             "word_alignment_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["word_alignment_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def word_alignment_coverage():
+    """The six word-alignment guarantees, all enforced by
+    this gate, plus the honest pipeline coverage behind
+    them: the gate checks that the film, transcript, audio
+    duration, language and aligner are declared, that every
+    transcript word is aligned exactly once in order with
+    the same text, that every token sits inside the audio
+    without overlapping its neighbour, that every token
+    carries a confidence with the mean over the publish
+    line, that no silence gap inside the speech runs long,
+    and that the speech span covers the audio. It does not
+    align anything itself (running a speech model over real
+    audio is the aligner's job — sherpa-onnx locally, or
+    the dua pipeline's Whisper timings) and it does not
+    draw anything (turning word timings into frames is the
+    film_typography / film_word_timeline job)."""
+    return {"total": len(WORD_ALIGNMENT_GUARANTEES),
+            "enforced": len(WORD_ALIGNMENT_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in WORD_ALIGNMENT_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "the film, transcript, audio "
+                 "duration, language and aligner are "
+                 "declared"},
+                {"stage": "coverage", "status": "covered",
+                 "note": "every transcript word is aligned "
+                 "exactly once, in order, with the same "
+                 "text"},
+                {"stage": "ordered", "status": "covered",
+                 "note": "every token sits inside the audio "
+                 "and never overlaps its neighbour"},
+                {"stage": "confidence", "status": "covered",
+                 "note": "every token carries a confidence "
+                 "and the mean clears the publish line"},
+                {"stage": "gaps", "status": "covered",
+                 "note": "no silence gap inside the speech "
+                 "runs long"},
+                {"stage": "span", "status": "covered",
+                 "note": "the speech span covers the audio, "
+                 "not one corner"},
+                {"stage": "align", "status": "new",
+                 "note": "the gate trusts declared tokens; "
+                 "running a speech model is the aligner's "
+                 "job"},
+                {"stage": "draw", "status": "new",
+                 "note": "the gate checks the word-alignment "
+                 "contract only; turning timings into "
+                 "frames is the film_typography job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -11749,7 +12323,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      avatar_package=None,
                      viseme_track=None,
                      project_bible=None,
-                     audio_health=None):
+                     audio_health=None,
+                     word_alignment=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -12194,6 +12769,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
     true only when there are no errors AND the film, the mix
     and the loudness and true-peak measurements are declared
     AND the bounce is proven.
+    ``word_alignment`` is a dict with a ``plan`` (a
+    :func:`word_alignment_plan` dict); when given, the
+    word-alignment gate applies: the film, transcript, audio
+    duration, language and aligner are declared, every
+    transcript word is aligned exactly once in order with the
+    same text, every token sits inside the audio without
+    overlapping its neighbour, every token carries a
+    confidence with the mean over the publish line, no
+    silence gap inside the speech runs long, and the speech
+    span covers the audio — ``word_alignment_ready`` is true
+    only when there are no errors AND the alignment is
+    complete AND coverage is exact AND the mean confidence
+    clears 0.90.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -12756,6 +13344,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if word_alignment is not None:
+        bundle = word_alignment
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "word_alignment must be a dict with a plan")
+        for finding in word_alignment_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "word_alignment", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -12794,7 +13394,8 @@ def check_report(board, layers=(), shot_tests=None,
                  avatar_package=None,
                  viseme_track=None,
                  project_bible=None,
-                 audio_health=None) -> dict:
+                 audio_health=None,
+                 word_alignment=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -12848,7 +13449,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 avatar_package=avatar_package,
                                 viseme_track=viseme_track,
                                 project_bible=project_bible,
-                                audio_health=audio_health)
+                                audio_health=audio_health,
+                                word_alignment=word_alignment)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

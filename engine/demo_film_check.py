@@ -181,6 +181,12 @@ from film_check import (
     AUDIO_HEALTH_LUFS,
     AUDIO_HEALTH_TRUE_PEAK_MAX_DB,
     AUDIO_HEALTH_BOUNCE_LUFS_TOL,
+    word_alignment_check,
+    word_alignment_coverage,
+    word_alignment_plan,
+    word_alignment_report,
+    word_alignment_text,
+    WORD_ALIGNMENT_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -3262,6 +3268,119 @@ def warn_audio_health():
     d["measurements"]["longest_silence_s"] = 3.0
     d["bounce"] = {}
     plan = audio_health_plan(d)
+    return {"plan": plan}
+
+
+def _word_alignment_probe():
+    """The dua-reel-v3 line, aligned by an energy probe: one
+    tone burst per transcript word at 16 kHz (word lengths
+    from the words themselves, 0.18 s gaps, seeded noise),
+    detected back by 10 ms frame energy. Each token's span
+    and confidence come from the samples — confidence is the
+    segment RMS against the noise floor — so the gate checks
+    measured timings, not hand-declared ones. An energy
+    aligner over synthetic bursts, not a speech model."""
+    words = "اللهم ارزقنا نورا وهداية وسكينة".split()
+    sr = 16000
+    lead, gap, trail = 0.30, 0.18, 0.40
+    durs = [0.22 + 0.045 * len(w) for w in words]
+    total = lead + sum(durs) + gap * (len(words) - 1) + trail
+    n = int(round(total * sr))
+    rng = np.random.default_rng(7)
+    x = rng.normal(0, 0.004, n)
+    t = lead
+    for i, dur in enumerate(durs):
+        a, b = int(t * sr), int((t + dur) * sr)
+        tt = np.arange(b - a) / sr
+        env = np.sin(np.pi * np.arange(b - a) / (b - a)) ** 0.5
+        x[a:b] += 0.5 * env * np.sin(
+            2 * np.pi * (180 + 40 * i) * tt)
+        t += dur + gap
+    frame = sr // 100
+    nf = n // frame
+    rms = np.sqrt((x[:nf * frame].reshape(nf, frame) ** 2)
+                  .mean(axis=1))
+    on = rms > 0.08
+    segs = []
+    i = 0
+    while i < nf:
+        if on[i]:
+            j = i
+            while j < nf and on[j]:
+                j += 1
+            segs.append((i, j))
+            i = j
+        else:
+            i += 1
+    assert len(segs) == len(words), segs
+    noise = float(np.median(rms[~on]))
+    tokens = []
+    for word, (a, b) in zip(words, segs):
+        seg_rms = float(np.sqrt(
+            (x[a * frame:b * frame] ** 2).mean()))
+        conf = min(0.99, seg_rms / (seg_rms + 3 * noise))
+        tokens.append({"text": word,
+                       "start_s": round(a / 100, 3),
+                       "end_s": round(b / 100, 3),
+                       "confidence": round(conf, 3)})
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "transcript": " ".join(words),
+        "language": "ar",
+        "audio": {"duration_s": round(total, 3)},
+        "aligner": {"name": "energy-probe",
+                    "sample_rate": sr},
+        "tokens": tokens,
+        "accepted": []}
+
+
+def good_word_alignment():
+    """A measured alignment: 5 Arabic words aligned by the
+    energy probe, mean confidence 0.96, no gaps past the
+    line, speech covering the audio. 0 findings,
+    word_alignment_ready=True, SHIPS."""
+    plan = word_alignment_plan(_word_alignment_probe())
+    return {"plan": plan}
+
+
+def bad_word_alignment():
+    """Eight errors and one warning: no language, an 8000 Hz
+    aligner rate, a token starting before the audio, a token
+    whose text is not the transcript word, an overlap, a
+    confidence of 1.4, a 6 s silence gap, and a last token
+    ending past the audio — plus one token at 0.42
+    confidence. BLOCKED."""
+    d = _word_alignment_probe()
+    d["language"] = ""
+    d["aligner"]["sample_rate"] = 8000
+    d["tokens"][0]["start_s"] = -0.2
+    d["tokens"][0]["confidence"] = 0.42
+    d["tokens"][1]["text"] = "اعطنا"
+    d["tokens"][2]["start_s"] = round(
+        d["tokens"][1]["end_s"] - 0.1, 3)
+    d["tokens"][3]["confidence"] = 1.4
+    start = round(d["tokens"][3]["end_s"] + 6.0, 3)
+    d["tokens"][4]["start_s"] = start
+    d["tokens"][4]["end_s"] = round(start + 0.48, 3)
+    plan = word_alignment_plan(d)
+    return {"plan": plan}
+
+
+def warn_word_alignment():
+    """Two warnings, still ships: a 3.0 s silence gap before
+    the last word, and one token at 0.45 confidence dragging
+    the mean to 0.86 — under the 0.90 ready line, so
+    word_alignment_ready=False."""
+    d = _word_alignment_probe()
+    shift = 2.81
+    d["tokens"][4]["start_s"] = round(
+        d["tokens"][4]["start_s"] + shift, 3)
+    d["tokens"][4]["end_s"] = round(
+        d["tokens"][4]["end_s"] + shift, 3)
+    d["audio"]["duration_s"] = round(
+        d["audio"]["duration_s"] + shift, 3)
+    d["tokens"][1]["confidence"] = 0.45
+    plan = word_alignment_plan(d)
     return {"plan": plan}
 
 
@@ -6369,6 +6488,109 @@ def _draw_audio_health_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: one mix, one bounce.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_word_alignment_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding
+    on that guarantee, red dot = blocked), then the film,
+    transcript, aligner, token and confidence lines, then the
+    findings. The good alignment is measured off synthesised
+    tone bursts by the energy probe; the bad panel plants
+    eight errors and one warning. Panel height 780 fits all
+    nine findings plus the summary line."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h),
+                      (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - words aligned, mean 0.96, SHIPS"),
+             (bad, "BAD - 8 word-alignment errors + 1 warning, "
+              "BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = word_alignment_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s"
+                            % (plan["film"]["name"]
+                               or "unnamed"), 62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in WORD_ALIGNMENT_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        _draw_mixed(d, ox + 16, y,
+                    _replay_clip("transcript: %s"
+                                 % plan["transcript"], 62),
+                    font_small, (40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "aligner: %s, %s Hz, language %s, audio "
+                   "%.2f s"
+                   % (plan["aligner"]["name"],
+                      plan["aligner"]["sample_rate"],
+                      plan["language"] or "?",
+                      plan["audio"]["duration_s"] or 0), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "tokens: %d, mean confidence %s, coverage_ok=%s"
+               % (len(plan["tokens"]),
+                  result["mean_confidence"],
+                  result["coverage_ok"]),
+               fill=(40, 40, 40))
+        y += 22
+        for tok in plan["tokens"]:
+            _draw_mixed(
+                d, ox + 16, y,
+                _replay_clip(
+                    "%s %.2f-%.2f s conf %s"
+                    % (tok["text"], tok["start_s"],
+                       tok["end_s"], tok["confidence"]), 62),
+                font_small, (40, 40, 40))
+            y += 22
+        d.text((ox + 16, y),
+               "word_alignment_ready=%s"
+               % result["word_alignment_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small,
+                        (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"]
+                      else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: every word on its time.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -9849,6 +10071,87 @@ def main():
     health_sheet_path = os.path.join(
         OUT_DIR, "film_audio_health_sheet.png")
     health_sheet.save(health_sheet_path)
+    # Section 51: the word-alignment gate (sherpa-onnx
+    # model) — the film, transcript, audio duration, language
+    # and aligner are declared, every transcript word is
+    # aligned exactly once in order with the same text, every
+    # token sits inside the audio without overlapping its
+    # neighbour, every token carries a confidence with the
+    # mean over the publish line, no silence gap inside the
+    # speech runs long, and the speech span covers the audio.
+    # The good alignment is measured off synthesised tone
+    # bursts by the energy probe; the bad one plants eight
+    # errors and one warning; a third case ships with two
+    # warnings — a 3.0 s gap and a 0.45-confidence token.
+    wa_good = good_word_alignment()
+    wa_bad = bad_word_alignment()
+    wa_warn = warn_word_alignment()
+    print(word_alignment_text(wa_good["plan"]))
+    print()
+    print(word_alignment_text(wa_bad["plan"]))
+    print()
+    print(word_alignment_text(wa_warn["plan"]))
+    assert len(wa_good["plan"]["tokens"]) == 5
+    wa_good_result = word_alignment_check(wa_good["plan"])
+    assert wa_good_result["ok"] is True
+    assert wa_good_result["warnings"] == 0
+    assert wa_good_result["word_alignment_ready"] is True
+    assert wa_good_result["complete"] is True
+    assert wa_good_result["coverage_ok"] is True
+    assert wa_good_result["mean_confidence"] == 0.96
+    assert (wa_good_result["coverage"]["total"],
+            wa_good_result["coverage"]["enforced"]) == (6, 6)
+    wa_bad_result = word_alignment_check(wa_bad["plan"])
+    assert wa_bad_result["errors"] == 8
+    assert wa_bad_result["warnings"] == 1
+    assert wa_bad_result["word_alignment_ready"] is False
+    assert wa_bad_result["complete"] is False
+    assert wa_bad_result["coverage_ok"] is False
+    assert {f["code"] for f in wa_bad_result["findings"]} == {
+        "word-alignment-no-language",
+        "word-alignment-bad-sample-rate",
+        "word-alignment-before-audio",
+        "word-alignment-low-confidence",
+        "word-alignment-coverage-text",
+        "word-alignment-overlap",
+        "word-alignment-bad-confidence",
+        "word-alignment-long-gap",
+        "word-alignment-past-audio"}
+    wa_warn_result = word_alignment_check(wa_warn["plan"])
+    assert wa_warn_result["ok"] is True
+    assert wa_warn_result["warnings"] == 2
+    assert wa_warn_result["word_alignment_ready"] is False
+    assert wa_warn_result["complete"] is True
+    assert wa_warn_result["coverage_ok"] is True
+    assert wa_warn_result["mean_confidence"] == 0.858
+    assert wa_warn_result["waived"] == []
+    assert [f["code"] for f in wa_warn_result["findings"]] == [
+        "word-alignment-low-confidence",
+        "word-alignment-gap"]
+    wa_wired = check_report(board, layers,
+                            word_alignment=wa_good)
+    assert wa_wired["passed"] and wa_wired["errors"] == 0
+    wa_wired_bad = check_report(board, layers,
+                                word_alignment=wa_bad)
+    assert not wa_wired_bad["passed"] \
+        and wa_wired_bad["errors"] == 8
+    assert all(f["rule"] == "word_alignment"
+               for f in wa_wired_bad["findings"])
+    wa_reports = {
+        "good": word_alignment_report(wa_good["plan"]),
+        "bad": word_alignment_report(wa_bad["plan"]),
+        "warn": word_alignment_report(wa_warn["plan"]),
+    }
+    wa_report_path = os.path.join(
+        OUT_DIR, "film_word_alignment_report.json")
+    with open(wa_report_path, "w", encoding="utf-8") as fh:
+        json.dump(wa_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("word_alignment report:", wa_report_path)
+    wa_sheet = _draw_word_alignment_sheet(wa_good, wa_bad)
+    wa_sheet_path = os.path.join(
+        OUT_DIR, "film_word_alignment_sheet.png")
+    wa_sheet.save(wa_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
