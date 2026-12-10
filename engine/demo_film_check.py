@@ -375,6 +375,12 @@ from film_check import (
     cueseg_report,
     cueseg_text,
     CUESEG_GUARANTEES,
+    tashkeel_gate_apply,
+    diactag_plan,
+    diactag_check,
+    diactag_report,
+    diactag_text,
+    DIACTAG_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -12045,6 +12051,135 @@ def _draw_cueseg_sheet(good, bad):
     return sheet_img
 
 
+_DIACTAG_TEXT = ("الل\u0651\u064eهُم\u0651\u064e اشرح لي "
+                 "صدري ويسر لي أمري")
+_DIACTAG_YASSIR = "و\u064eي\u064eس\u0651\u0650ر\u0652"
+_DIACTAG_PROPS = [
+    ("الل\u0651\u064eهُم\u064e", 0.99),
+    ("اِشْرَحْ", 0.96), ("لِي", 0.98),
+    ("صَدْرِي", 0.93), (_DIACTAG_YASSIR, 0.91),
+    ("لِي", 0.97), ("أَمْرِي", 0.62),
+]
+
+
+def _diactag_bundle(text=None, proposals=None,
+                    measured=None, film=None, source=None,
+                    threshold=None):
+    text = _DIACTAG_TEXT if text is None else text
+    proposals = (_DIACTAG_PROPS if proposals is None
+                 else proposals)
+    if measured is None:
+        measured = tashkeel_gate_apply(
+            text, proposals,
+            0.85 if threshold is None else threshold)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": ("diactag-2.0 proposals v1"
+                       if source is None else source),
+            "text": text, "proposals": proposals,
+            "threshold": threshold,
+            "measured": measured,
+            "status": measured.get("status"),
+            "accepted": []}
+
+
+def good_diactag():
+    """7 dua words: hand اللَّهُمَّ kept byte-identical
+    (proposal ignored), 5 applied at 0.91-0.98, أمري
+    abstains at 0.62 to the review list. SHIPS."""
+    return {"plan": diactag_plan(_diactag_bundle())}
+
+
+def bad_diactag():
+    """Nine errors: film/source undeclared, threshold
+    0.50, tampered output, applied below threshold,
+    letter rewrite, invalid mark stack, tampered sha,
+    failed."""
+    text = "اشرح لي صدري أمري"
+    proposals = [("اِشْرَحْ", 0.96), ("لِيَ", 0.40),
+                 ("قلبي", 0.99), ("أَمْرِيَْ", 0.95)]
+    measured = copy.deepcopy(tashkeel_gate_apply(
+        text, proposals, 0.5))
+    measured["output_text"] = "مزيف"
+    measured["decisions"][1]["decision"] = "applied"
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    return {"plan": diactag_plan(_diactag_bundle(
+        text=text, proposals=proposals,
+        measured=measured, film={"name": ""}, source="",
+        threshold=0.5))}
+
+
+def warn_diactag():
+    """Two warnings, still ships: threshold loosened to
+    0.80 and ويسر joins أمري on the review list
+    (2/7 abstained)."""
+    proposals = [(w, c) for (w, _), c in zip(
+        _DIACTAG_PROPS,
+        [0.99, 0.96, 0.98, 0.93, 0.78, 0.97, 0.62])]
+    return {"plan": diactag_plan(_diactag_bundle(
+        proposals=proposals, threshold=0.80))}
+
+
+def _draw_diactag_sheet(good, bad):
+    """Per-word decisions (word, confidence, decision)
+    + checklist, good vs bad."""
+    panel_w, panel_h = 540, 760
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font_ar = _kinetic_font(14)
+    colours = {"applied": (46, 160, 67),
+               "hand": (30, 100, 180),
+               "abstained": (200, 140, 20)}
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        plan = bundle["plan"]
+        measured = plan["measured"]
+        tx, y = x0 + 30, 84
+        for dec in measured.get("decisions") or []:
+            d.text((tx, y),
+                   "%.2f  %s" % (dec["confidence"],
+                                  dec["decision"]),
+                   fill=colours.get(dec["decision"],
+                                    (180, 60, 50)))
+            _draw_mixed(d, tx + 190, y, dec["output"][:30],
+                        font_ar, (40, 40, 40))
+            y += 26
+        y += 6
+        result = diactag_check(plan)
+        facts = result["facts"]
+        d.text((tx, y),
+               "applied %s  hand %s  abstained %s  "
+               "rejected %s"
+               % (facts["applied_count"],
+                  facts["hand_count"],
+                  facts["abstained_count"],
+                  facts["rejected_count"]),
+               fill=(40, 40, 40))
+        y += 34
+        for name, _desc in DIACTAG_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 22
+        y += 8
+        for f in result["findings"][:7]:
+            line = "[%s] %s" % (f["code"], f["message"])
+            d.text((tx, y), line[:80],
+                   fill=(120, 40, 30))
+            y += 22
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -17043,6 +17178,82 @@ def main():
         OUT_DIR, "film_cueseg_sheet.png")
     cg_sheet_img.save(cg_sheet_path)
     print("cueseg sheet:", cg_sheet_path)
+    # Section 83: the confidence-gated tashkeel gate
+    # (diactag-2.0 model) -- hand word kept, 5 applied,
+    # أمري abstains to review; a letter-rewriting,
+    # tampered, low-threshold job blocks; loosened
+    # threshold + 2 abstentions ship with warnings.
+    dg_good = good_diactag()
+    dg_bad = bad_diactag()
+    dg_warn = warn_diactag()
+    print(diactag_text(dg_good["plan"]))
+    print()
+    print(diactag_text(dg_bad["plan"]))
+    print()
+    print(diactag_text(dg_warn["plan"]))
+    print()
+    dg_good_result = diactag_check(dg_good["plan"])
+    assert dg_good_result["ok"] is True
+    assert dg_good_result["warnings"] == 0
+    assert dg_good_result["diactag_ready"] is True
+    assert dg_good_result["complete"] is True
+    assert dg_good_result["diactag_verified"] is True
+    assert (dg_good_result["coverage"]["total"],
+            dg_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    dg_measured = dg_good["plan"]["measured"]
+    assert dg_measured["word_count"] == 7
+    assert dg_measured["applied_count"] == 5
+    assert dg_measured["hand_count"] == 1
+    assert dg_measured["abstained_count"] == 1
+    assert dg_measured["review_words"] == ["أمري"]
+    assert dg_measured["decisions"][0]["ignored"] is True
+    assert dg_measured["decisions"][0]["output"] == \
+        dg_measured["decisions"][0]["word"]
+    dg_bad_result = diactag_check(dg_bad["plan"])
+    assert dg_bad_result["errors"] == 9, dg_bad_result
+    assert dg_bad_result["warnings"] == 0
+    assert dg_bad_result["diactag_ready"] is False
+    dg_warn_result = diactag_check(dg_warn["plan"])
+    assert dg_warn_result["ok"] is True
+    assert dg_warn_result["warnings"] == 2, dg_warn_result
+    assert {f["code"] for f in dg_warn_result["findings"]} \
+        == {"diactag-threshold-loose",
+            "diactag-many-abstained"}
+    assert dg_warn_result["diactag_ready"] is False
+    dg_wired = check_report(board, layers,
+                            diactag=dg_good)
+    assert dg_wired["passed"] and dg_wired["errors"] == 0
+    dg_wired_bad = check_report(board, layers,
+                                diactag=dg_bad)
+    assert not dg_wired_bad["passed"] \
+        and dg_wired_bad["errors"] == 9
+    assert all(f["rule"] == "diactag"
+               for f in dg_wired_bad["findings"])
+    dg_reports = {
+        "good": diactag_report(dg_good["plan"]),
+        "bad": diactag_report(dg_bad["plan"]),
+        "warn": diactag_report(dg_warn["plan"]),
+    }
+    dg_report_path = os.path.join(
+        OUT_DIR, "film_diactag_report.json")
+    with open(dg_report_path, "w", encoding="utf-8") as fh:
+        json.dump(dg_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("diactag report:", dg_report_path)
+    dg_output_path = os.path.join(
+        OUT_DIR, "film_diactag_output.json")
+    with open(dg_output_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": dg_measured,
+                   "warn": dg_warn["plan"]["measured"],
+                   "bad": dg_bad["plan"]["measured"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("diactag output:", dg_output_path)
+    dg_sheet_img = _draw_diactag_sheet(dg_good, dg_bad)
+    dg_sheet_path = os.path.join(
+        OUT_DIR, "film_diactag_sheet.png")
+    dg_sheet_img.save(dg_sheet_path)
+    print("diactag sheet:", dg_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -17199,7 +17410,16 @@ def main():
                  ht_sheet_path,
                  cs_report_path,
                  cs_spans_path,
-                 cs_sheet_path):
+                 cs_sheet_path,
+                 nt_report_path,
+                 nt_conv_path,
+                 nt_sheet_path,
+                 cg_report_path,
+                 cg_cues_path,
+                 cg_sheet_path,
+                 dg_report_path,
+                 dg_output_path,
+                 dg_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

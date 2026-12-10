@@ -13557,6 +13557,187 @@ def test_cueseg_wired_and_constants():
             cueseg={"words": []})
 
 
+_DIACTAG_TEXT_T = ("الل\u0651\u064eهُم\u0651\u064e اشرح "
+                   "لي صدري ويسر لي أمري")
+_DIACTAG_PROPS_T = [
+    ("الل\u0651\u064eهُم\u064e", 0.99),
+    ("اِشْرَحْ", 0.96), ("لِي", 0.98),
+    ("صَدْرِي", 0.93),
+    ("و\u064eي\u064eس\u0651\u0650ر\u0652", 0.91),
+    ("لِي", 0.97), ("أَمْرِي", 0.62),
+]
+
+
+def _diactag_good_t(text=None, proposals=None,
+                    measured=None, film=None, source=None,
+                    threshold=None):
+    from film_check import tashkeel_gate_apply
+    text = _DIACTAG_TEXT_T if text is None else text
+    proposals = (_DIACTAG_PROPS_T if proposals is None
+                 else proposals)
+    if measured is None:
+        measured = tashkeel_gate_apply(
+            text, proposals,
+            0.85 if threshold is None else threshold)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": ("diactag-2.0 proposals v1"
+                       if source is None else source),
+            "text": text, "proposals": proposals,
+            "threshold": threshold,
+            "measured": measured,
+            "status": measured.get("status"),
+            "accepted": []}
+
+
+def test_diactag_applies_above_threshold_only():
+    from film_check import tashkeel_gate_apply
+    m = tashkeel_gate_apply(_DIACTAG_TEXT_T,
+                            _DIACTAG_PROPS_T)
+    assert [d["decision"] for d in m["decisions"]] == [
+        "hand", "applied", "applied", "applied",
+        "applied", "applied", "abstained"]
+    assert m["applied_count"] == 5
+    assert m["review_words"] == ["أمري"]
+    assert m["min_applied_confidence"] == 0.91
+    assert m["output_text"].endswith(" أمري")
+
+
+def test_diactag_hand_word_never_overwritten():
+    from film_check import tashkeel_gate_apply
+    m = tashkeel_gate_apply(_DIACTAG_TEXT_T,
+                            _DIACTAG_PROPS_T)
+    hand = m["decisions"][0]
+    assert hand["output"] == hand["word"]
+    assert hand["ignored"] is True
+    assert m["hand_count"] == 1
+
+
+def test_diactag_letter_rewrite_and_invalid_rejected():
+    from film_check import tashkeel_gate_apply
+    m = tashkeel_gate_apply(
+        "صدري أمري",
+        [("قلبي", 0.99), ("أَمْرِيَْ", 0.99)])
+    assert [d["decision"] for d in m["decisions"]] == [
+        "rejected-mismatch", "rejected-invalid"]
+    assert m["output_text"] == "صدري أمري"
+    assert m["rejected_count"] == 2
+
+
+def test_diactag_separators_preserved_and_sha_stable():
+    from film_check import tashkeel_gate_apply
+    text = "اشرح  لي\nصدري"
+    props = [("اِشْرَحْ", 0.9), ("لِي", 0.9),
+             ("صَدْرِي", 0.9)]
+    m1 = tashkeel_gate_apply(text, props)
+    m2 = tashkeel_gate_apply(text, props)
+    assert "  " in m1["output_text"]
+    assert "\n" in m1["output_text"]
+    assert m1["sha256"] == m2["sha256"]
+
+
+def test_diactag_input_validation():
+    from film_check import tashkeel_gate_apply
+    _raises(ValueError, "align 1:1",
+            tashkeel_gate_apply, "اشرح لي",
+            [("اِشْرَحْ", 0.9)])
+    _raises(ValueError, "confidence must be",
+            tashkeel_gate_apply, "اشرح",
+            [("اِشْرَحْ", 1.5)])
+    _raises(ValueError, "threshold must be",
+            tashkeel_gate_apply, "اشرح",
+            [("اِشْرَحْ", 0.9)], 0)
+    _raises(ValueError, "must contain words",
+            tashkeel_gate_apply, "  ", [])
+
+
+def test_diactag_good_ships_ready():
+    from film_check import diactag_check, diactag_plan
+    result = diactag_check(diactag_plan(
+        _diactag_good_t()))
+    assert result["ok"] is True
+    assert result["warnings"] == 0
+    assert result["diactag_ready"] is True
+    assert result["diactag_verified"] is True
+    assert result["facts"]["applied_count"] == 5
+
+
+def test_diactag_bad_blocks_nine():
+    import copy
+    from film_check import (diactag_check, diactag_plan,
+                            tashkeel_gate_apply)
+    text = "اشرح لي صدري أمري"
+    proposals = [("اِشْرَحْ", 0.96), ("لِيَ", 0.40),
+                 ("قلبي", 0.99), ("أَمْرِيَْ", 0.95)]
+    measured = copy.deepcopy(tashkeel_gate_apply(
+        text, proposals, 0.5))
+    measured["output_text"] = "مزيف"
+    measured["decisions"][1]["decision"] = "applied"
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    result = diactag_check(diactag_plan(
+        _diactag_good_t(text=text, proposals=proposals,
+                        measured=measured,
+                        film={"name": ""}, source="",
+                        threshold=0.5)))
+    assert result["errors"] == 9, result["findings"]
+    codes = {f["code"] for f in result["findings"]}
+    assert "diactag-letter-rewrite" in codes
+    assert "diactag-applied-below-threshold" in codes
+    assert result["diactag_ready"] is False
+
+
+def test_diactag_warn_loose_threshold_abstentions():
+    from film_check import diactag_check, diactag_plan
+    proposals = [(w, c) for (w, _), c in zip(
+        _DIACTAG_PROPS_T,
+        [0.99, 0.96, 0.98, 0.93, 0.78, 0.97, 0.62])]
+    result = diactag_check(diactag_plan(
+        _diactag_good_t(proposals=proposals,
+                        threshold=0.80)))
+    assert result["ok"] is True
+    assert {f["code"] for f in result["findings"]} == {
+        "diactag-threshold-loose",
+        "diactag-many-abstained"}
+    assert result["diactag_ready"] is False
+
+
+def test_diactag_mostly_abstained_blocks():
+    from film_check import diactag_check, diactag_plan
+    proposals = [(w, 0.5) for w, _ in _DIACTAG_PROPS_T]
+    result = diactag_check(diactag_plan(
+        _diactag_good_t(proposals=proposals)))
+    codes = {f["code"] for f in result["findings"]}
+    assert "diactag-mostly-abstained" in codes
+    assert result["ok"] is False
+
+
+def test_diactag_exports_and_wiring():
+    from film_check import (DIACTAG_GUARANTEES,
+                            DIACTAG_STATUSES,
+                            DIACTAG_THRESHOLD_DEFAULT,
+                            DIACTAG_THRESHOLD_MIN,
+                            diactag_plan)
+    assert [g[0] for g in DIACTAG_GUARANTEES] == [
+        "declared", "gated", "hand", "letters",
+        "abstain", "output"]
+    assert DIACTAG_STATUSES == ("completed", "failed")
+    assert DIACTAG_THRESHOLD_MIN < \
+        DIACTAG_THRESHOLD_DEFAULT
+    good = {"plan": diactag_plan(_diactag_good_t())}
+    report = check_report(_rel_board(), diactag=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": diactag_plan(_diactag_good_t(
+        film={"name": ""}, source=""))}
+    wired = check_report(_rel_board(), diactag=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "diactag"
+               for f in wired["findings"])
+    _raises(ValueError, "diactag must be a dict "
+            "with a plan", check_report, _rel_board(),
+            diactag={"text": "x"})
+
+
+
 
 
 if __name__ == "__main__":

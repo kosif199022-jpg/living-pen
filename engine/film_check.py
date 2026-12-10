@@ -891,6 +891,19 @@ __all__ = [
     "CUESEG_STATUSES",
     "CUESEG_DEFAULTS",
     "CUESEG_CPS_WARN",
+    # Confidence-gated tashkeel gate (2026-12-10).
+    "tashkeel_gate_apply",
+    "diactag_plan",
+    "diactag_check",
+    "diactag_report",
+    "diactag_text",
+    "diactag_coverage",
+    "DIACTAG_GUARANTEES",
+    "DIACTAG_STATUSES",
+    "DIACTAG_THRESHOLD_DEFAULT",
+    "DIACTAG_THRESHOLD_MIN",
+    "DIACTAG_ABSTAIN_WARN",
+    "DIACTAG_ABSTAIN_MAX",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -28495,6 +28508,589 @@ def cueseg_coverage():
                  "note": "cues re-derived, sha"}]}
 
 
+# --- Confidence-gated tashkeel gate (diactag model) ------
+# A diacritiser model proposes vocalised words with a
+# confidence per word; shipping every proposal blindly
+# puts wrong harakat on screen, and shipping none wastes
+# the model. tashkeel_gate_apply applies a proposal only
+# when its confidence clears a declared threshold, never
+# overwrites a word the owner already vocalised by hand
+# (the proposal is audited as ignored), never accepts a
+# proposal that rewrites the letters themselves (base
+# letters must match after stripping marks), rejects
+# non-canonical mark stacks (shadda first, then one
+# vowel, per base letter), and abstains below threshold
+# -- the word stays bare and lands on a human review
+# list instead of being guessed. Whitespace separators
+# are preserved byte for byte. This gate judges declared
+# film/source/text/proposals/threshold + measured output:
+# re-derived, no applied word under threshold, no hand
+# word overwritten, no letter rewrite, abstention share
+# capped, sha pinned. diactag-2.0 (STUDIED 650, Apache-2.0 per card) confidence-
+# gated diacritisation idea as executable code +
+# contract: model only, no code copied, its model
+# weights excluded -- the Pen takes proposals as input.
+DIACTAG_GUARANTEES = (
+    ("declared", "film, source, text, proposals declared"),
+    ("gated", "only at/above-threshold proposals applied"),
+    ("hand", "hand-vocalised words never overwritten"),
+    ("letters", "base letters verbatim, marks canonical"),
+    ("abstain", "low confidence abstains to review list"),
+    ("output", "output re-derived, sha pinned, done"),
+)
+DIACTAG_STATUSES = ("completed", "failed")
+DIACTAG_THRESHOLD_DEFAULT = 0.85
+DIACTAG_THRESHOLD_MIN = 0.70
+DIACTAG_ABSTAIN_WARN = 0.25
+DIACTAG_ABSTAIN_MAX = 0.50
+_DIACTAG_SHADDA = "\u0651"
+_DIACTAG_VOWELS = frozenset(
+    "\u064b\u064c\u064d\u064e\u064f\u0650\u0652\u0670")
+_DIACTAG_OTHER = frozenset("\u0653\u0654\u0655")
+_DIACTAG_MARKS = _DIACTAG_VOWELS | _DIACTAG_OTHER | {
+    _DIACTAG_SHADDA}
+
+
+def _diactag_strip(word):
+    return "".join(ch for ch in word
+                   if ch not in _DIACTAG_MARKS)
+
+
+def _diactag_marks_ok(word):
+    """Canonical stacks: every mark sits on a base
+    letter, shadda before its vowel, at most one
+    shadda, one vowel and one maddah/hamza mark."""
+    seen_base = False
+    shadda = vowel = other = 0
+    for ch in word:
+        if ch in _DIACTAG_MARKS:
+            if not seen_base:
+                return False
+            if ch == _DIACTAG_SHADDA:
+                shadda += 1
+                if shadda > 1 or vowel:
+                    return False
+            elif ch in _DIACTAG_VOWELS:
+                vowel += 1
+                if vowel > 1:
+                    return False
+            else:
+                other += 1
+                if other > 1:
+                    return False
+        else:
+            seen_base = True
+            shadda = vowel = other = 0
+    return True
+
+
+def _diactag_proposals(proposals, count):
+    out = []
+    for item in proposals or []:
+        if isinstance(item, dict):
+            vocalised = item.get(
+                "vocalised", item.get("text", ""))
+            confidence = item.get("confidence")
+            source = item.get("source")
+        else:
+            vocalised, confidence = item[0], item[1]
+            source = item[2] if len(item) > 2 else None
+        vocalised = str(vocalised or "")
+        if not vocalised.strip():
+            raise ValueError(
+                "each proposal needs a vocalised word")
+        confidence = float(confidence)
+        if not 0.0 <= confidence <= 1.0:
+            raise ValueError(
+                "proposal confidence must be in [0, 1]")
+        out.append({"vocalised": vocalised,
+                    "confidence": confidence,
+                    "source": source})
+    if len(out) != count:
+        raise ValueError(
+            "proposals must align 1:1 with the words "
+            "(%d proposals, %d words)"
+            % (len(out), count))
+    return out
+
+
+def tashkeel_gate_apply(text, proposals,
+                        threshold=DIACTAG_THRESHOLD_DEFAULT):
+    """Apply diacritiser ``proposals`` to ``text`` only
+    where confidence clears ``threshold``.
+
+    ``proposals`` aligns 1:1 with the whitespace words
+    of ``text``; each is ``{"vocalised", "confidence"}``
+    or a ``(vocalised, confidence)`` pair. Per word the
+    decision is one of: ``hand`` (already vocalised,
+    kept byte-identical, proposal audited as ignored),
+    ``rejected-mismatch`` (proposal rewrites letters),
+    ``rejected-invalid`` (non-canonical mark stack),
+    ``abstained`` (confidence under threshold, word
+    kept bare for human review) or ``applied``.
+    Separators are preserved exactly; sha256 pins
+    text + threshold + every decision."""
+    import hashlib as _hashlib
+    import json as _json
+    import re as _re
+    text = str(text or "")
+    threshold = float(threshold)
+    if not 0.0 < threshold <= 1.0:
+        raise ValueError("threshold must be in (0, 1]")
+    parts = _re.split(r"(\s+)", text)
+    words = [p for p in parts if p and not p.isspace()]
+    if not words:
+        raise ValueError("text must contain words")
+    props = _diactag_proposals(proposals, len(words))
+    decisions = []
+    for index, (word, prop) in enumerate(
+            zip(words, props)):
+        vocalised = prop["vocalised"]
+        confidence = prop["confidence"]
+        hand = any(ch in _DIACTAG_MARKS for ch in word)
+        if hand:
+            decision, output = "hand", word
+        elif _diactag_strip(vocalised) != \
+                _diactag_strip(word):
+            decision, output = "rejected-mismatch", word
+        elif not _diactag_marks_ok(vocalised):
+            decision, output = "rejected-invalid", word
+        elif confidence < threshold:
+            decision, output = "abstained", word
+        else:
+            decision, output = "applied", vocalised
+        decisions.append({
+            "index": index, "word": word,
+            "proposal": vocalised,
+            "confidence": round(confidence, 6),
+            "decision": decision, "output": output,
+            "ignored": bool(hand
+                            and vocalised != word),
+            "marks_added": sum(
+                1 for ch in output
+                if ch in _DIACTAG_MARKS) - sum(
+                1 for ch in word
+                if ch in _DIACTAG_MARKS),
+        })
+    rebuilt, cursor = [], 0
+    for part in parts:
+        if part and not part.isspace():
+            rebuilt.append(decisions[cursor]["output"])
+            cursor += 1
+        else:
+            rebuilt.append(part)
+    counts = {}
+    for d in decisions:
+        counts[d["decision"]] = \
+            counts.get(d["decision"], 0) + 1
+    applied = [d for d in decisions
+               if d["decision"] == "applied"]
+    measured = {
+        "status": "completed",
+        "threshold": threshold,
+        "input_text": text,
+        "output_text": "".join(rebuilt),
+        "word_count": len(words),
+        "decisions": decisions,
+        "applied_count": counts.get("applied", 0),
+        "hand_count": counts.get("hand", 0),
+        "abstained_count": counts.get("abstained", 0),
+        "rejected_count": counts.get(
+            "rejected-mismatch", 0) + counts.get(
+            "rejected-invalid", 0),
+        "review_words": [d["word"] for d in decisions
+                         if d["decision"] == "abstained"],
+        "abstain_share": round(
+            counts.get("abstained", 0) / len(words), 6),
+        "mean_applied_confidence": round(
+            sum(d["confidence"] for d in applied)
+            / len(applied), 6) if applied else None,
+        "min_applied_confidence": min(
+            (d["confidence"] for d in applied),
+            default=None),
+    }
+    canon = {"text": text, "threshold": threshold,
+             "decisions": [
+                 [d["word"], d["output"], d["decision"],
+                  d["confidence"]] for d in decisions]}
+    measured["sha256"] = _hashlib.sha256(_json.dumps(
+        canon, ensure_ascii=False,
+        sort_keys=True).encode("utf-8")).hexdigest()
+    return measured
+
+
+def _diactag_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) \
+        else {}
+    measured = measured if isinstance(measured, dict) \
+        else {}
+    if isinstance(source, dict):
+        label = source.get("label") or source.get("name")
+        text = d.get("text", source.get("text"))
+        proposals = d.get("proposals",
+                          source.get("proposals"))
+        threshold = d.get("threshold",
+                          source.get("threshold"))
+    else:
+        label = source
+        text = d.get("text")
+        proposals = d.get("proposals")
+        threshold = d.get("threshold")
+    if threshold is None:
+        threshold = DIACTAG_THRESHOLD_DEFAULT
+    complete = True
+    derived = None
+    if text and proposals:
+        try:
+            derived = tashkeel_gate_apply(
+                text, proposals, threshold)
+        except (ValueError, TypeError):
+            derived = None
+    facts = {
+        "word_count": derived["word_count"]
+        if derived else 0,
+        "applied_count": derived["applied_count"]
+        if derived else 0,
+        "hand_count": derived["hand_count"]
+        if derived else 0,
+        "abstained_count": derived["abstained_count"]
+        if derived else 0,
+        "rejected_count": derived["rejected_count"]
+        if derived else 0,
+        "abstain_share": derived["abstain_share"]
+        if derived else None,
+        "mean_applied_confidence":
+            derived["mean_applied_confidence"]
+            if derived else None,
+        "threshold": threshold,
+        "sha256": measured.get("sha256")}
+    if not str(film.get("name", "") or "").strip():
+        add("diactag-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(label or "").strip():
+        add("diactag-source-undeclared", "error",
+            "diacritiser source not declared",
+            "declare source (model + version)",
+            "declared")
+        complete = False
+    if not str(text or "").strip():
+        add("diactag-text-undeclared", "error",
+            "no text declared",
+            "declare the verbatim text", "declared")
+        complete = False
+    if not proposals:
+        add("diactag-proposals-undeclared", "error",
+            "no proposals declared",
+            "declare per-word vocalised + confidence",
+            "declared")
+        complete = False
+    elif derived is None and text:
+        add("diactag-invalid-input", "error",
+            "proposals do not align with the text or a "
+            "confidence is out of range",
+            "one proposal per word, confidence in [0,1]",
+            "gated")
+        complete = False
+    try:
+        threshold_f = float(threshold)
+    except (TypeError, ValueError):
+        threshold_f = -1.0
+    if threshold_f < DIACTAG_THRESHOLD_MIN:
+        add("diactag-threshold-low", "error",
+            "threshold %.2f under the %.2f floor"
+            % (threshold_f, DIACTAG_THRESHOLD_MIN),
+            "never ship guesses; raise the threshold",
+            "gated")
+    elif threshold_f < DIACTAG_THRESHOLD_DEFAULT:
+        add("diactag-threshold-loose", "warning",
+            "threshold %.2f under the %.2f default"
+            % (threshold_f, DIACTAG_THRESHOLD_DEFAULT),
+            "looser than default; check the applied set",
+            "gated")
+    if derived is not None:
+        if measured.get("output_text") != \
+                derived["output_text"] or \
+                measured.get("decisions") != \
+                derived["decisions"]:
+            add("diactag-measured-mismatch", "error",
+                "shipped output is not the gated result "
+                "of the declared proposals",
+                "ship tashkeel_gate_apply(...) verbatim",
+                "output")
+        for dec in measured.get("decisions") or []:
+            if not isinstance(dec, dict):
+                continue
+            if dec.get("decision") == "applied" and \
+                    float(dec.get("confidence", 0)) \
+                    < threshold_f:
+                add("diactag-applied-below-threshold",
+                    "error",
+                    "word %r applied at confidence %s "
+                    "under threshold %.2f"
+                    % (dec.get("word"),
+                       dec.get("confidence"), threshold_f),
+                    "abstain under threshold, never apply",
+                    "gated")
+            if dec.get("decision") == "hand" and \
+                    dec.get("output") != dec.get("word"):
+                add("diactag-hand-overwritten", "error",
+                    "hand-vocalised word %r was overwritten"
+                    % (dec.get("word"),),
+                    "hand tashkeel is never overwritten",
+                    "hand")
+        for dec in derived["decisions"]:
+            if dec["decision"] == "rejected-mismatch":
+                add("diactag-letter-rewrite", "error",
+                    "proposal %r rewrites the letters of "
+                    "%r" % (dec["proposal"], dec["word"]),
+                    "marks only; letters stay verbatim",
+                    "letters")
+            elif dec["decision"] == "rejected-invalid":
+                add("diactag-invalid-marks", "error",
+                    "proposal %r has a non-canonical mark "
+                    "stack" % (dec["proposal"],),
+                    "shadda first, then one vowel per "
+                    "letter", "letters")
+        if derived["abstain_share"] > DIACTAG_ABSTAIN_MAX:
+            add("diactag-mostly-abstained", "error",
+                "%.0f%% of words abstained; the model is "
+                "not covering this text"
+                % (100 * derived["abstain_share"],),
+                "vocalise by hand or use a better model",
+                "abstain")
+        elif derived["abstain_share"] > \
+                DIACTAG_ABSTAIN_WARN:
+            add("diactag-many-abstained", "warning",
+                "%.0f%% of words abstained to review"
+                % (100 * derived["abstain_share"],),
+                "review the abstained words by hand",
+                "abstain")
+        if measured.get("sha256") != derived["sha256"]:
+            add("diactag-sha-mismatch", "error",
+                "sha256 does not pin text+threshold+"
+                "decisions",
+                "pin the exact shipped bundle", "output")
+            complete = False
+    statuses = []
+    for status in (d.get("status"),
+                   measured.get("status")):
+        if status is not None and status not in statuses:
+            statuses.append(status)
+    if not statuses:
+        statuses = [None]
+    for status in statuses:
+        if status not in DIACTAG_STATUSES:
+            add("diactag-status-unknown", "error",
+                "job status %r is not completed/failed"
+                % (status,),
+                "report the job status honestly",
+                "output")
+            complete = False
+        elif status == "failed":
+            add("diactag-output-failed", "error",
+                "the diacritisation failed",
+                "fix the job before shipping", "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _diactag_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "diactag-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with "
+                           "no reason" % (code,),
+                "hint": "accept only with exact code + "
+                        "reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "diactag-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no "
+                           "finding" % (code,),
+                "hint": "accept only a finding actually "
+                        "raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _diactag_evaluate(d):
+    raw, complete, verified, facts = \
+        _diactag_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) \
+        else []
+    accepted = accepted if isinstance(accepted, list) \
+        else []
+    final, waived = _diactag_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _diactag_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("diactag bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    source = d.get("source")
+    if isinstance(source, dict):
+        label = source.get("label") or source.get("name")
+        text = d.get("text", source.get("text"))
+        proposals = d.get("proposals",
+                          source.get("proposals"))
+        threshold = d.get("threshold",
+                          source.get("threshold"))
+    else:
+        label = source
+        text = d.get("text")
+        proposals = d.get("proposals")
+        threshold = d.get("threshold")
+    measured = dict(d.get("measured") or {})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": label,
+            "text": text,
+            "proposals": proposals,
+            "threshold": threshold,
+            "status": d.get("status",
+                            measured.get("status")),
+            "measured": measured,
+            "accepted": accepted}
+
+
+def diactag_plan(d):
+    """Plan the confidence-gated tashkeel gate (diactag
+    model -- model only, no code copied). ``d`` is
+    {"film": {"name"}, "source": <label>, "text": ...,
+    "proposals": [...], "threshold": 0.85, "measured":
+    <tashkeel_gate_apply output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification (gating, hand words,
+    letters, abstention and sha re-derived)."""
+    normalised = _diactag_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _diactag_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "diactag", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "diactag_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "diactag_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def diactag_check(plan):
+    """Validate a :func:`diactag_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "diactag":
+        raise ValueError("not a diactag_plan dict")
+    findings, waived, complete, verified, facts = \
+        _diactag_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "diactag_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "diactag_verified": verified,
+            "facts": facts,
+            "coverage": diactag_coverage()}
+
+
+def diactag_report(plan):
+    """Gate result + per-code counts for one job."""
+    result = diactag_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = diactag_text(plan)
+    return result
+
+
+def diactag_text(plan):
+    """One-line summary + one line per finding."""
+    result = diactag_check(plan)
+    lines = ["diactag: %d error(s), %d warning(s), "
+             "diactag_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["diactag_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def diactag_coverage():
+    """The six diactag guarantees, all enforced, plus
+    honest pipeline coverage: tashkeel_gate_apply gates
+    a diacritiser's proposals by confidence; producing
+    the proposals (the model itself) stays outside the
+    Pen, never invented here."""
+    return {"total": len(DIACTAG_GUARANTEES),
+            "enforced": len(DIACTAG_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in DIACTAG_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, source, text, proposals"},
+                {"stage": "gated", "status": "covered",
+                 "note": "threshold applied per word"},
+                {"stage": "hand", "status": "covered",
+                 "note": "hand words byte-identical"},
+                {"stage": "letters", "status": "covered",
+                 "note": "verbatim letters, canonical "
+                         "marks"},
+                {"stage": "abstain", "status": "covered",
+                 "note": "review list, share capped"},
+                {"stage": "output", "status": "covered",
+                 "note": "output re-derived, sha"}]}
+
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -28548,7 +29144,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      rawi=None, fontstack=None,
                      phoneme=None, handtime=None,
                      codeswitch=None, notation=None,
-                     cueseg=None):
+                     cueseg=None, diactag=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -30011,6 +30607,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if diactag is not None:
+        bundle = diactag
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "diactag must be a dict with a plan")
+        for finding in diactag_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "diactag", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -30069,7 +30678,7 @@ def check_report(board, layers=(), shot_tests=None,
                      rawi=None, fontstack=None,
                  phoneme=None, handtime=None,
                  codeswitch=None, notation=None,
-                 cueseg=None) -> dict:
+                 cueseg=None, diactag=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -30151,7 +30760,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 phoneme=phoneme,
                                 handtime=handtime,
                                 codeswitch=codeswitch,
-                                notation=notation, cueseg=cueseg)
+                                notation=notation, cueseg=cueseg,
+                                diactag=diactag)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
