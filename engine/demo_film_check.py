@@ -796,6 +796,17 @@ from film_check import (
     elemzoom_report,
     elemzoom_text,
     ELEMZOOM_GUARANTEES,
+    settlezoom_compile,
+    settlezoom_at,
+    settlezoom_png_bytes,
+    settlezoom_svg_text,
+    settlezoom_chapters_text,
+    settlezoom_manifest_text,
+    settlezoom_plan,
+    settlezoom_check,
+    settlezoom_report,
+    settlezoom_text,
+    SETTLEZOOM_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -17818,6 +17829,134 @@ def _draw_elemzoom_sheet(good):
     return img
 
 
+
+def _settlezoom_events_demo():
+    return [
+        {"t": 1.0, "kind": "move", "x": 700, "y": 300,
+         "label": "search"},
+        {"t": 1.4, "kind": "move", "x": 720, "y": 315,
+         "label": "search"},
+        {"t": 1.6, "kind": "click", "x": 715, "y": 310,
+         "label": "search"},
+        {"t": 1.8, "kind": "move", "x": 690, "y": 290,
+         "label": "search"},
+        {"t": 2.0, "kind": "click", "x": 705, "y": 305,
+         "label": "search"},
+        {"t": 2.2, "kind": "move", "x": 710, "y": 320,
+         "label": "search"},
+        {"t": 3.5, "kind": "move", "x": 1000, "y": 500,
+         "label": "travel"},
+        {"t": 5.0, "kind": "key", "x": 760, "y": 680,
+         "label": "caption"},
+        {"t": 5.3, "kind": "key", "x": 775, "y": 682,
+         "label": "caption"},
+        {"t": 5.6, "kind": "key", "x": 790, "y": 678,
+         "label": "caption"},
+        {"t": 5.9, "kind": "key", "x": 805, "y": 681,
+         "label": "caption"},
+        {"t": 6.2, "kind": "key", "x": 815, "y": 679,
+         "label": "caption"},
+        {"t": 8.0, "kind": "move", "x": 1100, "y": 650,
+         "label": "travel"},
+        {"t": 9.5, "kind": "move", "x": 1400, "y": 800,
+         "label": "export"},
+        {"t": 9.9, "kind": "move", "x": 1420, "y": 815,
+         "label": "export"},
+        {"t": 10.2, "kind": "click", "x": 1410, "y": 810,
+         "label": "export"},
+        {"t": 10.6, "kind": "move", "x": 1390, "y": 790,
+         "label": "export"},
+        {"t": 11.0, "kind": "move", "x": 1415, "y": 820,
+         "label": "export"},
+        {"t": 12.5, "kind": "move", "x": 960, "y": 540,
+         "label": "travel"}]
+
+
+def _settlezoom_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 4.5,
+         "text": "open the dawn panel"},
+        {"start_s": 4.5, "end_s": 9,
+         "text": "type the caption text"},
+        {"start_s": 9, "end_s": 14,
+         "text": "publish the reel now"}]
+
+
+def _settlezoom_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT",
+              "title": "dawn-demo",
+              "events": _settlezoom_events_demo(),
+              "duration_s": 14.0, "fps": 30,
+              "width": 1920, "height": 1080,
+              "settle_s": 0.8, "settle_radius": 60,
+              "hold_s": 1.2, "ease_s": 0.6,
+              "min_zoom": 1.2, "max_zoom": 2.5,
+              "merge_gap_s": 1.0, "merge_dist": 320,
+              "typing_gap_s": 1.0, "click_gap_s": 1.5,
+              "captions": _settlezoom_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = settlezoom_compile(
+            bundle["title"], bundle["events"],
+            bundle["duration_s"], fps=bundle["fps"],
+            width=bundle["width"],
+            height=bundle["height"],
+            settle_s=bundle["settle_s"],
+            settle_radius=bundle["settle_radius"],
+            hold_s=bundle["hold_s"],
+            ease_s=bundle["ease_s"],
+            min_zoom=bundle["min_zoom"],
+            max_zoom=bundle["max_zoom"],
+            merge_gap_s=bundle["merge_gap_s"],
+            merge_dist=bundle["merge_dist"],
+            typing_gap_s=bundle["typing_gap_s"],
+            click_gap_s=bundle["click_gap_s"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_settlezoom():
+    return {"plan": settlezoom_plan(_settlezoom_bundle())}
+
+
+def bad_settlezoom():
+    events = _settlezoom_events_demo() + [
+        {"t": 13.5, "kind": "move", "x": 2400, "y": 300,
+         "label": "offscreen"}]
+    return {"plan": settlezoom_plan(_settlezoom_bundle(
+        licence="GPL-3.0", events=events))}
+
+
+def warn_settlezoom():
+    events = _settlezoom_events_demo()
+    for event in events:
+        event["label"] = ""
+    return {"plan": settlezoom_plan(
+        _settlezoom_bundle(events=events))}
+
+
+def _draw_settlezoom_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(settlezoom_png_bytes(
+        "dawn-demo", _settlezoom_events_demo(), 14.0,
+        captions=_settlezoom_captions_demo())))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SETTLEZOOM_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -25171,7 +25310,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 100
+    assert _fc_src.count("return _gate_report(") == 101
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -25431,7 +25570,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 91
+    assert _gt_src.count("return _gate_text(") == 92
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -25719,7 +25858,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 79
+    assert _gp_src.count("return _gate_plan(") == 80
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -26121,7 +26260,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 79
+    assert _gc_src.count("return _gate_check(") == 80
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -26533,8 +26672,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 71
-    assert _ga_src.count("errors_first=True") == 31
+    assert _ga_src.count("return _gate_apply_accepted(") == 72
+    assert _ga_src.count("errors_first=True") == 32
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -26581,7 +26720,7 @@ def main():
         OUT_DIR, "film_gate_apply_accepted_audit_report.json")
     with open(ga_audit_path, "w", encoding="utf-8") as fh:
         json.dump(dict({
-            "delegates": 71,
+            "delegates": 72,
             "remaining_then_errors": 41,
             "errors_first": 30,
             "apply_accepted_implementations": 1,
@@ -26667,6 +26806,80 @@ def main():
         OUT_DIR, "film_elemzoom_sheet.png")
     ez_sheet_img.save(ez_sheet_path)
     print("elemzoom sheet:", ez_sheet_path)
+    # 139. FollowCursor settlement zoom gate.
+    sz_good = good_settlezoom()
+    sz_bad = bad_settlezoom()
+    sz_warn = warn_settlezoom()
+    for label, bundle in (("good", sz_good),
+                          ("bad", sz_bad),
+                          ("warn", sz_warn)):
+        print("settlezoom", label,
+              settlezoom_text(bundle["plan"]).splitlines()[0])
+    assert settlezoom_check(sz_good["plan"])["ok"]
+    assert settlezoom_check(sz_good["plan"])["warnings"] == 0
+    assert settlezoom_check(sz_bad["plan"])["errors"] == 2
+    assert settlezoom_check(sz_warn["plan"])["ok"]
+    sz_rendered = sz_good["plan"]["rendered"]
+    assert sz_rendered["stats"]["settlements"] == 3
+    assert sz_rendered["stats"]["typing_bursts"] == 1
+    assert sz_rendered["stats"]["click_clusters"] == 1
+    assert sz_rendered["stats"]["keyframes"] == 3
+    assert sz_rendered["stats"]["merged"] == 2
+    assert sz_rendered["stats"]["frames"] == 420
+    assert sz_rendered["stats"]["containment"] == 1.0
+    assert sz_rendered["stats"]["caption_coverage"] == 1.0
+    sz_at = settlezoom_at(
+        "dawn-demo", _settlezoom_events_demo(), 14.0, 5.6,
+        captions=_settlezoom_captions_demo())
+    assert sz_at["frame"] == 168
+    assert sz_at["keyframe"] == "key-2"
+    assert sz_at["kinds"] == ["settlement", "typing"]
+    sz_reports = {
+        "good": settlezoom_report(sz_good["plan"]),
+        "bad": settlezoom_report(sz_bad["plan"]),
+        "warn": settlezoom_report(sz_warn["plan"]),
+        "at_5_6": sz_at,
+    }
+    sz_report_path = os.path.join(
+        OUT_DIR, "film_settlezoom_report.json")
+    with open(sz_report_path, "w", encoding="utf-8") as fh:
+        json.dump(sz_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("settlezoom report:", sz_report_path)
+    sz_demo_path = os.path.join(
+        OUT_DIR, "film_settlezoom_demo.json")
+    with open(sz_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(sz_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("settlezoom demo:", sz_demo_path)
+    sz_svg_path = os.path.join(
+        OUT_DIR, "film_settlezoom_dawn.svg")
+    with open(sz_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(settlezoom_svg_text(
+            "dawn-demo", _settlezoom_events_demo(), 14.0,
+            captions=_settlezoom_captions_demo()))
+    print("settlezoom svg:", sz_svg_path)
+    sz_chapters_path = os.path.join(
+        OUT_DIR, "film_settlezoom_chapters.txt")
+    with open(sz_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(settlezoom_chapters_text(
+            "dawn-demo", _settlezoom_events_demo(), 14.0,
+            captions=_settlezoom_captions_demo()))
+    print("settlezoom chapters:", sz_chapters_path)
+    sz_manifest_path = os.path.join(
+        OUT_DIR, "film_settlezoom_manifest.txt")
+    with open(sz_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(settlezoom_manifest_text(
+            "dawn-demo", _settlezoom_events_demo(), 14.0,
+            captions=_settlezoom_captions_demo()))
+    print("settlezoom manifest:", sz_manifest_path)
+    sz_sheet_img = _draw_settlezoom_sheet(sz_good)
+    sz_sheet_path = os.path.join(
+        OUT_DIR, "film_settlezoom_sheet.png")
+    sz_sheet_img.save(sz_sheet_path)
+    print("settlezoom sheet:", sz_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

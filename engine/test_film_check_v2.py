@@ -19681,7 +19681,7 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_report(") == 101
     assert src.count('by_code[f["code"]]') == 1
     assert src.count("\n") < 63000  # vertfilm gate growth
 
@@ -20719,7 +20719,7 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_text(") == 92
     assert src.count('result[kind + "_ready"]') == 1
     assert src.count("\n") < 63000  # demostudio gate growth
 
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 91
+    assert src.count("return _gate_text(") == 92
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,8 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
 
 
 from film_check import (liveboard_compile,
@@ -21347,8 +21347,8 @@ def test_liveboard_tamper_and_wiring():
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "liveboard=liveboard" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
 
 
 
@@ -21550,8 +21550,8 @@ def test_vertfilm_tamper_and_wiring():
     assert "vertfilm_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "vertfilm=vertfilm" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
 
 
 
@@ -21767,8 +21767,8 @@ def test_demostudio_tamper_and_wiring():
     assert "demostudio_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demostudio=demostudio" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
 
 
 # --- audit run 84: gate *_plan collapse ---------------------------
@@ -21820,7 +21820,7 @@ def test_gate_plan_demostudio_exact_equivalence():
 def test_gate_plan_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 79
+    assert src.count("return _gate_plan(") == 80
     assert src.count('kind + "_ready":') == 2
     assert src.count("\n") < 63000
 
@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1437
+    assert audit["top_level_defs"] == 1454
 
 
 
@@ -22084,9 +22084,9 @@ def test_animatic_tamper_and_wiring():
     assert "animatic_seek" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "animatic=animatic" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
-    assert src.count("return _gate_plan(") == 79
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
+    assert src.count("return _gate_plan(") == 80
 
 
 from film_check import (aidemo_compile,
@@ -22295,9 +22295,9 @@ def test_aidemo_tamper_and_wiring():
     assert "aidemo_cursor_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "aidemo=aidemo" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
-    assert src.count("return _gate_plan(") == 79
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
+    assert src.count("return _gate_plan(") == 80
 
 
 
@@ -22524,9 +22524,9 @@ def test_demoreel_tamper_and_wiring():
     assert "demoreel_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demoreel=demoreel" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
-    assert src.count("return _gate_plan(") == 79
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
+    assert src.count("return _gate_plan(") == 80
 
 
 from film_check import (autokast_compile,
@@ -22727,9 +22727,9 @@ def test_autokast_tamper_and_wiring():
     assert "autokast_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "autokast=autokast" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
-    assert src.count("return _gate_plan(") == 79
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
+    assert src.count("return _gate_plan(") == 80
 
 
 from film_check import (openscreen_compile,
@@ -22968,9 +22968,9 @@ def test_openscreen_tamper_and_wiring():
     assert "openscreen_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "openscreen=openscreen" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
-    assert src.count("return _gate_plan(") == 79
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
+    assert src.count("return _gate_plan(") == 80
 
 
 
@@ -23203,10 +23203,10 @@ def test_recordly_tamper_and_wiring():
     assert "recordly_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "recordly=recordly" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
-    assert src.count("return _gate_plan(") == 79
-    assert src.count("return _gate_check(") == 79
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
+    assert src.count("return _gate_plan(") == 80
+    assert src.count("return _gate_check(") == 80
 
 
 
@@ -23444,10 +23444,10 @@ def test_focuszone_tamper_and_wiring():
     assert "focuszone_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "focuszone=focuszone" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
-    assert src.count("return _gate_plan(") == 79
-    assert src.count("return _gate_check(") == 79
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
+    assert src.count("return _gate_plan(") == 80
+    assert src.count("return _gate_check(") == 80
 
 
 
@@ -23505,7 +23505,7 @@ def test_gate_check_exact_error_messages():
 def test_gate_check_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_check(") == 79
+    assert src.count("return _gate_check(") == 80
     assert src.count('kind + "_verified":') == 2
     assert src.count("\n") < 63000
 
@@ -23517,7 +23517,7 @@ def test_gate_check_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1437
+    assert audit["top_level_defs"] == 1454
 
 
 # --- run 93: idle-speedup + spring-camera gate -------------------
@@ -23727,10 +23727,10 @@ def test_springcam_tamper_and_wiring():
     assert "springcam_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "springcam=springcam" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
-    assert src.count("return _gate_plan(") == 79
-    assert src.count("return _gate_check(") == 79
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
+    assert src.count("return _gate_plan(") == 80
+    assert src.count("return _gate_check(") == 80
 
 
 # --- run 94: multi-track timeline layout gate --------------------
@@ -23959,10 +23959,10 @@ def test_tracklay_tamper_and_wiring():
     assert "tracklay_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "tracklay=tracklay" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
-    assert src.count("return _gate_plan(") == 79
-    assert src.count("return _gate_check(") == 79
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
+    assert src.count("return _gate_plan(") == 80
+    assert src.count("return _gate_check(") == 80
 
 
 # --- run 95: caret-tracking auto-zoom gate -----------------------
@@ -24194,10 +24194,10 @@ def test_caretzoom_tamper_and_wiring():
     assert "caretzoom_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "caretzoom=caretzoom" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
-    assert src.count("return _gate_plan(") == 79
-    assert src.count("return _gate_check(") == 79
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
+    assert src.count("return _gate_plan(") == 80
+    assert src.count("return _gate_check(") == 80
 
 
 # --- run 97: element-aware zoom gate -----------------------------
@@ -24501,10 +24501,317 @@ def test_elemzoom_tamper_and_wiring():
     assert "elemzoom_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "elemzoom=elemzoom" in src
-    assert src.count("return _gate_text(") == 91
-    assert src.count("return _gate_report(") == 100
-    assert src.count("return _gate_plan(") == 79
-    assert src.count("return _gate_check(") == 79
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
+    assert src.count("return _gate_plan(") == 80
+    assert src.count("return _gate_check(") == 80
+
+
+
+# --- run 98: FollowCursor settlement zoom gate -------------------
+from film_check import (settlezoom_compile,
+                        settlezoom_at,
+                        settlezoom_png_bytes,
+                        settlezoom_svg_text,
+                        settlezoom_chapters_text,
+                        settlezoom_manifest_text,
+                        settlezoom_plan,
+                        settlezoom_check,
+                        settlezoom_report,
+                        settlezoom_text)
+
+
+def _settlezoom_events_t():
+    return [
+        {"t": 1.0, "kind": "move", "x": 700, "y": 300,
+         "label": "search"},
+        {"t": 1.4, "kind": "move", "x": 720, "y": 315,
+         "label": "search"},
+        {"t": 1.6, "kind": "click", "x": 715, "y": 310,
+         "label": "search"},
+        {"t": 1.8, "kind": "move", "x": 690, "y": 290,
+         "label": "search"},
+        {"t": 2.0, "kind": "click", "x": 705, "y": 305,
+         "label": "search"},
+        {"t": 2.2, "kind": "move", "x": 710, "y": 320,
+         "label": "search"},
+        {"t": 3.5, "kind": "move", "x": 1000, "y": 500,
+         "label": "travel"},
+        {"t": 5.0, "kind": "key", "x": 760, "y": 680,
+         "label": "caption"},
+        {"t": 5.3, "kind": "key", "x": 775, "y": 682,
+         "label": "caption"},
+        {"t": 5.6, "kind": "key", "x": 790, "y": 678,
+         "label": "caption"},
+        {"t": 5.9, "kind": "key", "x": 805, "y": 681,
+         "label": "caption"},
+        {"t": 6.2, "kind": "key", "x": 815, "y": 679,
+         "label": "caption"},
+        {"t": 8.0, "kind": "move", "x": 1100, "y": 650,
+         "label": "travel"},
+        {"t": 9.5, "kind": "move", "x": 1400, "y": 800,
+         "label": "export"},
+        {"t": 9.9, "kind": "move", "x": 1420, "y": 815,
+         "label": "export"},
+        {"t": 10.2, "kind": "click", "x": 1410, "y": 810,
+         "label": "export"},
+        {"t": 10.6, "kind": "move", "x": 1390, "y": 790,
+         "label": "export"},
+        {"t": 11.0, "kind": "move", "x": 1415, "y": 820,
+         "label": "export"},
+        {"t": 12.5, "kind": "move", "x": 960, "y": 540,
+         "label": "travel"}]
+
+
+def _settlezoom_captions_t():
+    return [
+        {"start_s": 0, "end_s": 4.5,
+         "text": "open the dawn panel"},
+        {"start_s": 4.5, "end_s": 9,
+         "text": "type the caption text"},
+        {"start_s": 9, "end_s": 14,
+         "text": "publish the reel now"}]
+
+
+def _settlezoom_good_t(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT",
+              "title": "dawn-demo",
+              "events": _settlezoom_events_t(),
+              "duration_s": 14.0,
+              "captions": _settlezoom_captions_t(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = settlezoom_compile(
+            bundle["title"], bundle["events"],
+            bundle["duration_s"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_settlezoom_compile_settlements_and_merge():
+    req = settlezoom_compile(
+        "dawn-demo", _settlezoom_events_t(), 14.0,
+        captions=_settlezoom_captions_t())
+    st = req["stats"]
+    assert st["settlements"] == 3
+    assert st["typing_bursts"] == 1
+    assert st["click_clusters"] == 1
+    assert st["raw_keyframes"] == 5
+    assert st["keyframes"] == 3
+    assert st["merged"] == 2
+    assert st["frames"] == 420
+    assert st["containment"] == 1.0
+    assert st["caption_coverage"] == 1.0
+    assert req["keyframes"][0]["kinds"] == [
+        "settlement", "clicks"]
+    assert req["keyframes"][1]["kinds"] == [
+        "settlement", "typing"]
+    assert req["keyframes"][0]["hold_s"] == 2.4
+    again = settlezoom_compile(
+        "dawn-demo", _settlezoom_events_t(), 14.0,
+        captions=_settlezoom_captions_t())
+    assert again["sha256"] == req["sha256"]
+
+
+def test_settlezoom_at_keyframe_gap_and_refusal():
+    hit = settlezoom_at(
+        "dawn-demo", _settlezoom_events_t(), 14.0, 5.6,
+        captions=_settlezoom_captions_t())
+    assert hit["frame"] == 168
+    assert hit["keyframe"] == "key-2"
+    assert hit["kinds"] == ["settlement", "typing"]
+    assert hit["scale"] > 2.0
+    gap = settlezoom_at(
+        "dawn-demo", _settlezoom_events_t(), 14.0, 7.8,
+        captions=_settlezoom_captions_t())
+    assert gap["keyframe"] is None
+    assert gap["scale"] < 1.3
+    for bad_t in (-1.0, 14.0, 99.0):
+        try:
+            settlezoom_at("dawn-demo",
+                          _settlezoom_events_t(), 14.0,
+                          bad_t)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(
+                "out-of-range time must raise")
+
+
+def test_settlezoom_crop_clamped_and_travel():
+    req = settlezoom_compile(
+        "dawn-demo", _settlezoom_events_t(), 14.0,
+        captions=_settlezoom_captions_t())
+    for sample in req["samples"]:
+        left, top, w, h = sample["crop"]
+        assert left >= 0 and top >= 0
+        assert left + w <= 1920 + 1e-6
+        assert top + h <= 1080 + 1e-6
+    assert req["stats"]["camera_travel_px"] > 0
+    assert 0 < req["stats"]["peak_speed_px_s"] < 2400
+    assert req["stats"]["idle_gaps"] == 2
+    assert req["stats"]["longest_gap_s"] == 1.5
+
+
+def test_settlezoom_short_stay_is_no_settlement():
+    events = [
+        {"t": 1.0, "kind": "move", "x": 700, "y": 300,
+         "label": "brief"},
+        {"t": 1.3, "kind": "move", "x": 710, "y": 305,
+         "label": "brief"},
+        {"t": 2.0, "kind": "move", "x": 1200, "y": 700,
+         "label": "travel"}]
+    req = settlezoom_compile(
+        "dawn-demo", events, 14.0,
+        captions=_settlezoom_captions_t())
+    assert req["stats"]["settlements"] == 0
+    assert req["stats"]["keyframes"] == 0
+    check = settlezoom_check(settlezoom_plan(
+        _settlezoom_good_t(events=events)))
+    codes = {f["code"] for f in check["findings"]}
+    assert "settlezoom-no-settlements" in codes
+
+
+def test_settlezoom_invalid_inputs_raise():
+    bad_calls = [
+        ("", _settlezoom_events_t(), 14.0),
+        ("dawn-demo", _settlezoom_events_t(), 0),
+        ("dawn-demo",
+         [{"t": 1, "kind": "scroll", "x": 1, "y": 1}],
+         14.0),
+        ("dawn-demo",
+         [{"t": 99, "kind": "move", "x": 1, "y": 1}],
+         14.0),
+        ("dawn-demo",
+         [{"t": 1, "kind": "move",
+           "x": float("nan"), "y": 1}], 14.0),
+    ]
+    for title, events, duration in bad_calls:
+        try:
+            settlezoom_compile(title, events, duration)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(
+                "invalid input must raise: %r" % (title,))
+    try:
+        settlezoom_compile("dawn-demo",
+                           _settlezoom_events_t(), 14.0,
+                           min_zoom=3.0, max_zoom=2.0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("min>max zoom must raise")
+
+
+def test_settlezoom_png_svg_chapters_manifest():
+    png = settlezoom_png_bytes(
+        "dawn-demo", _settlezoom_events_t(), 14.0,
+        captions=_settlezoom_captions_t())
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = settlezoom_svg_text(
+        "dawn-demo", _settlezoom_events_t(), 14.0,
+        captions=_settlezoom_captions_t())
+    assert "settlezoom dawn-demo" in svg
+    assert "settle-1" in svg
+    chapters = settlezoom_chapters_text(
+        "dawn-demo", _settlezoom_events_t(), 14.0,
+        captions=_settlezoom_captions_t())
+    assert "key-1 1.000..2.200" in chapters
+    assert "key-3 9.500..11.000" in chapters
+    manifest = settlezoom_manifest_text(
+        "dawn-demo", _settlezoom_events_t(), 14.0,
+        captions=_settlezoom_captions_t())
+    assert "contained 100%" in manifest
+    assert "settlement settle-1" in manifest
+    assert "keyframe key-1" in manifest
+
+
+def test_settlezoom_good_plan_ships():
+    check = settlezoom_check(
+        settlezoom_plan(_settlezoom_good_t()))
+    assert check["ok"] and check["warnings"] == 0
+    assert check["settlezoom_ready"]
+
+
+def test_settlezoom_bad_blocks_two():
+    events = _settlezoom_events_t() + [
+        {"t": 13.5, "kind": "move", "x": 2400, "y": 300,
+         "label": "offscreen"}]
+    check = settlezoom_check(settlezoom_plan(
+        _settlezoom_good_t(licence="GPL-3.0",
+                           events=events)))
+    codes = {f["code"] for f in check["findings"]}
+    assert check["errors"] == 2
+    assert codes == {"settlezoom-licence",
+                     "settlezoom-cursor-outside"}
+
+
+def test_settlezoom_warn_unlabelled_ships():
+    events = _settlezoom_events_t()
+    for event in events:
+        event["label"] = ""
+    check = settlezoom_check(settlezoom_plan(
+        _settlezoom_good_t(events=events)))
+    codes = {f["code"] for f in check["findings"]}
+    assert check["ok"]
+    assert "settlezoom-unlabelled" in codes
+
+
+def test_settlezoom_no_clicks_no_typing_warn():
+    events = [e for e in _settlezoom_events_t()
+              if e["kind"] == "move"]
+    check = settlezoom_check(settlezoom_plan(
+        _settlezoom_good_t(events=events)))
+    codes = {f["code"] for f in check["findings"]}
+    assert check["ok"]
+    assert "settlezoom-no-clicks" in codes
+    assert "settlezoom-no-typing" in codes
+
+
+def test_settlezoom_excessive_and_out_of_order_warn():
+    bundle = _settlezoom_good_t()
+    bundle["max_zoom"] = 1.5
+    bundle["rendered"] = settlezoom_compile(
+        bundle["title"], bundle["events"],
+        bundle["duration_s"], max_zoom=1.5,
+        captions=bundle["captions"])
+    check = settlezoom_check(settlezoom_plan(bundle))
+    codes = {f["code"] for f in check["findings"]}
+    assert "settlezoom-excessive-zoom" in codes
+    events = _settlezoom_events_t()
+    events[0], events[1] = events[1], events[0]
+    check = settlezoom_check(settlezoom_plan(
+        _settlezoom_good_t(events=events)))
+    codes = {f["code"] for f in check["findings"]}
+    assert "settlezoom-out-of-order" in codes
+
+
+def test_settlezoom_tamper_and_wiring():
+    tampered = _settlezoom_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = settlezoom_check(settlezoom_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "settlezoom-rendered-mismatch")
+    report = settlezoom_report(
+        settlezoom_plan(_settlezoom_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("settlezoom:")
+    import film_check as fc
+    assert "settlezoom_compile" in fc.__all__
+    assert "settlezoom_at" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "settlezoom=settlezoom" in src
+    assert src.count("return _gate_text(") == 92
+    assert src.count("return _gate_report(") == 101
+    assert src.count("return _gate_plan(") == 80
+    assert src.count("return _gate_check(") == 80
 
 
 def _gate_apply_raw_t():
@@ -24519,8 +24826,8 @@ def _gate_apply_raw_t():
 def test_gate_apply_accepted_delegate_counts():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_apply_accepted(") == 71
-    assert src.count("errors_first=True") == 31
+    assert src.count("return _gate_apply_accepted(") == 72
+    assert src.count("errors_first=True") == 32
 
 
 def test_gate_apply_accepted_default_shape_exact():
@@ -24589,8 +24896,8 @@ def test_gate_apply_accepted_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1437
-    assert src.count("\n") == 61837
+    assert audit["top_level_defs"] == 1454
+    assert src.count("\n") == 62821
 
 
 
