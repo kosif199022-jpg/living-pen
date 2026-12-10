@@ -3573,10 +3573,16 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **866/866** (was 856, 10 new), exports 2/2, py_compile clean, demo exit 0 (full suite not re-run). Sync: 3 engine + 3 proof + SKILL (261 was 260) + api (278 was 277) + repo-log.
 - **Lessons:** not re-counted; last audited main **615/24,022/6,153**, combined 629/24,530/6,293, gap **0**; teaching stalled.
 - **Discovery:** STUDIED 750-754 (pixelart-mcp RECORD ONLY unlicensed; c0d33ngr/opentoonz-mcp, rootscripts/riff, rtl-text-tools, rtlify MODEL contract-only); 6 new leads grep-verified absent. Discovery log 6,425→6,450 (+25).
-- **Upload:** @@UPLOAD@@
+- **Upload:** web UI (16:52-16:55, HEAD 6376cc6 held 1,904; no 2SV; no API writes): engine 8bcf52a+proof 2219fbb+root SKILL f271637+skill SKILL 3fdf79d+docs api 3729459+skill refs 6733efc; HEAD 6733efc, 1,910 commits, ls-remote verified; ctc_decode_compile verified live on main. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
 - **Single-pass CTC decode gate (dev-10min run 57, 2026-12-10 ~17:00 +03, rotation (b) skill — rumblex model, Apache-2.0 per listing, STUDIED 734; model only):** `ctc_decode_compile` greedy CTC (repeat-collapse, blank separation) -> timed words, dual confidence, decoder agreement + fallback honesty; wired opt-in `ctc`, demo section 99.
 - **Proof:** `film_ctc_report.json` sha256 `5660e0ba…` + `film_ctc_decode.json` `34ee2f21…` + `film_ctc_sheet.png` `48d03a9b…` byte-identical build==skill==program.
 - **Tests:** check_v2 **876/876** (was 866, 10 new), exports 2/2, py_compile clean, demo exit 0 (full suite not re-run). Sync: 3 engine + 3 proof + SKILL (262 was 261) + api (279 was 278) + repo-log.
 - **Lessons:** not re-counted; last audited main **615/24,022/6,153**, combined 629/24,530/6,293, gap **0**; teaching stalled.
 - **Discovery:** STUDIED 755-756 (PixelDraw/SpriteMCP MODEL contract-only); 4 new leads grep-verified absent. Discovery log 6,450→6,463 (+13).
+- **Upload:** @@UPLOAD@@
+- **Arabic ASR adapter gate (dev-10min run 58, 2026-12-10 ~17:05 +03, rotation (a) engine — Jais-ASR model, Apache-2.0 per HF card, STUDIED 660; model only, weights/GPU + NC datasets excluded):** `jais_asr_compile` MSA + 19 dialect codes, label mismatch + diacritic coverage + code-switch measured, no-speech dropped-but-listed with conflict surfaced; wired opt-in `jais`, demo section 100.
+- **Proof:** `film_jais_report.json` sha256 `f2e11ba0…` + `film_jais_transcript.json` `741bc427…` + `film_jais_sheet.png` `37164fe9…` byte-identical build==skill==program.
+- **Tests:** check_v2 **886/886** (was 876, 10 new), exports 2/2, py_compile clean, demo exit 0 (full suite not re-run). Sync: 3 engine + 3 proof + SKILL (263 was 262) + api (280 was 279) + repo-log.
+- **Lessons:** not re-counted; last audited main **615/24,022/6,153**, combined 629/24,530/6,293, gap **0**; teaching stalled.
+- **Discovery:** STUDIED 757-762 (Metro-ASR-Small/arabicfmt/simplepixelart/ssyubix/localscribe MODEL contract-only; tinyasr RECORD ONLY GPL incl. models); 5 new leads grep-verified absent. Discovery log 6,463→6,492 (+29).
 - **Upload:** @@UPLOAD@@
