@@ -3676,3 +3676,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1012/1012** (was 1002, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+- **Dev-10min run 72 (2026-12-10 ~19:18-19:30 +03, rotation (a) engine + (g) sweep — AUDIT/REFACTOR):**
+- **Audit:** exact-body scan: 79 gate `*_report` bodies identical (by_code loop + text); collapsed into `_gate_report(check, text, plan)`, public names/docstrings kept as one-line delegates; differing reports (render_oracle, critic, studio_review, explainer_rubric, check_report, cinema_check_report) untouched. film_check.py 50,724→50,265 lines; dead_code_audit 0 dead / 0 duplicates, 1,071 defs; checkin_report byte-identical before/after sha256 `c87c6361…`; demo section 113.
+- **Proof:** `film_gate_report_audit_report.json` sha256 `97703a0c…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1017/1017** (was 1012, 5 new), py_compile clean, demo exit 0 (full suite not re-run).
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** no new repos (aseprite-mcp/cosprite/aseprite-mcp-studio/pixelart-mcp already logged).
+- **Upload:** @@UPLOAD@@
