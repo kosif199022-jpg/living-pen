@@ -3780,5 +3780,18 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1147/1147** (was 1137, 10 new; gate-plan 69→70, gate-report 90→91, gate-text 81→82), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (phil65/demoreel MIT-per-listing LOW-MEDIUM; AIOProductOS/studio-mcp MIT-per-listing LOW).
+- **Upload:** main web UI 21:52-21:57, HEAD 639ff41 held 2,078; no 2SV; no API writes: engine 47ae8d4+proof ac8128f+root SKILL 52bbfd0+skill SKILL 348e9b2+docs api 8130885+skill refs 8a52f31; HEAD 8a52f31, 2,084 commits, ls-remote verified; aidemo_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+## Run 87 — scenario-reel gate (2026-12-10 ~22:05 +03)
+- **Slice:** phil65/demoreel MIT-per-listing run-86 lead, contract only (recorder host outside). `demoreel_compile` + `demoreel_at` + png/svg/chapters/manifest + `DEMOREEL_GUARANTEES` (6) + plan/check/report/text/coverage; wired opt-in `demoreel`, demo section 128 (dawn reel 4 segments 20s source -> 15.0s out 450 frames 4 marks SHIPS 0/0; bad GPL+no-marks 2 BLOCKED; warn unmarked).
+- **Proof:** `film_demoreel_report.json` sha256 `34ff9bb4…` + reel `e52a4c97…` + svg `80f25240…` + chapters `06e06820…` + manifest `899750d5…` + sheet `82af5451…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1157/1157** (was 1147, 10 new; gate-plan 70→71, gate-report 91→92, gate-text 82→83), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 2 new leads grep-verified absent (jtpio/autokast BSD-3-Clause-per-listing LOW-MEDIUM; TMHSDigital/screencast-mcp CC-BY-NC-ND record-only LOW).
+- **Upload:** main web UI 22:04-22:09, HEAD 8a52f31 held 2,084; no 2SV; no API writes: engine 2c5a29f+proof b356f6b+root SKILL f7ba75d+skill SKILL f1e8e21+docs api f57e570+skill refs 7a32bde; HEAD 7a32bde, 2,090 commits, ls-remote verified; demoreel_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+## Run 88 — camera/spotlight gate (2026-12-10 ~22:15 +03)
+- **Slice:** jtpio/autokast BSD-3-Clause-per-listing run-87 lead, contract only (screencast host outside). `autokast_compile` + `autokast_at` + png/svg/chapters/manifest + `AUTOKAST_GUARANTEES` (6) + plan/check/report/text/coverage; wired opt-in `autokast`, demo section 129 (dawn cast 5 events 6.0s 180 frames 2 clicks max scale 1.60x SHIPS 0/0; bad GPL+no-clicks 2 BLOCKED; warn unlabelled).
+- **Proof:** `film_autokast_report.json` sha256 `71182bbe…` + cast `105eb769…` + svg `a15ec0f7…` + chapters `05b03a17…` + manifest `48aeb024…` + sheet `5cc813db…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1167/1167** (was 1157, 10 new; gate-plan 71→72, gate-report 92→93, gate-text 83→84), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 3 new leads grep-verified absent (getopenscreen/openscreen MIT-per-listing LOW-MEDIUM; JHamidun/screencast-desktop licence-to-verify LOW; bestboystudio/grip AGPL-3.0 record-only LOW).
 - **Upload:** @@UPLOAD@@
-
