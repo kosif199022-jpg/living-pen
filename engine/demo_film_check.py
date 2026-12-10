@@ -840,6 +840,17 @@ from film_check import (
     activeregion_report,
     activeregion_text,
     ACTIVEREGION_GUARANTEES,
+    edgesettle_compile,
+    edgesettle_at,
+    edgesettle_png_bytes,
+    edgesettle_svg_text,
+    edgesettle_chapters_text,
+    edgesettle_manifest_text,
+    edgesettle_plan,
+    edgesettle_check,
+    edgesettle_report,
+    edgesettle_text,
+    EDGESETTLE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -18301,6 +18312,113 @@ def _draw_activeregion_sheet(good):
     return img
 
 
+def _edgesettle_events_demo():
+    rows = [
+        (0.5, 520, 320, "move", "search"),
+        (0.9, 560, 340, "move", ""),
+        (1.3, 500, 300, "move", ""),
+        (1.8, 540, 330, "click", "search"),
+        (2.4, 600, 380, "move", ""),
+        (3.0, 480, 280, "move", ""),
+        (3.8, 1050, 600, "move", "export"),
+        (4.0, 1080, 620, "move", ""),
+        (4.3, 1040, 590, "move", ""),
+        (5.0, 1110, 650, "move", ""),
+        (5.8, 1000, 570, "move", ""),
+        (6.6, 800, 320, "key", "caption"),
+        (7.2, 840, 360, "move", ""),
+        (8.0, 760, 290, "move", ""),
+        (8.8, 1250, 700, "move", "publish"),
+        (9.1, 1270, 680, "move", ""),
+        (9.4, 1230, 720, "move", ""),
+        (10.5, 1190, 660, "move", ""),
+        (11.5, 1230, 700, "click", "publish"),
+        (12.5, 1170, 640, "move", ""),
+        (13.2, 1250, 720, "move", "")]
+    return [{"t_s": t, "x": x, "y": y, "kind": kind,
+             "label": label}
+            for t, x, y, kind, label in rows]
+
+
+def _edgesettle_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 4.5,
+         "text": "open the dawn panel"},
+        {"start_s": 4.5, "end_s": 9,
+         "text": "type the caption text"},
+        {"start_s": 9, "end_s": 14,
+         "text": "publish the reel now"}]
+
+
+def _edgesettle_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT",
+              "title": "dawn-demo",
+              "events": _edgesettle_events_demo(),
+              "duration_s": 14.0, "fps": 30,
+              "width": 1920, "height": 1080,
+              "deadzone_px": 260,
+              "settle_radius_px": 90, "settle_s": 0.35,
+              "zoom": 1.8, "smoothing_tau_s": 0.35,
+              "captions": _edgesettle_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = edgesettle_compile(
+            bundle["title"], bundle["events"],
+            bundle["duration_s"], fps=bundle["fps"],
+            width=bundle["width"], height=bundle["height"],
+            deadzone_px=bundle["deadzone_px"],
+            settle_radius_px=bundle["settle_radius_px"],
+            settle_s=bundle["settle_s"], zoom=bundle["zoom"],
+            smoothing_tau_s=bundle["smoothing_tau_s"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_edgesettle():
+    return {"plan": edgesettle_plan(
+        _edgesettle_bundle())}
+
+
+def bad_edgesettle():
+    events = _edgesettle_events_demo() + [
+        {"t_s": 13.6, "x": 2100, "y": 900,
+         "kind": "click", "label": "offscreen"}]
+    return {"plan": edgesettle_plan(_edgesettle_bundle(
+        licence="GPL-3.0", events=events))}
+
+
+def warn_edgesettle():
+    events = _edgesettle_events_demo()
+    for event in events:
+        if event["kind"] in ("click", "key"):
+            event["label"] = ""
+    return {"plan": edgesettle_plan(
+        _edgesettle_bundle(events=events))}
+
+
+def _draw_edgesettle_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(edgesettle_png_bytes(
+        "dawn-demo", _edgesettle_events_demo(), 14.0,
+        captions=_edgesettle_captions_demo())))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in EDGESETTLE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -25654,7 +25772,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 104
+    assert _fc_src.count("return _gate_report(") == 105
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -25914,7 +26032,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 95
+    assert _gt_src.count("return _gate_text(") == 96
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -26202,7 +26320,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 83
+    assert _gp_src.count("return _gate_plan(") == 84
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -26604,7 +26722,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 83
+    assert _gc_src.count("return _gate_check(") == 84
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -27016,8 +27134,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 75
-    assert _ga_src.count("errors_first=True") == 35
+    assert _ga_src.count("return _gate_apply_accepted(") == 76
+    assert _ga_src.count("errors_first=True") == 36
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -27468,7 +27586,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 83
+    assert _ge_src.count("return _gate_evaluate(") == 84
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -27521,8 +27639,8 @@ def main():
         OUT_DIR, "film_gate_evaluate_audit_report.json")
     with open(ge_audit_path, "w", encoding="utf-8") as fh:
         json.dump(dict({
-            "delegates": 83,
-            "direct_get": 36,
+            "delegates": 84,
+            "direct_get": 37,
             "dict_guarded": 47,
             "evaluate_implementations": 1,
             "lines_before": 65528,
@@ -27532,6 +27650,83 @@ def main():
             "top_level_defs": _ge_audit["top_level_defs"],
         }, **_ge_hashes), fh, indent=2, ensure_ascii=False)
     print("gate evaluate audit:", ge_audit_path)
+    # 144. gpu-recorder-rs edge-triggered settle/hold
+    # deadzone gate.
+    es_good = good_edgesettle()
+    es_bad = bad_edgesettle()
+    es_warn = warn_edgesettle()
+    for label, bundle in (("good", es_good),
+                          ("bad", es_bad),
+                          ("warn", es_warn)):
+        print("edgesettle", label,
+              edgesettle_text(bundle["plan"]).splitlines()[0])
+    assert edgesettle_check(es_good["plan"])["ok"]
+    assert edgesettle_check(es_good["plan"])["warnings"] == 0
+    assert edgesettle_check(es_bad["plan"])["errors"] == 2
+    assert edgesettle_check(es_warn["plan"])["ok"]
+    es_rendered = es_good["plan"]["rendered"]
+    assert es_rendered["stats"]["events"] == 21
+    assert es_rendered["stats"]["triggers"] == 6
+    assert es_rendered["stats"]["settle_triggers"] == 3
+    assert es_rendered["stats"]["edge_triggers"] == 3
+    assert es_rendered["stats"]["frames"] == 420
+    assert es_rendered["stats"]["containment"] > 0.95
+    assert es_rendered["stats"]["caption_coverage"] == 1.0
+    assert es_rendered["stats"]["suppressed_micro_moves"] == 13
+    assert es_rendered["stats"]["hold_frames"] > 0
+    assert es_rendered["stats"]["settling_frames"] > 0
+    es_at = edgesettle_at(
+        "dawn-demo", _edgesettle_events_demo(), 14.0, 7.0,
+        captions=_edgesettle_captions_demo())
+    assert es_at["frame"] == 210
+    assert es_at["state"] == "hold"
+    assert es_at["anchor"] == [800, 320]
+    es_reports = {
+        "good": edgesettle_report(es_good["plan"]),
+        "bad": edgesettle_report(es_bad["plan"]),
+        "warn": edgesettle_report(es_warn["plan"]),
+        "at_7_0": es_at,
+    }
+    es_report_path = os.path.join(
+        OUT_DIR, "film_edgesettle_report.json")
+    with open(es_report_path, "w", encoding="utf-8") as fh:
+        json.dump(es_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("edgesettle report:", es_report_path)
+    es_demo_path = os.path.join(
+        OUT_DIR, "film_edgesettle_demo.json")
+    with open(es_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(es_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("edgesettle demo:", es_demo_path)
+    es_svg_path = os.path.join(
+        OUT_DIR, "film_edgesettle_dawn.svg")
+    with open(es_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(edgesettle_svg_text(
+            "dawn-demo", _edgesettle_events_demo(), 14.0,
+            captions=_edgesettle_captions_demo()))
+    print("edgesettle svg:", es_svg_path)
+    es_chapters_path = os.path.join(
+        OUT_DIR, "film_edgesettle_chapters.txt")
+    with open(es_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(edgesettle_chapters_text(
+            "dawn-demo", _edgesettle_events_demo(), 14.0,
+            captions=_edgesettle_captions_demo()))
+    print("edgesettle chapters:", es_chapters_path)
+    es_manifest_path = os.path.join(
+        OUT_DIR, "film_edgesettle_manifest.txt")
+    with open(es_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(edgesettle_manifest_text(
+            "dawn-demo", _edgesettle_events_demo(), 14.0,
+            captions=_edgesettle_captions_demo()))
+    print("edgesettle manifest:", es_manifest_path)
+    es_sheet_img = _draw_edgesettle_sheet(es_good)
+    es_sheet_path = os.path.join(
+        OUT_DIR, "film_edgesettle_sheet.png")
+    es_sheet_img.save(es_sheet_path)
+    print("edgesettle sheet:", es_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
