@@ -10431,6 +10431,198 @@ def test_arabic_spell_constants():
 
 
 
+_GRADE_LUT_RECIPE_T = {
+    "exposure_ev": 0.10, "contrast": 1.06,
+    "saturation": 1.10, "temperature": 0.35, "tint": 0.03,
+    "slope": [1.02, 1.0, 0.98],
+    "offset": [0.008, 0.004, 0.0],
+    "power": [0.96, 0.97, 0.98]}
+
+
+def _grade_lut_pixels_t():
+    pixels = []
+    for i in range(40):
+        t = i / 39
+        pixels.append([0.20 + 0.45 * t, 0.30 + 0.30 * t,
+                       0.50 - 0.20 * t])
+    for _ in range(20):
+        pixels.append([0.68, 0.50, 0.38])
+    for i in range(20):
+        t = i / 19
+        pixels.append([0.66 + 0.16 * t, 0.52 + 0.12 * t,
+                       0.20 + 0.08 * t])
+    for _ in range(20):
+        pixels.append([0.12, 0.10, 0.14])
+    return pixels
+
+
+def _grade_lut_good(recipe=None):
+    from film_check import (grade_lut_compile,
+                            grade_lut_measure, grade_lut_parse)
+    compiled = grade_lut_compile(
+        recipe or _GRADE_LUT_RECIPE_T, title="dawn-gold")
+    measured = dict(compiled)
+    measured.update(grade_lut_measure(
+        compiled, _grade_lut_pixels_t()))
+    measured["parse_errors"] = grade_lut_parse(
+        compiled["cube"])["errors"]
+    return {"film": {"name": "dua-reel-v3"},
+            "source": {"look": "dawn-gold",
+                       "still": "dawn-still.png"},
+            "measured": measured, "accepted": []}
+
+
+def test_grade_lut_good_ready():
+    from film_check import (grade_lut_check,
+                            grade_lut_coverage, grade_lut_plan,
+                            grade_lut_report, grade_lut_text)
+    plan = grade_lut_plan(_grade_lut_good())
+    result = grade_lut_check(plan)
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["grade_lut_ready"] is True
+    assert result["complete"] is True
+    assert result["grade_lut_verified"] is True
+    assert result["facts"]["size"] == 33
+    assert result["facts"]["entry_count"] == 35937
+    assert result["facts"]["samples"] == 100
+    assert result["facts"]["clipped_share"] == 0.0
+    assert "cube" not in plan["measured"]
+    assert "entries" not in plan["measured"]
+    assert grade_lut_coverage()["total"] == 6
+    assert grade_lut_coverage()["enforced"] == 6
+    assert grade_lut_report(plan)["by_code"] == {}
+    assert "SHIPS" in grade_lut_text(plan)
+
+
+def test_grade_lut_compile_parse_roundtrip():
+    from film_check import grade_lut_compile, grade_lut_parse
+    compiled = grade_lut_compile(_GRADE_LUT_RECIPE_T,
+                                 size=17, title="dawn-gold")
+    assert compiled["entry_count"] == 4913
+    assert compiled["cube"].startswith('TITLE "dawn-gold"')
+    assert "LUT_3D_SIZE 17" in compiled["cube"]
+    parsed = grade_lut_parse(compiled["cube"])
+    assert parsed["errors"] == []
+    assert parsed["size"] == 17
+    assert parsed["title"] == "dawn-gold"
+    assert parsed["entry_count"] == 4913
+    for got, want in zip(parsed["entries"][100],
+                         compiled["entries"][100]):
+        assert abs(got - want) < 1e-6
+    broken = grade_lut_parse("LUT_3D_SIZE 33\n0 0 0\n")
+    assert broken["errors"]
+    try:
+        grade_lut_compile({}, size=32)
+        raise AssertionError("size 32 must be refused")
+    except ValueError:
+        pass
+
+
+def test_grade_lut_identity_and_apply():
+    from film_check import (grade_lut_apply, grade_lut_compile,
+                            grade_lut_measure, grade_lut_pixel)
+    ident = grade_lut_compile({})
+    pixels = _grade_lut_pixels_t()
+    probe = grade_lut_measure(ident, pixels)
+    assert probe["mean_apply_error"] == 0.0
+    assert probe["mean_shift"] == 0.0
+    assert probe["clipped_share"] == 0.0
+    warm = grade_lut_compile(_GRADE_LUT_RECIPE_T)
+    skin = grade_lut_apply(warm["entries"], 33,
+                           [[0.68, 0.50, 0.38]])[0]
+    direct = grade_lut_pixel([0.68, 0.50, 0.38],
+                             _GRADE_LUT_RECIPE_T)
+    for got, want in zip(skin, direct):
+        assert abs(got - min(1.0, max(0.0, want))) < 0.01
+    assert skin[0] > 0.68  # warmer/brighter red channel
+
+
+def test_grade_lut_deterministic_sha():
+    from film_check import grade_lut_compile
+    a = grade_lut_compile(_GRADE_LUT_RECIPE_T, title="x")
+    b = grade_lut_compile(_GRADE_LUT_RECIPE_T, title="x")
+    assert a["sha256"] == b["sha256"]
+    assert a["cube"] == b["cube"]
+    assert a["grey_worst_drop"] == 0.0
+
+
+def test_grade_lut_bad_eight_errors():
+    from film_check import grade_lut_check, grade_lut_plan
+    d = _grade_lut_good()
+    d["film"] = {"name": ""}
+    d["source"] = {"look": "", "still": ""}
+    d["measured"] = {
+        "status": "failed", "size": 33, "entry_count": 100,
+        "recipe": dict(_GRADE_LUT_RECIPE_T, exposure_ev=3.0),
+        "parse_errors": ["entries 100 != 33^3"],
+        "samples": 100, "mean_apply_error": 0.0001,
+        "max_apply_error": 0.001, "clipped_share": 0.40,
+        "mean_shift": 0.20, "max_step": 0.05,
+        "grey_worst_drop": 0.05, "sha256": "deadbeef"}
+    result = grade_lut_check(grade_lut_plan(d))
+    assert result["errors"] == 8
+    assert result["warnings"] == 0
+    assert {f["code"] for f in result["findings"]} == {
+        "grade-lut-film-undeclared",
+        "grade-lut-source-undeclared",
+        "grade-lut-recipe-out-of-range",
+        "grade-lut-entry-count",
+        "grade-lut-parse-errors",
+        "grade-lut-clipping-high",
+        "grade-lut-grey-nonmonotonic",
+        "grade-lut-output-failed"}
+    assert result["grade_lut_ready"] is False
+    assert result["complete"] is False
+
+
+def test_grade_lut_warn_clipping():
+    from film_check import grade_lut_check, grade_lut_plan
+    recipe = dict(_GRADE_LUT_RECIPE_T, exposure_ev=0.18)
+    result = grade_lut_check(
+        grade_lut_plan(_grade_lut_good(recipe)))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "grade-lut-clipping-warn"
+    assert result["facts"]["clipped_share"] == 0.05
+    assert result["grade_lut_ready"] is False
+    assert result["complete"] is True
+
+
+def test_grade_lut_accepted_flow():
+    from film_check import grade_lut_check, grade_lut_plan
+    recipe = dict(_GRADE_LUT_RECIPE_T, exposure_ev=0.18)
+    d = _grade_lut_good(recipe)
+    d["accepted"] = [{
+        "code": "grade-lut-clipping-warn",
+        "reason": "owner accepts clipped gold highlights"}]
+    result = grade_lut_check(grade_lut_plan(d))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["waived"] == ["grade-lut-clipping-warn"]
+    d["accepted"] = [{
+        "code": "grade-lut-clipping-warn", "reason": ""}]
+    result = grade_lut_check(grade_lut_plan(d))
+    assert {f["code"] for f in result["findings"]} == {
+        "grade-lut-clipping-warn",
+        "grade-lut-accept-no-reason"}
+
+
+def test_grade_lut_constants():
+    from film_check import (GRADE_LUT_CLIP_MAX,
+                            GRADE_LUT_DEFAULT_SIZE,
+                            GRADE_LUT_GUARANTEES,
+                            GRADE_LUT_SIZES, GRADE_LUT_STATUSES)
+    assert [g[0] for g in GRADE_LUT_GUARANTEES] == [
+        "declared", "recipe", "lattice", "fidelity",
+        "safety", "output"]
+    assert GRADE_LUT_STATUSES == ("completed", "failed")
+    assert GRADE_LUT_SIZES == (17, 33, 65)
+    assert GRADE_LUT_DEFAULT_SIZE == 33
+    assert GRADE_LUT_CLIP_MAX == 0.12
+
+
+
 
 if __name__ == "__main__":
     import traceback

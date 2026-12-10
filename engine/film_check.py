@@ -635,6 +635,23 @@ __all__ = [
     "ARABIC_SPELL_MARGIN",
     "ARABIC_SPELL_MAX_COST",
     "ARABIC_SPELL_CHANGED_MAX",
+    # Grade-to-LUT gate (scenario-video-color-grade model,
+    # 2026-12-10).
+    "grade_lut_pixel",
+    "grade_lut_compile",
+    "grade_lut_parse",
+    "grade_lut_apply",
+    "grade_lut_measure",
+    "grade_lut_plan",
+    "grade_lut_check",
+    "grade_lut_report",
+    "grade_lut_text",
+    "grade_lut_coverage",
+    "GRADE_LUT_GUARANTEES",
+    "GRADE_LUT_STATUSES",
+    "GRADE_LUT_SIZES",
+    "GRADE_LUT_DEFAULT_SIZE",
+    "GRADE_LUT_CLIP_MAX",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -19058,6 +19075,558 @@ def arabic_spell_coverage():
                          "owner supplies"}]}
 
 
+# --- Grade-to-LUT gate (scenario-video-color-grade model) ---
+# A colour grade judged on one still must apply identically to
+# every frame: per-pixel ops bake into a deterministic 33^3
+# .cube LUT that ffmpeg (lut3d) applies frame after frame.
+# grade_lut_compile really bakes exposure/white-balance/
+# contrast/saturation/CDL slope-offset-power into the lattice,
+# grade_lut_parse reads a .cube back, grade_lut_apply really
+# trilinear-samples it, and the gate ships the LUT only when
+# the baked file reproduces the direct grade on real still
+# pixels, clips little of the still, and stays monotonic.
+# scenario-video-color-grade (MIT listing, STUDIED 472)
+# grade-to-33^3-.cube + still-test-before-video idea as
+# executable code + contract: model only, no code copied, the
+# paid Scenario preset/mask route excluded.
+GRADE_LUT_GUARANTEES = (
+    ("declared", "film, look name and still declared"),
+    ("recipe", "every grade knob inside its sane range"),
+    ("lattice", "size^3 entries, .cube parses clean"),
+    ("fidelity", "LUT reproduces the direct grade on pixels"),
+    ("safety", "little clipping, grey ramp monotonic"),
+    ("output", "compile completed, sha256 pinned"),
+)
+GRADE_LUT_STATUSES = ("completed", "failed")
+GRADE_LUT_SIZES = (17, 33, 65)
+GRADE_LUT_DEFAULT_SIZE = 33
+GRADE_LUT_RANGES = {
+    "exposure_ev": (-2.0, 2.0),
+    "contrast": (0.5, 1.5),
+    "saturation": (0.0, 2.0),
+    "temperature": (-1.0, 1.0),
+    "tint": (-1.0, 1.0),
+}
+GRADE_LUT_MEAN_ERR_WARN = 0.002
+GRADE_LUT_MEAN_ERR_MAX = 0.008
+GRADE_LUT_MAX_ERR_WARN = 0.02
+GRADE_LUT_MAX_ERR_MAX = 0.05
+GRADE_LUT_CLIP_WARN = 0.03
+GRADE_LUT_CLIP_MAX = 0.12
+GRADE_LUT_STEP_WARN = 0.09
+GRADE_LUT_STEP_MAX = 0.16
+
+
+def _grade_lut_recipe(recipe):
+    recipe = recipe if isinstance(recipe, dict) else {}
+    out = {"exposure_ev": 0.0, "contrast": 1.0,
+           "saturation": 1.0, "temperature": 0.0, "tint": 0.0,
+           "slope": [1.0, 1.0, 1.0],
+           "offset": [0.0, 0.0, 0.0],
+           "power": [1.0, 1.0, 1.0]}
+    for key in GRADE_LUT_RANGES:
+        value = recipe.get(key)
+        if isinstance(value, (int, float)) \
+                and not isinstance(value, bool):
+            out[key] = float(value)
+    for key in ("slope", "offset", "power"):
+        value = recipe.get(key)
+        if isinstance(value, (list, tuple)) and len(value) == 3 \
+                and all(isinstance(v, (int, float))
+                        and not isinstance(v, bool)
+                        for v in value):
+            out[key] = [float(v) for v in value]
+    return out
+
+
+def grade_lut_pixel(pixel, recipe):
+    """Direct per-pixel grade (unclamped): exposure + white
+    balance gains, contrast about mid-grey, saturation about
+    Rec.709 luma, then ASC-CDL slope/offset/power."""
+    r = _grade_lut_recipe(recipe)
+    ev = 2.0 ** r["exposure_ev"]
+    gains = (ev * (1.0 + 0.12 * r["temperature"]),
+             ev * (1.0 + 0.06 * r["tint"]),
+             ev * (1.0 - 0.12 * r["temperature"]))
+    x = [float(pixel[i]) * gains[i] for i in range(3)]
+    x = [(v - 0.5) * r["contrast"] + 0.5 for v in x]
+    luma = 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2]
+    x = [luma + (v - luma) * r["saturation"] for v in x]
+    out = []
+    for i in range(3):
+        v = x[i] * r["slope"][i] + r["offset"][i]
+        if r["power"][i] != 1.0:
+            v = (abs(v) ** r["power"][i]) \
+                * (1.0 if v >= 0 else -1.0)
+        out.append(v)
+    return out
+
+
+def grade_lut_compile(recipe, size=GRADE_LUT_DEFAULT_SIZE,
+                      title="living-pen-grade"):
+    """Bake *recipe* into a .cube LUT (R fastest, B slowest).
+
+    Returns the cube text, entry count, sha256, lattice
+    smoothness (largest neighbour step) and grey-ramp
+    monotonicity, all measured off the baked lattice."""
+    import hashlib as _hashlib
+    size = int(size)
+    if size not in GRADE_LUT_SIZES:
+        raise ValueError("LUT size must be one of %r"
+                         % (GRADE_LUT_SIZES,))
+    r = _grade_lut_recipe(recipe)
+    entries = []
+    for bi in range(size):
+        for gi in range(size):
+            for ri in range(size):
+                y = grade_lut_pixel(
+                    (ri / (size - 1), gi / (size - 1),
+                     bi / (size - 1)), r)
+                entries.append([min(1.0, max(0.0, v))
+                                for v in y])
+    lines = ['TITLE "%s"' % str(title).replace('"', "'"),
+             "LUT_3D_SIZE %d" % size,
+             "DOMAIN_MIN 0.0 0.0 0.0",
+             "DOMAIN_MAX 1.0 1.0 1.0"]
+    lines += ["%.6f %.6f %.6f" % tuple(e) for e in entries]
+    cube = "\n".join(lines) + "\n"
+    max_step = 0.0
+    for idx, entry in enumerate(entries):
+        ri = idx % size
+        if ri + 1 < size:
+            nxt = entries[idx + 1]
+            step = max(abs(nxt[i] - entry[i]) for i in range(3))
+            max_step = max(max_step, step)
+    ramp = []
+    for i in range(size):
+        idx = i * size * size + i * size + i
+        e = entries[idx]
+        ramp.append(0.2126 * e[0] + 0.7152 * e[1]
+                    + 0.0722 * e[2])
+    worst_drop = 0.0
+    for i in range(1, size):
+        worst_drop = max(worst_drop, ramp[i - 1] - ramp[i])
+    return {"status": "completed", "title": str(title),
+            "size": size, "recipe": r, "entries": entries,
+            "entry_count": len(entries), "cube": cube,
+            "sha256": _hashlib.sha256(
+                cube.encode("utf-8")).hexdigest(),
+            "max_step": round(max_step, 6),
+            "grey_worst_drop": round(worst_drop, 6),
+            "black": [round(v, 6) for v in entries[0]],
+            "white": [round(v, 6) for v in entries[-1]]}
+
+
+def grade_lut_parse(cube):
+    """Parse .cube text back: size, title, entries, errors."""
+    size, title, entries, errors = None, "", [], []
+    for raw in str(cube or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        head = line.split(None, 1)[0].upper()
+        if head == "TITLE":
+            title = line[5:].strip().strip('"')
+        elif head == "LUT_3D_SIZE":
+            try:
+                size = int(line.split()[1])
+            except (IndexError, ValueError):
+                errors.append("bad LUT_3D_SIZE line")
+        elif head in ("DOMAIN_MIN", "DOMAIN_MAX",
+                      "LUT_1D_SIZE", "LUT_1D_INPUT_RANGE",
+                      "LUT_3D_INPUT_RANGE"):
+            continue
+        else:
+            parts = line.split()
+            try:
+                if len(parts) != 3:
+                    raise ValueError
+                entries.append([float(p) for p in parts])
+            except ValueError:
+                errors.append("bad entry line %r" % line[:40])
+    if size is None:
+        errors.append("LUT_3D_SIZE missing")
+    elif len(entries) != size ** 3:
+        errors.append("entries %d != %d^3" % (len(entries), size))
+    return {"size": size, "title": title,
+            "entries": entries, "entry_count": len(entries),
+            "errors": errors}
+
+
+def grade_lut_apply(entries, size, pixels):
+    """Trilinear-sample the lattice for each [r,g,b] pixel
+    (0..1); returns graded pixels, clamped to 0..1."""
+    size = int(size)
+    out = []
+    for pixel in pixels or []:
+        pos = [min(1.0, max(0.0, float(pixel[i])))
+               * (size - 1) for i in range(3)]
+        lo = [min(size - 2, int(v)) for v in pos]
+        fr = [pos[i] - lo[i] for i in range(3)]
+        acc = [0.0, 0.0, 0.0]
+        for db in (0, 1):
+            for dg in (0, 1):
+                for dr in (0, 1):
+                    w = ((fr[0] if dr else 1.0 - fr[0])
+                         * (fr[1] if dg else 1.0 - fr[1])
+                         * (fr[2] if db else 1.0 - fr[2]))
+                    idx = ((lo[2] + db) * size * size
+                           + (lo[1] + dg) * size + lo[0] + dr)
+                    entry = entries[idx]
+                    for i in range(3):
+                        acc[i] += w * float(entry[i])
+        out.append([min(1.0, max(0.0, v)) for v in acc])
+    return out
+
+
+def grade_lut_measure(compiled, pixels):
+    """Probe a compiled LUT on real still *pixels*: apply
+    error vs the direct grade, clipped share, mean shift."""
+    pixels = [[float(v) for v in p] for p in (pixels or [])]
+    graded = grade_lut_apply(compiled["entries"],
+                             compiled["size"], pixels)
+    errors, clipped, shift = [], 0, 0.0
+    for pixel, via_lut in zip(pixels, graded):
+        direct_raw = grade_lut_pixel(pixel, compiled["recipe"])
+        if any(v < 0.0 or v > 1.0 for v in direct_raw):
+            clipped += 1
+        direct = [min(1.0, max(0.0, v)) for v in direct_raw]
+        errors.append(max(abs(via_lut[i] - direct[i])
+                          for i in range(3)))
+        shift += sum(abs(via_lut[i] - pixel[i])
+                     for i in range(3)) / 3.0
+    n = len(pixels) or 1
+    return {"samples": len(pixels),
+            "mean_apply_error": round(sum(errors) / n, 6),
+            "max_apply_error": round(max(errors) if errors
+                                     else 0.0, 6),
+            "clipped_share": round(clipped / n, 6),
+            "mean_shift": round(shift / n, 6)}
+
+
+def _grade_lut_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    recipe = _grade_lut_recipe(measured.get("recipe"))
+    size = measured.get("size")
+    size = size if isinstance(size, int) \
+        and not isinstance(size, bool) else 0
+    facts = {"size": size,
+             "entry_count": measured.get("entry_count"),
+             "samples": measured.get("samples"),
+             "mean_apply_error":
+                 measured.get("mean_apply_error"),
+             "max_apply_error": measured.get("max_apply_error"),
+             "clipped_share": measured.get("clipped_share"),
+             "mean_shift": measured.get("mean_shift"),
+             "max_step": measured.get("max_step"),
+             "grey_worst_drop": measured.get("grey_worst_drop"),
+             "sha256": measured.get("sha256")}
+    complete = True
+    if not str(film.get("name", "") or "").strip():
+        add("grade-lut-film-undeclared", "error",
+            "film name not declared",
+            "declare film.name", "declared")
+        complete = False
+    if not str(source.get("look", "") or "").strip() \
+            or not str(source.get("still", "") or "").strip():
+        add("grade-lut-source-undeclared", "error",
+            "look name / test still not declared",
+            "declare source.look and source.still",
+            "declared")
+        complete = False
+    for key, (low, high) in GRADE_LUT_RANGES.items():
+        if not low <= recipe[key] <= high:
+            add("grade-lut-recipe-out-of-range", "error",
+                "%s %.3f outside %.2f..%.2f"
+                % (key, recipe[key], low, high),
+                "keep grade knobs in the sane range", "recipe")
+    for key, low, high in (("slope", 0.5, 1.5),
+                           ("offset", -0.2, 0.2),
+                           ("power", 0.5, 2.0)):
+        if any(not low <= v <= high for v in recipe[key]):
+            add("grade-lut-recipe-out-of-range", "error",
+                "CDL %s %r outside %.2f..%.2f"
+                % (key, recipe[key], low, high),
+                "keep CDL terms in the sane range", "recipe")
+    if size not in GRADE_LUT_SIZES:
+        add("grade-lut-size-invalid", "error",
+            "LUT size %r is not one of %r"
+            % (size, GRADE_LUT_SIZES),
+            "bake at 17, 33 or 65", "lattice")
+        complete = False
+    elif measured.get("entry_count") != size ** 3:
+        add("grade-lut-entry-count", "error",
+            "entries %r != %d^3"
+            % (measured.get("entry_count"), size),
+            "the lattice must be complete", "lattice")
+    parse_errors = measured.get("parse_errors")
+    if isinstance(parse_errors, list) and parse_errors:
+        add("grade-lut-parse-errors", "error",
+            ".cube re-parse raised %d error(s): %s"
+            % (len(parse_errors), parse_errors[0]),
+            "ship a .cube ffmpeg can read", "lattice")
+    samples = measured.get("samples")
+    if not isinstance(samples, int) or samples <= 0:
+        add("grade-lut-no-still-probe", "error",
+            "no still pixels probed",
+            "probe the LUT on a real still first", "fidelity")
+        complete = False
+    mean_err = measured.get("mean_apply_error")
+    if isinstance(mean_err, (int, float)) \
+            and mean_err > GRADE_LUT_MEAN_ERR_MAX:
+        add("grade-lut-apply-error-high", "error",
+            "mean apply error %.5f (max %.5f)"
+            % (mean_err, GRADE_LUT_MEAN_ERR_MAX),
+            "bake a finer lattice or soften the grade",
+            "fidelity")
+    elif isinstance(mean_err, (int, float)) \
+            and mean_err > GRADE_LUT_MEAN_ERR_WARN:
+        add("grade-lut-apply-error-warn", "warning",
+            "mean apply error %.5f" % mean_err,
+            "check banding on the still", "fidelity")
+    max_err = measured.get("max_apply_error")
+    if isinstance(max_err, (int, float)) \
+            and max_err > GRADE_LUT_MAX_ERR_MAX:
+        add("grade-lut-apply-peak-high", "error",
+            "peak apply error %.5f (max %.5f)"
+            % (max_err, GRADE_LUT_MAX_ERR_MAX),
+            "a colour is landing far from the grade",
+            "fidelity")
+    elif isinstance(max_err, (int, float)) \
+            and max_err > GRADE_LUT_MAX_ERR_WARN:
+        add("grade-lut-apply-peak-warn", "warning",
+            "peak apply error %.5f" % max_err,
+            "inspect the worst colour on the still",
+            "fidelity")
+    clipped = measured.get("clipped_share")
+    if isinstance(clipped, (int, float)) \
+            and clipped > GRADE_LUT_CLIP_MAX:
+        add("grade-lut-clipping-high", "error",
+            "%.1f%% of still pixels clip (max %.0f%%)"
+            % (clipped * 100, GRADE_LUT_CLIP_MAX * 100),
+            "pull exposure/contrast back", "safety")
+    elif isinstance(clipped, (int, float)) \
+            and clipped > GRADE_LUT_CLIP_WARN:
+        add("grade-lut-clipping-warn", "warning",
+            "%.1f%% of still pixels clip" % (clipped * 100),
+            "check highlights/shadows on the still", "safety")
+    drop = measured.get("grey_worst_drop")
+    if isinstance(drop, (int, float)) and drop > 0.01:
+        add("grade-lut-grey-nonmonotonic", "error",
+            "grey ramp drops %.4f (tones would invert)" % drop,
+            "fix slope/power so greys stay ordered", "safety")
+    step = measured.get("max_step")
+    if isinstance(step, (int, float)) \
+            and step > GRADE_LUT_STEP_MAX:
+        add("grade-lut-lattice-rough", "error",
+            "largest lattice step %.4f (max %.2f)"
+            % (step, GRADE_LUT_STEP_MAX),
+            "the grade is too steep for the lattice",
+            "safety")
+    elif isinstance(step, (int, float)) \
+            and step > GRADE_LUT_STEP_WARN:
+        add("grade-lut-lattice-rough-warn", "warning",
+            "largest lattice step %.4f" % step,
+            "watch for banding", "safety")
+    if not str(measured.get("sha256", "") or "").strip():
+        add("grade-lut-sha-missing", "error",
+            "no sha256 pinned for the .cube",
+            "pin the baked file hash", "output")
+        complete = False
+    status = measured.get("status")
+    if status not in GRADE_LUT_STATUSES:
+        add("grade-lut-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("grade-lut-output-failed", "error",
+            "the LUT compile job failed",
+            "fix the job before shipping", "output")
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _grade_lut_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "grade-lut-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "grade-lut-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _grade_lut_evaluate(d):
+    raw, complete, verified, facts = \
+        _grade_lut_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _grade_lut_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _grade_lut_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("grade lut bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    measured = dict(d.get("measured") or {})
+    # The cube text and lattice stay out of the plan dict;
+    # the sha256 pins them.
+    measured.pop("cube", None)
+    measured.pop("entries", None)
+    return {"film": {"name": film.get("name")},
+            "source": {"look": source.get("look"),
+                       "still": source.get("still")},
+            "measured": measured,
+            "accepted": accepted}
+
+
+def grade_lut_plan(d):
+    """Plan the grade-to-LUT gate for one look
+    (scenario-video-color-grade model — model only, no code
+    copied, paid preset route excluded).
+
+    ``d`` is {"film": {"name"}, "source": {"look", "still"},
+    "measured": <grade_lut_compile output merged with
+    grade_lut_measure probe + parse_errors>, "accepted": [...]}.
+    ``grade_lut_ready`` needs zero errors AND completeness AND
+    verification (recipe sane, lattice complete and parseable,
+    LUT reproduces the grade on the still, little clipping,
+    monotonic greys, hash pinned).
+    """
+    normalised = _grade_lut_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _grade_lut_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "grade_lut", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "grade_lut_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "grade_lut_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def grade_lut_check(plan):
+    """Validate a :func:`grade_lut_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "grade_lut":
+        raise ValueError("not a grade_lut_plan dict")
+    findings, waived, complete, verified, facts = \
+        _grade_lut_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "grade_lut_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "grade_lut_verified": verified,
+            "facts": facts,
+            "coverage": grade_lut_coverage()}
+
+
+def grade_lut_report(plan):
+    """Gate result + per-code counts for one LUT job."""
+    result = grade_lut_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = grade_lut_text(plan)
+    return result
+
+
+def grade_lut_text(plan):
+    """One-line summary + one line per finding."""
+    result = grade_lut_check(plan)
+    lines = ["grade_lut: %d error(s), %d warning(s), "
+             "grade_lut_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["grade_lut_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def grade_lut_coverage():
+    """The six grade-to-LUT guarantees, all enforced, plus
+    honest pipeline coverage: grade_lut_compile bakes the
+    .cube, grade_lut_apply/measure prove it on a still, this
+    gate judges the result before any frame renders."""
+    return {"total": len(GRADE_LUT_GUARANTEES),
+            "enforced": len(GRADE_LUT_GUARANTEES),
+            "guarantees": [g[0] for g in GRADE_LUT_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, look, still declared"},
+                {"stage": "recipe", "status": "covered",
+                 "note": "knobs and CDL in sane ranges"},
+                {"stage": "lattice", "status": "covered",
+                 "note": "size^3 entries, cube re-parsed"},
+                {"stage": "fidelity", "status": "covered",
+                 "note": "apply error vs direct grade"},
+                {"stage": "safety", "status": "covered",
+                 "note": "clipping + monotonic greys"},
+                {"stage": "output", "status": "covered",
+                 "note": "sha256 pinned, job completed"},
+                {"stage": "bake", "status": "covered",
+                 "note": "grade_lut_compile writes .cube"},
+                {"stage": "apply", "status": "new",
+                 "note": "ffmpeg lut3d applies it per frame"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -19102,7 +19671,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      arap=None,
                      morph=None, shot_sheet=None,
                      sprite_manifest=None, font_qa=None,
-                     caption_qa=None, arabic_spell=None):
+                     caption_qa=None, arabic_spell=None,
+                     grade_lut=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -20345,6 +20915,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if grade_lut is not None:
+        bundle = grade_lut
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "grade_lut must be a dict with a plan")
+        for finding in grade_lut_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "grade_lut", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -20394,7 +20977,8 @@ def check_report(board, layers=(), shot_tests=None,
                  arap=None,
                  morph=None, shot_sheet=None,
                  sprite_manifest=None, font_qa=None,
-                 caption_qa=None, arabic_spell=None) -> dict:
+                 caption_qa=None, arabic_spell=None,
+                     grade_lut=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -20461,7 +21045,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 sprite_manifest=sprite_manifest,
                                 font_qa=font_qa,
                                 caption_qa=caption_qa,
-                                arabic_spell=arabic_spell)
+                                arabic_spell=arabic_spell,
+                                grade_lut=grade_lut)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

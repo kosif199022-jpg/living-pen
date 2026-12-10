@@ -267,6 +267,15 @@ from film_check import (
     arabic_spell_report,
     arabic_spell_text,
     ARABIC_SPELL_GUARANTEES,
+    grade_lut_apply,
+    grade_lut_check,
+    grade_lut_compile,
+    grade_lut_measure,
+    grade_lut_parse,
+    grade_lut_plan,
+    grade_lut_report,
+    grade_lut_text,
+    GRADE_LUT_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -9612,6 +9621,168 @@ def _draw_arabic_spell_sheet(good, bad):
     return sheet_img
 
 
+_GRADE_LUT_RECIPE = {
+    "exposure_ev": 0.10, "contrast": 1.06,
+    "saturation": 1.10, "temperature": 0.35, "tint": 0.03,
+    "slope": [1.02, 1.0, 0.98],
+    "offset": [0.008, 0.004, 0.0],
+    "power": [0.96, 0.97, 0.98]}
+
+
+def _grade_lut_still_pixels():
+    """Synthetic dawn still: sky gradient, skin tone, gold
+    gradient, shadow -- 100 real pixels to probe the LUT."""
+    pixels = []
+    for i in range(40):
+        t = i / 39
+        pixels.append([0.20 + 0.45 * t, 0.30 + 0.30 * t,
+                       0.50 - 0.20 * t])
+    for _ in range(20):
+        pixels.append([0.68, 0.50, 0.38])
+    for i in range(20):
+        t = i / 19
+        pixels.append([0.66 + 0.16 * t, 0.52 + 0.12 * t,
+                       0.20 + 0.08 * t])
+    for _ in range(20):
+        pixels.append([0.12, 0.10, 0.14])
+    return pixels
+
+
+def _grade_lut_bundle(recipe=None, film=None, source=None,
+                      measured=None):
+    """Real bake: grade_lut_compile writes the 33^3 .cube,
+    grade_lut_parse reads it back, grade_lut_measure probes
+    it on the dawn still pixels."""
+    if measured is None:
+        compiled = grade_lut_compile(
+            recipe or _GRADE_LUT_RECIPE, title="dawn-gold")
+        measured = dict(compiled)
+        measured.update(grade_lut_measure(
+            compiled, _grade_lut_still_pixels()))
+        measured["parse_errors"] = grade_lut_parse(
+            compiled["cube"])["errors"]
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": source or {"look": "dawn-gold",
+                                 "still": "dawn-still.png"},
+            "measured": measured,
+            "accepted": []}
+
+
+def good_grade_lut():
+    """Real dawn-gold bake: 35,937 entries, parse clean,
+    apply error tiny, 0% clipped. 0 findings, ready=True."""
+    return {"plan": grade_lut_plan(_grade_lut_bundle())}
+
+
+def bad_grade_lut():
+    """Eight errors: film/source undeclared, exposure out of
+    range, entry count wrong, parse errors, clipping high,
+    grey ramp inverted, job failed."""
+    measured = {
+        "status": "failed", "size": 33, "entry_count": 100,
+        "recipe": dict(_GRADE_LUT_RECIPE, exposure_ev=3.0),
+        "parse_errors": ["entries 100 != 33^3"],
+        "samples": 100, "mean_apply_error": 0.0001,
+        "max_apply_error": 0.001, "clipped_share": 0.40,
+        "mean_shift": 0.20, "max_step": 0.05,
+        "grey_worst_drop": 0.05, "sha256": "deadbeef"}
+    return {"plan": grade_lut_plan(_grade_lut_bundle(
+        film={"name": ""},
+        source={"look": "", "still": ""},
+        measured=measured))}
+
+
+def warn_grade_lut():
+    """One warning, still ships: exposure +0.18 EV clips 5%
+    of the still, ready=False."""
+    recipe = dict(_GRADE_LUT_RECIPE, exposure_ev=0.18)
+    return {"plan": grade_lut_plan(
+        _grade_lut_bundle(recipe=recipe))}
+
+
+def _draw_grade_lut_sheet(good, bad):
+    """Before/after still swatches graded through the real
+    LUT, one checklist row per guarantee, then findings."""
+    panel_w, panel_h = 540, 780
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font_small = _kinetic_font(16)
+    compiled = grade_lut_compile(_GRADE_LUT_RECIPE,
+                                 title="dawn-gold")
+    pixels = _grade_lut_still_pixels()
+    graded = grade_lut_apply(compiled["entries"],
+                             compiled["size"], pixels)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - dawn-gold LUT, SHIPS"),
+             (bad, "BAD - 8 grade errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = grade_lut_check(plan)
+        facts = result["facts"]
+        y = 44
+        d.text((ox + 16, y), "still before -> after (LUT):",
+               fill=(40, 40, 40))
+        y += 24
+        for row in range(4):
+            for col in range(10):
+                idx = row * 25 + col * 2
+                before = tuple(int(round(v * 255))
+                               for v in pixels[idx])
+                after = tuple(int(round(v * 255))
+                              for v in graded[idx])
+                x0 = ox + 16 + col * 50
+                d.rectangle([x0, y, x0 + 22, y + 26],
+                            fill=before)
+                d.rectangle([x0 + 24, y, x0 + 46, y + 26],
+                            fill=after)
+            y += 32
+        y += 6
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "size %s, entries %s, samples %s, "
+                   "mean err %s, clipped %.1f%%, shift %s"
+                   % (facts["size"], facts["entry_count"],
+                      facts["samples"],
+                      facts["mean_apply_error"],
+                      (facts["clipped_share"] or 0) * 100,
+                      facts["mean_shift"]), 62),
+               fill=(40, 40, 40))
+        y += 28
+        failed = {f["guarantee"]
+                  for f in result["findings"]}
+        for slug, text in GRADE_LUT_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        d.text((ox + 16, y),
+               "grade_lut_ready=%s"
+               % result["grade_lut_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            d.text((ox + 16, y),
+                   _replay_clip("[%s] %s" % (f["code"],
+                                              f["message"]),
+                                 72),
+                   fill=(190, 40, 40))
+            y += 22
+        y += 4
+        d.text((ox + 16, y),
+               "%d error(s), %d warning(s) -- %s"
+               % (result["errors"], result["warnings"],
+                  "BLOCKED" if result["errors"] else "SHIPS"),
+               fill=(190, 40, 40) if result["errors"]
+               else (46, 160, 67))
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -13310,6 +13481,71 @@ def main():
     as_sheet_path = os.path.join(
         OUT_DIR, "film_arabic_spell_sheet.png")
     as_sheet_img.save(as_sheet_path)
+    # Section 65: the grade-to-LUT gate
+    # (scenario-video-color-grade model) -- the dawn-gold
+    # grade really bakes into a 33^3 .cube, re-parses clean
+    # and probes on still pixels. Bad plants eight errors;
+    # warn clips 5% of the still.
+    gl_good = good_grade_lut()
+    gl_bad = bad_grade_lut()
+    gl_warn = warn_grade_lut()
+    print(grade_lut_text(gl_good["plan"]))
+    print()
+    print(grade_lut_text(gl_bad["plan"]))
+    print()
+    print(grade_lut_text(gl_warn["plan"]))
+    gl_good_result = grade_lut_check(gl_good["plan"])
+    assert gl_good_result["ok"] is True
+    assert gl_good_result["warnings"] == 0
+    assert gl_good_result["grade_lut_ready"] is True
+    assert gl_good_result["complete"] is True
+    assert gl_good_result["grade_lut_verified"] is True
+    assert (gl_good_result["coverage"]["total"],
+            gl_good_result["coverage"]["enforced"]) == (6, 6)
+    assert gl_good_result["facts"]["entry_count"] == 35937
+    assert gl_good_result["facts"]["clipped_share"] == 0.0
+    gl_bad_result = grade_lut_check(gl_bad["plan"])
+    assert gl_bad_result["errors"] == 8
+    assert gl_bad_result["warnings"] == 0
+    assert gl_bad_result["grade_lut_ready"] is False
+    assert gl_bad_result["complete"] is False
+    gl_warn_result = grade_lut_check(gl_warn["plan"])
+    assert gl_warn_result["ok"] is True
+    assert gl_warn_result["warnings"] == 1
+    assert gl_warn_result["grade_lut_ready"] is False
+    assert gl_warn_result["complete"] is True
+    assert gl_warn_result["grade_lut_verified"] is False
+    gl_wired = check_report(board, layers,
+                            grade_lut=gl_good)
+    assert gl_wired["passed"] and gl_wired["errors"] == 0
+    gl_wired_bad = check_report(board, layers,
+                                grade_lut=gl_bad)
+    assert not gl_wired_bad["passed"] \
+        and gl_wired_bad["errors"] == 8
+    assert all(f["rule"] == "grade_lut"
+               for f in gl_wired_bad["findings"])
+    gl_reports = {
+        "good": grade_lut_report(gl_good["plan"]),
+        "bad": grade_lut_report(gl_bad["plan"]),
+        "warn": grade_lut_report(gl_warn["plan"]),
+    }
+    gl_report_path = os.path.join(
+        OUT_DIR, "film_grade_lut_report.json")
+    with open(gl_report_path, "w", encoding="utf-8") as fh:
+        json.dump(gl_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("grade lut report:", gl_report_path)
+    gl_cube = grade_lut_compile(_GRADE_LUT_RECIPE,
+                                title="dawn-gold")
+    gl_cube_path = os.path.join(
+        OUT_DIR, "film_grade_lut_dawn_gold.cube")
+    with open(gl_cube_path, "w", encoding="utf-8") as fh:
+        fh.write(gl_cube["cube"])
+    print("grade lut cube:", gl_cube_path)
+    gl_sheet_img = _draw_grade_lut_sheet(gl_good, gl_bad)
+    gl_sheet_path = os.path.join(
+        OUT_DIR, "film_grade_lut_sheet.png")
+    gl_sheet_img.save(gl_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -13421,7 +13657,14 @@ def main():
                  sm_report_path,
                  sm_sheet_path,
                  fq_report_path,
-                 fq_sheet_path):
+                 fq_sheet_path,
+                 cq_report_path,
+                 cq_sheet_path,
+                 as_report_path,
+                 as_sheet_path,
+                 gl_report_path,
+                 gl_sheet_path,
+                 gl_cube_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
