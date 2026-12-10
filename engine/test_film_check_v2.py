@@ -6690,6 +6690,259 @@ def test_project_bible_rejects_non_bundle():
             project_bible={"plan": {"kind": "nope"}})
 
 
+def _audio_health_good():
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "mix": {"name": "dua-reel-v3 mix", "duration_s": 42.0,
+                "sample_rate": 48000, "channels": 2},
+        "measurements": {
+            "loudness_lufs": -15.0, "true_peak_db": -2.0,
+            "clipped_samples": 0, "total_samples": 2016000,
+            "dc_offset": 0.0004, "longest_silence_s": 0.4,
+            "stereo_balance_db": 0.4},
+        "bounce": {"loudness_lufs": -14.8,
+                   "true_peak_db": -2.1},
+        "accepted": []}
+
+
+def _audio_health_bad():
+    d = _audio_health_good()
+    d["measurements"] = dict(
+        d["measurements"], loudness_lufs=-11.2,
+        true_peak_db=-0.3, clipped_samples=412,
+        dc_offset=0.03, longest_silence_s=6.5,
+        stereo_balance_db=5.2)
+    d["bounce"] = {"loudness_lufs": -13.0,
+                   "true_peak_db": -0.8}
+    return d
+
+
+def _audio_health_warn():
+    d = _audio_health_good()
+    d["measurements"] = dict(d["measurements"],
+                             longest_silence_s=3.0)
+    d["bounce"] = {}
+    return d
+
+
+def test_audio_health_good_ready():
+    from film_check import (audio_health_check,
+                            audio_health_coverage,
+                            audio_health_plan,
+                            audio_health_report,
+                            audio_health_text)
+    plan = audio_health_plan(_audio_health_good())
+    result = audio_health_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["ok"] is True
+    assert result["audio_health_ready"] is True
+    assert result["complete"] is True
+    assert result["bounce_ok"] is True
+    assert audio_health_coverage()["total"] == 6
+    report = audio_health_report(plan)
+    assert report["audio_health_ready"] is True
+    assert report["by_code"] == {}
+    assert "audio_health_ready=True" in \
+        audio_health_text(plan)
+
+
+def test_audio_health_bad_blocks_eight_errors():
+    from film_check import (audio_health_check,
+                            audio_health_plan)
+    plan = audio_health_plan(_audio_health_bad())
+    result = audio_health_check(plan)
+    assert result["errors"] == 8
+    assert result["warnings"] == 0
+    assert result["ok"] is False
+    assert result["audio_health_ready"] is False
+    assert result["complete"] is True
+    assert result["bounce_ok"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "audio-health-loudness-outside-band",
+        "audio-health-true-peak-over",
+        "audio-health-clipped",
+        "audio-health-dc-offset",
+        "audio-health-long-silence",
+        "audio-health-stereo-imbalance",
+        "audio-health-bounce-loudness-drift",
+        "audio-health-bounce-true-peak-over"}
+
+
+def test_audio_health_warn_ships_not_ready():
+    from film_check import (audio_health_check,
+                            audio_health_plan)
+    plan = audio_health_plan(_audio_health_warn())
+    result = audio_health_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    assert result["ok"] is True
+    assert result["audio_health_ready"] is False
+    assert result["complete"] is True
+    assert result["bounce_ok"] is False
+    assert [f["code"] for f in result["findings"]] == [
+        "audio-health-silence-gap",
+        "audio-health-no-bounce"]
+
+
+def test_audio_health_no_film_blocks():
+    from film_check import (audio_health_check,
+                            audio_health_plan)
+    d = _audio_health_good()
+    d["film"] = {"name": ""}
+    result = audio_health_check(audio_health_plan(d))
+    assert result["errors"] == 1
+    assert result["audio_health_ready"] is False
+    assert result["complete"] is False
+    assert result["findings"][0]["code"] == \
+        "audio-health-no-film"
+
+
+def test_audio_health_bad_sample_rate_blocks():
+    from film_check import (audio_health_check,
+                            audio_health_plan)
+    d = _audio_health_good()
+    d["mix"]["sample_rate"] = 22050
+    result = audio_health_check(audio_health_plan(d))
+    assert result["errors"] == 1
+    assert result["audio_health_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "audio-health-bad-sample-rate"
+
+
+def test_audio_health_no_measurements_blocks():
+    from film_check import (audio_health_check,
+                            audio_health_plan)
+    d = _audio_health_good()
+    d["measurements"] = {}
+    result = audio_health_check(audio_health_plan(d))
+    assert result["errors"] == 1
+    assert result["warnings"] == 0
+    assert result["audio_health_ready"] is False
+    assert result["complete"] is False
+    assert result["findings"][0]["code"] == \
+        "audio-health-no-measurements"
+
+
+def test_audio_health_clipped_blocks():
+    from film_check import (audio_health_check,
+                            audio_health_plan)
+    d = _audio_health_good()
+    d["measurements"]["clipped_samples"] = 3
+    result = audio_health_check(audio_health_plan(d))
+    assert result["errors"] == 1
+    assert result["audio_health_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "audio-health-clipped"
+
+
+def test_audio_health_dc_offset_blocks():
+    from film_check import (audio_health_check,
+                            audio_health_plan)
+    d = _audio_health_good()
+    d["measurements"]["dc_offset"] = 0.05
+    result = audio_health_check(audio_health_plan(d))
+    assert result["errors"] == 1
+    assert result["audio_health_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "audio-health-dc-offset"
+
+
+def test_audio_health_long_silence_blocks():
+    from film_check import (audio_health_check,
+                            audio_health_plan)
+    d = _audio_health_good()
+    d["measurements"]["longest_silence_s"] = 6.0
+    result = audio_health_check(audio_health_plan(d))
+    assert result["errors"] == 1
+    assert result["audio_health_ready"] is False
+    assert result["findings"][0]["code"] == \
+        "audio-health-long-silence"
+
+
+def test_audio_health_silence_gap_warns():
+    from film_check import (audio_health_check,
+                            audio_health_plan)
+    d = _audio_health_good()
+    d["measurements"]["longest_silence_s"] = 3.0
+    result = audio_health_check(audio_health_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 1
+    assert result["ok"] is True
+    assert result["audio_health_ready"] is True
+    assert result["findings"][0]["code"] == \
+        "audio-health-silence-gap"
+
+
+def test_audio_health_bounce_drift_blocks():
+    from film_check import (audio_health_check,
+                            audio_health_plan)
+    d = _audio_health_good()
+    d["bounce"] = {"loudness_lufs": -13.0,
+                   "true_peak_db": -2.1}
+    result = audio_health_check(audio_health_plan(d))
+    assert result["errors"] == 1
+    assert result["audio_health_ready"] is False
+    assert result["bounce_ok"] is False
+    assert result["findings"][0]["code"] == \
+        "audio-health-bounce-loudness-drift"
+
+
+def test_audio_health_mono_skips_balance():
+    from film_check import (audio_health_check,
+                            audio_health_plan)
+    d = _audio_health_good()
+    d["mix"]["channels"] = 1
+    del d["measurements"]["stereo_balance_db"]
+    result = audio_health_check(audio_health_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["audio_health_ready"] is True
+
+
+def test_audio_health_acceptance_waives_but_bounce_gates_ready():
+    from film_check import (audio_health_check,
+                            audio_health_plan)
+    d = _audio_health_warn()
+    d["accepted"] = [{
+        "code": "audio-health-no-bounce",
+        "reason": "this mix ships as a stem, not a bounce — "
+        "the bounce is measured in the next session"}]
+    result = audio_health_check(audio_health_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 1
+    assert result["waived"] == ["audio-health-no-bounce"]
+    assert result["ok"] is True
+    # Acceptance waives the warning but never the bounce
+    # proof: a mix with no bounce is not ready even with
+    # the finding waived.
+    assert result["audio_health_ready"] is False
+    assert result["bounce_ok"] is False
+
+
+def test_audio_health_wired_good_passes_bad_blocks():
+    from film_check import audio_health_plan
+    plan = audio_health_plan(_audio_health_good())
+    report = check_report(_rel_board(),
+                          audio_health={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = audio_health_plan(_audio_health_bad())
+    report = check_report(_rel_board(),
+                          audio_health={"plan": bad})
+    assert not report["passed"] and report["errors"] == 8
+    assert all(f["rule"] == "audio_health"
+               for f in report["findings"])
+
+
+def test_audio_health_rejects_non_bundle():
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            audio_health={"measurements": {}})
+    _raises(ValueError, "not an audio_health_plan dict",
+            check_report, _rel_board(),
+            audio_health={"plan": {"kind": "nope"}})
+
+
 def _avatar_package_good():
     from film_check import AVATAR_PACKAGE_EXPRESSIONS
     return {
