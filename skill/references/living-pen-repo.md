@@ -3917,4 +3917,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Proof:** `film_clickcluster_report.json` sha256 `5e537735…` + demo `3992c706…` + svg `bc6e20a8…` + chapters `78df18a8…` + manifest `e96bef18…` + sheet `1b9542dd…` byte-identical build==skill==program; sheet visually checked. Audit/deadcode proofs regenerated with new counts and synced too.
 - **Tests:** check_v2 **1360/1360** (was 1347, 13 new; gate-plan 87->88, gate-report 108->109, gate-text 99->100, gate-check 87->88, gate-apply 79->80, gate-evaluate 87->88, errors_first 39->40, top_level_defs 1575->1592; film_check.py 69,771 lines, line budget 69000->70000, dead 0/dup 0), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** **UPLOADED main** web UI (02:29-02:34, HEAD c003f9b held 2,204; no 2SV; no API writes): engine **84ee889**+proof **29a0485**+root SKILL **7057aa6**+skill SKILL **d49cc82**+docs api **3d2fed8**+skill refs **ab80d8e**; HEAD ab80d8e, **2,210 commits**, ls-remote verified. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only) Quiet hours: no user message, daily log only.
+
+## Gate coverage collapse — audit run 108 (2026-12-11 ~02:45 +03)
+- **Slice:** audit/refactor (every 6th run): AST scan of all 108 gate `*_coverage` functions found one identical shape; collapsed into `_gate_coverage(guarantees, stages)` in film_check.py, each gate keeps its name/docstring/stage data as tuples and delegates. film_check.py 69,771->68,457 lines (-1,314), top_level_defs 1592->1593, dead 0/dup 0. Demo section 149.
+- **Proof:** `film_gate_coverage_audit_report.json` sha256 `70786bb2…` (all 108 coverage dicts byte-identical before/after, battery sha256 `f5aac6b4…`) + 9 regenerated audit/deadcode proofs byte-identical build==skill==program.
+- **Tests:** check_v2 **1365/1365** (was 1360, 5 new), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
