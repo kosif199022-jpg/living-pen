@@ -18165,6 +18165,248 @@ def test_egwhisper_wired_into_check_report():
             egwhisper={"text": "x"})
 
 
+# --- Shared ink-layer co-drawing gate (2026-12-10) ---
+from film_check import (inklayer_compile,
+                        inklayer_rollback,
+                        inklayer_undo,
+                        inklayer_png_bytes,
+                        inklayer_plan,
+                        inklayer_check,
+                        inklayer_report,
+                        inklayer_text,
+                        INKLAYER_GUARANTEES)
+
+def _inklayer_existing_t():
+    return [
+        {"id": "human-top", "author": "human",
+         "points": [[380, 220, 0.8], [580, 220, 0.85],
+                    [620, 300, 0.8]], "width": 4},
+        {"id": "human-body", "author": "human",
+         "points": [[340, 300, 0.8], [340, 760, 0.75],
+                    [620, 760, 0.8], [620, 300, 0.8]],
+         "width": 4},
+        {"id": "human-base", "author": "human",
+         "points": [[380, 760, 0.7], [580, 760, 0.7],
+                    [560, 840, 0.7], [400, 840, 0.7]],
+         "width": 4},
+    ]
+
+
+def _inklayer_agent_t(warn=False):
+    strokes = [
+        {"id": "agent-flame", "author": "agent",
+         "points": [[480, 640, 0.6], [440, 520, 0.75],
+                    [480, 420, 0.9], [520, 520, 0.75],
+                    [480, 640, 0.6]], "width": 3},
+        {"id": "agent-ray-l", "author": "agent",
+         "points": [[300, 480, 0.5], [200, 440, 0.4]],
+         "width": 3},
+        {"id": "agent-ray-r", "author": "agent",
+         "points": [[660, 480, 0.5], [760, 440, 0.4]],
+         "width": 3},
+    ]
+    if warn:
+        strokes[1] = {"id": "agent-ray-l",
+                      "author": "agent",
+                      "points": [[300, 480], [200, 440]],
+                      "width": 3}
+    return strokes
+
+
+def _inklayer_good_t(existing=None, agent=None,
+                      rendered=None, **over):
+    bundle = {"film": {"name": "lantern-ink"},
+              "licence": "MIT",
+              "existing": _inklayer_existing_t()
+              if existing is None else existing,
+              "agent_strokes": _inklayer_agent_t()
+              if agent is None else agent,
+              "canvas": [960, 1080], "snapshot": True,
+              "live_bridge": True,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    if rendered is None:
+        try:
+            rendered = inklayer_compile(
+                bundle["existing"],
+                bundle["agent_strokes"],
+                canvas=bundle["canvas"],
+                snapshot=bundle["snapshot"],
+                live_bridge=bundle["live_bridge"])
+        except ValueError:
+            rendered = {"stale": True}
+    bundle["rendered"] = rendered
+    return bundle
+
+
+def test_inklayer_compile_facts():
+    r = inklayer_compile(_inklayer_existing_t(),
+                         _inklayer_agent_t(),
+                         canvas=[960, 1080])
+    assert (r["existing_count"], r["human_count"],
+            r["agent_count"], r["merged_count"]) \
+        == (3, 3, 3, 6)
+    assert r["human_preserved"] is True
+    assert r["ctrl_z_steps"] == 3
+    assert r["host_embedded"] is False
+    assert 0 < r["agent_arc_ratio"] < 1.0
+    assert len(r["sha256"]) == 64
+    assert [u["stroke_id"] for u in r["undo_receipt"]] \
+        == ["agent-ray-r", "agent-ray-l", "agent-flame"]
+
+
+def test_inklayer_human_byte_identical_and_first():
+    r = inklayer_compile(_inklayer_existing_t(),
+                         _inklayer_agent_t(),
+                         canvas=[960, 1080])
+    assert [st["id"] for st in r["strokes"]] == [
+        "human-top", "human-body", "human-base",
+        "agent-flame", "agent-ray-l", "agent-ray-r"]
+    assert r["human_sha256"] == r["snapshot_sha256"]
+
+
+def test_inklayer_add_only_raises():
+    agent = _inklayer_agent_t()
+    agent[0] = dict(agent[0], id="human-body")
+    _raises(ValueError, "add-only", inklayer_compile,
+            _inklayer_existing_t(), agent,
+            canvas=[960, 1080])
+    dup = _inklayer_agent_t()
+    dup[1] = dict(dup[1], id="agent-flame")
+    _raises(ValueError, "add-only", inklayer_compile,
+            _inklayer_existing_t(), dup,
+            canvas=[960, 1080])
+    human_agent = _inklayer_agent_t()
+    human_agent[0] = dict(human_agent[0],
+                          author="human")
+    _raises(ValueError, "author must be agent",
+            inklayer_compile, _inklayer_existing_t(),
+            human_agent, canvas=[960, 1080])
+
+
+def test_inklayer_snapshot_and_bounds_raise():
+    _raises(ValueError, "snapshot-before-edit",
+            inklayer_compile, _inklayer_existing_t(),
+            _inklayer_agent_t(), canvas=[960, 1080],
+            snapshot=False)
+    outside = _inklayer_agent_t()
+    outside[0] = dict(outside[0],
+                      points=[[10, 10, 0.5],
+                              [2000, 10, 0.5]])
+    _raises(ValueError, "outside canvas",
+            inklayer_compile, _inklayer_existing_t(),
+            outside, canvas=[960, 1080])
+    pressure = _inklayer_agent_t()
+    pressure[0] = dict(pressure[0],
+                       points=[[10, 10, 1.5],
+                               [20, 20, 0.5]])
+    _raises(ValueError, "pressure", inklayer_compile,
+            _inklayer_existing_t(), pressure,
+            canvas=[960, 1080])
+    _raises(ValueError, "read all", inklayer_compile,
+            [], _inklayer_agent_t(), canvas=[960, 1080])
+
+
+def test_inklayer_rollback_and_undo():
+    r = inklayer_compile(_inklayer_existing_t(),
+                         _inklayer_agent_t(),
+                         canvas=[960, 1080])
+    restored = inklayer_rollback(r)
+    assert [st["id"] for st in restored] == [
+        "human-top", "human-body", "human-base"]
+    undone = inklayer_undo(r, 2)
+    assert undone["removed_ids"] == ["agent-ray-l",
+                                     "agent-ray-r"]
+    assert undone["remaining_count"] == 4
+    assert undone["human_preserved"] is True
+    _raises(ValueError, "steps must be", inklayer_undo,
+            r, 4)
+    tampered = dict(r, strokes=[dict(st) for st in
+                                r["strokes"]])
+    tampered["strokes"][0] = dict(
+        tampered["strokes"][0], width=9.0)
+    _raises(ValueError, "snapshot hash mismatch",
+            inklayer_rollback, tampered)
+
+
+def test_inklayer_warn_bridge_and_pressure():
+    result = inklayer_check(inklayer_plan(
+        _inklayer_good_t(
+            agent=_inklayer_agent_t(warn=True),
+            live_bridge=False)))
+    assert result["ok"] is True
+    assert {f["code"] for f in result["findings"]} == {
+        "inklayer-no-live-bridge",
+        "inklayer-pressure-missing"}
+
+
+def test_inklayer_good_ships_and_png():
+    result = inklayer_check(
+        inklayer_plan(_inklayer_good_t()))
+    assert result["ok"] is True
+    assert result["warnings"] == 0
+    assert result["inklayer_ready"] is True
+    assert result["inklayer_verified"] is True
+    assert inklayer_png_bytes(
+        _inklayer_existing_t(), _inklayer_agent_t(),
+        canvas=[960, 1080])[:8] == b"\x89PNG\r\n\x1a\n"
+    assert "SHIPS" in inklayer_text(
+        inklayer_plan(_inklayer_good_t()))
+
+
+def test_inklayer_bad_blocks_two_errors():
+    agent = _inklayer_agent_t()
+    agent[0] = dict(agent[0], id="human-body")
+    result = inklayer_check(inklayer_plan(
+        _inklayer_good_t(agent=agent, licence="GPL-3.0",
+                         snapshot=False)))
+    assert result["errors"] == 2
+    assert {f["code"] for f in result["findings"]} == {
+        "inklayer-licence", "inklayer-invalid-input"}
+    assert result["inklayer_ready"] is False
+
+
+def test_inklayer_tampered_failed_and_waiver():
+    bundle = _inklayer_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                              agent_count=99)
+    result = inklayer_check(inklayer_plan(bundle))
+    assert {f["code"] for f in result["findings"]} == {
+        "inklayer-rendered-mismatch"}
+    failed = inklayer_check(inklayer_plan(
+        _inklayer_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == {
+        "inklayer-output-failed"}
+    waived = inklayer_check(inklayer_plan(
+        _inklayer_good_t(
+            live_bridge=False,
+            accepted=[{"code":
+                       "inklayer-no-live-bridge",
+                       "reason": "reviewed offline"}])))
+    assert waived["findings"] == []
+    assert waived["waived"] == [
+        "inklayer-no-live-bridge"]
+
+
+def test_inklayer_wired_into_check_report():
+    assert len(INKLAYER_GUARANTEES) == 6
+    good = {"plan": inklayer_plan(_inklayer_good_t())}
+    report = check_report(_rel_board(), inklayer=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": inklayer_plan(
+        _inklayer_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), inklayer=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "inklayer"
+               for f in wired["findings"])
+    assert inklayer_report(good["plan"])["by_code"] == {}
+    _raises(ValueError,
+            "inklayer must be a dict with a plan",
+            check_report, _rel_board(),
+            inklayer={"text": "x"})
+
+
+
 
 
 if __name__ == "__main__":

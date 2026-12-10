@@ -534,6 +534,15 @@ from film_check import (
     egwhisper_report,
     egwhisper_text,
     EGWHISPER_GUARANTEES,
+    inklayer_compile,
+    inklayer_rollback,
+    inklayer_undo,
+    inklayer_png_bytes,
+    inklayer_plan,
+    inklayer_check,
+    inklayer_report,
+    inklayer_text,
+    INKLAYER_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -15067,6 +15076,104 @@ def _draw_egwhisper_sheet(good):
     return img
 
 
+def _inklayer_existing():
+    # Human lantern outline on a 960x1080 level.
+    return [
+        {"id": "human-top", "author": "human",
+         "points": [[380, 220, 0.8], [580, 220, 0.85],
+                    [620, 300, 0.8]], "width": 4},
+        {"id": "human-body", "author": "human",
+         "points": [[340, 300, 0.8], [340, 760, 0.75],
+                    [620, 760, 0.8], [620, 300, 0.8]],
+         "width": 4},
+        {"id": "human-base", "author": "human",
+         "points": [[380, 760, 0.7], [580, 760, 0.7],
+                    [560, 840, 0.7], [400, 840, 0.7]],
+         "width": 4},
+    ]
+
+
+def _inklayer_agent(warn=False):
+    strokes = [
+        {"id": "agent-flame", "author": "agent",
+         "points": [[480, 640, 0.6], [440, 520, 0.75],
+                    [480, 420, 0.9], [520, 520, 0.75],
+                    [480, 640, 0.6]], "width": 3},
+        {"id": "agent-ray-l", "author": "agent",
+         "points": [[300, 480, 0.5], [200, 440, 0.4]],
+         "width": 3},
+        {"id": "agent-ray-r", "author": "agent",
+         "points": [[660, 480, 0.5], [760, 440, 0.4]],
+         "width": 3},
+    ]
+    if warn:
+        strokes[1] = {"id": "agent-ray-l",
+                      "author": "agent",
+                      "points": [[300, 480], [200, 440]],
+                      "width": 3}
+    return strokes
+
+
+def _inklayer_bundle(existing=None, agent=None, **over):
+    bundle = {"film": {"name": "lantern-ink"},
+              "licence": "MIT",
+              "existing": _inklayer_existing()
+              if existing is None else existing,
+              "agent_strokes": _inklayer_agent()
+              if agent is None else agent,
+              "canvas": [960, 1080], "snapshot": True,
+              "live_bridge": True,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = inklayer_compile(
+            bundle["existing"], bundle["agent_strokes"],
+            canvas=bundle["canvas"],
+            snapshot=bundle["snapshot"],
+            live_bridge=bundle["live_bridge"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_inklayer():
+    """Agent adds flame + rays; human lantern untouched."""
+    return {"plan": inklayer_plan(_inklayer_bundle())}
+
+
+def bad_inklayer():
+    """Agent reuses a human id, GPL, no snapshot: blocks."""
+    agent = _inklayer_agent()
+    agent[0] = dict(agent[0], id="human-body")
+    return {"plan": inklayer_plan(_inklayer_bundle(
+        agent=agent, licence="GPL-3.0", snapshot=False))}
+
+
+def warn_inklayer():
+    """No live bridge + pressureless points: warns."""
+    return {"plan": inklayer_plan(_inklayer_bundle(
+        agent=_inklayer_agent(warn=True),
+        live_bridge=False))}
+
+
+def _draw_inklayer_sheet(good):
+    """Real merged-layer render over the guarantee list."""
+    import io
+    strip = Image.open(io.BytesIO(inklayer_png_bytes(
+        _inklayer_existing(), _inklayer_agent(),
+        canvas=[960, 1080])))
+    width, height = 960, 760
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 560
+    for name, text in INKLAYER_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -21871,6 +21978,85 @@ def main():
         OUT_DIR, "film_egwhisper_sheet.png")
     ew_sheet_img.save(ew_sheet_path)
     print("egwhisper sheet:", ew_sheet_path)
+    # Section 106: the shared ink-layer co-drawing gate
+    # -- agent flame/rays append over the human lantern
+    # SHIPS; reusing a human id + GPL + no snapshot BLOCK;
+    # no live bridge + pressureless points warn. Rollback
+    # restores the snapshot; undo removes agent strokes.
+    il_good = good_inklayer()
+    il_bad = bad_inklayer()
+    il_warn = warn_inklayer()
+    print(inklayer_text(il_good["plan"]))
+    print()
+    print(inklayer_text(il_bad["plan"]))
+    print()
+    print(inklayer_text(il_warn["plan"]))
+    print()
+    il_good_result = inklayer_check(il_good["plan"])
+    assert il_good_result["ok"] is True
+    assert il_good_result["warnings"] == 0, il_good_result
+    assert il_good_result["inklayer_ready"] is True
+    assert il_good_result["complete"] is True
+    assert il_good_result["inklayer_verified"] is True
+    assert (il_good_result["coverage"]["total"],
+            il_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    il_bad_result = inklayer_check(il_bad["plan"])
+    assert il_bad_result["errors"] == 2, il_bad_result
+    assert il_bad_result["inklayer_ready"] is False
+    il_warn_result = inklayer_check(il_warn["plan"])
+    assert il_warn_result["ok"] is True
+    assert {f["code"] for f in il_warn_result["findings"]} \
+        == {"inklayer-no-live-bridge",
+            "inklayer-pressure-missing"}, il_warn_result
+    il_wired = check_report(board, layers,
+                            inklayer=il_good)
+    assert il_wired["passed"] and il_wired["errors"] == 0
+    il_wired_bad = check_report(board, layers,
+                                inklayer=il_bad)
+    assert not il_wired_bad["passed"] \
+        and il_wired_bad["errors"] == 2
+    assert all(f["rule"] == "inklayer"
+               for f in il_wired_bad["findings"])
+    il_rendered = il_good["plan"]["rendered"]
+    assert il_rendered["human_count"] == 3
+    assert il_rendered["agent_count"] == 3
+    assert il_rendered["human_preserved"] is True
+    assert il_rendered["ctrl_z_steps"] == 3
+    assert inklayer_rollback(il_rendered) == \
+        il_rendered["strokes"][:3]
+    il_undone = inklayer_undo(il_rendered, 2)
+    assert il_undone["removed_ids"] == ["agent-ray-l",
+                                        "agent-ray-r"]
+    assert il_undone["human_preserved"] is True
+    print("inklayer lantern: %d human + %d agent, "
+          "preserved=%s, undo=%d"
+          % (il_rendered["human_count"],
+             il_rendered["agent_count"],
+             il_rendered["human_preserved"],
+             il_rendered["ctrl_z_steps"]))
+    il_reports = {
+        "good": inklayer_report(il_good["plan"]),
+        "bad": inklayer_report(il_bad["plan"]),
+        "warn": inklayer_report(il_warn["plan"]),
+    }
+    il_report_path = os.path.join(
+        OUT_DIR, "film_inklayer_report.json")
+    with open(il_report_path, "w", encoding="utf-8") as fh:
+        json.dump(il_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("inklayer report:", il_report_path)
+    il_layer_path = os.path.join(
+        OUT_DIR, "film_inklayer_layer.json")
+    with open(il_layer_path, "w", encoding="utf-8") as fh:
+        json.dump(il_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("inklayer layer:", il_layer_path)
+    il_sheet_img = _draw_inklayer_sheet(il_good)
+    il_sheet_path = os.path.join(
+        OUT_DIR, "film_inklayer_sheet.png")
+    il_sheet_img.save(il_sheet_path)
+    print("inklayer sheet:", il_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
