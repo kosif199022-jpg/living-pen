@@ -752,6 +752,17 @@ from film_check import (
     focuszone_report,
     focuszone_text,
     FOCUSZONE_GUARANTEES,
+    springcam_compile,
+    springcam_at,
+    springcam_png_bytes,
+    springcam_svg_text,
+    springcam_chapters_text,
+    springcam_manifest_text,
+    springcam_plan,
+    springcam_check,
+    springcam_report,
+    springcam_text,
+    SPRINGCAM_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -17399,6 +17410,87 @@ def _draw_focuszone_sheet(good):
     return img
 
 
+def _springcam_events_demo():
+    return [
+        {"t_s": 0.5, "kind": "click", "x": 300,
+         "y": 250, "label": "open",
+         "caption": "open panel"},
+        {"t_s": 1.0, "kind": "click", "x": 380,
+         "y": 300, "label": "open",
+         "caption": "choose dawn scene"},
+        {"t_s": 6.0, "kind": "key", "x": 900,
+         "y": 500, "key": "Cmd+K", "label": "search",
+         "caption": "search export command"},
+        {"t_s": 6.8, "kind": "click", "x": 1250,
+         "y": 420, "label": "export",
+         "caption": "export the reel"},
+        {"t_s": 12.0, "kind": "click", "x": 1500,
+         "y": 800, "label": "publish",
+         "caption": "publish it now"}]
+
+
+def _springcam_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "MIT", "title": "dawn-demo",
+              "events": _springcam_events_demo(),
+              "duration_s": 14.0,
+              "width": 1920, "height": 1080,
+              "source_width": 1920,
+              "source_height": 1080, "fps": 30,
+              "idle_threshold_s": 1.2,
+              "idle_speed": 4.0, "stiffness": 30.0,
+              "damping_ratio": 0.9, "zoom": 1.8,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = springcam_compile(
+            bundle["title"], bundle["events"],
+            bundle["duration_s"], bundle["width"],
+            bundle["height"], bundle["source_width"],
+            bundle["source_height"], bundle["fps"],
+            bundle["idle_threshold_s"],
+            bundle["idle_speed"], bundle["stiffness"],
+            bundle["damping_ratio"], bundle["zoom"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_springcam():
+    return {"plan": springcam_plan(_springcam_bundle())}
+
+
+def bad_springcam():
+    return {"plan": springcam_plan(_springcam_bundle(
+        licence="GPL-3.0", idle_speed=12.0))}
+
+
+def warn_springcam():
+    events = _springcam_events_demo()
+    events[0]["label"] = ""
+    events[2]["key"] = ""
+    return {"plan": springcam_plan(
+        _springcam_bundle(events=events))}
+
+
+def _draw_springcam_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(springcam_png_bytes(
+        "dawn-demo", _springcam_events_demo(), 14.0,
+        stiffness=30.0)))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SPRINGCAM_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -24753,7 +24845,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 96
+    assert _fc_src.count("return _gate_report(") == 97
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -25013,7 +25105,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 87
+    assert _gt_src.count("return _gate_text(") == 88
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -25301,7 +25393,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 75
+    assert _gp_src.count("return _gate_plan(") == 76
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -25703,7 +25795,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 75
+    assert _gc_src.count("return _gate_check(") == 76
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -25893,6 +25985,76 @@ def main():
         OUT_DIR, "film_focuszone_sheet.png")
     fz_sheet_img.save(fz_sheet_path)
     print("focuszone sheet:", fz_sheet_path)
+    # 134. Idle-speedup + spring-camera gate.
+    sc_good = good_springcam()
+    sc_bad = bad_springcam()
+    sc_warn = warn_springcam()
+    for label, bundle in (("good", sc_good),
+                          ("bad", sc_bad),
+                          ("warn", sc_warn)):
+        print("springcam", label,
+              springcam_text(bundle["plan"]).splitlines()[0])
+    assert springcam_check(sc_good["plan"])["ok"]
+    assert springcam_check(sc_good["plan"])["warnings"] == 0
+    assert springcam_check(sc_bad["plan"])["errors"] == 2
+    assert springcam_check(sc_warn["plan"])["ok"]
+    sc_rendered = sc_good["plan"]["rendered"]
+    assert sc_rendered["stats"]["targets"] == 3
+    assert sc_rendered["stats"]["frames"] == 227
+    assert sc_rendered["stats"]["saved_s"] == 6.45
+    assert sc_rendered["stats"]["output_duration_s"] == 7.55
+    assert sc_rendered["stats"]["overshoot_ratio"] == 0.0
+    sc_at = springcam_at(
+        "dawn-demo", _springcam_events_demo(), 14.0, 4.0,
+        stiffness=30.0)
+    assert sc_at["frame"] == 120
+    assert sc_at["target"] == "target-2"
+    sc_reports = {
+        "good": springcam_report(sc_good["plan"]),
+        "bad": springcam_report(sc_bad["plan"]),
+        "warn": springcam_report(sc_warn["plan"]),
+        "at_4_0": sc_at,
+    }
+    sc_report_path = os.path.join(
+        OUT_DIR, "film_springcam_report.json")
+    with open(sc_report_path, "w", encoding="utf-8") as fh:
+        json.dump(sc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("springcam report:", sc_report_path)
+    sc_demo_path = os.path.join(
+        OUT_DIR, "film_springcam_demo.json")
+    with open(sc_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(sc_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("springcam demo:", sc_demo_path)
+    sc_svg_path = os.path.join(
+        OUT_DIR, "film_springcam_dawn.svg")
+    with open(sc_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(springcam_svg_text(
+            "dawn-demo", _springcam_events_demo(), 14.0,
+            stiffness=30.0))
+    print("springcam svg:", sc_svg_path)
+    sc_chapters_path = os.path.join(
+        OUT_DIR, "film_springcam_chapters.txt")
+    with open(sc_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(springcam_chapters_text(
+            "dawn-demo", _springcam_events_demo(), 14.0,
+            stiffness=30.0))
+    print("springcam chapters:", sc_chapters_path)
+    sc_manifest_path = os.path.join(
+        OUT_DIR, "film_springcam_manifest.txt")
+    with open(sc_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(springcam_manifest_text(
+            "dawn-demo", _springcam_events_demo(), 14.0,
+            stiffness=30.0))
+    print("springcam manifest:", sc_manifest_path)
+    sc_sheet_img = _draw_springcam_sheet(sc_good)
+    sc_sheet_path = os.path.join(
+        OUT_DIR, "film_springcam_sheet.png")
+    sc_sheet_img.save(sc_sheet_path)
+    print("springcam sheet:", sc_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
