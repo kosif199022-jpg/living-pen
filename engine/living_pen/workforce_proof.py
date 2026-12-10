@@ -25,7 +25,8 @@ from . import (compiled_curve, frame_exchange, global_drawing, go_physics,
                workforce_dec5_geogram, workforce_dec6_apl, workforce_dec6_geometry,
                workforce_dec6_odin, workforce_dec6_penrose, workforce_dec6_visual,
                workforce_dec7_seexpr, workforce_dec7_tldraw, workforce_dec7_tic80,
-               workforce_dec7_basic256)
+               workforce_dec7_basic256, workforce_dec8_cindy,
+               workforce_dec8_dxopal, workforce_dec8_pencil, workforce_dec09_nodebox)
 
 SCHEMA = "living-pen.workforce-proof.v1"
 HERE = Path(__file__).resolve().parent
@@ -44,6 +45,12 @@ DEC7_STROKES = {
     for module in (workforce_dec7_seexpr, workforce_dec7_basic256)
     for name in module.NAMES
 }
+DEC8_STROKES = {
+    name: module.geometry
+    for module in (workforce_dec8_cindy, workforce_dec8_dxopal, workforce_dec8_pencil)
+    for name in module.NAMES
+}
+DEC9_STROKES = {name: workforce_dec09_nodebox.geometry for name in workforce_dec09_nodebox.NAMES}
 PROBES = ("Python","JavaScript","Ruby","Wenyan","Lua","HSP","Paper.js","Nadesiko",
           "Java","Go","C","C++","Tonyu","Blender","FFmpeg")+workforce_extras.PNG_PROBES+workforce_extras.RENDER_TOOLS
 NATIVE_CURVES = {**dict.fromkeys(workforce_numeric_native.NUMERIC_PROBES,workforce_numeric_native.geometry),
@@ -66,7 +73,7 @@ WEB_RASTERS = {'p5.js':workforce_visual_web.render_p5, 'Atrament':workforce_atra
                'Excalidraw':workforce_dec6_visual.render, 'tldraw':workforce_dec7_tldraw.render}
 EXTERNAL_RASTERS = workforce_typeset.NAMES + ('Asymptote','libmypaint','Anti-Grain Geometry','Pyxel','LÖVE','TIC-80') + tuple(WEB_RASTERS)
 PROBES += (tuple(NATIVE_CURVES) + tuple(workforce_three_native.RENDER) + workforce_compiler_native.NAMES
-           + workforce_shader_native.GEOMETRY + tuple(EXTENSION_GEOMETRY) + EXTERNAL_RASTERS + workforce_b5_art.NAMES + ("CFDG",) + workforce_dec4_batch6.NAMES + workforce_dec4_batch7.NAMES + tuple(DEC5_STROKES) + tuple(DEC6_STROKES) + tuple(DEC7_STROKES))
+           + workforce_shader_native.GEOMETRY + tuple(EXTENSION_GEOMETRY) + EXTERNAL_RASTERS + workforce_b5_art.NAMES + ("CFDG",) + workforce_dec4_batch6.NAMES + workforce_dec4_batch7.NAMES + tuple(DEC5_STROKES) + tuple(DEC6_STROKES) + tuple(DEC7_STROKES) + tuple(DEC8_STROKES) + tuple(DEC9_STROKES))
 TOOLS = ('FFmpeg','Blender') + workforce_extras.RENDER_TOOLS + tuple(workforce_three_native.RENDER) + EXTERNAL_RASTERS + workforce_b5_art.NAMES
 GLOBAL = {"Wenyan":"wenyan","Lua":"lua","HSP":"hsp","Paper.js":"paper"}
 SPEC = dict(version=1,width=96,height=96,fps=12,frames=12,background=[245,238,221],layers=[
@@ -190,6 +197,12 @@ def plan_strokes(strokes, ink=False):
 
 
 def run_png(name, root, *, profiles_root, nadesiko_dir, tonyu_dir, extension_profiles):
+    if name in DEC9_STROKES:
+        strokes,meta=DEC9_STROKES[name](name,root,extension_profiles)
+        return plan_points(strokes[0]),meta
+    if name in DEC8_STROKES:
+        strokes,meta=DEC8_STROKES[name](name,root,extension_profiles)
+        return plan_strokes(strokes),meta
     if name in DEC7_STROKES:
         strokes,meta=DEC7_STROKES[name](name,root,extension_profiles)
         return plan_strokes(strokes),meta

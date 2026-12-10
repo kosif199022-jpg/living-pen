@@ -1,0 +1,51 @@
+{
+  "schema": "living-pen.native-recheck.v1",
+  "base_sha": "62c3439b7fe57ff7bf13c9490a3e880033eaf004",
+  "verified_png_evidence": [
+    {
+      "name": "CindyScript",
+      "verification": "verified_png",
+      "version": "CindyJS 0.0.5",
+      "backend": "Official CindyJS interpreter on Node.js",
+      "native": true,
+      "fallback": false,
+      "points": 49,
+      "artifact": "cindyscript.png",
+      "artifact_sha256": "5c4eb2f5ad4747db7f94c028fb79d818b892c98239efcbaf8c55963a5effb3b3",
+      "geometry_sha256": "81b579385dff167daf31e8501e648d626e82f13493dbeb65a845c33ee7e8bb75",
+      "stdout_sha256": "3924d35f94c1b42be5d6b4f28d1162270be5cd8034b161502392ca3f9f4f1197",
+      "engine_sha256": "7f022f77a3fb702c2f00ec96339e8bd6c609d583d717be455a7795c3493f2fc4",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "name": "DXOpal",
+      "verification": "verified_png",
+      "version": "1.6.0",
+      "backend": "DXOpal bundled Opal Ruby interpreter and Canvas 2D",
+      "native": true,
+      "fallback": false,
+      "points": 17,
+      "artifact": "dxopal.png",
+      "artifact_sha256": "f0589ffb362cd3edff93db3b1da0daf141fb8712c4bb5a4decf1d364ad27143e",
+      "geometry_sha256": "a4fae7d5b5cb7b7cff8d4b98126843a72986802ed34ef0b7746e5d375fae9309",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "name": "Pencil Code",
+      "verification": "verified_png",
+      "version": "Pencil Code turtlebits / CoffeeScript 1.8.0-c",
+      "backend": "original Pencil Code CoffeeScript + jQuery Turtle in offline Chromium",
+      "native": true,
+      "fallback": false,
+      "points": 37,
+      "artifact": "pencil-code.png",
+      "artifact_sha256": "0f4a92a7f1c0f27b809878569c4126cbbfffb8bb5c64c5f40904c978747664ad",
+      "geometry_sha256": "e15bc55a6c8e46d2057b45e6799ed1033692b5abe28b4d3e775c9a5b1aaa83cd",
+      "bundle_sha256": "3f76539f4dcfbbd4c124e4e23172ccac6732728a8b1ed9954228ac2c7e13f409",
+      "width": 256,
+      "height": 256
+    }
+  ]
+}
