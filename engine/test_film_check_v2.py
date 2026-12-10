@@ -12478,7 +12478,10 @@ def _phoneme_good_t(source=None, measured=None, film=None):
     if measured is None:
         measured = arabic_phoneme_timing(
             source["text"], rate=source.get("rate", 1.0),
-            pausal=source.get("pausal", False))
+            pausal=source.get("pausal", False),
+            dialect=source.get("dialect", "msa")
+            if source.get("dialect", "msa") in
+            ("msa", "egyptian") else "msa")
     return {"film": film or {"name": "dua-reel-v3"},
             "source": source, "measured": measured,
             "accepted": []}
@@ -12549,7 +12552,7 @@ def test_phoneme_bad_ten_errors():
     from film_check import (arabic_phoneme_timing,
                             phoneme_check, phoneme_plan)
     source = {"text": "اشرح لي صدري 123",
-              "dialect": "egyptian", "rate": 1.0,
+              "dialect": "levantine", "rate": 1.0,
               "pausal": False, "target_s": 0.5}
     measured = _copy.deepcopy(
         arabic_phoneme_timing(source["text"]))
@@ -12620,6 +12623,114 @@ def test_phoneme_wired_and_constants():
             "with a plan", check_report, _rel_board(),
             phoneme={"doc": {}})
 
+
+
+_PHONEME_EG_TEXT_T = "قَلْبِي مِشْتَاقْ لِلْجَنَّةْ يَوْمْ الْقِيَامَةْ"
+
+
+def _phoneme_eg_good_t():
+    from film_check import arabic_phoneme_timing
+    total = arabic_phoneme_timing(
+        _PHONEME_EG_TEXT_T, dialect="egyptian")["total_s"]
+    source = {"text": _PHONEME_EG_TEXT_T,
+              "dialect": "egyptian", "rate": 1.0,
+              "pausal": False, "target_s": total}
+    return _phoneme_good_t(source=source)
+
+
+def test_phoneme_egyptian_consonants():
+    from film_check import arabic_phoneme_timing as f
+    eg = lambda t: f(t, dialect="egyptian")["said"]
+    assert eg("قَالَ") == "ʔaːl"
+    assert eg("جَمَلٌ") == "gamal"
+    assert eg("ثَعْلَبٌ") == "saʕlab"
+    assert eg("ذَهَبَ") == "zahab"
+    assert eg("ظَهَرَ") == "zˤahar"
+    assert f("قَالَ")["said"] == "qaːla"
+
+
+def test_phoneme_egyptian_article_and_diphthongs():
+    from film_check import arabic_phoneme_timing as f
+    eg = lambda t: f(t, dialect="egyptian")["said"]
+    assert eg("الشَّمْسُ") == "iʃʃams"
+    assert eg("الْقَمَرُ") == "ilʔamar"
+    assert eg("يَوْمَ") == "joːm"
+    assert eg("بَيْتَ") == "beːt"
+    assert f("يَوْمَ")["said"] == "jawma"
+
+
+def test_phoneme_egyptian_endings():
+    from film_check import arabic_phoneme_timing as f
+    eg = lambda t: f(t, dialect="egyptian")["said"]
+    assert eg("مَدْرَسَةٌ") == "madrasa"
+    assert eg("كِتَابٌ") == "kitaːb"
+    assert eg("عَلَى") == "ʕala"
+    assert f("عَلَى")["said"] == "ʕalaː"
+    assert eg("الْجَنَّةْ") == "ilganna"
+
+
+def test_phoneme_egyptian_aliases_and_unknown():
+    from film_check import arabic_phoneme_timing as f
+    assert f("قَالَ", dialect="arz")["dialect"] == "egyptian"
+    assert f("قَالَ", dialect="مصري")["said"] == "ʔaːl"
+    assert f("قَالَ", dialect="fusha")["dialect"] == "msa"
+    _raises(ValueError, "dialect", f, "قَالَ",
+            dialect="levantine")
+
+
+def test_phoneme_msa_default_unchanged():
+    from film_check import arabic_phoneme_timing as f
+    m = f(_PHONEME_TEXT_T)
+    assert m["dialect"] == "msa"
+    assert m["sha256"] == (
+        "729a30040028a3c560aba9f7660dbace3cb684673de915898"
+        "228d62ca759e393")
+
+
+def test_phoneme_egyptian_good_ships():
+    from film_check import phoneme_check, phoneme_plan
+    result = phoneme_check(phoneme_plan(_phoneme_eg_good_t()))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["phoneme_ready"] is True
+    assert result["facts"]["dialect"] == "egyptian"
+    assert result["facts"]["said"] == (
+        "ʔalbiː miʃtaːʔ lilganna joːm ilʔijaːma")
+    assert result["facts"]["total_s"] == 2.806
+
+
+def test_phoneme_egyptian_msa_track_blocks():
+    from film_check import (arabic_phoneme_timing,
+                            phoneme_check, phoneme_plan)
+    bundle = _phoneme_eg_good_t()
+    bundle["measured"] = arabic_phoneme_timing(
+        _PHONEME_EG_TEXT_T)
+    result = phoneme_check(phoneme_plan(bundle))
+    assert result["ok"] is False
+    assert result["errors"] == 3, result
+    assert {f["code"] for f in result["findings"]} == {
+        "phoneme-measured-dialect-mismatch",
+        "phoneme-measured-mismatch",
+        "phoneme-sha-mismatch"}
+
+
+def test_phoneme_unsupported_dialect_blocks():
+    from film_check import phoneme_check, phoneme_plan
+    bundle = _phoneme_good_t()
+    bundle["source"] = dict(bundle["source"],
+                            dialect="levantine")
+    result = phoneme_check(phoneme_plan(bundle))
+    assert result["ok"] is False
+    assert "phoneme-dialect-mismatch" in {
+        f["code"] for f in result["findings"]}
+
+
+def test_phoneme_egyptian_wired_and_constants():
+    from film_check import PHONEME_DIALECTS, phoneme_plan
+    assert PHONEME_DIALECTS["arz"] == "egyptian"
+    assert PHONEME_DIALECTS["فصحى"] == "msa"
+    good = {"plan": phoneme_plan(_phoneme_eg_good_t())}
+    report = check_report(_rel_board(), phoneme=good)
+    assert report["passed"] and report["errors"] == 0
 
 
 if __name__ == "__main__":

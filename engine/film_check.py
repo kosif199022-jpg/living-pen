@@ -110,8 +110,9 @@ Rules (all pure Python, no rendering needed)
 ``phoneme``          a spoken-form phoneme track breaks the
                       contract: unvocalised text timed by
                       guessing, characters left unconverted,
-                      an MSA converter passed off as dialect,
-                      or a word rate/duration off target.
+                      a converter passed off as the wrong
+                      dialect (MSA/Egyptian), or a word
+                      rate/duration off target.
 ``shot_frame_contract`` a shot's ``frame(t)`` breaks its contract:
                       a probe frame is not a uint8 RGB array, is not
                       the shot's declared geometry, or draws a
@@ -813,6 +814,7 @@ __all__ = [
     "phoneme_coverage",
     "PHONEME_GUARANTEES",
     "PHONEME_STATUSES",
+    "PHONEME_DIALECTS",
     "PHONEME_VOCAL_MIN",
     "PHONEME_VOCAL_WARN",
     "morph_report",
@@ -25101,8 +25103,8 @@ def fontstack_coverage():
 # duration model, words tile the track, unknown characters
 # and unvocalised letters are measured, sha256-pinned. This
 # gate judges declared text + measured track: film/text/
-# dialect declared (the converter is MSA -- a dialect job
-# must not silently use it), vocalisation high enough that
+# dialect declared (MSA or Egyptian Cairene -- a job in
+# any other dialect must not silently use either), vocalisation high enough that
 # the timing is not guessed, zero unknown characters, word
 # rate and total duration sane against the declared target,
 # output re-derived. tiny-voca-arabic (Apache-2.0 per HF
@@ -25115,11 +25117,25 @@ PHONEME_GUARANTEES = (
     ("vocalised", "text vocalised enough to time honestly"),
     ("converted", "every character converted, none unknown"),
     ("timing", "phonemes tile, word rate/duration sane"),
-    ("dialect", "MSA converter never passed off as dialect"),
+    ("dialect", "declared dialect really spoken"),
     ("output", "track re-derived, sha pinned, done"),
 )
 
 PHONEME_STATUSES = ("completed", "failed")
+# Declared dialect -> converter dialect. Egyptian (Cairene)
+# rules, from scratch: j->g, q->hamza, th->s, dh->z,
+# emphatic dh->zˤ, article/wasl vowel i, aw/ay smoothed to
+# oː/eː, final ة/ى as a, tanwin and final short (case)
+# vowels dropped. Religious/loan q and th-as-t words are
+# lexical exceptions this rule set does not guess.
+PHONEME_DIALECTS = {
+    "msa": "msa", "fusha": "msa", "فصحى": "msa",
+    "egyptian": "egyptian", "egypt": "egyptian",
+    "arz": "egyptian", "مصري": "egyptian",
+    "عامية مصرية": "egyptian",
+}
+_PHONEME_LETTERS_EG = {"ث": "s", "ج": "g", "ذ": "z",
+                       "ظ": "zˤ", "ق": "ʔ"}
 PHONEME_VOCAL_WARN = 0.90
 PHONEME_VOCAL_MIN = 0.75
 PHONEME_WPS_MIN = 1.2
@@ -25159,7 +25175,8 @@ def _phoneme_clusters(word):
     return clusters
 
 
-def arabic_phoneme_timing(text, rate=1.0, pausal=False):
+def arabic_phoneme_timing(text, rate=1.0, pausal=False,
+                          dialect="msa"):
     """Convert vocalised Arabic text to a timed phoneme track.
 
     Rules, from scratch: sun-letter assimilation of the
@@ -25172,7 +25189,10 @@ def arabic_phoneme_timing(text, rate=1.0, pausal=False):
     start/end seconds, the phoneme string, unknown
     characters, vocalisation ratio and a sha256 pin.
     Unvocalised letters are converted as bare consonants
-    and counted -- never silently guessed a vowel."""
+    and counted -- never silently guessed a vowel.
+    ``dialect`` is "msa" (default, unchanged) or
+    "egyptian" (Cairene rules in PHONEME_DIALECTS);
+    anything else raises instead of guessing."""
     import hashlib as _hashlib
     import json as _json
     if not isinstance(text, str) or not text.strip():
@@ -25180,6 +25200,15 @@ def arabic_phoneme_timing(text, rate=1.0, pausal=False):
     rate = float(rate)
     if not 0.5 <= rate <= 2.0:
         raise ValueError("rate must be within 0.5..2.0")
+    dialect = PHONEME_DIALECTS.get(
+        str(dialect or "").strip().lower())
+    if dialect is None:
+        raise ValueError(
+            "dialect must be msa or egyptian")
+    eg = dialect == "egyptian"
+    letters_map = dict(_PHONEME_LETTERS)
+    if eg:
+        letters_map.update(_PHONEME_LETTERS_EG)
     tokens = text.replace("،", " ، ").replace(
         ".", " . ").replace("؟", " ؟ ").replace(
         "!", " ! ").replace("؛", " ؛ ").split()
@@ -25233,7 +25262,8 @@ def arabic_phoneme_timing(text, rate=1.0, pausal=False):
         if art is not None:
             if art == 0 and (sentence_start
                              or not prev_vowel_end):
-                said.append(emit("a", "short", word_idx))
+                said.append(emit("i" if eg else "a",
+                                 "short", word_idx))
             skip.add(art)
             if clusters[art + 2][0] in _PHONEME_SUN:
                 skip.add(art + 1)
@@ -25275,9 +25305,10 @@ def arabic_phoneme_timing(text, rate=1.0, pausal=False):
                     last_vowel = None
                 elif i == 0:
                     if sentence_start or not prev_vowel_end:
+                        wasl = vowel or ("i" if eg else "a")
                         said.append(emit(
-                            vowel or "a", "short", word_idx))
-                        last_vowel = vowel or "a"
+                            wasl, "short", word_idx))
+                        last_vowel = wasl
                     else:
                         last_vowel = None
                 else:
@@ -25285,7 +25316,23 @@ def arabic_phoneme_timing(text, rate=1.0, pausal=False):
                     last_vowel = None
                 continue
             if base == "ى":
-                said.append(emit("aː", "long", word_idx))
+                if last_vowel == "a" and phonemes \
+                        and phonemes[-1]["p"] == "a":
+                    if not eg:  # MSA: a + ى is one aː
+                        phonemes[-1]["p"] = "aː"
+                        phonemes[-1]["kind"] = "long"
+                        extra = round(
+                            (_PHONEME_DUR["long"]
+                             - _PHONEME_DUR["short"]) / rate, 6)
+                        phonemes[-1]["end"] = round(
+                            phonemes[-1]["end"] + extra, 6)
+                        t = round(t + extra, 6)
+                        said[-1] = "aː"
+                    # Egyptian: على is ʕala, ى adds nothing
+                else:
+                    said.append(emit("a" if eg else "aː",
+                                     "short" if eg else "long",
+                                     word_idx))
                 last_vowel = None
                 continue
             if base == "آ":
@@ -25311,12 +25358,17 @@ def arabic_phoneme_timing(text, rate=1.0, pausal=False):
                     last_vowel = None
                     continue
                 if last_vowel == "a" and sukun:
-                    dip = "aw" if base == "و" else "ay"
+                    if eg:  # يوم joːm, بيت beːt
+                        dip = "oː" if base == "و" else "eː"
+                        kind = "long"
+                    else:
+                        dip = "aw" if base == "و" else "ay"
+                        kind = "diphthong"
                     if phonemes and phonemes[-1]["p"] == "a":
                         phonemes[-1]["p"] = dip
-                        phonemes[-1]["kind"] = "diphthong"
+                        phonemes[-1]["kind"] = kind
                         extra = round(
-                            (_PHONEME_DUR["diphthong"]
+                            (_PHONEME_DUR[kind]
                              - _PHONEME_DUR["short"]) / rate, 6)
                         phonemes[-1]["end"] = round(
                             phonemes[-1]["end"] + extra, 6)
@@ -25325,6 +25377,12 @@ def arabic_phoneme_timing(text, rate=1.0, pausal=False):
                     last_vowel = None
                     continue
             if base == "ة":
+                if eg and is_last:
+                    if last_vowel != "a":
+                        said.append(emit("a", "short",
+                                         word_idx))
+                    last_vowel = None
+                    continue
                 if pausal and is_last:
                     said.append(emit("h", "consonant",
                                      word_idx))
@@ -25334,8 +25392,8 @@ def arabic_phoneme_timing(text, rate=1.0, pausal=False):
             elif base in ("و", "ي"):
                 said.append(emit("w" if base == "و" else "j",
                                  "consonant", word_idx))
-            elif base in _PHONEME_LETTERS:
-                p = _PHONEME_LETTERS[base]
+            elif base in letters_map:
+                p = letters_map[base]
                 if shadda or assimilate_next:
                     said.append(emit(p + p, "geminate",
                                      word_idx))
@@ -25349,7 +25407,7 @@ def arabic_phoneme_timing(text, rate=1.0, pausal=False):
                 said.append(emit("aː", "long", word_idx))
                 last_vowel = None
             elif tanwin:
-                if pausal and is_last:
+                if eg or (pausal and is_last):
                     last_vowel = None
                 else:
                     said.append(emit(tanwin[0], "short",
@@ -25358,7 +25416,7 @@ def arabic_phoneme_timing(text, rate=1.0, pausal=False):
                                      word_idx))
                     last_vowel = tanwin[0]
             elif vowel:
-                if pausal and is_last:
+                if (pausal or eg) and is_last:
                     last_vowel = None
                 else:
                     said.append(emit(vowel, "short", word_idx))
@@ -25389,11 +25447,15 @@ def arabic_phoneme_timing(text, rate=1.0, pausal=False):
         if letters else 0.0,
         "rate": rate,
         "pausal": bool(pausal),
+        "dialect": dialect,
     }
+    canon = {k: measured[k] for k in
+             ("phonemes", "words", "unknown", "rate",
+              "pausal")}
+    if eg:
+        canon["dialect"] = dialect
     canonical = _json.dumps(
-        {k: measured[k] for k in
-         ("phonemes", "words", "unknown", "rate", "pausal")},
-        ensure_ascii=False, sort_keys=True)
+        canon, ensure_ascii=False, sort_keys=True)
     measured["sha256"] = _hashlib.sha256(
         canonical.encode("utf-8")).hexdigest()
     return measured
@@ -25417,11 +25479,13 @@ def _phoneme_raw_findings(d):
     dialect = str(source.get("dialect", "") or "").strip()
     target = source.get("target_s")
     complete = True
+    conv_dialect = PHONEME_DIALECTS.get(dialect.lower())
     derived = None
     try:
         derived = arabic_phoneme_timing(
             text, rate=source.get("rate", 1.0),
-            pausal=bool(source.get("pausal", False)))
+            pausal=bool(source.get("pausal", False)),
+            dialect=conv_dialect or "msa")
     except (ValueError, TypeError):
         derived = None
     facts = {
@@ -25436,6 +25500,7 @@ def _phoneme_raw_findings(d):
         if derived else None,
         "unknown": derived["unknown"] if derived else [],
         "target_s": target,
+        "dialect": conv_dialect,
     }
     if not str(film.get("name", "") or "").strip():
         add("phoneme-film-unnamed", "error",
@@ -25450,15 +25515,15 @@ def _phoneme_raw_findings(d):
     if not dialect:
         add("phoneme-dialect-undeclared", "error",
             "no dialect declared for the spoken form",
-            "declare source.dialect (converter is MSA)",
+            "declare source.dialect (msa or egyptian)",
             "declared")
         complete = False
-    elif dialect.lower() not in ("msa", "fusha", "فصحى"):
+    elif conv_dialect is None:
         add("phoneme-dialect-mismatch", "error",
             "dialect %r declared but the converter speaks "
-            "MSA: its timing would be wrong for dialect "
-            "delivery" % dialect,
-            "use an MSA text, or a dialect front end",
+            "only MSA and Egyptian: its timing would be "
+            "wrong for that delivery" % dialect,
+            "declare msa/egyptian, or use another front end",
             "dialect")
     if text and derived is None:
         add("phoneme-text-invalid", "error",
@@ -25549,6 +25614,13 @@ def _phoneme_raw_findings(d):
                 "conversion",
                 "ship arabic_phoneme_timing output verbatim",
                 "output")
+        shipped_dialect = measured.get("dialect")
+        if conv_dialect and shipped_dialect \
+                and shipped_dialect != conv_dialect:
+            add("phoneme-measured-dialect-mismatch", "error",
+                "shipped track is %s but the job declares %s"
+                % (shipped_dialect, conv_dialect),
+                "convert in the declared dialect", "dialect")
         if measured.get("sha256") != derived["sha256"]:
             add("phoneme-sha-mismatch", "error",
                 "track sha256 does not match the re-derived "
@@ -25725,7 +25797,8 @@ def phoneme_coverage():
                 {"stage": "timing", "status": "covered",
                  "note": "phoneme+word track, rate bounded"},
                 {"stage": "dialect", "status": "covered",
-                 "note": "MSA limit stated, mismatch blocks"},
+                 "note": "MSA + Egyptian Cairene rules; "
+                         "other dialects block"},
                 {"stage": "output", "status": "covered",
                  "note": "track re-derived, sha pinned"}]}
 

@@ -11373,7 +11373,10 @@ def _phoneme_bundle(film=None, source=None, measured=None):
     if measured is None:
         measured = arabic_phoneme_timing(
             source["text"], rate=source.get("rate", 1.0),
-            pausal=source.get("pausal", False))
+            pausal=source.get("pausal", False),
+            dialect=source.get("dialect", "msa")
+            if source.get("dialect", "msa") in
+            ("msa", "egyptian") else "msa")
     return {"film": film or {"name": "dua-reel-v3"},
             "source": source, "measured": measured,
             "accepted": []}
@@ -11387,13 +11390,13 @@ def good_phoneme():
 
 
 def bad_phoneme():
-    """Ten errors: film unnamed, Egyptian dialect on the
-    MSA converter, unvocalised text, digits unconverted,
+    """Ten errors: film unnamed, Levantine dialect on the
+    MSA/Egyptian converter, unvocalised text, digits,
     implausible rate, duration off target, broken shipped
     track, measured mismatch, sha mismatch, job failed."""
     import copy as _copy
     source = {"text": "اشرح لي صدري 123",
-              "dialect": "egyptian", "rate": 1.0,
+              "dialect": "levantine", "rate": 1.0,
               "pausal": False, "target_s": 0.5}
     measured = _copy.deepcopy(
         arabic_phoneme_timing(source["text"]))
@@ -11404,6 +11407,36 @@ def bad_phoneme():
     return {"plan": phoneme_plan(_phoneme_bundle(
         film={"name": ""}, source=source,
         measured=measured))}
+
+
+_PHONEME_EG_TEXT = "قَلْبِي مِشْتَاقْ لِلْجَنَّةْ يَوْمْ الْقِيَامَةْ"
+
+
+def good_phoneme_egyptian():
+    """Egyptian (Cairene) spoken form for real: ʔalbiː
+    miʃtaːʔ lilganna joːm ilʔijaːma -- q->hamza, j->g,
+    aw->oː, article i, final ة as a, 29 phonemes,
+    2.806 s, 1.78 words/s, 100% vocalised. SHIPS."""
+    total = arabic_phoneme_timing(
+        _PHONEME_EG_TEXT, dialect="egyptian")["total_s"]
+    source = {"text": _PHONEME_EG_TEXT,
+              "dialect": "egyptian", "rate": 1.0,
+              "pausal": False, "target_s": total}
+    return {"plan": phoneme_plan(
+        _phoneme_bundle(source=source))}
+
+
+def bad_phoneme_egyptian():
+    """An MSA-converted track shipped for an Egyptian job:
+    measured-dialect + measured + sha mismatch. BLOCKED."""
+    total = arabic_phoneme_timing(
+        _PHONEME_EG_TEXT, dialect="egyptian")["total_s"]
+    source = {"text": _PHONEME_EG_TEXT,
+              "dialect": "egyptian", "rate": 1.0,
+              "pausal": False, "target_s": total}
+    measured = arabic_phoneme_timing(_PHONEME_EG_TEXT)
+    return {"plan": phoneme_plan(_phoneme_bundle(
+        source=source, measured=measured))}
 
 
 def warn_phoneme():
@@ -11444,7 +11477,12 @@ def _draw_phoneme_sheet(good, bad):
                         fill=(70, 90, 130))
             label = (word["said"].replace("ʃ", "sh")
                      .replace("ħ", "H").replace("sˤ", "S")
-                     .replace("ʔ", "'").replace("ː", ":"))
+                     .replace("ʔ", "'").replace("ː", ":")
+                     .replace("ðˤ", "Z").replace("zˤ", "Z")
+                     .replace("ð", "dh").replace("θ", "th")
+                     .replace("ʕ", "3").replace("ɣ", "gh")
+                     .replace("dˤ", "D").replace("tˤ", "T")
+                     .replace("dʒ", "j"))
             d.text((tx + max(bar, 4) + 8, y + 3),
                    "%s %.2fs" % (label,
                                  word["end"]
@@ -16112,6 +16150,65 @@ def main():
         OUT_DIR, "film_phoneme_sheet.png")
     ph_sheet_img.save(ph_sheet_path)
     print("phoneme sheet:", ph_sheet_path)
+
+    # Section 78: Egyptian (Cairene) phoneme timing -- the
+    # same converter in the owner's dialect (q->hamza,
+    # j->g, aw->oː, article i, final ة/ى as a, tanwin and
+    # case vowels dropped); an MSA track shipped for an
+    # Egyptian job blocks. MSA output above is unchanged.
+    eg_good = good_phoneme_egyptian()
+    eg_bad = bad_phoneme_egyptian()
+    print(phoneme_text(eg_good["plan"]))
+    print()
+    print(phoneme_text(eg_bad["plan"]))
+    print()
+    eg_result = phoneme_check(eg_good["plan"])
+    assert eg_result["ok"] is True
+    assert eg_result["warnings"] == 0
+    assert eg_result["phoneme_ready"] is True
+    assert eg_result["facts"]["dialect"] == "egyptian"
+    eg_measured = eg_good["plan"]["measured"]
+    assert eg_measured["said"] == (
+        "ʔalbiː miʃtaːʔ lilganna joːm ilʔijaːma")
+    assert eg_measured["phoneme_count"] == 29
+    assert eg_measured["total_s"] == 2.806
+    assert eg_measured["vocal_ratio"] == 1.0
+    assert eg_measured["dialect"] == "egyptian"
+    eg_bad_result = phoneme_check(eg_bad["plan"])
+    assert eg_bad_result["ok"] is False
+    assert eg_bad_result["errors"] == 3, eg_bad_result
+    assert {f["code"] for f in eg_bad_result["findings"]} == {
+        "phoneme-measured-dialect-mismatch",
+        "phoneme-measured-mismatch",
+        "phoneme-sha-mismatch"}
+    eg_wired = check_report(board, layers, phoneme=eg_good)
+    assert eg_wired["passed"] and eg_wired["errors"] == 0
+    eg_reports = {
+        "good": phoneme_report(eg_good["plan"]),
+        "bad": phoneme_report(eg_bad["plan"]),
+    }
+    eg_report_path = os.path.join(
+        OUT_DIR, "film_phoneme_egyptian_report.json")
+    with open(eg_report_path, "w", encoding="utf-8") as fh:
+        json.dump(eg_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("phoneme egyptian report:", eg_report_path)
+    eg_track_path = os.path.join(
+        OUT_DIR, "film_phoneme_egyptian_track.json")
+    with open(eg_track_path, "w", encoding="utf-8") as fh:
+        json.dump({"said": eg_measured["said"],
+                   "dialect": eg_measured["dialect"],
+                   "words": eg_measured["words"],
+                   "phonemes": eg_measured["phonemes"],
+                   "total_s": eg_measured["total_s"],
+                   "sha256": eg_measured["sha256"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("phoneme egyptian track:", eg_track_path)
+    eg_sheet_img = _draw_phoneme_sheet(eg_good, eg_bad)
+    eg_sheet_path = os.path.join(
+        OUT_DIR, "film_phoneme_egyptian_sheet.png")
+    eg_sheet_img.save(eg_sheet_path)
+    print("phoneme egyptian sheet:", eg_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
