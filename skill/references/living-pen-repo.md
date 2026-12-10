@@ -3718,3 +3718,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 4 new leads grep-verified absent (claudiu-deving/workflow-atlas MIT-per-listing LOW-MEDIUM; wysdshg/agent-flow, wtf403/excalidrop licence-to-verify LOW; celados/whiteboard-animation-mcp licence-not-specified LOW).
 - **Upload:** @@UPLOAD@@
+- **Dev-10min run 78 (2026-12-10 ~20:35 +03, rotation (a) engine + (g) sweep — AUDIT: GATE-TEXT COLLAPSE):**
+- **Slice:** normalised-template scan found 75 gate `*_text` functions sharing one summary body; collapsed into `_gate_text(kind, check, plan)`, public names/docstrings kept as one-line delegates, differing summary shapes untouched. film_check.py 53,570→52,989 lines; dead_code_audit 0 dead / 0 duplicates (1,148 defs); flowdesc/checkin texts byte-identical before/after; demo section 119.
+- **Proof:** `film_gate_text_audit_report.json` sha256 `2f52ec5e…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1072/1072** (was 1067, 5 new), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 5 new leads grep-verified absent (AlbertoBarrago/markasso MIT-per-listing LOW-MEDIUM; JKZeng-cell/moki-whiteboard MIT-per-listing LOW-MEDIUM; J-ARTS/sketchdraw.io licence-to-verify LOW; kamiazya/whiteboard licence-to-verify LOW; kuhnhomeuk-cell/procedural-film MIT-per-listing LOW-MEDIUM).
+- **Upload:** @@UPLOAD@@
