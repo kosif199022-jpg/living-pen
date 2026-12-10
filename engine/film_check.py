@@ -1133,6 +1133,23 @@ __all__ = [
     "SUBALIGN_MIN_MATCH_SHARE",
     "SUBALIGN_MAX_SHIFT_DEFAULT",
     "SUBALIGN_SHIFT_WARN",
+    # Phone-posterior / VAD timing gate (2026-12-10).
+    "phonepost_compile",
+    "phonepost_png_bytes",
+    "phonepost_plan",
+    "phonepost_check",
+    "phonepost_report",
+    "phonepost_text",
+    "phonepost_coverage",
+    "PHONEPOST_GUARANTEES",
+    "PHONEPOST_STATUSES",
+    "PHONEPOST_MIN_FRAMES",
+    "PHONEPOST_MAX_FRAMES",
+    "PHONEPOST_MAX_PHONES",
+    "PHONEPOST_UNCERTAIN_MAX",
+    "PHONEPOST_UNCERTAIN_WARN",
+    "PHONEPOST_LAG_WARN_MS",
+    "PHONEPOST_PER_WARN",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -37317,6 +37334,691 @@ def subalign_coverage():
                  "note": "VTT re-derived, sha pinned"}]}
 
 
+# Phone-posterior / VAD timing gate (wakephonehubert model,
+# Apache-2.0 per HF card, STUDIED 631; model only, no code
+# or weights copied). A tiny streaming featurizer emits, per
+# 20 ms frame, an active-speaker VAD probability plus IPA
+# phone posteriors -- a cheap local pre-aligner for dua /
+# lyric timing, never a transcript source (the card itself
+# reports high phone error and ~100 ms output lag).
+# Searched first: vad_segment cuts speech from raw sample
+# energy, arabic_phoneme_timing predicts phone timing from
+# text, presence_align judges heard script words; nothing
+# compiled measured per-frame VAD + phone posteriors into
+# speech segments and phone runs with lag correction and
+# uncertainty honesty. Here frames are validated (probabilities
+# in range, posterior mass never over 1), speech is cut by
+# VAD hysteresis (on >= 0.60, off < 0.40) with short runs
+# dropped and short gaps merged -- both counted, never
+# hidden -- declared output lag is subtracted from every
+# timestamp, phone runs collapse consecutive argmax phones
+# inside speech only, frames whose best phone is too weak
+# are marked uncertain ("?") instead of invented, and the
+# gate refuses any claim that this is a transcript.
+PHONEPOST_GUARANTEES = (
+    ("declared", "film, featurizer source and licence "
+     "declared, lag/PER provenance recorded"),
+    ("frames", "per-frame VAD + phone posteriors valid, "
+     "posterior mass never over 1, budgets refuse"),
+    ("segments", "speech cut by VAD hysteresis, short "
+     "runs/gaps handled openly, lag corrected"),
+    ("phones", "phone runs from argmax inside speech "
+     "only, weak frames uncertain, never invented"),
+    ("honesty", "uncertain share, entropy and error-rate "
+     "caveat measured; never a transcript"),
+    ("output", "segments + phone runs re-derived, sha "
+     "pinned, done"),
+)
+PHONEPOST_STATUSES = ("completed", "failed")
+PHONEPOST_MIN_FRAMES = 25
+PHONEPOST_MAX_FRAMES = 18000
+PHONEPOST_MAX_PHONES = 32
+PHONEPOST_UNCERTAIN_MAX = 0.60
+PHONEPOST_UNCERTAIN_WARN = 0.30
+PHONEPOST_LAG_WARN_MS = 150.0
+PHONEPOST_PER_WARN = 40.0
+
+
+def _phonepost_num(value, what):
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        raise ValueError("%s must be a number" % what)
+    out = float(value)
+    if out != out or out in (float("inf"), float("-inf")):
+        raise ValueError("%s must be finite" % what)
+    return out
+
+
+def _phonepost_frames(frames):
+    if not isinstance(frames, (list, tuple)) or not frames:
+        raise ValueError("frames must be a non-empty list")
+    if len(frames) > PHONEPOST_MAX_FRAMES:
+        raise ValueError("frames %d over the %d budget"
+                         % (len(frames),
+                            PHONEPOST_MAX_FRAMES))
+    out = []
+    for i, frame in enumerate(frames):
+        if not isinstance(frame, dict):
+            raise ValueError("frame %d must be a dict" % i)
+        vad = _phonepost_num(frame.get("vad"),
+                             "frame %d vad" % i)
+        if vad < 0.0 or vad > 1.0:
+            raise ValueError("frame %d vad %.3f outside "
+                             "0..1" % (i, vad))
+        phones = frame.get("phones") or {}
+        if not isinstance(phones, dict):
+            raise ValueError("frame %d phones must be a "
+                             "dict" % i)
+        if len(phones) > PHONEPOST_MAX_PHONES:
+            raise ValueError("frame %d phones %d over the "
+                             "%d budget"
+                             % (i, len(phones),
+                                PHONEPOST_MAX_PHONES))
+        clean = {}
+        for symbol, prob in phones.items():
+            if not isinstance(symbol, str) \
+                    or not symbol.strip() \
+                    or len(symbol) > 8:
+                raise ValueError("frame %d phone symbol "
+                                 "%r invalid" % (i, symbol))
+            p = _phonepost_num(
+                prob, "frame %d phone %r" % (i, symbol))
+            if p < 0.0 or p > 1.0:
+                raise ValueError("frame %d phone %r prob "
+                                 "%.3f outside 0..1"
+                                 % (i, symbol, p))
+            if p > 0.0:
+                clean[symbol] = round(p, 6)
+        mass = sum(clean.values())
+        if mass > 1.001:
+            raise ValueError("frame %d posterior mass "
+                             "%.3f over 1" % (i, mass))
+        out.append({"vad": round(vad, 6), "phones": clean})
+    return out
+
+
+def phonepost_compile(frames, frame_ms=20.0, lag_ms=0.0,
+                      vad_on=0.60, vad_off=0.40,
+                      min_speech_frames=3,
+                      merge_gap_frames=5,
+                      min_phone_prob=0.30, source=None):
+    """Compile per-frame VAD + IPA phone posteriors into
+    lag-corrected speech segments and phone runs.
+
+    ``frames``: [{vad: 0..1, phones: {ipa: prob}}] at a
+    fixed ``frame_ms`` hop (20 ms = 50 fps in the model).
+    ``lag_ms`` is the featurizer's declared output lag,
+    subtracted from every timestamp. Speech uses VAD
+    hysteresis; runs shorter than ``min_speech_frames``
+    are dropped and gaps up to ``merge_gap_frames`` are
+    merged, both counted in the output. Phone runs are
+    consecutive argmax phones inside speech; a frame whose
+    best phone is under ``min_phone_prob`` (or has no
+    phones) is uncertain, labelled "?", never guessed.
+    This is a timing pre-aligner, not a transcript."""
+    frame_ms = _phonepost_num(frame_ms, "frame_ms")
+    lag_ms = _phonepost_num(lag_ms, "lag_ms")
+    vad_on = _phonepost_num(vad_on, "vad_on")
+    vad_off = _phonepost_num(vad_off, "vad_off")
+    min_phone_prob = _phonepost_num(min_phone_prob,
+                                    "min_phone_prob")
+    if frame_ms <= 0 or frame_ms > 1000:
+        raise ValueError("frame_ms %.3f outside 0..1000"
+                         % frame_ms)
+    if lag_ms < 0 or lag_ms > 5000:
+        raise ValueError("lag_ms %.3f outside 0..5000"
+                         % lag_ms)
+    if not 0.0 <= vad_off < vad_on <= 1.0:
+        raise ValueError("need 0 <= vad_off < vad_on <= 1")
+    if not 0.0 < min_phone_prob <= 1.0:
+        raise ValueError("min_phone_prob outside 0..1")
+    for name, value in (("min_speech_frames",
+                         min_speech_frames),
+                        ("merge_gap_frames",
+                         merge_gap_frames)):
+        if isinstance(value, bool) \
+                or not isinstance(value, int) or value < 0:
+            raise ValueError("%s must be an int >= 0" % name)
+    clean = _phonepost_frames(frames)
+    frame_s = frame_ms / 1000.0
+    lag_s = lag_ms / 1000.0
+
+    def stamp(index):
+        return round(max(0.0, index * frame_s - lag_s), 3)
+
+    raw_runs, start = [], None
+    for i, frame in enumerate(clean):
+        if start is None and frame["vad"] >= vad_on:
+            start = i
+        elif start is not None and frame["vad"] < vad_off:
+            raw_runs.append((start, i))
+            start = None
+    if start is not None:
+        raw_runs.append((start, len(clean)))
+    kept, dropped = [], 0
+    for lo, hi in raw_runs:
+        if hi - lo >= max(1, min_speech_frames):
+            kept.append([lo, hi])
+        else:
+            dropped += 1
+    merged, merged_gaps = [], 0
+    for lo, hi in kept:
+        if merged and lo - merged[-1][1] \
+                <= merge_gap_frames:
+            merged[-1][1] = hi
+            merged_gaps += 1
+        else:
+            merged.append([lo, hi])
+    speech = [False] * len(clean)
+    for lo, hi in merged:
+        for i in range(lo, hi):
+            speech[i] = True
+    segments = [{"start_s": stamp(lo), "end_s": stamp(hi),
+                 "start_frame": lo, "end_frame": hi,
+                 "frames": hi - lo}
+                for lo, hi in merged]
+    runs, uncertain = [], 0
+    top_probs, entropies, vad_speech = [], [], []
+    inventory = {}
+    for lo, hi in merged:
+        current = None
+        for i in range(lo, hi):
+            frame = clean[i]
+            vad_speech.append(frame["vad"])
+            phones = frame["phones"]
+            if phones:
+                symbol, prob = max(
+                    phones.items(),
+                    key=lambda kv: (kv[1], kv[0]))
+                top_probs.append(prob)
+                entropies.append(-sum(
+                    p * math.log(p) for p in phones.values()
+                    if p > 0))
+            else:
+                symbol, prob = None, 0.0
+            if symbol is None or prob < min_phone_prob:
+                label = "?"
+                uncertain += 1
+            else:
+                label = symbol
+                inventory[label] = \
+                    inventory.get(label, 0) + 1
+            if current is not None \
+                    and current["phone"] == label \
+                    and current["end_frame"] == i:
+                current["end_frame"] = i + 1
+                current["frames"] += 1
+                current["prob_sum"] += prob
+            else:
+                if current is not None:
+                    runs.append(current)
+                current = {"phone": label,
+                           "start_frame": i,
+                           "end_frame": i + 1,
+                           "frames": 1, "prob_sum": prob}
+        if current is not None:
+            runs.append(current)
+    phone_runs = [{
+        "phone": r["phone"],
+        "start_s": stamp(r["start_frame"]),
+        "end_s": stamp(r["end_frame"]),
+        "start_frame": r["start_frame"],
+        "end_frame": r["end_frame"],
+        "frames": r["frames"],
+        "mean_prob": round(r["prob_sum"] / r["frames"], 4),
+    } for r in runs]
+    speech_frames = sum(speech)
+    out = {
+        "frame_count": len(clean),
+        "frame_ms": frame_ms,
+        "lag_ms": lag_ms,
+        "duration_s": round(len(clean) * frame_s, 3),
+        "speech_frames": speech_frames,
+        "speech_share": round(
+            speech_frames / len(clean), 4) if clean else 0.0,
+        "segment_count": len(segments),
+        "segments": segments,
+        "phone_runs": phone_runs,
+        "phone_inventory": dict(sorted(
+            inventory.items(),
+            key=lambda kv: (-kv[1], kv[0]))),
+        "uncertain_frames": uncertain,
+        "uncertain_share": round(
+            uncertain / speech_frames, 4)
+        if speech_frames else 0.0,
+        "mean_top_prob": round(
+            sum(top_probs) / len(top_probs), 4)
+        if top_probs else 0.0,
+        "mean_entropy": round(
+            sum(entropies) / len(entropies), 4)
+        if entropies else 0.0,
+        "mean_vad_speech": round(
+            sum(vad_speech) / len(vad_speech), 4)
+        if vad_speech else 0.0,
+        "dropped_short_runs": dropped,
+        "merged_gaps": merged_gaps,
+        "is_transcript": False,
+        "source": dict(source) if isinstance(source, dict)
+        else {},
+        "status": "completed",
+    }
+    import hashlib as _hashlib
+    import json as _json
+    payload = {k: v for k, v in out.items()
+               if k != "status"}
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        payload, sort_keys=True,
+        ensure_ascii=False).encode("utf-8")).hexdigest()
+    return out
+
+
+def phonepost_png_bytes(frames, **kwargs):
+    """Timeline sheet: VAD bars, speech segments and phone
+    runs from :func:`phonepost_compile` (same input)."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    compiled = phonepost_compile(frames, **kwargs)
+    clean = _phonepost_frames(frames)
+    width, height = 960, 360
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    left, right = 40, width - 20
+    span = max(1, len(clean))
+    draw.text((left, 12),
+              "phonepost: %d frames, %d segment(s), "
+              "speech %.0f%%, uncertain %.0f%%, lag %.0fms"
+              % (compiled["frame_count"],
+                 compiled["segment_count"],
+                 100 * compiled["speech_share"],
+                 100 * compiled["uncertain_share"],
+                 compiled["lag_ms"]),
+              fill=(235, 235, 240))
+    for i, frame in enumerate(clean):
+        x = left + (right - left) * i / span
+        h = 110 * frame["vad"]
+        colour = (90, 200, 140) if frame["vad"] >= 0.6 \
+            else (120, 120, 140)
+        draw.line([(x, 170), (x, 170 - h)], fill=colour)
+    draw.text((left, 178), "VAD per frame",
+              fill=(180, 180, 195))
+    for seg in compiled["segments"]:
+        x0 = left + (right - left) \
+            * seg["start_frame"] / span
+        x1 = left + (right - left) \
+            * seg["end_frame"] / span
+        draw.rectangle([x0, 205, max(x1, x0 + 2), 235],
+                       fill=(70, 140, 220))
+    draw.text((left, 242), "speech segments (lag-corrected)",
+              fill=(180, 180, 195))
+    for run in compiled["phone_runs"]:
+        x0 = left + (right - left) \
+            * run["start_frame"] / span
+        x1 = left + (right - left) \
+            * run["end_frame"] / span
+        colour = (220, 90, 90) if run["phone"] == "?" \
+            else (240, 190, 90)
+        draw.rectangle([x0, 268, max(x1, x0 + 2), 298],
+                       outline=colour)
+        if x1 - x0 >= 14:
+            draw.text((x0 + 2, 276), run["phone"],
+                      fill=colour)
+    draw.text((left, 306),
+              "phone runs (? = uncertain, never guessed)",
+              fill=(180, 180, 195))
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _phonepost_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else None
+    source = source if isinstance(source, dict) else {}
+    rendered = d.get("rendered") if isinstance(d, dict) else {}
+    rendered = rendered if isinstance(rendered, dict) else {}
+    complete = True
+    facts = {k: rendered.get(k) for k in (
+        "frame_count", "speech_share", "segment_count",
+        "uncertain_share", "mean_top_prob", "lag_ms",
+        "sha256")}
+    if not str(film.get("name", "") or "").strip():
+        add("phonepost-film-undeclared", "error",
+            "film not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(source.get("engine", "") or "").strip():
+        add("phonepost-source-undeclared", "error",
+            "featurizer source engine not declared",
+            "declare source.engine", "declared")
+        complete = False
+    if not _strokeir_licence_ok(source.get("licence")):
+        add("phonepost-licence-unknown", "error",
+            "featurizer licence %r unknown/unlicensed"
+            % (source.get("licence"),),
+            "declare a known licence for the featurizer",
+            "declared")
+        complete = False
+    if source.get("claims_transcript"):
+        add("phonepost-transcript-claim", "error",
+            "phone posteriors are claimed as a transcript; "
+            "this featurizer is a timing pre-aligner only",
+            "transcribe with a real ASR/aligner gate",
+            "honesty")
+        complete = False
+    frames_in = d.get("frames") if isinstance(d, dict) \
+        else None
+    if isinstance(frames_in, (list, tuple)) \
+            and len(frames_in) < PHONEPOST_MIN_FRAMES:
+        add("phonepost-too-few-frames", "error",
+            "only %d frame(s); a timing track needs at "
+            "least %d" % (len(frames_in),
+                          PHONEPOST_MIN_FRAMES),
+            "featurize a real audio span", "frames")
+        complete = False
+    try:
+        proof = phonepost_compile(
+            frames_in,
+            frame_ms=d.get("frame_ms", 20.0),
+            lag_ms=d.get("lag_ms", 0.0),
+            source=source)
+    except (ValueError, TypeError, ImportError) as exc:
+        proof = None
+        add("phonepost-invalid-input", "error", str(exc),
+            "fix the frames inside the phone-posterior "
+            "contract", "frames")
+        complete = False
+    if proof is not None:
+        if rendered.get("sha256") != proof["sha256"]:
+            add("phonepost-rendered-mismatch", "error",
+                "shipped timing track is not the "
+                "re-derived phone-posterior compile",
+                "ship phonepost_compile(...) verbatim",
+                "output")
+            complete = False
+        elif any(rendered.get(key) != proof[key]
+                 for key in ("frame_count", "speech_share",
+                             "segment_count",
+                             "uncertain_share",
+                             "mean_top_prob", "segments",
+                             "phone_runs")):
+            add("phonepost-measured-mismatch", "error",
+                "shipped timing facts differ from the "
+                "re-derived measurements",
+                "ship the measured facts verbatim",
+                "output")
+            complete = False
+        if proof["segment_count"] == 0:
+            add("phonepost-no-speech", "error",
+                "no speech segment survived VAD hysteresis",
+                "the audio has no detectable speech; do "
+                "not time captions from silence",
+                "segments")
+            complete = False
+        if proof["speech_share"] < 0.02 \
+                or proof["speech_share"] > 0.98:
+            add("phonepost-speech-share-extreme", "error",
+                "speech share %.0f%% is degenerate"
+                % (100 * proof["speech_share"],),
+                "check the VAD track against the audio",
+                "segments")
+            complete = False
+        elif proof["speech_share"] > 0.90:
+            add("phonepost-speech-share-high", "warning",
+                "speech share %.0f%%; pauses are barely "
+                "visible to this VAD"
+                % (100 * proof["speech_share"],),
+                "confirm the track is not music/noise",
+                "segments")
+        if proof["uncertain_share"] \
+                > PHONEPOST_UNCERTAIN_MAX:
+            add("phonepost-uncertain-high", "error",
+                "%.0f%% of speech frames have no confident "
+                "phone (max %.0f%%)"
+                % (100 * proof["uncertain_share"],
+                   100 * PHONEPOST_UNCERTAIN_MAX),
+                "posteriors too weak to time from; use a "
+                "real aligner", "phones")
+            complete = False
+        elif proof["uncertain_share"] \
+                > PHONEPOST_UNCERTAIN_WARN:
+            add("phonepost-uncertain-many", "warning",
+                "%.0f%% of speech frames are uncertain"
+                % (100 * proof["uncertain_share"],),
+                "listen before trusting phone boundaries",
+                "phones")
+        if proof["lag_ms"] > PHONEPOST_LAG_WARN_MS:
+            add("phonepost-lag-large", "warning",
+                "declared output lag %.0f ms is large; "
+                "boundaries were shifted back by it"
+                % proof["lag_ms"],
+                "confirm the lag figure for this engine",
+                "segments")
+        per = source.get("per_percent")
+        if per is None:
+            add("phonepost-per-undeclared", "warning",
+                "phone error rate not declared; accuracy "
+                "caveat is missing",
+                "declare source.per_percent from the "
+                "model card", "honesty")
+        elif isinstance(per, (int, float)) \
+                and not isinstance(per, bool) \
+                and per > PHONEPOST_PER_WARN:
+            add("phonepost-per-high", "warning",
+                "declared phone error %.1f%% is high; "
+                "timing aid only, never text"
+                % float(per),
+                "keep captions from the approved script",
+                "honesty")
+        if proof["mean_top_prob"] \
+                and proof["mean_top_prob"] < 0.50:
+            add("phonepost-weak-posteriors", "warning",
+                "mean top phone probability %.2f is weak"
+                % proof["mean_top_prob"],
+                "treat phone runs as rough boundaries",
+                "phones")
+    statuses = []
+    for status in (d.get("status") if isinstance(d, dict)
+                   else None, rendered.get("status")):
+        if status is not None and status not in statuses:
+            statuses.append(status)
+    if not statuses:
+        statuses = [None]
+    for status in statuses:
+        if status not in PHONEPOST_STATUSES:
+            add("phonepost-status-unknown", "error",
+                "job status %r is not completed/failed"
+                % (status,), "report the job status honestly",
+                "output")
+            complete = False
+        elif status == "failed":
+            add("phonepost-output-failed", "error",
+                "the phone-posterior job failed",
+                "fix the job before shipping", "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _phonepost_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "phonepost-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with "
+                           "no reason" % (code,),
+                "hint": "accept only with exact code + "
+                        "reason", "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "phonepost-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no "
+                           "finding" % (code,),
+                "hint": "accept only a finding actually "
+                        "raised", "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _phonepost_evaluate(d):
+    raw, complete, verified, facts = \
+        _phonepost_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) \
+        else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _phonepost_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _phonepost_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("phonepost bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    rendered = dict(d.get("rendered") or {})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": d.get("source"),
+            "frames": d.get("frames"),
+            "frame_ms": d.get("frame_ms", 20.0),
+            "lag_ms": d.get("lag_ms", 0.0),
+            "rendered": rendered,
+            "status": d.get("status",
+                            rendered.get("status")),
+            "accepted": accepted}
+
+
+def phonepost_plan(d):
+    """Plan the phone-posterior/VAD timing gate
+    (wakephonehubert model -- model only). ``d`` is
+    {"film": {"name"}, "source": {"engine", "licence",
+    "per_percent"}, "frames": [{vad, phones}], "frame_ms",
+    "lag_ms", "rendered": <phonepost_compile output>,
+    "status", "accepted": [...]}. Ready needs zero errors
+    AND completeness AND verification (segments, phone
+    runs, uncertainty and sha re-derived)."""
+    normalised = _phonepost_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _phonepost_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "phonepost", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "phonepost_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "phonepost_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def phonepost_check(plan):
+    """Validate a :func:`phonepost_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "phonepost":
+        raise ValueError("not a phonepost_plan dict")
+    findings, waived, complete, verified, facts = \
+        _phonepost_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "phonepost_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "phonepost_verified": verified,
+            "facts": facts,
+            "coverage": phonepost_coverage()}
+
+
+def phonepost_report(plan):
+    """Gate result + per-code counts for one job."""
+    result = phonepost_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = phonepost_text(plan)
+    return result
+
+
+def phonepost_text(plan):
+    """One-line summary + one line per finding."""
+    result = phonepost_check(plan)
+    lines = ["phonepost: %d error(s), %d warning(s), "
+             "phonepost_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["phonepost_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def phonepost_coverage():
+    """The six phonepost guarantees, all enforced, plus
+    honest pipeline coverage: phonepost_compile really
+    cuts speech by VAD hysteresis, corrects declared lag,
+    collapses argmax phone runs and marks weak frames
+    uncertain; whether the posteriors themselves are true
+    stays the featurizer's job, bounded by its declared
+    phone error rate -- this gate never turns phones into
+    a transcript."""
+    return {"total": len(PHONEPOST_GUARANTEES),
+            "enforced": len(PHONEPOST_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in PHONEPOST_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, featurizer, licence, "
+                         "lag/PER declared"},
+                {"stage": "frames", "status": "covered",
+                 "note": "posterior mass <= 1, budgets "
+                         "refuse"},
+                {"stage": "segments", "status": "covered",
+                 "note": "VAD hysteresis, lag corrected"},
+                {"stage": "phones", "status": "covered",
+                 "note": "argmax runs in speech, weak "
+                         "frames uncertain"},
+                {"stage": "honesty", "status": "covered",
+                 "note": "uncertainty/PER measured, "
+                         "transcript claim refused"},
+                {"stage": "output", "status": "covered",
+                 "note": "segments/runs re-derived, sha "
+                         "pinned"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -37379,7 +38081,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      strokeir=None, keylib=None,
                      fusealign=None, darija=None,
                      snapwords=None, pgrid=None,
-                     subalign=None):
+                     subalign=None,
+                     phonepost=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -39024,6 +39727,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if phonepost is not None:
+        bundle = phonepost
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "phonepost must be a dict with a plan")
+        for finding in phonepost_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "phonepost", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -39091,7 +39807,8 @@ def check_report(board, layers=(), shot_tests=None,
                  strokeir=None, keylib=None,
                  fusealign=None, darija=None,
                  snapwords=None, pgrid=None,
-                 subalign=None) -> dict:
+                 subalign=None,
+                 phonepost=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -39186,7 +39903,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 fusealign=fusealign,
                                 darija=darija,
                                 snapwords=snapwords, pgrid=pgrid,
-                                subalign=subalign)
+                                subalign=subalign,
+                                phonepost=phonepost)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

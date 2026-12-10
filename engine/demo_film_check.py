@@ -471,6 +471,13 @@ from film_check import (
     subalign_report,
     subalign_text,
     SUBALIGN_GUARANTEES,
+    phonepost_compile,
+    phonepost_png_bytes,
+    phonepost_plan,
+    phonepost_check,
+    phonepost_report,
+    phonepost_text,
+    PHONEPOST_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -14043,6 +14050,127 @@ def _draw_subalign_sheet(good, bad):
     return sheet_img
 
 
+
+def _phonepost_frames():
+    """105 frames at 50 fps: silence, a 0.8s dua burst
+    (a-l-a-?-u), pause, a 0.6s burst (s-a), silence."""
+    def sp(phone, p=0.8):
+        return {"vad": 0.9, "phones": {phone: p, "x": 0.1}}
+    return ([{"vad": 0.05, "phones": {}}] * 10
+            + [sp("a")] * 10 + [sp("l")] * 10
+            + [sp("a")] * 10 + [sp("h", 0.2)] * 5
+            + [sp("u")] * 5
+            + [{"vad": 0.1, "phones": {}}] * 15
+            + [sp("s")] * 15 + [sp("a")] * 15
+            + [{"vad": 0.05, "phones": {}}] * 10)
+
+
+def _phonepost_bundle(frames=None, rendered=None, film=None,
+                      source=None, lag_ms=100.0):
+    frames = _phonepost_frames() if frames is None \
+        else frames
+    source = ({"engine": "wakephonehubert",
+               "licence": "Apache-2.0",
+               "per_percent": 37.46}
+              if source is None else source)
+    if rendered is None:
+        rendered = phonepost_compile(frames, lag_ms=lag_ms,
+                                     source=source)
+    return {"film": film or {"name": "dua-thursday-v1"},
+            "source": source, "frames": frames,
+            "frame_ms": 20.0, "lag_ms": lag_ms,
+            "rendered": rendered,
+            "status": rendered.get("status"),
+            "accepted": []}
+
+
+def good_phonepost():
+    """Two speech segments, phone runs a-l-a-?-u / s-a,
+    100 ms lag corrected, PER declared. SHIPS."""
+    return {"plan": phonepost_plan(_phonepost_bundle())}
+
+
+def bad_phonepost():
+    """Four errors: film undeclared, licence unknown,
+    transcript claimed, tampered timing track."""
+    rendered = copy.deepcopy(phonepost_compile(
+        _phonepost_frames(), lag_ms=100,
+        source={"engine": "wakephonehubert",
+                "licence": "Apache-2.0",
+                "per_percent": 37.46}))
+    rendered["sha256"] = "0" * 64
+    bundle = _phonepost_bundle(
+        rendered=rendered, film={"name": ""},
+        source={"engine": "borrowed featurizer",
+                "licence": "unknown",
+                "per_percent": 37.46,
+                "claims_transcript": True})
+    return {"plan": phonepost_plan(bundle)}
+
+
+def warn_phonepost():
+    """Warnings, still ships: 200 ms lag and the card's
+    78.74% FLEURS phone error declared honestly."""
+    return {"plan": phonepost_plan(_phonepost_bundle(
+        lag_ms=200.0,
+        source={"engine": "wakephonehubert",
+                "licence": "Apache-2.0",
+                "per_percent": 78.74}))}
+
+
+def _draw_phonepost_sheet(good, bad):
+    """Real timeline render (VAD bars, segments, phone
+    runs) over facts and the guarantee checklist."""
+    import io
+    strip = Image.open(io.BytesIO(phonepost_png_bytes(
+        good["plan"]["frames"], lag_ms=100,
+        source=good["plan"]["source"])))
+    width = 900
+    top_h = strip.size[1] + 16
+    band_h = 300
+    sheet_img = Image.new(
+        "RGB", (width, top_h + band_h), (245, 243, 238))
+    sheet_img.paste(strip, ((width - strip.size[0]) // 2, 8))
+    d = ImageDraw.Draw(sheet_img)
+    panel_w = width // 2
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        y0 = top_h
+        d.rectangle([x0, y0, x0 + panel_w, y0 + 40],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, y0 + 12), title,
+               fill=(255, 255, 255))
+        rendered = bundle["plan"]["rendered"]
+        tx, y = x0 + 40, y0 + 56
+        d.text((tx, y),
+               "segments %d  speech %.0f%%  uncertain %.0f%%"
+               % (rendered["segment_count"],
+                  100 * rendered["speech_share"],
+                  100 * rendered["uncertain_share"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "phones %s  lag %.0fms"
+               % ("-".join(r["phone"]
+                           for r in rendered["phone_runs"]),
+                  rendered["lag_ms"]),
+               fill=(40, 40, 40))
+        y += 24
+        result = phonepost_check(bundle["plan"])
+        for name in PHONEPOST_GUARANTEES:
+            name = name[0]
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 20
+    return sheet_img
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -20185,6 +20313,84 @@ def main():
         OUT_DIR, "film_subalign_sheet.png")
     sa_sheet_img.save(sa_sheet_path)
     print("subalign sheet:", sa_sheet_path)
+    # Section 97: the phone-posterior / VAD timing gate
+    # (wakephonehubert model) -- per-frame VAD + IPA phone
+    # posteriors compiled to lag-corrected speech segments
+    # and phone runs SHIPS; undeclared/unknown-licence/
+    # transcript-claim/tampered blocks; large lag + high
+    # declared phone error warns.
+    pp_good = good_phonepost()
+    pp_bad = bad_phonepost()
+    pp_warn = warn_phonepost()
+    print(phonepost_text(pp_good["plan"]))
+    print()
+    print(phonepost_text(pp_bad["plan"]))
+    print()
+    print(phonepost_text(pp_warn["plan"]))
+    print()
+    pp_good_result = phonepost_check(pp_good["plan"])
+    assert pp_good_result["ok"] is True
+    assert pp_good_result["warnings"] == 0
+    assert pp_good_result["phonepost_ready"] is True
+    assert pp_good_result["complete"] is True
+    assert pp_good_result["phonepost_verified"] is True
+    assert (pp_good_result["coverage"]["total"],
+            pp_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    pp_rendered = pp_good["plan"]["rendered"]
+    assert (pp_rendered["frame_count"],
+            pp_rendered["segment_count"]) == (105, 2)
+    assert [(seg["start_s"], seg["end_s"])
+            for seg in pp_rendered["segments"]] \
+        == [(0.1, 0.9), (1.2, 1.8)]
+    assert [r["phone"] for r in pp_rendered["phone_runs"]] \
+        == ["a", "l", "a", "?", "u", "s", "a"]
+    assert pp_rendered["uncertain_frames"] == 5
+    assert pp_rendered["is_transcript"] is False
+    assert phonepost_png_bytes(
+        pp_good["plan"]["frames"], lag_ms=100)[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    pp_bad_result = phonepost_check(pp_bad["plan"])
+    assert pp_bad_result["errors"] == 4, pp_bad_result
+    assert pp_bad_result["phonepost_ready"] is False
+    pp_warn_result = phonepost_check(pp_warn["plan"])
+    assert pp_warn_result["ok"] is True
+    assert {f["code"] for f in pp_warn_result["findings"]} \
+        == {"phonepost-lag-large", "phonepost-per-high"}
+    assert pp_warn_result["phonepost_ready"] is False
+    pp_wired = check_report(board, layers,
+                            phonepost=pp_good)
+    assert pp_wired["passed"] and pp_wired["errors"] == 0
+    pp_wired_bad = check_report(board, layers,
+                                phonepost=pp_bad)
+    assert not pp_wired_bad["passed"] \
+        and pp_wired_bad["errors"] == 4
+    assert all(f["rule"] == "phonepost"
+               for f in pp_wired_bad["findings"])
+    pp_reports = {
+        "good": phonepost_report(pp_good["plan"]),
+        "bad": phonepost_report(pp_bad["plan"]),
+        "warn": phonepost_report(pp_warn["plan"]),
+    }
+    pp_report_path = os.path.join(
+        OUT_DIR, "film_phonepost_report.json")
+    with open(pp_report_path, "w", encoding="utf-8") as fh:
+        json.dump(pp_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("phonepost report:", pp_report_path)
+    pp_track_path = os.path.join(
+        OUT_DIR, "film_phonepost_track.json")
+    with open(pp_track_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": pp_rendered,
+                   "warn": pp_warn["plan"]["rendered"],
+                   "bad": pp_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("phonepost track:", pp_track_path)
+    pp_sheet_img = _draw_phonepost_sheet(pp_good, pp_bad)
+    pp_sheet_path = os.path.join(
+        OUT_DIR, "film_phonepost_sheet.png")
+    pp_sheet_img.save(pp_sheet_path)
+    print("phonepost sheet:", pp_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

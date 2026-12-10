@@ -16416,6 +16416,197 @@ def test_subalign_failed_exports_and_wiring():
             subalign={"text": "x"})
 
 
+from film_check import (phonepost_compile,
+                        phonepost_png_bytes,
+                        phonepost_plan,
+                        phonepost_check,
+                        phonepost_report,
+                        phonepost_text)
+
+
+def _phonepost_frames_t():
+    def sp(phone, p=0.8):
+        return {"vad": 0.9, "phones": {phone: p, "x": 0.1}}
+    return ([{"vad": 0.05, "phones": {}}] * 10
+            + [sp("a")] * 10 + [sp("l")] * 10
+            + [sp("a")] * 10 + [sp("h", 0.2)] * 5
+            + [sp("u")] * 5
+            + [{"vad": 0.1, "phones": {}}] * 15
+            + [sp("s")] * 15 + [sp("a")] * 15
+            + [{"vad": 0.05, "phones": {}}] * 10)
+
+
+def _phonepost_source_t(**over):
+    source = {"engine": "wakephonehubert",
+              "licence": "Apache-2.0",
+              "per_percent": 37.46}
+    source.update(over)
+    return source
+
+
+def _phonepost_good_t(frames=None, rendered=None,
+                      film=None, source=None, lag_ms=100.0,
+                      status=None):
+    frames = _phonepost_frames_t() if frames is None \
+        else frames
+    source = _phonepost_source_t() if source is None \
+        else source
+    if rendered is None:
+        rendered = phonepost_compile(frames, lag_ms=lag_ms,
+                                     source=source)
+    return {"film": film or {"name": "dua-thursday-v1"},
+            "source": source, "frames": frames,
+            "frame_ms": 20.0, "lag_ms": lag_ms,
+            "rendered": rendered,
+            "status": status or rendered.get("status"),
+            "accepted": []}
+
+
+def test_phonepost_compile_segments_and_runs():
+    c = phonepost_compile(_phonepost_frames_t(), lag_ms=100,
+                          source=_phonepost_source_t())
+    assert c["frame_count"] == 105
+    assert c["segment_count"] == 2
+    assert [(s["start_s"], s["end_s"])
+            for s in c["segments"]] == [(0.1, 0.9),
+                                        (1.2, 1.8)]
+    assert [r["phone"] for r in c["phone_runs"]] == [
+        "a", "l", "a", "?", "u", "s", "a"]
+    assert c["uncertain_frames"] == 5
+    assert c["is_transcript"] is False
+    assert len(c["sha256"]) == 64
+
+
+def test_phonepost_lag_correction_and_hysteresis():
+    frames = _phonepost_frames_t()
+    no_lag = phonepost_compile(frames, lag_ms=0)
+    assert no_lag["segments"][0]["start_s"] == 0.2
+    # A 2-frame blip is dropped, a 4-frame gap merges.
+    blip = ([{"vad": 0.05, "phones": {}}] * 10
+            + [{"vad": 0.9, "phones": {"a": 0.8}}] * 2
+            + [{"vad": 0.05, "phones": {}}] * 10
+            + [{"vad": 0.9, "phones": {"a": 0.8}}] * 10
+            + [{"vad": 0.1, "phones": {}}] * 4
+            + [{"vad": 0.9, "phones": {"s": 0.8}}] * 10
+            + [{"vad": 0.05, "phones": {}}] * 10)
+    c = phonepost_compile(blip)
+    assert c["dropped_short_runs"] == 1
+    assert c["merged_gaps"] == 1
+    assert c["segment_count"] == 1
+
+
+def test_phonepost_invalid_inputs_raise():
+    _raises(ValueError, "posterior mass",
+            phonepost_compile,
+            [{"vad": 0.9, "phones": {"a": 0.8, "b": 0.5}}])
+    _raises(ValueError, "outside 0..1", phonepost_compile,
+            [{"vad": 1.5, "phones": {}}])
+    _raises(ValueError, "non-empty", phonepost_compile, [])
+    _raises(ValueError, "vad_off", phonepost_compile,
+            _phonepost_frames_t(), vad_on=0.3, vad_off=0.4)
+    _raises(ValueError, "lag_ms", phonepost_compile,
+            _phonepost_frames_t(), lag_ms=-5)
+
+
+def test_phonepost_png_timeline():
+    png = phonepost_png_bytes(_phonepost_frames_t(),
+                              lag_ms=100)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 2000
+
+
+def test_phonepost_good_ships():
+    result = phonepost_check(
+        phonepost_plan(_phonepost_good_t()))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["phonepost_ready"] is True
+    assert result["phonepost_verified"] is True
+    assert "SHIPS" in phonepost_text(
+        phonepost_plan(_phonepost_good_t()))
+
+
+def test_phonepost_tampered_and_undeclared_block():
+    rendered = dict(phonepost_compile(
+        _phonepost_frames_t(), lag_ms=100,
+        source=_phonepost_source_t()))
+    rendered["sha256"] = "0" * 64
+    result = phonepost_check(phonepost_plan(
+        _phonepost_good_t(rendered=rendered,
+                          film={"name": ""},
+                          source=_phonepost_source_t(
+                              licence="unknown"))))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"phonepost-film-undeclared",
+                     "phonepost-licence-unknown",
+                     "phonepost-rendered-mismatch"}
+    assert result["phonepost_ready"] is False
+
+
+def test_phonepost_transcript_claim_blocks():
+    result = phonepost_check(phonepost_plan(
+        _phonepost_good_t(source=_phonepost_source_t(
+            claims_transcript=True))))
+    assert {f["code"] for f in result["findings"]} == {
+        "phonepost-transcript-claim"}
+    assert not result["ok"]
+
+
+def test_phonepost_no_speech_and_uncertain_block():
+    silence = [{"vad": 0.05, "phones": {}}] * 60
+    result = phonepost_check(phonepost_plan(
+        _phonepost_good_t(frames=silence)))
+    codes = {f["code"] for f in result["findings"]}
+    assert "phonepost-no-speech" in codes
+    weak = ([{"vad": 0.05, "phones": {}}] * 10
+            + [{"vad": 0.9, "phones": {"a": 0.2}}] * 40
+            + [{"vad": 0.05, "phones": {}}] * 10)
+    result = phonepost_check(phonepost_plan(
+        _phonepost_good_t(frames=weak)))
+    codes = {f["code"] for f in result["findings"]}
+    assert "phonepost-uncertain-high" in codes
+
+
+def test_phonepost_warn_lag_per_and_weak():
+    result = phonepost_check(phonepost_plan(
+        _phonepost_good_t(
+            lag_ms=200.0,
+            source=_phonepost_source_t(per_percent=78.74))))
+    assert result["ok"] and result["warnings"] == 2
+    assert {f["code"] for f in result["findings"]} == {
+        "phonepost-lag-large", "phonepost-per-high"}
+    assert result["phonepost_ready"] is False
+
+
+def test_phonepost_failed_exports_and_wiring():
+    from film_check import (PHONEPOST_GUARANTEES,
+                            PHONEPOST_STATUSES,
+                            PHONEPOST_MIN_FRAMES)
+    assert [g[0] for g in PHONEPOST_GUARANTEES] == [
+        "declared", "frames", "segments", "phones",
+        "honesty", "output"]
+    assert PHONEPOST_STATUSES == ("completed", "failed")
+    assert PHONEPOST_MIN_FRAMES == 25
+    failed = phonepost_check(phonepost_plan(
+        _phonepost_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == {
+        "phonepost-output-failed"}
+    assert phonepost_report(phonepost_plan(
+        _phonepost_good_t()))["by_code"] == {}
+    good = {"plan": phonepost_plan(_phonepost_good_t())}
+    report = check_report(_rel_board(), phonepost=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": phonepost_plan(_phonepost_good_t(
+        film={"name": ""}))}
+    wired = check_report(_rel_board(), phonepost=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "phonepost"
+               for f in wired["findings"])
+    _raises(ValueError,
+            "phonepost must be a dict with a plan",
+            check_report, _rel_board(),
+            phonepost={"text": "x"})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
