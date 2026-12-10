@@ -3711,3 +3711,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 3 new leads grep-verified absent (Nishan277/playwright-grid-mcp LOW-MEDIUM; jackspooner/agentcanvas MIT-per-listing LOW-MEDIUM; sshwarts/napkin LOW).
 - **Upload:** @@UPLOAD@@
+- **Dev-10min run 77 (2026-12-10 ~20:25 +03, rotation (b) skill + (g) sweep — WORKFLOW DESCRIBE-LOGIC GATE):**
+- **Slice:** paguilar1227/workflow-canvas model (MIT per listing, contract only): `flowdesc_compile` reads a workflow canvas (cards/shapes/stickies/ink with logic roles) back as a deterministic numbered flow — decision branches, cycle members named, orphans/unreachable/dead-ends, duplicate/missing labels, longest path + flow text + PNG sheet + SVG + 6 guarantees + plan/check/report/text/coverage; wired opt-in `flowdesc`, demo section 118 (Brief→Publish 6 steps SHIPS 0/0; bad GPL+decision-gap 2 BLOCKED; warn unlabelled note).
+- **Proof:** `film_flowdesc_report.json` sha256 `c9474384…` + flow `c58bfb53…` + svg `35f6d93e…` + sheet `fce05f2a…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1067/1067** (was 1057, 10 new; delegate count 83→84), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 4 new leads grep-verified absent (claudiu-deving/workflow-atlas MIT-per-listing LOW-MEDIUM; wysdshg/agent-flow, wtf403/excalidrop licence-to-verify LOW; celados/whiteboard-animation-mcp licence-not-specified LOW).
+- **Upload:** @@UPLOAD@@
