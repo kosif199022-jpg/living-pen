@@ -1334,6 +1334,15 @@ __all__ = [
     "cosprite_text",
     "cosprite_coverage",
     "COSPRITE_GUARANTEES",
+    # Picture-back paint canvas gate (2026-12-10).
+    "paintback_compile",
+    "paintback_png_bytes",
+    "paintback_plan",
+    "paintback_check",
+    "paintback_report",
+    "paintback_text",
+    "paintback_coverage",
+    "PAINTBACK_GUARANTEES",
     "INKLAYER_STATUSES",
     "INKLAYER_MAX_STROKES",
     "INKLAYER_MAX_POINTS",
@@ -44118,6 +44127,688 @@ def cosprite_coverage():
                  "note": "spritesheet, live flag"}]}
 
 
+# --- Picture-back paint canvas gate (paint-mcp model,
+# MIT per listing, STUDIED run 64 lead; contract only) ---
+# Every paint tool call returns the picture itself to the
+# agent; the next call must acknowledge the returned
+# picture sha (seen_sha) or it is a blind step. Brush
+# strokes with per-point pressure, fills, filters, layers
+# and undo really rasterise here; the live localhost view
+# and the MCP host stay outside the Pen.
+PAINTBACK_GUARANTEES = (
+    ("declared", "film and licence declared; paint host "
+     "and live view stay outside the Pen"),
+    ("picture-back", "every tool call returns the "
+     "composited picture: PNG sha, changed pixels, ink "
+     "coverage and change bbox"),
+    ("seen-before-next", "each step after the first "
+     "acknowledges the previous returned picture sha; "
+     "a stale sha refuses, a missing one is a blind step"),
+    ("human-locked", "brush/fill/filter never write a "
+     "human or locked layer"),
+    ("undoable", "undo restores the exact previous layer "
+     "stack; undo on an empty stack refuses"),
+    ("live-local", "live view, when declared, is "
+     "localhost only; nothing is claimed served"),
+)
+PAINTBACK_STATUSES = ("completed", "failed")
+PAINTBACK_MAX_STEPS = 256
+PAINTBACK_MAX_LAYERS = 16
+PAINTBACK_MAX_POINTS = 4096
+PAINTBACK_MAX_PIXELS = 65536
+PAINTBACK_BLIND_WARN = 0.0
+PAINTBACK_BLIND_MAX = 0.25
+_PAINTBACK_TOOLS = ("brush", "fill", "filter",
+                    "add_layer", "undo")
+_PAINTBACK_FILTERS = ("invert", "grayscale", "blur")
+
+
+def _paintback_hash(obj):
+    import hashlib as _hashlib
+    import json as _json
+    return _hashlib.sha256(_json.dumps(
+        obj, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+
+
+def _paintback_colour(value, where):
+    import re as _re
+    if not isinstance(value, str) or not _re.fullmatch(
+            r"#[0-9A-Fa-f]{6}", value):
+        raise ValueError(
+            "%s colour must be #RRGGBB" % where)
+    return tuple(int(value[i:i + 2], 16)
+                 for i in (1, 3, 5))
+
+
+def _paintback_canvas(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("canvas must be a dict")
+    w, h = raw.get("width"), raw.get("height")
+    for v, label in ((w, "width"), (h, "height")):
+        if isinstance(v, bool) or not isinstance(v, int) \
+                or not 4 <= v <= 256:
+            raise ValueError(
+                "canvas %s must be int 4..256" % label)
+    if w * h > PAINTBACK_MAX_PIXELS:
+        raise ValueError("canvas over %d pixels"
+                         % PAINTBACK_MAX_PIXELS)
+    bg = _paintback_colour(raw.get("background", "#FFFFFF"),
+                           "background")
+    layers_raw = raw.get("layers")
+    if not isinstance(layers_raw, list) or not layers_raw \
+            or len(layers_raw) > PAINTBACK_MAX_LAYERS:
+        raise ValueError("layers must be 1..%d"
+                         % PAINTBACK_MAX_LAYERS)
+    layers, seen = [], set()
+    for entry in layers_raw:
+        if not isinstance(entry, dict):
+            raise ValueError("layer must be a dict")
+        name = str(entry.get("name") or "").strip()
+        author = entry.get("author", "agent")
+        opacity = entry.get("opacity", 1.0)
+        if not name or name in seen:
+            raise ValueError("layer names unique, non-empty")
+        if author not in ("human", "agent"):
+            raise ValueError("layer author human|agent")
+        if isinstance(opacity, bool) \
+                or not isinstance(opacity, (int, float)) \
+                or not 0.0 < float(opacity) <= 1.0:
+            raise ValueError("layer opacity 0..1")
+        seen.add(name)
+        layers.append({
+            "name": name, "author": author,
+            "locked": bool(entry.get("locked", False)),
+            "opacity": float(opacity),
+            "grid": [[None] * w for _ in range(h)]})
+    return {"width": w, "height": h, "background": bg,
+            "layers": layers}
+
+
+def _paintback_composite(canvas):
+    w, h, bg = canvas["width"], canvas["height"], \
+        canvas["background"]
+    out = [[bg] * w for _ in range(h)]
+    for layer in canvas["layers"]:
+        op = layer["opacity"]
+        for y in range(h):
+            for x in range(w):
+                cell = layer["grid"][y][x]
+                if cell is None:
+                    continue
+                r, g, b, a = cell
+                alpha = a * op
+                base = out[y][x]
+                out[y][x] = tuple(
+                    round(c * alpha + base[i] * (1 - alpha))
+                    for i, c in enumerate((r, g, b)))
+    return out
+
+
+def _paintback_picture(canvas):
+    comp = _paintback_composite(canvas)
+    rows = [["#%02X%02X%02X" % px for px in row]
+            for row in comp]
+    return comp, _paintback_hash(rows)
+
+
+def _paintback_layer(canvas, name):
+    for layer in canvas["layers"]:
+        if layer["name"] == name:
+            if layer["author"] == "human" \
+                    or layer["locked"]:
+                raise ValueError(
+                    "layer %r is human/locked; the agent "
+                    "never writes it" % name)
+            return layer
+    raise ValueError("unknown layer %r" % (name,))
+
+
+def _paintback_stamp(layer, cx, cy, radius, colour, alpha,
+                     w, h):
+    r = int(radius)
+    for y in range(max(0, cy - r), min(h, cy + r + 1)):
+        for x in range(max(0, cx - r), min(w, cx + r + 1)):
+            if (x - cx) ** 2 + (y - cy) ** 2 <= radius ** 2:
+                old = layer["grid"][y][x]
+                if old is None:
+                    layer["grid"][y][x] = colour + (alpha,)
+                else:
+                    a = alpha + old[3] * (1 - alpha)
+                    layer["grid"][y][x] = tuple(
+                        round((colour[i] * alpha
+                               + old[i] * old[3]
+                               * (1 - alpha)) / a)
+                        if a > 0 else old[i]
+                        for i in range(3)) + (a,)
+
+
+def _paintback_apply(canvas, step):
+    import copy as _copy
+    tool = step.get("tool")
+    w, h = canvas["width"], canvas["height"]
+    if tool == "brush":
+        layer = _paintback_layer(canvas, step.get("layer"))
+        colour = _paintback_colour(step.get("colour"),
+                                   "brush")
+        radius = step.get("radius", 1.0)
+        if isinstance(radius, bool) \
+                or not isinstance(radius, (int, float)) \
+                or not 0.0 <= float(radius) <= 8.0:
+            raise ValueError("brush radius 0..8")
+        points = step.get("points")
+        if not isinstance(points, list) or not points \
+                or len(points) > PAINTBACK_MAX_POINTS:
+            raise ValueError("brush points 1..%d"
+                             % PAINTBACK_MAX_POINTS)
+        parsed = []
+        for pt in points:
+            if not isinstance(pt, (list, tuple)) \
+                    or len(pt) not in (2, 3):
+                raise ValueError(
+                    "brush point [x, y, pressure?]")
+            x, y = pt[0], pt[1]
+            pressure = pt[2] if len(pt) == 3 else 1.0
+            for v in (x, y):
+                if isinstance(v, bool) or not isinstance(
+                        v, (int, float)):
+                    raise ValueError("brush point numeric")
+            if isinstance(pressure, bool) \
+                    or not isinstance(pressure,
+                                      (int, float)) \
+                    or not 0.0 < float(pressure) <= 1.0:
+                raise ValueError("pressure 0..1")
+            parsed.append((float(x), float(y),
+                           float(pressure)))
+        for i in range(len(parsed)):
+            x0, y0, p0 = parsed[i]
+            x1, y1, p1 = parsed[min(i + 1,
+                                     len(parsed) - 1)]
+            steps = max(1, int(max(abs(x1 - x0),
+                                   abs(y1 - y0)) * 2))
+            for s in range(steps + 1):
+                t = s / steps
+                _paintback_stamp(
+                    layer, round(x0 + (x1 - x0) * t),
+                    round(y0 + (y1 - y0) * t),
+                    float(radius) * (0.4 + 0.6
+                                     * (p0 + (p1 - p0) * t)),
+                    colour, p0 + (p1 - p0) * t, w, h)
+    elif tool == "fill":
+        layer = _paintback_layer(canvas, step.get("layer"))
+        colour = _paintback_colour(step.get("colour"),
+                                   "fill")
+        rect = step.get("rect")
+        if not isinstance(rect, (list, tuple)) \
+                or len(rect) != 4 or any(
+                    isinstance(v, bool)
+                    or not isinstance(v, int) for v in rect):
+            raise ValueError("fill rect [x, y, w, h] ints")
+        x, y, rw, rh = rect
+        if rw <= 0 or rh <= 0 or x < 0 or y < 0 \
+                or x + rw > w or y + rh > h:
+            raise ValueError("fill rect inside canvas")
+        alpha = step.get("alpha", 1.0)
+        if isinstance(alpha, bool) \
+                or not isinstance(alpha, (int, float)) \
+                or not 0.0 < float(alpha) <= 1.0:
+            raise ValueError("fill alpha 0..1")
+        for yy in range(y, y + rh):
+            for xx in range(x, x + rw):
+                layer["grid"][yy][xx] = colour + (float(alpha),)
+    elif tool == "filter":
+        layer = _paintback_layer(canvas, step.get("layer"))
+        kind = step.get("kind")
+        if kind not in _PAINTBACK_FILTERS:
+            raise ValueError("filter kind %s"
+                             % "|".join(_PAINTBACK_FILTERS))
+        grid = layer["grid"]
+        if kind == "blur":
+            src = _copy.deepcopy(grid)
+            for y in range(h):
+                for x in range(w):
+                    cells = [src[yy][xx]
+                             for yy in range(max(0, y - 1),
+                                             min(h, y + 2))
+                             for xx in range(max(0, x - 1),
+                                             min(w, x + 2))
+                             if src[yy][xx] is not None]
+                    if cells and grid[y][x] is not None:
+                        grid[y][x] = tuple(
+                            round(sum(c[i] for c in cells)
+                                  / len(cells))
+                            for i in range(3)) + (
+                                grid[y][x][3],)
+        else:
+            for y in range(h):
+                for x in range(w):
+                    cell = grid[y][x]
+                    if cell is None:
+                        continue
+                    if kind == "invert":
+                        grid[y][x] = tuple(
+                            255 - c for c in cell[:3]) \
+                            + (cell[3],)
+                    else:
+                        grey = round(0.299 * cell[0]
+                                     + 0.587 * cell[1]
+                                     + 0.114 * cell[2])
+                        grid[y][x] = (grey, grey, grey,
+                                      cell[3])
+    elif tool == "add_layer":
+        name = str(step.get("name") or "").strip()
+        if not name or any(l["name"] == name
+                           for l in canvas["layers"]):
+            raise ValueError("add_layer name unique")
+        if len(canvas["layers"]) >= PAINTBACK_MAX_LAYERS:
+            raise ValueError("layer budget %d"
+                             % PAINTBACK_MAX_LAYERS)
+        canvas["layers"].append({
+            "name": name, "author": "agent",
+            "locked": False, "opacity": 1.0,
+            "grid": [[None] * w for _ in range(h)]})
+    else:
+        raise ValueError("unknown tool %r" % (tool,))
+
+
+def paintback_compile(canvas, steps, live_view=None):
+    """Run paint tool calls; every call returns the
+    picture. ``steps`` items carry tool/name plus
+    ``seen_sha`` acknowledging the previous returned
+    picture (missing = blind step, stale = refused).
+    ``live_view`` is None or a localhost URL string."""
+    import copy as _copy
+    if live_view is not None:
+        host = str(live_view)
+        if not (host.startswith("http://localhost")
+                or host.startswith("http://127.0.0.1")):
+            raise ValueError(
+                "live view must be localhost only")
+    if not isinstance(steps, list) or not steps \
+            or len(steps) > PAINTBACK_MAX_STEPS:
+        raise ValueError("steps 1..%d"
+                         % PAINTBACK_MAX_STEPS)
+    work = _paintback_canvas(canvas)
+    comp, picture_sha = _paintback_picture(work)
+    initial_sha = picture_sha
+    journal, snapshots = [], []
+    blind = seen = undo_count = noop = 0
+    for index, step in enumerate(steps):
+        if not isinstance(step, dict) \
+                or step.get("tool") not in _PAINTBACK_TOOLS:
+            raise ValueError("step %d tool must be %s"
+                             % (index,
+                                "|".join(_PAINTBACK_TOOLS)))
+        name = str(step.get("name") or "").strip()
+        if not name:
+            raise ValueError("step %d needs a name" % index)
+        seen_sha = step.get("seen_sha")
+        if seen_sha is None:
+            if index > 0:
+                blind += 1
+        elif seen_sha != picture_sha:
+            raise ValueError(
+                "step %d seen_sha is stale: the agent is "
+                "painting from an old picture" % index)
+        else:
+            seen += 1
+        before_comp = comp
+        if step["tool"] == "undo":
+            if not snapshots:
+                raise ValueError(
+                    "undo with an empty stack at step %d"
+                    % index)
+            work = snapshots.pop()
+            undo_count += 1
+        else:
+            snapshots.append(_copy.deepcopy(work))
+            _paintback_apply(work, step)
+        comp, picture_sha = _paintback_picture(work)
+        changed = [(x, y)
+                   for y in range(work["height"])
+                   for x in range(work["width"])
+                   if comp[y][x] != before_comp[y][x]]
+        if not changed:
+            noop += 1
+        ink = sum(1 for row in comp for px in row
+                  if px != work["background"])
+        journal.append({
+            "index": index, "tool": step["tool"],
+            "name": name, "picture_sha256": picture_sha,
+            "changed_pixels": len(changed),
+            "change_bbox": (
+                [min(c[0] for c in changed),
+                 min(c[1] for c in changed),
+                 max(c[0] for c in changed),
+                 max(c[1] for c in changed)]
+                if changed else None),
+            "ink_coverage": round(
+                ink / (work["width"] * work["height"]), 4),
+            "seen_previous": seen_sha is not None})
+    final_rows = [["#%02X%02X%02X" % px for px in row]
+                  for row in comp]
+    result = {
+        "width": work["width"], "height": work["height"],
+        "layer_names": [l["name"] for l in work["layers"]],
+        "human_layer_count": sum(
+            1 for l in work["layers"]
+            if l["author"] == "human"),
+        "step_count": len(steps), "journal": journal,
+        "initial_picture_sha256": initial_sha,
+        "final_picture_sha256": picture_sha,
+        "final_pixels": final_rows,
+        "blind_steps": blind, "seen_steps": seen,
+        "blind_ratio": round(blind / max(1, len(steps) - 1), 4)
+        if len(steps) > 1 else 0.0,
+        "undo_count": undo_count, "noop_steps": noop,
+        "live_view": live_view,
+        "final_ink_coverage": journal[-1]["ink_coverage"],
+    }
+    result["sha256"] = _paintback_hash(
+        {k: v for k, v in result.items()})
+    return result
+
+
+def paintback_png_bytes(canvas, steps, live_view=None):
+    """Contact sheet: the returned picture after every
+    tool call, left to right, with step captions."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = paintback_compile(canvas, steps,
+                            live_view=live_view)
+    # Replay to capture each returned picture.
+    import copy as _copy
+    work = _paintback_canvas(canvas)
+    frames = [_paintback_composite(work)]
+    snapshots = []
+    for step in steps:
+        if step["tool"] == "undo":
+            work = snapshots.pop()
+        else:
+            snapshots.append(_copy.deepcopy(work))
+            _paintback_apply(work, step)
+        frames.append(_paintback_composite(work))
+    w, h = req["width"], req["height"]
+    scale = max(1, min(880 // max(1, w * len(frames)),
+                       380 // max(1, h)))
+    img = Image.new("RGB", (960, 540), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    for fi, frame in enumerate(frames):
+        ox = 30 + fi * (w * scale + 10)
+        for y in range(h):
+            for x in range(w):
+                draw.rectangle(
+                    [ox + x * scale, 40 + y * scale,
+                     ox + (x + 1) * scale - 1,
+                     40 + (y + 1) * scale - 1],
+                    fill=frame[y][x])
+        label = "start" if fi == 0 else \
+            "%d %s" % (fi, steps[fi - 1]["tool"])
+        draw.text((ox, 48 + h * scale), label,
+                  fill=(180, 180, 195))
+    draw.text((30, 505),
+              "paintback: %d steps, blind=%d, undo=%d, "
+              "ink=%.2f sha %s"
+              % (req["step_count"], req["blind_steps"],
+                 req["undo_count"],
+                 req["final_ink_coverage"],
+                 req["sha256"][:16]),
+              fill=(180, 180, 195))
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _paintback_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint,
+            guarantee="declared"):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else None
+    if not isinstance(film, dict) \
+            or not str(film.get("name") or "").strip():
+        add("paintback-film-undeclared", "error",
+            "film name not declared", "declare film {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "mit":
+        add("paintback-licence", "error",
+            "licence %r is not the declared MIT"
+            % (d.get("licence"),),
+            "declare the model licence; the paint host "
+            "stays outside")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = paintback_compile(
+            d.get("canvas"), d.get("steps"),
+            live_view=d.get("live_view"))
+    except (ValueError, TypeError) as exc:
+        add("paintback-invalid-input", "error", str(exc),
+            "paint agent layers only, acknowledge each "
+            "returned picture", "seen-before-next")
+        proof = None
+    if proof is not None:
+        facts = {k: proof[k] for k in (
+            "step_count", "blind_steps", "seen_steps",
+            "blind_ratio", "undo_count", "noop_steps",
+            "final_ink_coverage", "human_layer_count",
+            "final_picture_sha256", "sha256")}
+        if proof["blind_ratio"] > PAINTBACK_BLIND_MAX:
+            add("paintback-blind-batch", "error",
+                "%.0f%% of steps never saw the returned "
+                "picture" % (proof["blind_ratio"] * 100),
+                "look at each returned picture before the "
+                "next tool call", "seen-before-next")
+        elif proof["blind_steps"] > 0:
+            add("paintback-blind-steps", "warning",
+                "%d blind step(s) painted without seeing "
+                "the previous picture"
+                % proof["blind_steps"],
+                "acknowledge seen_sha every step",
+                "seen-before-next")
+        if not proof["live_view"]:
+            add("paintback-no-live-view", "warning",
+                "no live localhost view; the human cannot "
+                "watch the canvas",
+                "declare the localhost live view or "
+                "review the journal", "live-local")
+        if proof["noop_steps"] > proof["step_count"] // 2:
+            add("paintback-mostly-noop", "warning",
+                "%d of %d steps changed nothing"
+                % (proof["noop_steps"],
+                   proof["step_count"]),
+                "the returned pictures show no progress",
+                "picture-back")
+        if proof["final_ink_coverage"] < 0.01:
+            add("paintback-blank-canvas", "warning",
+                "final picture is %.1f%% ink"
+                % (proof["final_ink_coverage"] * 100),
+                "the returned picture is nearly blank",
+                "picture-back")
+        if complete:
+            if rendered != proof:
+                add("paintback-rendered-mismatch", "error",
+                    "rendered journal differs from "
+                    "paintback_compile output",
+                    "ship paintback_compile(...) verbatim",
+                    "picture-back")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in PAINTBACK_STATUSES:
+        add("paintback-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "undoable")
+    elif status == "failed":
+        add("paintback-output-failed", "error",
+            "paint session marked failed",
+            "undo to a good picture; do not ship",
+            "undoable")
+    return findings, complete, verified, facts
+
+
+def _paintback_apply_accepted(raw, accepted):
+    final = []
+    known = {f["code"] for f in raw}
+    accepted_codes = set()
+    for entry in accepted or []:
+        if not isinstance(entry, dict) \
+                or not str(entry.get("reason") or "").strip():
+            final.append({
+                "code": "paintback-accept-no-reason",
+                "severity": "error",
+                "message": "accepted finding without a "
+                           "reason",
+                "hint": "give a reason for every waiver",
+                "guarantee": "accepted"})
+            continue
+        code = entry.get("code")
+        if code not in known:
+            final.append({
+                "code": "paintback-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted unknown code %r"
+                           % (code,),
+                "hint": "waive only findings that exist",
+                "guarantee": "accepted"})
+            continue
+        accepted_codes.add(code)
+    waived = sorted(accepted_codes)
+    final.extend(f for f in raw
+                 if f["code"] not in accepted_codes)
+    return final, waived
+
+
+def _paintback_evaluate(d):
+    raw, complete, verified, facts = \
+        _paintback_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _paintback_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _paintback_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("paintback bundle must be a dict")
+    return {"film": d.get("film"),
+            "licence": d.get("licence"),
+            "canvas": d.get("canvas"),
+            "steps": d.get("steps"),
+            "live_view": d.get("live_view"),
+            "rendered": d.get("rendered"),
+            "status": d.get("status", "completed"),
+            "accepted": d.get("accepted") or []}
+
+
+def paintback_plan(d):
+    """Plan the picture-back paint gate. ``d`` is
+    {"film": {"name"}, "licence", "canvas", "steps",
+    "live_view", "rendered": <paintback_compile output>,
+    "status", "accepted": [...]}. Ready needs zero errors
+    AND completeness AND verification."""
+    normalised = _paintback_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _paintback_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "paintback", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "paintback_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "paintback_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def paintback_check(plan):
+    """Validate a :func:`paintback_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "paintback":
+        raise ValueError("not a paintback_plan dict")
+    findings, waived, complete, verified, facts = \
+        _paintback_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "paintback_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "paintback_verified": verified,
+            "facts": facts,
+            "coverage": paintback_coverage()}
+
+
+def paintback_report(plan):
+    """Gate result + per-code counts for one job."""
+    result = paintback_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = paintback_text(plan)
+    return result
+
+
+def paintback_text(plan):
+    """One-line summary + one line per finding."""
+    result = paintback_check(plan)
+    lines = ["paintback: %d error(s), %d warning(s), "
+             "paintback_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["paintback_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def paintback_coverage():
+    """The six paintback guarantees, all enforced, plus
+    honest pipeline coverage: the Pen rasterises brush/
+    fill/filter/layer/undo itself and returns the picture
+    after every call; the paint host and live view stay
+    outside and nothing is claimed served."""
+    return {"total": len(PAINTBACK_GUARANTEES),
+            "enforced": len(PAINTBACK_GUARANTEES),
+            "guarantees": [g[0] for g in PAINTBACK_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, licence"},
+                {"stage": "picture-back",
+                 "status": "covered",
+                 "note": "PNG sha + changed + coverage"},
+                {"stage": "seen-before-next",
+                 "status": "covered",
+                 "note": "seen_sha chain, blind counted"},
+                {"stage": "human-locked",
+                 "status": "covered",
+                 "note": "human/locked refuse writes"},
+                {"stage": "undoable", "status": "covered",
+                 "note": "exact layer-stack restore"},
+                {"stage": "live-local",
+                 "status": "covered",
+                 "note": "localhost only"}]}
+
+
 
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
@@ -44185,7 +44876,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      phonepost=None, g2p=None, ctc=None,
                      jais=None, cohere=None, deadcode=None,
                      tinyvoca=None, metro=None, egwhisper=None,
-                     inklayer=None, cosprite=None):
+                     inklayer=None, cosprite=None,
+                     paintback=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -45973,6 +46665,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if paintback is not None:
+        bundle = paintback
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "paintback must be a dict with a plan")
+        for finding in paintback_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "paintback", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -46045,7 +46750,8 @@ def check_report(board, layers=(), shot_tests=None,
                  jais=None, cohere=None,
                  deadcode=None, tinyvoca=None,
                  metro=None, egwhisper=None,
-                 inklayer=None, cosprite=None) -> dict:
+                 inklayer=None, cosprite=None,
+                 paintback=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -46149,7 +46855,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 metro=metro,
                                 egwhisper=egwhisper,
                                 inklayer=inklayer,
-                                cosprite=cosprite)
+                                cosprite=cosprite,
+                                paintback=paintback)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

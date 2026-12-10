@@ -552,6 +552,13 @@ from film_check import (
     cosprite_report,
     cosprite_text,
     COSPRITE_GUARANTEES,
+    paintback_compile,
+    paintback_png_bytes,
+    paintback_plan,
+    paintback_check,
+    paintback_report,
+    paintback_text,
+    PAINTBACK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -15272,6 +15279,106 @@ def _draw_cosprite_sheet(good):
     return img
 
 
+def _paintback_canvas():
+    return {"width": 24, "height": 18,
+            "background": "#101018",
+            "layers": [
+                {"name": "human-sketch",
+                 "author": "human", "locked": True},
+                {"name": "paint", "author": "agent"}]}
+
+
+def _paintback_steps(seen=True):
+    steps = [
+        {"tool": "fill", "name": "sky", "layer": "paint",
+         "rect": [0, 0, 24, 10], "colour": "#2A4A7F"},
+        {"tool": "brush", "name": "sun arc",
+         "layer": "paint", "colour": "#F2C14E",
+         "radius": 1.6,
+         "points": [[4, 8, 0.5], [8, 4, 0.9],
+                    [12, 3, 1.0], [16, 4, 0.9],
+                    [20, 8, 0.5]]},
+        {"tool": "add_layer", "name": "glow"},
+        {"tool": "brush", "name": "glow stroke",
+         "layer": "glow", "colour": "#E4572E",
+         "radius": 2.2,
+         "points": [[12, 5, 0.4], [12, 7, 0.6]]},
+        {"tool": "filter", "name": "soften glow",
+         "layer": "glow", "kind": "blur"},
+        {"tool": "brush", "name": "bad stroke",
+         "layer": "paint", "colour": "#000000",
+         "radius": 3.0,
+         "points": [[2, 16, 1.0], [22, 16, 1.0]]},
+        {"tool": "undo", "name": "undo bad stroke"},
+    ]
+    if seen:
+        # First pass returns every picture; the agent
+        # then acknowledges each returned sha in turn.
+        first = paintback_compile(
+            _paintback_canvas(), steps,
+            live_view="http://localhost:8765")
+        steps[0]["seen_sha"] = \
+            first["initial_picture_sha256"]
+        for i in range(1, len(steps)):
+            steps[i]["seen_sha"] = first["journal"][i - 1][
+                "picture_sha256"]
+    return steps
+
+
+def _paintback_bundle(steps=None, **over):
+    bundle = {"film": {"name": "dawn-paint"},
+              "licence": "MIT",
+              "canvas": _paintback_canvas(),
+              "steps": _paintback_steps()
+              if steps is None else steps,
+              "live_view": "http://localhost:8765",
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = paintback_compile(
+            bundle["canvas"], bundle["steps"],
+            live_view=bundle["live_view"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_paintback():
+    """Seen-every-picture dawn painting SHIPS."""
+    return {"plan": paintback_plan(_paintback_bundle())}
+
+
+def bad_paintback():
+    """Blind batch + GPL: blocks."""
+    return {"plan": paintback_plan(_paintback_bundle(
+        steps=_paintback_steps(seen=False),
+        licence="GPL-3.0"))}
+
+
+def warn_paintback():
+    """No live view: warns, still ships."""
+    return {"plan": paintback_plan(_paintback_bundle(
+        live_view=None))}
+
+
+def _draw_paintback_sheet(good):
+    """Returned-picture contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(paintback_png_bytes(
+        _paintback_canvas(), _paintback_steps(),
+        live_view="http://localhost:8765")))
+    width, height = 960, 760
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 560
+    for name, text in PAINTBACK_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -22225,6 +22332,76 @@ def main():
         OUT_DIR, "film_cosprite_sheet.png")
     cs_sheet_img.save(cs_sheet_path)
     print("cosprite sheet:", cs_sheet_path)
+    # Section 108: picture-back paint canvas -- dawn
+    # painting, every returned picture acknowledged,
+    # bad stroke undone SHIPS; blind batch + GPL BLOCK;
+    # no live view warns.
+    pb_good = good_paintback()
+    pb_bad = bad_paintback()
+    pb_warn = warn_paintback()
+    print(paintback_text(pb_good["plan"]))
+    print()
+    print(paintback_text(pb_bad["plan"]))
+    print()
+    print(paintback_text(pb_warn["plan"]))
+    print()
+    pb_good_result = paintback_check(pb_good["plan"])
+    assert pb_good_result["ok"] is True
+    assert pb_good_result["warnings"] == 0, pb_good_result
+    assert pb_good_result["paintback_ready"] is True
+    assert (pb_good_result["coverage"]["total"],
+            pb_good_result["coverage"]["enforced"]) == (6, 6)
+    pb_bad_result = paintback_check(pb_bad["plan"])
+    assert pb_bad_result["errors"] == 2, pb_bad_result
+    assert pb_bad_result["paintback_ready"] is False
+    pb_warn_result = paintback_check(pb_warn["plan"])
+    assert pb_warn_result["ok"] is True
+    assert {f["code"] for f in pb_warn_result["findings"]} \
+        == {"paintback-no-live-view"}, pb_warn_result
+    pb_wired = check_report(board, layers,
+                            paintback=pb_good)
+    assert pb_wired["passed"] and pb_wired["errors"] == 0
+    pb_wired_bad = check_report(board, layers,
+                                paintback=pb_bad)
+    assert not pb_wired_bad["passed"] \
+        and pb_wired_bad["errors"] == 2
+    assert all(f["rule"] == "paintback"
+               for f in pb_wired_bad["findings"])
+    pb_rendered = pb_good["plan"]["rendered"]
+    assert pb_rendered["step_count"] == 7
+    assert pb_rendered["blind_steps"] == 0
+    assert pb_rendered["seen_steps"] == 7
+    assert pb_rendered["undo_count"] == 1
+    assert pb_rendered["journal"][-1]["picture_sha256"] \
+        == pb_rendered["journal"][-3]["picture_sha256"]
+    print("paintback dawn: %d steps, blind=%d, undo=%d, "
+          "ink=%.2f"
+          % (pb_rendered["step_count"],
+             pb_rendered["blind_steps"],
+             pb_rendered["undo_count"],
+             pb_rendered["final_ink_coverage"]))
+    pb_reports = {
+        "good": paintback_report(pb_good["plan"]),
+        "bad": paintback_report(pb_bad["plan"]),
+        "warn": paintback_report(pb_warn["plan"]),
+    }
+    pb_report_path = os.path.join(
+        OUT_DIR, "film_paintback_report.json")
+    with open(pb_report_path, "w", encoding="utf-8") as fh:
+        json.dump(pb_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("paintback report:", pb_report_path)
+    pb_journal_path = os.path.join(
+        OUT_DIR, "film_paintback_journal.json")
+    with open(pb_journal_path, "w", encoding="utf-8") as fh:
+        json.dump(pb_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("paintback journal:", pb_journal_path)
+    pb_sheet_img = _draw_paintback_sheet(pb_good)
+    pb_sheet_path = os.path.join(
+        OUT_DIR, "film_paintback_sheet.png")
+    pb_sheet_img.save(pb_sheet_path)
+    print("paintback sheet:", pb_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

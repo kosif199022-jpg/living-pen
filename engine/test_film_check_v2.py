@@ -18587,6 +18587,196 @@ def test_cosprite_wired_check_report():
             cosprite={"text": "x"})
 
 
+# --- Picture-back paint canvas gate (2026-12-10) ---
+from film_check import (paintback_compile,
+                        paintback_png_bytes,
+                        paintback_plan,
+                        paintback_check,
+                        paintback_report,
+                        paintback_text,
+                        PAINTBACK_GUARANTEES)
+
+def _paintback_canvas_t():
+    return {"width": 24, "height": 18,
+            "background": "#101018",
+            "layers": [
+                {"name": "human-sketch",
+                 "author": "human", "locked": True},
+                {"name": "paint", "author": "agent"}]}
+
+
+def _paintback_steps_t(seen=True):
+    steps = [
+        {"tool": "fill", "name": "sky", "layer": "paint",
+         "rect": [0, 0, 24, 10], "colour": "#2A4A7F"},
+        {"tool": "brush", "name": "sun arc",
+         "layer": "paint", "colour": "#F2C14E",
+         "radius": 1.6,
+         "points": [[4, 8, 0.5], [8, 4, 0.9],
+                    [12, 3, 1.0], [16, 4, 0.9],
+                    [20, 8, 0.5]]},
+        {"tool": "add_layer", "name": "glow"},
+        {"tool": "brush", "name": "glow stroke",
+         "layer": "glow", "colour": "#E4572E",
+         "radius": 2.2,
+         "points": [[12, 5, 0.4], [12, 7, 0.6]]},
+        {"tool": "filter", "name": "soften glow",
+         "layer": "glow", "kind": "blur"},
+        {"tool": "brush", "name": "bad stroke",
+         "layer": "paint", "colour": "#000000",
+         "radius": 3.0,
+         "points": [[2, 16, 1.0], [22, 16, 1.0]]},
+        {"tool": "undo", "name": "undo bad stroke"},
+    ]
+    if seen:
+        first = paintback_compile(
+            _paintback_canvas_t(), steps,
+            live_view="http://localhost:8765")
+        steps[0]["seen_sha"] = \
+            first["initial_picture_sha256"]
+        for i in range(1, len(steps)):
+            steps[i]["seen_sha"] = first["journal"][i - 1][
+                "picture_sha256"]
+    return steps
+
+
+def _paintback_good_t(steps=None, **over):
+    bundle = {"film": {"name": "dawn-paint"},
+              "licence": "MIT",
+              "canvas": _paintback_canvas_t(),
+              "steps": _paintback_steps_t()
+              if steps is None else steps,
+              "live_view": "http://localhost:8765",
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = paintback_compile(
+            bundle["canvas"], bundle["steps"],
+            live_view=bundle["live_view"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_paintback_compile_facts():
+    r = paintback_compile(_paintback_canvas_t(),
+                          _paintback_steps_t(),
+                          live_view="http://localhost:8765")
+    assert r["step_count"] == 7
+    assert r["blind_steps"] == 0 and r["seen_steps"] == 7
+    assert r["undo_count"] == 1
+    assert r["human_layer_count"] == 1
+    assert r["layer_names"] == ["human-sketch", "paint",
+                                "glow"]
+    assert r["journal"][0]["changed_pixels"] == 240
+    assert len(r["sha256"]) == 64
+    assert len(r["final_pixels"]) == 18
+
+
+def test_paintback_blind_batch_counted():
+    r = paintback_compile(_paintback_canvas_t(),
+                          _paintback_steps_t(seen=False))
+    assert r["blind_steps"] == 6
+    assert r["blind_ratio"] == 1.0
+
+
+def test_paintback_stale_seen_sha_refused():
+    steps = _paintback_steps_t()
+    steps[2]["seen_sha"] = "0" * 64
+    _raises(ValueError, "stale", paintback_compile,
+            _paintback_canvas_t(), steps)
+
+
+def test_paintback_human_layer_refused():
+    steps = [{"tool": "brush", "name": "x",
+              "layer": "human-sketch",
+              "colour": "#FF0000", "radius": 1.0,
+              "points": [[1, 1, 1.0]]}]
+    _raises(ValueError, "never writes", paintback_compile,
+            _paintback_canvas_t(), steps)
+
+
+def test_paintback_undo_restores_picture():
+    r = paintback_compile(_paintback_canvas_t(),
+                          _paintback_steps_t())
+    assert r["journal"][-1]["picture_sha256"] == \
+        r["journal"][-3]["picture_sha256"]
+    assert r["final_picture_sha256"] == \
+        r["journal"][-1]["picture_sha256"]
+    _raises(ValueError, "empty stack", paintback_compile,
+            _paintback_canvas_t(),
+            [{"tool": "undo", "name": "nothing"}])
+
+
+def test_paintback_filters_and_live_local():
+    steps = [
+        {"tool": "fill", "name": "red", "layer": "paint",
+         "rect": [0, 0, 4, 4], "colour": "#FF0000"},
+        {"tool": "filter", "name": "invert",
+         "layer": "paint", "kind": "invert"},
+        {"tool": "filter", "name": "grey",
+         "layer": "paint", "kind": "grayscale"}]
+    r = paintback_compile(_paintback_canvas_t(), steps)
+    assert r["final_pixels"][0][0] == "#B3B3B3"
+    _raises(ValueError, "localhost", paintback_compile,
+            _paintback_canvas_t(), steps,
+            live_view="http://example.com:8765")
+
+
+def test_paintback_png_bytes():
+    data = paintback_png_bytes(_paintback_canvas_t(),
+                               _paintback_steps_t())
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(data) > 1000
+
+
+def test_paintback_plan_good_bad_warn():
+    good = paintback_check(
+        paintback_plan(_paintback_good_t()))
+    assert good["ok"] and good["warnings"] == 0
+    assert good["paintback_ready"] is True
+    assert good["coverage"]["total"] == 6
+    bad = paintback_check(paintback_plan(
+        _paintback_good_t(
+            steps=_paintback_steps_t(seen=False),
+            licence="GPL-3.0")))
+    assert bad["errors"] == 2
+    assert bad["paintback_ready"] is False
+    warn = paintback_check(paintback_plan(
+        _paintback_good_t(live_view=None)))
+    assert warn["ok"]
+    assert {f["code"] for f in warn["findings"]} == \
+        {"paintback-no-live-view"}
+
+
+def test_paintback_tampered_rendered_blocks():
+    bundle = _paintback_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                              blind_steps=99)
+    result = paintback_check(paintback_plan(bundle))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "paintback-rendered-mismatch"
+
+
+def test_paintback_wired_check_report():
+    good = {"plan": paintback_plan(_paintback_good_t())}
+    wired = check_report(_rel_board(), paintback=good)
+    assert wired["passed"] and wired["errors"] == 0
+    bad = {"plan": paintback_plan(
+        _paintback_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), paintback=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "paintback"
+               for f in wired["findings"])
+    assert paintback_report(good["plan"])["by_code"] == {}
+    _raises(ValueError,
+            "paintback must be a dict with a plan",
+            check_report, _rel_board(),
+            paintback={"text": "x"})
+
+
+
 
 # --- audit run 66: shared numeric coercion helpers ----------------------
 
