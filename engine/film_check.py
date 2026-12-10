@@ -4488,6 +4488,25 @@ def _gate_evaluate(raw_findings, apply_accepted, d,
     return final, waived, complete, verified, facts
 
 
+def _gate_coverage(guarantees, stages):
+    """Shared body of the 108 gate ``*_coverage``
+    functions (audit run 108): every gate reports
+    its guarantees total/enforced with the guarantee
+    names in declared order, plus its pipeline stages
+    (stage/status/note) exactly as declared.  Each
+    gate keeps its own name, docstring and stage data
+    and delegates here, so the coverage shape exists
+    exactly once; new gates declare stages as tuples
+    instead of copying the dict boilerplate."""
+    return {"total": len(guarantees),
+            "enforced": len(guarantees),
+            "guarantees": [g[0] for g in guarantees],
+            "pipeline": [{"stage": stage,
+                          "status": status,
+                          "note": note}
+                         for stage, status, note in stages]}
+
+
 
 def checkin_report(plan):
     """Gate result + per-code counts for one check-in plan."""
@@ -4918,35 +4937,16 @@ def film_publish_gate_coverage():
     and waivers; it does not re-decode the media file (FFprobe /
     full-decode stays outside), and platform limits are declared,
     not fetched live."""
-    return {"total": len(FILM_PUBLISH_GATE_GUARANTEES),
-            "enforced": len(FILM_PUBLISH_GATE_GUARANTEES),
-            "guarantees": [g[0] for g in FILM_PUBLISH_GATE_GUARANTEES],
-            "pipeline": [
-                {"stage": "format", "status": "covered",
-                 "note": "container, resolution, fps, duration and "
-                 "aspect are gated from the declared master"},
-                {"stage": "audio", "status": "covered",
-                 "note": "tracks present and named; loudness "
-                 "declared inside -16..-14 LUFS"},
-                {"stage": "licence", "status": "covered",
-                 "note": "every asset names a licence; unlicensed "
-                 "and copyleft assets block publishing"},
-                {"stage": "captions", "status": "covered",
-                 "note": "spoken words need captions inside the "
-                 "film"},
-                {"stage": "visual", "status": "covered",
-                 "note": "a human must approve the final render; "
-                 "auto checks alone never publish"},
-                {"stage": "review", "status": "covered",
-                 "note": "other gates' errors need a fix or a "
-                 "reasoned waiver"},
-                {"stage": "decode", "status": "new",
-                 "note": "the gate trusts the declared master; "
-                 "FFprobe/full-decode verification is not in the "
-                 "Pen yet"},
-                {"stage": "platform_limits", "status": "new",
-                 "note": "platform caps are declared, not fetched "
-                 "live"}]}
+    return _gate_coverage(
+        FILM_PUBLISH_GATE_GUARANTEES,
+        [('format', 'covered', 'container, resolution, fps, duration and aspect are gated from the declared master'),
+        ('audio', 'covered', 'tracks present and named; loudness declared inside -16..-14 LUFS'),
+        ('licence', 'covered', 'every asset names a licence; unlicensed and copyleft assets block publishing'),
+        ('captions', 'covered', 'spoken words need captions inside the film'),
+        ('visual', 'covered', 'a human must approve the final render; auto checks alone never publish'),
+        ('review', 'covered', "other gates' errors need a fix or a reasoned waiver"),
+        ('decode', 'new', 'the gate trusts the declared master; FFprobe/full-decode verification is not in the Pen yet'),
+        ('platform_limits', 'new', 'platform caps are declared, not fetched live')])
 
 # --- motif review gate (WeftCut model, 2026-12-09) -------------------------
 # A Motif is a code-written animated overlay (lower third, countdown,
@@ -5306,39 +5306,16 @@ def motif_review_coverage():
     it does not re-render frames to prove pixel-identical output
     (frame re-render stays outside), and a restore checkpoint is
     declared, not exercised."""
-    return {"total": len(MOTIF_REVIEW_GUARANTEES),
-            "enforced": len(MOTIF_REVIEW_GUARANTEES),
-            "guarantees": [g[0] for g in MOTIF_REVIEW_GUARANTEES],
-            "pipeline": [
-                {"stage": "motifs", "status": "covered",
-                 "note": "every overlay is a declared motif with a "
-                 "known kind, a span inside the film and a "
-                 "deterministic render"},
-                {"stage": "custom", "status": "covered",
-                 "note": "a custom motif ships only with a written "
-                 "recipe"},
-                {"stage": "diff", "status": "covered",
-                 "note": "agent edits start from a restore "
-                 "checkpoint and every change names kind, span and "
-                 "detail"},
-                {"stage": "decision", "status": "covered",
-                 "note": "the diff is approved or reverted before "
-                 "shipping; an approval names its reviewer"},
-                {"stage": "tacks", "status": "covered",
-                 "note": "no open or outdated tack ships; every "
-                 "time-pinned question is resolved"},
-                {"stage": "review", "status": "covered",
-                 "note": "a human must approve the motif render "
-                 "and the diff; auto checks alone never ship"},
-                {"stage": "render", "status": "new",
-                 "note": "the gate trusts declared determinism; "
-                 "re-rendering frames to prove the same frame "
-                 "always yields the same pixels is not in the Pen "
-                 "yet"},
-                {"stage": "checkpoint_restore", "status": "new",
-                 "note": "the checkpoint is declared, not "
-                 "exercised — restoring from it is not verified "
-                 "by this gate"}]}
+    return _gate_coverage(
+        MOTIF_REVIEW_GUARANTEES,
+        [('motifs', 'covered', 'every overlay is a declared motif with a known kind, a span inside the film and a deterministic render'),
+        ('custom', 'covered', 'a custom motif ships only with a written recipe'),
+        ('diff', 'covered', 'agent edits start from a restore checkpoint and every change names kind, span and detail'),
+        ('decision', 'covered', 'the diff is approved or reverted before shipping; an approval names its reviewer'),
+        ('tacks', 'covered', 'no open or outdated tack ships; every time-pinned question is resolved'),
+        ('review', 'covered', 'a human must approve the motif render and the diff; auto checks alone never ship'),
+        ('render', 'new', 'the gate trusts declared determinism; re-rendering frames to prove the same frame always yields the same pixels is not in the Pen yet'),
+        ('checkpoint_restore', 'new', 'the checkpoint is declared, not exercised — restoring from it is not verified by this gate')])
 
 
 # --- ship delivery gate (Orkas-VideoStudio model, 2026-12-09) -----------
@@ -5730,41 +5707,16 @@ def ship_gate_coverage():
     (measurements are declared, not re-measured) and it does not
     re-extract frames from the MP4 (frames are declared
     returned)."""
-    return {"total": len(SHIP_GATE_GUARANTEES),
-            "enforced": len(SHIP_GATE_GUARANTEES),
-            "guarantees": [g[0] for g in SHIP_GATE_GUARANTEES],
-            "pipeline": [
-                {"stage": "measured", "status": "covered",
-                 "note": "the delivered file is measured from "
-                 "the actual MP4: duration, canvas, fps and "
-                 "audio match the declaration"},
-                {"stage": "loudness", "status": "covered",
-                 "note": "measured loudness sits inside "
-                 "-16..-14 LUFS"},
-                {"stage": "narration", "status": "covered",
-                 "note": "every narration cue is covered and "
-                 "the measured narration coverage is at least "
-                 "0.95"},
-                {"stage": "frames", "status": "covered",
-                 "note": "frames are returned from the actual "
-                 "MP4 and a human looked at them before "
-                 "shipping"},
-                {"stage": "versions", "status": "covered",
-                 "note": "the delivery is a new immutable "
-                 "version built after the latest change; "
-                 "earlier deliveries are never overwritten"},
-                {"stage": "accepted", "status": "covered",
-                 "note": "a remaining finding is accepted only "
-                 "with its exact code and a reason; every other "
-                 "error still blocks"},
-                {"stage": "measure", "status": "new",
-                 "note": "the gate trusts declared measurements; "
-                 "running ffprobe on the MP4 is not in the Pen "
-                 "yet"},
-                {"stage": "frame_extract", "status": "new",
-                 "note": "frames are declared returned from the "
-                 "actual MP4; extracting them is not verified "
-                 "by this gate"}]}
+    return _gate_coverage(
+        SHIP_GATE_GUARANTEES,
+        [('measured', 'covered', 'the delivered file is measured from the actual MP4: duration, canvas, fps and audio match the declaration'),
+        ('loudness', 'covered', 'measured loudness sits inside -16..-14 LUFS'),
+        ('narration', 'covered', 'every narration cue is covered and the measured narration coverage is at least 0.95'),
+        ('frames', 'covered', 'frames are returned from the actual MP4 and a human looked at them before shipping'),
+        ('versions', 'covered', 'the delivery is a new immutable version built after the latest change; earlier deliveries are never overwritten'),
+        ('accepted', 'covered', 'a remaining finding is accepted only with its exact code and a reason; every other error still blocks'),
+        ('measure', 'new', 'the gate trusts declared measurements; running ffprobe on the MP4 is not in the Pen yet'),
+        ('frame_extract', 'new', 'frames are declared returned from the actual MP4; extracting them is not verified by this gate')])
 
 
 # --- export check gate (script2film model, 2026-12-09) -------------------
@@ -6283,45 +6235,18 @@ def export_check_coverage():
     not run ffprobe or scan frames itself (measurements are
     declared, not re-measured) and it does not extract the sheet's
     frames from the MP4 (frames are declared present)."""
-    return {"total": len(EXPORT_CHECK_GUARANTEES),
-            "enforced": len(EXPORT_CHECK_GUARANTEES),
-            "guarantees": [g[0] for g in EXPORT_CHECK_GUARANTEES],
-            "pipeline": [
-                {"stage": "lengths", "status": "covered",
-                 "note": "measured audio and video durations "
-                 "agree within 0.10 s"},
-                {"stage": "frames", "status": "covered",
-                 "note": "no black frames inside the film "
-                 "(measured interior count is 0)"},
-                {"stage": "loudness", "status": "covered",
-                 "note": "measured loudness sits inside "
-                 "-16..-14 LUFS and true peak is at most "
-                 "-1 dBTP"},
-                {"stage": "sfx", "status": "covered",
-                 "note": "every declared SFX is really in the "
-                 "measured mix"},
-                {"stage": "fresh", "status": "covered",
-                 "note": "the film file is newer than every "
-                 "input it was built from"},
-                {"stage": "checksum", "status": "covered",
-                 "note": "the SHA-256 recorded beside the film "
-                 "matches the file's actual SHA-256"},
-                {"stage": "beats", "status": "covered",
-                 "note": "the per-beat sheet holds the first "
-                 "and last frame of every beat, was read before "
-                 "reporting done, and a human approved it; "
-                 "unconfirmed items are listed, never guessed"},
-                {"stage": "taste", "status": "covered",
-                 "note": "taste issues are listed as warnings "
-                 "and never fail the film"},
-                {"stage": "measure", "status": "new",
-                 "note": "the gate trusts declared measurements; "
-                 "running ffprobe and scanning frames on the "
-                 "MP4 is not in the Pen yet"},
-                {"stage": "frame_extract", "status": "new",
-                 "note": "sheet frames are declared present; "
-                 "extracting them from the actual MP4 is not "
-                 "verified by this gate"}]}
+    return _gate_coverage(
+        EXPORT_CHECK_GUARANTEES,
+        [('lengths', 'covered', 'measured audio and video durations agree within 0.10 s'),
+        ('frames', 'covered', 'no black frames inside the film (measured interior count is 0)'),
+        ('loudness', 'covered', 'measured loudness sits inside -16..-14 LUFS and true peak is at most -1 dBTP'),
+        ('sfx', 'covered', 'every declared SFX is really in the measured mix'),
+        ('fresh', 'covered', 'the film file is newer than every input it was built from'),
+        ('checksum', 'covered', "the SHA-256 recorded beside the film matches the file's actual SHA-256"),
+        ('beats', 'covered', 'the per-beat sheet holds the first and last frame of every beat, was read before reporting done, and a human approved it; unconfirmed items are listed, never guessed'),
+        ('taste', 'covered', 'taste issues are listed as warnings and never fail the film'),
+        ('measure', 'new', 'the gate trusts declared measurements; running ffprobe and scanning frames on the MP4 is not in the Pen yet'),
+        ('frame_extract', 'new', 'sheet frames are declared present; extracting them from the actual MP4 is not verified by this gate')])
 
 
 # --- two-view agreement gate (video2rig model, 2026-12-09) -----------
@@ -6734,38 +6659,16 @@ def two_view_agreement_coverage():
     joints from a video itself (readings are declared, not
     re-measured) and it does not render the two camera views from
     the motion track (views are declared readings)."""
-    return {"total": len(TWO_VIEW_AGREEMENT_GUARANTEES),
-            "enforced": len(TWO_VIEW_AGREEMENT_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in TWO_VIEW_AGREEMENT_GUARANTEES],
-            "pipeline": [
-                {"stage": "views", "status": "covered",
-                 "note": "both views are present with the same "
-                 "frame count and the same bone set"},
-                {"stage": "agreement", "status": "covered",
-                 "note": "every bone's worst per-frame "
-                 "disagreement between the views is at most "
-                 "10 deg, warning above 5 deg"},
-                {"stage": "fit", "status": "covered",
-                 "note": "the whole-clip RMS disagreement over "
-                 "all bones and frames is at most 3 deg"},
-                {"stage": "worst-bone", "status": "covered",
-                 "note": "the worst bone is named with its "
-                 "worst disagreement"},
-                {"stage": "regenerate", "status": "covered",
-                 "note": "a motion that failed the check is "
-                 "accepted only after it was regenerated"},
-                {"stage": "review", "status": "covered",
-                 "note": "the review film exists and a human "
-                 "approved it"},
-                {"stage": "measure", "status": "new",
-                 "note": "the gate trusts declared joint "
-                 "readings; reading joints from the video "
-                 "itself is not in the Pen yet"},
-                {"stage": "render", "status": "new",
-                 "note": "the two views are declared readings; "
-                 "rendering both cameras from the same motion "
-                 "track is not verified by this gate"}]}
+    return _gate_coverage(
+        TWO_VIEW_AGREEMENT_GUARANTEES,
+        [('views', 'covered', 'both views are present with the same frame count and the same bone set'),
+        ('agreement', 'covered', "every bone's worst per-frame disagreement between the views is at most 10 deg, warning above 5 deg"),
+        ('fit', 'covered', 'the whole-clip RMS disagreement over all bones and frames is at most 3 deg'),
+        ('worst-bone', 'covered', 'the worst bone is named with its worst disagreement'),
+        ('regenerate', 'covered', 'a motion that failed the check is accepted only after it was regenerated'),
+        ('review', 'covered', 'the review film exists and a human approved it'),
+        ('measure', 'new', 'the gate trusts declared joint readings; reading joints from the video itself is not in the Pen yet'),
+        ('render', 'new', 'the two views are declared readings; rendering both cameras from the same motion track is not verified by this gate')])
 
 
 STYLE_KIT_REVIEW_GUARANTEES = (
@@ -7285,39 +7188,16 @@ def style_kit_review_coverage():
     from the rendered frames itself (measurements are declared,
     not re-measured) and it does not render the kit's frames
     itself (the kit plan is validated, not drawn)."""
-    return {"total": len(STYLE_KIT_REVIEW_GUARANTEES),
-            "enforced": len(STYLE_KIT_REVIEW_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in STYLE_KIT_REVIEW_GUARANTEES],
-            "pipeline": [
-                {"stage": "kit", "status": "covered",
-                 "note": "a known Pen style kit is declared with "
-                 "typography and motion rules"},
-                {"stage": "palette", "status": "covered",
-                 "note": "every colour measured in the render is "
-                 "in the kit palette within 12 RGB units"},
-                {"stage": "type", "status": "covered",
-                 "note": "every text role uses the kit font for "
-                 "that role"},
-                {"stage": "motion", "status": "covered",
-                 "note": "the measured motion follows the kit "
-                 "motion rules (easing, max speed, line "
-                 "weight)"},
-                {"stage": "critique", "status": "covered",
-                 "note": "the critique names what to change per "
-                 "rule, every unfixed note is retried, and a "
-                 "human approved it"},
-                {"stage": "learning", "status": "covered",
-                 "note": "the learning loop records what changed "
-                 "and a failed kit was regenerated"},
-                {"stage": "measure", "status": "new",
-                 "note": "the gate trusts declared measurements; "
-                 "measuring colours, fonts and motion from the "
-                 "rendered frames is not in the Pen yet"},
-                {"stage": "render", "status": "new",
-                 "note": "the kit plan is validated, not drawn; "
-                 "rendering the kit's frames is not verified by "
-                 "this gate"}]}
+    return _gate_coverage(
+        STYLE_KIT_REVIEW_GUARANTEES,
+        [('kit', 'covered', 'a known Pen style kit is declared with typography and motion rules'),
+        ('palette', 'covered', 'every colour measured in the render is in the kit palette within 12 RGB units'),
+        ('type', 'covered', 'every text role uses the kit font for that role'),
+        ('motion', 'covered', 'the measured motion follows the kit motion rules (easing, max speed, line weight)'),
+        ('critique', 'covered', 'the critique names what to change per rule, every unfixed note is retried, and a human approved it'),
+        ('learning', 'covered', 'the learning loop records what changed and a failed kit was regenerated'),
+        ('measure', 'new', 'the gate trusts declared measurements; measuring colours, fonts and motion from the rendered frames is not in the Pen yet'),
+        ('render', 'new', "the kit plan is validated, not drawn; rendering the kit's frames is not verified by this gate")])
 
 
 # --- determinism contract gate (franken_manim model, from scratch) --------
@@ -7706,38 +7586,16 @@ def determinism_coverage():
     re-measured — re-rendering is the seek_gates G1/G2/G3 job)
     and it does not hash the closure inputs itself (the hashes
     are declared, not recomputed)."""
-    return {"total": len(DETERMINISM_GUARANTEES),
-            "enforced": len(DETERMINISM_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in DETERMINISM_GUARANTEES],
-            "pipeline": [
-                {"stage": "closure", "status": "covered",
-                 "note": "every input that can change a pixel is "
-                 "in the content-hashed closure with a SHA-256 "
-                 "per input and for the whole closure"},
-                {"stage": "seed", "status": "covered",
-                 "note": "every random draw is seeded from the "
-                 "declared seed; no unseeded draws"},
-                {"stage": "clock", "status": "covered",
-                 "note": "time comes from a rational frame clock "
-                 "(frame index / fps)"},
-                {"stage": "repeat", "status": "covered",
-                 "note": "two renders of the same closure "
-                 "produced identical SHA-256 frame hashes"},
-                {"stage": "env", "status": "covered",
-                 "note": "the render environment is pinned with "
-                 "every tool version recorded"},
-                {"stage": "stale", "status": "covered",
-                 "note": "the render's closure hash matches the "
-                 "current inputs"},
-                {"stage": "measure", "status": "new",
-                 "note": "the gate trusts declared frame hashes; "
-                 "re-rendering and comparing frames is the "
-                 "seek_gates G1/G2/G3 job"},
-                {"stage": "hash", "status": "new",
-                 "note": "the gate trusts declared closure "
-                 "hashes; hashing the inputs itself is not in "
-                 "the Pen yet"}]}
+    return _gate_coverage(
+        DETERMINISM_GUARANTEES,
+        [('closure', 'covered', 'every input that can change a pixel is in the content-hashed closure with a SHA-256 per input and for the whole closure'),
+        ('seed', 'covered', 'every random draw is seeded from the declared seed; no unseeded draws'),
+        ('clock', 'covered', 'time comes from a rational frame clock (frame index / fps)'),
+        ('repeat', 'covered', 'two renders of the same closure produced identical SHA-256 frame hashes'),
+        ('env', 'covered', 'the render environment is pinned with every tool version recorded'),
+        ('stale', 'covered', "the render's closure hash matches the current inputs"),
+        ('measure', 'new', 'the gate trusts declared frame hashes; re-rendering and comparing frames is the seek_gates G1/G2/G3 job'),
+        ('hash', 'new', 'the gate trusts declared closure hashes; hashing the inputs itself is not in the Pen yet')])
 
 
 # --- segment-duration sync gate (explainer-video model, from scratch) ------
@@ -8084,39 +7942,16 @@ def segment_sync_coverage():
     re-measured — measuring is the film_audio / film_render
     job) and it does not render the scene (the done signal is
     declared, not observed)."""
-    return {"total": len(SEGMENT_SYNC_GUARANTEES),
-            "enforced": len(SEGMENT_SYNC_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in SEGMENT_SYNC_GUARANTEES],
-            "pipeline": [
-                {"stage": "segments", "status": "covered",
-                 "note": "every narration segment is declared "
-                 "with a name and a positive duration"},
-                {"stage": "total", "status": "covered",
-                 "note": "the declared segment durations sum "
-                 "to the measured audio duration within 0.10 s"},
-                {"stage": "measured", "status": "covered",
-                 "note": "every segment carries a measured "
-                 "duration matching its declared duration "
-                 "within 0.05 s"},
-                {"stage": "coverage", "status": "covered",
-                 "note": "segments cover the whole audio with "
-                 "no gaps and no overlaps, from 0 to the audio "
-                 "end"},
-                {"stage": "done", "status": "covered",
-                 "note": "the scene signalled done and its "
-                 "last frame reaches the audio end"},
-                {"stage": "accepted", "status": "covered",
-                 "note": "a finding is waived only with its "
-                 "exact code and a reason"},
-                {"stage": "measure", "status": "new",
-                 "note": "the gate trusts declared durations; "
-                 "measuring the audio and the segments is the "
-                 "film_audio / film_render job"},
-                {"stage": "observe", "status": "new",
-                 "note": "the gate trusts the declared done "
-                 "signal; observing the scene finish is not in "
-                 "the Pen yet"}]}
+    return _gate_coverage(
+        SEGMENT_SYNC_GUARANTEES,
+        [('segments', 'covered', 'every narration segment is declared with a name and a positive duration'),
+        ('total', 'covered', 'the declared segment durations sum to the measured audio duration within 0.10 s'),
+        ('measured', 'covered', 'every segment carries a measured duration matching its declared duration within 0.05 s'),
+        ('coverage', 'covered', 'segments cover the whole audio with no gaps and no overlaps, from 0 to the audio end'),
+        ('done', 'covered', 'the scene signalled done and its last frame reaches the audio end'),
+        ('accepted', 'covered', 'a finding is waived only with its exact code and a reason'),
+        ('measure', 'new', 'the gate trusts declared durations; measuring the audio and the segments is the film_audio / film_render job'),
+        ('observe', 'new', 'the gate trusts the declared done signal; observing the scene finish is not in the Pen yet')])
 
 
 # --- two-gate approval gate (ai-explainer-videos model, from scratch) --------
@@ -8493,42 +8328,16 @@ def two_gate_approval_coverage():
     observed) and it does not render or measure heights itself
     (the heights are declared, not re-measured — measuring is
     the film_render job)."""
-    return {"total": len(TWO_GATE_APPROVAL_GUARANTEES),
-            "enforced": len(TWO_GATE_APPROVAL_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in TWO_GATE_APPROVAL_GUARANTEES],
-            "pipeline": [
-                {"stage": "intent", "status": "covered",
-                 "note": "an intent record exists and is "
-                 "approved by a named human before any render "
-                 "starts"},
-                {"stage": "preview", "status": "covered",
-                 "note": "a 720p preview render exists and "
-                 "carries a recorded human verdict"},
-                {"stage": "resolution", "status": "covered",
-                 "note": "the final render is 720p unless "
-                 "1080p was justified in writing"},
-                {"stage": "verdict", "status": "covered",
-                 "note": "a rejected preview never proceeds to "
-                 "a final render, and a changes-requested "
-                 "preview is re-rendered with every requested "
-                 "change addressed"},
-                {"stage": "order", "status": "covered",
-                 "note": "approvals happen in order: the intent "
-                 "is approved before the first render, the "
-                 "preview verdict comes before the final "
-                 "render"},
-                {"stage": "accepted", "status": "covered",
-                 "note": "a finding is waived only with its "
-                 "exact code and a reason"},
-                {"stage": "watch", "status": "new",
-                 "note": "the gate trusts the declared verdict; "
-                 "verifying a human actually watched the "
-                 "preview is not in the Pen yet"},
-                {"stage": "measure", "status": "new",
-                 "note": "the gate trusts declared heights; "
-                 "measuring the renders is the film_render "
-                 "job"}]}
+    return _gate_coverage(
+        TWO_GATE_APPROVAL_GUARANTEES,
+        [('intent', 'covered', 'an intent record exists and is approved by a named human before any render starts'),
+        ('preview', 'covered', 'a 720p preview render exists and carries a recorded human verdict'),
+        ('resolution', 'covered', 'the final render is 720p unless 1080p was justified in writing'),
+        ('verdict', 'covered', 'a rejected preview never proceeds to a final render, and a changes-requested preview is re-rendered with every requested change addressed'),
+        ('order', 'covered', 'approvals happen in order: the intent is approved before the first render, the preview verdict comes before the final render'),
+        ('accepted', 'covered', 'a finding is waived only with its exact code and a reason'),
+        ('watch', 'new', 'the gate trusts the declared verdict; verifying a human actually watched the preview is not in the Pen yet'),
+        ('measure', 'new', 'the gate trusts declared heights; measuring the renders is the film_render job')])
 
 
 SEEK_T_GUARANTEES = (
@@ -8993,41 +8802,16 @@ def seek_t_contract_coverage():
     flash_audit job) and it does not scan the scene source
     itself (the forbidden-source list is declared from a scan,
     not produced by the gate)."""
-    return {"total": len(SEEK_T_GUARANTEES),
-            "enforced": len(SEEK_T_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in SEEK_T_GUARANTEES],
-            "pipeline": [
-                {"stage": "pure", "status": "covered",
-                 "note": "the scene is a pure function of "
-                 "time: seek(a, b, a) returns identical "
-                 "pixels"},
-                {"stage": "seeded", "status": "covered",
-                 "note": "every random draw is seeded from the "
-                 "declared seed and the scene source carries no "
-                 "forbidden time or state source"},
-                {"stage": "pops", "status": "covered",
-                 "note": "no frame-diff spike or single-frame "
-                 "flash above the threshold except at a "
-                 "declared cut"},
-                {"stage": "loop", "status": "covered",
-                 "note": "a looping scene's seam matches in "
-                 "position AND velocity"},
-                {"stage": "ready", "status": "covered",
-                 "note": "fonts and assets are loaded before "
-                 "the first frame"},
-                {"stage": "frames", "status": "covered",
-                 "note": "fps is declared, the frame count "
-                 "equals duration x fps, and every declared "
-                 "time lies inside the scene"},
-                {"stage": "measure", "status": "new",
-                 "note": "the gate trusts declared diffs, seam "
-                 "and flash measurements; measuring pixels is "
-                 "the seek_gates / loop_seam / flash_audit job"},
-                {"stage": "scan", "status": "new",
-                 "note": "the gate trusts the declared "
-                 "forbidden-source list; scanning the scene "
-                 "source is the author's job"}]}
+    return _gate_coverage(
+        SEEK_T_GUARANTEES,
+        [('pure', 'covered', 'the scene is a pure function of time: seek(a, b, a) returns identical pixels'),
+        ('seeded', 'covered', 'every random draw is seeded from the declared seed and the scene source carries no forbidden time or state source'),
+        ('pops', 'covered', 'no frame-diff spike or single-frame flash above the threshold except at a declared cut'),
+        ('loop', 'covered', "a looping scene's seam matches in position AND velocity"),
+        ('ready', 'covered', 'fonts and assets are loaded before the first frame'),
+        ('frames', 'covered', 'fps is declared, the frame count equals duration x fps, and every declared time lies inside the scene'),
+        ('measure', 'new', 'the gate trusts declared diffs, seam and flash measurements; measuring pixels is the seek_gates / loop_seam / flash_audit job'),
+        ('scan', 'new', "the gate trusts the declared forbidden-source list; scanning the scene source is the author's job")])
 
 
 # --- cartoon timing gate (animeStudio model, 2026-12-09) -------------------
@@ -9518,40 +9302,16 @@ def cartoon_timing_coverage():
     the rendered frames is the probe/render job) and it does
     not draw anything (the poses, smears and moving holds are
     the motion-tracks / film_motion job)."""
-    return {"total": len(CARTOON_TIMING_GUARANTEES),
-            "enforced": len(CARTOON_TIMING_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in CARTOON_TIMING_GUARANTEES],
-            "pipeline": [
-                {"stage": "grid", "status": "covered",
-                 "note": "a timing grid is declared with fps, "
-                 "duration and a frame count equal to duration "
-                 "x fps"},
-                {"stage": "keys", "status": "covered",
-                 "note": "every key pose time lands on a grid "
-                 "step"},
-                {"stage": "holds", "status": "covered",
-                 "note": "every hold lasts a whole number of "
-                 "grid steps and at least one step"},
-                {"stage": "smears", "status": "covered",
-                 "note": "every smear lasts exactly one step "
-                 "and sits strictly between two keys"},
-                {"stage": "spacing", "status": "covered",
-                 "note": "every consecutive key pair declares "
-                 "a spacing with a valid ease"},
-                {"stage": "anticipation", "status": "covered",
-                 "note": "every move travelling at least 0.4 "
-                 "of the frame declares an anticipation beat"},
-                {"stage": "measure", "status": "new",
-                 "note": "the gate trusts declared key, hold, "
-                 "smear and spacing times; measuring when a "
-                 "pose actually changes on the rendered frames "
-                 "is the probe/render job"},
-                {"stage": "draw", "status": "new",
-                 "note": "the gate checks the timing contract "
-                 "only; drawing the poses, smears and moving "
-                 "holds is the motion-tracks / film_motion "
-                 "job"}]}
+    return _gate_coverage(
+        CARTOON_TIMING_GUARANTEES,
+        [('grid', 'covered', 'a timing grid is declared with fps, duration and a frame count equal to duration x fps'),
+        ('keys', 'covered', 'every key pose time lands on a grid step'),
+        ('holds', 'covered', 'every hold lasts a whole number of grid steps and at least one step'),
+        ('smears', 'covered', 'every smear lasts exactly one step and sits strictly between two keys'),
+        ('spacing', 'covered', 'every consecutive key pair declares a spacing with a valid ease'),
+        ('anticipation', 'covered', 'every move travelling at least 0.4 of the frame declares an anticipation beat'),
+        ('measure', 'new', 'the gate trusts declared key, hold, smear and spacing times; measuring when a pose actually changes on the rendered frames is the probe/render job'),
+        ('draw', 'new', 'the gate checks the timing contract only; drawing the poses, smears and moving holds is the motion-tracks / film_motion job')])
 
 
 # --- lip-sync gate (Keshin2D vowel-driven lip-sync model, 2026-12-09) ---
@@ -10174,38 +9934,16 @@ def lip_sync_coverage():
     vowels from audio is the aligner / wave_align job) and
     it does not draw anything (the mouth shapes and blinks
     are the characters_v23 / film_motion job)."""
-    return {"total": len(LIP_SYNC_GUARANTEES),
-            "enforced": len(LIP_SYNC_GUARANTEES),
-            "guarantees": [g[0] for g in LIP_SYNC_GUARANTEES],
-            "pipeline": [
-                {"stage": "visemes", "status": "covered",
-                 "note": "every mouth segment uses a declared "
-                 "viseme and the track covers the whole scene "
-                 "with no gaps or overlaps"},
-                {"stage": "vowel_match", "status": "covered",
-                 "note": "the mouth shape over each spoken "
-                 "vowel matches that vowel (a open, e/i wide, "
-                 "o/u round)"},
-                {"stage": "boundaries", "status": "covered",
-                 "note": "every mouth-shape change lands on a "
-                 "phoneme boundary"},
-                {"stage": "silence", "status": "covered",
-                 "note": "the mouth is closed during silence"},
-                {"stage": "hold", "status": "covered",
-                 "note": "no single mouth shape is held past "
-                 "the frozen-mouth limit"},
-                {"stage": "blink", "status": "covered",
-                 "note": "every blink is a short closed-eye "
-                 "morph, spaced from the next blink"},
-                {"stage": "measure", "status": "new",
-                 "note": "the gate trusts declared vowel and "
-                 "mouth times; recognising vowels from audio "
-                 "is the aligner / wave_align job"},
-                {"stage": "draw", "status": "new",
-                 "note": "the gate checks the lip-sync "
-                 "contract only; drawing the mouth shapes and "
-                 "blinks is the characters_v23 / film_motion "
-                 "job"}]}
+    return _gate_coverage(
+        LIP_SYNC_GUARANTEES,
+        [('visemes', 'covered', 'every mouth segment uses a declared viseme and the track covers the whole scene with no gaps or overlaps'),
+        ('vowel_match', 'covered', 'the mouth shape over each spoken vowel matches that vowel (a open, e/i wide, o/u round)'),
+        ('boundaries', 'covered', 'every mouth-shape change lands on a phoneme boundary'),
+        ('silence', 'covered', 'the mouth is closed during silence'),
+        ('hold', 'covered', 'no single mouth shape is held past the frozen-mouth limit'),
+        ('blink', 'covered', 'every blink is a short closed-eye morph, spaced from the next blink'),
+        ('measure', 'new', 'the gate trusts declared vowel and mouth times; recognising vowels from audio is the aligner / wave_align job'),
+        ('draw', 'new', 'the gate checks the lip-sync contract only; drawing the mouth shapes and blinks is the characters_v23 / film_motion job')])
 
 
 # --- expression-sheet gate (PachiPakuGen model, 2026-12-09) ----------------
@@ -10723,39 +10461,16 @@ def expression_sheet_coverage():
     film_character / characters_v23 job) and it does not draw
     anything (drawing the seven sheets is the film_character
     / characters_v23 job)."""
-    return {"total": len(EXPRESSION_SHEET_GUARANTEES),
-            "enforced": len(EXPRESSION_SHEET_GUARANTEES),
-            "guarantees": [g[0] for g in EXPRESSION_SHEET_GUARANTEES],
-            "pipeline": [
-                {"stage": "complete", "status": "covered",
-                 "note": "all seven sheets are present, each "
-                 "once, with no unknown sheet"},
-                {"stage": "aligned", "status": "covered",
-                 "note": "the eye and mouth anchors sit at the "
-                 "same place on every sheet"},
-                {"stage": "distinct", "status": "covered",
-                 "note": "every vowel mouth differs from the "
-                 "closed mouth and from every other vowel "
-                 "mouth"},
-                {"stage": "vowel_shape", "status": "covered",
-                 "note": "each vowel mouth falls inside its "
-                 "vowel's (open, width) box and the closed "
-                 "mouth is shut"},
-                {"stage": "blink", "status": "covered",
-                 "note": "the eyes-closed sheet's eyes are "
-                 "shut and every other sheet's eyes are open"},
-                {"stage": "coverage", "status": "covered",
-                 "note": "every vowel the track needs has a "
-                 "sheet and every sheet is used"},
-                {"stage": "measure", "status": "new",
-                 "note": "the gate trusts declared sheet "
-                 "measurements; measuring mouth geometry from "
-                 "artwork is the film_character / "
-                 "characters_v23 job"},
-                {"stage": "draw", "status": "new",
-                 "note": "the gate checks the expression-sheet "
-                 "contract only; drawing the seven sheets is "
-                 "the film_character / characters_v23 job"}]}
+    return _gate_coverage(
+        EXPRESSION_SHEET_GUARANTEES,
+        [('complete', 'covered', 'all seven sheets are present, each once, with no unknown sheet'),
+        ('aligned', 'covered', 'the eye and mouth anchors sit at the same place on every sheet'),
+        ('distinct', 'covered', 'every vowel mouth differs from the closed mouth and from every other vowel mouth'),
+        ('vowel_shape', 'covered', "each vowel mouth falls inside its vowel's (open, width) box and the closed mouth is shut"),
+        ('blink', 'covered', "the eyes-closed sheet's eyes are shut and every other sheet's eyes are open"),
+        ('coverage', 'covered', 'every vowel the track needs has a sheet and every sheet is used'),
+        ('measure', 'new', 'the gate trusts declared sheet measurements; measuring mouth geometry from artwork is the film_character / characters_v23 job'),
+        ('draw', 'new', 'the gate checks the expression-sheet contract only; drawing the seven sheets is the film_character / characters_v23 job')])
 
 
 # --- avatar-package gate (PuruPuruPNGTuber model, 2026-12-10) --------------
@@ -11298,38 +11013,16 @@ def avatar_package_coverage():
     film_character / delivery job) and it does not draw
     anything (drawing the avatar from the package is the
     film_character / characters_v23 job)."""
-    return {"total": len(AVATAR_PACKAGE_GUARANTEES),
-            "enforced": len(AVATAR_PACKAGE_GUARANTEES),
-            "guarantees": [g[0] for g in AVATAR_PACKAGE_GUARANTEES],
-            "pipeline": [
-                {"stage": "manifest", "status": "covered",
-                 "note": "the package declares a name, a "
-                 "supported version and the purupuru format"},
-                {"stage": "expressions", "status": "covered",
-                 "note": "all six expression PNGs are present, "
-                 "each once, with no unknown expression"},
-                {"stage": "canvas", "status": "covered",
-                 "note": "every PNG shares the declared "
-                 "canvas size"},
-                {"stage": "hair", "status": "covered",
-                 "note": "front-hair and back-hair are present "
-                 "with files declared"},
-                {"stage": "settings", "status": "covered",
-                 "note": "every face landmark is declared "
-                 "inside the canvas and in face order"},
-                {"stage": "coverage", "status": "covered",
-                 "note": "every declared expression is used, "
-                 "every used expression is declared, and the "
-                 "package references no file outside itself"},
-                {"stage": "measure", "status": "new",
-                 "note": "the gate trusts declared package "
-                 "measurements; reading PNG dimensions and "
-                 "pixels is the film_character / delivery job"},
-                {"stage": "draw", "status": "new",
-                 "note": "the gate checks the avatar-package "
-                 "contract only; drawing the avatar from the "
-                 "package is the film_character / "
-                 "characters_v23 job"}]}
+    return _gate_coverage(
+        AVATAR_PACKAGE_GUARANTEES,
+        [('manifest', 'covered', 'the package declares a name, a supported version and the purupuru format'),
+        ('expressions', 'covered', 'all six expression PNGs are present, each once, with no unknown expression'),
+        ('canvas', 'covered', 'every PNG shares the declared canvas size'),
+        ('hair', 'covered', 'front-hair and back-hair are present with files declared'),
+        ('settings', 'covered', 'every face landmark is declared inside the canvas and in face order'),
+        ('coverage', 'covered', 'every declared expression is used, every used expression is declared, and the package references no file outside itself'),
+        ('measure', 'new', 'the gate trusts declared package measurements; reading PNG dimensions and pixels is the film_character / delivery job'),
+        ('draw', 'new', 'the gate checks the avatar-package contract only; drawing the avatar from the package is the film_character / characters_v23 job')])
 
 
 # --- viseme-track gate (OpenFaceFX model, 2026-12-10) ----------------------
@@ -11774,39 +11467,16 @@ def viseme_track_coverage():
     film_audio job) and it does not animate anything
     (turning a track into a moving mouth is the
     film_character / characters_v23 job)."""
-    return {"total": len(VISEME_TRACK_GUARANTEES),
-            "enforced": len(VISEME_TRACK_GUARANTEES),
-            "guarantees": [g[0] for g in VISEME_TRACK_GUARANTEES],
-            "pipeline": [
-                {"stage": "vocabulary", "status": "covered",
-                 "note": "every channel names one of the "
-                 "fifteen Oculus/Meta visemes, each once"},
-                {"stage": "range", "status": "covered",
-                 "note": "every weight is in 0..1 and every "
-                 "time inside the scene"},
-                {"stage": "ordered", "status": "covered",
-                 "note": "the keyframes on every channel run "
-                 "in strictly increasing time"},
-                {"stage": "coverage", "status": "covered",
-                 "note": "the track declares its film, "
-                 "character and duration, has at least one "
-                 "channel, and every channel spans the whole "
-                 "scene"},
-                {"stage": "coarticulation", "status": "covered",
-                 "note": "no channel jumps faster than the "
-                 "Cohen-Massaro slope limit"},
-                {"stage": "sparse", "status": "covered",
-                 "note": "no keyframe is redundant by RDP "
-                 "thinning"},
-                {"stage": "measure", "status": "new",
-                 "note": "the gate trusts declared track "
-                 "measurements; aligning audio to phonemes is "
-                 "the film_audio job"},
-                {"stage": "animate", "status": "new",
-                 "note": "the gate checks the viseme-track "
-                 "contract only; turning a track into a moving "
-                 "mouth is the film_character / characters_v23 "
-                 "job"}]}
+    return _gate_coverage(
+        VISEME_TRACK_GUARANTEES,
+        [('vocabulary', 'covered', 'every channel names one of the fifteen Oculus/Meta visemes, each once'),
+        ('range', 'covered', 'every weight is in 0..1 and every time inside the scene'),
+        ('ordered', 'covered', 'the keyframes on every channel run in strictly increasing time'),
+        ('coverage', 'covered', 'the track declares its film, character and duration, has at least one channel, and every channel spans the whole scene'),
+        ('coarticulation', 'covered', 'no channel jumps faster than the Cohen-Massaro slope limit'),
+        ('sparse', 'covered', 'no keyframe is redundant by RDP thinning'),
+        ('measure', 'new', 'the gate trusts declared track measurements; aligning audio to phonemes is the film_audio job'),
+        ('animate', 'new', 'the gate checks the viseme-track contract only; turning a track into a moving mouth is the film_character / characters_v23 job')])
 
 
 # --- project-bible gate (universal-ai-film model) -------------------------
@@ -12384,40 +12054,16 @@ def project_bible_coverage():
     a stage is the film_pipeline job) and it does not draw
     anything (turning a shot into frames is the film_pipeline
     / film_character job)."""
-    return {"total": len(PROJECT_BIBLE_GUARANTEES),
-            "enforced": len(PROJECT_BIBLE_GUARANTEES),
-            "guarantees": [g[0] for g in PROJECT_BIBLE_GUARANTEES],
-            "pipeline": [
-                {"stage": "journey", "status": "covered",
-                 "note": "the film declares all nine stages, "
-                 "in order, each once, with a valid status"},
-                {"stage": "approvals", "status": "covered",
-                 "note": "the screenplay, Visual Bible and "
-                 "storyboard are approved separately, never "
-                 "all three at once, and nothing generates "
-                 "before all three approvals"},
-                {"stage": "anchors", "status": "covered",
-                 "note": "every character and location "
-                 "declares a real anchor"},
-                {"stage": "shots", "status": "covered",
-                 "note": "every shot has a unique id naming a "
-                 "declared character and location"},
-                {"stage": "continuity", "status": "covered",
-                 "note": "every continuity decision names a "
-                 "declared shot, every open issue names a "
-                 "shot, and the Bible declares the next safe "
-                 "step"},
-                {"stage": "checkpoint", "status": "covered",
-                 "note": "a copyable checkpoint resumes the "
-                 "project in another chat or agent"},
-                {"stage": "run", "status": "new",
-                 "note": "the gate trusts declared journey "
-                 "evidence; running a stage is the "
-                 "film_pipeline job"},
-                {"stage": "draw", "status": "new",
-                 "note": "the gate checks the project-bible "
-                 "contract only; turning a shot into frames "
-                 "is the film_pipeline / film_character job"}]}
+    return _gate_coverage(
+        PROJECT_BIBLE_GUARANTEES,
+        [('journey', 'covered', 'the film declares all nine stages, in order, each once, with a valid status'),
+        ('approvals', 'covered', 'the screenplay, Visual Bible and storyboard are approved separately, never all three at once, and nothing generates before all three approvals'),
+        ('anchors', 'covered', 'every character and location declares a real anchor'),
+        ('shots', 'covered', 'every shot has a unique id naming a declared character and location'),
+        ('continuity', 'covered', 'every continuity decision names a declared shot, every open issue names a shot, and the Bible declares the next safe step'),
+        ('checkpoint', 'covered', 'a copyable checkpoint resumes the project in another chat or agent'),
+        ('run', 'new', 'the gate trusts declared journey evidence; running a stage is the film_pipeline job'),
+        ('draw', 'new', 'the gate checks the project-bible contract only; turning a shot into frames is the film_pipeline / film_character job')])
 
 
 # --- audio-health gate (soundcraft model) ------------------------------
@@ -12872,37 +12518,16 @@ def audio_health_coverage():
     measurements — measuring a real render is the film_audio
     job) and it does not draw anything (turning a mix into
     frames is the film_pipeline / film_audio job)."""
-    return {"total": len(AUDIO_HEALTH_GUARANTEES),
-            "enforced": len(AUDIO_HEALTH_GUARANTEES),
-            "guarantees": [g[0] for g in AUDIO_HEALTH_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "the film and mix are declared with a "
-                 "real duration, sample rate and channel count"},
-                {"stage": "loudness", "status": "covered",
-                 "note": "integrated loudness sits in the -16 "
-                 "to -14 LUFS publish band"},
-                {"stage": "peak", "status": "covered",
-                 "note": "true peak stays at or below -1.5 dBTP "
-                 "and no sample clips"},
-                {"stage": "clean", "status": "covered",
-                 "note": "no DC offset and no long silence "
-                 "inside the mix"},
-                {"stage": "balance", "status": "covered",
-                 "note": "stereo channels stay balanced within "
-                 "3 dB"},
-                {"stage": "bounce", "status": "covered",
-                 "note": "the bounce matches the mix loudness "
-                 "within 0.5 LU and its own peak stays in "
-                 "bounds"},
-                {"stage": "measure", "status": "new",
-                 "note": "the gate trusts declared measurements; "
-                 "measuring a real render is the film_audio "
-                 "job"},
-                {"stage": "draw", "status": "new",
-                 "note": "the gate checks the audio-health "
-                 "contract only; turning a mix into frames is "
-                 "the film_pipeline / film_audio job"}]}
+    return _gate_coverage(
+        AUDIO_HEALTH_GUARANTEES,
+        [('declared', 'covered', 'the film and mix are declared with a real duration, sample rate and channel count'),
+        ('loudness', 'covered', 'integrated loudness sits in the -16 to -14 LUFS publish band'),
+        ('peak', 'covered', 'true peak stays at or below -1.5 dBTP and no sample clips'),
+        ('clean', 'covered', 'no DC offset and no long silence inside the mix'),
+        ('balance', 'covered', 'stereo channels stay balanced within 3 dB'),
+        ('bounce', 'covered', 'the bounce matches the mix loudness within 0.5 LU and its own peak stays in bounds'),
+        ('measure', 'new', 'the gate trusts declared measurements; measuring a real render is the film_audio job'),
+        ('draw', 'new', 'the gate checks the audio-health contract only; turning a mix into frames is the film_pipeline / film_audio job')])
 
 
 
@@ -13397,39 +13022,16 @@ def word_alignment_coverage():
     the dua pipeline's Whisper timings) and it does not
     draw anything (turning word timings into frames is the
     film_typography / film_word_timeline job)."""
-    return {"total": len(WORD_ALIGNMENT_GUARANTEES),
-            "enforced": len(WORD_ALIGNMENT_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in WORD_ALIGNMENT_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "the film, transcript, audio "
-                 "duration, language and aligner are "
-                 "declared"},
-                {"stage": "coverage", "status": "covered",
-                 "note": "every transcript word is aligned "
-                 "exactly once, in order, with the same "
-                 "text"},
-                {"stage": "ordered", "status": "covered",
-                 "note": "every token sits inside the audio "
-                 "and never overlaps its neighbour"},
-                {"stage": "confidence", "status": "covered",
-                 "note": "every token carries a confidence "
-                 "and the mean clears the publish line"},
-                {"stage": "gaps", "status": "covered",
-                 "note": "no silence gap inside the speech "
-                 "runs long"},
-                {"stage": "span", "status": "covered",
-                 "note": "the speech span covers the audio, "
-                 "not one corner"},
-                {"stage": "align", "status": "new",
-                 "note": "the gate trusts declared tokens; "
-                 "running a speech model is the aligner's "
-                 "job"},
-                {"stage": "draw", "status": "new",
-                 "note": "the gate checks the word-alignment "
-                 "contract only; turning timings into "
-                 "frames is the film_typography job"}]}
+    return _gate_coverage(
+        WORD_ALIGNMENT_GUARANTEES,
+        [('declared', 'covered', 'the film, transcript, audio duration, language and aligner are declared'),
+        ('coverage', 'covered', 'every transcript word is aligned exactly once, in order, with the same text'),
+        ('ordered', 'covered', 'every token sits inside the audio and never overlaps its neighbour'),
+        ('confidence', 'covered', 'every token carries a confidence and the mean clears the publish line'),
+        ('gaps', 'covered', 'no silence gap inside the speech runs long'),
+        ('span', 'covered', 'the speech span covers the audio, not one corner'),
+        ('align', 'new', "the gate trusts declared tokens; running a speech model is the aligner's job"),
+        ('draw', 'new', 'the gate checks the word-alignment contract only; turning timings into frames is the film_typography job')])
 
 
 # --- loudnorm-job gate (ffmpeg-normalize model, from scratch) --------
@@ -13962,34 +13564,16 @@ def loudnorm_job_coverage():
     the re-measured output and the status. It does not run
     loudnorm (film_audio / audio_v25 do) and it does not
     judge mix health (audio_health does)."""
-    return {"total": len(LOUDNORM_JOB_GUARANTEES),
-            "enforced": len(LOUDNORM_JOB_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in LOUDNORM_JOB_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, source and EBU R128 target "
-                 "declared"},
-                {"stage": "measured", "status": "covered",
-                 "note": "first-pass input_i/tp/lra/thresh "
-                 "recorded"},
-                {"stage": "decision", "status": "covered",
-                 "note": "skip only at target, linear only "
-                 "when the peak stays in bounds"},
-                {"stage": "gain", "status": "covered",
-                 "note": "gain is target minus measured"},
-                {"stage": "output", "status": "covered",
-                 "note": "shipped output re-measured on "
-                 "target, or a proven skip"},
-                {"stage": "status", "status": "covered",
-                 "note": "status matches the mode"},
-                {"stage": "run", "status": "new",
-                 "note": "the gate trusts the job record; "
-                 "running loudnorm is film_audio / "
-                 "audio_v25"},
-                {"stage": "health", "status": "new",
-                 "note": "mix health (clipping, DC, "
-                 "silence, balance) is audio_health"}]}
+    return _gate_coverage(
+        LOUDNORM_JOB_GUARANTEES,
+        [('declared', 'covered', 'film, source and EBU R128 target declared'),
+        ('measured', 'covered', 'first-pass input_i/tp/lra/thresh recorded'),
+        ('decision', 'covered', 'skip only at target, linear only when the peak stays in bounds'),
+        ('gain', 'covered', 'gain is target minus measured'),
+        ('output', 'covered', 'shipped output re-measured on target, or a proven skip'),
+        ('status', 'covered', 'status matches the mode'),
+        ('run', 'new', 'the gate trusts the job record; running loudnorm is film_audio / audio_v25'),
+        ('health', 'new', 'mix health (clipping, DC, silence, balance) is audio_health')])
 
 
 # --- tiled-upscale gate (Real-ESRGAN model, from scratch) -------
@@ -14397,34 +13981,16 @@ def tiled_upscale_coverage():
     upscale looks good — only that the job record proves
     the frame was covered, seamed invisibly and shipped
     at the promised size."""
-    return {"total": len(TILED_UPSCALE_GUARANTEES),
-            "enforced": len(TILED_UPSCALE_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in TILED_UPSCALE_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, source frame and model "
-                 "declared"},
-                {"stage": "geometry", "status": "covered",
-                 "note": "output is exactly source x scale"},
-                {"stage": "tiling", "status": "covered",
-                 "note": "measured tiles = ceil-division "
-                 "count"},
-                {"stage": "overlap", "status": "covered",
-                 "note": "tile_pad present, under half "
-                 "the tile"},
-                {"stage": "seams", "status": "covered",
-                 "note": "seam measured against whole-frame "
-                 "upscale"},
-                {"stage": "output", "status": "covered",
-                 "note": "no uncovered pixels, job "
-                 "completed"},
-                {"stage": "run", "status": "new",
-                 "note": "the gate trusts the job record; "
-                 "running a model is the upscaler's job"},
-                {"stage": "look", "status": "new",
-                 "note": "whether the upscale looks good "
-                 "is a human / critic call"}]}
+    return _gate_coverage(
+        TILED_UPSCALE_GUARANTEES,
+        [('declared', 'covered', 'film, source frame and model declared'),
+        ('geometry', 'covered', 'output is exactly source x scale'),
+        ('tiling', 'covered', 'measured tiles = ceil-division count'),
+        ('overlap', 'covered', 'tile_pad present, under half the tile'),
+        ('seams', 'covered', 'seam measured against whole-frame upscale'),
+        ('output', 'covered', 'no uncovered pixels, job completed'),
+        ('run', 'new', "the gate trusts the job record; running a model is the upscaler's job"),
+        ('look', 'new', 'whether the upscale looks good is a human / critic call')])
 
 
 # --- palette gate (color-analysis-tool model, from scratch) -------
@@ -14820,29 +14386,16 @@ def palette_coverage():
     extract a palette from an image and it does not judge
     whether the palette is beautiful — only that it is
     distinct, readable and actually used."""
-    return {"total": len(PALETTE_GUARANTEES),
-            "enforced": len(PALETTE_GUARANTEES),
-            "guarantees": [g[0] for g in PALETTE_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and palette declared"},
-                {"stage": "roles", "status": "covered",
-                 "note": "background/text/accent present"},
-                {"stage": "shares", "status": "covered",
-                 "note": "shares positive, sum to 1"},
-                {"stage": "distinct", "status": "covered",
-                 "note": "closest OKLab pair measured"},
-                {"stage": "contrast", "status": "covered",
-                 "note": "WCAG text/accent contrast + "
-                 "lightness spread"},
-                {"stage": "measured", "status": "covered",
-                 "note": "frame shares vs declared shares"},
-                {"stage": "extract", "status": "new",
-                 "note": "extracting a palette from an image "
-                 "is the analyser's job"},
-                {"stage": "taste", "status": "new",
-                 "note": "whether it is beautiful is a human "
-                 "/ critic call"}]}
+    return _gate_coverage(
+        PALETTE_GUARANTEES,
+        [('declared', 'covered', 'film and palette declared'),
+        ('roles', 'covered', 'background/text/accent present'),
+        ('shares', 'covered', 'shares positive, sum to 1'),
+        ('distinct', 'covered', 'closest OKLab pair measured'),
+        ('contrast', 'covered', 'WCAG text/accent contrast + lightness spread'),
+        ('measured', 'covered', 'frame shares vs declared shares'),
+        ('extract', 'new', "extracting a palette from an image is the analyser's job"),
+        ('taste', 'new', 'whether it is beautiful is a human / critic call')])
 
 
 # --- panorama stitch gate (stitching model, from scratch) -------
@@ -15289,28 +14842,16 @@ def stitch_coverage():
     geometry itself and judges the measured seam errors.
     It does not detect features, estimate homographies or
     blend pixels — that is the stitcher's job."""
-    return {"total": len(STITCH_GUARANTEES),
-            "enforced": len(STITCH_GUARANTEES),
-            "guarantees": [g[0] for g in STITCH_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and panorama declared"},
-                {"stage": "sources", "status": "covered",
-                 "note": "2+ named sources inside the plate"},
-                {"stage": "overlap", "status": "covered",
-                 "note": "consecutive overlap computed"},
-                {"stage": "alignment", "status": "covered",
-                 "note": "reprojection error judged"},
-                {"stage": "seams", "status": "covered",
-                 "note": "seam difference + blend width judged"},
-                {"stage": "output", "status": "covered",
-                 "note": "exact union coverage + job status"},
-                {"stage": "align", "status": "new",
-                 "note": "feature matching / homography is "
-                 "the stitcher's job"},
-                {"stage": "blend", "status": "new",
-                 "note": "pixel blending is the stitcher's "
-                 "job"}]}
+    return _gate_coverage(
+        STITCH_GUARANTEES,
+        [('declared', 'covered', 'film and panorama declared'),
+        ('sources', 'covered', '2+ named sources inside the plate'),
+        ('overlap', 'covered', 'consecutive overlap computed'),
+        ('alignment', 'covered', 'reprojection error judged'),
+        ('seams', 'covered', 'seam difference + blend width judged'),
+        ('output', 'covered', 'exact union coverage + job status'),
+        ('align', 'new', "feature matching / homography is the stitcher's job"),
+        ('blend', 'new', "pixel blending is the stitcher's job")])
 
 
 # --- SVG export gate (svgo model, from scratch) ----------------
@@ -15716,28 +15257,16 @@ def svg_export_coverage():
     before/after records and judges the measured render
     difference. It does not run the optimiser or render
     the SVG — that is the exporter's job."""
-    return {"total": len(SVG_EXPORT_GUARANTEES),
-            "enforced": len(SVG_EXPORT_GUARANTEES),
-            "guarantees": [g[0] for g in SVG_EXPORT_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, SVG and viewBox declared"},
-                {"stage": "plugins", "status": "covered",
-                 "note": "named once, unknown/risky warn"},
-                {"stage": "savings", "status": "covered",
-                 "note": "savings fraction computed"},
-                {"stage": "preserved", "status": "covered",
-                 "note": "viewBox/ids/texts/elements judged"},
-                {"stage": "fidelity", "status": "covered",
-                 "note": "rendered difference judged"},
-                {"stage": "output", "status": "covered",
-                 "note": "job status judged"},
-                {"stage": "optimise", "status": "new",
-                 "note": "running plugins is the "
-                 "optimiser's job"},
-                {"stage": "render", "status": "new",
-                 "note": "rendering before/after is the "
-                 "exporter's job"}]}
+    return _gate_coverage(
+        SVG_EXPORT_GUARANTEES,
+        [('declared', 'covered', 'film, SVG and viewBox declared'),
+        ('plugins', 'covered', 'named once, unknown/risky warn'),
+        ('savings', 'covered', 'savings fraction computed'),
+        ('preserved', 'covered', 'viewBox/ids/texts/elements judged'),
+        ('fidelity', 'covered', 'rendered difference judged'),
+        ('output', 'covered', 'job status judged'),
+        ('optimise', 'new', "running plugins is the optimiser's job"),
+        ('render', 'new', "rendering before/after is the exporter's job")])
 
 
 # --- Texture atlas gate (PyTexturePacker model, from scratch) --------
@@ -16211,27 +15740,16 @@ def texture_atlas_coverage():
     """The six texture-atlas guarantees, all enforced, plus
     the honest pipeline coverage: texture_atlas_pack really
     packs (MaxRects), and the gate judges the result."""
-    return {"total": len(TEXTURE_ATLAS_GUARANTEES),
-            "enforced": len(TEXTURE_ATLAS_GUARANTEES),
-            "guarantees": [g[0] for g in TEXTURE_ATLAS_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, atlas, padding declared"},
-                {"stage": "placed", "status": "covered",
-                 "note": "every sprite exactly once"},
-                {"stage": "geometry", "status": "covered",
-                 "note": "sizes and rotation judged"},
-                {"stage": "separation", "status": "covered",
-                 "note": "bounds, overlap, padding judged"},
-                {"stage": "efficiency", "status": "covered",
-                 "note": "occupancy + POT judged"},
-                {"stage": "output", "status": "covered",
-                 "note": "job status judged"},
-                {"stage": "pack", "status": "covered",
-                 "note": "texture_atlas_pack packs for real"},
-                {"stage": "render", "status": "new",
-                 "note": "blitting pixels is the exporter's "
-                 "job"}]}
+    return _gate_coverage(
+        TEXTURE_ATLAS_GUARANTEES,
+        [('declared', 'covered', 'film, atlas, padding declared'),
+        ('placed', 'covered', 'every sprite exactly once'),
+        ('geometry', 'covered', 'sizes and rotation judged'),
+        ('separation', 'covered', 'bounds, overlap, padding judged'),
+        ('efficiency', 'covered', 'occupancy + POT judged'),
+        ('output', 'covered', 'job status judged'),
+        ('pack', 'covered', 'texture_atlas_pack packs for real'),
+        ('render', 'new', "blitting pixels is the exporter's job")])
 
 
 # --- ARAP deform gate (as-rigid-as-possible model, from scratch) -----
@@ -16770,27 +16288,16 @@ def arap_coverage():
     """The six ARAP guarantees, all enforced, plus the honest
     pipeline coverage: arap_deform really solves (local/global
     ARAP), and the gate judges the result."""
-    return {"total": len(ARAP_GUARANTEES),
-            "enforced": len(ARAP_GUARANTEES),
-            "guarantees": [g[0] for g in ARAP_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and mesh declared"},
-                {"stage": "mesh", "status": "covered",
-                 "note": "triangulation judged"},
-                {"stage": "handles", "status": "covered",
-                 "note": "pins honoured exactly"},
-                {"stage": "rigidity", "status": "covered",
-                 "note": "edge strain measured"},
-                {"stage": "topology", "status": "covered",
-                 "note": "flips and area judged"},
-                {"stage": "output", "status": "covered",
-                 "note": "solve status judged"},
-                {"stage": "solve", "status": "covered",
-                 "note": "arap_deform solves for real"},
-                {"stage": "render", "status": "new",
-                 "note": "texturing the mesh is the "
-                 "renderer's job"}]}
+    return _gate_coverage(
+        ARAP_GUARANTEES,
+        [('declared', 'covered', 'film and mesh declared'),
+        ('mesh', 'covered', 'triangulation judged'),
+        ('handles', 'covered', 'pins honoured exactly'),
+        ('rigidity', 'covered', 'edge strain measured'),
+        ('topology', 'covered', 'flips and area judged'),
+        ('output', 'covered', 'solve status judged'),
+        ('solve', 'covered', 'arap_deform solves for real'),
+        ('render', 'new', "texturing the mesh is the renderer's job")])
 
 
 # --- shape morph gate (flubber model, from scratch) ------------------
@@ -17235,27 +16742,16 @@ def morph_coverage():
     """The six morph guarantees, all enforced, plus the honest
     pipeline coverage: morph_shapes really morphs (resample +
     align + ease), and the gate judges the frames."""
-    return {"total": len(MORPH_GUARANTEES),
-            "enforced": len(MORPH_GUARANTEES),
-            "guarantees": [g[0] for g in MORPH_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and morph declared"},
-                {"stage": "shapes", "status": "covered",
-                 "note": "endpoint polygons judged"},
-                {"stage": "frames", "status": "covered",
-                 "note": "frame set judged"},
-                {"stage": "endpoints", "status": "covered",
-                 "note": "landing measured vs resampled shapes"},
-                {"stage": "topology", "status": "covered",
-                 "note": "crossings and area judged"},
-                {"stage": "output", "status": "covered",
-                 "note": "travel and status judged"},
-                {"stage": "morph", "status": "covered",
-                 "note": "morph_shapes morphs for real"},
-                {"stage": "render", "status": "new",
-                 "note": "filling the outline is the "
-                 "renderer's job"}]}
+    return _gate_coverage(
+        MORPH_GUARANTEES,
+        [('declared', 'covered', 'film and morph declared'),
+        ('shapes', 'covered', 'endpoint polygons judged'),
+        ('frames', 'covered', 'frame set judged'),
+        ('endpoints', 'covered', 'landing measured vs resampled shapes'),
+        ('topology', 'covered', 'crossings and area judged'),
+        ('output', 'covered', 'travel and status judged'),
+        ('morph', 'covered', 'morph_shapes morphs for real'),
+        ('render', 'new', "filling the outline is the renderer's job")])
 
 
 
@@ -17620,27 +17116,16 @@ def shot_sheet_coverage():
     honest pipeline coverage: shot_sheet_plan (film_pipeline)
     compiles the sheet, shot_sheet_schedule expands it to
     frames, and this gate judges the measured render."""
-    return {"total": len(SHOT_SHEET_GUARANTEES),
-            "enforced": len(SHOT_SHEET_GUARANTEES),
-            "guarantees": [g[0] for g in SHOT_SHEET_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and logline declared"},
-                {"stage": "runtime", "status": "covered",
-                 "note": "allowed total, contiguous tiling"},
-                {"stage": "hero", "status": "covered",
-                 "note": "exactly one sakuga shot"},
-                {"stage": "palette", "status": "covered",
-                 "note": "rendered hexes inside the sheet"},
-                {"stage": "drawings", "status": "covered",
-                 "note": "non-hero drawing budget measured"},
-                {"stage": "output", "status": "covered",
-                 "note": "dialogue verbatim, job completed"},
-                {"stage": "schedule", "status": "covered",
-                 "note": "shot_sheet_schedule expands frames"},
-                {"stage": "render", "status": "new",
-                 "note": "drawing the frames is the "
-                 "renderer's job"}]}
+    return _gate_coverage(
+        SHOT_SHEET_GUARANTEES,
+        [('declared', 'covered', 'film and logline declared'),
+        ('runtime', 'covered', 'allowed total, contiguous tiling'),
+        ('hero', 'covered', 'exactly one sakuga shot'),
+        ('palette', 'covered', 'rendered hexes inside the sheet'),
+        ('drawings', 'covered', 'non-hero drawing budget measured'),
+        ('output', 'covered', 'dialogue verbatim, job completed'),
+        ('schedule', 'covered', 'shot_sheet_schedule expands frames'),
+        ('render', 'new', "drawing the frames is the renderer's job")])
 
 
 
@@ -18043,28 +17528,16 @@ def sprite_manifest_coverage():
     honest pipeline coverage: texture_atlas_pack packs,
     sprite_manifest_compile builds the player manifest, this
     gate judges it against the measured atlas."""
-    return {"total": len(SPRITE_MANIFEST_GUARANTEES),
-            "enforced": len(SPRITE_MANIFEST_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in SPRITE_MANIFEST_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and atlas image declared"},
-                {"stage": "frames", "status": "covered",
-                 "note": "rects inside, non-overlapping"},
-                {"stage": "animations", "status": "covered",
-                 "note": "refs real, frames used"},
-                {"stage": "timing", "status": "covered",
-                 "note": "fps and totals honest"},
-                {"stage": "pivot", "status": "covered",
-                 "note": "pivot drift measured per animation"},
-                {"stage": "output", "status": "covered",
-                 "note": "measured image/frames match"},
-                {"stage": "compile", "status": "covered",
-                 "note": "sprite_manifest_compile timelines"},
-                {"stage": "render", "status": "new",
-                 "note": "playing the atlas is the "
-                         "player's job"}]}
+    return _gate_coverage(
+        SPRITE_MANIFEST_GUARANTEES,
+        [('declared', 'covered', 'film and atlas image declared'),
+        ('frames', 'covered', 'rects inside, non-overlapping'),
+        ('animations', 'covered', 'refs real, frames used'),
+        ('timing', 'covered', 'fps and totals honest'),
+        ('pivot', 'covered', 'pivot drift measured per animation'),
+        ('output', 'covered', 'measured image/frames match'),
+        ('compile', 'covered', 'sprite_manifest_compile timelines'),
+        ('render', 'new', "playing the atlas is the player's job")])
 
 
 
@@ -18499,27 +17972,16 @@ def font_qa_coverage():
     """The six font-QA guarantees, all enforced, plus honest
     pipeline coverage: font_qa_probe measures the real font,
     this gate judges it against the exact texts."""
-    return {"total": len(FONT_QA_GUARANTEES),
-            "enforced": len(FONT_QA_GUARANTEES),
-            "guarantees": [g[0] for g in FONT_QA_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and font declared"},
-                {"stage": "coverage", "status": "covered",
-                 "note": "required codepoints measured"},
-                {"stage": "shaping", "status": "covered",
-                 "note": "init/medi/fina + liga judged"},
-                {"stage": "marks", "status": "covered",
-                 "note": "mark/mkmk vs tashkeel in text"},
-                {"stage": "metrics", "status": "covered",
-                 "note": "upem/glyphs/cmap sanity"},
-                {"stage": "output", "status": "covered",
-                 "note": "family match, job completed"},
-                {"stage": "probe", "status": "covered",
-                 "note": "font_qa_probe reads sfnt/cmap"},
-                {"stage": "render", "status": "new",
-                 "note": "setting the type is the "
-                         "renderer's job"}]}
+    return _gate_coverage(
+        FONT_QA_GUARANTEES,
+        [('declared', 'covered', 'film and font declared'),
+        ('coverage', 'covered', 'required codepoints measured'),
+        ('shaping', 'covered', 'init/medi/fina + liga judged'),
+        ('marks', 'covered', 'mark/mkmk vs tashkeel in text'),
+        ('metrics', 'covered', 'upem/glyphs/cmap sanity'),
+        ('output', 'covered', 'family match, job completed'),
+        ('probe', 'covered', 'font_qa_probe reads sfnt/cmap'),
+        ('render', 'new', "setting the type is the renderer's job")])
 
 
 
@@ -18886,27 +18348,16 @@ def caption_qa_coverage():
     """The six caption-QA guarantees, all enforced, plus
     honest pipeline coverage: caption_qa_parse measures the
     real file, this gate judges it against the transcript."""
-    return {"total": len(CAPTION_QA_GUARANTEES),
-            "enforced": len(CAPTION_QA_GUARANTEES),
-            "guarantees": [g[0] for g in CAPTION_QA_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and source declared"},
-                {"stage": "timing", "status": "covered",
-                 "note": "order/overlap/film-end judged"},
-                {"stage": "reading", "status": "covered",
-                 "note": "cps and durations measured"},
-                {"stage": "layout", "status": "covered",
-                 "note": "lines and length bounded"},
-                {"stage": "verbatim", "status": "covered",
-                 "note": "exact transcript match"},
-                {"stage": "output", "status": "covered",
-                 "note": "parse errors, job completed"},
-                {"stage": "parse", "status": "covered",
-                 "note": "caption_qa_parse reads srt/vtt"},
-                {"stage": "render", "status": "new",
-                 "note": "burning captions in is the "
-                         "renderer's job"}]}
+    return _gate_coverage(
+        CAPTION_QA_GUARANTEES,
+        [('declared', 'covered', 'film and source declared'),
+        ('timing', 'covered', 'order/overlap/film-end judged'),
+        ('reading', 'covered', 'cps and durations measured'),
+        ('layout', 'covered', 'lines and length bounded'),
+        ('verbatim', 'covered', 'exact transcript match'),
+        ('output', 'covered', 'parse errors, job completed'),
+        ('parse', 'covered', 'caption_qa_parse reads srt/vtt'),
+        ('render', 'new', "burning captions in is the renderer's job")])
 
 
 # --- Arabic spelling margin gate (tinyfix-ar model, from scratch) ---
@@ -19269,27 +18720,16 @@ def arabic_spell_coverage():
     """The six spelling-margin guarantees, all enforced, plus
     honest pipeline coverage: arabic_spell_fix really corrects
     against the lexicon, this gate judges every swap."""
-    return {"total": len(ARABIC_SPELL_GUARANTEES),
-            "enforced": len(ARABIC_SPELL_GUARANTEES),
-            "guarantees": [g[0] for g in ARABIC_SPELL_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, text, lexicon declared"},
-                {"stage": "margin", "status": "covered",
-                 "note": "swap only past calibrated margin"},
-                {"stage": "protected", "status": "covered",
-                 "note": "dialect/name words untouched"},
-                {"stage": "budget", "status": "covered",
-                 "note": "changed share bounded"},
-                {"stage": "faithful", "status": "covered",
-                 "note": "no unlisted change in output"},
-                {"stage": "output", "status": "covered",
-                 "note": "uncertain words reported"},
-                {"stage": "correct", "status": "covered",
-                 "note": "arabic_spell_fix weighted edits"},
-                {"stage": "lexicon", "status": "new",
-                 "note": "a full MSA lexicon is data the "
-                         "owner supplies"}]}
+    return _gate_coverage(
+        ARABIC_SPELL_GUARANTEES,
+        [('declared', 'covered', 'film, text, lexicon declared'),
+        ('margin', 'covered', 'swap only past calibrated margin'),
+        ('protected', 'covered', 'dialect/name words untouched'),
+        ('budget', 'covered', 'changed share bounded'),
+        ('faithful', 'covered', 'no unlisted change in output'),
+        ('output', 'covered', 'uncertain words reported'),
+        ('correct', 'covered', 'arabic_spell_fix weighted edits'),
+        ('lexicon', 'new', 'a full MSA lexicon is data the owner supplies')])
 
 
 # --- Grade-to-LUT gate (scenario-video-color-grade model) ---
@@ -19752,26 +19192,16 @@ def grade_lut_coverage():
     honest pipeline coverage: grade_lut_compile bakes the
     .cube, grade_lut_apply/measure prove it on a still, this
     gate judges the result before any frame renders."""
-    return {"total": len(GRADE_LUT_GUARANTEES),
-            "enforced": len(GRADE_LUT_GUARANTEES),
-            "guarantees": [g[0] for g in GRADE_LUT_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, look, still declared"},
-                {"stage": "recipe", "status": "covered",
-                 "note": "knobs and CDL in sane ranges"},
-                {"stage": "lattice", "status": "covered",
-                 "note": "size^3 entries, cube re-parsed"},
-                {"stage": "fidelity", "status": "covered",
-                 "note": "apply error vs direct grade"},
-                {"stage": "safety", "status": "covered",
-                 "note": "clipping + monotonic greys"},
-                {"stage": "output", "status": "covered",
-                 "note": "sha256 pinned, job completed"},
-                {"stage": "bake", "status": "covered",
-                 "note": "grade_lut_compile writes .cube"},
-                {"stage": "apply", "status": "new",
-                 "note": "ffmpeg lut3d applies it per frame"}]}
+    return _gate_coverage(
+        GRADE_LUT_GUARANTEES,
+        [('declared', 'covered', 'film, look, still declared'),
+        ('recipe', 'covered', 'knobs and CDL in sane ranges'),
+        ('lattice', 'covered', 'size^3 entries, cube re-parsed'),
+        ('fidelity', 'covered', 'apply error vs direct grade'),
+        ('safety', 'covered', 'clipping + monotonic greys'),
+        ('output', 'covered', 'sha256 pinned, job completed'),
+        ('bake', 'covered', 'grade_lut_compile writes .cube'),
+        ('apply', 'new', 'ffmpeg lut3d applies it per frame')])
 
 
 # --- Auto-grade gate (fullgrade model) ---
@@ -20159,26 +19589,16 @@ def auto_grade_coverage():
     honest pipeline coverage: auto_grade_measure reads the
     still, auto_grade_correct solves + re-measures, this gate
     judges it, grade_lut_compile bakes the recipe."""
-    return {"total": len(AUTO_GRADE_GUARANTEES),
-            "enforced": len(AUTO_GRADE_GUARANTEES),
-            "guarantees": [g[0] for g in AUTO_GRADE_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and still declared"},
-                {"stage": "measured", "status": "covered",
-                 "note": "shades-of-grey illuminant + luma"},
-                {"stage": "correction", "status": "covered",
-                 "note": "gains/EV/contrast/saturation solved"},
-                {"stage": "neutrality", "status": "covered",
-                 "note": "cast re-measured after correction"},
-                {"stage": "exposure", "status": "covered",
-                 "note": "median + clipping re-measured"},
-                {"stage": "output", "status": "covered",
-                 "note": "recipe sha256 pinned"},
-                {"stage": "bake", "status": "covered",
-                 "note": "recipe feeds grade_lut_compile"},
-                {"stage": "look", "status": "new",
-                 "note": "creative look stays the owner's"}]}
+    return _gate_coverage(
+        AUTO_GRADE_GUARANTEES,
+        [('declared', 'covered', 'film and still declared'),
+        ('measured', 'covered', 'shades-of-grey illuminant + luma'),
+        ('correction', 'covered', 'gains/EV/contrast/saturation solved'),
+        ('neutrality', 'covered', 'cast re-measured after correction'),
+        ('exposure', 'covered', 'median + clipping re-measured'),
+        ('output', 'covered', 'recipe sha256 pinned'),
+        ('bake', 'covered', 'recipe feeds grade_lut_compile'),
+        ('look', 'new', "creative look stays the owner's")])
 
 
 # --- Word-caption round-trip gate (lattifai-captions model) ---
@@ -20507,24 +19927,15 @@ def word_caption_text(plan):
 def word_caption_coverage():
     """The six word-caption guarantees, all enforced, plus
     honest pipeline coverage."""
-    return {"total": len(WORD_CAPTION_GUARANTEES),
-            "enforced": len(WORD_CAPTION_GUARANTEES),
-            "guarantees": [g[0] for g in WORD_CAPTION_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and timings declared"},
-                {"stage": "words", "status": "covered",
-                 "note": "karaoke_cues groups real timings"},
-                {"stage": "cues", "status": "covered",
-                 "note": "cue size/duration/reading speed"},
-                {"stage": "timing", "status": "covered",
-                 "note": "word duration bounds"},
-                {"stage": "roundtrip", "status": "covered",
-                 "note": "VTT re-parsed, drift + verbatim"},
-                {"stage": "output", "status": "covered",
-                 "note": "VTT sha256 pinned"},
-                {"stage": "render", "status": "new",
-                 "note": "player highlight stays downstream"}]}
+    return _gate_coverage(
+        WORD_CAPTION_GUARANTEES,
+        [('declared', 'covered', 'film and timings declared'),
+        ('words', 'covered', 'karaoke_cues groups real timings'),
+        ('cues', 'covered', 'cue size/duration/reading speed'),
+        ('timing', 'covered', 'word duration bounds'),
+        ('roundtrip', 'covered', 'VTT re-parsed, drift + verbatim'),
+        ('output', 'covered', 'VTT sha256 pinned'),
+        ('render', 'new', 'player highlight stays downstream')])
 
 
 # --- Voice-activity gate (voxprep model) ---
@@ -20844,24 +20255,15 @@ def vad_text(plan):
 def vad_coverage():
     """The six VAD guarantees, all enforced, plus honest
     pipeline coverage."""
-    return {"total": len(VAD_GUARANTEES),
-            "enforced": len(VAD_GUARANTEES),
-            "guarantees": [g[0] for g in VAD_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and audio declared"},
-                {"stage": "segments", "status": "covered",
-                 "note": "adaptive-threshold frame VAD"},
-                {"stage": "coverage", "status": "covered",
-                 "note": "speech ratio and gap bounds"},
-                {"stage": "bounds", "status": "covered",
-                 "note": "ordered, inside, min length"},
-                {"stage": "levels", "status": "covered",
-                 "note": "peak and noise-floor honesty"},
-                {"stage": "output", "status": "covered",
-                 "note": "segment sha256 pinned"},
-                {"stage": "cut", "status": "new",
-                 "note": "ffmpeg cutting stays downstream"}]}
+    return _gate_coverage(
+        VAD_GUARANTEES,
+        [('declared', 'covered', 'film and audio declared'),
+        ('segments', 'covered', 'adaptive-threshold frame VAD'),
+        ('coverage', 'covered', 'speech ratio and gap bounds'),
+        ('bounds', 'covered', 'ordered, inside, min length'),
+        ('levels', 'covered', 'peak and noise-floor honesty'),
+        ('output', 'covered', 'segment sha256 pinned'),
+        ('cut', 'new', 'ffmpeg cutting stays downstream')])
 
 
 # --- Lyric-anchor gate (lyrics-transcriber model) ---
@@ -21267,25 +20669,15 @@ def lyric_anchor_text(plan):
 def lyric_anchor_coverage():
     """The six lyric-anchor guarantees, all enforced, plus
     honest pipeline coverage."""
-    return {"total": len(LYRIC_ANCHOR_GUARANTEES),
-            "enforced": len(LYRIC_ANCHOR_GUARANTEES),
-            "guarantees": [g[0] for g in
-                           LYRIC_ANCHOR_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and known words declared"},
-                {"stage": "anchors", "status": "covered",
-                 "note": "sequence alignment to ASR timings"},
-                {"stage": "coverage", "status": "covered",
-                 "note": "unanchored-run bounds"},
-                {"stage": "timing", "status": "covered",
-                 "note": "ordered, inside, sane lengths"},
-                {"stage": "verbatim", "status": "covered",
-                 "note": "owner words, never ASR mishearings"},
-                {"stage": "output", "status": "covered",
-                 "note": "timing sha256 pinned"},
-                {"stage": "caption", "status": "covered",
-                 "note": "feeds word_caption_compile"}]}
+    return _gate_coverage(
+        LYRIC_ANCHOR_GUARANTEES,
+        [('declared', 'covered', 'film and known words declared'),
+        ('anchors', 'covered', 'sequence alignment to ASR timings'),
+        ('coverage', 'covered', 'unanchored-run bounds'),
+        ('timing', 'covered', 'ordered, inside, sane lengths'),
+        ('verbatim', 'covered', 'owner words, never ASR mishearings'),
+        ('output', 'covered', 'timing sha256 pinned'),
+        ('caption', 'covered', 'feeds word_caption_compile')])
 
 
 # --- Text-on-path gate (text_on_path lead model) ---
@@ -21586,24 +20978,15 @@ def text_path_text(plan):
 
 def text_path_coverage():
     """The six text-on-path guarantees, all enforced."""
-    return {"total": len(TEXT_PATH_GUARANTEES),
-            "enforced": len(TEXT_PATH_GUARANTEES),
-            "guarantees": [g[0] for g in TEXT_PATH_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, words and path declared"},
-                {"stage": "fit", "status": "covered",
-                 "note": "arc-length fit, overflow measured"},
-                {"stage": "spacing", "status": "covered",
-                 "note": "no overlap, coverage bound"},
-                {"stage": "angle", "status": "covered",
-                 "note": "tangent and turn bounds"},
-                {"stage": "verbatim", "status": "covered",
-                 "note": "whole words, shaping intact"},
-                {"stage": "output", "status": "covered",
-                 "note": "placement sha256 pinned"},
-                {"stage": "render", "status": "new",
-                 "note": "rotated word sprites downstream"}]}
+    return _gate_coverage(
+        TEXT_PATH_GUARANTEES,
+        [('declared', 'covered', 'film, words and path declared'),
+        ('fit', 'covered', 'arc-length fit, overflow measured'),
+        ('spacing', 'covered', 'no overlap, coverage bound'),
+        ('angle', 'covered', 'tangent and turn bounds'),
+        ('verbatim', 'covered', 'whole words, shaping intact'),
+        ('output', 'covered', 'placement sha256 pinned'),
+        ('render', 'new', 'rotated word sprites downstream')])
 
 
 # --- Kinetic-text gate (kinetic_text lead model) ---
@@ -21931,24 +21314,15 @@ def kinetic_text_text(plan):
 
 def kinetic_text_coverage():
     """The six kinetic-text guarantees, all enforced."""
-    return {"total": len(KINETIC_TEXT_GUARANTEES),
-            "enforced": len(KINETIC_TEXT_GUARANTEES),
-            "guarantees": [g[0] for g in KINETIC_TEXT_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, words and timings declared"},
-                {"stage": "timing", "status": "covered",
-                 "note": "ordered transcript word timings"},
-                {"stage": "shaped", "status": "covered",
-                 "note": "whole words, joining intact"},
-                {"stage": "motion", "status": "covered",
-                 "note": "per-frame jump bounds measured"},
-                {"stage": "emphasis", "status": "covered",
-                 "note": "active word scale, then settle"},
-                {"stage": "output", "status": "covered",
-                 "note": "frame sampling sha256 pinned"},
-                {"stage": "render", "status": "new",
-                 "note": "word sprites composited downstream"}]}
+    return _gate_coverage(
+        KINETIC_TEXT_GUARANTEES,
+        [('declared', 'covered', 'film, words and timings declared'),
+        ('timing', 'covered', 'ordered transcript word timings'),
+        ('shaped', 'covered', 'whole words, joining intact'),
+        ('motion', 'covered', 'per-frame jump bounds measured'),
+        ('emphasis', 'covered', 'active word scale, then settle'),
+        ('output', 'covered', 'frame sampling sha256 pinned'),
+        ('render', 'new', 'word sprites composited downstream')])
 
 
 # --- Arabic fold gate (arabic_text_kit lead model) ---
@@ -22350,25 +21724,15 @@ def arabic_fold_text(plan):
 
 def arabic_fold_coverage():
     """The six Arabic-fold guarantees, all enforced."""
-    return {"total": len(ARABIC_FOLD_GUARANTEES),
-            "enforced": len(ARABIC_FOLD_GUARANTEES),
-            "guarantees": [g[0] for g in ARABIC_FOLD_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, text and query declared"},
-                {"stage": "fold", "status": "covered",
-                 "note": "switchable rules, presentation "
-                         "forms blocked"},
-                {"stage": "offsets", "status": "covered",
-                 "note": "offset map tiles and round-trips"},
-                {"stage": "search", "status": "covered",
-                 "note": "spans fold back to the query"},
-                {"stage": "verbatim", "status": "covered",
-                 "note": "display is the original only"},
-                {"stage": "output", "status": "covered",
-                 "note": "fold sha256 pinned"},
-                {"stage": "highlight", "status": "new",
-                 "note": "span highlight in caption QA"}]}
+    return _gate_coverage(
+        ARABIC_FOLD_GUARANTEES,
+        [('declared', 'covered', 'film, text and query declared'),
+        ('fold', 'covered', 'switchable rules, presentation forms blocked'),
+        ('offsets', 'covered', 'offset map tiles and round-trips'),
+        ('search', 'covered', 'spans fold back to the query'),
+        ('verbatim', 'covered', 'display is the original only'),
+        ('output', 'covered', 'fold sha256 pinned'),
+        ('highlight', 'new', 'span highlight in caption QA')])
 
 
 # --- Penfill hatch gate (penfill lead model) ---
@@ -22925,24 +22289,15 @@ def penfill_text(plan):
 
 def penfill_coverage():
     """The six penfill guarantees, all enforced."""
-    return {"total": len(PENFILL_GUARANTEES),
-            "enforced": len(PENFILL_GUARANTEES),
-            "guarantees": [g[0] for g in PENFILL_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and polygon declared"},
-                {"stage": "geometry", "status": "covered",
-                 "note": "simple outline, real area"},
-                {"stage": "params", "status": "covered",
-                 "note": "spacing/angle/stroke in range"},
-                {"stage": "segments", "status": "covered",
-                 "note": "even-odd clipped, boustrophedon"},
-                {"stage": "containment", "status": "covered",
-                 "note": "endpoints/midpoints inside"},
-                {"stage": "output", "status": "covered",
-                 "note": "ink coverage, sha256 pinned"},
-                {"stage": "crosshatch", "status": "new",
-                 "note": "second pass at +90 degrees"}]}
+    return _gate_coverage(
+        PENFILL_GUARANTEES,
+        [('declared', 'covered', 'film and polygon declared'),
+        ('geometry', 'covered', 'simple outline, real area'),
+        ('params', 'covered', 'spacing/angle/stroke in range'),
+        ('segments', 'covered', 'even-odd clipped, boustrophedon'),
+        ('containment', 'covered', 'endpoints/midpoints inside'),
+        ('output', 'covered', 'ink coverage, sha256 pinned'),
+        ('crosshatch', 'new', 'second pass at +90 degrees')])
 
 
 # --- Wordcaps editable-caption gate (wordcaps model) ---
@@ -23395,24 +22750,15 @@ def wordcaps_coverage():
     caption_doc_build freezes the editable intermediate,
     caption_doc_apply audits edits, word_caption_compile
     recompiles, this gate judges coverage + fidelity."""
-    return {"total": len(WORDCAPS_GUARANTEES),
-            "enforced": len(WORDCAPS_GUARANTEES),
-            "guarantees": [g[0] for g in WORDCAPS_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and timing source declared"},
-                {"stage": "document", "status": "covered",
-                 "note": "stable-id editable intermediate"},
-                {"stage": "edits", "status": "covered",
-                 "note": "field-level audit, nothing silent"},
-                {"stage": "coverage", "status": "covered",
-                 "note": "uncovered speech measured vs VAD"},
-                {"stage": "render", "status": "covered",
-                 "note": "VTT recompiled verbatim, drift tiny"},
-                {"stage": "output", "status": "covered",
-                 "note": "doc+audit+VTT sha256 pinned"},
-                {"stage": "burn-in", "status": "new",
-                 "note": "animated burn-in stays downstream"}]}
+    return _gate_coverage(
+        WORDCAPS_GUARANTEES,
+        [('declared', 'covered', 'film and timing source declared'),
+        ('document', 'covered', 'stable-id editable intermediate'),
+        ('edits', 'covered', 'field-level audit, nothing silent'),
+        ('coverage', 'covered', 'uncovered speech measured vs VAD'),
+        ('render', 'covered', 'VTT recompiled verbatim, drift tiny'),
+        ('output', 'covered', 'doc+audit+VTT sha256 pinned'),
+        ('burn-in', 'new', 'animated burn-in stays downstream')])
 
 
 
@@ -23850,23 +23196,14 @@ def rawi_coverage():
     speech_runtime_compile resolves jobs to requests, this
     gate judges licence/dialect/disclosure; running the
     weights themselves stays with the local runtime."""
-    return {"total": len(RAWI_GUARANTEES),
-            "enforced": len(RAWI_GUARANTEES),
-            "guarantees": [g[0] for g in RAWI_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and runtime declared"},
-                {"stage": "pinned", "status": "covered",
-                 "note": "revision+sha256+size per model"},
-                {"stage": "licence", "status": "covered",
-                 "note": "copyleft isolated, restricted "
-                         "refused"},
-                {"stage": "dialect", "status": "covered",
-                 "note": "task+dialect match per job"},
-                {"stage": "disclosure", "status": "covered",
-                 "note": "synthetic voice disclosed"},
-                {"stage": "output", "status": "covered",
-                 "note": "requests re-derived, sha pinned"}]}
+    return _gate_coverage(
+        RAWI_GUARANTEES,
+        [('declared', 'covered', 'film and runtime declared'),
+        ('pinned', 'covered', 'revision+sha256+size per model'),
+        ('licence', 'covered', 'copyleft isolated, restricted refused'),
+        ('dialect', 'covered', 'task+dialect match per job'),
+        ('disclosure', 'covered', 'synthetic voice disclosed'),
+        ('output', 'covered', 'requests re-derived, sha pinned')])
 
 
 
@@ -24295,22 +23632,14 @@ def fontstack_coverage():
     font, font_stack_resolve assigns clusters, this gate
     judges tofu/clusters/shaping/budget; shaping and
     rendering the runs stays with the renderer."""
-    return {"total": len(FONTSTACK_GUARANTEES),
-            "enforced": len(FONTSTACK_GUARANTEES),
-            "guarantees": [g[0] for g in FONTSTACK_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and ordered stack declared"},
-                {"stage": "coverage", "status": "covered",
-                 "note": "every cluster covered, zero tofu"},
-                {"stage": "clusters", "status": "covered",
-                 "note": "base+mark never split fonts"},
-                {"stage": "shaping", "status": "covered",
-                 "note": "Arabic runs keep init/medi/fina"},
-                {"stage": "budget", "status": "covered",
-                 "note": "fallback share bounded"},
-                {"stage": "output", "status": "covered",
-                 "note": "resolution re-derived, sha pinned"}]}
+    return _gate_coverage(
+        FONTSTACK_GUARANTEES,
+        [('declared', 'covered', 'film and ordered stack declared'),
+        ('coverage', 'covered', 'every cluster covered, zero tofu'),
+        ('clusters', 'covered', 'base+mark never split fonts'),
+        ('shaping', 'covered', 'Arabic runs keep init/medi/fina'),
+        ('budget', 'covered', 'fallback share bounded'),
+        ('output', 'covered', 'resolution re-derived, sha pinned')])
 
 
 # --- Phoneme-timing gate (tiny-voca-arabic model) ----------
@@ -24935,23 +24264,14 @@ def phoneme_coverage():
     times, this gate judges vocalisation/conversion/rate;
     synthesising audio stays with the voice backend and
     never replaces the reference dua audio."""
-    return {"total": len(PHONEME_GUARANTEES),
-            "enforced": len(PHONEME_GUARANTEES),
-            "guarantees": [g[0] for g in PHONEME_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, text, dialect declared"},
-                {"stage": "vocalised", "status": "covered",
-                 "note": "tashkeel measured, not guessed"},
-                {"stage": "converted", "status": "covered",
-                 "note": "sun/wasl/shadda/tanwin/madd rules"},
-                {"stage": "timing", "status": "covered",
-                 "note": "phoneme+word track, rate bounded"},
-                {"stage": "dialect", "status": "covered",
-                 "note": "MSA + Egyptian Cairene rules; "
-                         "other dialects block"},
-                {"stage": "output", "status": "covered",
-                 "note": "track re-derived, sha pinned"}]}
+    return _gate_coverage(
+        PHONEME_GUARANTEES,
+        [('declared', 'covered', 'film, text, dialect declared'),
+        ('vocalised', 'covered', 'tashkeel measured, not guessed'),
+        ('converted', 'covered', 'sun/wasl/shadda/tanwin/madd rules'),
+        ('timing', 'covered', 'phoneme+word track, rate bounded'),
+        ('dialect', 'covered', 'MSA + Egyptian Cairene rules; other dialects block'),
+        ('output', 'covered', 'track re-derived, sha pinned')])
 
 
 # --- Handtime never-overwrite gate (lyricseditor model) ---
@@ -25529,24 +24849,15 @@ def handtime_coverage():
     fresh auto timings around the hand blocks, this gate
     judges hand fidelity/edges/conflicts; resolving a
     conflict stays a human edit."""
-    return {"total": len(HANDTIME_GUARANTEES),
-            "enforced": len(HANDTIME_GUARANTEES),
-            "guarantees": [g[0] for g in HANDTIME_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, auto source, hand declared"},
-                {"stage": "hand_kept", "status": "covered",
-                 "note": "hand text/start/end identical"},
-                {"stage": "retimed", "status": "covered",
-                 "note": "auto applied to non-hand only"},
-                {"stage": "edges", "status": "covered",
-                 "note": "auto-edge trims, order clean"},
-                {"stage": "conflicts", "status": "covered",
-                 "note": "squeezed auto words reported"},
-                {"stage": "output", "status": "covered",
-                 "note": "merge re-derived, sha pinned"},
-                {"stage": "resolve", "status": "new",
-                 "note": "conflict resolution stays human"}]}
+    return _gate_coverage(
+        HANDTIME_GUARANTEES,
+        [('declared', 'covered', 'film, auto source, hand declared'),
+        ('hand_kept', 'covered', 'hand text/start/end identical'),
+        ('retimed', 'covered', 'auto applied to non-hand only'),
+        ('edges', 'covered', 'auto-edge trims, order clean'),
+        ('conflicts', 'covered', 'squeezed auto words reported'),
+        ('output', 'covered', 'merge re-derived, sha pinned'),
+        ('resolve', 'new', 'conflict resolution stays human')])
 
 
 # --- Codeswitch span gate (tiny-voca-neural-egyptian
@@ -26134,23 +25445,14 @@ def codeswitch_coverage():
     and times, this gate judges tiling/density/balance;
     singing the switch stays with the voice backend and
     never replaces the reference dua audio."""
-    return {"total": len(CODESWITCH_GUARANTEES),
-            "enforced": len(CODESWITCH_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in CODESWITCH_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, source, text, dialect"},
-                {"stage": "verbatim", "status": "covered",
-                 "note": "spans tile the input exactly"},
-                {"stage": "timing", "status": "covered",
-                 "note": "phoneme + grapheme + digit model"},
-                {"stage": "density", "status": "covered",
-                 "note": "switch count/density bounded"},
-                {"stage": "balance", "status": "covered",
-                 "note": "Arabic-first, vocalisation seen"},
-                {"stage": "output", "status": "covered",
-                 "note": "spans re-derived, sha pinned"}]}
+    return _gate_coverage(
+        CODESWITCH_GUARANTEES,
+        [('declared', 'covered', 'film, source, text, dialect'),
+        ('verbatim', 'covered', 'spans tile the input exactly'),
+        ('timing', 'covered', 'phoneme + grapheme + digit model'),
+        ('density', 'covered', 'switch count/density bounded'),
+        ('balance', 'covered', 'Arabic-first, vocalisation seen'),
+        ('output', 'covered', 'spans re-derived, sha pinned')])
 
 # --- Notation fidelity gate (scriptconv model) ----------
 # A phoneme track leaves the Pen for other tools in other
@@ -26663,24 +25965,14 @@ def notation_coverage():
     arabic/buckwalter/ipa/xsampa over the declared graph
     with measured fidelity; wider inventories (ARPABET,
     other scripts) stay outside until tabled."""
-    return {"total": len(NOTATION_GUARANTEES),
-            "enforced": len(NOTATION_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in NOTATION_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, source, text, notations"},
-                {"stage": "converted", "status": "covered",
-                 "note": "graph path re-derived"},
-                {"stage": "unknown", "status": "covered",
-                 "note": "listed, never invented"},
-                {"stage": "fidelity", "status": "covered",
-                 "note": "lossy measured, floor held"},
-                {"stage": "roundtrip",
-                 "status": "covered",
-                 "note": "reversible routes exact"},
-                {"stage": "output", "status": "covered",
-                 "note": "conversion re-derived, sha"}]}
+    return _gate_coverage(
+        NOTATION_GUARANTEES,
+        [('declared', 'covered', 'film, source, text, notations'),
+        ('converted', 'covered', 'graph path re-derived'),
+        ('unknown', 'covered', 'listed, never invented'),
+        ('fidelity', 'covered', 'lossy measured, floor held'),
+        ('roundtrip', 'covered', 'reversible routes exact'),
+        ('output', 'covered', 'conversion re-derived, sha')])
 
 
 
@@ -27248,23 +26540,14 @@ def cueseg_coverage():
     portrait/landscape params; alignment itself (which
     word is spoken when) stays with the timing source,
     never invented here."""
-    return {"total": len(CUESEG_GUARANTEES),
-            "enforced": len(CUESEG_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in CUESEG_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, source, words, params"},
-                {"stage": "segmented", "status": "covered",
-                 "note": "exact DP cheapest cut"},
-                {"stage": "readable", "status": "covered",
-                 "note": "lines/chars/cps capped"},
-                {"stage": "timing", "status": "covered",
-                 "note": "duration + gap honoured"},
-                {"stage": "verbatim", "status": "covered",
-                 "note": "words tile the input"},
-                {"stage": "output", "status": "covered",
-                 "note": "cues re-derived, sha"}]}
+    return _gate_coverage(
+        CUESEG_GUARANTEES,
+        [('declared', 'covered', 'film, source, words, params'),
+        ('segmented', 'covered', 'exact DP cheapest cut'),
+        ('readable', 'covered', 'lines/chars/cps capped'),
+        ('timing', 'covered', 'duration + gap honoured'),
+        ('verbatim', 'covered', 'words tile the input'),
+        ('output', 'covered', 'cues re-derived, sha')])
 
 
 # --- Confidence-gated tashkeel gate (diactag model) ------
@@ -27753,24 +27036,14 @@ def diactag_coverage():
     a diacritiser's proposals by confidence; producing
     the proposals (the model itself) stays outside the
     Pen, never invented here."""
-    return {"total": len(DIACTAG_GUARANTEES),
-            "enforced": len(DIACTAG_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in DIACTAG_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, source, text, proposals"},
-                {"stage": "gated", "status": "covered",
-                 "note": "threshold applied per word"},
-                {"stage": "hand", "status": "covered",
-                 "note": "hand words byte-identical"},
-                {"stage": "letters", "status": "covered",
-                 "note": "verbatim letters, canonical "
-                         "marks"},
-                {"stage": "abstain", "status": "covered",
-                 "note": "review list, share capped"},
-                {"stage": "output", "status": "covered",
-                 "note": "output re-derived, sha"}]}
+    return _gate_coverage(
+        DIACTAG_GUARANTEES,
+        [('declared', 'covered', 'film, source, text, proposals'),
+        ('gated', 'covered', 'threshold applied per word'),
+        ('hand', 'covered', 'hand words byte-identical'),
+        ('letters', 'covered', 'verbatim letters, canonical marks'),
+        ('abstain', 'covered', 'review list, share capped'),
+        ('output', 'covered', 'output re-derived, sha')])
 
 
 
@@ -28253,23 +27526,14 @@ def avsync_coverage():
     declared hit moments and measures offset/drift;
     detecting onsets and picture changes from media
     stays outside the Pen, never invented here."""
-    return {"total": len(AVSYNC_GUARANTEES),
-            "enforced": len(AVSYNC_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in AVSYNC_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, source, duration, events"},
-                {"stage": "pairs", "status": "covered",
-                 "note": "one-to-one nearest pairing"},
-                {"stage": "offset", "status": "covered",
-                 "note": "median + residual capped"},
-                {"stage": "drift", "status": "covered",
-                 "note": "least-squares ms/s capped"},
-                {"stage": "unmatched", "status": "covered",
-                 "note": "both sides counted, capped"},
-                {"stage": "output", "status": "covered",
-                 "note": "output re-derived, sha"}]}
+    return _gate_coverage(
+        AVSYNC_GUARANTEES,
+        [('declared', 'covered', 'film, source, duration, events'),
+        ('pairs', 'covered', 'one-to-one nearest pairing'),
+        ('offset', 'covered', 'median + residual capped'),
+        ('drift', 'covered', 'least-squares ms/s capped'),
+        ('unmatched', 'covered', 'both sides counted, capped'),
+        ('output', 'covered', 'output re-derived, sha')])
 
 
 # --- Folded-key dedupe gate (shamy-huruf model) ----------
@@ -28693,24 +27957,14 @@ def foldkey_coverage():
     groups and near-pairs a declared corpus; collecting
     the corpus and judging near pairs stays human work,
     never invented here."""
-    return {"total": len(FOLDKEY_GUARANTEES),
-            "enforced": len(FOLDKEY_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in FOLDKEY_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, source, items"},
-                {"stage": "keys", "status": "covered",
-                 "note": "folded key per item"},
-                {"stage": "duplicates",
-                 "status": "covered",
-                 "note": "exact-key groups, first wins"},
-                {"stage": "near", "status": "covered",
-                 "note": "Jaccard pairs surfaced"},
-                {"stage": "display", "status": "covered",
-                 "note": "original text byte-identical"},
-                {"stage": "output", "status": "covered",
-                 "note": "output re-derived, sha"}]}
+    return _gate_coverage(
+        FOLDKEY_GUARANTEES,
+        [('declared', 'covered', 'film, source, items'),
+        ('keys', 'covered', 'folded key per item'),
+        ('duplicates', 'covered', 'exact-key groups, first wins'),
+        ('near', 'covered', 'Jaccard pairs surfaced'),
+        ('display', 'covered', 'original text byte-identical'),
+        ('output', 'covered', 'output re-derived, sha')])
 
 
 # --- Shaping-oracle conformance gate (OneFont model) -----
@@ -29250,23 +28504,14 @@ def shapeoracle_coverage():
     honest pipeline coverage: shaping_oracle_measure
     structures and measures the real font; rendering the
     type and judging explained diffs stays human work."""
-    return {"total": len(SHAPEORACLE_GUARANTEES),
-            "enforced": len(SHAPEORACLE_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in SHAPEORACLE_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, source, font, cases"},
-                {"stage": "structure", "status": "covered",
-                 "note": "clusters/joining re-derived"},
-                {"stage": "coverage", "status": "covered",
-                 "note": "cmap missing + presentation"},
-                {"stage": "measure", "status": "covered",
-                 "note": "RAQM advance/ink/scale"},
-                {"stage": "diff", "status": "covered",
-                 "note": "candidate diffs need reasons"},
-                {"stage": "output", "status": "covered",
-                 "note": "output re-derived, sha"}]}
+    return _gate_coverage(
+        SHAPEORACLE_GUARANTEES,
+        [('declared', 'covered', 'film, source, font, cases'),
+        ('structure', 'covered', 'clusters/joining re-derived'),
+        ('coverage', 'covered', 'cmap missing + presentation'),
+        ('measure', 'covered', 'RAQM advance/ink/scale'),
+        ('diff', 'covered', 'candidate diffs need reasons'),
+        ('output', 'covered', 'output re-derived, sha')])
 
 
 # --- deterministic sketch gate (doodla model, from scratch) --------------
@@ -29765,23 +29010,14 @@ def doodla_coverage():
     pipeline coverage: sketch_render/proof draw and measure
     the real pixels; whether the sketch is beautiful stays
     human work."""
-    return {"total": len(DOODLA_GUARANTEES),
-            "enforced": len(DOODLA_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in DOODLA_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, source, props, seed, time"},
-                {"stage": "deterministic", "status": "covered",
-                 "note": "seeded jitter, byte-identical PNG"},
-                {"stage": "scale", "status": "covered",
-                 "note": "preview/final ink ratio ~4"},
-                {"stage": "facts", "status": "covered",
-                 "note": "ink/bbox/length re-derived"},
-                {"stage": "ink", "status": "covered",
-                 "note": "empty/flood/jitter checked"},
-                {"stage": "output", "status": "covered",
-                 "note": "output re-derived, sha"}]}
+    return _gate_coverage(
+        DOODLA_GUARANTEES,
+        [('declared', 'covered', 'film, source, props, seed, time'),
+        ('deterministic', 'covered', 'seeded jitter, byte-identical PNG'),
+        ('scale', 'covered', 'preview/final ink ratio ~4'),
+        ('facts', 'covered', 'ink/bbox/length re-derived'),
+        ('ink', 'covered', 'empty/flood/jitter checked'),
+        ('output', 'covered', 'output re-derived, sha')])
 
 
 
@@ -30278,23 +29514,14 @@ def retake_coverage():
     pipeline coverage: retake_splice/wav_bytes pick, cut,
     match and splice the real samples; whether the line
     sounds like one performance stays human work."""
-    return {"total": len(RETAKE_GUARANTEES),
-            "enforced": len(RETAKE_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in RETAKE_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, source, script, takes"},
-                {"stage": "coverage", "status": "covered",
-                 "note": "every script word in some take"},
-                {"stage": "confidence", "status": "covered",
-                 "note": "best take per word, floor gated"},
-                {"stage": "cuts", "status": "covered",
-                 "note": "pause-midpoint cuts, RMS match"},
-                {"stage": "joins", "status": "covered",
-                 "note": "equal-power crossfade, jump/clip"},
-                {"stage": "output", "status": "covered",
-                 "note": "output re-derived, sha"}]}
+    return _gate_coverage(
+        RETAKE_GUARANTEES,
+        [('declared', 'covered', 'film, source, script, takes'),
+        ('coverage', 'covered', 'every script word in some take'),
+        ('confidence', 'covered', 'best take per word, floor gated'),
+        ('cuts', 'covered', 'pause-midpoint cuts, RMS match'),
+        ('joins', 'covered', 'equal-power crossfade, jump/clip'),
+        ('output', 'covered', 'output re-derived, sha')])
 
 
 
@@ -30892,24 +30119,14 @@ def glyphmorph_coverage():
     shape, trace, pair and interpolate the real contours;
     whether the in-betweens read as calligraphy stays human
     work."""
-    return {"total": len(GLYPHMORPH_GUARANTEES),
-            "enforced": len(GLYPHMORPH_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in GLYPHMORPH_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and source declared"},
-                {"stage": "words", "status": "covered",
-                 "note": "whole shaped words, never "
-                         "per-letter"},
-                {"stage": "contours", "status": "covered",
-                 "note": "outer/hole pairing by centroid"},
-                {"stage": "endpoints", "status": "covered",
-                 "note": "endpoint IoU vs source masks"},
-                {"stage": "motion", "status": "covered",
-                 "note": "travel + ink-area curve"},
-                {"stage": "output", "status": "covered",
-                 "note": "frames re-derived, sha"}]}
+    return _gate_coverage(
+        GLYPHMORPH_GUARANTEES,
+        [('declared', 'covered', 'film and source declared'),
+        ('words', 'covered', 'whole shaped words, never per-letter'),
+        ('contours', 'covered', 'outer/hole pairing by centroid'),
+        ('endpoints', 'covered', 'endpoint IoU vs source masks'),
+        ('motion', 'covered', 'travel + ink-area curve'),
+        ('output', 'covered', 'frames re-derived, sha')])
 
 
 
@@ -31519,22 +30736,14 @@ def strokeir_coverage():
     smooth, level, widen, outline and time the strokes;
     whether they read as beautiful handwriting stays human
     work, and no recognition is claimed."""
-    return {"total": len(STROKEIR_GUARANTEES),
-            "enforced": len(STROKEIR_GUARANTEES),
-            "guarantees": [g[0] for g in STROKEIR_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and source declared"},
-                {"stage": "strokes", "status": "covered",
-                 "note": "points validated, pen-up split"},
-                {"stage": "timing", "status": "covered",
-                 "note": "non-decreasing t, SVG timing"},
-                {"stage": "width", "status": "covered",
-                 "note": "pressure or speed, mode declared"},
-                {"stage": "licence", "status": "covered",
-                 "note": "engine + weights provenance"},
-                {"stage": "output", "status": "covered",
-                 "note": "IR re-derived, sha pinned"}]}
+    return _gate_coverage(
+        STROKEIR_GUARANTEES,
+        [('declared', 'covered', 'film and source declared'),
+        ('strokes', 'covered', 'points validated, pen-up split'),
+        ('timing', 'covered', 'non-decreasing t, SVG timing'),
+        ('width', 'covered', 'pressure or speed, mode declared'),
+        ('licence', 'covered', 'engine + weights provenance'),
+        ('output', 'covered', 'IR re-derived, sha pinned')])
 
 
 # ---------------------------------------------------------------------------
@@ -32143,24 +31352,14 @@ def keylib_coverage():
     with provenance, inbetweens along arcs and expands the
     exposure sheet; whether the keys are beautiful drawings
     stays human work."""
-    return {"total": len(KEYLIB_GUARANTEES),
-            "enforced": len(KEYLIB_GUARANTEES),
-            "guarantees": [g[0] for g in KEYLIB_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and source declared"},
-                {"stage": "template", "status": "covered",
-                 "note": "first key fixes the topology"},
-                {"stage": "topology", "status": "covered",
-                 "note": "same part + joint names, swaps "
-                         "with provenance"},
-                {"stage": "inbetween", "status": "covered",
-                 "note": "arc lift, travel measured"},
-                {"stage": "sequence", "status": "covered",
-                 "note": "exposure sheet expanded frame "
-                         "by frame"},
-                {"stage": "output", "status": "covered",
-                 "note": "library re-derived, sha pinned"}]}
+    return _gate_coverage(
+        KEYLIB_GUARANTEES,
+        [('declared', 'covered', 'film and source declared'),
+        ('template', 'covered', 'first key fixes the topology'),
+        ('topology', 'covered', 'same part + joint names, swaps with provenance'),
+        ('inbetween', 'covered', 'arc lift, travel measured'),
+        ('sequence', 'covered', 'exposure sheet expanded frame by frame'),
+        ('output', 'covered', 'library re-derived, sha pinned')])
 
 
 # ---------------------------------------------------------------------------
@@ -32666,22 +31865,14 @@ def fusealign_coverage():
     timings, estimates their windows and compiles placed-only
     captions; whether the presence scores themselves are
     right stays the aligner's job."""
-    return {"total": len(FUSEALIGN_GUARANTEES),
-            "enforced": len(FUSEALIGN_GUARANTEES),
-            "guarantees": [g[0] for g in FUSEALIGN_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and aligner declared"},
-                {"stage": "presence", "status": "covered",
-                 "note": "presence 0..1, sane threshold"},
-                {"stage": "placed", "status": "covered",
-                 "note": "ordered, non-overlapping, in audio"},
-                {"stage": "unplaced", "status": "covered",
-                 "note": "flagged, estimated window only"},
-                {"stage": "captions", "status": "covered",
-                 "note": "placed words only, verbatim VTT"},
-                {"stage": "output", "status": "covered",
-                 "note": "alignment re-derived, sha pinned"}]}
+    return _gate_coverage(
+        FUSEALIGN_GUARANTEES,
+        [('declared', 'covered', 'film and aligner declared'),
+        ('presence', 'covered', 'presence 0..1, sane threshold'),
+        ('placed', 'covered', 'ordered, non-overlapping, in audio'),
+        ('unplaced', 'covered', 'flagged, estimated window only'),
+        ('captions', 'covered', 'placed words only, verbatim VTT'),
+        ('output', 'covered', 'alignment re-derived, sha pinned')])
 
 
 
@@ -33176,24 +32367,14 @@ def darija_coverage():
     compiles verbatim captions; whether the declared
     languages and timings themselves are right stays the
     STT/aligners' job."""
-    return {"total": len(DARIJA_GUARANTEES),
-            "enforced": len(DARIJA_GUARANTEES),
-            "guarantees": [g[0] for g in DARIJA_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and router declared"},
-                {"stage": "language", "status": "covered",
-                 "note": "declared or script-inferred, "
-                         "Latin never guessed"},
-                {"stage": "routing", "status": "covered",
-                 "note": "per-language aligner, misroutes "
-                         "refused"},
-                {"stage": "script", "status": "covered",
-                 "note": "script preserved per word"},
-                {"stage": "captions", "status": "covered",
-                 "note": "every word verbatim, in order"},
-                {"stage": "output", "status": "covered",
-                 "note": "routing re-derived, sha pinned"}]}
+    return _gate_coverage(
+        DARIJA_GUARANTEES,
+        [('declared', 'covered', 'film and router declared'),
+        ('language', 'covered', 'declared or script-inferred, Latin never guessed'),
+        ('routing', 'covered', 'per-language aligner, misroutes refused'),
+        ('script', 'covered', 'script preserved per word'),
+        ('captions', 'covered', 'every word verbatim, in order'),
+        ('output', 'covered', 'routing re-derived, sha pinned')])
 
 
 # Snap-to-words trim gate (moviestar model, Apache-2.0 per
@@ -33666,23 +32847,14 @@ def snapwords_coverage():
     far snaps and compiles verbatim rebased captions;
     whether the word timings themselves are right stays
     the aligner's job."""
-    return {"total": len(SNAPWORDS_GUARANTEES),
-            "enforced": len(SNAPWORDS_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in SNAPWORDS_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and trimmer declared"},
-                {"stage": "words", "status": "covered",
-                 "note": "ordered timings inside audio"},
-                {"stage": "snap", "status": "covered",
-                 "note": "whole words, far snaps refused"},
-                {"stage": "margins", "status": "covered",
-                 "note": "pad into pause only"},
-                {"stage": "captions", "status": "covered",
-                 "note": "kept words verbatim, rebased"},
-                {"stage": "output", "status": "covered",
-                 "note": "trim re-derived, sha pinned"}]}
+    return _gate_coverage(
+        SNAPWORDS_GUARANTEES,
+        [('declared', 'covered', 'film and trimmer declared'),
+        ('words', 'covered', 'ordered timings inside audio'),
+        ('snap', 'covered', 'whole words, far snaps refused'),
+        ('margins', 'covered', 'pad into pause only'),
+        ('captions', 'covered', 'kept words verbatim, rebased'),
+        ('output', 'covered', 'trim re-derived, sha pinned')])
 
 
 # .pgrid text-grid sprite lint gate (pixelsmith model, MIT
@@ -34138,24 +33310,14 @@ def pgrid_coverage():
     symmetry and renders integer-scale PNG; whether the
     sprite looks like what it should stays the artist's
     eye on the contact sheet."""
-    return {"total": len(PGRID_GUARANTEES),
-            "enforced": len(PGRID_GUARANTEES),
-            "guarantees": [g[0] for g in PGRID_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and sprite source declared"},
-                {"stage": "grid", "status": "covered",
-                 "note": "rectangular, budgets refuse"},
-                {"stage": "palette", "status": "covered",
-                 "note": "locked #RRGGBB/transparent, "
-                         "unknown chars refused"},
-                {"stage": "orphans", "status": "covered",
-                 "note": "same-char strays measured, "
-                         "threshold enforced"},
-                {"stage": "render", "status": "covered",
-                 "note": "integer-scale nearest PNG"},
-                {"stage": "output", "status": "covered",
-                 "note": "IR re-derived, sha pinned"}]}
+    return _gate_coverage(
+        PGRID_GUARANTEES,
+        [('declared', 'covered', 'film and sprite source declared'),
+        ('grid', 'covered', 'rectangular, budgets refuse'),
+        ('palette', 'covered', 'locked #RRGGBB/transparent, unknown chars refused'),
+        ('orphans', 'covered', 'same-char strays measured, threshold enforced'),
+        ('render', 'covered', 'integer-scale nearest PNG'),
+        ('output', 'covered', 'IR re-derived, sha pinned')])
 
 
 # Per-cue subtitle re-alignment gate (sub-align model, MIT
@@ -34765,25 +33927,14 @@ def subalign_coverage():
     word-timed VTT; whether the heard timings themselves
     are true stays the aligner/ASR's job, judged by the
     word-alignment and presence gates."""
-    return {"total": len(SUBALIGN_GUARANTEES),
-            "enforced": len(SUBALIGN_GUARANTEES),
-            "guarantees": [g[0] for g in SUBALIGN_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film and aligner declared"},
-                {"stage": "cues", "status": "covered",
-                 "note": "approved text byte-identical"},
-                {"stage": "match", "status": "covered",
-                 "note": "folded-key DP match in order, "
-                         "share enforced"},
-                {"stage": "refine", "status": "covered",
-                 "note": "per-cue shift/offset/drift "
-                         "measured"},
-                {"stage": "honesty", "status": "covered",
-                 "note": "estimated marked, extra heard "
-                         "listed, trims measured"},
-                {"stage": "output", "status": "covered",
-                 "note": "VTT re-derived, sha pinned"}]}
+    return _gate_coverage(
+        SUBALIGN_GUARANTEES,
+        [('declared', 'covered', 'film and aligner declared'),
+        ('cues', 'covered', 'approved text byte-identical'),
+        ('match', 'covered', 'folded-key DP match in order, share enforced'),
+        ('refine', 'covered', 'per-cue shift/offset/drift measured'),
+        ('honesty', 'covered', 'estimated marked, extra heard listed, trims measured'),
+        ('output', 'covered', 'VTT re-derived, sha pinned')])
 
 
 # Phone-posterior / VAD timing gate (wakephonehubert model,
@@ -35364,28 +34515,14 @@ def phonepost_coverage():
     stays the featurizer's job, bounded by its declared
     phone error rate -- this gate never turns phones into
     a transcript."""
-    return {"total": len(PHONEPOST_GUARANTEES),
-            "enforced": len(PHONEPOST_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in PHONEPOST_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, featurizer, licence, "
-                         "lag/PER declared"},
-                {"stage": "frames", "status": "covered",
-                 "note": "posterior mass <= 1, budgets "
-                         "refuse"},
-                {"stage": "segments", "status": "covered",
-                 "note": "VAD hysteresis, lag corrected"},
-                {"stage": "phones", "status": "covered",
-                 "note": "argmax runs in speech, weak "
-                         "frames uncertain"},
-                {"stage": "honesty", "status": "covered",
-                 "note": "uncertainty/PER measured, "
-                         "transcript claim refused"},
-                {"stage": "output", "status": "covered",
-                 "note": "segments/runs re-derived, sha "
-                         "pinned"}]}
+    return _gate_coverage(
+        PHONEPOST_GUARANTEES,
+        [('declared', 'covered', 'film, featurizer, licence, lag/PER declared'),
+        ('frames', 'covered', 'posterior mass <= 1, budgets refuse'),
+        ('segments', 'covered', 'VAD hysteresis, lag corrected'),
+        ('phones', 'covered', 'argmax runs in speech, weak frames uncertain'),
+        ('honesty', 'covered', 'uncertainty/PER measured, transcript claim refused'),
+        ('output', 'covered', 'segments/runs re-derived, sha pinned')])
 
 
 
@@ -35868,28 +35005,14 @@ def g2p_coverage():
     whether the best reading matches the reference audio
     stays the ear's job -- the lattice keeps the close
     alternatives visible instead of hiding them."""
-    return {"total": len(G2P_GUARANTEES),
-            "enforced": len(G2P_GUARANTEES),
-            "guarantees": [g[0] for g in G2P_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, engine, licence, tier, "
-                         "use declared"},
-                {"stage": "lattice", "status": "covered",
-                 "note": "ranked IPA candidates, costs, "
-                         "rule labels, budgets refuse"},
-                {"stage": "ambiguity", "status": "covered",
-                 "note": "entropy/margin/ambiguous share "
-                         "measured"},
-                {"stage": "tier", "status": "covered",
-                 "note": "tier + PER recorded, production "
-                         "refused below beta"},
-                {"stage": "honesty", "status": "covered",
-                 "note": "unknown chars + weak "
-                         "vocalisation surfaced"},
-                {"stage": "output", "status": "covered",
-                 "note": "lattice re-derived, sha "
-                         "pinned"}]}
+    return _gate_coverage(
+        G2P_GUARANTEES,
+        [('declared', 'covered', 'film, engine, licence, tier, use declared'),
+        ('lattice', 'covered', 'ranked IPA candidates, costs, rule labels, budgets refuse'),
+        ('ambiguity', 'covered', 'entropy/margin/ambiguous share measured'),
+        ('tier', 'covered', 'tier + PER recorded, production refused below beta'),
+        ('honesty', 'covered', 'unknown chars + weak vocalisation surfaced'),
+        ('output', 'covered', 'lattice re-derived, sha pinned')])
 
 
 # --- Single-pass CTC decode / word-timing gate (rumblex model) ---
@@ -36402,24 +35525,14 @@ def ctc_coverage():
     frame spans and keeps CTC/decoder confidences apart;
     whether the posteriors themselves are true stays the
     encoder's job, bounded by its declared WER."""
-    return {"total": len(CTC_GUARANTEES),
-            "enforced": len(CTC_GUARANTEES),
-            "guarantees": [g[0] for g in CTC_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, engine, licence, WER declared"},
-                {"stage": "decode", "status": "covered",
-                 "note": "greedy CTC, repeats collapse, "
-                         "blanks separate, budgets refuse"},
-                {"stage": "timing", "status": "covered",
-                 "note": "word spans from real frames"},
-                {"stage": "confidence", "status": "covered",
-                 "note": "CTC score + decoder prob apart, "
-                         "low share measured"},
-                {"stage": "honesty", "status": "covered",
-                 "note": "disagreement + fallback surfaced"},
-                {"stage": "output", "status": "covered",
-                 "note": "decode re-derived, sha pinned"}]}
+    return _gate_coverage(
+        CTC_GUARANTEES,
+        [('declared', 'covered', 'film, engine, licence, WER declared'),
+        ('decode', 'covered', 'greedy CTC, repeats collapse, blanks separate, budgets refuse'),
+        ('timing', 'covered', 'word spans from real frames'),
+        ('confidence', 'covered', 'CTC score + decoder prob apart, low share measured'),
+        ('honesty', 'covered', 'disagreement + fallback surfaced'),
+        ('output', 'covered', 'decode re-derived, sha pinned')])
 
 
 
@@ -37012,25 +36125,14 @@ def jais_coverage():
     code-switch and no-speech shares; whether the model heard
     the words right stays bounded by its declared WER and the
     ear's check."""
-    return {"total": len(JAIS_GUARANTEES),
-            "enforced": len(JAIS_GUARANTEES),
-            "guarantees": [g[0] for g in JAIS_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, engine, licence, WER declared"},
-                {"stage": "dialect", "status": "covered",
-                 "note": "requested code + labels, mismatch "
-                         "measured"},
-                {"stage": "diacritize", "status": "covered",
-                 "note": "coverage from real marks"},
-                {"stage": "nospeech", "status": "covered",
-                 "note": "dropped listed, conflicts surfaced"},
-                {"stage": "timing", "status": "covered",
-                 "note": "ordered, in-audio, word-timing "
-                         "share"},
-                {"stage": "output", "status": "covered",
-                 "note": "transcript re-derived, sha "
-                         "pinned"}]}
+    return _gate_coverage(
+        JAIS_GUARANTEES,
+        [('declared', 'covered', 'film, engine, licence, WER declared'),
+        ('dialect', 'covered', 'requested code + labels, mismatch measured'),
+        ('diacritize', 'covered', 'coverage from real marks'),
+        ('nospeech', 'covered', 'dropped listed, conflicts surfaced'),
+        ('timing', 'covered', 'ordered, in-audio, word-timing share'),
+        ('output', 'covered', 'transcript re-derived, sha pinned')])
 
 
 # --- word-timestamp ASR backend gate (Cohere model) -------------
@@ -37617,26 +36719,14 @@ def cohere_coverage():
     against verbatim, measures grid deviation and language
     agreement; whether the model heard the words right stays
     bounded by its declared WER and the ear's check."""
-    return {"total": len(COHERE_GUARANTEES),
-            "enforced": len(COHERE_GUARANTEES),
-            "guarantees": [g[0] for g in COHERE_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, engine, licence, WER "
-                         "declared"},
-                {"stage": "mode", "status": "covered",
-                 "note": "clean diff measured, inventions "
-                         "surfaced"},
-                {"stage": "language", "status": "covered",
-                 "note": "explicit under 4s, agreement "
-                         "measured"},
-                {"stage": "grid", "status": "covered",
-                 "note": "runtime grid deviation measured"},
-                {"stage": "timing", "status": "covered",
-                 "note": "ordered, in-audio, gaps measured"},
-                {"stage": "output", "status": "covered",
-                 "note": "transcript + VTT re-derived, sha "
-                         "pinned"}]}
+    return _gate_coverage(
+        COHERE_GUARANTEES,
+        [('declared', 'covered', 'film, engine, licence, WER declared'),
+        ('mode', 'covered', 'clean diff measured, inventions surfaced'),
+        ('language', 'covered', 'explicit under 4s, agreement measured'),
+        ('grid', 'covered', 'runtime grid deviation measured'),
+        ('timing', 'covered', 'ordered, in-audio, gaps measured'),
+        ('output', 'covered', 'transcript + VTT re-derived, sha pinned')])
 
 
 # --- dead-code audit gate (audit run, from scratch) -------------
@@ -37981,23 +37071,14 @@ def deadcode_coverage():
     source and counts references; dynamic dispatch through
     computed names stays invisible, which is why string and
     docstring mentions count as references."""
-    return {"total": len(DEADCODE_GUARANTEES),
-            "enforced": len(DEADCODE_GUARANTEES),
-            "guarantees": [g[0] for g in DEADCODE_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, module, source declared"},
-                {"stage": "parsed", "status": "covered",
-                 "note": "ast parse, syntax surfaced"},
-                {"stage": "private", "status": "covered",
-                 "note": "public API never judged"},
-                {"stage": "referenced", "status": "covered",
-                 "note": "strings/externals count, "
-                         "conservative"},
-                {"stage": "duplicates", "status": "covered",
-                 "note": "shadowing surfaced"},
-                {"stage": "output", "status": "covered",
-                 "note": "audit re-derived, sha pinned"}]}
+    return _gate_coverage(
+        DEADCODE_GUARANTEES,
+        [('declared', 'covered', 'film, module, source declared'),
+        ('parsed', 'covered', 'ast parse, syntax surfaced'),
+        ('private', 'covered', 'public API never judged'),
+        ('referenced', 'covered', 'strings/externals count, conservative'),
+        ('duplicates', 'covered', 'shadowing surfaced'),
+        ('output', 'covered', 'audit re-derived, sha pinned')])
 
 
 
@@ -38460,23 +37541,14 @@ def tinyvoca_coverage():
     (numbers, coverage, phonemes, chunks, sample budget);
     the ONNX weights themselves stay outside and no audio
     is synthesised or claimed by the gate."""
-    return {"total": len(TINYVOCA_GUARANTEES),
-            "enforced": len(TINYVOCA_GUARANTEES),
-            "guarantees": [g[0] for g in TINYVOCA_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, licence, voice, WER"},
-                {"stage": "frontend", "status": "covered",
-                 "note": "numbers expanded, listed"},
-                {"stage": "diacritics", "status": "covered",
-                 "note": "coverage measured, thin blocks"},
-                {"stage": "msa", "status": "covered",
-                 "note": "dialect refused, routed away"},
-                {"stage": "chunks", "status": "covered",
-                 "note": "bounded chunks, sample budget"},
-                {"stage": "output", "status": "covered",
-                 "note": "re-derived, sha pinned, "
-                         "draft-only"}]}
+    return _gate_coverage(
+        TINYVOCA_GUARANTEES,
+        [('declared', 'covered', 'film, licence, voice, WER'),
+        ('frontend', 'covered', 'numbers expanded, listed'),
+        ('diacritics', 'covered', 'coverage measured, thin blocks'),
+        ('msa', 'covered', 'dialect refused, routed away'),
+        ('chunks', 'covered', 'bounded chunks, sample budget'),
+        ('output', 'covered', 're-derived, sha pinned, draft-only')])
 
 
 # --- Metro-ASR Egyptian CTC + language-head gate (STUDIED 757) --
@@ -39041,22 +38113,14 @@ def metro_coverage():
     n-gram head, spans, code-switch, swap receipt); the
     acoustic weights and KenLM binary stay outside and no
     audio is transcribed or claimed by the gate."""
-    return {"total": len(METRO_GUARANTEES),
-            "enforced": len(METRO_GUARANTEES),
-            "guarantees": [g[0] for g in METRO_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, licence, mode, WER"},
-                {"stage": "frames", "status": "covered",
-                 "note": "40ms log-probs validated"},
-                {"stage": "decode", "status": "covered",
-                 "note": "prefix beam + greedy beside"},
-                {"stage": "head", "status": "covered",
-                 "note": "head identity, beam needs it"},
-                {"stage": "swap", "status": "covered",
-                 "note": "receipt on acoustic hash"},
-                {"stage": "output", "status": "covered",
-                 "note": "spans, code-switch, sha"}]}
+    return _gate_coverage(
+        METRO_GUARANTEES,
+        [('declared', 'covered', 'film, licence, mode, WER'),
+        ('frames', 'covered', '40ms log-probs validated'),
+        ('decode', 'covered', 'prefix beam + greedy beside'),
+        ('head', 'covered', 'head identity, beam needs it'),
+        ('swap', 'covered', 'receipt on acoustic hash'),
+        ('output', 'covered', 'spans, code-switch, sha')])
 
 
 
@@ -39697,22 +38761,14 @@ def egwhisper_coverage():
     the model weights stay outside, no audio is
     transcribed or claimed, and timestamps stay a
     navigation aid -- never forced alignment."""
-    return {"total": len(EGWHISPER_GUARANTEES),
-            "enforced": len(EGWHISPER_GUARANTEES),
-            "guarantees": [g[0] for g in EGWHISPER_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, licence, WER"},
-                {"stage": "routing", "status": "covered",
-                 "note": "flag on, mix declared"},
-                {"stage": "words", "status": "covered",
-                 "note": "20ms grid measured"},
-                {"stage": "dropped", "status": "covered",
-                 "note": "text kept, estimate marked"},
-                {"stage": "grouping", "status": "covered",
-                 "note": "cues from words, segments ignored"},
-                {"stage": "output", "status": "covered",
-                 "note": "Imla'i measured, VTT, sha"}]}
+    return _gate_coverage(
+        EGWHISPER_GUARANTEES,
+        [('declared', 'covered', 'film, licence, WER'),
+        ('routing', 'covered', 'flag on, mix declared'),
+        ('words', 'covered', '20ms grid measured'),
+        ('dropped', 'covered', 'text kept, estimate marked'),
+        ('grouping', 'covered', 'cues from words, segments ignored'),
+        ('output', 'covered', "Imla'i measured, VTT, sha")])
 
 
 # --- Shared ink-layer co-drawing gate (STUDIED 746) ---
@@ -40183,22 +39239,14 @@ def inklayer_coverage():
     human lines byte-identical and pins snapshot/undo
     receipts itself; the host application stays outside
     and no host file is written or claimed."""
-    return {"total": len(INKLAYER_GUARANTEES),
-            "enforced": len(INKLAYER_GUARANTEES),
-            "guarantees": [g[0] for g in INKLAYER_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, licence"},
-                {"stage": "read-all", "status": "covered",
-                 "note": "all strokes, unique ids"},
-                {"stage": "add-only", "status": "covered",
-                 "note": "fresh ids, append only"},
-                {"stage": "preserved", "status": "covered",
-                 "note": "human sha before/after"},
-                {"stage": "snapshot", "status": "covered",
-                 "note": "hash pinned, rollback"},
-                {"stage": "undo", "status": "covered",
-                 "note": "named receipt, Ctrl+Z"}]}
+    return _gate_coverage(
+        INKLAYER_GUARANTEES,
+        [('declared', 'covered', 'film, licence'),
+        ('read-all', 'covered', 'all strokes, unique ids'),
+        ('add-only', 'covered', 'fresh ids, append only'),
+        ('preserved', 'covered', 'human sha before/after'),
+        ('snapshot', 'covered', 'hash pinned, rollback'),
+        ('undo', 'covered', 'named receipt, Ctrl+Z')])
 
 
 
@@ -40867,25 +39915,14 @@ def cosprite_coverage():
     proves human layers untouched and renders the
     spritesheet itself; the editor host stays outside and
     no host file is written or claimed."""
-    return {"total": len(COSPRITE_GUARANTEES),
-            "enforced": len(COSPRITE_GUARANTEES),
-            "guarantees": [g[0] for g in COSPRITE_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, licence"},
-                {"stage": "read-project",
-                 "status": "covered",
-                 "note": "palette/layers/frames/tags"},
-                {"stage": "human-locked",
-                 "status": "covered",
-                 "note": "human sha before/after"},
-                {"stage": "journalled", "status": "covered",
-                 "note": "named steps, sha chain"},
-                {"stage": "undoable", "status": "covered",
-                 "note": "inverses, rollback hash"},
-                {"stage": "live-export",
-                 "status": "covered",
-                 "note": "spritesheet, live flag"}]}
+    return _gate_coverage(
+        COSPRITE_GUARANTEES,
+        [('declared', 'covered', 'film, licence'),
+        ('read-project', 'covered', 'palette/layers/frames/tags'),
+        ('human-locked', 'covered', 'human sha before/after'),
+        ('journalled', 'covered', 'named steps, sha chain'),
+        ('undoable', 'covered', 'inverses, rollback hash'),
+        ('live-export', 'covered', 'spritesheet, live flag')])
 
 
 # --- Picture-back paint canvas gate (paint-mcp model,
@@ -41474,26 +40511,14 @@ def paintback_coverage():
     fill/filter/layer/undo itself and returns the picture
     after every call; the paint host and live view stay
     outside and nothing is claimed served."""
-    return {"total": len(PAINTBACK_GUARANTEES),
-            "enforced": len(PAINTBACK_GUARANTEES),
-            "guarantees": [g[0] for g in PAINTBACK_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, licence"},
-                {"stage": "picture-back",
-                 "status": "covered",
-                 "note": "PNG sha + changed + coverage"},
-                {"stage": "seen-before-next",
-                 "status": "covered",
-                 "note": "seen_sha chain, blind counted"},
-                {"stage": "human-locked",
-                 "status": "covered",
-                 "note": "human/locked refuse writes"},
-                {"stage": "undoable", "status": "covered",
-                 "note": "exact layer-stack restore"},
-                {"stage": "live-local",
-                 "status": "covered",
-                 "note": "localhost only"}]}
+    return _gate_coverage(
+        PAINTBACK_GUARANTEES,
+        [('declared', 'covered', 'film, licence'),
+        ('picture-back', 'covered', 'PNG sha + changed + coverage'),
+        ('seen-before-next', 'covered', 'seen_sha chain, blind counted'),
+        ('human-locked', 'covered', 'human/locked refuse writes'),
+        ('undoable', 'covered', 'exact layer-stack restore'),
+        ('live-local', 'covered', 'localhost only')])
 
 
 # --- Brush-studio gate (drawing-mcp model, MIT per
@@ -42302,28 +41327,14 @@ def brushstudio_coverage():
     frames itself and generates the SVG; the studio host
     and SSE preview stay outside, other export formats
     are declared, never claimed written."""
-    return {"total": len(BRUSHSTUDIO_GUARANTEES),
-            "enforced": len(BRUSHSTUDIO_GUARANTEES),
-            "guarantees": [g[0] for g in BRUSHSTUDIO_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, licence"},
-                {"stage": "brush-library",
-                 "status": "covered",
-                 "note": "size/opacity/hardness/spacing/"
-                         "texture/curve stamped"},
-                {"stage": "symmetry", "status": "covered",
-                 "note": "mirrored stamps counted"},
-                {"stage": "preview-feedback",
-                 "status": "covered",
-                 "note": "click/box mapped to pixels, "
-                         "ink measured"},
-                {"stage": "tween-frames",
-                 "status": "covered",
-                 "note": "frames rendered + hashed"},
-                {"stage": "export-declared",
-                 "status": "covered",
-                 "note": "svg generated, rest declared"}]}
+    return _gate_coverage(
+        BRUSHSTUDIO_GUARANTEES,
+        [('declared', 'covered', 'film, licence'),
+        ('brush-library', 'covered', 'size/opacity/hardness/spacing/texture/curve stamped'),
+        ('symmetry', 'covered', 'mirrored stamps counted'),
+        ('preview-feedback', 'covered', 'click/box mapped to pixels, ink measured'),
+        ('tween-frames', 'covered', 'frames rendered + hashed'),
+        ('export-declared', 'covered', 'svg generated, rest declared')])
 
 
 
@@ -42917,29 +41928,14 @@ def poseguide_coverage():
     skeleton, proportions, symmetry, balance and angles
     itself and generates the guide overlay; the studio
     host stays outside."""
-    return {"total": len(POSEGUIDE_GUARANTEES),
-            "enforced": len(POSEGUIDE_GUARANTEES),
-            "guarantees": [g[0] for g in POSEGUIDE_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, licence"},
-                {"stage": "skeleton",
-                 "status": "covered",
-                 "note": "required joints, bones, "
-                         "degenerate refused"},
-                {"stage": "proportions",
-                 "status": "covered",
-                 "note": "head units vs style range"},
-                {"stage": "symmetry-balance",
-                 "status": "covered",
-                 "note": "limb pairs + pelvis offset"},
-                {"stage": "angles-foreshorten",
-                 "status": "covered",
-                 "note": "joint angles, short segments "
-                         "flagged"},
-                {"stage": "guide-overlay",
-                 "status": "covered",
-                 "note": "grid/ground/horizon PNG+SVG"}]}
+    return _gate_coverage(
+        POSEGUIDE_GUARANTEES,
+        [('declared', 'covered', 'film, licence'),
+        ('skeleton', 'covered', 'required joints, bones, degenerate refused'),
+        ('proportions', 'covered', 'head units vs style range'),
+        ('symmetry-balance', 'covered', 'limb pairs + pelvis offset'),
+        ('angles-foreshorten', 'covered', 'joint angles, short segments flagged'),
+        ('guide-overlay', 'covered', 'grid/ground/horizon PNG+SVG')])
 
 
 
@@ -43673,30 +42669,14 @@ def scatter_coverage():
     measures spacing/falloff/exclusions/perspective
     itself and renders PNG+SVG; the studio host
     stays outside."""
-    return {"total": len(SCATTER_GUARANTEES),
-            "enforced": len(SCATTER_GUARANTEES),
-            "guarantees": [g[0] for g in SCATTER_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, licence"},
-                {"stage": "deterministic",
-                 "status": "covered",
-                 "note": "splitmix64 in-code PRNG, "
-                         "sha256 placements"},
-                {"stage": "spacing",
-                 "status": "covered",
-                 "note": "grid min-distance rejection, "
-                         "shortfall measured"},
-                {"stage": "falloff-exclusions",
-                 "status": "covered",
-                 "note": "band densities + exclusion "
-                         "violations counted"},
-                {"stage": "variation-perspective",
-                 "status": "covered",
-                 "note": "ranges + size-y correlation"},
-                {"stage": "rendered",
-                 "status": "covered",
-                 "note": "PNG sheet + SVG per point"}]}
+    return _gate_coverage(
+        SCATTER_GUARANTEES,
+        [('declared', 'covered', 'film, licence'),
+        ('deterministic', 'covered', 'splitmix64 in-code PRNG, sha256 placements'),
+        ('spacing', 'covered', 'grid min-distance rejection, shortfall measured'),
+        ('falloff-exclusions', 'covered', 'band densities + exclusion violations counted'),
+        ('variation-perspective', 'covered', 'ranges + size-y correlation'),
+        ('rendered', 'covered', 'PNG sheet + SVG per point')])
 
 # --- feedback-resolve lifecycle gate (drawing-mcp model) -----------
 # Model only (MIT per listing, studied run 64/68): a live preview
@@ -44212,24 +43192,14 @@ def feedback_coverage():
     lifecycle, measures staleness/evidence/openness
     itself and renders PNG+SVG; the preview host
     stays outside."""
-    return {"total": len(FEEDBACK_GUARANTEES),
-            "enforced": len(FEEDBACK_GUARANTEES),
-            "guarantees": [g[0] for g in FEEDBACK_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, licence"},
-                {"stage": "pinned", "status": "covered",
-                 "note": "picture sha per item, stale "
-                         "counted"},
-                {"stage": "evidence", "status": "covered",
-                 "note": "changed picture / reason / "
-                         "duplicate target"},
-                {"stage": "open-blocks", "status": "covered",
-                 "note": "open must blocks, rest warns"},
-                {"stage": "measured", "status": "covered",
-                 "note": "rates, ages, near-duplicates"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "PNG sheet + SVG markers"}]}
+    return _gate_coverage(
+        FEEDBACK_GUARANTEES,
+        [('declared', 'covered', 'film, licence'),
+        ('pinned', 'covered', 'picture sha per item, stale counted'),
+        ('evidence', 'covered', 'changed picture / reason / duplicate target'),
+        ('open-blocks', 'covered', 'open must blocks, rest warns'),
+        ('measured', 'covered', 'rates, ages, near-duplicates'),
+        ('rendered', 'covered', 'PNG sheet + SVG markers')])
 
 
 
@@ -44751,24 +43721,14 @@ def particles_coverage():
     honest pipeline coverage: the Pen simulates and
     measures the effect itself and renders PNG+SVG;
     presets/host stay outside."""
-    return {"total": len(PARTICLES_GUARANTEES),
-            "enforced": len(PARTICLES_GUARANTEES),
-            "guarantees": [g[0] for g in PARTICLES_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, licence"},
-                {"stage": "deterministic",
-                 "status": "covered",
-                 "note": "splitmix64 seed, frame hashes"},
-                {"stage": "simulated", "status": "covered",
-                 "note": "gravity/wind/drag/life/ramps"},
-                {"stage": "bounded", "status": "covered",
-                 "note": "kill/bounce/wrap counted, "
-                         "peak budget"},
-                {"stage": "measured", "status": "covered",
-                 "note": "spawned/peak/empty/distinct"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "PNG sheet + SVG last frame"}]}
+    return _gate_coverage(
+        PARTICLES_GUARANTEES,
+        [('declared', 'covered', 'film, licence'),
+        ('deterministic', 'covered', 'splitmix64 seed, frame hashes'),
+        ('simulated', 'covered', 'gravity/wind/drag/life/ramps'),
+        ('bounded', 'covered', 'kill/bounce/wrap counted, peak budget'),
+        ('measured', 'covered', 'spawned/peak/empty/distinct'),
+        ('rendered', 'covered', 'PNG sheet + SVG last frame')])
 
 
 # --- Snapshot-look gate (dev-10min run 74) -------------------------
@@ -45248,22 +44208,14 @@ def snaplook_coverage():
     plus honest pipeline coverage: the Pen paints and
     measures the looks itself and renders PNG+SVG; the
     agent-paint host stays outside."""
-    return {"total": len(SNAPLOOK_GUARANTEES),
-            "enforced": len(SNAPLOOK_GUARANTEES),
-            "guarantees": [g[0] for g in SNAPLOOK_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, contract-only licence"},
-                {"stage": "looked", "status": "covered",
-                 "note": "crop hash from actual pixels"},
-                {"stage": "covered", "status": "covered",
-                 "note": "crop vs change bbox measured"},
-                {"stage": "zoomed", "status": "covered",
-                 "note": "zoom + display size measured"},
-                {"stage": "measured", "status": "covered",
-                 "note": "ink/dominant/edge/blank"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "PNG sheet + SVG overlay"}]}
+    return _gate_coverage(
+        SNAPLOOK_GUARANTEES,
+        [('declared', 'covered', 'film, contract-only licence'),
+        ('looked', 'covered', 'crop hash from actual pixels'),
+        ('covered', 'covered', 'crop vs change bbox measured'),
+        ('zoomed', 'covered', 'zoom + display size measured'),
+        ('measured', 'covered', 'ink/dominant/edge/blank'),
+        ('rendered', 'covered', 'PNG sheet + SVG overlay')])
 
 
 
@@ -45872,23 +44824,14 @@ def readback_coverage():
     plus honest pipeline coverage: the Pen diffs the
     version chain and renders PNG+SVG itself; the draw.io
     host stays outside."""
-    return {"total": len(READBACK_GUARANTEES),
-            "enforced": len(READBACK_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in READBACK_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, contract-only licence"},
-                {"stage": "readback", "status": "covered",
-                 "note": "latest version, hashed chain"},
-                {"stage": "diffed", "status": "covered",
-                 "note": "human edits vs agent version"},
-                {"stage": "outlined", "status": "covered",
-                 "note": "changed ids + bbox + seconds"},
-                {"stage": "restorable", "status": "covered",
-                 "note": "agent version pinned, undo steps"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "PNG sheet + SVG outlined"}]}
+    return _gate_coverage(
+        READBACK_GUARANTEES,
+        [('declared', 'covered', 'film, contract-only licence'),
+        ('readback', 'covered', 'latest version, hashed chain'),
+        ('diffed', 'covered', 'human edits vs agent version'),
+        ('outlined', 'covered', 'changed ids + bbox + seconds'),
+        ('restorable', 'covered', 'agent version pinned, undo steps'),
+        ('rendered', 'covered', 'PNG sheet + SVG outlined')])
 
 
 
@@ -46493,23 +45436,14 @@ def gridinspect_coverage():
     plus honest pipeline coverage: the Pen measures the
     element list and renders the labelled overlay itself;
     the vector-canvas host stays outside."""
-    return {"total": len(GRIDINSPECT_GUARANTEES),
-            "enforced": len(GRIDINSPECT_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in GRIDINSPECT_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, contract-only licence"},
-                {"stage": "gridded", "status": "covered",
-                 "note": "labelled cells, major lines"},
-                {"stage": "measured", "status": "covered",
-                 "note": "deviation/overlap/occupancy"},
-                {"stage": "patched", "status": "covered",
-                 "note": "#id patches, unknown refused"},
-                {"stage": "inspected", "status": "covered",
-                 "note": "overlay PNG + SVG with ids"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        GRIDINSPECT_GUARANTEES,
+        [('declared', 'covered', 'film, contract-only licence'),
+        ('gridded', 'covered', 'labelled cells, major lines'),
+        ('measured', 'covered', 'deviation/overlap/occupancy'),
+        ('patched', 'covered', '#id patches, unknown refused'),
+        ('inspected', 'covered', 'overlay PNG + SVG with ids'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 # --- workflow describe-logic gate (2026-12-10) ---------------------------
 # Model: an infinite-canvas workflow (cards/shapes/stickies/ink with
@@ -47041,23 +45975,14 @@ def flowdesc_coverage():
     plus honest pipeline coverage: the Pen numbers the
     flow and names its gaps itself; the infinite-canvas
     host stays outside."""
-    return {"total": len(FLOWDESC_GUARANTEES),
-            "enforced": len(FLOWDESC_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in FLOWDESC_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, MIT licence"},
-                {"stage": "roled", "status": "covered",
-                 "note": "logic role per node"},
-                {"stage": "numbered", "status": "covered",
-                 "note": "topological steps, cycles named"},
-                {"stage": "gapped", "status": "covered",
-                 "note": "branches/orphans/dead ends"},
-                {"stage": "described", "status": "covered",
-                 "note": "flow text + SVG + PNG sheet"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        FLOWDESC_GUARANTEES,
+        [('declared', 'covered', 'film, MIT licence'),
+        ('roled', 'covered', 'logic role per node'),
+        ('numbered', 'covered', 'topological steps, cycles named'),
+        ('gapped', 'covered', 'branches/orphans/dead ends'),
+        ('described', 'covered', 'flow text + SVG + PNG sheet'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 # ------------------------------------------------------------------
@@ -47654,24 +46579,14 @@ def coordgrid_coverage():
     honest pipeline coverage: the Pen labels the grid and
     measures every pick itself; the browser host that
     takes the screenshot stays outside."""
-    return {"total": len(COORDGRID_GUARANTEES),
-            "enforced": len(COORDGRID_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in COORDGRID_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, contract-only licence"},
-                {"stage": "gridded", "status": "covered",
-                 "note": "labelled coordinate grid"},
-                {"stage": "grounded", "status": "covered",
-                 "note": "hit, margin, centre distance"},
-                {"stage": "unambiguous",
-                 "status": "covered",
-                 "note": "overlap + claimed cell"},
-                {"stage": "covered", "status": "covered",
-                 "note": "every target picked once"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        COORDGRID_GUARANTEES,
+        [('declared', 'covered', 'film, contract-only licence'),
+        ('gridded', 'covered', 'labelled coordinate grid'),
+        ('grounded', 'covered', 'hit, margin, centre distance'),
+        ('unambiguous', 'covered', 'overlap + claimed cell'),
+        ('covered', 'covered', 'every target picked once'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 # --- algorithm-storyboard gate (workflow-atlas model) --------------------
@@ -48125,23 +47040,14 @@ def algostory_coverage():
     honest pipeline coverage: the Pen replays the steps
     and renders the strip itself; the atlas host that
     inspired the shape stays outside."""
-    return {"total": len(ALGOSTORY_GUARANTEES),
-            "enforced": len(ALGOSTORY_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in ALGOSTORY_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, MIT licence"},
-                {"stage": "replayed", "status": "covered",
-                 "note": "steps run on the real array"},
-                {"stage": "honest", "status": "covered",
-                 "note": "no-ops named"},
-                {"stage": "finished", "status": "covered",
-                 "note": "sorted ending enforced"},
-                {"stage": "narrated", "status": "covered",
-                 "note": "coverage + reading speed"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        ALGOSTORY_GUARANTEES,
+        [('declared', 'covered', 'film, MIT licence'),
+        ('replayed', 'covered', 'steps run on the real array'),
+        ('honest', 'covered', 'no-ops named'),
+        ('finished', 'covered', 'sorted ending enforced'),
+        ('narrated', 'covered', 'coverage + reading speed'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 LIVEBOARD_GUARANTEES = (
@@ -48643,23 +47549,14 @@ def liveboard_coverage():
     honest pipeline coverage: the Pen replays the op log
     and renders the converged board itself; the board
     host that inspired the shape stays outside."""
-    return {"total": len(LIVEBOARD_GUARANTEES),
-            "enforced": len(LIVEBOARD_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in LIVEBOARD_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, MIT licence"},
-                {"stage": "converged", "status": "covered",
-                 "note": "lamport-ordered replay"},
-                {"stage": "idempotent", "status": "covered",
-                 "note": "duplicate op ids applied once"},
-                {"stage": "conflicts", "status": "covered",
-                 "note": "stale/post-delete measured"},
-                {"stage": "presence", "status": "covered",
-                 "note": "activity + cursors measured"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        LIVEBOARD_GUARANTEES,
+        [('declared', 'covered', 'film, MIT licence'),
+        ('converged', 'covered', 'lamport-ordered replay'),
+        ('idempotent', 'covered', 'duplicate op ids applied once'),
+        ('conflicts', 'covered', 'stale/post-delete measured'),
+        ('presence', 'covered', 'activity + cursors measured'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 
@@ -49255,23 +48152,14 @@ def vertfilm_coverage():
     plus honest pipeline coverage: the Pen draws the
     shapes and synthesises the cues itself; the film
     host that inspired the shape stays outside."""
-    return {"total": len(VERTFILM_GUARANTEES),
-            "enforced": len(VERTFILM_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in VERTFILM_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "film, MIT licence"},
-                {"stage": "asset-free", "status": "covered",
-                 "note": "code shapes, synth cues"},
-                {"stage": "timed", "status": "covered",
-                 "note": "scenes tile, frames counted"},
-                {"stage": "sounding", "status": "covered",
-                 "note": "peak/RMS measured on samples"},
-                {"stage": "captioned", "status": "covered",
-                 "note": "coverage + reading speed"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        VERTFILM_GUARANTEES,
+        [('declared', 'covered', 'film, MIT licence'),
+        ('asset-free', 'covered', 'code shapes, synth cues'),
+        ('timed', 'covered', 'scenes tile, frames counted'),
+        ('sounding', 'covered', 'peak/RMS measured on samples'),
+        ('captioned', 'covered', 'coverage + reading speed'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 
@@ -49904,23 +48792,14 @@ def demostudio_coverage():
     compiles timing, layout, captions and manifest
     itself; the demo host that inspired the shape and
     any TTS/ffmpeg render stay outside."""
-    return {"total": len(DEMOSTUDIO_GUARANTEES),
-            "enforced": len(DEMOSTUDIO_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in DEMOSTUDIO_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "demo, contract-only licence"},
-                {"stage": "voice-led", "status": "covered",
-                 "note": "words drive/validate duration"},
-                {"stage": "diagram", "status": "covered",
-                 "note": "grid layout, edges measured"},
-                {"stage": "screenshot", "status": "covered",
-                 "note": "focus + letterbox measured"},
-                {"stage": "captioned", "status": "covered",
-                 "note": "SRT cues + coverage/speed"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        DEMOSTUDIO_GUARANTEES,
+        [('declared', 'covered', 'demo, contract-only licence'),
+        ('voice-led', 'covered', 'words drive/validate duration'),
+        ('diagram', 'covered', 'grid layout, edges measured'),
+        ('screenshot', 'covered', 'focus + letterbox measured'),
+        ('captioned', 'covered', 'SRT cues + coverage/speed'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 
@@ -50556,23 +49435,14 @@ def animatic_coverage():
     seek index, camera interpolation, captions, chapters
     and manifest itself; the animatic host that inspired
     the shape and any video render stay outside."""
-    return {"total": len(ANIMATIC_GUARANTEES),
-            "enforced": len(ANIMATIC_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in ANIMATIC_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, contract-only licence"},
-                {"stage": "seekable", "status": "covered",
-                 "note": "frame-exact seek index + probes"},
-                {"stage": "camera", "status": "covered",
-                 "note": "pan/zoom measured + interpolated"},
-                {"stage": "transition", "status": "covered",
-                 "note": "fit vs both neighbours"},
-                {"stage": "voiced", "status": "covered",
-                 "note": "words drive/validate duration"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        ANIMATIC_GUARANTEES,
+        [('declared', 'covered', 'board, contract-only licence'),
+        ('seekable', 'covered', 'frame-exact seek index + probes'),
+        ('camera', 'covered', 'pan/zoom measured + interpolated'),
+        ('transition', 'covered', 'fit vs both neighbours'),
+        ('voiced', 'covered', 'words drive/validate duration'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 AIDEMO_GUARANTEES = (
@@ -51219,23 +50089,14 @@ def aidemo_coverage():
     replay timeline, cursor path, zoom crops, captions
     and manifest itself; the browser replay host that
     inspired the shape and any MP4 render stay outside."""
-    return {"total": len(AIDEMO_GUARANTEES),
-            "enforced": len(AIDEMO_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in AIDEMO_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, MIT licence"},
-                {"stage": "replayable", "status": "covered",
-                 "note": "steps tile, cursor measured"},
-                {"stage": "zoomed", "status": "covered",
-                 "note": "crop clamped in frame"},
-                {"stage": "asserted", "status": "covered",
-                 "note": "expected text pinned"},
-                {"stage": "voiced", "status": "covered",
-                 "note": "words drive/validate duration"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        AIDEMO_GUARANTEES,
+        [('declared', 'covered', 'board, MIT licence'),
+        ('replayable', 'covered', 'steps tile, cursor measured'),
+        ('zoomed', 'covered', 'crop clamped in frame'),
+        ('asserted', 'covered', 'expected text pinned'),
+        ('voiced', 'covered', 'words drive/validate duration'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 DEMOREEL_GUARANTEES = (
@@ -51879,23 +50740,14 @@ def demoreel_coverage():
     edit timeline, marks, zoom interpolation, chapters
     and manifest itself; the recorder host that inspired
     the shape and any MP4 render stay outside."""
-    return {"total": len(DEMOREEL_GUARANTEES),
-            "enforced": len(DEMOREEL_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in DEMOREEL_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, MIT licence"},
-                {"stage": "edited", "status": "covered",
-                 "note": "trim/speed tile output"},
-                {"stage": "marked", "status": "covered",
-                 "note": "marks at output times"},
-                {"stage": "zoomed", "status": "covered",
-                 "note": "keyframes interpolated"},
-                {"stage": "called-out", "status": "covered",
-                 "note": "callouts + captions measured"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        DEMOREEL_GUARANTEES,
+        [('declared', 'covered', 'board, MIT licence'),
+        ('edited', 'covered', 'trim/speed tile output'),
+        ('marked', 'covered', 'marks at output times'),
+        ('zoomed', 'covered', 'keyframes interpolated'),
+        ('called-out', 'covered', 'callouts + captions measured'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 
@@ -52548,23 +51400,14 @@ def autokast_coverage():
     chapters and crop manifest itself; the screencast
     host that inspired the shape and any MP4 render stay
     outside."""
-    return {"total": len(AUTOKAST_GUARANTEES),
-            "enforced": len(AUTOKAST_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in AUTOKAST_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, BSD-3-Clause licence"},
-                {"stage": "tracked", "status": "covered",
-                 "note": "cursor travel/speed measured"},
-                {"stage": "camera", "status": "covered",
-                 "note": "smoothed follow + zoom"},
-                {"stage": "spotlight", "status": "covered",
-                 "note": "disc, ripples, key overlays"},
-                {"stage": "captioned", "status": "covered",
-                 "note": "coverage measured"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        AUTOKAST_GUARANTEES,
+        [('declared', 'covered', 'board, BSD-3-Clause licence'),
+        ('tracked', 'covered', 'cursor travel/speed measured'),
+        ('camera', 'covered', 'smoothed follow + zoom'),
+        ('spotlight', 'covered', 'disc, ripples, key overlays'),
+        ('captioned', 'covered', 'coverage measured'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 OPENSCREEN_GUARANTEES = (
@@ -53482,23 +52325,14 @@ def openscreen_coverage():
     smoothing, chapters and the edit manifest itself;
     the openscreen host that inspired the shape and
     any MP4 render stay outside."""
-    return {"total": len(OPENSCREEN_GUARANTEES),
-            "enforced": len(OPENSCREEN_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in OPENSCREEN_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, MIT licence"},
-                {"stage": "trimmed", "status": "covered",
-                 "note": "trims tile output"},
-                {"stage": "framed", "status": "covered",
-                 "note": "crop/pad/radius measured"},
-                {"stage": "zoomed", "status": "covered",
-                 "note": "eased zoom interpolation"},
-                {"stage": "cursor", "status": "covered",
-                 "note": "smoothing travel measured"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        OPENSCREEN_GUARANTEES,
+        [('declared', 'covered', 'board, MIT licence'),
+        ('trimmed', 'covered', 'trims tile output'),
+        ('framed', 'covered', 'crop/pad/radius measured'),
+        ('zoomed', 'covered', 'eased zoom interpolation'),
+        ('cursor', 'covered', 'smoothing travel measured'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 
@@ -54407,23 +53241,14 @@ def recordly_coverage():
     chapters and the frame manifest itself; the
     Recordly host that inspired the shape and any
     recording or MP4 render stay outside."""
-    return {"total": len(RECORDLY_GUARANTEES),
-            "enforced": len(RECORDLY_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in RECORDLY_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, contract-only licence"},
-                {"stage": "framed", "status": "covered",
-                 "note": "canvas/pad/content measured"},
-                {"stage": "webcam", "status": "covered",
-                 "note": "PiP rects, travel, easing"},
-                {"stage": "focus", "status": "covered",
-                 "note": "focus occlusion measured"},
-                {"stage": "captioned", "status": "covered",
-                 "note": "safe-zone blockage measured"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        RECORDLY_GUARANTEES,
+        [('declared', 'covered', 'board, contract-only licence'),
+        ('framed', 'covered', 'canvas/pad/content measured'),
+        ('webcam', 'covered', 'PiP rects, travel, easing'),
+        ('focus', 'covered', 'focus occlusion measured'),
+        ('captioned', 'covered', 'safe-zone blockage measured'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 
@@ -55289,25 +54114,14 @@ def focuszone_coverage():
     manifest itself; the demo-studio host that
     inspired the shape and any recording or MP4
     render stay outside."""
-    return {"total": len(FOCUSZONE_GUARANTEES),
-            "enforced": len(FOCUSZONE_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in FOCUSZONE_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, contract-only licence"},
-                {"stage": "captured", "status": "covered",
-                 "note": "capture fps hard fail"},
-                {"stage": "zoned", "status": "covered",
-                 "note": "focus/wide beats tile output"},
-                {"stage": "contained",
-                 "status": "covered",
-                 "note": "crop containment + margins"},
-                {"stage": "captioned",
-                 "status": "covered",
-                 "note": "coverage, silent beats named"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        FOCUSZONE_GUARANTEES,
+        [('declared', 'covered', 'board, contract-only licence'),
+        ('captured', 'covered', 'capture fps hard fail'),
+        ('zoned', 'covered', 'focus/wide beats tile output'),
+        ('contained', 'covered', 'crop containment + margins'),
+        ('captioned', 'covered', 'coverage, silent beats named'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 SPRINGCAM_GUARANTEES = (
@@ -56144,23 +54958,14 @@ def springcam_coverage():
     itself; the screenstudio-alternative host that
     inspired the shape and any recording or MP4
     render stay outside."""
-    return {"total": len(SPRINGCAM_GUARANTEES),
-            "enforced": len(SPRINGCAM_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in SPRINGCAM_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, MIT licence"},
-                {"stage": "retimed", "status": "covered",
-                 "note": "idle speedup mapping"},
-                {"stage": "clustered", "status": "covered",
-                 "note": "click targets, key chips"},
-                {"stage": "sprung", "status": "covered",
-                 "note": "spring overshoot/settle"},
-                {"stage": "captioned", "status": "covered",
-                 "note": "coverage on output"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        SPRINGCAM_GUARANTEES,
+        [('declared', 'covered', 'board, MIT licence'),
+        ('retimed', 'covered', 'idle speedup mapping'),
+        ('clustered', 'covered', 'click targets, key chips'),
+        ('sprung', 'covered', 'spring overshoot/settle'),
+        ('captioned', 'covered', 'coverage on output'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 TRACKLAY_GUARANTEES = (
@@ -56916,23 +55721,14 @@ def tracklay_coverage():
     compiles EDL/manifest itself; the NativeScreen
     host that inspired the shape and any recording
     or MP4 render stay outside."""
-    return {"total": len(TRACKLAY_GUARANTEES),
-            "enforced": len(TRACKLAY_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in TRACKLAY_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, MIT licence"},
-                {"stage": "laid-out", "status": "covered",
-                 "note": "lanes, clip rects, overlaps"},
-                {"stage": "covered", "status": "covered",
-                 "note": "union coverage, gaps"},
-                {"stage": "sourced", "status": "covered",
-                 "note": "source in/out overruns"},
-                {"stage": "mixed", "status": "covered",
-                 "note": "audio peak, caption speed"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        TRACKLAY_GUARANTEES,
+        [('declared', 'covered', 'board, MIT licence'),
+        ('laid-out', 'covered', 'lanes, clip rects, overlaps'),
+        ('covered', 'covered', 'union coverage, gaps'),
+        ('sourced', 'covered', 'source in/out overruns'),
+        ('mixed', 'covered', 'audio peak, caption speed'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 CARETZOOM_GUARANTEES = (
@@ -57684,23 +56480,14 @@ def caretzoom_coverage():
     chapters/manifest itself; the ScreenCraft
     host that inspired the shape and any
     recording or MP4 render stay outside."""
-    return {"total": len(CARETZOOM_GUARANTEES),
-            "enforced": len(CARETZOOM_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in CARETZOOM_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, MIT licence"},
-                {"stage": "regioned", "status": "covered",
-                 "note": "click/typing zoom regions"},
-                {"stage": "tracked", "status": "covered",
-                 "note": "caret containment per frame"},
-                {"stage": "eased", "status": "covered",
-                 "note": "scale ease, crop clamped"},
-                {"stage": "cursor", "status": "covered",
-                 "note": "hidden while typing"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        CARETZOOM_GUARANTEES,
+        [('declared', 'covered', 'board, MIT licence'),
+        ('regioned', 'covered', 'click/typing zoom regions'),
+        ('tracked', 'covered', 'caret containment per frame'),
+        ('eased', 'covered', 'scale ease, crop clamped'),
+        ('cursor', 'covered', 'hidden while typing'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 ELEMZOOM_GUARANTEES = (
@@ -58536,23 +57323,14 @@ def elemzoom_coverage():
     Screenize host that inspired the shape, any
     element detection and any MP4 render stay
     outside."""
-    return {"total": len(ELEMZOOM_GUARANTEES),
-            "enforced": len(ELEMZOOM_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in ELEMZOOM_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, contract-only licence"},
-                {"stage": "resolved", "status": "covered",
-                 "note": "click to smallest element"},
-                {"stage": "fitted", "status": "covered",
-                 "note": "pad fit, containment/frame"},
-                {"stage": "eased", "status": "covered",
-                 "note": "ease/hold, crop clamped"},
-                {"stage": "captioned", "status": "covered",
-                 "note": "coverage, reading speed"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        ELEMZOOM_GUARANTEES,
+        [('declared', 'covered', 'board, contract-only licence'),
+        ('resolved', 'covered', 'click to smallest element'),
+        ('fitted', 'covered', 'pad fit, containment/frame'),
+        ('eased', 'covered', 'ease/hold, crop clamped'),
+        ('captioned', 'covered', 'coverage, reading speed'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 SETTLEZOOM_GUARANTEES = (
@@ -59486,23 +58264,14 @@ def settlezoom_coverage():
     keyframes and chapters/manifest itself; the
     FollowCursor recorder host that inspired the
     shape and any MP4 render stay outside."""
-    return {"total": len(SETTLEZOOM_GUARANTEES),
-            "enforced": len(SETTLEZOOM_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in SETTLEZOOM_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, MIT licence"},
-                {"stage": "detected", "status": "covered",
-                 "note": "settlements/bursts/clusters"},
-                {"stage": "keyframed", "status": "covered",
-                 "note": "scale by spread, merged"},
-                {"stage": "eased", "status": "covered",
-                 "note": "smoothstep, crop clamped"},
-                {"stage": "captioned", "status": "covered",
-                 "note": "coverage, reading speed"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        SETTLEZOOM_GUARANTEES,
+        [('declared', 'covered', 'board, MIT licence'),
+        ('detected', 'covered', 'settlements/bursts/clusters'),
+        ('keyframed', 'covered', 'scale by spread, merged'),
+        ('eased', 'covered', 'smoothstep, crop clamped'),
+        ('captioned', 'covered', 'coverage, reading speed'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 CLICKBLOCK_GUARANTEES = (
@@ -60545,23 +59314,14 @@ def clickblock_coverage():
     compiles chapters/manifest itself; the
     tahadx/reel recorder host that inspired the
     shape and any MP4 render stay outside."""
-    return {"total": len(CLICKBLOCK_GUARANTEES),
-            "enforced": len(CLICKBLOCK_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in CLICKBLOCK_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, contract-only licence"},
-                {"stage": "blocked", "status": "covered",
-                 "note": "auto click + manual blocks"},
-                {"stage": "merged", "status": "covered",
-                 "note": "overlap/adjacent merge"},
-                {"stage": "sprung", "status": "covered",
-                 "note": "spring/ease, ripple/halo"},
-                {"stage": "captioned", "status": "covered",
-                 "note": "coverage, reading speed"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "deterministic, hashed"}]}
+    return _gate_coverage(
+        CLICKBLOCK_GUARANTEES,
+        [('declared', 'covered', 'board, contract-only licence'),
+        ('blocked', 'covered', 'auto click + manual blocks'),
+        ('merged', 'covered', 'overlap/adjacent merge'),
+        ('sprung', 'covered', 'spring/ease, ripple/halo'),
+        ('captioned', 'covered', 'coverage, reading speed'),
+        ('rendered', 'covered', 'deterministic, hashed')])
 
 
 
@@ -61333,23 +60093,14 @@ def springseg_coverage():
     itself; the velvet-cast recorder host that
     inspired the shape and any MP4 render stay
     outside."""
-    return {"total": len(SPRINGSEG_GUARANTEES),
-            "enforced": len(SPRINGSEG_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in SPRINGSEG_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, MIT licence"},
-                {"stage": "segmented", "status": "covered",
-                 "note": "click-keyframe segments"},
-                {"stage": "merged", "status": "covered",
-                 "note": "space/scale/spring merge"},
-                {"stage": "sprung", "status": "covered",
-                 "note": "spring, overshoot, settle"},
-                {"stage": "captioned", "status": "covered",
-                 "note": "coverage, reading speed"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "sheet, SVG, chapters, manifest"}]}
+    return _gate_coverage(
+        SPRINGSEG_GUARANTEES,
+        [('declared', 'covered', 'board, MIT licence'),
+        ('segmented', 'covered', 'click-keyframe segments'),
+        ('merged', 'covered', 'space/scale/spring merge'),
+        ('sprung', 'covered', 'spring, overshoot, settle'),
+        ('captioned', 'covered', 'coverage, reading speed'),
+        ('rendered', 'covered', 'sheet, SVG, chapters, manifest')])
 
 
 
@@ -62096,23 +60847,14 @@ def activeregion_coverage():
     manifest itself; the ai-screen-recorder host
     that inspired the shape and any MP4 render
     stay outside."""
-    return {"total": len(ACTIVEREGION_GUARANTEES),
-            "enforced": len(ACTIVEREGION_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in ACTIVEREGION_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, MIT licence"},
-                {"stage": "sampled", "status": "covered",
-                 "note": "timestamped activity rects"},
-                {"stage": "unioned", "status": "covered",
-                 "note": "window union, padding, aspect"},
-                {"stage": "smoothed", "status": "covered",
-                 "note": "exponential ease, hold, idle"},
-                {"stage": "captioned", "status": "covered",
-                 "note": "coverage, reading speed"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "sheet, SVG, chapters, manifest"}]}
+    return _gate_coverage(
+        ACTIVEREGION_GUARANTEES,
+        [('declared', 'covered', 'board, MIT licence'),
+        ('sampled', 'covered', 'timestamped activity rects'),
+        ('unioned', 'covered', 'window union, padding, aspect'),
+        ('smoothed', 'covered', 'exponential ease, hold, idle'),
+        ('captioned', 'covered', 'coverage, reading speed'),
+        ('rendered', 'covered', 'sheet, SVG, chapters, manifest')])
 
 
 # --- gpu-recorder-rs edge-settle gate (run 103) ----------
@@ -62902,24 +61644,14 @@ def edgesettle_coverage():
     compiles chapters/manifest itself; the
     gpu-recorder-rs host that inspired the shape
     and any MP4 render stay outside."""
-    return {"total": len(EDGESETTLE_GUARANTEES),
-            "enforced": len(EDGESETTLE_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in EDGESETTLE_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, MIT licence"},
-                {"stage": "logged", "status": "covered",
-                 "note": "timestamped point log"},
-                {"stage": "edge-triggered",
-                 "status": "covered",
-                 "note": "deadzone exit + settle, click/key"},
-                {"stage": "held", "status": "covered",
-                 "note": "hold, smoothing, containment"},
-                {"stage": "captioned", "status": "covered",
-                 "note": "coverage, reading speed"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "sheet, SVG, chapters, manifest"}]}
+    return _gate_coverage(
+        EDGESETTLE_GUARANTEES,
+        [('declared', 'covered', 'board, MIT licence'),
+        ('logged', 'covered', 'timestamped point log'),
+        ('edge-triggered', 'covered', 'deadzone exit + settle, click/key'),
+        ('held', 'covered', 'hold, smoothing, containment'),
+        ('captioned', 'covered', 'coverage, reading speed'),
+        ('rendered', 'covered', 'sheet, SVG, chapters, manifest')])
 
 
 # --- agentcut accessibility-named target gate (run 104) --
@@ -63786,27 +62518,14 @@ def a11ytarget_coverage():
     and compiles chapters/manifest itself; the
     agentcut host that inspired the shape and
     any MP4 render stay outside."""
-    return {"total": len(A11YTARGET_GUARANTEES),
-            "enforced": len(A11YTARGET_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in A11YTARGET_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, contract-only licence"},
-                {"stage": "named", "status": "covered",
-                 "note": "accessibility tree declared"},
-                {"stage": "resolved",
-                 "status": "covered",
-                 "note": "exact name/role resolution"},
-                {"stage": "framed", "status": "covered",
-                 "note": "target+pad crop, containment"},
-                {"stage": "captioned",
-                 "status": "covered",
-                 "note": "coverage, reading speed"},
-                {"stage": "rendered",
-                 "status": "covered",
-                 "note": "sheet, SVG, chapters, "
-                         "manifest"}]}
+    return _gate_coverage(
+        A11YTARGET_GUARANTEES,
+        [('declared', 'covered', 'board, contract-only licence'),
+        ('named', 'covered', 'accessibility tree declared'),
+        ('resolved', 'covered', 'exact name/role resolution'),
+        ('framed', 'covered', 'target+pad crop, containment'),
+        ('captioned', 'covered', 'coverage, reading speed'),
+        ('rendered', 'covered', 'sheet, SVG, chapters, manifest')])
 
 # --- tilo-motion-studio camera-keyframe gate (run 105) --
 CAMKEY_GUARANTEES = (
@@ -64631,25 +63350,14 @@ def camkey_coverage():
     manifest itself; the tilo-motion-studio host
     that inspired the shape and any MP4 render
     stay outside."""
-    return {"total": len(CAMKEY_GUARANTEES),
-            "enforced": len(CAMKEY_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in CAMKEY_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, MIT licence"},
-                {"stage": "keyframed", "status": "covered",
-                 "note": "declared spatial keyframes"},
-                {"stage": "interpolated",
-                 "status": "covered",
-                 "note": "per-segment easing, log-zoom"},
-                {"stage": "framed", "status": "covered",
-                 "note": "clamped crop, dwell, path"},
-                {"stage": "captioned", "status": "covered",
-                 "note": "coverage, reading speed"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "sheet, SVG, chapters, "
-                         "manifest"}]}
+    return _gate_coverage(
+        CAMKEY_GUARANTEES,
+        [('declared', 'covered', 'board, MIT licence'),
+        ('keyframed', 'covered', 'declared spatial keyframes'),
+        ('interpolated', 'covered', 'per-segment easing, log-zoom'),
+        ('framed', 'covered', 'clamped crop, dwell, path'),
+        ('captioned', 'covered', 'coverage, reading speed'),
+        ('rendered', 'covered', 'sheet, SVG, chapters, manifest')])
 
 
 
@@ -65399,26 +64107,15 @@ def lookspring_coverage():
     clamps the crop and compiles chapters/manifest
     itself; the EdSimz recorder host that inspired
     the shape and any MP4 render stay outside."""
-    return {"total": len(LOOKSPRING_GUARANTEES),
-            "enforced": len(LOOKSPRING_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in LOOKSPRING_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, MIT licence"},
-                {"stage": "tracked", "status": "covered",
-                 "note": "cursor telemetry declared"},
-                {"stage": "lookahead", "status": "covered",
-                 "note": "predicted cursor target"},
-                {"stage": "deadzone", "status": "covered",
-                 "note": "anchor hold, jitter suppressed"},
-                {"stage": "sprung", "status": "covered",
-                 "note": "spring centre, clamped crop"},
-                {"stage": "captioned", "status": "covered",
-                 "note": "coverage, reading speed"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "sheet, SVG, chapters, "
-                         "manifest"}]}
+    return _gate_coverage(
+        LOOKSPRING_GUARANTEES,
+        [('declared', 'covered', 'board, MIT licence'),
+        ('tracked', 'covered', 'cursor telemetry declared'),
+        ('lookahead', 'covered', 'predicted cursor target'),
+        ('deadzone', 'covered', 'anchor hold, jitter suppressed'),
+        ('sprung', 'covered', 'spring centre, clamped crop'),
+        ('captioned', 'covered', 'coverage, reading speed'),
+        ('rendered', 'covered', 'sheet, SVG, chapters, manifest')])
 
 
 # --- Booya click-cluster/cooldown zoom gate (run 107) --
@@ -66427,26 +65124,15 @@ def clickcluster_coverage():
     chapters/manifest itself; the Booya recorder
     host that inspired the shape and any MP4 render
     stay outside."""
-    return {"total": len(CLICKCLUSTER_GUARANTEES),
-            "enforced": len(CLICKCLUSTER_GUARANTEES),
-            "guarantees": [g[0]
-                           for g in CLICKCLUSTER_GUARANTEES],
-            "pipeline": [
-                {"stage": "declared", "status": "covered",
-                 "note": "board, MIT licence"},
-                {"stage": "tracked", "status": "covered",
-                 "note": "event log declared"},
-                {"stage": "clustered", "status": "covered",
-                 "note": "threshold-only zoom trigger"},
-                {"stage": "cooldown", "status": "covered",
-                 "note": "suppression, scroll zoom-out"},
-                {"stage": "sprung", "status": "covered",
-                 "note": "spring centre, clamped crop"},
-                {"stage": "captioned", "status": "covered",
-                 "note": "coverage, reading speed"},
-                {"stage": "rendered", "status": "covered",
-                 "note": "sheet, SVG, chapters, "
-                         "manifest"}]}
+    return _gate_coverage(
+        CLICKCLUSTER_GUARANTEES,
+        [('declared', 'covered', 'board, MIT licence'),
+        ('tracked', 'covered', 'event log declared'),
+        ('clustered', 'covered', 'threshold-only zoom trigger'),
+        ('cooldown', 'covered', 'suppression, scroll zoom-out'),
+        ('sprung', 'covered', 'spring centre, clamped crop'),
+        ('captioned', 'covered', 'coverage, reading speed'),
+        ('rendered', 'covered', 'sheet, SVG, chapters, manifest')])
 
 
 def check_storyboard(board, layers=(), shot_tests=None,

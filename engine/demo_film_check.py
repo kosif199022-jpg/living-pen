@@ -28509,6 +28509,50 @@ def main():
         OUT_DIR, "film_clickcluster_sheet.png")
     cc_sheet_img.save(cc_sheet_path)
     print("clickcluster sheet:", cc_sheet_path)
+    # 149. Audit run 108: 108 templated gate
+    # *_coverage functions collapsed into
+    # _gate_coverage; prove one implementation, zero
+    # dead/duplicates, and all 108 coverage dicts
+    # byte-identical to before the collapse (battery
+    # hash captured pre-collapse).
+    import film_check as _gcov_fc
+    _gcov_src = open(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "film_check.py"), encoding="utf-8").read()
+    _gcov_audit = dead_code_audit(
+        _gcov_src, module="film_check")
+    assert _gcov_src.count("return _gate_coverage(") == 108
+    assert _gcov_src.count("def _gate_coverage(") == 1
+    assert _gcov_audit["dead_count"] == 0
+    assert _gcov_audit["duplicate_count"] == 0
+    _gcov_names = sorted(
+        n for n in dir(_gcov_fc)
+        if n.endswith("_coverage")
+        and not n.startswith("_")
+        and callable(getattr(_gcov_fc, n)))
+    assert len(_gcov_names) == 108
+    _gcov_blob = json.dumps(
+        {n: getattr(_gcov_fc, n)() for n in _gcov_names},
+        sort_keys=True, ensure_ascii=False).encode("utf-8")
+    _gcov_battery = hashlib.sha256(_gcov_blob).hexdigest()
+    assert _gcov_battery == (
+        "f5aac6b423fa9b8859de0ea19dacd4f368cffecb508955"
+        "c1f6d17554206c4c6d")
+    gcov_audit_path = os.path.join(
+        OUT_DIR, "film_gate_coverage_audit_report.json")
+    with open(gcov_audit_path, "w", encoding="utf-8") as fh:
+        json.dump({
+            "delegates": 108,
+            "coverage_implementations": 1,
+            "lines_before": 69771,
+            "lines_after": _gcov_src.count("\n"),
+            "lines_saved": 69771 - _gcov_src.count("\n"),
+            "dead_count": _gcov_audit["dead_count"],
+            "duplicate_count": _gcov_audit["duplicate_count"],
+            "top_level_defs": _gcov_audit["top_level_defs"],
+            "battery_sha256": _gcov_battery,
+        }, fh, indent=2, ensure_ascii=False)
+    print("gate coverage audit:", gcov_audit_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -28765,7 +28809,8 @@ def main():
                  at_manifest_path, at_sheet_path,
                  ck_report_path, ck_demo_path,
                  ck_svg_path, ck_chapters_path,
-                 ck_manifest_path, ck_sheet_path):
+                 ck_manifest_path, ck_sheet_path,
+                 gcov_audit_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

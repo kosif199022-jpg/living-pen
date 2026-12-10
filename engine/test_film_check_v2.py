@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1592
+    assert audit["top_level_defs"] == 1593
 
 
 
@@ -23517,7 +23517,7 @@ def test_gate_check_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1592
+    assert audit["top_level_defs"] == 1593
 
 
 # --- run 93: idle-speedup + spring-camera gate -------------------
@@ -27283,8 +27283,8 @@ def test_gate_apply_accepted_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1592
-    assert src.count("\n") == 69771
+    assert audit["top_level_defs"] == 1593
+    assert src.count("\n") == 68457
 
 
 def test_gate_evaluate_delegate_counts():
@@ -27342,8 +27342,75 @@ def test_gate_evaluate_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1592
-    assert src.count("\n") == 69771
+    assert audit["top_level_defs"] == 1593
+    assert src.count("\n") == 68457
+
+
+def test_gate_coverage_delegate_counts():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert src.count("return _gate_coverage(") == 108
+    assert src.count("def _gate_coverage(") == 1
+
+
+def test_gate_coverage_battery_identical():
+    # All 108 coverage dicts byte-identical to the
+    # pre-collapse battery captured in audit run 108.
+    import hashlib
+    import json
+    import film_check as fc
+    names = sorted(
+        n for n in dir(fc)
+        if n.endswith("_coverage") and not n.startswith("_")
+        and callable(getattr(fc, n)))
+    assert len(names) == 108
+    blob = json.dumps(
+        {n: getattr(fc, n)() for n in names},
+        sort_keys=True, ensure_ascii=False).encode("utf-8")
+    assert hashlib.sha256(blob).hexdigest() == (
+        "f5aac6b423fa9b8859de0ea19dacd4f368cffecb508955"
+        "c1f6d17554206c4c6d")
+
+
+def test_gate_coverage_exact_shape():
+    import film_check as fc
+    cov = fc.clickcluster_coverage()
+    assert cov["total"] == cov["enforced"] == 7
+    assert cov["guarantees"] == [
+        g[0] for g in fc.CLICKCLUSTER_GUARANTEES]
+    assert [s["stage"] for s in cov["pipeline"]] == [
+        "declared", "tracked", "clustered", "cooldown",
+        "sprung", "captioned", "rendered"]
+    assert all(s["status"] == "covered"
+               for s in cov["pipeline"])
+    assert cov["pipeline"][2]["note"] == (
+        "threshold-only zoom trigger")
+
+
+def test_gate_coverage_helper_direct():
+    import film_check as fc
+    cov = fc._gate_coverage(
+        (("a", "first"), ("b", "second")),
+        [("declared", "covered", "board"),
+         ("rendered", "new", "sheet")])
+    assert cov == {
+        "total": 2, "enforced": 2,
+        "guarantees": ["a", "b"],
+        "pipeline": [
+            {"stage": "declared", "status": "covered",
+             "note": "board"},
+            {"stage": "rendered", "status": "new",
+             "note": "sheet"}]}
+
+
+def test_gate_coverage_audit_clean():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    audit = fc.dead_code_audit(src, module="film_check")
+    assert audit["dead_count"] == 0
+    assert audit["duplicate_count"] == 0
+    assert audit["top_level_defs"] == 1593
+    assert src.count("\n") == 68457
 
 
 
