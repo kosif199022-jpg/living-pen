@@ -664,6 +664,16 @@ from film_check import (
     vertfilm_report,
     vertfilm_text,
     VERTFILM_GUARANTEES,
+    demostudio_compile,
+    demostudio_png_bytes,
+    demostudio_svg_text,
+    demostudio_srt_text,
+    demostudio_manifest_text,
+    demostudio_plan,
+    demostudio_check,
+    demostudio_report,
+    demostudio_text,
+    DEMOSTUDIO_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -16603,6 +16613,95 @@ def _draw_vertfilm_sheet(good):
     return img
 
 
+def _demostudio_steps_demo():
+    return [
+        {"id": "intro", "kind": "title",
+         "heading": "Dawn Demo", "duration_s": 3.0,
+         "narration": "welcome to the dawn demo",
+         "caption": "welcome to the dawn demo"},
+        {"id": "flow", "kind": "diagram",
+         "duration_s": 6.0,
+         "narration": "the storyboard drives timing "
+                      "layout captions and the render",
+         "caption": "storyboard drives the demo",
+         "nodes": [{"id": "input", "label": "Input"},
+                   {"id": "process", "label": "Process"},
+                   {"id": "output", "label": "Output"}],
+         "edges": [{"from": "input", "to": "process"},
+                   {"from": "process", "to": "output"}],
+         "highlight": "process"},
+        {"id": "screen", "kind": "screenshot",
+         "duration_s": 5.0,
+         "narration": "the focus rectangle stays "
+                      "inside the shot",
+         "caption": "focus stays inside",
+         "shot": {"width": 1600, "height": 900,
+                  "focus": {"x": 400, "y": 200,
+                            "w": 800, "h": 450}}},
+        {"id": "code", "kind": "code",
+         "narration": "one command renders the "
+                      "whole demo",
+         "caption": "one command renders it",
+         "lines": ["pen demo storyboard.json",
+                   "ffmpeg -f concat -i manifest.txt"]}]
+
+
+def _demostudio_bundle(**over):
+    bundle = {"demo": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "steps": _demostudio_steps_demo(),
+              "width": 1280, "height": 720, "fps": 30,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = demostudio_compile(
+            bundle["title"], bundle["steps"],
+            bundle["width"], bundle["height"],
+            bundle["fps"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_demostudio():
+    return {"plan": demostudio_plan(_demostudio_bundle())}
+
+
+def bad_demostudio():
+    steps = _demostudio_steps_demo()
+    steps[1]["edges"].append({"from": "output",
+                              "to": "ghost"})
+    return {"plan": demostudio_plan(_demostudio_bundle(
+        licence="GPL-3.0", steps=steps))}
+
+
+def warn_demostudio():
+    steps = _demostudio_steps_demo()
+    steps[3]["narration"] = ""
+    steps[3]["duration_s"] = 2.9
+    return {"plan": demostudio_plan(
+        _demostudio_bundle(steps=steps))}
+
+
+def _draw_demostudio_sheet(good):
+    """Storyboard sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(demostudio_png_bytes(
+        "dawn-demo", _demostudio_steps_demo(),
+        1280, 720, 30)))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in DEMOSTUDIO_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -23956,7 +24055,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 88
+    assert _fc_src.count("return _gate_report(") == 89
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -24216,7 +24315,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 79
+    assert _gt_src.count("return _gate_text(") == 80
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -24436,6 +24535,67 @@ def main():
         OUT_DIR, "film_vertfilm_sheet.png")
     vf_sheet_img.save(vf_sheet_path)
     print("vertfilm sheet:", vf_sheet_path)
+    # 124. Storyboard-to-demo gate: narration-led steps.
+    ds_good = good_demostudio()
+    ds_bad = bad_demostudio()
+    ds_warn = warn_demostudio()
+    for label, bundle in (("good", ds_good),
+                          ("bad", ds_bad),
+                          ("warn", ds_warn)):
+        print("demostudio", label,
+              demostudio_text(bundle["plan"]).splitlines()[0])
+    assert demostudio_check(ds_good["plan"])["ok"]
+    assert demostudio_check(ds_good["plan"])["warnings"] == 0
+    assert demostudio_check(ds_bad["plan"])["errors"] == 2
+    assert demostudio_check(ds_warn["plan"])["ok"]
+    ds_rendered = ds_good["plan"]["rendered"]
+    assert ds_rendered["stats"]["steps"] == 4
+    assert ds_rendered["stats"]["frames"] == 507
+    assert ds_rendered["stats"]["duration_s"] == 16.9
+    assert ds_rendered["stats"]["caption_coverage"] == 1.0
+    ds_reports = {
+        "good": demostudio_report(ds_good["plan"]),
+        "bad": demostudio_report(ds_bad["plan"]),
+        "warn": demostudio_report(ds_warn["plan"]),
+    }
+    ds_report_path = os.path.join(
+        OUT_DIR, "film_demostudio_report.json")
+    with open(ds_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ds_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("demostudio report:", ds_report_path)
+    ds_demo_path = os.path.join(
+        OUT_DIR, "film_demostudio_demo.json")
+    with open(ds_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(ds_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("demostudio demo:", ds_demo_path)
+    ds_svg_path = os.path.join(
+        OUT_DIR, "film_demostudio_dawn.svg")
+    with open(ds_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(demostudio_svg_text(
+            "dawn-demo", _demostudio_steps_demo(),
+            1280, 720, 30))
+    print("demostudio svg:", ds_svg_path)
+    ds_srt_path = os.path.join(
+        OUT_DIR, "film_demostudio_dawn.srt")
+    with open(ds_srt_path, "w", encoding="utf-8") as fh:
+        fh.write(demostudio_srt_text(
+            "dawn-demo", _demostudio_steps_demo(),
+            1280, 720, 30))
+    print("demostudio srt:", ds_srt_path)
+    ds_manifest_path = os.path.join(
+        OUT_DIR, "film_demostudio_manifest.txt")
+    with open(ds_manifest_path, "w", encoding="utf-8") as fh:
+        fh.write(demostudio_manifest_text(
+            "dawn-demo", _demostudio_steps_demo(),
+            1280, 720, 30))
+    print("demostudio manifest:", ds_manifest_path)
+    ds_sheet_img = _draw_demostudio_sheet(ds_good)
+    ds_sheet_path = os.path.join(
+        OUT_DIR, "film_demostudio_sheet.png")
+    ds_sheet_img.save(ds_sheet_path)
+    print("demostudio sheet:", ds_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

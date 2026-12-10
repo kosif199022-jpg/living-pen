@@ -19681,7 +19681,7 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 88
+    assert src.count("return _gate_report(") == 89
     assert src.count('by_code[f["code"]]') == 1
     assert src.count("\n") < 57000  # vertfilm gate growth
 
@@ -20719,9 +20719,9 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 79
+    assert src.count("return _gate_text(") == 80
     assert src.count('result[kind + "_ready"]') == 1
-    assert src.count("\n") < 56000  # audit-78 shrink kept, gate growth since
+    assert src.count("\n") < 57000  # demostudio gate growth
 
 
 def test_gate_text_deadcode_clean():
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 79
+    assert src.count("return _gate_text(") == 80
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,8 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 79
-    assert src.count("return _gate_report(") == 88
+    assert src.count("return _gate_text(") == 80
+    assert src.count("return _gate_report(") == 89
 
 
 from film_check import (liveboard_compile,
@@ -21347,8 +21347,8 @@ def test_liveboard_tamper_and_wiring():
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "liveboard=liveboard" in src
-    assert src.count("return _gate_text(") == 79
-    assert src.count("return _gate_report(") == 88
+    assert src.count("return _gate_text(") == 80
+    assert src.count("return _gate_report(") == 89
 
 
 
@@ -21550,9 +21550,225 @@ def test_vertfilm_tamper_and_wiring():
     assert "vertfilm_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "vertfilm=vertfilm" in src
-    assert src.count("return _gate_text(") == 79
-    assert src.count("return _gate_report(") == 88
+    assert src.count("return _gate_text(") == 80
+    assert src.count("return _gate_report(") == 89
 
+
+
+
+
+from film_check import (demostudio_compile,
+                        demostudio_png_bytes,
+                        demostudio_svg_text,
+                        demostudio_srt_text,
+                        demostudio_manifest_text,
+                        demostudio_plan,
+                        demostudio_check,
+                        demostudio_report,
+                        demostudio_text)
+
+
+def _demostudio_steps_t():
+    return [
+        {"id": "intro", "kind": "title",
+         "heading": "Dawn Demo", "duration_s": 3.0,
+         "narration": "welcome to the dawn demo",
+         "caption": "welcome to the dawn demo"},
+        {"id": "flow", "kind": "diagram",
+         "duration_s": 6.0,
+         "narration": "the storyboard drives timing "
+                      "layout captions and the render",
+         "caption": "storyboard drives the demo",
+         "nodes": [{"id": "input", "label": "Input"},
+                   {"id": "process", "label": "Process"},
+                   {"id": "output", "label": "Output"}],
+         "edges": [{"from": "input", "to": "process"},
+                   {"from": "process", "to": "output"}],
+         "highlight": "process"},
+        {"id": "screen", "kind": "screenshot",
+         "duration_s": 5.0,
+         "narration": "the focus rectangle stays "
+                      "inside the shot",
+         "caption": "focus stays inside",
+         "shot": {"width": 1600, "height": 900,
+                  "focus": {"x": 400, "y": 200,
+                            "w": 800, "h": 450}}},
+        {"id": "code", "kind": "code",
+         "narration": "one command renders the "
+                      "whole demo",
+         "caption": "one command renders it",
+         "lines": ["pen demo storyboard.json",
+                   "ffmpeg -f concat -i manifest.txt"]}]
+
+
+def _demostudio_good_t(**over):
+    bundle = {"demo": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "steps": _demostudio_steps_t(),
+              "width": 1280, "height": 720, "fps": 30,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = demostudio_compile(
+            bundle["title"], bundle["steps"],
+            bundle["width"], bundle["height"],
+            bundle["fps"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_demostudio_compile_tiles_and_derives():
+    req = demostudio_compile("dawn-demo",
+                             _demostudio_steps_t(),
+                             1280, 720, 30)
+    assert [s["start_s"] for s in req["steps"]] == [
+        0.0, 3.0, 9.0, 14.0]
+    # code step: 6 words / 2.5 + 0.5 = 2.9s derived
+    assert req["steps"][3]["duration_derived"]
+    assert req["steps"][3]["duration_s"] == 2.9
+    assert req["stats"]["duration_s"] == 16.9
+    assert req["stats"]["frames"] == 507
+    assert req["stats"]["caption_coverage"] == 1.0
+    again = demostudio_compile("dawn-demo",
+                               _demostudio_steps_t(),
+                               1280, 720, 30)
+    assert req["sha256"] == again["sha256"]
+
+
+def test_demostudio_diagram_and_shot_measured():
+    req = demostudio_compile("dawn-demo",
+                             _demostudio_steps_t(),
+                             1280, 720, 30)
+    flow = req["steps"][1]
+    assert len(flow["nodes"]) == 3
+    assert all(e["length"] > 0 for e in flow["edges"])
+    assert flow["unknown_refs"] == []
+    shot = req["steps"][2]["shot"]
+    assert shot["focus_inside"]
+    assert shot["letterbox_fraction"] == 0.0
+    steps = _demostudio_steps_t()
+    steps[1]["edges"].append({"from": "output",
+                              "to": "ghost"})
+    bad = demostudio_compile("dawn-demo", steps,
+                             1280, 720, 30)
+    assert bad["stats"]["unknown_refs"] == [
+        "output->ghost"]
+
+
+def test_demostudio_overflow_focus_measured():
+    steps = _demostudio_steps_t()
+    steps[0]["duration_s"] = 1.0
+    steps[2]["shot"]["focus"]["x"] = 1200
+    req = demostudio_compile("dawn-demo", steps,
+                             1280, 720, 30)
+    assert req["stats"]["narration_overflow"] == ["intro"]
+    assert req["stats"]["focus_outside"] == ["screen"]
+
+
+def test_demostudio_invalid_inputs_raise():
+    steps = _demostudio_steps_t()
+    for bad in (
+            ("", steps, 1280, 720, 30),
+            ("t", [], 1280, 720, 30),
+            ("t", steps + steps[:1], 1280, 720, 30),
+            ("t", [dict(steps[0], kind="blob")],
+             1280, 720, 30),
+            ("t", [dict(steps[1], nodes=[])],
+             1280, 720, 30),
+            ("t", [{"id": "s", "kind": "screenshot"}],
+             1280, 720, 30)):
+        try:
+            demostudio_compile(*bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad)
+
+
+def test_demostudio_png_svg_srt_manifest_render():
+    png = demostudio_png_bytes("dawn-demo",
+                               _demostudio_steps_t(),
+                               1280, 720, 30)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = demostudio_svg_text("dawn-demo",
+                              _demostudio_steps_t(),
+                              1280, 720, 30)
+    assert svg.startswith("<svg")
+    assert "4 steps" in svg and "507 frames" in svg
+    srt = demostudio_srt_text("dawn-demo",
+                              _demostudio_steps_t(),
+                              1280, 720, 30)
+    assert "00:00:03,000 --> 00:00:09,000" in srt
+    assert srt.count("-->") == 4
+    manifest = demostudio_manifest_text(
+        "dawn-demo", _demostudio_steps_t(), 1280, 720, 30)
+    assert "file 'scenes/flow.mp4'" in manifest
+    assert "duration 6.000" in manifest
+
+
+def test_demostudio_good_plan_ships():
+    check = demostudio_check(
+        demostudio_plan(_demostudio_good_t()))
+    assert check["ok"] and check["errors"] == 0
+    assert check["warnings"] == 0
+    assert check["demostudio_ready"]
+    assert check["coverage"]["enforced"] == 6
+
+
+def test_demostudio_bad_blocks_two():
+    steps = _demostudio_steps_t()
+    steps[1]["edges"].append({"from": "output",
+                              "to": "ghost"})
+    check = demostudio_check(demostudio_plan(
+        _demostudio_good_t(licence="GPL-3.0",
+                           steps=steps)))
+    assert check["errors"] == 2
+    codes = {f["code"] for f in check["findings"]}
+    assert codes == {"demostudio-licence",
+                     "demostudio-unknown-ref"}
+
+
+def test_demostudio_warn_silent_ships():
+    steps = _demostudio_steps_t()
+    steps[3]["narration"] = ""
+    steps[3]["duration_s"] = 2.9
+    check = demostudio_check(demostudio_plan(
+        _demostudio_good_t(steps=steps)))
+    assert check["ok"] and check["warnings"] == 1
+    assert check["findings"][0]["code"] == (
+        "demostudio-silent-step")
+
+
+def test_demostudio_overflow_blocks():
+    steps = _demostudio_steps_t()
+    steps[0]["duration_s"] = 1.0
+    check = demostudio_check(demostudio_plan(
+        _demostudio_good_t(steps=steps)))
+    assert not check["ok"]
+    assert "demostudio-narration-overflow" in {
+        f["code"] for f in check["findings"]}
+
+
+def test_demostudio_tamper_and_wiring():
+    tampered = _demostudio_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = demostudio_check(demostudio_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "demostudio-rendered-mismatch")
+    report = demostudio_report(
+        demostudio_plan(_demostudio_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("demostudio:")
+    import film_check as fc
+    assert "demostudio_compile" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "demostudio=demostudio" in src
+    assert src.count("return _gate_text(") == 80
+    assert src.count("return _gate_report(") == 89
 
 if __name__ == "__main__":
     import traceback
