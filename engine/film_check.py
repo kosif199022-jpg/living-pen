@@ -107,6 +107,11 @@ Rules (all pure Python, no rendering needed)
                       a base+mark cluster split across fonts, an
                       Arabic run in a font without shaping/mark
                       features, or fallback carrying the text.
+``phoneme``          a spoken-form phoneme track breaks the
+                      contract: unvocalised text timed by
+                      guessing, characters left unconverted,
+                      an MSA converter passed off as dialect,
+                      or a word rate/duration off target.
 ``shot_frame_contract`` a shot's ``frame(t)`` breaks its contract:
                       a probe frame is not a uint8 RGB array, is not
                       the shot's declared geometry, or draws a
@@ -800,6 +805,16 @@ __all__ = [
     "FONTSTACK_STATUSES",
     "FONTSTACK_FALLBACK_WARN",
     "FONTSTACK_FALLBACK_MAX",
+    "arabic_phoneme_timing",
+    "phoneme_plan",
+    "phoneme_check",
+    "phoneme_report",
+    "phoneme_text",
+    "phoneme_coverage",
+    "PHONEME_GUARANTEES",
+    "PHONEME_STATUSES",
+    "PHONEME_VOCAL_MIN",
+    "PHONEME_VOCAL_WARN",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -25073,6 +25088,648 @@ def fontstack_coverage():
                  "note": "resolution re-derived, sha pinned"}]}
 
 
+# --- Phoneme-timing gate (tiny-voca-arabic model) ----------
+# A draft voice / lip-sync / karaoke plan needs the spoken
+# form of the exact dua/lyric text, not the written form:
+# sun-letter assimilation (الشمس -> ash-shams), hamzat
+# al-wasl dropped in connected speech, shadda gemination,
+# tanwin, long vowels and pausal endings all change what is
+# heard and how long each word takes. arabic_phoneme_timing
+# really converts vocalised Arabic to a timed phoneme track
+# from scratch (letter table + rules, no model, no weights):
+# every phoneme gets start/end seconds from a declared
+# duration model, words tile the track, unknown characters
+# and unvocalised letters are measured, sha256-pinned. This
+# gate judges declared text + measured track: film/text/
+# dialect declared (the converter is MSA -- a dialect job
+# must not silently use it), vocalisation high enough that
+# the timing is not guessed, zero unknown characters, word
+# rate and total duration sane against the declared target,
+# output re-derived. tiny-voca-arabic (Apache-2.0 per HF
+# card, STUDIED 580) rule-based 49-phoneme front-end idea
+# as executable code + contract: model only, no code or
+# weights copied; a draft timing track, never a replacement
+# for the reference dua audio.
+PHONEME_GUARANTEES = (
+    ("declared", "film, text and dialect declared"),
+    ("vocalised", "text vocalised enough to time honestly"),
+    ("converted", "every character converted, none unknown"),
+    ("timing", "phonemes tile, word rate/duration sane"),
+    ("dialect", "MSA converter never passed off as dialect"),
+    ("output", "track re-derived, sha pinned, done"),
+)
+
+PHONEME_STATUSES = ("completed", "failed")
+PHONEME_VOCAL_WARN = 0.90
+PHONEME_VOCAL_MIN = 0.75
+PHONEME_WPS_MIN = 1.2
+PHONEME_WPS_MAX = 3.2
+PHONEME_WPS_WARN_LO = 1.6
+PHONEME_WPS_WARN_HI = 2.8
+PHONEME_TARGET_WARN = 0.08
+PHONEME_TARGET_MAX = 0.15
+
+_PHONEME_LETTERS = {
+    "ب": "b", "ت": "t", "ث": "θ", "ج": "dʒ", "ح": "ħ",
+    "خ": "x", "د": "d", "ذ": "ð", "ر": "r", "ز": "z",
+    "س": "s", "ش": "ʃ", "ص": "sˤ", "ض": "dˤ", "ط": "tˤ",
+    "ظ": "ðˤ", "ع": "ʕ", "غ": "ɣ", "ف": "f", "ق": "q",
+    "ك": "k", "ل": "l", "م": "m", "ن": "n", "ه": "h",
+    "ء": "ʔ", "أ": "ʔ", "إ": "ʔ", "ؤ": "ʔ", "ئ": "ʔ",
+}
+_PHONEME_SUN = set("تثدذرزسشصضطظلن")
+_PHONEME_VOWELS = {"\u064e": "a", "\u064f": "u",
+                   "\u0650": "i"}
+_PHONEME_TANWIN = {"\u064b": "an", "\u064c": "un",
+                   "\u064d": "in"}
+_PHONEME_DUR = {"consonant": 0.07, "geminate": 0.126,
+                "short": 0.09, "long": 0.18,
+                "diphthong": 0.16, "word_gap": 0.03,
+                "comma": 0.18, "sentence": 0.35}
+
+
+def _phoneme_clusters(word):
+    clusters = []
+    for ch in word:
+        if clusters and (0x064B <= ord(ch) <= 0x065F
+                         or ord(ch) == 0x0670):
+            clusters[-1][1] += ch
+        else:
+            clusters.append([ch, ""])
+    return clusters
+
+
+def arabic_phoneme_timing(text, rate=1.0, pausal=False):
+    """Convert vocalised Arabic text to a timed phoneme track.
+
+    Rules, from scratch: sun-letter assimilation of the
+    article, hamzat al-wasl (kept word-initially at a
+    sentence start, dropped in connected speech), shadda
+    gemination, tanwin, madd long vowels (ا/و/ي after their
+    vowel), diphthongs aw/ay, ة as t (h pausal), ى as aː.
+    Durations come from the declared model in _PHONEME_DUR
+    divided by ``rate``. Returns per-phoneme and per-word
+    start/end seconds, the phoneme string, unknown
+    characters, vocalisation ratio and a sha256 pin.
+    Unvocalised letters are converted as bare consonants
+    and counted -- never silently guessed a vowel."""
+    import hashlib as _hashlib
+    import json as _json
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("text must be a non-empty string")
+    rate = float(rate)
+    if not 0.5 <= rate <= 2.0:
+        raise ValueError("rate must be within 0.5..2.0")
+    tokens = text.replace("،", " ، ").replace(
+        ".", " . ").replace("؟", " ؟ ").replace(
+        "!", " ! ").replace("؛", " ؛ ").split()
+    phonemes = []
+    words = []
+    unknown = []
+    letters = 0
+    vocalised = 0
+    t = 0.0
+    prev_vowel_end = False
+    sentence_start = True
+
+    def emit(p, kind, word_idx):
+        nonlocal t
+        dur = round(_PHONEME_DUR[kind] / rate, 6)
+        phonemes.append({"p": p, "kind": kind,
+                         "start": round(t, 6),
+                         "end": round(t + dur, 6),
+                         "word": word_idx})
+        t = round(t + dur, 6)
+        return p
+
+    for token in tokens:
+        if token in ("،", "؛"):
+            t = round(t + _PHONEME_DUR["comma"] / rate, 6)
+            prev_vowel_end = False
+            continue
+        if token in (".", "؟", "!"):
+            t = round(t + _PHONEME_DUR["sentence"] / rate, 6)
+            prev_vowel_end = False
+            sentence_start = True
+            continue
+        word_idx = len(words)
+        start = t
+        said = []
+        clusters = _phoneme_clusters(token)
+        # Article: ا + ل (+ sun letter assimilates the lam).
+        assimilate_next = False
+        skip = set()
+        art = None
+        if (len(clusters) >= 3 and clusters[0][0] == "ا"
+                and clusters[1][0] == "ل"
+                and clusters[1][1] in ("", "\u0652")):
+            art = 0
+        elif (len(clusters) >= 4
+                and clusters[0][0] in "وفب"
+                and clusters[1][0] == "ا"
+                and clusters[2][0] == "ل"
+                and clusters[2][1] in ("", "\u0652")):
+            art = 1
+        if art is not None:
+            if art == 0 and (sentence_start
+                             or not prev_vowel_end):
+                said.append(emit("a", "short", word_idx))
+            skip.add(art)
+            if clusters[art + 2][0] in _PHONEME_SUN:
+                skip.add(art + 1)
+                assimilate_next = True
+            letters += 2
+            vocalised += 2
+        last_vowel = None
+        for i, (base, marks) in enumerate(clusters):
+            if i in skip:
+                continue
+            vowel = next((_PHONEME_VOWELS[m] for m in marks
+                          if m in _PHONEME_VOWELS), None)
+            tanwin = next((_PHONEME_TANWIN[m] for m in marks
+                           if m in _PHONEME_TANWIN), None)
+            shadda = "\u0651" in marks
+            sukun = "\u0652" in marks
+            dagger = "\u0670" in marks
+            is_last = i == len(clusters) - 1
+            if base == "ـ":
+                continue
+            letters += 1
+            if vowel or tanwin or sukun or shadda or dagger \
+                    or base in "اى" \
+                    or (base in "وي" and last_vowel):
+                vocalised += 1
+            if base == "ا":
+                if last_vowel == "a" and not vowel:
+                    # madd: lengthen the vowel just emitted
+                    if phonemes and phonemes[-1]["p"] == "a":
+                        phonemes[-1]["p"] = "aː"
+                        phonemes[-1]["kind"] = "long"
+                        extra = round(
+                            (_PHONEME_DUR["long"]
+                             - _PHONEME_DUR["short"]) / rate, 6)
+                        phonemes[-1]["end"] = round(
+                            phonemes[-1]["end"] + extra, 6)
+                        t = round(t + extra, 6)
+                        said[-1] = "aː"
+                    last_vowel = None
+                elif i == 0:
+                    if sentence_start or not prev_vowel_end:
+                        said.append(emit(
+                            vowel or "a", "short", word_idx))
+                        last_vowel = vowel or "a"
+                    else:
+                        last_vowel = None
+                else:
+                    said.append(emit("aː", "long", word_idx))
+                    last_vowel = None
+                continue
+            if base == "ى":
+                said.append(emit("aː", "long", word_idx))
+                last_vowel = None
+                continue
+            if base == "آ":
+                said.append(emit("ʔ", "consonant", word_idx))
+                said.append(emit("aː", "long", word_idx))
+                last_vowel = None
+                continue
+            if base in ("و", "ي") and not vowel and not tanwin \
+                    and not shadda:
+                want = "u" if base == "و" else "i"
+                if last_vowel == want:
+                    long_p = "uː" if base == "و" else "iː"
+                    if phonemes and phonemes[-1]["p"] == want:
+                        phonemes[-1]["p"] = long_p
+                        phonemes[-1]["kind"] = "long"
+                        extra = round(
+                            (_PHONEME_DUR["long"]
+                             - _PHONEME_DUR["short"]) / rate, 6)
+                        phonemes[-1]["end"] = round(
+                            phonemes[-1]["end"] + extra, 6)
+                        t = round(t + extra, 6)
+                        said[-1] = long_p
+                    last_vowel = None
+                    continue
+                if last_vowel == "a" and sukun:
+                    dip = "aw" if base == "و" else "ay"
+                    if phonemes and phonemes[-1]["p"] == "a":
+                        phonemes[-1]["p"] = dip
+                        phonemes[-1]["kind"] = "diphthong"
+                        extra = round(
+                            (_PHONEME_DUR["diphthong"]
+                             - _PHONEME_DUR["short"]) / rate, 6)
+                        phonemes[-1]["end"] = round(
+                            phonemes[-1]["end"] + extra, 6)
+                        t = round(t + extra, 6)
+                        said[-1] = dip
+                    last_vowel = None
+                    continue
+            if base == "ة":
+                if pausal and is_last:
+                    said.append(emit("h", "consonant",
+                                     word_idx))
+                    last_vowel = None
+                    continue
+                said.append(emit("t", "consonant", word_idx))
+            elif base in ("و", "ي"):
+                said.append(emit("w" if base == "و" else "j",
+                                 "consonant", word_idx))
+            elif base in _PHONEME_LETTERS:
+                p = _PHONEME_LETTERS[base]
+                if shadda or assimilate_next:
+                    said.append(emit(p + p, "geminate",
+                                     word_idx))
+                else:
+                    said.append(emit(p, "consonant", word_idx))
+            else:
+                unknown.append(base)
+                continue
+            assimilate_next = False
+            if dagger:
+                said.append(emit("aː", "long", word_idx))
+                last_vowel = None
+            elif tanwin:
+                if pausal and is_last:
+                    last_vowel = None
+                else:
+                    said.append(emit(tanwin[0], "short",
+                                     word_idx))
+                    said.append(emit("n", "consonant",
+                                     word_idx))
+                    last_vowel = tanwin[0]
+            elif vowel:
+                if pausal and is_last:
+                    last_vowel = None
+                else:
+                    said.append(emit(vowel, "short", word_idx))
+                    last_vowel = vowel
+            else:
+                last_vowel = None
+        words.append({"text": token, "said": "".join(said),
+                      "start": round(start, 6),
+                      "end": round(t, 6)})
+        prev_vowel_end = bool(said) and said[-1][-1] in "aiuː"
+        sentence_start = False
+        t = round(t + _PHONEME_DUR["word_gap"] / rate, 6)
+    total = round(words[-1]["end"], 6) if words else 0.0
+    measured = {
+        "status": "completed",
+        "phonemes": phonemes,
+        "words": words,
+        "said": " ".join(w["said"] for w in words),
+        "phoneme_count": len(phonemes),
+        "word_count": len(words),
+        "total_s": total,
+        "words_per_s": round(len(words) / total, 6)
+        if total else 0.0,
+        "unknown": sorted(set(unknown)),
+        "letters": letters,
+        "vocalised": vocalised,
+        "vocal_ratio": round(vocalised / letters, 6)
+        if letters else 0.0,
+        "rate": rate,
+        "pausal": bool(pausal),
+    }
+    canonical = _json.dumps(
+        {k: measured[k] for k in
+         ("phonemes", "words", "unknown", "rate", "pausal")},
+        ensure_ascii=False, sort_keys=True)
+    measured["sha256"] = _hashlib.sha256(
+        canonical.encode("utf-8")).hexdigest()
+    return measured
+
+
+def _phoneme_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    text = source.get("text")
+    dialect = str(source.get("dialect", "") or "").strip()
+    target = source.get("target_s")
+    complete = True
+    derived = None
+    try:
+        derived = arabic_phoneme_timing(
+            text, rate=source.get("rate", 1.0),
+            pausal=bool(source.get("pausal", False)))
+    except (ValueError, TypeError):
+        derived = None
+    facts = {
+        "said": derived["said"] if derived else "",
+        "word_count": derived["word_count"] if derived else 0,
+        "phoneme_count": derived["phoneme_count"]
+        if derived else 0,
+        "total_s": derived["total_s"] if derived else None,
+        "words_per_s": derived["words_per_s"]
+        if derived else None,
+        "vocal_ratio": derived["vocal_ratio"]
+        if derived else None,
+        "unknown": derived["unknown"] if derived else [],
+        "target_s": target,
+    }
+    if not str(film.get("name", "") or "").strip():
+        add("phoneme-film-unnamed", "error",
+            "the film is not named", "declare film.name",
+            "declared")
+        complete = False
+    if not isinstance(text, str) or not text.strip():
+        add("phoneme-text-undeclared", "error",
+            "no exact text declared to convert",
+            "declare source.text verbatim", "declared")
+        complete = False
+    if not dialect:
+        add("phoneme-dialect-undeclared", "error",
+            "no dialect declared for the spoken form",
+            "declare source.dialect (converter is MSA)",
+            "declared")
+        complete = False
+    elif dialect.lower() not in ("msa", "fusha", "فصحى"):
+        add("phoneme-dialect-mismatch", "error",
+            "dialect %r declared but the converter speaks "
+            "MSA: its timing would be wrong for dialect "
+            "delivery" % dialect,
+            "use an MSA text, or a dialect front end",
+            "dialect")
+    if text and derived is None:
+        add("phoneme-text-invalid", "error",
+            "the declared text does not convert",
+            "check rate (0.5..2.0) and text", "declared")
+        complete = False
+    if derived is not None:
+        ratio = derived["vocal_ratio"]
+        if ratio < PHONEME_VOCAL_MIN:
+            add("phoneme-unvocalised", "error",
+                "only %.0f%% of letters vocalised (min %.0f%%)"
+                ": timing would be guessed"
+                % (ratio * 100, PHONEME_VOCAL_MIN * 100),
+                "vocalise the text (tashkeel) first",
+                "vocalised")
+        elif ratio < PHONEME_VOCAL_WARN:
+            add("phoneme-thin-vocalisation", "warning",
+                "%.0f%% of letters vocalised" % (ratio * 100),
+                "vocalise the rest for exact timing",
+                "vocalised")
+        if derived["unknown"]:
+            add("phoneme-unknown-chars", "error",
+                "%d character(s) not converted: %s"
+                % (len(derived["unknown"]),
+                   " ".join(derived["unknown"][:8])),
+                "spell numbers/Latin out, or drop them",
+                "converted")
+        wps = derived["words_per_s"]
+        if not PHONEME_WPS_MIN <= wps <= PHONEME_WPS_MAX:
+            add("phoneme-rate-implausible", "error",
+                "%.2f words/s is outside %.1f..%.1f"
+                % (wps, PHONEME_WPS_MIN, PHONEME_WPS_MAX),
+                "adjust rate or text length", "timing")
+        elif not PHONEME_WPS_WARN_LO <= wps \
+                <= PHONEME_WPS_WARN_HI:
+            add("phoneme-rate-unusual", "warning",
+                "%.2f words/s is unusual for dua delivery"
+                % wps, "check the rate", "timing")
+        if target is not None:
+            try:
+                target_f = float(target)
+            except (TypeError, ValueError):
+                target_f = 0.0
+            if target_f > 0 and derived["total_s"]:
+                drift = abs(derived["total_s"] - target_f) \
+                    / target_f
+                facts["target_drift"] = round(drift, 6)
+                if drift > PHONEME_TARGET_MAX:
+                    add("phoneme-duration-off-target", "error",
+                        "spoken %.2fs vs target %.2fs (%.0f%% "
+                        "off, max %.0f%%)"
+                        % (derived["total_s"], target_f,
+                           drift * 100,
+                           PHONEME_TARGET_MAX * 100),
+                        "trim text or change rate", "timing")
+                elif drift > PHONEME_TARGET_WARN:
+                    add("phoneme-duration-near-target",
+                        "warning",
+                        "spoken %.2fs vs target %.2fs"
+                        % (derived["total_s"], target_f),
+                        "nudge rate to land on target",
+                        "timing")
+        shipped = measured.get("phonemes")
+        tile_bad = 0
+        if isinstance(shipped, list):
+            prev_end = None
+            for ph in shipped:
+                if not isinstance(ph, dict):
+                    tile_bad += 1
+                    continue
+                if float(ph.get("end", 0)) \
+                        <= float(ph.get("start", 0)):
+                    tile_bad += 1
+                if prev_end is not None and float(
+                        ph.get("start", 0)) < prev_end - 1e-6:
+                    tile_bad += 1
+                prev_end = float(ph.get("end", 0))
+        if tile_bad:
+            add("phoneme-track-broken", "error",
+                "%d shipped phoneme(s) overlap or run "
+                "zero-length" % tile_bad,
+                "ship the converter track verbatim", "timing")
+        if measured.get("phonemes") != derived["phonemes"] \
+                or measured.get("words") != derived["words"] \
+                or measured.get("said") != derived["said"]:
+            add("phoneme-measured-mismatch", "error",
+                "shipped track is not the declared text's "
+                "conversion",
+                "ship arabic_phoneme_timing output verbatim",
+                "output")
+        if measured.get("sha256") != derived["sha256"]:
+            add("phoneme-sha-mismatch", "error",
+                "track sha256 does not match the re-derived "
+                "track", "pin the converter sha256", "output")
+    status = measured.get("status")
+    if status not in PHONEME_STATUSES:
+        add("phoneme-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("phoneme-output-failed", "error",
+            "the phoneme conversion failed",
+            "fix the conversion before shipping", "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _phoneme_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "phoneme-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "phoneme-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _phoneme_evaluate(d):
+    raw, complete, verified, facts = \
+        _phoneme_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _phoneme_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _phoneme_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("phoneme bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": {"text": source.get("text"),
+                       "dialect": source.get("dialect"),
+                       "rate": source.get("rate", 1.0),
+                       "pausal": bool(source.get(
+                           "pausal", False)),
+                       "target_s": source.get("target_s")},
+            "measured": dict(d.get("measured") or {}),
+            "accepted": accepted}
+
+
+def phoneme_plan(d):
+    """Plan the phoneme-timing gate (tiny-voca-arabic model
+    -- model only, no code/weights copied). ``d`` is
+    {"film": {"name"}, "source": {"text", "dialect",
+    "rate", "pausal", "target_s"}, "measured":
+    <arabic_phoneme_timing output>, "accepted": [...]}.
+    Ready needs zero errors AND completeness AND
+    verification (vocalised, converted, timed, re-derived)."""
+    normalised = _phoneme_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _phoneme_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "phoneme", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "phoneme_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "phoneme_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def phoneme_check(plan):
+    """Validate a :func:`phoneme_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "phoneme":
+        raise ValueError("not a phoneme_plan dict")
+    findings, waived, complete, verified, facts = \
+        _phoneme_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "phoneme_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "phoneme_verified": verified,
+            "facts": facts,
+            "coverage": phoneme_coverage()}
+
+
+def phoneme_report(plan):
+    """Gate result + per-code counts for one phoneme track."""
+    result = phoneme_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = phoneme_text(plan)
+    return result
+
+
+def phoneme_text(plan):
+    """One-line summary + one line per finding."""
+    result = phoneme_check(plan)
+    lines = ["phoneme: %d error(s), %d warning(s), "
+             "phoneme_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["phoneme_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def phoneme_coverage():
+    """The six phoneme guarantees, all enforced, plus honest
+    pipeline coverage: arabic_phoneme_timing converts and
+    times, this gate judges vocalisation/conversion/rate;
+    synthesising audio stays with the voice backend and
+    never replaces the reference dua audio."""
+    return {"total": len(PHONEME_GUARANTEES),
+            "enforced": len(PHONEME_GUARANTEES),
+            "guarantees": [g[0] for g in PHONEME_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, text, dialect declared"},
+                {"stage": "vocalised", "status": "covered",
+                 "note": "tashkeel measured, not guessed"},
+                {"stage": "converted", "status": "covered",
+                 "note": "sun/wasl/shadda/tanwin/madd rules"},
+                {"stage": "timing", "status": "covered",
+                 "note": "phoneme+word track, rate bounded"},
+                {"stage": "dialect", "status": "covered",
+                 "note": "MSA limit stated, mismatch blocks"},
+                {"stage": "output", "status": "covered",
+                 "note": "track re-derived, sha pinned"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -25123,7 +25780,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      lyric_anchor=None,
                      text_path=None, kinetic_text=None,
                      arabic_fold=None, penfill=None, wordcaps=None,
-                     rawi=None, fontstack=None):
+                     rawi=None, fontstack=None,
+                     phoneme=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -26521,6 +27179,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if phoneme is not None:
+        bundle = phoneme
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "phoneme must be a dict with a plan")
+        for finding in phoneme_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "phoneme", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -26576,7 +27247,8 @@ def check_report(board, layers=(), shot_tests=None,
                      lyric_anchor=None,
                      text_path=None, kinetic_text=None,
                      arabic_fold=None, penfill=None, wordcaps=None,
-                     rawi=None, fontstack=None) -> dict:
+                     rawi=None, fontstack=None,
+                 phoneme=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -26654,7 +27326,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 arabic_fold=arabic_fold,
                                 penfill=penfill, wordcaps=wordcaps,
                                 rawi=rawi,
-                                fontstack=fontstack)
+                                fontstack=fontstack,
+                                phoneme=phoneme)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

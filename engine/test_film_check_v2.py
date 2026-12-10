@@ -12464,6 +12464,164 @@ def test_fontstack_wired_and_constants():
             fontstack={"doc": {}})
 
 
+_PHONEME_TEXT_T = "اللَّهُمَّ اشْرَحْ لِي صَدْرِي وَيَسِّرْ لِي أَمْرِي"
+
+
+def _phoneme_good_t(source=None, measured=None, film=None):
+    from film_check import arabic_phoneme_timing
+    if source is None:
+        total = arabic_phoneme_timing(
+            _PHONEME_TEXT_T)["total_s"]
+        source = {"text": _PHONEME_TEXT_T, "dialect": "msa",
+                  "rate": 1.0, "pausal": False,
+                  "target_s": total}
+    if measured is None:
+        measured = arabic_phoneme_timing(
+            source["text"], rate=source.get("rate", 1.0),
+            pausal=source.get("pausal", False))
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": source, "measured": measured,
+            "accepted": []}
+
+
+def test_phoneme_sun_and_moon_article():
+    from film_check import arabic_phoneme_timing
+    assert arabic_phoneme_timing("الشَّمْسُ")["said"] == \
+        "aʃʃamsu"
+    assert arabic_phoneme_timing("الْقَمَرُ")["said"] == \
+        "alqamaru"
+    assert arabic_phoneme_timing(
+        "وَالشَّمْسِ وَالْقَمَرِ")["said"] == \
+        "waʃʃamsi walqamari"
+
+
+def test_phoneme_wasl_tanwin_madd_pausal():
+    from film_check import arabic_phoneme_timing
+    assert arabic_phoneme_timing(
+        "بِسْمِ اللَّهِ")["said"] == "bismi llahi"
+    assert arabic_phoneme_timing("كِتَابٌ")["said"] == \
+        "kitaːbun"
+    assert arabic_phoneme_timing("قَالَ")["said"] == "qaːla"
+    assert arabic_phoneme_timing(
+        "مَدْرَسَةٌ", pausal=True)["said"] == "madrasah"
+    assert arabic_phoneme_timing("يَوْمَ")["said"] == "jawma"
+
+
+def test_phoneme_track_tiles_and_rate_scales():
+    from film_check import arabic_phoneme_timing
+    m = arabic_phoneme_timing(_PHONEME_TEXT_T)
+    assert m["said"] == (
+        "allahumma ʃraħ liː sˤadriː wajassir liː ʔamriː")
+    assert m["total_s"] == 3.228
+    assert m["phoneme_count"] == 32
+    prev = 0.0
+    for ph in m["phonemes"]:
+        assert ph["start"] >= prev - 1e-6
+        assert ph["end"] > ph["start"]
+        prev = ph["end"]
+    fast = arabic_phoneme_timing(_PHONEME_TEXT_T, rate=2.0)
+    assert abs(fast["total_s"] * 2 - m["total_s"]) < 0.01
+    _raises(ValueError, "rate", arabic_phoneme_timing,
+            _PHONEME_TEXT_T, rate=3.0)
+
+
+def test_phoneme_unknown_and_unvocalised_measured():
+    from film_check import arabic_phoneme_timing
+    m = arabic_phoneme_timing("اشرح لي صدري 123")
+    assert m["unknown"] == ["1", "2", "3"]
+    assert m["vocal_ratio"] < 0.25
+
+
+def test_phoneme_good_ships():
+    from film_check import phoneme_check, phoneme_plan
+    result = phoneme_check(phoneme_plan(_phoneme_good_t()))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["phoneme_ready"] is True
+    assert result["complete"] is True
+    assert result["phoneme_verified"] is True
+    assert result["facts"]["total_s"] == 3.228
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+
+
+def test_phoneme_bad_ten_errors():
+    import copy as _copy
+    from film_check import (arabic_phoneme_timing,
+                            phoneme_check, phoneme_plan)
+    source = {"text": "اشرح لي صدري 123",
+              "dialect": "egyptian", "rate": 1.0,
+              "pausal": False, "target_s": 0.5}
+    measured = _copy.deepcopy(
+        arabic_phoneme_timing(source["text"]))
+    measured["phonemes"][1]["start"] = \
+        measured["phonemes"][0]["start"]
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    result = phoneme_check(phoneme_plan(_phoneme_good_t(
+        source=source, measured=measured,
+        film={"name": ""})))
+    assert result["errors"] == 10, result
+    assert result["warnings"] == 0
+    assert result["phoneme_ready"] is False
+    codes = {f["code"] for f in result["findings"]}
+    assert "phoneme-dialect-mismatch" in codes
+    assert "phoneme-unvocalised" in codes
+    assert "phoneme-unknown-chars" in codes
+
+
+def test_phoneme_warn_near_target():
+    from film_check import phoneme_check, phoneme_plan
+    source = {"text": _PHONEME_TEXT_T, "dialect": "msa",
+              "rate": 1.0, "pausal": False, "target_s": 3.55}
+    result = phoneme_check(phoneme_plan(
+        _phoneme_good_t(source=source)))
+    assert result["ok"] and result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "phoneme-duration-near-target"
+    assert result["phoneme_ready"] is False
+
+
+def test_phoneme_tamper_and_accepted():
+    import copy as _copy
+    from film_check import phoneme_check, phoneme_plan
+    bundle = _phoneme_good_t()
+    bundle["measured"] = _copy.deepcopy(bundle["measured"])
+    bundle["measured"]["sha256"] = "0" * 64
+    result = phoneme_check(phoneme_plan(bundle))
+    assert {f["code"] for f in result["findings"]} == {
+        "phoneme-sha-mismatch"}
+    bundle["accepted"] = [{
+        "code": "phoneme-sha-mismatch",
+        "reason": "pin refreshed next run"}]
+    waived = phoneme_check(phoneme_plan(bundle))
+    assert waived["ok"] and waived["waived"] == [
+        "phoneme-sha-mismatch"]
+    bundle["accepted"] = [{"code": "nope", "reason": "x"}]
+    bad = phoneme_check(phoneme_plan(bundle))
+    assert "phoneme-accept-unknown-code" in {
+        f["code"] for f in bad["findings"]}
+
+
+def test_phoneme_wired_and_constants():
+    from film_check import (PHONEME_GUARANTEES,
+                            PHONEME_STATUSES,
+                            PHONEME_VOCAL_MIN,
+                            PHONEME_VOCAL_WARN,
+                            phoneme_plan)
+    assert [g[0] for g in PHONEME_GUARANTEES] == [
+        "declared", "vocalised", "converted", "timing",
+        "dialect", "output"]
+    assert PHONEME_STATUSES == ("completed", "failed")
+    assert PHONEME_VOCAL_MIN < PHONEME_VOCAL_WARN
+    good = {"plan": phoneme_plan(_phoneme_good_t())}
+    report = check_report(_rel_board(), phoneme=good)
+    assert report["passed"] and report["errors"] == 0
+    _raises(ValueError, "phoneme must be a dict "
+            "with a plan", check_report, _rel_board(),
+            phoneme={"doc": {}})
+
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

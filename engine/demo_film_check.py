@@ -344,6 +344,12 @@ from film_check import (
     fontstack_report,
     fontstack_text,
     FONTSTACK_GUARANTEES,
+    arabic_phoneme_timing,
+    phoneme_plan,
+    phoneme_check,
+    phoneme_report,
+    phoneme_text,
+    PHONEME_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -11355,6 +11361,126 @@ def _draw_auto_grade_sheet(good, bad):
     return sheet_img
 
 
+_PHONEME_TEXT = "اللَّهُمَّ اشْرَحْ لِي صَدْرِي وَيَسِّرْ لِي أَمْرِي"
+
+
+def _phoneme_bundle(film=None, source=None, measured=None):
+    if source is None:
+        total = arabic_phoneme_timing(_PHONEME_TEXT)["total_s"]
+        source = {"text": _PHONEME_TEXT, "dialect": "msa",
+                  "rate": 1.0, "pausal": False,
+                  "target_s": total}
+    if measured is None:
+        measured = arabic_phoneme_timing(
+            source["text"], rate=source.get("rate", 1.0),
+            pausal=source.get("pausal", False))
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": source, "measured": measured,
+            "accepted": []}
+
+
+def good_phoneme():
+    """Vocalised dua converted for real: allahumma ʃraħ liː
+    sˤadriː wajassir liː ʔamriː, 32 phonemes, 3.228 s,
+    2.17 words/s, 100% vocalised. SHIPS."""
+    return {"plan": phoneme_plan(_phoneme_bundle())}
+
+
+def bad_phoneme():
+    """Ten errors: film unnamed, Egyptian dialect on the
+    MSA converter, unvocalised text, digits unconverted,
+    implausible rate, duration off target, broken shipped
+    track, measured mismatch, sha mismatch, job failed."""
+    import copy as _copy
+    source = {"text": "اشرح لي صدري 123",
+              "dialect": "egyptian", "rate": 1.0,
+              "pausal": False, "target_s": 0.5}
+    measured = _copy.deepcopy(
+        arabic_phoneme_timing(source["text"]))
+    measured["phonemes"][1]["start"] = \
+        measured["phonemes"][0]["start"]
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    return {"plan": phoneme_plan(_phoneme_bundle(
+        film={"name": ""}, source=source,
+        measured=measured))}
+
+
+def warn_phoneme():
+    """One warning, still ships: spoken 3.23 s against a
+    3.55 s target slot, ready=False."""
+    source = {"text": _PHONEME_TEXT, "dialect": "msa",
+              "rate": 1.0, "pausal": False, "target_s": 3.55}
+    return {"plan": phoneme_plan(
+        _phoneme_bundle(source=source))}
+
+
+def _draw_phoneme_sheet(good, bad):
+    """Word timing bars + spoken form + checklist, good vs
+    bad."""
+    panel_w, panel_h = 540, 760
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font_ar = _kinetic_font(20)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"), (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        plan = bundle["plan"]
+        tx = x0 + 30
+        y = 84
+        d.text((tx, y), "word timing (spoken form)",
+               fill=(40, 40, 40))
+        y += 28
+        total = max(0.001, plan["measured"]["total_s"])
+        for word in plan["measured"]["words"][:8]:
+            bar = int((panel_w - 190)
+                      * (word["end"] - word["start"]) / total)
+            d.rectangle([tx, y, tx + max(bar, 4), y + 20],
+                        fill=(70, 90, 130))
+            label = (word["said"].replace("ʃ", "sh")
+                     .replace("ħ", "H").replace("sˤ", "S")
+                     .replace("ʔ", "'").replace("ː", ":"))
+            d.text((tx + max(bar, 4) + 8, y + 3),
+                   "%s %.2fs" % (label,
+                                 word["end"]
+                                 - word["start"]),
+                   fill=(40, 40, 40))
+            y += 30
+        y += 8
+        if font_ar is not None:
+            d.text((tx, y), plan["source"]["text"][:34],
+                   font=font_ar, fill=(40, 40, 40))
+            y += 32
+        result = phoneme_check(plan)
+        d.text((tx, y),
+               "said %.2fs  %.2f w/s  vocal %.0f%%"
+               % (result["facts"]["total_s"] or 0,
+                  result["facts"]["words_per_s"] or 0,
+                  (result["facts"]["vocal_ratio"] or 0)
+                  * 100), fill=(40, 40, 40))
+        y += 34
+        for name, _desc in PHONEME_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 24
+        y += 10
+        for f in result["findings"][:9]:
+            d.text((tx, y), "[%s] %s" % (f["code"],
+                                          f["message"][:46]),
+                   fill=(120, 40, 30))
+            y += 24
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -15914,6 +16040,78 @@ def main():
         OUT_DIR, "film_fontstack_sheet.png")
     fs_sheet_img.save(fs_sheet_path)
     print("fontstack sheet:", fs_sheet_path)
+
+    # Section 77: the phoneme-timing gate (tiny-voca-arabic
+    # model) -- the vocalised dua really converted to a
+    # timed spoken form (sun/wasl/shadda/madd rules), bad
+    # plants ten errors, warn pins a near-target slot.
+    ph_good = good_phoneme()
+    ph_bad = bad_phoneme()
+    ph_warn = warn_phoneme()
+    print(phoneme_text(ph_good["plan"]))
+    print()
+    print(phoneme_text(ph_bad["plan"]))
+    print()
+    print(phoneme_text(ph_warn["plan"]))
+    print()
+    ph_good_result = phoneme_check(ph_good["plan"])
+    assert ph_good_result["ok"] is True
+    assert ph_good_result["warnings"] == 0
+    assert ph_good_result["phoneme_ready"] is True
+    assert ph_good_result["complete"] is True
+    assert ph_good_result["phoneme_verified"] is True
+    assert (ph_good_result["coverage"]["total"],
+            ph_good_result["coverage"]["enforced"]) == (6, 6)
+    ph_measured = ph_good["plan"]["measured"]
+    assert ph_measured["said"] == (
+        "allahumma ʃraħ liː sˤadriː wajassir liː ʔamriː")
+    assert ph_measured["phoneme_count"] == 32
+    assert ph_measured["word_count"] == 7
+    assert ph_measured["total_s"] == 3.228
+    assert ph_measured["vocal_ratio"] == 1.0
+    assert ph_measured["unknown"] == []
+    ph_bad_result = phoneme_check(ph_bad["plan"])
+    assert ph_bad_result["errors"] == 10, ph_bad_result
+    assert ph_bad_result["warnings"] == 0
+    assert ph_bad_result["phoneme_ready"] is False
+    ph_warn_result = phoneme_check(ph_warn["plan"])
+    assert ph_warn_result["ok"] is True
+    assert ph_warn_result["warnings"] == 1, ph_warn_result
+    assert ph_warn_result["phoneme_ready"] is False
+    ph_wired = check_report(board, layers, phoneme=ph_good)
+    assert ph_wired["passed"] and ph_wired["errors"] == 0
+    ph_wired_bad = check_report(board, layers,
+                                phoneme=ph_bad)
+    assert not ph_wired_bad["passed"] \
+        and ph_wired_bad["errors"] == 10
+    assert all(f["rule"] == "phoneme"
+               for f in ph_wired_bad["findings"])
+    ph_reports = {
+        "good": phoneme_report(ph_good["plan"]),
+        "bad": phoneme_report(ph_bad["plan"]),
+        "warn": phoneme_report(ph_warn["plan"]),
+    }
+    ph_report_path = os.path.join(
+        OUT_DIR, "film_phoneme_report.json")
+    with open(ph_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ph_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("phoneme report:", ph_report_path)
+    ph_track_path = os.path.join(
+        OUT_DIR, "film_phoneme_track.json")
+    with open(ph_track_path, "w", encoding="utf-8") as fh:
+        json.dump({"said": ph_measured["said"],
+                   "words": ph_measured["words"],
+                   "phonemes": ph_measured["phonemes"],
+                   "total_s": ph_measured["total_s"],
+                   "sha256": ph_measured["sha256"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("phoneme track:", ph_track_path)
+    ph_sheet_img = _draw_phoneme_sheet(ph_good, ph_bad)
+    ph_sheet_path = os.path.join(
+        OUT_DIR, "film_phoneme_sheet.png")
+    ph_sheet_img.save(ph_sheet_path)
+    print("phoneme sheet:", ph_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -16058,7 +16256,13 @@ def main():
                  af_sheet_path,
                  pf_report_path,
                  pf_hatch_path,
-                 pf_sheet_path):
+                 pf_sheet_path,
+                 fs_report_path,
+                 fs_runs_path,
+                 fs_sheet_path,
+                 ph_report_path,
+                 ph_track_path,
+                 ph_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
