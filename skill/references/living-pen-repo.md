@@ -3458,4 +3458,13 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 706/706 (was 696, 10 new), exports 2/2, py_compile clean, demo exit 0 (full suite not re-run).
 - **Lessons:** main 615/24,022/6,153, combined 629/24,530/6,293, gap 0; teaching stalled, 0 new.
 - **(g) sweep:** STUDIED 650-659 (9 MODEL contract-only: diactag-2.0 Apache-2.0-card, sub-align MIT-listing weights gate, voxweave MIT-listing NC/gated excluded, captions-layer MIT-listings, text-glyph-outlines MIT-listing, audio-voice-repace MIT-listing, handwriting-font-pdf MIT-secondary, Nabra-82M Apache-2.0-card MSA-only, lemura-arabic-asr-lite CC-BY-4.0-card; 1 RECORD ONLY: egyptian-arabic-tts-chatterbox licence basis misstated/data undocumented); 8 new leads grep-verified absent (Jais-ASR, review-av-timeline MEDIUM). Discovery log 5,895→5,958 (+63).
+- **Upload:** web UI (14:02-14:06, HEAD 978196f held 1,802; no 2SV; no API writes): engine 5b8bf37+proof 1cfeb58+root SKILL d0c1369+skill SKILL 2ccbc25+docs api f387159+skill refs 90d1663; HEAD 90d1663, 1,808 commits, ls-remote verified; cue_segment verified live on main. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+
+### Dev run 41 — 2026-12-10 ~14:08-14:20 +03 — (b) skill + (g) sweep — confidence-gated tashkeel gate
+- **Slice (diactag-2.0, Apache-2.0 per card, STUDIED 650 — model only, weights/API excluded):** `film_check.tashkeel_gate_apply` + `DIACTAG_GUARANTEES` (6) + `diactag_plan/check/report/text/coverage` — proposals applied only at/above threshold (default 0.85, floor 0.70), hand words byte-identical, letter rewrites/invalid stacks rejected, low confidence abstains to review list, sha256 pinned; wired opt-in `diactag`, demo section 83 (hand kept, 5 applied, أمري abstains SHIPS; bad 9 BLOCKED; warn loose+2 abstained; sheet visually checked).
+- **Proof:** `film_diactag_report.json` sha256 `48437b7e…` + `film_diactag_output.json` `bd6e340f…` + `film_diactag_sheet.png` `2076dcea…` byte-identical build==skill==program.
+- **Tests:** check_v2 716/716 (was 706, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
+- **Sync:** 3 engine + 3 proof + SKILL (246 was 245) + api (263 was 262) + repo-log.
+- **Lessons:** main 615/24,022/6,153, combined 629/24,530/6,293, gap 0; teaching stalled, 0 new.
+- **(g) sweep:** STUDIED 660-669 all MODEL contract-only (Jais-ASR Apache-2.0-card, review-av-timeline/text-glyph-morph/text-glyph-points/audio-listen MIT-listings, bitaqa/headvox/retake-vo/shamy-huruf MIT-listings, Sirocco-ASR-v1 CC-BY-NC-card weights excluded); 7 new leads grep-verified absent (tiny-voca-msa HIGH, Voxtral-Arabic licence conflict). Discovery log 5,958→6,013 (+55).
 - **Upload:** @@UPLOAD@@
