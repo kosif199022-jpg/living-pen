@@ -255,6 +255,12 @@ from film_check import (
     font_qa_report,
     font_qa_text,
     FONT_QA_GUARANTEES,
+    caption_qa_check,
+    caption_qa_parse,
+    caption_qa_plan,
+    caption_qa_report,
+    caption_qa_text,
+    CAPTION_QA_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -9290,6 +9296,172 @@ def _draw_font_qa_sheet(good, bad):
     return sheet_img
 
 
+
+_CAPTION_QA_GOOD_SRT = """1
+00:00:00,500 --> 00:00:03,000
+اللهم ارزقنا نورا
+في القلوب
+
+2
+00:00:03,200 --> 00:00:05,700
+يا رب اشرح لي صدري
+
+3
+00:00:05,900 --> 00:00:08,400
+ويسر لي أمري
+"""
+
+_CAPTION_QA_TRANSCRIPT = (
+    "اللهم ارزقنا نورا في القلوب "
+    "يا رب اشرح لي صدري ويسر لي أمري")
+
+
+def _caption_qa_bundle(srt, film=None, source=None,
+                       transcript=None):
+    """Real parse: caption_qa_parse reads the SRT text into
+    measured cues the gate then judges."""
+    return {"film": film or {"name": "dua-reel-v3",
+                             "duration_s": 9.0},
+            "source": source or {"format": "srt",
+                                 "path": "dua.srt"},
+            "transcript": _CAPTION_QA_TRANSCRIPT
+            if transcript is None else transcript,
+            "measured": caption_qa_parse(srt),
+            "accepted": []}
+
+
+def good_caption_qa():
+    """Real SRT parsed: 3 cues, verbatim, humane reading.
+    0 findings, caption_qa_ready=True."""
+    return {"plan": caption_qa_plan(
+        _caption_qa_bundle(_CAPTION_QA_GOOD_SRT))}
+
+
+def bad_caption_qa():
+    """Eleven errors: film/source undeclared, flash cue,
+    unreadable speed, overlong line, overlap, past film
+    end, overlong hold, three lines, not verbatim, parse
+    error."""
+    srt = """1
+00:00:00,000 --> 00:00:00,400
+اللهم ارزقنا نورا في القلوب يا رب اشرح لي صدري ويسر لي أمري كله
+
+2
+00:00:00,300 --> 00:00:12,000
+سطر أول
+سطر ثان
+سطر ثالث
+
+garbage block
+"""
+    return {"plan": caption_qa_plan(_caption_qa_bundle(
+        srt, film={"name": "", "duration_s": 9.0},
+        source={"format": "", "path": ""},
+        transcript="نص مختلف تماما"))}
+
+
+def warn_caption_qa():
+    """Two warnings, still ships: first cue reads fast and
+    the gap before cue two flashes, ready=False."""
+    srt = """1
+00:00:00,500 --> 00:00:01,700
+اللهم ارزقنا نورا في القلوب
+
+2
+00:00:01,740 --> 00:00:04,240
+يا رب اشرح لي صدري
+
+3
+00:00:04,440 --> 00:00:06,940
+ويسر لي أمري
+"""
+    return {"plan": caption_qa_plan(
+        _caption_qa_bundle(srt))}
+
+
+def _draw_caption_qa_sheet(good, bad):
+    """Cue timeline bars measured off the parse, one
+    checklist row per guarantee, facts, then findings."""
+    panel_w, panel_h = 540, 780
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - real SRT parsed, SHIPS"),
+             (bad, "BAD - 11 caption QA errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = caption_qa_check(plan)
+        facts = result["facts"]
+        y = 44
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "film: %s (%.1fs), source %s (%s)"
+                   % (plan["film"]["name"] or "unnamed",
+                      plan["film"]["duration_s"] or 0,
+                      plan["source"]["path"] or "undeclared",
+                      plan["source"]["format"] or "?"), 62),
+               fill=(40, 40, 40))
+        y += 26
+        span = max(plan["film"]["duration_s"] or 9.0, 1.0)
+        for cue in plan["measured"]["cues"]:
+            x0 = ox + 16 + int(480 * cue["start"] / span)
+            x1 = ox + 16 + int(480 * min(cue["end"], span)
+                               / span)
+            d.rectangle([x0, y, max(x1, x0 + 3), y + 16],
+                        fill=(90, 20, 40))
+            _draw_mixed(d, ox + 16, y + 20,
+                        _replay_clip(
+                            "cue %s %.2f-%.2fs: %s"
+                            % (cue["id"], cue["start"],
+                               cue["end"], cue["text"]), 62),
+                        font_small, (40, 40, 40))
+            y += 44
+        y += 6
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "cues %s, max %.1f cps, mean %.1f cps, "
+                   "parse errors %s"
+                   % (facts["cue_count"], facts["max_cps"],
+                      facts["mean_cps"],
+                      facts["parse_errors"]), 62),
+               fill=(40, 40, 40))
+        y += 28
+        failed = {f["guarantee"]
+                  for f in result["findings"]}
+        for slug, text in CAPTION_QA_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        d.text((ox + 16, y),
+               "caption_qa_ready=%s"
+               % result["caption_qa_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small,
+                        (190, 40, 40))
+            y += 22
+        y += 4
+        d.text((ox + 16, y),
+               "%d error(s), %d warning(s) -- %s"
+               % (result["errors"], result["warnings"],
+                  "BLOCKED" if result["errors"] else "SHIPS"),
+               fill=(190, 40, 40) if result["errors"]
+               else (46, 160, 67))
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -12870,6 +13042,64 @@ def main():
     fq_sheet_path = os.path.join(
         OUT_DIR, "film_font_qa_sheet.png")
     fq_sheet_img.save(fq_sheet_path)
+
+    # Section 63: the caption QA gate (caption-qa/
+    # subtitle-validator model) -- caption_qa_parse really
+    # parses the dua SRT; gate judges timing, reading speed,
+    # layout and verbatim transcript. Bad plants eleven
+    # errors; warn reads fast with a flashing gap.
+    cq_good = good_caption_qa()
+    cq_bad = bad_caption_qa()
+    cq_warn = warn_caption_qa()
+    print(caption_qa_text(cq_good["plan"]))
+    print()
+    print(caption_qa_text(cq_bad["plan"]))
+    print()
+    print(caption_qa_text(cq_warn["plan"]))
+    cq_good_result = caption_qa_check(cq_good["plan"])
+    assert cq_good_result["ok"] is True
+    assert cq_good_result["warnings"] == 0
+    assert cq_good_result["caption_qa_ready"] is True
+    assert cq_good_result["complete"] is True
+    assert cq_good_result["caption_qa_verified"] is True
+    assert (cq_good_result["coverage"]["total"],
+            cq_good_result["coverage"]["enforced"]) == (6, 6)
+    assert cq_good_result["facts"]["cue_count"] == 3
+    assert cq_good_result["facts"]["parse_errors"] == 0
+    cq_bad_result = caption_qa_check(cq_bad["plan"])
+    assert cq_bad_result["errors"] == 11
+    assert cq_bad_result["warnings"] == 0
+    assert cq_bad_result["caption_qa_ready"] is False
+    assert cq_bad_result["complete"] is False
+    cq_warn_result = caption_qa_check(cq_warn["plan"])
+    assert cq_warn_result["ok"] is True
+    assert cq_warn_result["warnings"] == 2
+    assert cq_warn_result["caption_qa_ready"] is False
+    assert cq_warn_result["complete"] is True
+    assert cq_warn_result["caption_qa_verified"] is False
+    cq_wired = check_report(board, layers, caption_qa=cq_good)
+    assert cq_wired["passed"] and cq_wired["errors"] == 0
+    cq_wired_bad = check_report(board, layers,
+                                caption_qa=cq_bad)
+    assert not cq_wired_bad["passed"] \
+        and cq_wired_bad["errors"] == 11
+    assert all(f["rule"] == "caption_qa"
+               for f in cq_wired_bad["findings"])
+    cq_reports = {
+        "good": caption_qa_report(cq_good["plan"]),
+        "bad": caption_qa_report(cq_bad["plan"]),
+        "warn": caption_qa_report(cq_warn["plan"]),
+    }
+    cq_report_path = os.path.join(
+        OUT_DIR, "film_caption_qa_report.json")
+    with open(cq_report_path, "w", encoding="utf-8") as fh:
+        json.dump(cq_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("caption qa report:", cq_report_path)
+    cq_sheet_img = _draw_caption_qa_sheet(cq_good, cq_bad)
+    cq_sheet_path = os.path.join(
+        OUT_DIR, "film_caption_qa_sheet.png")
+    cq_sheet_img.save(cq_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

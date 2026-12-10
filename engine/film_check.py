@@ -606,6 +606,20 @@ __all__ = [
     "FONT_QA_SHAPING_FEATURES",
     "FONT_QA_MARK_FEATURES",
     "FONT_QA_UPEM_COMMON",
+    # Caption QA gate (caption-qa/subtitle-validator model,
+    # 2026-12-10).
+    "caption_qa_parse",
+    "caption_qa_plan",
+    "caption_qa_check",
+    "caption_qa_report",
+    "caption_qa_text",
+    "caption_qa_coverage",
+    "CAPTION_QA_GUARANTEES",
+    "CAPTION_QA_STATUSES",
+    "CAPTION_QA_FORMATS",
+    "CAPTION_QA_CPS_WARN",
+    "CAPTION_QA_CPS_MAX",
+    "CAPTION_QA_LINE_MAX",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -18121,6 +18135,461 @@ def font_qa_coverage():
                          "renderer's job"}]}
 
 
+
+# --- Caption QA gate (caption-qa / subtitle-validator model,
+# from scratch) --------------------------------------------------
+# Dua/lyric captions are the owner's words on screen, yet the
+# existing subtitle_cue_qc_plan only warns inside a plan and
+# nothing proved a shipped .srt/.vtt file itself: cues can
+# overlap, flash past unreadably, run over the film's end, or
+# quietly differ from the transcript. caption_qa_parse really
+# parses SRT/WebVTT text (stdlib only) into measured cues;
+# this gate judges declared film/source/transcript + measured
+# parse: declared, timing sane and inside the film, reading
+# speed (chars/sec) humane, layout within two lines, text
+# verbatim against the transcript, job completed.
+# caption-qa (MIT, STUDIED 442) + subtitle-validator
+# (MIT-claimed, STUDIED 444) check-suite idea as executable
+# code + contract: model only, no code copied.
+CAPTION_QA_GUARANTEES = (
+    ("declared", "the film and caption source are declared"),
+    ("timing", "cues ordered, non-overlapping, inside film"),
+    ("reading", "reading speed and cue durations humane"),
+    ("layout", "at most two lines, line length bounded"),
+    ("verbatim", "cue text matches the transcript exactly"),
+    ("output", "parse completed with no parse errors"),
+)
+CAPTION_QA_STATUSES = ("completed", "failed")
+CAPTION_QA_FORMATS = ("srt", "vtt")
+CAPTION_QA_CPS_WARN = 17.0
+CAPTION_QA_CPS_MAX = 20.0
+CAPTION_QA_LINE_WARN = 36
+CAPTION_QA_LINE_MAX = 42
+CAPTION_QA_MIN_S = 0.6
+CAPTION_QA_SHORT_WARN_S = 1.0
+CAPTION_QA_LONG_WARN_S = 7.0
+CAPTION_QA_MAX_S = 10.0
+CAPTION_QA_GAP_WARN_S = 0.08
+
+
+def _caption_time(token):
+    token = token.strip().replace(",", ".")
+    parts = token.split(":")
+    if len(parts) == 3:
+        h, m, sec = parts
+    elif len(parts) == 2:
+        h, m, sec = "0", parts[0], parts[1]
+    else:
+        raise ValueError("bad timestamp %r" % token)
+    return int(h) * 3600 + int(m) * 60 + float(sec)
+
+
+def caption_qa_parse(text, fmt=None):
+    """Parse real SRT/WebVTT *text* into measured cues.
+
+    Returns {"status", "format", "cues", "parse_errors"} where
+    each cue is {"id", "start", "end", "lines", "text"} with
+    seconds as floats. Malformed timing lines are recorded in
+    parse_errors (never silently dropped); a header/format
+    mismatch is a parse error too."""
+    raw = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
+    detected = "vtt" if raw.lstrip().startswith("WEBVTT") else "srt"
+    fmt = str(fmt or detected).lower()
+    errors = []
+    if fmt not in CAPTION_QA_FORMATS:
+        errors.append("unknown format %r" % fmt)
+        fmt = detected
+    if fmt != detected:
+        errors.append("declared %s but content looks %s"
+                      % (fmt, detected))
+    blocks = [b.strip("\n") for b in raw.split("\n\n")]
+    cues = []
+    for block in blocks:
+        lines = [ln.rstrip() for ln in block.split("\n")]
+        lines = [ln for ln in lines if ln.strip()]
+        if not lines:
+            continue
+        if lines[0].startswith("WEBVTT"):
+            lines = lines[1:]
+            if not lines:
+                continue
+        if lines[0].startswith(("NOTE", "STYLE", "REGION")):
+            continue
+        timing_at = None
+        for i, ln in enumerate(lines[:2]):
+            if "-->" in ln:
+                timing_at = i
+                break
+        if timing_at is None:
+            errors.append("block without timing: %r"
+                          % lines[0][:40])
+            continue
+        cue_id = lines[0].strip() if timing_at == 1 \
+            else str(len(cues) + 1)
+        timing = lines[timing_at].split("-->")
+        try:
+            start = _caption_time(timing[0])
+            end = _caption_time(timing[1].split()[0])
+        except (ValueError, IndexError):
+            errors.append("bad timing line: %r"
+                          % lines[timing_at][:60])
+            continue
+        body = lines[timing_at + 1:]
+        cues.append({"id": cue_id, "start": round(start, 3),
+                     "end": round(end, 3), "lines": body,
+                     "text": " ".join(body)})
+    return {"status": "completed", "format": fmt,
+            "cues": cues, "parse_errors": errors}
+
+
+def _caption_norm(text):
+    return " ".join(str(text or "").split())
+
+
+def _caption_qa_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    transcript = d.get("transcript") if isinstance(d, dict) else ""
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    cues = measured.get("cues") \
+        if isinstance(measured.get("cues"), list) else []
+    cues = [c for c in cues if isinstance(c, dict)]
+    parse_errors = measured.get("parse_errors") \
+        if isinstance(measured.get("parse_errors"), list) else []
+    duration = film.get("duration_s")
+    duration = float(duration) if isinstance(
+        duration, (int, float)) and not isinstance(
+        duration, bool) else 0.0
+    cps_rows = []
+    for cue in cues:
+        dur = float(cue.get("end", 0)) - float(cue.get("start", 0))
+        chars = len(str(cue.get("text", "")).replace(" ", ""))
+        cps_rows.append(round(chars / dur, 2) if dur > 0 else 0.0)
+    facts = {"format": measured.get("format"),
+             "cue_count": len(cues),
+             "parse_errors": len(parse_errors),
+             "max_cps": max(cps_rows) if cps_rows else 0.0,
+             "mean_cps": round(sum(cps_rows) / len(cps_rows), 2)
+             if cps_rows else 0.0,
+             "first_start": cues[0].get("start") if cues else None,
+             "last_end": cues[-1].get("end") if cues else None,
+             "film_duration_s": duration or None}
+    complete = True
+    if not str(film.get("name", "") or "").strip() or duration <= 0:
+        add("caption-qa-film-undeclared", "error",
+            "film name/duration not declared",
+            "declare film.name and film.duration_s", "declared")
+        complete = False
+    declared_fmt = str(source.get("format", "") or "").lower()
+    if declared_fmt not in CAPTION_QA_FORMATS \
+            or not str(source.get("path", "") or "").strip():
+        add("caption-qa-source-undeclared", "error",
+            "caption source format/path not declared",
+            "declare source.format (srt/vtt) and source.path",
+            "declared")
+        complete = False
+    elif measured.get("format") not in (None, declared_fmt):
+        add("caption-qa-format-mismatch", "error",
+            "declared %s, parsed %s"
+            % (declared_fmt, measured.get("format")),
+            "ship the format you declared", "declared")
+    if not cues:
+        add("caption-qa-no-cues", "error", "no cues parsed",
+            "parse a real caption file", "timing")
+        complete = False
+    prev = None
+    for i, cue in enumerate(cues):
+        start = float(cue.get("start", 0))
+        end = float(cue.get("end", 0))
+        dur = end - start
+        label = "cue %s" % cue.get("id", i + 1)
+        if end <= start:
+            add("caption-qa-cue-inverted", "error",
+                "%s ends at/before its start" % label,
+                "end must follow start", "timing")
+        if prev is not None and start < prev[1]:
+            add("caption-qa-cue-overlap", "error",
+                "%s starts %.3fs before previous cue ends"
+                % (label, prev[1] - start),
+                "cues must not overlap", "timing")
+        elif prev is not None and start - prev[1] \
+                < CAPTION_QA_GAP_WARN_S:
+            add("caption-qa-gap-flash", "warning",
+                "%s follows previous cue after only %.3fs"
+                % (label, start - prev[1]),
+                "leave a visible gap between cues", "timing")
+        if prev is not None and start < prev[0]:
+            add("caption-qa-cue-unordered", "error",
+                "%s is out of start order" % label,
+                "sort cues by start", "timing")
+        if duration > 0 and end > duration + 0.05:
+            add("caption-qa-past-film-end", "error",
+                "%s ends %.2fs, past film end %.2fs"
+                % (label, end, duration),
+                "retime captions inside the film", "timing")
+        if 0 < dur < CAPTION_QA_MIN_S:
+            add("caption-qa-cue-too-short", "error",
+                "%s shows only %.2fs" % (label, dur),
+                "hold each cue at least %.1fs"
+                % CAPTION_QA_MIN_S, "reading")
+        elif 0 < dur < CAPTION_QA_SHORT_WARN_S:
+            add("caption-qa-cue-short", "warning",
+                "%s shows only %.2fs" % (label, dur),
+                "prefer at least %.1fs per cue"
+                % CAPTION_QA_SHORT_WARN_S, "reading")
+        if dur > CAPTION_QA_MAX_S:
+            add("caption-qa-cue-too-long", "error",
+                "%s holds %.2fs" % (label, dur),
+                "split cues longer than %.0fs"
+                % CAPTION_QA_MAX_S, "reading")
+        elif dur > CAPTION_QA_LONG_WARN_S:
+            add("caption-qa-cue-long", "warning",
+                "%s holds %.2fs" % (label, dur),
+                "prefer splitting past %.0fs"
+                % CAPTION_QA_LONG_WARN_S, "reading")
+        cps = cps_rows[i]
+        if cps > CAPTION_QA_CPS_MAX:
+            add("caption-qa-reading-too-fast", "error",
+                "%s reads at %.1f chars/s (max %.0f)"
+                % (label, cps, CAPTION_QA_CPS_MAX),
+                "give the words more time or fewer chars",
+                "reading")
+        elif cps > CAPTION_QA_CPS_WARN:
+            add("caption-qa-reading-fast", "warning",
+                "%s reads at %.1f chars/s" % (label, cps),
+                "dua/lyric captions read best under %.0f cps"
+                % CAPTION_QA_CPS_WARN, "reading")
+        lines = cue.get("lines") \
+            if isinstance(cue.get("lines"), list) else []
+        if len(lines) > 2:
+            add("caption-qa-too-many-lines", "error",
+                "%s has %d lines" % (label, len(lines)),
+                "at most two lines per cue", "layout")
+        for ln in lines:
+            if len(str(ln)) > CAPTION_QA_LINE_MAX:
+                add("caption-qa-line-too-long", "error",
+                    "%s line is %d chars (max %d)"
+                    % (label, len(str(ln)), CAPTION_QA_LINE_MAX),
+                    "break the line", "layout")
+            elif len(str(ln)) > CAPTION_QA_LINE_WARN:
+                add("caption-qa-line-long", "warning",
+                    "%s line is %d chars" % (label, len(str(ln))),
+                    "prefer lines under %d chars"
+                    % CAPTION_QA_LINE_WARN, "layout")
+        pres = sorted({ord(c) for c in str(cue.get("text", ""))
+                       if 0xFB50 <= ord(c) <= 0xFDFF
+                       or 0xFE70 <= ord(c) <= 0xFEFF})
+        if pres:
+            add("caption-qa-presentation-forms", "error",
+                "%s uses presentation-form codepoints: %s"
+                % (label, ", ".join("U+%04X" % cp
+                                    for cp in pres[:6])),
+                "store logical-order Arabic", "layout")
+        prev = (start, end)
+    joined = _caption_norm(" ".join(
+        str(c.get("text", "")) for c in cues))
+    expected = _caption_norm(transcript)
+    if not expected:
+        add("caption-qa-no-transcript", "error",
+            "no transcript declared to verify against",
+            "declare the exact spoken transcript", "verbatim")
+        complete = False
+    elif cues and joined != expected:
+        add("caption-qa-not-verbatim", "error",
+            "cue text differs from transcript (%d vs %d chars)"
+            % (len(joined), len(expected)),
+            "captions must carry the words verbatim", "verbatim")
+    if parse_errors:
+        add("caption-qa-parse-errors", "error",
+            "%d parse error(s): %s"
+            % (len(parse_errors), "; ".join(
+                str(e) for e in parse_errors[:3])),
+            "fix the caption file syntax", "output")
+    status = measured.get("status")
+    if status not in CAPTION_QA_STATUSES:
+        add("caption-qa-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("caption-qa-output-failed", "error",
+            "the caption QA job failed",
+            "fix the parse before shipping", "output")
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _caption_qa_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "caption-qa-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "caption-qa-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _caption_qa_evaluate(d):
+    raw, complete, verified, facts = _caption_qa_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _caption_qa_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _caption_qa_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("caption QA bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name"),
+                     "duration_s": film.get("duration_s")},
+            "source": {"format": source.get("format"),
+                       "path": source.get("path")},
+            "transcript": d.get("transcript") or "",
+            "measured": d.get("measured") or {},
+            "accepted": accepted}
+
+
+def caption_qa_plan(d):
+    """Plan the caption QA gate for one caption file
+    (caption-qa/subtitle-validator model — model only, no
+    code copied).
+
+    ``d`` is {"film": {"name", "duration_s"}, "source":
+    {"format", "path"}, "transcript": exact spoken text,
+    "measured": <caption_qa_parse output>, "accepted": [...]}.
+    ``caption_qa_ready`` needs zero errors AND completeness
+    AND verification (verbatim, humane reading, clean parse).
+    """
+    normalised = _caption_qa_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _caption_qa_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "caption_qa", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "caption_qa_ready": errors == 0 and complete and verified,
+        "complete": complete,
+        "caption_qa_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def caption_qa_check(plan):
+    """Validate a :func:`caption_qa_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "caption_qa":
+        raise ValueError("not a caption_qa_plan dict")
+    findings, waived, complete, verified, facts = \
+        _caption_qa_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "caption_qa_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "caption_qa_verified": verified,
+            "facts": facts,
+            "coverage": caption_qa_coverage()}
+
+
+def caption_qa_report(plan):
+    """Gate result + per-code counts for one caption QA job."""
+    result = caption_qa_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = caption_qa_text(plan)
+    return result
+
+
+def caption_qa_text(plan):
+    """One-line summary + one line per finding."""
+    result = caption_qa_check(plan)
+    lines = ["caption_qa: %d error(s), %d warning(s), "
+             "caption_qa_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["caption_qa_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def caption_qa_coverage():
+    """The six caption-QA guarantees, all enforced, plus
+    honest pipeline coverage: caption_qa_parse measures the
+    real file, this gate judges it against the transcript."""
+    return {"total": len(CAPTION_QA_GUARANTEES),
+            "enforced": len(CAPTION_QA_GUARANTEES),
+            "guarantees": [g[0] for g in CAPTION_QA_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and source declared"},
+                {"stage": "timing", "status": "covered",
+                 "note": "order/overlap/film-end judged"},
+                {"stage": "reading", "status": "covered",
+                 "note": "cps and durations measured"},
+                {"stage": "layout", "status": "covered",
+                 "note": "lines and length bounded"},
+                {"stage": "verbatim", "status": "covered",
+                 "note": "exact transcript match"},
+                {"stage": "output", "status": "covered",
+                 "note": "parse errors, job completed"},
+                {"stage": "parse", "status": "covered",
+                 "note": "caption_qa_parse reads srt/vtt"},
+                {"stage": "render", "status": "new",
+                 "note": "burning captions in is the "
+                         "renderer's job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -18164,7 +18633,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      texture_atlas=None,
                      arap=None,
                      morph=None, shot_sheet=None,
-                     sprite_manifest=None, font_qa=None):
+                     sprite_manifest=None, font_qa=None,
+                     caption_qa=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -19381,6 +19851,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if caption_qa is not None:
+        bundle = caption_qa
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "caption_qa must be a dict with a plan")
+        for finding in caption_qa_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "caption_qa", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -19429,7 +19912,8 @@ def check_report(board, layers=(), shot_tests=None,
                  texture_atlas=None,
                  arap=None,
                  morph=None, shot_sheet=None,
-                 sprite_manifest=None, font_qa=None) -> dict:
+                 sprite_manifest=None, font_qa=None,
+                 caption_qa=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -19494,7 +19978,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 arap=arap,
                                 morph=morph, shot_sheet=shot_sheet,
                                 sprite_manifest=sprite_manifest,
-                                font_qa=font_qa)
+                                font_qa=font_qa,
+                                caption_qa=caption_qa)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

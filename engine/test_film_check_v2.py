@@ -10095,6 +10095,166 @@ def test_font_qa_constants():
 
 
 
+_CAPTION_QA_SRT = """1
+00:00:00,500 --> 00:00:03,000
+اللهم ارزقنا نورا
+في القلوب
+
+2
+00:00:03,200 --> 00:00:05,700
+يا رب اشرح لي صدري
+
+3
+00:00:05,900 --> 00:00:08,400
+ويسر لي أمري
+"""
+
+
+def _caption_qa_good():
+    from film_check import caption_qa_parse
+    return {"film": {"name": "dua-reel-v3",
+                     "duration_s": 9.0},
+            "source": {"format": "srt", "path": "dua.srt"},
+            "transcript": "اللهم ارزقنا نورا في القلوب "
+                          "يا رب اشرح لي صدري ويسر لي أمري",
+            "measured": caption_qa_parse(_CAPTION_QA_SRT),
+            "accepted": []}
+
+
+def test_caption_qa_good_ready():
+    from film_check import (caption_qa_check,
+                            caption_qa_coverage,
+                            caption_qa_plan,
+                            caption_qa_report,
+                            caption_qa_text)
+    plan = caption_qa_plan(_caption_qa_good())
+    result = caption_qa_check(plan)
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["caption_qa_ready"] is True
+    assert result["complete"] is True
+    assert result["caption_qa_verified"] is True
+    assert result["facts"]["cue_count"] == 3
+    assert result["facts"]["max_cps"] < 17.0
+    assert caption_qa_coverage()["total"] == 6
+    assert caption_qa_coverage()["enforced"] == 6
+    assert "SHIPS" in caption_qa_text(plan)
+    assert caption_qa_report(plan)["by_code"] == {}
+    good = {"plan": caption_qa_plan(_caption_qa_good())}
+    report = check_report(_rel_board(), caption_qa=good)
+    assert report["passed"] and report["errors"] == 0
+    _raises(ValueError, "caption_qa must be a dict with a plan",
+            check_report, _rel_board(),
+            caption_qa={"cues": []})
+
+
+def test_caption_qa_parse_srt_and_vtt():
+    from film_check import caption_qa_parse
+    measured = caption_qa_parse(_CAPTION_QA_SRT)
+    assert measured["format"] == "srt"
+    assert measured["parse_errors"] == []
+    assert [c["id"] for c in measured["cues"]] == ["1", "2", "3"]
+    assert measured["cues"][0]["start"] == 0.5
+    assert measured["cues"][0]["lines"] == [
+        "اللهم ارزقنا نورا", "في القلوب"]
+    vtt = caption_qa_parse(
+        "WEBVTT\n\n00:00.500 --> 00:03.000\n"
+        "اللهم ارزقنا نورا\n")
+    assert vtt["format"] == "vtt"
+    assert vtt["cues"][0]["end"] == 3.0
+    mismatch = caption_qa_parse(_CAPTION_QA_SRT, fmt="vtt")
+    assert mismatch["parse_errors"]
+
+
+def test_caption_qa_bad_eleven_errors():
+    from film_check import caption_qa_check, caption_qa_parse, \
+        caption_qa_plan
+    srt = ("1\n00:00:00,000 --> 00:00:00,400\n"
+           "اللهم ارزقنا نورا في القلوب يا رب اشرح لي صدري "
+           "ويسر لي أمري كله\n\n"
+           "2\n00:00:00,300 --> 00:00:12,000\n"
+           "سطر أول\nسطر ثان\nسطر ثالث\n\n"
+           "garbage block\n")
+    d = {"film": {"name": "", "duration_s": 9.0},
+         "source": {"format": "", "path": ""},
+         "transcript": "نص مختلف تماما",
+         "measured": caption_qa_parse(srt), "accepted": []}
+    result = caption_qa_check(caption_qa_plan(d))
+    assert result["errors"] == 11
+    assert result["warnings"] == 0
+    assert result["caption_qa_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "caption-qa-film-undeclared",
+        "caption-qa-source-undeclared",
+        "caption-qa-cue-too-short",
+        "caption-qa-reading-too-fast",
+        "caption-qa-line-too-long",
+        "caption-qa-cue-overlap",
+        "caption-qa-past-film-end",
+        "caption-qa-cue-too-long",
+        "caption-qa-too-many-lines",
+        "caption-qa-not-verbatim",
+        "caption-qa-parse-errors"}
+
+
+def test_caption_qa_warn_fast_and_flash():
+    from film_check import caption_qa_check, caption_qa_parse, \
+        caption_qa_plan
+    srt = _CAPTION_QA_SRT.replace(
+        "00:00:00,500 --> 00:00:03,000",
+        "00:00:00,500 --> 00:00:01,700").replace(
+        "00:00:03,200 --> 00:00:05,700",
+        "00:00:01,740 --> 00:00:04,240").replace(
+        "00:00:05,900 --> 00:00:08,400",
+        "00:00:04,440 --> 00:00:06,940")
+    d = _caption_qa_good()
+    d["measured"] = caption_qa_parse(srt)
+    result = caption_qa_check(caption_qa_plan(d))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 2
+    assert {f["code"] for f in result["findings"]} == {
+        "caption-qa-reading-fast", "caption-qa-gap-flash"}
+    assert result["caption_qa_ready"] is False
+    assert result["complete"] is True
+
+
+def test_caption_qa_verbatim_and_accepted():
+    from film_check import caption_qa_check, caption_qa_plan
+    d = _caption_qa_good()
+    d["transcript"] = d["transcript"].replace("نورا", "نور")
+    result = caption_qa_check(caption_qa_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "caption-qa-not-verbatim"
+    d["accepted"] = [{"code": "caption-qa-not-verbatim",
+                      "reason": "owner approved shortened word"}]
+    result = caption_qa_check(caption_qa_plan(d))
+    assert result["ok"] and result["errors"] == 0
+    assert result["waived"] == ["caption-qa-not-verbatim"]
+    d["accepted"] = [{"code": "caption-qa-not-verbatim",
+                      "reason": ""}]
+    result = caption_qa_check(caption_qa_plan(d))
+    assert {f["code"] for f in result["findings"]} == {
+        "caption-qa-not-verbatim",
+        "caption-qa-accept-no-reason"}
+
+
+def test_caption_qa_constants():
+    from film_check import (CAPTION_QA_CPS_MAX,
+                            CAPTION_QA_FORMATS,
+                            CAPTION_QA_GUARANTEES,
+                            CAPTION_QA_LINE_MAX,
+                            CAPTION_QA_STATUSES)
+    assert [g[0] for g in CAPTION_QA_GUARANTEES] == [
+        "declared", "timing", "reading", "layout",
+        "verbatim", "output"]
+    assert CAPTION_QA_STATUSES == ("completed", "failed")
+    assert CAPTION_QA_FORMATS == ("srt", "vtt")
+    assert CAPTION_QA_CPS_MAX == 20.0
+    assert CAPTION_QA_LINE_MAX == 42
+
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
