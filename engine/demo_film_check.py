@@ -162,6 +162,15 @@ from film_check import (
     VISEME_TRACK_RDP_WARN,
     VISEME_TRACK_SPAN_TOL_S,
     VISEME_TRACK_UNUSED_MAX,
+    project_bible_check,
+    project_bible_coverage,
+    project_bible_plan,
+    project_bible_report,
+    project_bible_text,
+    PROJECT_BIBLE_GUARANTEES,
+    PROJECT_BIBLE_STAGES,
+    PROJECT_BIBLE_APPROVAL_STAGES,
+    PROJECT_BIBLE_ANCHOR_MIN,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -2994,6 +3003,123 @@ def warn_viseme_track():
         "duration": 1.6,
         "channels": channels,
         "accepted": []})
+    return {"plan": plan}
+
+
+def _project_bible_probe():
+    """The nine stages, the three approvals and the Bible for
+    the dua-reel-v3 film, generated from the shot spec — never
+    hand-declared: each shot takes its character and location
+    from the spec, the stages run the nine-stage journey with
+    the first four done and the rest waiting, the screenplay,
+    Visual Bible and storyboard each carry their own approval
+    at revision 1, and the checkpoint text is built from the
+    approvals. The gate then checks this generated Bible
+    against its own stage and anchor tables, so a wrong probe
+    rule is caught by the gate, not hidden by it."""
+    shots = [("S01", "girl", "home"), ("S02", "boy", "mosque"),
+             ("S03", "girl", "home")]
+    statuses = {"discovery": "done", "screenplay": "done",
+                "visual_bible": "done", "storyboard": "done",
+                "sound": "in_progress", "setup": "pending",
+                "generate": "pending", "review": "pending",
+                "deliver": "pending"}
+    stages = [{"stage": slug, "status": statuses[slug]}
+              for slug in PROJECT_BIBLE_STAGES]
+    approvals = [{"stage": slug, "approved": True, "revision": 1}
+                 for slug in PROJECT_BIBLE_APPROVAL_STAGES]
+    characters = [
+        {"name": "girl",
+         "anchor": "long brown braid, burgundy coat, red "
+         "boots"},
+        {"name": "boy",
+         "anchor": "curly brown hair, black glasses, maroon "
+         "scarf, grey coat"}]
+    locations = [
+        {"name": "home",
+         "anchor": "the girl's room, morning light"},
+        {"name": "mosque",
+         "anchor": "mosque courtyard at dawn"}]
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "stages": stages,
+        "approvals": approvals,
+        "bible": {
+            "characters": characters,
+            "locations": locations,
+            "shots": [{"id": shot, "character": character,
+                       "location": location}
+                      for shot, character, location in shots],
+            "continuity": [
+                {"shot": "S01",
+                 "decision": "the braid stays over the right "
+                 "shoulder in every shot"}],
+            "issues": [
+                {"text": "check the mosque minaret against "
+                 "the reference",
+                 "shot": "S02", "open": True}],
+            "next_step": "approve the sound direction, then "
+            "set up the generator"},
+        "checkpoint": {
+            "text": "dua-reel-v3 — screenplay rev 1, Visual "
+            "Bible rev 1, storyboard rev 1 approved; next: "
+            "sound direction",
+            "copies": True},
+        "accepted": []}
+
+
+def good_project_bible():
+    """Nine stages in order, three separate approvals at
+    revision 1, two anchored characters, two anchored
+    locations, three shots, one continuity decision, one open
+    issue pinned to a shot, a next safe step and a copyable
+    checkpoint. 0 findings, project_bible_ready=True, SHIPS."""
+    plan = project_bible_plan(_project_bible_probe())
+    return {"plan": plan}
+
+
+def bad_project_bible():
+    """Twelve errors + one warning: no film name, the sound
+    stage missing, deliver before review, an unknown "colour"
+    stage, the discovery stage twice, the screenplay done
+    with no approval, generate done before the approvals,
+    the boy with no anchor, shot S03 naming an undeclared
+    "elder", shot S02 twice, a continuity decision naming
+    shot S09, and no checkpoint text — plus a warning for a
+    checkpoint not marked copyable. BLOCKED."""
+    d = _project_bible_probe()
+    d["film"] = {"name": ""}
+    stages = [dict(s) for s in d["stages"]
+              if s["stage"] != "sound"]
+    stages[6], stages[7] = stages[7], stages[6]
+    stages.append({"stage": "colour", "status": "done"})
+    stages.append({"stage": "discovery", "status": "done"})
+    d["stages"] = [{"stage": s["stage"], "status": "done"}
+                   for s in stages]
+    d["approvals"] = [a for a in d["approvals"]
+                      if a["stage"] != "screenplay"]
+    d["bible"]["characters"][1]["anchor"] = ""
+    d["bible"]["shots"][2]["character"] = "elder"
+    d["bible"]["shots"].append(
+        {"id": "S02", "character": "boy",
+         "location": "mosque"})
+    d["bible"]["continuity"] = [
+        {"shot": "S09",
+         "decision": "the braid stays over the right "
+         "shoulder"}]
+    d["checkpoint"] = {"text": "", "copies": False}
+    plan = project_bible_plan(d)
+    return {"plan": plan}
+
+
+def warn_project_bible():
+    """Two warnings, still ships: the home anchor is "at
+    home" — a 7-character stub — and the open issue names no
+    shot. project_bible_ready=True."""
+    d = _project_bible_probe()
+    d["bible"]["locations"][0]["anchor"] = "at home"
+    d["bible"]["issues"][0]["shot"] = None
+    plan = project_bible_plan(d)
     return {"plan": plan}
 
 
@@ -5887,6 +6013,112 @@ def _draw_viseme_track_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: one character, seven channels.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_project_bible_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no finding on
+    that guarantee, red dot = blocked), then the film,
+    stages/approvals/characters/locations/shots/continuity and
+    ready lines, then the findings. The good Bible is generated
+    from the shot spec by the probe; the bad panel plants twelve
+    errors and one warning. Panel height 780 fits all thirteen
+    findings plus the summary line."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h), (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - nine stages, three approvals, SHIPS"),
+             (bad, "BAD - 12 project-bible errors + 1 "
+              "warning, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = project_bible_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s"
+                            % (plan["film"]["name"] or "unnamed"),
+                            62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in PROJECT_BIBLE_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15], fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        bible = plan["bible"]
+        stages = plan["stages"]
+        done = sum(1 for s in stages
+                   if s["status"] == "done")
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "stages: %d/9 done, %d approvals, %d "
+                   "characters, %d locations"
+                   % (done, len(plan["approvals"]),
+                      len(bible["characters"]),
+                      len(bible["locations"])),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        shot_ids = ", ".join(s["id"] or "?"
+                             for s in bible["shots"])
+        d.text((ox + 16, y),
+               _replay_clip("shots: %s" % shot_ids, 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "continuity: %d decisions, %d open issues, "
+                   "next: %s"
+                   % (len(bible["continuity"]),
+                      sum(1 for iss in bible["issues"]
+                          if iss["open"]),
+                      bible["next_step"] or "?"),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "checkpoint: %s"
+                   % ("copyable" if plan["checkpoint"]["copies"]
+                      else "not copyable"),
+                   62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "project_bible_ready=%s"
+               % result["project_bible_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small, (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"] else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: one Bible, nine stages.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -9198,6 +9430,95 @@ def main():
     vise_sheet_path = os.path.join(
         OUT_DIR, "film_viseme_track_sheet.png")
     vise_sheet.save(vise_sheet_path)
+    # Section 49: the project-bible gate (universal-ai-film
+    # model) — the film declares all nine journey stages, in
+    # order, each once, with a valid status, the screenplay,
+    # Visual Bible and storyboard are approved separately,
+    # never all three at once, and nothing generates before
+    # all three approvals, every character and location
+    # declares a real anchor, every shot has a unique id
+    # naming a declared character and location, every
+    # continuity decision names a declared shot, every open
+    # issue names a shot, the Bible declares the next safe
+    # step, and a copyable checkpoint resumes the project in
+    # another chat or agent. The good Bible is generated from
+    # the shot spec by the probe; the bad one plants twelve
+    # errors and one warning; a third case ships with two
+    # warnings — a 7-character anchor stub and an open issue
+    # with no shot.
+    bible_good = good_project_bible()
+    bible_bad = bad_project_bible()
+    bible_warn = warn_project_bible()
+    print(project_bible_text(bible_good["plan"]))
+    print()
+    print(project_bible_text(bible_bad["plan"]))
+    print()
+    print(project_bible_text(bible_warn["plan"]))
+    assert len(bible_good["plan"]["stages"]) == 9
+    bible_good_result = project_bible_check(bible_good["plan"])
+    assert bible_good_result["ok"] is True
+    assert bible_good_result["warnings"] == 0
+    assert bible_good_result["project_bible_ready"] is True
+    assert bible_good_result["complete"] is True
+    assert bible_good_result["resumable"] is True
+    assert (bible_good_result["coverage"]["total"],
+            bible_good_result["coverage"]["enforced"]) == (6, 6)
+    bad_bible_result = project_bible_check(bible_bad["plan"])
+    assert bad_bible_result["errors"] == 12
+    assert bad_bible_result["warnings"] == 1
+    assert bad_bible_result["project_bible_ready"] is False
+    assert bad_bible_result["complete"] is False
+    assert bad_bible_result["resumable"] is False
+    assert {f["code"] for f in bad_bible_result["findings"]} == {
+        "project-bible-no-film",
+        "project-bible-missing-stage",
+        "project-bible-stage-order",
+        "project-bible-unknown-stage",
+        "project-bible-duplicate-stage",
+        "project-bible-no-approval",
+        "project-bible-generate-before-approval",
+        "project-bible-anchor-missing",
+        "project-bible-shot-unknown-character",
+        "project-bible-duplicate-shot",
+        "project-bible-continuity-unknown-shot",
+        "project-bible-no-checkpoint",
+        "project-bible-checkpoint-not-copyable"}
+    warn_bible_result = project_bible_check(bible_warn["plan"])
+    assert warn_bible_result["ok"] is True
+    assert warn_bible_result["warnings"] == 2
+    assert warn_bible_result["project_bible_ready"] is True
+    assert warn_bible_result["complete"] is True
+    assert warn_bible_result["resumable"] is True
+    assert warn_bible_result["waived"] == []
+    assert [f["code"] for f in warn_bible_result["findings"]] == [
+        "project-bible-anchor-stub",
+        "project-bible-issue-no-shot"]
+    bible_wired = check_report(board, layers,
+                               project_bible=bible_good)
+    assert bible_wired["passed"] \
+        and bible_wired["errors"] == 0
+    bible_wired_bad = check_report(
+        board, layers, project_bible=bible_bad)
+    assert not bible_wired_bad["passed"] \
+        and bible_wired_bad["errors"] == 12
+    assert all(f["rule"] == "project_bible"
+               for f in bible_wired_bad["findings"])
+    bible_reports = {
+        "good": project_bible_report(bible_good["plan"]),
+        "bad": project_bible_report(bible_bad["plan"]),
+        "warn": project_bible_report(bible_warn["plan"]),
+    }
+    bible_report_path = os.path.join(
+        OUT_DIR, "film_project_bible_report.json")
+    with open(bible_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bible_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("project_bible report:", bible_report_path)
+    bible_sheet = _draw_project_bible_sheet(bible_good, bible_bad)
+    bible_sheet_path = os.path.join(
+        OUT_DIR, "film_project_bible_sheet.png")
+    bible_sheet.save(bible_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -9281,7 +9602,9 @@ def main():
                  pack_report_path,
                  pack_sheet_path,
                  vise_report_path,
-                 vise_sheet_path):
+                 vise_sheet_path,
+                 bible_report_path,
+                 bible_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
