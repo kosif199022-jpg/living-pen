@@ -14287,6 +14287,186 @@ def test_shapeoracle_exports_and_wiring():
 
 
 
+def _doodla_props_t(jitter=1.5):
+    import math as _math
+    arc = [[256 + 70 * _math.cos(_math.pi + _math.pi * i / 39),
+            210 + 70 * _math.sin(_math.pi + _math.pi * i / 39)]
+           for i in range(40)]
+    return {"width": 512, "height": 288,
+            "background": [250, 247, 240], "strokes": [
+        {"id": "sun", "points": arc, "width": 5,
+         "colour": [190, 60, 50], "jitter": jitter,
+         "passes": 2, "reveal": [0, 2]},
+        {"id": "hill", "points": [[0, 240], [180, 210],
+                                  [512, 228]],
+         "width": 4, "colour": [60, 70, 90],
+         "jitter": 1.0, "reveal": [0.5, 2.5]},
+        {"id": "bird", "points": [[150, 80], [170, 66],
+                                  [190, 80]],
+         "width": 3, "colour": [40, 32, 48],
+         "jitter": 0.8, "reveal": [1.5, 2.2]}]}
+
+
+def _doodla_good_t(props=None, **over):
+    from film_check import sketch_proof
+    props = _doodla_props_t() if props is None else props
+    bundle = {"film": {"name": "dawn-sketch-v1"},
+              "source": "dawn props 2026-12-10",
+              "props": props, "seed": 7, "time_s": 3.0,
+              "rendered": sketch_proof(props, 7, 3.0),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    return bundle
+
+
+def test_doodla_render_deterministic():
+    from film_check import sketch_render
+    props = _doodla_props_t()
+    first = sketch_render(props, 7, 3.0)
+    second = sketch_render(props, 7, 3.0)
+    assert first == second
+    assert first["strokes_drawn"] == 3
+    assert first["ink_pixels"] > 0
+    assert first["ink_bbox"][2] > first["ink_bbox"][0]
+    other_seed = sketch_render(props, 8, 3.0)
+    assert other_seed["png_sha256"] != first["png_sha256"]
+
+
+def test_doodla_png_bytes_match_facts():
+    import hashlib as _hashlib
+    from film_check import sketch_png, sketch_render
+    props = _doodla_props_t()
+    png = sketch_png(props, 7, 3.0, 2.0)
+    facts = sketch_render(props, 7, 3.0, 2.0)
+    assert _hashlib.sha256(png).hexdigest() \
+        == facts["png_sha256"]
+    assert len(png) == facts["png_bytes"]
+    assert (facts["width_px"], facts["height_px"]) \
+        == (1024, 576)
+
+
+def test_doodla_reveal_by_time():
+    from film_check import sketch_render
+    props = _doodla_props_t()
+    early = sketch_render(props, 7, 0.0)
+    assert early["strokes_drawn"] == 0
+    assert early["ink_pixels"] == 0
+    mid = sketch_render(props, 7, 1.0)
+    full = sketch_render(props, 7, 3.0)
+    assert 0 < mid["length_doc"] < full["length_doc"]
+    assert mid["strokes_drawn"] == 2
+
+
+def test_doodla_proof_scale_ratio():
+    from film_check import sketch_proof
+    proof = sketch_proof(_doodla_props_t(), 7, 3.0)
+    assert 3.2 <= proof["ink_ratio"] <= 4.8
+    assert proof["final"]["ink_pixels"] \
+        > proof["preview"]["ink_pixels"]
+    assert proof["status"] == "completed"
+    assert len(proof["sha256"]) == 64
+
+
+def test_doodla_budgets_refuse():
+    from film_check import sketch_render
+    props = _doodla_props_t()
+    _raises(ValueError, "too many strokes", sketch_render,
+            dict(props, strokes=props["strokes"] * 100), 7, 3.0)
+    bad = _doodla_props_t()
+    bad["strokes"][0]["reveal"] = [2.0, 1.0]
+    _raises(ValueError, "reveal", sketch_render, bad, 7, 3.0)
+    dup = _doodla_props_t()
+    dup["strokes"][1]["id"] = "sun"
+    _raises(ValueError, "unique", sketch_render, dup, 7, 3.0)
+    _raises(ValueError, "scale", sketch_render, props, 7, 3.0,
+            99.0)
+
+
+def test_doodla_good_ships_ready():
+    from film_check import doodla_check, doodla_plan
+    result = doodla_check(doodla_plan(_doodla_good_t()))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["doodla_ready"] is True
+    assert result["complete"] is True
+    assert result["doodla_verified"] is True
+    assert result["facts"]["stroke_count"] == 3
+
+
+def test_doodla_tampered_pixels_block():
+    import copy as _copy
+    from film_check import doodla_check, doodla_plan
+    bundle = _doodla_good_t()
+    bundle["rendered"] = _copy.deepcopy(bundle["rendered"])
+    bundle["rendered"]["preview"]["png_sha256"] = "0" * 64
+    result = doodla_check(doodla_plan(bundle))
+    assert not result["ok"]
+    assert {f["code"] for f in result["findings"]} \
+        == {"doodla-rendered-mismatch"}
+
+
+def test_doodla_undeclared_and_empty_block():
+    from film_check import doodla_check, doodla_plan, \
+        sketch_proof
+    result = doodla_check(doodla_plan(_doodla_good_t(
+        film={"name": ""}, source="", seed=None,
+        time_s=None)))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"doodla-film-undeclared",
+                     "doodla-source-undeclared",
+                     "doodla-seed-undeclared",
+                     "doodla-time-undeclared"}
+    props = _doodla_props_t()
+    empty = doodla_check(doodla_plan(_doodla_good_t(
+        time_s=0.0, rendered=sketch_proof(props, 7, 0.0))))
+    assert {f["code"] for f in empty["findings"]} \
+        == {"doodla-empty-ink"}
+
+
+def test_doodla_jitter_warns_and_accepted():
+    from film_check import doodla_check, doodla_plan
+    props = _doodla_props_t(jitter=12.0)
+    result = doodla_check(doodla_plan(
+        _doodla_good_t(props=props)))
+    assert result["ok"] and result["warnings"] == 1
+    assert {f["code"] for f in result["findings"]} \
+        == {"doodla-jitter-high"}
+    accepted = doodla_check(doodla_plan(_doodla_good_t(
+        props=props, accepted=[{
+            "code": "doodla-jitter-high",
+            "reason": "rough charcoal look intended"}])))
+    assert accepted["warnings"] == 0
+    assert accepted["waived"] == ["doodla-jitter-high"]
+    no_reason = doodla_check(doodla_plan(_doodla_good_t(
+        props=props, accepted=[{
+            "code": "doodla-jitter-high", "reason": ""}])))
+    assert not no_reason["ok"]
+
+
+def test_doodla_exports_and_wiring():
+    from film_check import (DOODLA_GUARANTEES,
+                            DOODLA_MAX_STROKES,
+                            DOODLA_STATUSES, doodla_plan)
+    assert [g[0] for g in DOODLA_GUARANTEES] == [
+        "declared", "deterministic", "scale", "facts",
+        "ink", "output"]
+    assert DOODLA_STATUSES == ("completed", "failed")
+    assert DOODLA_MAX_STROKES == 256
+    good = {"plan": doodla_plan(_doodla_good_t())}
+    report = check_report(_rel_board(), doodla=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": doodla_plan(_doodla_good_t(
+        film={"name": ""}, source=""))}
+    wired = check_report(_rel_board(), doodla=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "doodla"
+               for f in wired["findings"])
+    _raises(ValueError, "doodla must be a dict "
+            "with a plan", check_report, _rel_board(),
+            doodla={"text": "x"})
+
+
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

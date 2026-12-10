@@ -399,6 +399,13 @@ from film_check import (
     shapeoracle_report,
     shapeoracle_text,
     SHAPEORACLE_GUARANTEES,
+    sketch_png,
+    sketch_proof,
+    doodla_plan,
+    doodla_check,
+    doodla_report,
+    doodla_text,
+    DOODLA_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -12622,6 +12629,136 @@ def _draw_shapeoracle_sheet(good, bad):
 
 
 
+def _doodla_props(jitter=1.5):
+    def arc(cx, cy, r, a0, a1, n=40):
+        return [[cx + r * math.cos(a0 + (a1 - a0) * i / (n - 1)),
+                 cy + r * math.sin(a0 + (a1 - a0) * i / (n - 1))]
+                for i in range(n)]
+    return {"width": 512, "height": 288,
+            "background": [250, 247, 240], "strokes": [
+        {"id": "sun", "points": arc(256, 210, 70,
+                                    math.pi, 2 * math.pi),
+         "width": 5, "colour": [190, 60, 50],
+         "jitter": jitter, "passes": 2, "reveal": [0, 2]},
+        {"id": "hill-l",
+         "points": [[0, 240], [120, 205], [260, 238],
+                    [512, 215]],
+         "width": 4, "colour": [60, 70, 90],
+         "jitter": 1.0, "reveal": [0.5, 2.5]},
+        {"id": "hill-r",
+         "points": [[0, 262], [180, 232], [360, 258],
+                    [512, 240]],
+         "width": 4, "colour": [40, 90, 70],
+         "jitter": 1.0, "passes": 2, "reveal": [1, 3]},
+        {"id": "bird1", "points": [[150, 80], [170, 66],
+                                   [190, 80]],
+         "width": 3, "colour": [40, 32, 48],
+         "jitter": 0.8, "reveal": [1.5, 2.2]},
+        {"id": "bird2", "points": [[320, 60], [338, 48],
+                                   [356, 60]],
+         "width": 3, "colour": [40, 32, 48],
+         "jitter": 0.8, "reveal": [1.8, 2.5]},
+        {"id": "rays", "points": [[256, 120], [256, 92]],
+         "width": 3, "colour": [220, 150, 40],
+         "jitter": 0.5, "reveal": [2, 2.8]}]}
+
+
+def _doodla_bundle(props=None, rendered=None, seed=7,
+                   time_s=3.0, film=None, source=None):
+    props = _doodla_props() if props is None else props
+    if rendered is None:
+        rendered = sketch_proof(props, seed, time_s)
+    return {"film": film or {"name": "dawn-sketch-v1"},
+            "source": ("dawn props 2026-12-10"
+                       if source is None else source),
+            "props": props, "seed": seed, "time_s": time_s,
+            "rendered": rendered,
+            "status": rendered.get("status"),
+            "accepted": []}
+
+
+def good_doodla():
+    """Dawn sketch, seed 7, t=3s: 6 strokes drawn,
+    preview/final same code, ink ratio ~4. SHIPS."""
+    return {"plan": doodla_plan(_doodla_bundle())}
+
+
+def bad_doodla():
+    """Four errors: film/source undeclared, tampered
+    pixels (re-derived mismatch), failed."""
+    rendered = copy.deepcopy(sketch_proof(
+        _doodla_props(), 7, 3.0))
+    rendered["preview"]["png_sha256"] = "0" * 64
+    rendered["sha256"] = "0" * 64
+    rendered["status"] = "failed"
+    bundle = _doodla_bundle(rendered=rendered,
+                            film={"name": ""}, source="")
+    return {"plan": doodla_plan(bundle)}
+
+
+def warn_doodla():
+    """One warning, still ships: sun jitter 12 doc units
+    is heavy-handed for a 70-unit sun."""
+    props = _doodla_props(jitter=12.0)
+    return {"plan": doodla_plan(_doodla_bundle(props=props))}
+
+
+def _draw_doodla_sheet(good, bad):
+    """The actual rendered sketch (preview PNG pasted) +
+    drawn facts and the guarantee checklist, good vs bad."""
+    import io
+    panel_w, panel_h = 540, 640
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        plan = bundle["plan"]
+        rendered = plan["rendered"]
+        preview = rendered["preview"]
+        sketch = Image.open(io.BytesIO(sketch_png(
+            plan["props"], plan["seed"], plan["time_s"], 1.0)))
+        sheet_img.paste(sketch, (x0 + 14, 70))
+        d = ImageDraw.Draw(sheet_img)
+        tx, y = x0 + 40, 380
+        d.text((tx, y),
+               "strokes %d/%d  ink %d (%.1f%%)  ratio %s"
+               % (preview["strokes_drawn"],
+                  preview["strokes_total"],
+                  preview["ink_pixels"],
+                  preview["ink_share"] * 100,
+                  rendered["ink_ratio"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "length %.0f doc  bbox %s"
+               % (preview["length_doc"], preview["ink_bbox"]),
+               fill=(40, 40, 40))
+        y += 36
+        result = doodla_check(plan)
+        for name, _desc in DOODLA_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 22
+        y += 8
+        for f in result["findings"][:6]:
+            line = "[%s] %s" % (f["code"], f["message"])
+            d.text((tx, y), line[:80], fill=(120, 40, 30))
+            y += 22
+    return sheet_img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -17917,6 +18054,79 @@ def main():
         OUT_DIR, "film_shapeoracle_sheet.png")
     so_sheet_img.save(so_sheet_path)
     print("shapeoracle sheet:", so_sheet_path)
+
+    # Section 87: the deterministic-sketch gate (doodla
+    # model) -- dawn sketch props+seed+time renders the
+    # same pixels at preview and final scale SHIPS;
+    # undeclared/tampered/failed job blocks; heavy jitter
+    # ships with a warning.
+    dd_good = good_doodla()
+    dd_bad = bad_doodla()
+    dd_warn = warn_doodla()
+    print(doodla_text(dd_good["plan"]))
+    print()
+    print(doodla_text(dd_bad["plan"]))
+    print()
+    print(doodla_text(dd_warn["plan"]))
+    print()
+    dd_good_result = doodla_check(dd_good["plan"])
+    assert dd_good_result["ok"] is True
+    assert dd_good_result["warnings"] == 0
+    assert dd_good_result["doodla_ready"] is True
+    assert dd_good_result["complete"] is True
+    assert dd_good_result["doodla_verified"] is True
+    assert (dd_good_result["coverage"]["total"],
+            dd_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    dd_rendered = dd_good["plan"]["rendered"]
+    assert dd_rendered["preview"]["strokes_drawn"] == 6
+    assert dd_rendered["preview"]["ink_pixels"] > 0
+    assert 3.2 <= dd_rendered["ink_ratio"] <= 4.8
+    assert dd_rendered["final"]["width_px"] == 1024
+    dd_bad_result = doodla_check(dd_bad["plan"])
+    assert dd_bad_result["errors"] == 4, dd_bad_result
+    assert dd_bad_result["doodla_ready"] is False
+    dd_warn_result = doodla_check(dd_warn["plan"])
+    assert dd_warn_result["ok"] is True
+    assert dd_warn_result["warnings"] == 1, dd_warn_result
+    assert {f["code"] for f in dd_warn_result["findings"]} \
+        == {"doodla-jitter-high"}
+    assert dd_warn_result["doodla_ready"] is False
+    dd_wired = check_report(board, layers, doodla=dd_good)
+    assert dd_wired["passed"] and dd_wired["errors"] == 0
+    dd_wired_bad = check_report(board, layers,
+                                doodla=dd_bad)
+    assert not dd_wired_bad["passed"] \
+        and dd_wired_bad["errors"] == 4
+    assert all(f["rule"] == "doodla"
+               for f in dd_wired_bad["findings"])
+    dd_reports = {
+        "good": doodla_report(dd_good["plan"]),
+        "bad": doodla_report(dd_bad["plan"]),
+        "warn": doodla_report(dd_warn["plan"]),
+    }
+    dd_report_path = os.path.join(
+        OUT_DIR, "film_doodla_report.json")
+    with open(dd_report_path, "w", encoding="utf-8") as fh:
+        json.dump(dd_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("doodla report:", dd_report_path)
+    dd_proof_path = os.path.join(
+        OUT_DIR, "film_doodla_proof.json")
+    with open(dd_proof_path, "w", encoding="utf-8") as fh:
+        json.dump({"props": dd_good["plan"]["props"],
+                   "seed": dd_good["plan"]["seed"],
+                   "time_s": dd_good["plan"]["time_s"],
+                   "good": dd_rendered,
+                   "warn": dd_warn["plan"]["rendered"],
+                   "bad": dd_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("doodla proof:", dd_proof_path)
+    dd_sheet_img = _draw_doodla_sheet(dd_good, dd_bad)
+    dd_sheet_path = os.path.join(
+        OUT_DIR, "film_doodla_sheet.png")
+    dd_sheet_img.save(dd_sheet_path)
+    print("doodla sheet:", dd_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -18091,7 +18301,10 @@ def main():
                  fk_sheet_path,
                  so_report_path,
                  so_cases_path,
-                 so_sheet_path):
+                 so_sheet_path,
+                 dd_report_path,
+                 dd_proof_path,
+                 dd_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
