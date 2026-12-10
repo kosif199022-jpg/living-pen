@@ -22811,7 +22811,10 @@ def arabic_fold_coverage():
 # a polygon (even-odd pairing, so concave shapes and notches
 # hatch correctly), orders them boustrophedon so the pen
 # barely lifts, and measures length, pen-up travel and ink
-# coverage. Model only, no code copied.
+# coverage. Optional holes join the even-odd pairing (no
+# stroke crosses a hole, net area) and passes=2 adds a
+# crosshatch second pass at +90 degrees. Model only, no
+# code copied.
 PENFILL_GUARANTEES = (
     ("declared", "film and polygon declared"),
     ("geometry", "simple polygon, real area, no self-crossing"),
@@ -22890,17 +22893,127 @@ def _penfill_inside(pt, pts):
     return inside
 
 
+def _penfill_on_boundary(pt, pts):
+    x, y = pt
+    n = len(pts)
+    for i in range(n):
+        a, b = pts[i], pts[(i + 1) % n]
+        edge = ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5
+        if edge and abs(_penfill_cross(a, b, pt)) / edge < 1e-4:
+            if (min(a[0], b[0]) - 1e-6 <= x
+                    <= max(a[0], b[0]) + 1e-6
+                    and min(a[1], b[1]) - 1e-6 <= y
+                    <= max(a[1], b[1]) + 1e-6):
+                return True
+    return False
+
+
+def _penfill_strictly_inside(pt, pts):
+    # Inside but not on the boundary: hatch ends sit ON a hole
+    # boundary legitimately, only the interior is forbidden.
+    return (_penfill_inside(pt, pts)
+            and not _penfill_on_boundary(pt, pts))
+
+
+def _penfill_segments_touch(a, b, c, d):
+    # True if segments ab and cd meet at all (cross or touch).
+    d1 = _penfill_cross(c, d, a)
+    d2 = _penfill_cross(c, d, b)
+    d3 = _penfill_cross(a, b, c)
+    d4 = _penfill_cross(a, b, d)
+    if ((d1 > 0) != (d2 > 0) and (d3 > 0) != (d4 > 0)
+            and d1 and d2 and d3 and d4):
+        return True
+    for pt, p, q in ((a, c, d), (b, c, d), (c, a, b), (d, a, b)):
+        if _penfill_cross(p, q, pt) == 0 and \
+                min(p[0], q[0]) - 1e-9 <= pt[0] \
+                <= max(p[0], q[0]) + 1e-9 and \
+                min(p[1], q[1]) - 1e-9 <= pt[1] \
+                <= max(p[1], q[1]) + 1e-9:
+            return True
+    return False
+
+
+def _penfill_validate_holes(pts, holes):
+    """Validate hole polygons against the outline; returns
+    them as point lists. Every hole must be simple, have
+    real area, sit fully inside the outline (vertices
+    strictly inside, no edge meeting the outline) and not
+    overlap another hole. Raises ValueError otherwise."""
+    if holes is None:
+        return []
+    if not isinstance(holes, (list, tuple)):
+        raise ValueError(
+            "penfill holes must be a list of polygons")
+    rings = []
+    for idx, hole in enumerate(holes):
+        try:
+            ring = _penfill_points(hole)
+        except (TypeError, ValueError):
+            raise ValueError(
+                "penfill hole %d is not a list of points"
+                % idx)
+        if len(ring) < 3:
+            raise ValueError(
+                "penfill hole %d needs >=3 points" % idx)
+        if _penfill_self_intersects(ring):
+            raise ValueError(
+                "penfill hole %d is self-intersecting" % idx)
+        if _penfill_area(ring) <= 1e-9:
+            raise ValueError(
+                "penfill hole %d area is zero" % idx)
+        if not all(_penfill_strictly_inside(v, pts)
+                   for v in ring):
+            raise ValueError(
+                "penfill hole %d is not fully inside "
+                "the polygon" % idx)
+        for i in range(len(ring)):
+            a, b = ring[i], ring[(i + 1) % len(ring)]
+            for j in range(len(pts)):
+                c, d = pts[j], pts[(j + 1) % len(pts)]
+                if _penfill_segments_touch(a, b, c, d):
+                    raise ValueError(
+                        "penfill hole %d crosses the "
+                        "polygon outline" % idx)
+        rings.append(ring)
+    for i in range(len(rings)):
+        for j in range(i + 1, len(rings)):
+            one, two = rings[i], rings[j]
+            overlap = (
+                any(_penfill_inside(v, two) for v in one)
+                or any(_penfill_inside(v, one) for v in two)
+                or any(_penfill_segments_touch(
+                    one[k], one[(k + 1) % len(one)],
+                    two[m], two[(m + 1) % len(two)])
+                    for k in range(len(one))
+                    for m in range(len(two))))
+            if overlap:
+                raise ValueError(
+                    "penfill holes %d and %d overlap"
+                    % (i, j))
+    return rings
+
+
 def penfill_hatch(polygon, spacing=14.0, angle_deg=35.0,
-                  stroke_width=3.0):
+                  stroke_width=3.0, holes=(), passes=1):
     """Clip parallel hatch strokes to ``polygon``.
 
     Scanlines at ``angle_deg`` every ``spacing`` units are
     intersected with the outline and paired even-odd, so a
     concave shape gets separate strokes per lobe and no
-    stroke crosses a notch. Strokes are returned in
+    stroke crosses a notch. ``holes`` is an optional list of
+    hole polygons fully inside the outline: their scanline
+    hits join the even-odd pairing, so no stroke crosses a
+    hole interior, and the reported area/ink use the net
+    area (outline minus holes). ``passes=2`` adds a
+    crosshatch second pass at angle+90; segments are pass 1
+    then pass 2, each boustrophedon. Strokes are returned in
     boustrophedon (zig-zag) draw order with measured total
-    length, pen-up travel between strokes, polygon area,
-    ink coverage (length x stroke / area) and a sha256 pin.
+    length, pen-up travel between strokes, area, ink
+    coverage (length x stroke / area) and a sha256 pin. The
+    default call (no holes, one pass) returns exactly the
+    original output shape; ``holes``/``passes``/
+    ``pass_segment_counts`` fields appear only when used.
     """
     import hashlib as _hashlib
     import json as _json
@@ -22915,62 +23028,98 @@ def penfill_hatch(polygon, spacing=14.0, angle_deg=35.0,
         raise ValueError("penfill spacing must be 2..200")
     if not 0.5 <= stroke <= 50.0:
         raise ValueError("penfill stroke_width must be 0.5..50")
+    if isinstance(passes, bool) or passes not in (1, 2):
+        raise ValueError("penfill passes must be 1 or 2")
     area = _penfill_area(pts)
     if area <= 0:
         raise ValueError("penfill polygon area is zero")
-    theta = _math.radians(angle)
-    direction = (_math.cos(theta), _math.sin(theta))
-    normal = (-direction[1], direction[0])
-    offsets = [x * normal[0] + y * normal[1] for x, y in pts]
-    first = _math.ceil(min(offsets) / spacing) * spacing
-    segments, line_count = [], 0
-    c = first
-    while c <= max(offsets) + 1e-9:
-        hits = []
-        for i in range(len(pts)):
-            a, b = pts[i], pts[(i + 1) % len(pts)]
-            ca = a[0] * normal[0] + a[1] * normal[1]
-            cb = b[0] * normal[0] + b[1] * normal[1]
-            if (ca <= c < cb) or (cb <= c < ca):
-                t = (c - ca) / (cb - ca)
-                hits.append((a[0] + t * (b[0] - a[0]),
+    rings = _penfill_validate_holes(pts, holes)
+    net_area = area - sum(_penfill_area(r) for r in rings)
+    if net_area <= 0:
+        raise ValueError("penfill holes cover the polygon")
+    extended = bool(rings) or passes == 2
+
+    def _pass(pass_angle):
+        theta = _math.radians(pass_angle)
+        direction = (_math.cos(theta), _math.sin(theta))
+        normal = (-direction[1], direction[0])
+        offsets = [x * normal[0] + y * normal[1]
+                   for x, y in pts]
+        first = _math.ceil(min(offsets) / spacing) * spacing
+        segs, lines = [], 0
+        c = first
+        while c <= max(offsets) + 1e-9:
+            hits = []
+            for ring in [pts] + rings:
+                for i in range(len(ring)):
+                    a, b = ring[i], ring[(i + 1) % len(ring)]
+                    ca = a[0] * normal[0] + a[1] * normal[1]
+                    cb = b[0] * normal[0] + b[1] * normal[1]
+                    if (ca <= c < cb) or (cb <= c < ca):
+                        t = (c - ca) / (cb - ca)
+                        hits.append(
+                            (a[0] + t * (b[0] - a[0]),
                              a[1] + t * (b[1] - a[1])))
-        hits.sort(key=lambda q: q[0] * direction[0]
-                  + q[1] * direction[1])
-        line = []
-        for i in range(0, len(hits) - 1, 2):
-            a, b = hits[i], hits[i + 1]
-            if _math.dist(a, b) > 1e-6:
-                line.append((a, b))
-        if line:
-            if line_count % 2 == 1:
-                line = [(b, a) for a, b in reversed(line)]
-            segments.extend(line)
-            line_count += 1
-        c += spacing
+            hits.sort(key=lambda q: q[0] * direction[0]
+                      + q[1] * direction[1])
+            line = []
+            for i in range(0, len(hits) - 1, 2):
+                a, b = hits[i], hits[i + 1]
+                if _math.dist(a, b) > 1e-6:
+                    line.append((a, b))
+            if line:
+                if lines % 2 == 1:
+                    line = [(b, a) for a, b in reversed(line)]
+                segs.extend(line)
+                lines += 1
+            c += spacing
+        return segs, lines
+
+    segments, line_count = _pass(angle)
+    pass_counts = [len(segments)]
+    if passes == 2:
+        second, second_lines = _pass((angle + 90.0) % 180.0)
+        segments = segments + second
+        line_count += second_lines
+        pass_counts.append(len(second))
     rounded = [[[round(x, 4), round(y, 4)] for x, y in seg]
                for seg in segments]
     total = sum(_math.dist(a, b) for a, b in segments)
     travel = sum(_math.dist(segments[i][1], segments[i + 1][0])
                  for i in range(len(segments) - 1))
+    canonical_obj = {
+        "polygon": [[round(x, 4), round(y, 4)] for x, y in pts],
+        "spacing": spacing, "angle_deg": angle,
+        "stroke_width": stroke, "segments": rounded}
+    if extended:
+        canonical_obj["holes"] = [
+            [[round(x, 4), round(y, 4)] for x, y in ring]
+            for ring in rings]
+        canonical_obj["passes"] = passes
+        canonical_obj["pass_segment_counts"] = pass_counts
     canonical = _json.dumps(
-        {"polygon": [[round(x, 4), round(y, 4)] for x, y in pts],
-         "spacing": spacing, "angle_deg": angle,
-         "stroke_width": stroke, "segments": rounded},
-        sort_keys=True, separators=(",", ":"))
-    return {"status": "completed",
-            "polygon": [[x, y] for x, y in pts],
-            "spacing": spacing, "angle_deg": angle,
-            "stroke_width": stroke, "segments": rounded,
-            "segment_count": len(rounded),
-            "line_count": line_count,
-            "total_length": round(total, 4),
-            "pen_up_travel": round(travel, 4),
-            "area": round(area, 4),
-            "ink_coverage": round(
-                min(1.0, total * stroke / area), 4),
-            "sha256": _hashlib.sha256(
-                canonical.encode("utf-8")).hexdigest()}
+        canonical_obj, sort_keys=True, separators=(",", ":"))
+    result = {"status": "completed",
+              "polygon": [[x, y] for x, y in pts],
+              "spacing": spacing, "angle_deg": angle,
+              "stroke_width": stroke}
+    if extended:
+        result["holes"] = [[[x, y] for x, y in ring]
+                           for ring in rings]
+        result["passes"] = passes
+        result["pass_segment_counts"] = pass_counts
+    result.update({
+        "segments": rounded,
+        "segment_count": len(rounded),
+        "line_count": line_count,
+        "total_length": round(total, 4),
+        "pen_up_travel": round(travel, 4),
+        "area": round(net_area, 4),
+        "ink_coverage": round(
+            min(1.0, total * stroke / net_area), 4),
+        "sha256": _hashlib.sha256(
+            canonical.encode("utf-8")).hexdigest()})
+    return result
 
 
 def _penfill_raw_findings(d):
@@ -23006,24 +23155,45 @@ def _penfill_raw_findings(d):
             "self-intersecting outline",
             "declare one simple closed outline", "geometry")
         complete = False
+    holes_raw = source.get("holes") or []
+    holes, holes_bad = [], False
+    if holes_raw:
+        try:
+            if len(pts) < 3:
+                raise ValueError("no outline for holes")
+            holes = _penfill_validate_holes(pts, holes_raw)
+        except (TypeError, ValueError) as exc:
+            holes, holes_bad = [], True
+            add("penfill-holes-bad", "error",
+                "hole geometry invalid: %s" % (exc,),
+                "holes simple, inside the outline, "
+                "non-overlapping", "geometry")
+            complete = False
+    net_area = area - sum(_penfill_area(r) for r in holes)
     spacing = source.get("spacing", 14.0)
     angle = source.get("angle_deg", 35.0)
     stroke = source.get("stroke_width", 3.0)
+    passes = source.get("passes", 1)
     params_ok = (
         isinstance(spacing, (int, float))
         and 2.0 <= spacing <= 200.0
         and isinstance(angle, (int, float))
         and isinstance(stroke, (int, float))
-        and 0.5 <= stroke <= 50.0)
+        and 0.5 <= stroke <= 50.0
+        and not isinstance(passes, bool)
+        and passes in (1, 2))
     if not params_ok:
         add("penfill-params-bad", "error",
             "spacing/angle/stroke out of range",
             "spacing 2..200, stroke 0.5..50", "params")
         complete = False
     expected = None
-    if params_ok and len(pts) >= 3 and area > 0:
+    if params_ok and not holes_bad and len(pts) >= 3 \
+            and area > 0:
         try:
-            expected = penfill_hatch(pts, spacing, angle, stroke)
+            expected = penfill_hatch(
+                pts, spacing, angle, stroke,
+                holes=holes, passes=passes)
         except ValueError:
             expected = None
     segments = measured.get("segments")
@@ -23035,14 +23205,24 @@ def _penfill_raw_findings(d):
             "the declared polygon/params",
             "ship penfill_hatch(...) verbatim", "segments")
         complete = False
+    def _seg_contained(seg):
+        if not (isinstance(seg, (list, tuple))
+                and len(seg) == 2):
+            return False
+        try:
+            probes = (seg[0], seg[1],
+                      ((seg[0][0] + seg[1][0]) / 2.0,
+                       (seg[0][1] + seg[1][1]) / 2.0))
+        except (TypeError, IndexError):
+            return False
+        return all(
+            _penfill_inside(p, pts)
+            and not any(_penfill_strictly_inside(p, ring)
+                        for ring in holes)
+            for p in probes)
+
     contained = bool(segments) and len(pts) >= 3 and all(
-        isinstance(seg, (list, tuple)) and len(seg) == 2
-        and _penfill_inside(seg[0], pts)
-        and _penfill_inside(seg[1], pts)
-        and _penfill_inside(
-            ((seg[0][0] + seg[1][0]) / 2.0,
-             (seg[0][1] + seg[1][1]) / 2.0), pts)
-        for seg in segments)
+        _seg_contained(seg) for seg in segments)
     if not contained:
         add("penfill-containment-bad", "error",
             "a stroke endpoint/midpoint lies outside "
@@ -23056,8 +23236,9 @@ def _penfill_raw_findings(d):
             length += _math.dist(seg[0], seg[1])
         except (TypeError, ValueError, IndexError):
             pass
-    ink = (length * float(stroke) / area
-           if area > 0 and isinstance(stroke, (int, float))
+    ink = (length * float(stroke) / net_area
+           if net_area > 0
+           and isinstance(stroke, (int, float))
            else 1.0)
     if ink > PENFILL_INK_MAX or ink < PENFILL_INK_MIN:
         add("penfill-ink-bad", "error",
@@ -23092,9 +23273,16 @@ def _penfill_raw_findings(d):
              "line_count": measured.get("line_count"),
              "total_length": round(length, 4),
              "pen_up_travel": measured.get("pen_up_travel"),
-             "area": round(area, 4),
+             "area": round(net_area, 4),
              "ink_coverage": round(min(1.0, ink), 4),
              "sha256": measured.get("sha256")}
+    if holes or passes == 2:
+        facts["hole_count"] = len(holes)
+        facts["passes"] = passes
+        facts["pass_segment_counts"] = (
+            expected["pass_segment_counts"]
+            if expected is not None
+            else measured.get("pass_segment_counts"))
     errors = sum(1 for f in findings
                  if f["severity"] == "error")
     warnings = sum(1 for f in findings
@@ -23153,20 +23341,27 @@ def _penfill_normalise(d):
         accepted.append({"code": a.get("code"),
                          "reason": a.get("reason")})
     measured = dict(d.get("measured") or {})
+    normalised_source = {
+        "polygon": source.get("polygon"),
+        "spacing": source.get("spacing", 14.0),
+        "angle_deg": source.get("angle_deg", 35.0),
+        "stroke_width": source.get("stroke_width", 3.0)}
+    # Only carry holes/passes when declared, so existing
+    # bundles keep their exact plan shape.
+    if source.get("holes"):
+        normalised_source["holes"] = source.get("holes")
+    if "passes" in source:
+        normalised_source["passes"] = source.get("passes")
     return {"film": {"name": film.get("name")},
-            "source": {"polygon": source.get("polygon"),
-                       "spacing": source.get("spacing", 14.0),
-                       "angle_deg": source.get("angle_deg", 35.0),
-                       "stroke_width":
-                           source.get("stroke_width", 3.0)},
+            "source": normalised_source,
             "measured": measured, "accepted": accepted}
 
 
 def penfill_plan(d):
     """Plan the penfill gate. ``d`` is {"film": {"name"},
     "source": {"polygon", "spacing", "angle_deg",
-    "stroke_width"}, "measured": <penfill_hatch output>,
-    "accepted": [...]}."""
+    "stroke_width", optional "holes"/"passes"},
+    "measured": <penfill_hatch output>, "accepted": [...]}."""
     normalised = _penfill_normalise(d)
     findings, waived, complete, verified, facts = \
         _penfill_evaluate(normalised)

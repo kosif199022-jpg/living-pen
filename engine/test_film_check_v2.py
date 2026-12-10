@@ -11722,6 +11722,184 @@ def test_penfill_tamper_blocked():
     assert "penfill-containment-bad" in codes
 
 
+def _penfill_holes_t():
+    from film_check import penfill_hatch
+    polygon = [(60, 40), (180, 20), (260, 90), (230, 220),
+               (120, 260), (40, 180), (90, 120)]
+    hole = [(197, 135), (185, 165), (155, 177), (125, 165),
+            (113, 135), (125, 105), (155, 93), (185, 105)]
+    return {"film": {"name": "dua-reel-v3"},
+            "source": {"polygon": polygon, "spacing": 14.0,
+                       "angle_deg": 35.0,
+                       "stroke_width": 3.0,
+                       "holes": [hole], "passes": 2},
+            "measured": penfill_hatch(
+                polygon, 14.0, 35.0, 3.0, holes=[hole],
+                passes=2),
+            "accepted": []}
+
+
+def test_penfill_holes_clip():
+    from film_check import penfill_hatch
+    square = [(0, 0), (200, 0), (200, 200), (0, 200)]
+    hole = [(80, 80), (120, 80), (120, 120), (80, 120)]
+    m = penfill_hatch(square, 10.0, 0.0, 2.0, holes=[hole])
+    # The y=100 scanline splits around the hole.
+    mid = [seg for seg in m["segments"]
+           if seg[0][1] == 100.0]
+    assert mid == [[[0.0, 100.0], [80.0, 100.0]],
+                   [[120.0, 100.0], [200.0, 100.0]]]
+    assert all(
+        not (80 < (seg[0][0] + seg[1][0]) / 2.0 < 120
+             and 80 < (seg[0][1] + seg[1][1]) / 2.0 < 120)
+        for seg in m["segments"])
+    assert m["holes"] == [[[80.0, 80.0], [120.0, 80.0],
+                           [120.0, 120.0], [80.0, 120.0]]]
+    assert m["passes"] == 1
+    assert m["pass_segment_counts"] == [m["segment_count"]]
+
+
+def test_penfill_crosshatch_passes():
+    from film_check import penfill_hatch
+    polygon = [(60, 40), (180, 20), (260, 90), (230, 220),
+               (120, 260), (40, 180), (90, 120)]
+    hole = [(197, 135), (185, 165), (155, 177), (125, 165),
+            (113, 135), (125, 105), (155, 93), (185, 105)]
+    m = penfill_hatch(polygon, 14.0, 35.0, 3.0,
+                      holes=[hole], passes=2)
+    assert m["pass_segment_counts"] == [23, 24]
+    assert m["segment_count"] == 47
+    assert m["line_count"] == 34
+    # Pass 1 is the single-pass hatch at 35 degrees, pass 2
+    # the single-pass hatch at 35 + 90 = 125 degrees.
+    one = penfill_hatch(polygon, 14.0, 35.0, 3.0,
+                        holes=[hole])
+    two = penfill_hatch(polygon, 14.0, 125.0, 3.0,
+                        holes=[hole])
+    assert m["segments"][:23] == one["segments"]
+    assert m["segments"][23:] == two["segments"]
+
+
+def test_penfill_default_output_identical():
+    from film_check import penfill_hatch
+    polygon = [(60, 40), (180, 20), (260, 90), (230, 220),
+               (120, 260), (40, 180), (90, 120)]
+    m = penfill_hatch(polygon, 14.0, 35.0, 3.0)
+    # Pre-holes proof pin: default output must not change.
+    assert m["sha256"] == (
+        "19d42a57672a458d984d1e31985be03e79114316633ad56280"
+        "fe11c2ab7d1a94")
+    assert m["segment_count"] == 17
+    assert "holes" not in m and "passes" not in m
+    assert "pass_segment_counts" not in m
+    assert penfill_hatch(polygon, 14.0, 35.0, 3.0,
+                         holes=(), passes=1) == m
+
+
+def test_penfill_hole_outside_raises():
+    from film_check import penfill_hatch
+    square = [(0, 0), (200, 0), (200, 200), (0, 200)]
+    _raises(ValueError, "not fully inside", penfill_hatch,
+            square, 10.0, 0.0, 2.0,
+            holes=[[(180, 80), (240, 80), (240, 120),
+                    (180, 120)]])
+    # Vertices inside both arms of a U, but the hole edges
+    # cross the notch walls.
+    u = [(0, 0), (30, 0), (30, 60), (70, 60), (70, 0),
+         (100, 0), (100, 100), (0, 100)]
+    _raises(ValueError, "crosses the polygon outline",
+            penfill_hatch, u, 10.0, 0.0, 2.0,
+            holes=[[(20, 20), (80, 20), (80, 40),
+                    (20, 40)]])
+
+
+def test_penfill_holes_overlap_raises():
+    from film_check import penfill_hatch
+    square = [(0, 0), (200, 0), (200, 200), (0, 200)]
+    _raises(ValueError, "overlap", penfill_hatch,
+            square, 10.0, 0.0, 2.0,
+            holes=[[(40, 40), (100, 40), (100, 100),
+                    (40, 100)],
+                   [(80, 80), (140, 80), (140, 140),
+                    (80, 140)]])
+    # One hole nested inside another also overlaps.
+    _raises(ValueError, "overlap", penfill_hatch,
+            square, 10.0, 0.0, 2.0,
+            holes=[[(40, 40), (160, 40), (160, 160),
+                    (40, 160)],
+                   [(80, 80), (120, 80), (120, 120),
+                    (80, 120)]])
+
+
+def test_penfill_hole_invalid_raises():
+    from film_check import penfill_hatch
+    square = [(0, 0), (200, 0), (200, 200), (0, 200)]
+    _raises(ValueError, "self-intersecting", penfill_hatch,
+            square, 10.0, 0.0, 2.0,
+            holes=[[(60, 60), (140, 140), (140, 60),
+                    (60, 140)]])
+    _raises(ValueError, ">=3 points", penfill_hatch,
+            square, 10.0, 0.0, 2.0,
+            holes=[[(60, 60), (140, 140)]])
+    _raises(ValueError, "area is zero", penfill_hatch,
+            square, 10.0, 0.0, 2.0,
+            holes=[[(60, 60), (100, 100), (140, 140)]])
+    _raises(ValueError, "passes must be 1 or 2",
+            penfill_hatch, square, 10.0, 0.0, 2.0,
+            passes=3)
+
+
+def test_penfill_gate_holes_crosshatch():
+    from film_check import penfill_check, penfill_plan
+    result = penfill_check(penfill_plan(_penfill_holes_t()))
+    assert result["ok"] and result["errors"] == 0
+    assert result["penfill_ready"] is True
+    assert result["penfill_verified"] is True
+    assert result["facts"]["hole_count"] == 1
+    assert result["facts"]["passes"] == 2
+    assert result["facts"]["pass_segment_counts"] == [23, 24]
+    assert result["facts"]["area"] == 30510.0
+
+
+def test_penfill_gate_hole_tamper_blocked():
+    from film_check import penfill_check, penfill_plan
+    d = _penfill_holes_t()
+    d["measured"] = dict(d["measured"])
+    d["measured"]["segments"] = [
+        list(seg) for seg in d["measured"]["segments"]]
+    # A stroke straight across the hole interior.
+    d["measured"]["segments"][0] = [[113.0, 135.0],
+                                    [197.0, 135.0]]
+    result = penfill_check(penfill_plan(d))
+    codes = {f["code"] for f in result["findings"]}
+    assert "penfill-segments-bad" in codes
+    assert "penfill-containment-bad" in codes
+    assert result["penfill_ready"] is False
+    # Bad hole geometry declared in the source is an error.
+    d = _penfill_holes_t()
+    d["source"] = dict(d["source"])
+    d["source"]["holes"] = [[(300, 300), (340, 300),
+                             (340, 340), (300, 340)]]
+    result = penfill_check(penfill_plan(d))
+    codes = {f["code"] for f in result["findings"]}
+    assert "penfill-holes-bad" in codes
+    assert result["penfill_ready"] is False
+
+
+def test_penfill_net_area_ink():
+    from film_check import penfill_hatch
+    square = [(0, 0), (200, 0), (200, 200), (0, 200)]
+    hole = [(80, 80), (120, 80), (120, 120), (80, 120)]
+    m = penfill_hatch(square, 10.0, 0.0, 2.0, holes=[hole])
+    # Net area = outline 40000 - hole 1600; ink is measured
+    # against the net area, not the gross outline.
+    assert m["area"] == 38400.0
+    assert m["total_length"] == 3840.0
+    assert m["ink_coverage"] == 0.2
+    assert m["ink_coverage"] > round(
+        m["total_length"] * 2.0 / 40000.0, 4)
+
+
 def test_penfill_wired_and_constants():
     from film_check import (PENFILL_GUARANTEES,
                             PENFILL_INK_MAX,

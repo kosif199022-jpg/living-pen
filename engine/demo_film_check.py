@@ -10505,16 +10505,42 @@ def _penfill_polygon():
             (120, 260), (40, 180), (90, 120)]
 
 
+def _penfill_hole():
+    # Octagon "buttonhole" fully inside the coat outline:
+    # no hatch stroke may cross its interior.
+    return [(197, 135), (185, 165), (155, 177), (125, 165),
+            (113, 135), (125, 105), (155, 93), (185, 105)]
+
+
 def _penfill_bundle(stroke=3.0, film=None, polygon=None,
-                    spacing=14.0, measured=None):
+                    spacing=14.0, measured=None, holes=None,
+                    passes=None):
     polygon = _penfill_polygon() if polygon is None else polygon
     if measured is None:
-        measured = penfill_hatch(polygon, spacing, 35.0, stroke)
+        measured = penfill_hatch(
+            polygon, spacing, 35.0, stroke,
+            holes=holes or (), passes=passes or 1)
+    source = {"polygon": polygon, "spacing": spacing,
+              "angle_deg": 35.0, "stroke_width": stroke}
+    if holes:
+        source["holes"] = holes
+    if passes is not None:
+        source["passes"] = passes
     return {"film": film or {"name": "dua-reel-v3"},
-            "source": {"polygon": polygon, "spacing": spacing,
-                       "angle_deg": 35.0,
-                       "stroke_width": stroke},
+            "source": source,
             "measured": measured, "accepted": []}
+
+
+def _point_in_polygon(pt, polygon):
+    x, y = pt
+    inside = False
+    for i in range(len(polygon)):
+        x1, y1 = polygon[i]
+        x2, y2 = polygon[(i + 1) % len(polygon)]
+        if (y1 > y) != (y2 > y):
+            if x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+                inside = not inside
+    return inside
 
 
 def good_penfill():
@@ -10540,6 +10566,68 @@ def warn_penfill():
     """One warning, still ships: stroke 9 at spacing 14
     inks 64.3% and reads near-solid, ready=False."""
     return {"plan": penfill_plan(_penfill_bundle(stroke=9.0))}
+
+
+def holes_penfill():
+    """Coat outline with an octagon hole + crosshatch
+    second pass at 125 degrees: 47 strokes (23 + 24), net
+    area 30510, ink 42.7%, no stroke crosses the hole.
+    SHIPS."""
+    return {"plan": penfill_plan(_penfill_bundle(
+        holes=[_penfill_hole()], passes=2))}
+
+
+def _draw_penfill_holes_sheet(bundle):
+    """Crosshatched coat outline, hole left clean: pass 1
+    burgundy at 35 degrees, pass 2 teal at 125 degrees."""
+    panel_w, panel_h = 640, 760
+    sheet_img = Image.new("RGB", (panel_w, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    d.rectangle([0, 0, panel_w, 54], fill=(46, 160, 67))
+    d.text((18, 16), "HOLES + CROSSHATCH - SHIPS",
+           fill=(255, 255, 255))
+    plan = bundle["plan"]
+    measured = plan["measured"]
+    scale = 1.55
+    ox, oy = 110, 90
+    split = measured["pass_segment_counts"][0]
+    hole_pts = [(ox + x * scale, oy + y * scale)
+                for x, y in plan["source"]["holes"][0]]
+    # Hole ground first, strokes over it: any stroke
+    # crossing the hole would show in the sheet.
+    d.polygon(hole_pts, fill=(232, 228, 218))
+    for i, (a, b) in enumerate(measured["segments"]):
+        d.line([ox + a[0] * scale, oy + a[1] * scale,
+                ox + b[0] * scale, oy + b[1] * scale],
+               fill=(120, 30, 40) if i < split
+               else (20, 110, 120), width=3)
+    d.line(hole_pts + [hole_pts[0]], fill=(30, 30, 30),
+           width=4)
+    pts = [(ox + x * scale, oy + y * scale)
+           for x, y in plan["source"]["polygon"]]
+    d.line(pts + [pts[0]], fill=(30, 30, 30), width=3)
+    result = penfill_check(plan)
+    y = 540
+    d.text((18, y),
+           "strokes %s (pass1 %s + pass2 %s)  "
+           "net area %s  ink %s"
+           % (result["facts"]["segment_count"],
+              measured["pass_segment_counts"][0],
+              measured["pass_segment_counts"][1],
+              result["facts"]["area"],
+              result["facts"]["ink_coverage"]),
+           fill=(40, 40, 40))
+    y += 32
+    for name, _desc in PENFILL_GUARANTEES:
+        bad_codes = [f for f in result["findings"]
+                     if f["guarantee"] == name]
+        mark = "OK " if not bad_codes else "XX "
+        d.text((18, y), mark + name,
+               fill=(46, 160, 67) if not bad_codes
+               else (180, 60, 50))
+        y += 24
+    return sheet_img
 
 
 def _draw_penfill_sheet(good, bad):
@@ -15042,11 +15130,14 @@ def main():
     pf_good = good_penfill()
     pf_bad = bad_penfill()
     pf_warn = warn_penfill()
+    pf_holes = holes_penfill()
     print(penfill_text(pf_good["plan"]))
     print()
     print(penfill_text(pf_bad["plan"]))
     print()
     print(penfill_text(pf_warn["plan"]))
+    print()
+    print(penfill_text(pf_holes["plan"]))
     pf_good_result = penfill_check(pf_good["plan"])
     assert pf_good_result["ok"] is True
     assert pf_good_result["warnings"] == 0
@@ -15077,10 +15168,28 @@ def main():
         and pf_wired_bad["errors"] == 8
     assert all(f["rule"] == "penfill"
                for f in pf_wired_bad["findings"])
+    pf_holes_result = penfill_check(pf_holes["plan"])
+    assert pf_holes_result["ok"] is True
+    assert pf_holes_result["errors"] == 0
+    assert pf_holes_result["warnings"] == 0
+    assert pf_holes_result["penfill_ready"] is True
+    assert pf_holes_result["penfill_verified"] is True
+    pf_holes_measured = pf_holes["plan"]["measured"]
+    assert pf_holes_measured["pass_segment_counts"] == [23, 24]
+    assert pf_holes_measured["segment_count"] == 47
+    assert pf_holes_measured["area"] == 30510.0
+    assert pf_holes_measured["ink_coverage"] == 0.4269
+    pf_hole = pf_holes["plan"]["source"]["holes"][0]
+    assert all(
+        not _point_in_polygon(
+            ((seg[0][0] + seg[1][0]) / 2.0,
+             (seg[0][1] + seg[1][1]) / 2.0), pf_hole)
+        for seg in pf_holes_measured["segments"])
     pf_reports = {
         "good": penfill_report(pf_good["plan"]),
         "bad": penfill_report(pf_bad["plan"]),
         "warn": penfill_report(pf_warn["plan"]),
+        "holes_crosshatch": penfill_report(pf_holes["plan"]),
     }
     pf_report_path = os.path.join(
         OUT_DIR, "film_penfill_report.json")
@@ -15096,6 +15205,18 @@ def main():
     pf_sheet_path = os.path.join(
         OUT_DIR, "film_penfill_sheet.png")
     pf_sheet_img.save(pf_sheet_path)
+    pf_holes_hatch_path = os.path.join(
+        OUT_DIR, "film_penfill_holes_hatch.json")
+    with open(pf_holes_hatch_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(pf_holes_measured, fh, indent=2,
+                  ensure_ascii=False)
+    print("penfill holes hatch:", pf_holes_hatch_path)
+    pf_holes_sheet_img = _draw_penfill_holes_sheet(pf_holes)
+    pf_holes_sheet_path = os.path.join(
+        OUT_DIR, "film_penfill_holes_sheet.png")
+    pf_holes_sheet_img.save(pf_holes_sheet_path)
+    print("penfill holes sheet:", pf_holes_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
