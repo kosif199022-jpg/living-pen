@@ -19089,6 +19089,182 @@ def test_gate_num_no_per_gate_copies_remain():
 
 
 
+
+# --- pose-guide gate (dev-10min run 69) -------------------------------
+from film_check import (poseguide_compile,
+                        poseguide_png_bytes,
+                        poseguide_svg_text,
+                        poseguide_plan,
+                        poseguide_check,
+                        poseguide_report,
+                        poseguide_text)
+
+
+def _poseguide_canvas_t():
+    return {"width": 720, "height": 1280}
+
+
+def _poseguide_joints_t():
+    return {"head_top": [0.5, 0.05], "chin": [0.5, 0.175],
+            "neck": [0.5, 0.20], "chest": [0.5, 0.32],
+            "pelvis": [0.5, 0.52],
+            "shoulder_l": [0.38, 0.22],
+            "shoulder_r": [0.62, 0.22],
+            "elbow_l": [0.34, 0.345],
+            "elbow_r": [0.66, 0.345],
+            "wrist_l": [0.32, 0.47],
+            "wrist_r": [0.68, 0.47],
+            "hip_l": [0.44, 0.54], "hip_r": [0.56, 0.54],
+            "knee_l": [0.43, 0.74], "knee_r": [0.57, 0.74],
+            "ankle_l": [0.43, 0.95],
+            "ankle_r": [0.57, 0.95]}
+
+
+def _poseguide_good_t(**over):
+    bundle = {"film": {"name": "dawn-pose"},
+              "licence": "MIT",
+              "canvas": _poseguide_canvas_t(),
+              "joints": _poseguide_joints_t(),
+              "style": "realistic", "bones": None,
+              "ground_y": 0.95, "horizon_y": 0.45,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = poseguide_compile(
+            bundle["canvas"], bundle["joints"],
+            style=bundle["style"], bones=bundle["bones"],
+            ground_y=bundle["ground_y"],
+            horizon_y=bundle["horizon_y"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_poseguide_measures_heads_symmetry_balance():
+    req = poseguide_compile(_poseguide_canvas_t(),
+                            _poseguide_joints_t(),
+                            ground_y=0.95, horizon_y=0.45)
+    assert req["height_head_units"] == 7.2
+    assert req["proportion_ok"] is True
+    assert req["max_asymmetry"] == 0.0
+    assert req["balance_offset_head_units"] == 0.0
+    assert req["joint_count"] == 17
+    assert req["bone_count"] == 16
+    assert len(req["grid_lines"]) >= 8
+    assert req["segments"]["thigh"][
+        "left_head_units"] > 1.5
+
+
+def test_poseguide_angles_and_foreshorten():
+    joints = _poseguide_joints_t()
+    joints["wrist_l"] = [0.36, 0.24]
+    req = poseguide_compile(_poseguide_canvas_t(), joints)
+    assert req["angles_deg"]["elbow_l"] < 25
+    assert "elbow_l" in req["folded_joints"]
+    joints["wrist_l"] = [0.35, 0.36]
+    req = poseguide_compile(_poseguide_canvas_t(), joints)
+    assert "forearm_l" in req["foreshortened"]
+
+
+def test_poseguide_missing_joint_refused():
+    joints = _poseguide_joints_t()
+    del joints["knee_l"]
+    _raises(ValueError, "missing required joints",
+            poseguide_compile, _poseguide_canvas_t(),
+            joints)
+
+
+def test_poseguide_outside_and_unknown_style_refused():
+    joints = _poseguide_joints_t()
+    joints["wrist_r"] = [1.2, 0.5]
+    _raises(ValueError, "outside",
+            poseguide_compile, _poseguide_canvas_t(),
+            joints)
+    _raises(ValueError, "not one of",
+            poseguide_compile, _poseguide_canvas_t(),
+            _poseguide_joints_t(), style="giant")
+
+
+def test_poseguide_unknown_bone_refused():
+    _raises(ValueError, "two distinct joints",
+            poseguide_compile, _poseguide_canvas_t(),
+            _poseguide_joints_t(),
+            bones=[["neck", "tail"]])
+
+
+def test_poseguide_svg_and_png_generated():
+    svg = poseguide_svg_text(_poseguide_canvas_t(),
+                             _poseguide_joints_t(),
+                             ground_y=0.95,
+                             horizon_y=0.45)
+    assert svg.startswith("<svg")
+    assert "knee_l" in svg and "100%%" not in svg
+    png = poseguide_png_bytes(_poseguide_canvas_t(),
+                              _poseguide_joints_t(),
+                              ground_y=0.95,
+                              horizon_y=0.45)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 2000
+
+
+def test_poseguide_good_ships_bad_blocks_warn():
+    good = poseguide_check(
+        poseguide_plan(_poseguide_good_t()))
+    assert good["ok"] and good["warnings"] == 0
+    assert good["poseguide_ready"] is True
+    assert good["coverage"]["total"] == 6
+    bad = poseguide_check(poseguide_plan(
+        _poseguide_good_t(style="chibi",
+                          licence="GPL-3.0")))
+    assert bad["errors"] == 2
+    assert bad["poseguide_ready"] is False
+    warn = poseguide_check(poseguide_plan(
+        _poseguide_good_t(ground_y=None)))
+    assert warn["ok"]
+    assert {f["code"] for f in warn["findings"]} == \
+        {"poseguide-no-ground"}
+
+
+def test_poseguide_asymmetry_and_balance_block():
+    joints = _poseguide_joints_t()
+    joints["pelvis"] = [0.75, 0.52]
+    joints["wrist_l"] = [0.34, 0.36]
+    result = poseguide_check(poseguide_plan(
+        _poseguide_good_t(joints=joints)))
+    codes = {f["code"] for f in result["findings"]
+             if f["severity"] == "error"}
+    assert "poseguide-balance" in codes
+    assert "poseguide-asymmetry" in codes
+
+
+def test_poseguide_tampered_rendered_blocks():
+    bundle = _poseguide_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                              height_head_units=9.9)
+    result = poseguide_check(poseguide_plan(bundle))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "poseguide-rendered-mismatch"
+
+
+def test_poseguide_wired_check_report():
+    good = {"plan": poseguide_plan(_poseguide_good_t())}
+    wired = check_report(_rel_board(), poseguide=good)
+    assert wired["passed"] and wired["errors"] == 0
+    bad = {"plan": poseguide_plan(
+        _poseguide_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), poseguide=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "poseguide"
+               for f in wired["findings"])
+    assert poseguide_report(good["plan"])["by_code"] == {}
+    assert "SHIPS" in poseguide_text(good["plan"])
+    _raises(ValueError,
+            "poseguide must be a dict with a plan",
+            check_report, _rel_board(),
+            poseguide={"text": "x"})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

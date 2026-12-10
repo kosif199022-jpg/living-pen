@@ -567,6 +567,14 @@ from film_check import (
     brushstudio_report,
     brushstudio_text,
     BRUSHSTUDIO_GUARANTEES,
+    poseguide_compile,
+    poseguide_png_bytes,
+    poseguide_svg_text,
+    poseguide_plan,
+    poseguide_check,
+    poseguide_report,
+    poseguide_text,
+    POSEGUIDE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -15502,6 +15510,81 @@ def _draw_brushstudio_sheet(good):
     return img
 
 
+def _poseguide_canvas():
+    return {"width": 720, "height": 1280}
+
+
+def _poseguide_joints():
+    return {"head_top": [0.5, 0.05], "chin": [0.5, 0.175],
+            "neck": [0.5, 0.20], "chest": [0.5, 0.32],
+            "pelvis": [0.5, 0.52],
+            "shoulder_l": [0.38, 0.22],
+            "shoulder_r": [0.62, 0.22],
+            "elbow_l": [0.34, 0.345],
+            "elbow_r": [0.66, 0.345],
+            "wrist_l": [0.32, 0.47],
+            "wrist_r": [0.68, 0.47],
+            "hip_l": [0.44, 0.54], "hip_r": [0.56, 0.54],
+            "knee_l": [0.43, 0.74], "knee_r": [0.57, 0.74],
+            "ankle_l": [0.43, 0.95],
+            "ankle_r": [0.57, 0.95]}
+
+
+def _poseguide_bundle(**over):
+    bundle = {"film": {"name": "dawn-pose"},
+              "licence": "MIT",
+              "canvas": _poseguide_canvas(),
+              "joints": _poseguide_joints(),
+              "style": "realistic", "bones": None,
+              "ground_y": 0.95, "horizon_y": 0.45,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = poseguide_compile(
+            bundle["canvas"], bundle["joints"],
+            style=bundle["style"], bones=bundle["bones"],
+            ground_y=bundle["ground_y"],
+            horizon_y=bundle["horizon_y"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_poseguide():
+    """7.2-head realistic pose, symmetric, balanced."""
+    return {"plan": poseguide_plan(_poseguide_bundle())}
+
+
+def bad_poseguide():
+    """Chibi claim on a 7.2-head pose + GPL: blocks."""
+    return {"plan": poseguide_plan(_poseguide_bundle(
+        style="chibi", licence="GPL-3.0"))}
+
+
+def warn_poseguide():
+    """No ground line: warns, still ships."""
+    return {"plan": poseguide_plan(_poseguide_bundle(
+        ground_y=None))}
+
+
+def _draw_poseguide_sheet(good):
+    """Guide overlay + measurements + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(poseguide_png_bytes(
+        _poseguide_canvas(), _poseguide_joints(),
+        ground_y=0.95, horizon_y=0.45)))
+    width, height = 960, 760
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 560
+    for name, text in POSEGUIDE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -22607,6 +22690,83 @@ def main():
         OUT_DIR, "film_brushstudio_sheet.png")
     bs_sheet_img.save(bs_sheet_path)
     print("brushstudio sheet:", bs_sheet_path)
+    # Section 110: pose guide -- 7.2-head realistic
+    # skeleton, symmetric and balanced, SHIPS; chibi
+    # claim + GPL BLOCK; no ground line warns.
+    pg_good = good_poseguide()
+    pg_bad = bad_poseguide()
+    pg_warn = warn_poseguide()
+    print(poseguide_text(pg_good["plan"]))
+    print()
+    print(poseguide_text(pg_bad["plan"]))
+    print()
+    print(poseguide_text(pg_warn["plan"]))
+    print()
+    pg_good_result = poseguide_check(pg_good["plan"])
+    assert pg_good_result["ok"] is True
+    assert pg_good_result["warnings"] == 0, pg_good_result
+    assert pg_good_result["poseguide_ready"] is True
+    assert (pg_good_result["coverage"]["total"],
+            pg_good_result["coverage"]["enforced"]) == (6, 6)
+    pg_bad_result = poseguide_check(pg_bad["plan"])
+    assert pg_bad_result["errors"] == 2, pg_bad_result
+    assert pg_bad_result["poseguide_ready"] is False
+    pg_warn_result = poseguide_check(pg_warn["plan"])
+    assert pg_warn_result["ok"] is True
+    assert {f["code"] for f in pg_warn_result["findings"]} \
+        == {"poseguide-no-ground"}, pg_warn_result
+    pg_wired = check_report(board, layers,
+                            poseguide=pg_good)
+    assert pg_wired["passed"] and pg_wired["errors"] == 0
+    pg_wired_bad = check_report(board, layers,
+                                poseguide=pg_bad)
+    assert not pg_wired_bad["passed"] \
+        and pg_wired_bad["errors"] == 2
+    assert all(f["rule"] == "poseguide"
+               for f in pg_wired_bad["findings"])
+    pg_rendered = pg_good["plan"]["rendered"]
+    assert pg_rendered["joint_count"] == 17
+    assert pg_rendered["bone_count"] == 16
+    assert pg_rendered["height_head_units"] == 7.2
+    assert pg_rendered["max_asymmetry"] == 0.0
+    assert pg_rendered["balance_offset_head_units"] == 0.0
+    assert pg_rendered["foreshortened"] == []
+    print("poseguide dawn: %d joints, %d bones, "
+          "%.2f heads, asymmetry=%.3f, balance=%.3f"
+          % (pg_rendered["joint_count"],
+             pg_rendered["bone_count"],
+             pg_rendered["height_head_units"],
+             pg_rendered["max_asymmetry"],
+             pg_rendered["balance_offset_head_units"]))
+    pg_reports = {
+        "good": poseguide_report(pg_good["plan"]),
+        "bad": poseguide_report(pg_bad["plan"]),
+        "warn": poseguide_report(pg_warn["plan"]),
+    }
+    pg_report_path = os.path.join(
+        OUT_DIR, "film_poseguide_report.json")
+    with open(pg_report_path, "w", encoding="utf-8") as fh:
+        json.dump(pg_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("poseguide report:", pg_report_path)
+    pg_guide_path = os.path.join(
+        OUT_DIR, "film_poseguide_guide.json")
+    with open(pg_guide_path, "w", encoding="utf-8") as fh:
+        json.dump(pg_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("poseguide guide:", pg_guide_path)
+    pg_svg_path = os.path.join(
+        OUT_DIR, "film_poseguide_dawn.svg")
+    with open(pg_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(poseguide_svg_text(
+            _poseguide_canvas(), _poseguide_joints(),
+            ground_y=0.95, horizon_y=0.45))
+    print("poseguide svg:", pg_svg_path)
+    pg_sheet_img = _draw_poseguide_sheet(pg_good)
+    pg_sheet_path = os.path.join(
+        OUT_DIR, "film_poseguide_sheet.png")
+    pg_sheet_img.save(pg_sheet_path)
+    print("poseguide sheet:", pg_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
