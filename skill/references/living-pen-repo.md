@@ -3885,3 +3885,9 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1300/1300** (was 1295, 5 new), py_compile clean, demo exit 0 (build+skill).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+## Run 103 — gpu-recorder-rs edge-settle gate (2026-12-11 ~01:35 +03)
+- **Slice:** KunalSiyag/gpu-recorder-rs MIT per post run-98 lead, contract only (recorder host outside, no code copied): `edgesettle_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `EDGESETTLE_GUARANTEES` (6) + `edgesettle_plan/check/report/text/coverage` in film_check.py — anchor holds through deadzone jitter (micro-moves suppressed+counted), re-anchors only on deadzone-exit+settle or click/key edges, per-frame centre/log-scale exponential smoothing, crop clamped, triggers/hold/travel/peak/containment measured; licence must be `MIT`; wired opt-in `edgesettle`, demo section 144 (21 events 6 triggers 3 settle + 3 edge, suppressed 13, hold 12.43s, 420f contained 95.8% max 1.80x travel 2127px SHIPS 0/0; bad GPL+outside 2 BLOCKED; warn unlabelled).
+- **Proof:** `film_edgesettle_report.json` sha256 `ba175073…` + demo `e9172304…` + svg `fe0c9a2d…` + chapters `794399f0…` + manifest `770768bb…` + sheet `d08d2b31…` byte-identical build==skill==program; sheet visually checked. Audit/deadcode proofs regenerated with new counts and synced too.
+- **Tests:** check_v2 **1311/1311** (was 1300, 11 new; gate-plan 83→84, gate-report 104→105, gate-text 95→96, gate-check 83→84, gate-apply 75→76, gate-evaluate 83→84, top_level_defs 1506→1523; film_check.py 66,136 lines, line budget 66000→67000, dead 0/dup 0), py_compile clean, demo exit 0 (build+skill).
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
