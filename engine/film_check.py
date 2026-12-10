@@ -4149,6 +4149,39 @@ def _gate_plan(kind, normalise, evaluate, d):
     return normalised
 
 
+def _gate_check(kind, article, evaluate, coverage, plan):
+    """Shared body of the 73 templated gate ``*_check``
+    validators (audit run 90): refuse a dict that is not a
+    ``<kind>_plan`` (the article is passed in so each gate's
+    exact ``not a/an <kind>_plan dict`` message survives),
+    re-derive findings via the gate's evaluate, count
+    error/warning findings, and stamp ok/waived/
+    ``<kind>_ready``/complete/``<kind>_verified``/facts/
+    coverage.  Each public check keeps its own name/docstring
+    and delegates here, so the validation wiring exists
+    exactly once; gates with a different check shape keep
+    their own bodies."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != kind:
+        raise ValueError("not %s %s_plan dict"
+                         % (article, kind))
+    findings, waived, complete, verified, facts = \
+        evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            kind + "_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            kind + "_verified": verified,
+            "facts": facts,
+            "coverage": coverage()}
+
+
 def _gate_report(check, text, plan):
     """Shared body of every gate ``*_report``: the check result
     plus per-code finding counts and the one-line text.  Each
@@ -14491,22 +14524,8 @@ def palette_plan(d):
 def palette_check(plan):
     """Validate a :func:`palette_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "palette":
-        raise ValueError("not a palette_plan dict")
-    findings, waived, complete, verified, facts = \
-        _palette_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "palette_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "palette_verified": verified, "facts": facts,
-            "coverage": palette_coverage()}
+    return _gate_check("palette", "a", _palette_evaluate,
+                       palette_coverage, plan)
 
 
 def palette_report(plan):
@@ -14977,22 +14996,8 @@ def stitch_plan(d):
 def stitch_check(plan):
     """Validate a :func:`stitch_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "stitch":
-        raise ValueError("not a stitch_plan dict")
-    findings, waived, complete, verified, facts = \
-        _stitch_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "stitch_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "stitch_verified": verified, "facts": facts,
-            "coverage": stitch_coverage()}
+    return _gate_check("stitch", "a", _stitch_evaluate,
+                       stitch_coverage, plan)
 
 
 def stitch_report(plan):
@@ -15420,22 +15425,8 @@ def svg_export_plan(d):
 def svg_export_check(plan):
     """Validate a :func:`svg_export_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "svg_export":
-        raise ValueError("not a svg_export_plan dict")
-    findings, waived, complete, verified, facts = \
-        _svg_export_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "svg_export_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "svg_export_verified": verified, "facts": facts,
-            "coverage": svg_export_coverage()}
+    return _gate_check("svg_export", "a", _svg_export_evaluate,
+                       svg_export_coverage, plan)
 
 
 def svg_export_report(plan):
@@ -15934,22 +15925,8 @@ def texture_atlas_plan(d):
 def texture_atlas_check(plan):
     """Validate a :func:`texture_atlas_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "texture_atlas":
-        raise ValueError("not a texture_atlas_plan dict")
-    findings, waived, complete, verified, facts = \
-        _texture_atlas_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "texture_atlas_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "texture_atlas_verified": verified, "facts": facts,
-            "coverage": texture_atlas_coverage()}
+    return _gate_check("texture_atlas", "a", _texture_atlas_evaluate,
+                       texture_atlas_coverage, plan)
 
 
 def texture_atlas_report(plan):
@@ -16508,20 +16485,8 @@ def arap_plan(d):
 def arap_check(plan):
     """Validate an :func:`arap_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) or plan.get("kind") != "arap":
-        raise ValueError("not an arap_plan dict")
-    findings, waived, complete, verified, facts = \
-        _arap_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "arap_ready": errors == 0 and complete and verified,
-            "complete": complete,
-            "arap_verified": verified, "facts": facts,
-            "coverage": arap_coverage()}
+    return _gate_check("arap", "an", _arap_evaluate,
+                       arap_coverage, plan)
 
 
 def arap_report(plan):
@@ -16986,20 +16951,8 @@ def morph_plan(d):
 def morph_check(plan):
     """Validate a :func:`morph_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) or plan.get("kind") != "morph":
-        raise ValueError("not a morph_plan dict")
-    findings, waived, complete, verified, facts = \
-        _morph_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "morph_ready": errors == 0 and complete and verified,
-            "complete": complete,
-            "morph_verified": verified, "facts": facts,
-            "coverage": morph_coverage()}
+    return _gate_check("morph", "a", _morph_evaluate,
+                       morph_coverage, plan)
 
 
 def morph_report(plan):
@@ -17409,23 +17362,8 @@ def shot_sheet_plan(d):
 def shot_sheet_check(plan):
     """Validate a :func:`shot_sheet_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "shot_sheet":
-        raise ValueError("not a shot_sheet_plan dict")
-    findings, waived, complete, verified, facts = \
-        _shot_sheet_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "shot_sheet_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "shot_sheet_verified": verified, "facts": facts,
-            "coverage": shot_sheet_coverage()}
+    return _gate_check("shot_sheet", "a", _shot_sheet_evaluate,
+                       shot_sheet_coverage, plan)
 
 
 def shot_sheet_report(plan):
@@ -17874,24 +17812,8 @@ def sprite_manifest_plan(d):
 def sprite_manifest_check(plan):
     """Validate a :func:`sprite_manifest_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "sprite_manifest":
-        raise ValueError("not a sprite_manifest_plan dict")
-    findings, waived, complete, verified, facts = \
-        _sprite_manifest_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "sprite_manifest_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "sprite_manifest_verified": verified,
-            "facts": facts,
-            "coverage": sprite_manifest_coverage()}
+    return _gate_check("sprite_manifest", "a", _sprite_manifest_evaluate,
+                       sprite_manifest_coverage, plan)
 
 
 def sprite_manifest_report(plan):
@@ -18373,24 +18295,8 @@ def font_qa_plan(d):
 def font_qa_check(plan):
     """Validate a :func:`font_qa_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "font_qa":
-        raise ValueError("not a font_qa_plan dict")
-    findings, waived, complete, verified, facts = \
-        _font_qa_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "font_qa_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "font_qa_verified": verified,
-            "facts": facts,
-            "coverage": font_qa_coverage()}
+    return _gate_check("font_qa", "a", _font_qa_evaluate,
+                       font_qa_coverage, plan)
 
 
 def font_qa_report(plan):
@@ -18802,23 +18708,8 @@ def caption_qa_plan(d):
 def caption_qa_check(plan):
     """Validate a :func:`caption_qa_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "caption_qa":
-        raise ValueError("not a caption_qa_plan dict")
-    findings, waived, complete, verified, facts = \
-        _caption_qa_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "caption_qa_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "caption_qa_verified": verified,
-            "facts": facts,
-            "coverage": caption_qa_coverage()}
+    return _gate_check("caption_qa", "a", _caption_qa_evaluate,
+                       caption_qa_coverage, plan)
 
 
 def caption_qa_report(plan):
@@ -19227,23 +19118,8 @@ def arabic_spell_plan(d):
 def arabic_spell_check(plan):
     """Validate an :func:`arabic_spell_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "arabic_spell":
-        raise ValueError("not an arabic_spell_plan dict")
-    findings, waived, complete, verified, facts = \
-        _arabic_spell_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "arabic_spell_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "arabic_spell_verified": verified,
-            "facts": facts,
-            "coverage": arabic_spell_coverage()}
+    return _gate_check("arabic_spell", "an", _arabic_spell_evaluate,
+                       arabic_spell_coverage, plan)
 
 
 def arabic_spell_report(plan):
@@ -19751,23 +19627,8 @@ def grade_lut_plan(d):
 def grade_lut_check(plan):
     """Validate a :func:`grade_lut_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "grade_lut":
-        raise ValueError("not a grade_lut_plan dict")
-    findings, waived, complete, verified, facts = \
-        _grade_lut_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "grade_lut_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "grade_lut_verified": verified,
-            "facts": facts,
-            "coverage": grade_lut_coverage()}
+    return _gate_check("grade_lut", "a", _grade_lut_evaluate,
+                       grade_lut_coverage, plan)
 
 
 def grade_lut_report(plan):
@@ -20200,23 +20061,8 @@ def auto_grade_plan(d):
 def auto_grade_check(plan):
     """Validate an :func:`auto_grade_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "auto_grade":
-        raise ValueError("not an auto_grade_plan dict")
-    findings, waived, complete, verified, facts = \
-        _auto_grade_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "auto_grade_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "auto_grade_verified": verified,
-            "facts": facts,
-            "coverage": auto_grade_coverage()}
+    return _gate_check("auto_grade", "an", _auto_grade_evaluate,
+                       auto_grade_coverage, plan)
 
 
 def auto_grade_report(plan):
@@ -20592,23 +20438,8 @@ def word_caption_plan(d):
 def word_caption_check(plan):
     """Validate a :func:`word_caption_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "word_caption":
-        raise ValueError("not a word_caption_plan dict")
-    findings, waived, complete, verified, facts = \
-        _word_caption_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "word_caption_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "word_caption_verified": verified,
-            "facts": facts,
-            "coverage": word_caption_coverage()}
+    return _gate_check("word_caption", "a", _word_caption_evaluate,
+                       word_caption_coverage, plan)
 
 
 def word_caption_report(plan):
@@ -20970,21 +20801,8 @@ def vad_plan(d):
 def vad_check(plan):
     """Validate a :func:`vad_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) or plan.get("kind") != "vad":
-        raise ValueError("not a vad_plan dict")
-    findings, waived, complete, verified, facts = \
-        _vad_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "vad_ready": errors == 0 and complete and verified,
-            "complete": complete,
-            "vad_verified": verified,
-            "facts": facts,
-            "coverage": vad_coverage()}
+    return _gate_check("vad", "a", _vad_evaluate,
+                       vad_coverage, plan)
 
 
 def vad_report(plan):
@@ -21433,23 +21251,8 @@ def lyric_anchor_plan(d):
 def lyric_anchor_check(plan):
     """Validate a :func:`lyric_anchor_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "lyric_anchor":
-        raise ValueError("not a lyric_anchor_plan dict")
-    findings, waived, complete, verified, facts = \
-        _lyric_anchor_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "lyric_anchor_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "lyric_anchor_verified": verified,
-            "facts": facts,
-            "coverage": lyric_anchor_coverage()}
+    return _gate_check("lyric_anchor", "a", _lyric_anchor_evaluate,
+                       lyric_anchor_coverage, plan)
 
 
 def lyric_anchor_report(plan):
@@ -21794,22 +21597,8 @@ def text_path_plan(d):
 def text_path_check(plan):
     """Validate a :func:`text_path_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "text_path":
-        raise ValueError("not a text_path_plan dict")
-    findings, waived, complete, verified, facts = \
-        _text_path_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "text_path_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "text_path_verified": verified, "facts": facts,
-            "coverage": text_path_coverage()}
+    return _gate_check("text_path", "a", _text_path_evaluate,
+                       text_path_coverage, plan)
 
 
 def text_path_report(plan):
@@ -22180,22 +21969,8 @@ def kinetic_text_plan(d):
 def kinetic_text_check(plan):
     """Validate a :func:`kinetic_text_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "kinetic_text":
-        raise ValueError("not a kinetic_text_plan dict")
-    findings, waived, complete, verified, facts = \
-        _kinetic_text_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "kinetic_text_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "kinetic_text_verified": verified, "facts": facts,
-            "coverage": kinetic_text_coverage()}
+    return _gate_check("kinetic_text", "a", _kinetic_text_evaluate,
+                       kinetic_text_coverage, plan)
 
 
 def kinetic_text_report(plan):
@@ -22640,22 +22415,8 @@ def arabic_fold_plan(d):
 def arabic_fold_check(plan):
     """Validate an :func:`arabic_fold_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "arabic_fold":
-        raise ValueError("not an arabic_fold_plan dict")
-    findings, waived, complete, verified, facts = \
-        _arabic_fold_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "arabic_fold_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "arabic_fold_verified": verified, "facts": facts,
-            "coverage": arabic_fold_coverage()}
+    return _gate_check("arabic_fold", "an", _arabic_fold_evaluate,
+                       arabic_fold_coverage, plan)
 
 
 def arabic_fold_report(plan):
@@ -23256,23 +23017,8 @@ def penfill_plan(d):
 def penfill_check(plan):
     """Validate a :func:`penfill_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "penfill":
-        raise ValueError("not a penfill_plan dict")
-    findings, waived, complete, verified, facts = \
-        _penfill_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "penfill_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "penfill_verified": verified, "facts": facts,
-            "coverage": penfill_coverage()}
+    return _gate_check("penfill", "a", _penfill_evaluate,
+                       penfill_coverage, plan)
 
 
 def penfill_report(plan):
@@ -23763,23 +23509,8 @@ def wordcaps_plan(d):
 def wordcaps_check(plan):
     """Validate a :func:`wordcaps_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "wordcaps":
-        raise ValueError("not a wordcaps_plan dict")
-    findings, waived, complete, verified, facts = \
-        _wordcaps_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "wordcaps_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "wordcaps_verified": verified,
-            "facts": facts,
-            "coverage": wordcaps_coverage()}
+    return _gate_check("wordcaps", "a", _wordcaps_evaluate,
+                       wordcaps_coverage, plan)
 
 
 def wordcaps_report(plan):
@@ -24259,23 +23990,8 @@ def rawi_plan(d):
 def rawi_check(plan):
     """Validate a :func:`rawi_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "rawi":
-        raise ValueError("not a rawi_plan dict")
-    findings, waived, complete, verified, facts = \
-        _rawi_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "rawi_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "rawi_verified": verified,
-            "facts": facts,
-            "coverage": rawi_coverage()}
+    return _gate_check("rawi", "a", _rawi_evaluate,
+                       rawi_coverage, plan)
 
 
 def rawi_report(plan):
@@ -24746,24 +24462,8 @@ def fontstack_plan(d):
 def fontstack_check(plan):
     """Validate a :func:`fontstack_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "fontstack":
-        raise ValueError("not a fontstack_plan dict")
-    findings, waived, complete, verified, facts = \
-        _fontstack_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "fontstack_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "fontstack_verified": verified,
-            "facts": facts,
-            "coverage": fontstack_coverage()}
+    return _gate_check("fontstack", "a", _fontstack_evaluate,
+                       fontstack_coverage, plan)
 
 
 def fontstack_report(plan):
@@ -25429,24 +25129,8 @@ def phoneme_plan(d):
 def phoneme_check(plan):
     """Validate a :func:`phoneme_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "phoneme":
-        raise ValueError("not a phoneme_plan dict")
-    findings, waived, complete, verified, facts = \
-        _phoneme_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "phoneme_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "phoneme_verified": verified,
-            "facts": facts,
-            "coverage": phoneme_coverage()}
+    return _gate_check("phoneme", "a", _phoneme_evaluate,
+                       phoneme_coverage, plan)
 
 
 def phoneme_report(plan):
@@ -26068,24 +25752,8 @@ def handtime_plan(d):
 def handtime_check(plan):
     """Validate a :func:`handtime_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "handtime":
-        raise ValueError("not a handtime_plan dict")
-    findings, waived, complete, verified, facts = \
-        _handtime_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "handtime_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "handtime_verified": verified,
-            "facts": facts,
-            "coverage": handtime_coverage()}
+    return _gate_check("handtime", "a", _handtime_evaluate,
+                       handtime_coverage, plan)
 
 
 def handtime_report(plan):
@@ -26722,24 +26390,8 @@ def codeswitch_plan(d):
 def codeswitch_check(plan):
     """Validate a :func:`codeswitch_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "codeswitch":
-        raise ValueError("not a codeswitch_plan dict")
-    findings, waived, complete, verified, facts = \
-        _codeswitch_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "codeswitch_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "codeswitch_verified": verified,
-            "facts": facts,
-            "coverage": codeswitch_coverage()}
+    return _gate_check("codeswitch", "a", _codeswitch_evaluate,
+                       codeswitch_coverage, plan)
 
 
 def codeswitch_report(plan):
@@ -27299,24 +26951,8 @@ def notation_plan(d):
 def notation_check(plan):
     """Validate a :func:`notation_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "notation":
-        raise ValueError("not a notation_plan dict")
-    findings, waived, complete, verified, facts = \
-        _notation_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "notation_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "notation_verified": verified,
-            "facts": facts,
-            "coverage": notation_coverage()}
+    return _gate_check("notation", "a", _notation_evaluate,
+                       notation_coverage, plan)
 
 
 def notation_report(plan):
@@ -27930,24 +27566,8 @@ def cueseg_plan(d):
 def cueseg_check(plan):
     """Validate a :func:`cueseg_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "cueseg":
-        raise ValueError("not a cueseg_plan dict")
-    findings, waived, complete, verified, facts = \
-        _cueseg_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "cueseg_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "cueseg_verified": verified,
-            "facts": facts,
-            "coverage": cueseg_coverage()}
+    return _gate_check("cueseg", "a", _cueseg_evaluate,
+                       cueseg_coverage, plan)
 
 
 def cueseg_report(plan):
@@ -28483,24 +28103,8 @@ def diactag_plan(d):
 def diactag_check(plan):
     """Validate a :func:`diactag_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "diactag":
-        raise ValueError("not a diactag_plan dict")
-    findings, waived, complete, verified, facts = \
-        _diactag_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "diactag_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "diactag_verified": verified,
-            "facts": facts,
-            "coverage": diactag_coverage()}
+    return _gate_check("diactag", "a", _diactag_evaluate,
+                       diactag_coverage, plan)
 
 
 def diactag_report(plan):
@@ -29030,24 +28634,8 @@ def avsync_plan(d):
 def avsync_check(plan):
     """Validate an :func:`avsync_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "avsync":
-        raise ValueError("not an avsync_plan dict")
-    findings, waived, complete, verified, facts = \
-        _avsync_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "avsync_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "avsync_verified": verified,
-            "facts": facts,
-            "coverage": avsync_coverage()}
+    return _gate_check("avsync", "an", _avsync_evaluate,
+                       avsync_coverage, plan)
 
 
 def avsync_report(plan):
@@ -29517,24 +29105,8 @@ def foldkey_plan(d):
 def foldkey_check(plan):
     """Validate a :func:`foldkey_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "foldkey":
-        raise ValueError("not a foldkey_plan dict")
-    findings, waived, complete, verified, facts = \
-        _foldkey_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "foldkey_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "foldkey_verified": verified,
-            "facts": facts,
-            "coverage": foldkey_coverage()}
+    return _gate_check("foldkey", "a", _foldkey_evaluate,
+                       foldkey_coverage, plan)
 
 
 def foldkey_report(plan):
@@ -30123,24 +29695,8 @@ def shapeoracle_plan(d):
 def shapeoracle_check(plan):
     """Validate a :func:`shapeoracle_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "shapeoracle":
-        raise ValueError("not a shapeoracle_plan dict")
-    findings, waived, complete, verified, facts = \
-        _shapeoracle_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "shapeoracle_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "shapeoracle_verified": verified,
-            "facts": facts,
-            "coverage": shapeoracle_coverage()}
+    return _gate_check("shapeoracle", "a", _shapeoracle_evaluate,
+                       shapeoracle_coverage, plan)
 
 
 def shapeoracle_report(plan):
@@ -30686,24 +30242,8 @@ def doodla_plan(d):
 def doodla_check(plan):
     """Validate a :func:`doodla_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "doodla":
-        raise ValueError("not a doodla_plan dict")
-    findings, waived, complete, verified, facts = \
-        _doodla_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "doodla_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "doodla_verified": verified,
-            "facts": facts,
-            "coverage": doodla_coverage()}
+    return _gate_check("doodla", "a", _doodla_evaluate,
+                       doodla_coverage, plan)
 
 
 def doodla_report(plan):
@@ -31247,24 +30787,8 @@ def retake_plan(d):
 def retake_check(plan):
     """Validate a :func:`retake_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "retake":
-        raise ValueError("not a retake_plan dict")
-    findings, waived, complete, verified, facts = \
-        _retake_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "retake_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "retake_verified": verified,
-            "facts": facts,
-            "coverage": retake_coverage()}
+    return _gate_check("retake", "a", _retake_evaluate,
+                       retake_coverage, plan)
 
 
 def retake_report(plan):
@@ -31908,24 +31432,8 @@ def glyphmorph_plan(d):
 def glyphmorph_check(plan):
     """Validate a :func:`glyphmorph_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "glyphmorph":
-        raise ValueError("not a glyphmorph_plan dict")
-    findings, waived, complete, verified, facts = \
-        _glyphmorph_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "glyphmorph_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "glyphmorph_verified": verified,
-            "facts": facts,
-            "coverage": glyphmorph_coverage()}
+    return _gate_check("glyphmorph", "a", _glyphmorph_evaluate,
+                       glyphmorph_coverage, plan)
 
 
 def glyphmorph_report(plan):
@@ -32577,24 +32085,8 @@ def strokeir_plan(d):
 def strokeir_check(plan):
     """Validate a :func:`strokeir_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "strokeir":
-        raise ValueError("not a strokeir_plan dict")
-    findings, waived, complete, verified, facts = \
-        _strokeir_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "strokeir_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "strokeir_verified": verified,
-            "facts": facts,
-            "coverage": strokeir_coverage()}
+    return _gate_check("strokeir", "a", _strokeir_evaluate,
+                       strokeir_coverage, plan)
 
 
 def strokeir_report(plan):
@@ -33242,24 +32734,8 @@ def keylib_plan(d):
 def keylib_check(plan):
     """Validate a :func:`keylib_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "keylib":
-        raise ValueError("not a keylib_plan dict")
-    findings, waived, complete, verified, facts = \
-        _keylib_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "keylib_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "keylib_verified": verified,
-            "facts": facts,
-            "coverage": keylib_coverage()}
+    return _gate_check("keylib", "a", _keylib_evaluate,
+                       keylib_coverage, plan)
 
 
 def keylib_report(plan):
@@ -33808,24 +33284,8 @@ def fusealign_plan(d):
 def fusealign_check(plan):
     """Validate a :func:`fusealign_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "fusealign":
-        raise ValueError("not a fusealign_plan dict")
-    findings, waived, complete, verified, facts = \
-        _fusealign_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "fusealign_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "fusealign_verified": verified,
-            "facts": facts,
-            "coverage": fusealign_coverage()}
+    return _gate_check("fusealign", "a", _fusealign_evaluate,
+                       fusealign_coverage, plan)
 
 
 def fusealign_report(plan):
@@ -34360,24 +33820,8 @@ def darija_plan(d):
 def darija_check(plan):
     """Validate a :func:`darija_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "darija":
-        raise ValueError("not a darija_plan dict")
-    findings, waived, complete, verified, facts = \
-        _darija_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "darija_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "darija_verified": verified,
-            "facts": facts,
-            "coverage": darija_coverage()}
+    return _gate_check("darija", "a", _darija_evaluate,
+                       darija_coverage, plan)
 
 
 def darija_report(plan):
@@ -34894,24 +34338,8 @@ def snapwords_plan(d):
 def snapwords_check(plan):
     """Validate a :func:`snapwords_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "snapwords":
-        raise ValueError("not a snapwords_plan dict")
-    findings, waived, complete, verified, facts = \
-        _snapwords_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "snapwords_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "snapwords_verified": verified,
-            "facts": facts,
-            "coverage": snapwords_coverage()}
+    return _gate_check("snapwords", "a", _snapwords_evaluate,
+                       snapwords_coverage, plan)
 
 
 def snapwords_report(plan):
@@ -35408,24 +34836,8 @@ def pgrid_plan(d):
 def pgrid_check(plan):
     """Validate a :func:`pgrid_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "pgrid":
-        raise ValueError("not a pgrid_plan dict")
-    findings, waived, complete, verified, facts = \
-        _pgrid_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "pgrid_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "pgrid_verified": verified,
-            "facts": facts,
-            "coverage": pgrid_coverage()}
+    return _gate_check("pgrid", "a", _pgrid_evaluate,
+                       pgrid_coverage, plan)
 
 
 def pgrid_report(plan):
@@ -36076,24 +35488,8 @@ def subalign_plan(d):
 def subalign_check(plan):
     """Validate a :func:`subalign_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "subalign":
-        raise ValueError("not a subalign_plan dict")
-    findings, waived, complete, verified, facts = \
-        _subalign_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "subalign_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "subalign_verified": verified,
-            "facts": facts,
-            "coverage": subalign_coverage()}
+    return _gate_check("subalign", "a", _subalign_evaluate,
+                       subalign_coverage, plan)
 
 
 def subalign_report(plan):
@@ -36719,24 +36115,8 @@ def phonepost_plan(d):
 def phonepost_check(plan):
     """Validate a :func:`phonepost_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "phonepost":
-        raise ValueError("not a phonepost_plan dict")
-    findings, waived, complete, verified, facts = \
-        _phonepost_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "phonepost_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "phonepost_verified": verified,
-            "facts": facts,
-            "coverage": phonepost_coverage()}
+    return _gate_check("phonepost", "a", _phonepost_evaluate,
+                       phonepost_coverage, plan)
 
 
 def phonepost_report(plan):
@@ -37267,24 +36647,8 @@ def g2p_plan(d):
 def g2p_check(plan):
     """Validate a :func:`g2p_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "g2p":
-        raise ValueError("not a g2p_plan dict")
-    findings, waived, complete, verified, facts = \
-        _g2p_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "g2p_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "g2p_verified": verified,
-            "facts": facts,
-            "coverage": g2p_coverage()}
+    return _gate_check("g2p", "a", _g2p_evaluate,
+                       g2p_coverage, plan)
 
 
 def g2p_report(plan):
@@ -37844,21 +37208,8 @@ def ctc_plan(d):
 def ctc_check(plan):
     """Validate a :func:`ctc_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) or plan.get("kind") != "ctc":
-        raise ValueError("not a ctc_plan dict")
-    findings, waived, complete, verified, facts = \
-        _ctc_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "ctc_ready": errors == 0 and complete and verified,
-            "complete": complete,
-            "ctc_verified": verified,
-            "facts": facts,
-            "coverage": ctc_coverage()}
+    return _gate_check("ctc", "a", _ctc_evaluate,
+                       ctc_coverage, plan)
 
 
 def ctc_report(plan):
@@ -38493,21 +37844,8 @@ def jais_plan(d):
 def jais_check(plan):
     """Validate a :func:`jais_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) or plan.get("kind") != "jais":
-        raise ValueError("not a jais_plan dict")
-    findings, waived, complete, verified, facts = \
-        _jais_evaluate(plan)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "jais_ready": errors == 0 and complete and verified,
-            "complete": complete,
-            "jais_verified": verified,
-            "facts": facts,
-            "coverage": jais_coverage()}
+    return _gate_check("jais", "a", _jais_evaluate,
+                       jais_coverage, plan)
 
 
 def jais_report(plan):
@@ -39138,24 +38476,8 @@ def cohere_plan(d):
 def cohere_check(plan):
     """Validate a :func:`cohere_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "cohere":
-        raise ValueError("not a cohere_plan dict")
-    findings, waived, complete, verified, facts = \
-        _cohere_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "cohere_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "cohere_verified": verified,
-            "facts": facts,
-            "coverage": cohere_coverage()}
+    return _gate_check("cohere", "a", _cohere_evaluate,
+                       cohere_coverage, plan)
 
 
 def cohere_report(plan):
@@ -39521,24 +38843,8 @@ def deadcode_plan(d):
 def deadcode_check(plan):
     """Validate a :func:`deadcode_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "deadcode":
-        raise ValueError("not a deadcode_plan dict")
-    findings, waived, complete, verified, facts = \
-        _deadcode_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "deadcode_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "deadcode_verified": verified,
-            "facts": facts,
-            "coverage": deadcode_coverage()}
+    return _gate_check("deadcode", "a", _deadcode_evaluate,
+                       deadcode_coverage, plan)
 
 
 def deadcode_report(plan):
@@ -40019,24 +39325,8 @@ def tinyvoca_plan(d):
 def tinyvoca_check(plan):
     """Validate a :func:`tinyvoca_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "tinyvoca":
-        raise ValueError("not a tinyvoca_plan dict")
-    findings, waived, complete, verified, facts = \
-        _tinyvoca_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "tinyvoca_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "tinyvoca_verified": verified,
-            "facts": facts,
-            "coverage": tinyvoca_coverage()}
+    return _gate_check("tinyvoca", "a", _tinyvoca_evaluate,
+                       tinyvoca_coverage, plan)
 
 
 def tinyvoca_report(plan):
@@ -40644,24 +39934,8 @@ def metro_plan(d):
 def metro_check(plan):
     """Validate a :func:`metro_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "metro":
-        raise ValueError("not a metro_plan dict")
-    findings, waived, complete, verified, facts = \
-        _metro_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "metro_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "metro_verified": verified,
-            "facts": facts,
-            "coverage": metro_coverage()}
+    return _gate_check("metro", "a", _metro_evaluate,
+                       metro_coverage, plan)
 
 
 def metro_report(plan):
@@ -41345,24 +40619,8 @@ def egwhisper_plan(d):
 def egwhisper_check(plan):
     """Validate an :func:`egwhisper_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "egwhisper":
-        raise ValueError("not an egwhisper_plan dict")
-    findings, waived, complete, verified, facts = \
-        _egwhisper_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "egwhisper_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "egwhisper_verified": verified,
-            "facts": facts,
-            "coverage": egwhisper_coverage()}
+    return _gate_check("egwhisper", "an", _egwhisper_evaluate,
+                       egwhisper_coverage, plan)
 
 
 def egwhisper_report(plan):
@@ -41876,24 +41134,8 @@ def inklayer_plan(d):
 def inklayer_check(plan):
     """Validate an :func:`inklayer_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "inklayer":
-        raise ValueError("not an inklayer_plan dict")
-    findings, waived, complete, verified, facts = \
-        _inklayer_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "inklayer_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "inklayer_verified": verified,
-            "facts": facts,
-            "coverage": inklayer_coverage()}
+    return _gate_check("inklayer", "an", _inklayer_evaluate,
+                       inklayer_coverage, plan)
 
 
 def inklayer_report(plan):
@@ -42605,24 +41847,8 @@ def cosprite_plan(d):
 def cosprite_check(plan):
     """Validate a :func:`cosprite_plan` dict; findings are
     re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "cosprite":
-        raise ValueError("not a cosprite_plan dict")
-    findings, waived, complete, verified, facts = \
-        _cosprite_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "cosprite_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "cosprite_verified": verified,
-            "facts": facts,
-            "coverage": cosprite_coverage()}
+    return _gate_check("cosprite", "a", _cosprite_evaluate,
+                       cosprite_coverage, plan)
 
 
 def cosprite_report(plan):
@@ -43258,24 +42484,8 @@ def paintback_plan(d):
 def paintback_check(plan):
     """Validate a :func:`paintback_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "paintback":
-        raise ValueError("not a paintback_plan dict")
-    findings, waived, complete, verified, facts = \
-        _paintback_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "paintback_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "paintback_verified": verified,
-            "facts": facts,
-            "coverage": paintback_coverage()}
+    return _gate_check("paintback", "a", _paintback_evaluate,
+                       paintback_coverage, plan)
 
 
 def paintback_report(plan):
@@ -44130,24 +43340,8 @@ def brushstudio_plan(d):
 def brushstudio_check(plan):
     """Validate a :func:`brushstudio_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "brushstudio":
-        raise ValueError("not a brushstudio_plan dict")
-    findings, waived, complete, verified, facts = \
-        _brushstudio_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "brushstudio_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "brushstudio_verified": verified,
-            "facts": facts,
-            "coverage": brushstudio_coverage()}
+    return _gate_check("brushstudio", "a", _brushstudio_evaluate,
+                       brushstudio_coverage, plan)
 
 
 def brushstudio_report(plan):
@@ -44791,24 +43985,8 @@ def poseguide_plan(d):
 def poseguide_check(plan):
     """Validate a :func:`poseguide_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "poseguide":
-        raise ValueError("not a poseguide_plan dict")
-    findings, waived, complete, verified, facts = \
-        _poseguide_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "poseguide_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "poseguide_verified": verified,
-            "facts": facts,
-            "coverage": poseguide_coverage()}
+    return _gate_check("poseguide", "a", _poseguide_evaluate,
+                       poseguide_coverage, plan)
 
 
 def poseguide_report(plan):
@@ -45592,24 +44770,8 @@ def scatter_plan(d):
 def scatter_check(plan):
     """Validate a :func:`scatter_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "scatter":
-        raise ValueError("not a scatter_plan dict")
-    findings, waived, complete, verified, facts = \
-        _scatter_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "scatter_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "scatter_verified": verified,
-            "facts": facts,
-            "coverage": scatter_coverage()}
+    return _gate_check("scatter", "a", _scatter_evaluate,
+                       scatter_coverage, plan)
 
 
 def scatter_report(plan):
@@ -46176,24 +45338,8 @@ def feedback_plan(d):
 def feedback_check(plan):
     """Validate a :func:`feedback_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "feedback":
-        raise ValueError("not a feedback_plan dict")
-    findings, waived, complete, verified, facts = \
-        _feedback_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "feedback_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "feedback_verified": verified,
-            "facts": facts,
-            "coverage": feedback_coverage()}
+    return _gate_check("feedback", "a", _feedback_evaluate,
+                       feedback_coverage, plan)
 
 
 def feedback_report(plan):
@@ -46761,24 +45907,8 @@ def particles_plan(d):
 def particles_check(plan):
     """Validate a :func:`particles_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "particles":
-        raise ValueError("not a particles_plan dict")
-    findings, waived, complete, verified, facts = \
-        _particles_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "particles_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "particles_verified": verified,
-            "facts": facts,
-            "coverage": particles_coverage()}
+    return _gate_check("particles", "a", _particles_evaluate,
+                       particles_coverage, plan)
 
 
 def particles_report(plan):
@@ -47303,24 +46433,8 @@ def snaplook_plan(d):
 def snaplook_check(plan):
     """Validate a :func:`snaplook_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "snaplook":
-        raise ValueError("not a snaplook_plan dict")
-    findings, waived, complete, verified, facts = \
-        _snaplook_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "snaplook_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "snaplook_verified": verified,
-            "facts": facts,
-            "coverage": snaplook_coverage()}
+    return _gate_check("snaplook", "a", _snaplook_evaluate,
+                       snaplook_coverage, plan)
 
 
 def snaplook_report(plan):
@@ -47974,24 +47088,8 @@ def readback_plan(d):
 def readback_check(plan):
     """Validate a :func:`readback_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "readback":
-        raise ValueError("not a readback_plan dict")
-    findings, waived, complete, verified, facts = \
-        _readback_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "readback_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "readback_verified": verified,
-            "facts": facts,
-            "coverage": readback_coverage()}
+    return _gate_check("readback", "a", _readback_evaluate,
+                       readback_coverage, plan)
 
 
 def readback_report(plan):
@@ -48642,24 +47740,8 @@ def gridinspect_plan(d):
 def gridinspect_check(plan):
     """Validate a :func:`gridinspect_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "gridinspect":
-        raise ValueError("not a gridinspect_plan dict")
-    findings, waived, complete, verified, facts = \
-        _gridinspect_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "gridinspect_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "gridinspect_verified": verified,
-            "facts": facts,
-            "coverage": gridinspect_coverage()}
+    return _gate_check("gridinspect", "a", _gridinspect_evaluate,
+                       gridinspect_coverage, plan)
 
 
 def gridinspect_report(plan):
@@ -49238,24 +48320,8 @@ def flowdesc_plan(d):
 def flowdesc_check(plan):
     """Validate a :func:`flowdesc_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "flowdesc":
-        raise ValueError("not a flowdesc_plan dict")
-    findings, waived, complete, verified, facts = \
-        _flowdesc_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "flowdesc_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "flowdesc_verified": verified,
-            "facts": facts,
-            "coverage": flowdesc_coverage()}
+    return _gate_check("flowdesc", "a", _flowdesc_evaluate,
+                       flowdesc_coverage, plan)
 
 
 def flowdesc_report(plan):
@@ -49899,24 +48965,8 @@ def coordgrid_plan(d):
 def coordgrid_check(plan):
     """Validate a :func:`coordgrid_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "coordgrid":
-        raise ValueError("not a coordgrid_plan dict")
-    findings, waived, complete, verified, facts = \
-        _coordgrid_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "coordgrid_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "coordgrid_verified": verified,
-            "facts": facts,
-            "coverage": coordgrid_coverage()}
+    return _gate_check("coordgrid", "a", _coordgrid_evaluate,
+                       coordgrid_coverage, plan)
 
 
 def coordgrid_report(plan):
@@ -50418,24 +49468,8 @@ def algostory_plan(d):
 def algostory_check(plan):
     """Validate a :func:`algostory_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "algostory":
-        raise ValueError("not a algostory_plan dict")
-    findings, waived, complete, verified, facts = \
-        _algostory_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "algostory_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "algostory_verified": verified,
-            "facts": facts,
-            "coverage": algostory_coverage()}
+    return _gate_check("algostory", "a", _algostory_evaluate,
+                       algostory_coverage, plan)
 
 
 def algostory_report(plan):
@@ -50984,24 +50018,8 @@ def liveboard_plan(d):
 def liveboard_check(plan):
     """Validate a :func:`liveboard_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "liveboard":
-        raise ValueError("not a liveboard_plan dict")
-    findings, waived, complete, verified, facts = \
-        _liveboard_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "liveboard_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "liveboard_verified": verified,
-            "facts": facts,
-            "coverage": liveboard_coverage()}
+    return _gate_check("liveboard", "a", _liveboard_evaluate,
+                       liveboard_coverage, plan)
 
 
 def liveboard_report(plan):
@@ -51644,24 +50662,8 @@ def vertfilm_plan(d):
 def vertfilm_check(plan):
     """Validate a :func:`vertfilm_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "vertfilm":
-        raise ValueError("not a vertfilm_plan dict")
-    findings, waived, complete, verified, facts = \
-        _vertfilm_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "vertfilm_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "vertfilm_verified": verified,
-            "facts": facts,
-            "coverage": vertfilm_coverage()}
+    return _gate_check("vertfilm", "a", _vertfilm_evaluate,
+                       vertfilm_coverage, plan)
 
 
 def vertfilm_report(plan):
@@ -52340,24 +51342,8 @@ def demostudio_plan(d):
 def demostudio_check(plan):
     """Validate a :func:`demostudio_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "demostudio":
-        raise ValueError("not a demostudio_plan dict")
-    findings, waived, complete, verified, facts = \
-        _demostudio_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "demostudio_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "demostudio_verified": verified,
-            "facts": facts,
-            "coverage": demostudio_coverage()}
+    return _gate_check("demostudio", "a", _demostudio_evaluate,
+                       demostudio_coverage, plan)
 
 
 def demostudio_report(plan):
@@ -53040,24 +52026,8 @@ def animatic_plan(d):
 def animatic_check(plan):
     """Validate an :func:`animatic_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "animatic":
-        raise ValueError("not an animatic_plan dict")
-    findings, waived, complete, verified, facts = \
-        _animatic_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "animatic_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "animatic_verified": verified,
-            "facts": facts,
-            "coverage": animatic_coverage()}
+    return _gate_check("animatic", "an", _animatic_evaluate,
+                       animatic_coverage, plan)
 
 
 def animatic_report(plan):
@@ -53751,24 +52721,8 @@ def aidemo_plan(d):
 def aidemo_check(plan):
     """Validate an :func:`aidemo_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "aidemo":
-        raise ValueError("not an aidemo_plan dict")
-    findings, waived, complete, verified, facts = \
-        _aidemo_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "aidemo_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "aidemo_verified": verified,
-            "facts": facts,
-            "coverage": aidemo_coverage()}
+    return _gate_check("aidemo", "an", _aidemo_evaluate,
+                       aidemo_coverage, plan)
 
 
 def aidemo_report(plan):
@@ -54457,24 +53411,8 @@ def demoreel_plan(d):
 def demoreel_check(plan):
     """Validate a :func:`demoreel_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "demoreel":
-        raise ValueError("not a demoreel_plan dict")
-    findings, waived, complete, verified, facts = \
-        _demoreel_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "demoreel_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "demoreel_verified": verified,
-            "facts": facts,
-            "coverage": demoreel_coverage()}
+    return _gate_check("demoreel", "a", _demoreel_evaluate,
+                       demoreel_coverage, plan)
 
 
 def demoreel_report(plan):
@@ -55172,24 +54110,8 @@ def autokast_plan(d):
 def autokast_check(plan):
     """Validate an :func:`autokast_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "autokast":
-        raise ValueError("not an autokast_plan dict")
-    findings, waived, complete, verified, facts = \
-        _autokast_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "autokast_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "autokast_verified": verified,
-            "facts": facts,
-            "coverage": autokast_coverage()}
+    return _gate_check("autokast", "an", _autokast_evaluate,
+                       autokast_coverage, plan)
 
 
 def autokast_report(plan):
@@ -56153,24 +55075,8 @@ def openscreen_plan(d):
 def openscreen_check(plan):
     """Validate an :func:`openscreen_plan` dict; findings
     are re-derived, never trusted from the plan."""
-    if not isinstance(plan, dict) \
-            or plan.get("kind") != "openscreen":
-        raise ValueError("not an openscreen_plan dict")
-    findings, waived, complete, verified, facts = \
-        _openscreen_evaluate(plan)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    return {"ok": errors == 0, "errors": errors,
-            "warnings": warnings, "findings": findings,
-            "waived": waived,
-            "openscreen_ready": errors == 0 and complete
-            and verified,
-            "complete": complete,
-            "openscreen_verified": verified,
-            "facts": facts,
-            "coverage": openscreen_coverage()}
+    return _gate_check("openscreen", "an", _openscreen_evaluate,
+                       openscreen_coverage, plan)
 
 
 def openscreen_report(plan):

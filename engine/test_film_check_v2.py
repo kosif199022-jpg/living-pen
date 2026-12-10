@@ -21821,7 +21821,7 @@ def test_gate_plan_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
     assert src.count("return _gate_plan(") == 73
-    assert src.count('kind + "_ready":') == 1
+    assert src.count('kind + "_ready":') == 2
     assert src.count("\n") < 60000
 
 
@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1328
+    assert audit["top_level_defs"] == 1329
 
 
 
@@ -22971,6 +22971,76 @@ def test_openscreen_tamper_and_wiring():
     assert src.count("return _gate_text(") == 85
     assert src.count("return _gate_report(") == 94
     assert src.count("return _gate_plan(") == 73
+
+
+
+# --- audit run 90: gate *_check collapse --------------------------
+def test_gate_check_synthetic_exact():
+    import film_check as fc
+    def evaluate(plan):
+        return ([{"severity": "error", "code": "demo-a"},
+                 {"severity": "warning", "code": "demo-b"}],
+                ["demo-b"], True, False, {"steps": 2})
+    def coverage():
+        return {"total": 6, "enforced": 6}
+    result = fc._gate_check("demo", "a", evaluate, coverage,
+                            {"kind": "demo"})
+    assert result == {
+        "ok": False, "errors": 1, "warnings": 1,
+        "findings": [{"severity": "error", "code": "demo-a"},
+                     {"severity": "warning",
+                      "code": "demo-b"}],
+        "waived": ["demo-b"], "demo_ready": False,
+        "complete": True, "demo_verified": False,
+        "facts": {"steps": 2},
+        "coverage": {"total": 6, "enforced": 6}}
+
+
+def test_gate_check_ready_needs_complete_and_verified():
+    import film_check as fc
+    for complete, verified, ready in (
+            (True, True, True), (True, False, False),
+            (False, True, False)):
+        def evaluate(plan, c=complete, v=verified):
+            return [], [], c, v, {}
+        result = fc._gate_check("demo", "a", evaluate,
+                                lambda: {}, {"kind": "demo"})
+        assert result["ok"] and result["demo_ready"] is ready
+
+
+def test_gate_check_exact_error_messages():
+    # The article is part of each gate's public message and
+    # must survive the collapse verbatim (algostory says "a").
+    from film_check import palette_check
+    for check, message in (
+            (algostory_check, "not a algostory_plan dict"),
+            (openscreen_check,
+             "not an openscreen_plan dict"),
+            (palette_check, "not a palette_plan dict")):
+        try:
+            check({})
+        except ValueError as exc:
+            assert str(exc) == message
+        else:
+            raise AssertionError("bad plan accepted")
+
+
+def test_gate_check_single_implementation():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert src.count("return _gate_check(") == 73
+    assert src.count('kind + "_verified":') == 2
+    assert src.count("\n") < 60000
+
+
+def test_gate_check_deadcode_clean():
+    import film_check as fc
+    audit = fc.dead_code_audit(
+        open(fc.__file__, encoding="utf-8").read(),
+        module="film_check")
+    assert audit["dead_count"] == 0
+    assert audit["duplicate_count"] == 0
+    assert audit["top_level_defs"] == 1329
 
 
 

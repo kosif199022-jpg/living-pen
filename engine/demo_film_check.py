@@ -25108,7 +25108,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
     assert _gp_src.count("return _gate_plan(") == 73
-    assert _gp_src.count('kind + "_ready":') == 1
+    assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
     def _gp_hash(plan):
@@ -25501,6 +25501,69 @@ def main():
         OUT_DIR, "film_openscreen_sheet.png")
     os_sheet_img.save(os_sheet_path)
     print("openscreen sheet:", os_sheet_path)
+    # 131. Audit run 90: 73 templated gate *_check bodies
+    # collapsed into _gate_check; prove one implementation,
+    # zero dead/duplicates, exact error messages, and real
+    # check results byte-identical to before the collapse.
+    _gc_src = open(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "film_check.py"), encoding="utf-8").read()
+    _gc_audit = dead_code_audit(_gc_src, module="film_check")
+    assert _gc_src.count("return _gate_check(") == 73
+    assert _gc_src.count('kind + "_verified":') == 2
+    assert _gc_audit["dead_count"] == 0
+    assert _gc_audit["duplicate_count"] == 0
+    def _gc_hash(result):
+        return hashlib.sha256(json.dumps(
+            result, sort_keys=True, ensure_ascii=False,
+            default=str).encode("utf-8")).hexdigest()
+    _gc_hashes = {
+        "openscreen_good_check_sha256": _gc_hash(
+            openscreen_check(os_good["plan"])),
+        "openscreen_bad_check_sha256": _gc_hash(
+            openscreen_check(os_bad["plan"])),
+        "autokast_good_check_sha256": _gc_hash(
+            autokast_check(ak_good["plan"])),
+        "autokast_bad_check_sha256": _gc_hash(
+            autokast_check(ak_bad["plan"])),
+        "demoreel_good_check_sha256": _gc_hash(
+            demoreel_check(dr_good["plan"])),
+        "demoreel_bad_check_sha256": _gc_hash(
+            demoreel_check(dr_bad["plan"])),
+    }
+    assert _gc_hashes == {
+        "openscreen_good_check_sha256":
+            "f1cd906ec3121edfb93ea6bb32ad356"
+            "eab838adc9362c44e1d1f7fa044172349",
+        "openscreen_bad_check_sha256":
+            "60b1d0df7aa5f7ec29c61eccb3a38b9"
+            "c02f02bff5486ab65cbba0acc920f0ced",
+        "autokast_good_check_sha256":
+            "07e776511bd5afa9e9fac72f434cca27"
+            "fc213327b71f1e2acb253da0a7c656da",
+        "autokast_bad_check_sha256":
+            "f3b675b0f471f0a3243e07c802436df3"
+            "091ae4699242de9e3a16122a02d4e1f5",
+        "demoreel_good_check_sha256":
+            "45d18a76802258de4d02ca2002979f4b"
+            "20f330b1229e7bf4581ffbe164f054bb",
+        "demoreel_bad_check_sha256":
+            "a7dba6c20d5d7de880cdf4870dbc3597"
+            "b4bb110a5e707c88d50fc5d67677ca40",
+    }
+    gc_audit_path = os.path.join(
+        OUT_DIR, "film_gate_check_audit_report.json")
+    with open(gc_audit_path, "w", encoding="utf-8") as fh:
+        json.dump(dict({
+            "delegates": 73,
+            "check_implementations": 1,
+            "lines_before": 59294,
+            "lines_after": _gc_src.count("\n"),
+            "dead_count": _gc_audit["dead_count"],
+            "duplicate_count": _gc_audit["duplicate_count"],
+            "top_level_defs": _gc_audit["top_level_defs"],
+        }, **_gc_hashes), fh, indent=2, ensure_ascii=False)
+    print("gate check audit:", gc_audit_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -25746,7 +25809,8 @@ def main():
                  pt_report_path,
                  pt_frames_path,
                  pt_svg_path,
-                 pt_sheet_path):
+                 pt_sheet_path,
+                 gc_audit_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
