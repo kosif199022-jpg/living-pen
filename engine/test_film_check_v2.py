@@ -19681,9 +19681,9 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 95
+    assert src.count("return _gate_report(") == 96
     assert src.count('by_code[f["code"]]') == 1
-    assert src.count("\n") < 60000  # vertfilm gate growth
+    assert src.count("\n") < 61000  # vertfilm gate growth
 
 
 def test_gate_report_deadcode_clean():
@@ -20719,9 +20719,9 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 86
+    assert src.count("return _gate_text(") == 87
     assert src.count('result[kind + "_ready"]') == 1
-    assert src.count("\n") < 60000  # demostudio gate growth
+    assert src.count("\n") < 61000  # demostudio gate growth
 
 
 def test_gate_text_deadcode_clean():
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 86
+    assert src.count("return _gate_text(") == 87
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,8 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 86
-    assert src.count("return _gate_report(") == 95
+    assert src.count("return _gate_text(") == 87
+    assert src.count("return _gate_report(") == 96
 
 
 from film_check import (liveboard_compile,
@@ -21347,8 +21347,8 @@ def test_liveboard_tamper_and_wiring():
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "liveboard=liveboard" in src
-    assert src.count("return _gate_text(") == 86
-    assert src.count("return _gate_report(") == 95
+    assert src.count("return _gate_text(") == 87
+    assert src.count("return _gate_report(") == 96
 
 
 
@@ -21550,8 +21550,8 @@ def test_vertfilm_tamper_and_wiring():
     assert "vertfilm_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "vertfilm=vertfilm" in src
-    assert src.count("return _gate_text(") == 86
-    assert src.count("return _gate_report(") == 95
+    assert src.count("return _gate_text(") == 87
+    assert src.count("return _gate_report(") == 96
 
 
 
@@ -21767,8 +21767,8 @@ def test_demostudio_tamper_and_wiring():
     assert "demostudio_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demostudio=demostudio" in src
-    assert src.count("return _gate_text(") == 86
-    assert src.count("return _gate_report(") == 95
+    assert src.count("return _gate_text(") == 87
+    assert src.count("return _gate_report(") == 96
 
 
 # --- audit run 84: gate *_plan collapse ---------------------------
@@ -21820,9 +21820,9 @@ def test_gate_plan_demostudio_exact_equivalence():
 def test_gate_plan_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 74
+    assert src.count("return _gate_plan(") == 75
     assert src.count('kind + "_ready":') == 2
-    assert src.count("\n") < 60000
+    assert src.count("\n") < 61000
 
 
 def test_gate_plan_deadcode_clean():
@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1348
+    assert audit["top_level_defs"] == 1368
 
 
 
@@ -22084,9 +22084,9 @@ def test_animatic_tamper_and_wiring():
     assert "animatic_seek" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "animatic=animatic" in src
-    assert src.count("return _gate_text(") == 86
-    assert src.count("return _gate_report(") == 95
-    assert src.count("return _gate_plan(") == 74
+    assert src.count("return _gate_text(") == 87
+    assert src.count("return _gate_report(") == 96
+    assert src.count("return _gate_plan(") == 75
 
 
 from film_check import (aidemo_compile,
@@ -22295,9 +22295,9 @@ def test_aidemo_tamper_and_wiring():
     assert "aidemo_cursor_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "aidemo=aidemo" in src
-    assert src.count("return _gate_text(") == 86
-    assert src.count("return _gate_report(") == 95
-    assert src.count("return _gate_plan(") == 74
+    assert src.count("return _gate_text(") == 87
+    assert src.count("return _gate_report(") == 96
+    assert src.count("return _gate_plan(") == 75
 
 
 
@@ -22524,9 +22524,9 @@ def test_demoreel_tamper_and_wiring():
     assert "demoreel_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demoreel=demoreel" in src
-    assert src.count("return _gate_text(") == 86
-    assert src.count("return _gate_report(") == 95
-    assert src.count("return _gate_plan(") == 74
+    assert src.count("return _gate_text(") == 87
+    assert src.count("return _gate_report(") == 96
+    assert src.count("return _gate_plan(") == 75
 
 
 from film_check import (autokast_compile,
@@ -22727,9 +22727,9 @@ def test_autokast_tamper_and_wiring():
     assert "autokast_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "autokast=autokast" in src
-    assert src.count("return _gate_text(") == 86
-    assert src.count("return _gate_report(") == 95
-    assert src.count("return _gate_plan(") == 74
+    assert src.count("return _gate_text(") == 87
+    assert src.count("return _gate_report(") == 96
+    assert src.count("return _gate_plan(") == 75
 
 
 from film_check import (openscreen_compile,
@@ -22968,9 +22968,9 @@ def test_openscreen_tamper_and_wiring():
     assert "openscreen_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "openscreen=openscreen" in src
-    assert src.count("return _gate_text(") == 86
-    assert src.count("return _gate_report(") == 95
-    assert src.count("return _gate_plan(") == 74
+    assert src.count("return _gate_text(") == 87
+    assert src.count("return _gate_report(") == 96
+    assert src.count("return _gate_plan(") == 75
 
 
 
@@ -23203,10 +23203,251 @@ def test_recordly_tamper_and_wiring():
     assert "recordly_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "recordly=recordly" in src
-    assert src.count("return _gate_text(") == 86
-    assert src.count("return _gate_report(") == 95
-    assert src.count("return _gate_plan(") == 74
-    assert src.count("return _gate_check(") == 74
+    assert src.count("return _gate_text(") == 87
+    assert src.count("return _gate_report(") == 96
+    assert src.count("return _gate_plan(") == 75
+    assert src.count("return _gate_check(") == 75
+
+
+
+from film_check import (focuszone_compile,
+                        focuszone_at,
+                        focuszone_png_bytes,
+                        focuszone_svg_text,
+                        focuszone_chapters_text,
+                        focuszone_manifest_text,
+                        focuszone_plan,
+                        focuszone_check,
+                        focuszone_report,
+                        focuszone_text)
+
+
+def _focuszone_beats_t():
+    return [
+        {"id": "intro", "label": "Intro",
+         "duration_s": 3.0, "zone": "wide",
+         "caption": "welcome to the dawn demo"},
+        {"id": "build", "label": "Build",
+         "duration_s": 4.0, "zone": "focus",
+         "focus_rect": {"x": 600, "y": 300,
+                        "w": 480, "h": 270},
+         "zoom": 2.0,
+         "caption": "build the focus zone here"},
+        {"id": "detail", "label": "Detail",
+         "duration_s": 4.0, "zone": "focus",
+         "focus_rect": {"x": 1100, "y": 350,
+                        "w": 400, "h": 240},
+         "zoom": 2.2,
+         "caption": "check the detail closely now"},
+        {"id": "ship", "label": "Ship",
+         "duration_s": 3.0, "zone": "wide",
+         "caption": "ship the finished demo"}]
+
+
+def _focuszone_good_t(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "beats": _focuszone_beats_t(),
+              "width": 1920, "height": 1080,
+              "source_width": 1920,
+              "source_height": 1080, "fps": 30,
+              "capture_fps": 30, "required_fps": 30,
+              "transition_s": 0.6,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = focuszone_compile(
+            bundle["title"], bundle["beats"],
+            bundle["width"], bundle["height"],
+            bundle["source_width"],
+            bundle["source_height"], bundle["fps"],
+            bundle["capture_fps"],
+            bundle["required_fps"],
+            bundle["transition_s"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_focuszone_compile_zones_and_containment():
+    req = focuszone_compile("dawn-demo",
+                            _focuszone_beats_t())
+    st = req["stats"]
+    assert st["beats"] == 4
+    assert st["focus_beats"] == 2
+    assert st["wide_beats"] == 2
+    assert st["frames"] == 420
+    assert st["duration_s"] == 14.0
+    assert st["caption_coverage"] == 1.0
+    assert st["min_containment"] == 1.0
+    assert st["zoom_max"] == 2.2
+    assert st["camera_travel_px"] > 900
+    assert st["capture_fps_ok"]
+    build = req["beats"][1]
+    assert build["crop_rect"] == {
+        "x": 360.0, "y": 165.0, "w": 960.0, "h": 540.0}
+    assert build["focus_margins"]["left"] == 240.0
+    assert build["fully_contained"]
+    assert req["beats"][0]["crop_rect"]["w"] == 1920
+    again = focuszone_compile("dawn-demo",
+                              _focuszone_beats_t())
+    assert again["sha256"] == req["sha256"]
+
+
+def test_focuszone_at_transition_and_refusal():
+    hit = focuszone_at("dawn-demo",
+                       _focuszone_beats_t(), 1.0)
+    assert hit["frame"] == 30
+    assert hit["beat"] == "intro"
+    assert hit["zone"] == "wide"
+    assert hit["scale"] == 1.0
+    easing = focuszone_at("dawn-demo",
+                          _focuszone_beats_t(), 3.3)
+    assert easing["beat"] == "build"
+    assert easing["frame"] == 99
+    assert easing["transition_factor"] == 0.5
+    assert easing["scale"] == 1.5
+    assert easing["containment"] == 1.0
+    for bad_t in (-1.0, 14.0, 99.0):
+        try:
+            focuszone_at("dawn-demo",
+                         _focuszone_beats_t(), bad_t)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("out-of-range accepted")
+
+
+def test_focuszone_start_end_tiling_and_clamp():
+    beats = [
+        {"id": "a", "label": "A", "start_s": 0.0,
+         "end_s": 2.0, "zone": "focus",
+         "focus_rect": {"x": 0, "y": 0,
+                        "w": 300, "h": 200},
+         "zoom": 2.0, "caption": "corner focus here"},
+        {"id": "b", "label": "B", "start_s": 2.0,
+         "end_s": 5.0, "zone": "wide",
+         "caption": "back to wide"}]
+    req = focuszone_compile("dawn-demo", beats)
+    assert req["stats"]["duration_s"] == 5.0
+    crop = req["beats"][0]["crop_rect"]
+    assert crop["x"] == 0.0 and crop["y"] == 0.0
+    assert req["beats"][0]["fully_contained"]
+
+
+def test_focuszone_invalid_inputs_raise():
+    beats = _focuszone_beats_t()
+    bad_calls = [
+        ("", beats),
+        ("x", []),
+        ("x", beats, 0),
+        ("x", beats, 1920, 1080, 1920, 1080, 30, 0),
+        ("x", [dict(beats[0], duration_s=0)]),
+        ("x", [dict(beats[0], zone="close")]),
+        ("x", [dict(beats[1], focus_rect=None)]),
+        ("x", [dict(beats[1], zoom=0.5)]),
+        ("x", [dict(beats[0], start_s=1.0,
+                    end_s=4.0)]),
+    ]
+    for bad in bad_calls:
+        try:
+            focuszone_compile(*bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("bad input accepted %r"
+                                 % (bad,))
+
+
+def test_focuszone_png_svg_chapters_manifest():
+    png = focuszone_png_bytes("dawn-demo",
+                              _focuszone_beats_t())
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = focuszone_svg_text("dawn-demo",
+                             _focuszone_beats_t())
+    assert "focuszone dawn-demo" in svg
+    assert "Intro" in svg
+    chapters = focuszone_chapters_text(
+        "dawn-demo", _focuszone_beats_t())
+    assert "title=Ship" in chapters
+    manifest = focuszone_manifest_text(
+        "dawn-demo", _focuszone_beats_t())
+    assert "beat build focus" in manifest
+    assert "contained 100.0%" in manifest
+
+
+def test_focuszone_good_plan_ships():
+    check = focuszone_check(
+        focuszone_plan(_focuszone_good_t()))
+    assert check["ok"] and check["warnings"] == 0
+    assert check["focuszone_ready"]
+    assert check["coverage"]["enforced"] == 6
+
+
+def test_focuszone_bad_blocks_two():
+    check = focuszone_check(focuszone_plan(
+        _focuszone_good_t(licence="GPL-3.0",
+                          capture_fps=15)))
+    assert not check["ok"]
+    codes = {f["code"] for f in check["findings"]
+             if f["severity"] == "error"}
+    assert codes == {"focuszone-licence",
+                     "focuszone-capture-fps"}
+
+
+def test_focuszone_warn_unlabelled_silent_ships():
+    beats = _focuszone_beats_t()
+    beats[0]["label"] = ""
+    beats[0]["caption"] = ""
+    check = focuszone_check(focuszone_plan(
+        _focuszone_good_t(beats=beats)))
+    assert check["ok"]
+    codes = {f["code"] for f in check["findings"]}
+    assert "focuszone-unlabelled-beat" in codes
+    assert "focuszone-silent-beat" in codes
+
+
+def test_focuszone_containment_and_outside_block():
+    beats = _focuszone_beats_t()
+    beats[1]["zoom"] = 5.0
+    check = focuszone_check(focuszone_plan(
+        _focuszone_good_t(beats=beats)))
+    assert not check["ok"]
+    codes = {f["code"] for f in check["findings"]}
+    assert "focuszone-containment" in codes
+    assert "focuszone-excessive-zoom" in codes
+    beats = _focuszone_beats_t()
+    beats[1]["focus_rect"] = {"x": 1700, "y": 300,
+                              "w": 480, "h": 270}
+    check = focuszone_check(focuszone_plan(
+        _focuszone_good_t(beats=beats)))
+    assert not check["ok"]
+    codes = {f["code"] for f in check["findings"]}
+    assert "focuszone-focus-outside" in codes
+
+
+def test_focuszone_tamper_and_wiring():
+    tampered = _focuszone_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = focuszone_check(focuszone_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "focuszone-rendered-mismatch")
+    report = focuszone_report(
+        focuszone_plan(_focuszone_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("focuszone:")
+    import film_check as fc
+    assert "focuszone_compile" in fc.__all__
+    assert "focuszone_at" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "focuszone=focuszone" in src
+    assert src.count("return _gate_text(") == 87
+    assert src.count("return _gate_report(") == 96
+    assert src.count("return _gate_plan(") == 75
+    assert src.count("return _gate_check(") == 75
 
 
 
@@ -23264,9 +23505,9 @@ def test_gate_check_exact_error_messages():
 def test_gate_check_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_check(") == 74
+    assert src.count("return _gate_check(") == 75
     assert src.count('kind + "_verified":') == 2
-    assert src.count("\n") < 60000
+    assert src.count("\n") < 61000
 
 
 def test_gate_check_deadcode_clean():
@@ -23276,7 +23517,7 @@ def test_gate_check_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1348
+    assert audit["top_level_defs"] == 1368
 
 
 

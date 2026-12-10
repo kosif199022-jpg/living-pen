@@ -1552,6 +1552,18 @@ __all__ = [
     "recordly_text",
     "recordly_coverage",
     "RECORDLY_GUARANTEES",
+    "focuszone_compile",
+    "focuszone_at",
+    "focuszone_png_bytes",
+    "focuszone_svg_text",
+    "focuszone_chapters_text",
+    "focuszone_manifest_text",
+    "focuszone_plan",
+    "focuszone_check",
+    "focuszone_report",
+    "focuszone_text",
+    "focuszone_coverage",
+    "FOCUSZONE_GUARANTEES",
     "FLOWDESC_GUARANTEES",
     "INKLAYER_STATUSES",
     "INKLAYER_MAX_STROKES",
@@ -56087,6 +56099,921 @@ def recordly_coverage():
 
 
 
+
+FOCUSZONE_GUARANTEES = (
+    ("declared", "board declared; licence "
+     "contract-only (demo-studio host stays outside, "
+     "no code copied, licence to verify)"),
+    ("captured", "capture fps measured against the "
+     "required fps; capture below required is a "
+     "hard fail, never a warning"),
+    ("zoned", "beat script of focus/wide zones tiles "
+     "the output frame-accurately; wide beats show "
+     "the full source frame"),
+    ("contained", "focus beats compile a camera crop "
+     "centred on the focus rect at the beat zoom, "
+     "clamped inside the source; containment % and "
+     "focus margins measured, camera travel and "
+     "speed between beats named"),
+    ("captioned", "caption coverage and reading "
+     "speed measured; silent beats named"),
+    ("rendered", "contact sheet, SVG timeline, "
+     "chapters and camera manifest compiled "
+     "deterministically and hashed; tampered blocks"),
+)
+FOCUSZONE_STATUSES = ("completed", "failed")
+FOCUSZONE_MAX_BEATS = 64
+FOCUSZONE_MAX_FRAMES = 10800
+FOCUSZONE_ZONES = ("focus", "wide")
+
+
+def _focuszone_num(value, what):
+    out = _gate_num_strict(value)
+    if out is None or out != out or out in (
+            float("inf"), float("-inf")):
+        raise ValueError("%s must be a finite number" % what)
+    return out
+
+
+def _focuszone_overlap(a, b):
+    """Intersection area of two {x,y,w,h} rects."""
+    w = min(a["x"] + a["w"], b["x"] + b["w"]) \
+        - max(a["x"], b["x"])
+    h = min(a["y"] + a["h"], b["y"] + b["h"]) \
+        - max(a["y"], b["y"])
+    return max(0.0, w) * max(0.0, h)
+
+
+def _focuszone_crop(centre, scale, source_w, source_h):
+    """Camera crop for centre/scale, clamped in source."""
+    w = source_w / scale
+    h = source_h / scale
+    x = min(max(centre[0] - w / 2.0, 0.0),
+            max(source_w - w, 0.0))
+    y = min(max(centre[1] - h / 2.0, 0.0),
+            max(source_h - h, 0.0))
+    return {"x": round(x, 3), "y": round(y, 3),
+            "w": round(w, 3), "h": round(h, 3)}
+
+
+def _focuszone_camera_state(beats, index, local_t,
+                            source_w, source_h):
+    """Camera centre/scale at beat-local time, easing
+    from the previous beat over the opening
+    transition (smoothstep)."""
+    beat = beats[index]
+    centre = beat["camera_centre"]
+    scale = beat["zoom"]
+    transition = beat["transition_s"]
+    if index == 0 or transition <= 0 \
+            or local_t >= transition:
+        crop = _focuszone_crop(centre, scale,
+                               source_w, source_h)
+        return (list(centre), scale, crop, 1.0)
+    prev = beats[index - 1]
+    u = local_t / transition
+    factor = u * u * (3.0 - 2.0 * u)
+    centre = [round(prev["camera_centre"][k]
+                    + factor * (centre[k]
+                                - prev["camera_centre"][k]),
+                    3) for k in (0, 1)]
+    scale = round(prev["zoom"]
+                  + factor * (scale - prev["zoom"]), 6)
+    crop = _focuszone_crop(centre, scale,
+                           source_w, source_h)
+    return centre, scale, crop, round(factor, 6)
+
+
+def focuszone_compile(title, beats, width=1920,
+                      height=1080, source_width=None,
+                      source_height=None, fps=30,
+                      capture_fps=30, required_fps=30,
+                      transition_s=0.6):
+    """Compile a beat-script silent demo recording.
+
+    Unlike openscreen (clip trim/zoom/cursor edits),
+    autokast (cursor-event zooms), demoreel (recorded
+    segment trims/marks) and recordly (project frame
+    layout with webcam PiP), this compiles a declared
+    beat script: ``beats`` is [{id, label, duration_s
+    or start_s/end_s, zone "focus"|"wide",
+    focus_rect {x,y,w,h} in source pixels for focus
+    beats, zoom, caption, transition_s}] tiling the
+    output frame-accurately. Focus beats get a camera
+    crop centred on the focus rect at the beat zoom,
+    clamped inside the source, with containment %
+    and focus margins measured; wide beats crop the
+    full frame. Camera travel/speed between beats,
+    caption coverage, silent beats and the capture
+    fps against the required fps are measured.
+    Structural problems raise ValueError."""
+    import math as _math
+    title = str(title or "").strip()
+    if not title:
+        raise ValueError("focuszone title required")
+    width = _focuszone_num(width, "width")
+    height = _focuszone_num(height, "height")
+    source_w = _focuszone_num(
+        width if source_width is None else source_width,
+        "source_width")
+    source_h = _focuszone_num(
+        height if source_height is None
+        else source_height, "source_height")
+    fps = _focuszone_num(fps, "fps")
+    capture = _focuszone_num(capture_fps, "capture_fps")
+    required = _focuszone_num(required_fps,
+                              "required_fps")
+    transition = _focuszone_num(transition_s,
+                                "transition_s")
+    if width <= 0 or height <= 0 or source_w <= 0 \
+            or source_h <= 0 or fps <= 0:
+        raise ValueError("canvas/source/fps invalid")
+    if capture <= 0 or required <= 0:
+        raise ValueError("capture/required fps invalid")
+    if not 0.0 <= transition <= 2.0:
+        raise ValueError("transition_s 0..2")
+    if not isinstance(beats, (list, tuple)) or not (
+            1 <= len(beats) <= FOCUSZONE_MAX_BEATS):
+        raise ValueError(
+            "beats 1..%d" % FOCUSZONE_MAX_BEATS)
+    parsed = []
+    cursor = 0.0
+    for pos, raw in enumerate(beats):
+        if not isinstance(raw, dict):
+            raise ValueError("beat %d must be a dict" % pos)
+        if raw.get("start_s") is not None \
+                or raw.get("end_s") is not None:
+            start = _focuszone_num(raw.get("start_s"),
+                                   "start_s")
+            end = _focuszone_num(raw.get("end_s"),
+                                 "end_s")
+            duration = end - start
+            if abs(start - cursor) > 1e-6:
+                raise ValueError(
+                    "beat %d start %g does not tile "
+                    "output at %g" % (pos, start, cursor))
+        else:
+            duration = _focuszone_num(
+                raw.get("duration_s", raw.get("duration")),
+                "duration_s")
+            start = cursor
+            end = cursor + duration
+        if duration <= 0:
+            raise ValueError("beat %d duration invalid"
+                             % pos)
+        zone = str(raw.get("zone") or "wide") \
+            .strip().lower()
+        if zone not in FOCUSZONE_ZONES:
+            raise ValueError("beat %d zone %r unknown"
+                             % (pos, zone))
+        beat_transition = _focuszone_num(
+            raw.get("transition_s", transition),
+            "beat transition_s")
+        if not 0.0 <= beat_transition <= 2.0:
+            raise ValueError(
+                "beat %d transition_s 0..2" % pos)
+        focus = None
+        focus_inside = True
+        if zone == "focus":
+            focus_raw = raw.get("focus_rect") \
+                or raw.get("focus")
+            if not isinstance(focus_raw, dict):
+                raise ValueError(
+                    "beat %d focus_rect required" % pos)
+            focus = {k: round(_focuszone_num(
+                        focus_raw.get(k), "focus_rect " + k),
+                        3)
+                     for k in ("x", "y", "w", "h")}
+            if focus["w"] <= 0 or focus["h"] <= 0:
+                raise ValueError(
+                    "beat %d focus_rect empty" % pos)
+            focus_inside = bool(
+                focus["x"] >= 0 and focus["y"] >= 0
+                and focus["x"] + focus["w"]
+                <= source_w + 1e-9
+                and focus["y"] + focus["h"]
+                <= source_h + 1e-9)
+            zoom = _focuszone_num(
+                raw.get("zoom", raw.get("scale", 2.0)),
+                "zoom")
+            if zoom < 1.0:
+                raise ValueError(
+                    "beat %d zoom below 1" % pos)
+            centre = [round(focus["x"] + focus["w"] / 2.0,
+                            3),
+                      round(focus["y"] + focus["h"] / 2.0,
+                            3)]
+        else:
+            zoom = 1.0
+            centre = [round(source_w / 2.0, 3),
+                      round(source_h / 2.0, 3)]
+        crop = _focuszone_crop(centre, zoom,
+                               source_w, source_h)
+        if focus is not None:
+            containment = _focuszone_overlap(
+                crop, focus) / max(
+                    focus["w"] * focus["h"], 1e-9)
+            margins = {
+                "left": round(focus["x"] - crop["x"], 3),
+                "right": round(
+                    crop["x"] + crop["w"]
+                    - focus["x"] - focus["w"], 3),
+                "top": round(focus["y"] - crop["y"], 3),
+                "bottom": round(
+                    crop["y"] + crop["h"]
+                    - focus["y"] - focus["h"], 3)}
+            fully = bool(containment >= 1.0 - 1e-9)
+            tiny = bool(focus["w"] * focus["h"]
+                        < 0.005 * source_w * source_h)
+        else:
+            containment = 1.0
+            margins = None
+            fully = True
+            tiny = False
+        caption = str(raw.get("caption") or "").strip()
+        parsed.append({
+            "index": pos,
+            "id": str(raw.get("id")
+                      or "beat-%d" % (pos + 1)).strip(),
+            "label": str(raw.get("label")
+                         or "").strip(),
+            "zone": zone,
+            "duration_s": round(duration, 6),
+            "output_start_s": round(start, 6),
+            "output_end_s": round(end, 6),
+            "frames": int(round(duration * fps)),
+            "focus_rect": focus,
+            "focus_inside": focus_inside,
+            "zoom": round(zoom, 6),
+            "camera_centre": centre,
+            "crop_rect": crop,
+            "containment": round(containment, 6),
+            "fully_contained": fully,
+            "focus_margins": margins,
+            "tiny_focus": tiny,
+            "transition_s": beat_transition,
+            "caption": caption,
+            "caption_words_per_s": round(
+                len(caption.split()) / duration, 6)
+            if caption else 0.0,
+            "camera_travel_px": 0.0,
+            "scale_change": 0.0,
+            "camera_speed_px_s": 0.0})
+        cursor = end
+    total = cursor
+    frames_total = int(round(total * fps))
+    if frames_total > FOCUSZONE_MAX_FRAMES:
+        raise ValueError("focuszone longer than %d frames"
+                         % FOCUSZONE_MAX_FRAMES)
+    travel = 0.0
+    fast_camera = []
+    for prev, beat in zip(parsed, parsed[1:]):
+        dist = _math.hypot(
+            beat["camera_centre"][0]
+            - prev["camera_centre"][0],
+            beat["camera_centre"][1]
+            - prev["camera_centre"][1])
+        beat["camera_travel_px"] = round(dist, 3)
+        beat["scale_change"] = round(
+            beat["zoom"] - prev["zoom"], 6)
+        window = beat["transition_s"] \
+            if beat["transition_s"] > 0 else 1.0 / fps
+        speed = dist / window
+        beat["camera_speed_px_s"] = round(speed, 3)
+        travel += dist
+        if speed > 2500.0:
+            fast_camera.append(beat["id"])
+    path = []
+    for frame in range(frames_total):
+        t = frame / fps
+        index = next(
+            (i for i, b in enumerate(parsed)
+             if b["output_start_s"] <= t
+             < b["output_end_s"]), len(parsed) - 1)
+        beat = parsed[index]
+        local = min(t - beat["output_start_s"],
+                    beat["duration_s"] - 1e-9)
+        centre, scale, crop, factor = \
+            _focuszone_camera_state(
+                parsed, index, local, source_w, source_h)
+        if beat["focus_rect"] is not None:
+            focus = beat["focus_rect"]
+            containment = _focuszone_overlap(
+                crop, focus) / max(
+                    focus["w"] * focus["h"], 1e-9)
+        else:
+            containment = 1.0
+        path.append({
+            "frame": frame, "t": round(t, 6),
+            "beat": beat["id"], "zone": beat["zone"],
+            "camera_centre": centre, "scale": scale,
+            "crop_rect": crop,
+            "transition_factor": factor,
+            "containment": round(containment, 6)})
+    captioned = sum(b["duration_s"] for b in parsed
+                    if b["caption"])
+    focus_beats = [b for b in parsed
+                   if b["zone"] == "focus"]
+    out = {
+        "title": title, "width": width,
+        "height": height, "source_width": source_w,
+        "source_height": source_h, "fps": fps,
+        "capture_fps": capture,
+        "required_fps": required,
+        "transition_s": transition,
+        "beats": parsed, "camera_path": path,
+        "stats": {
+            "beats": len(parsed),
+            "focus_beats": len(focus_beats),
+            "wide_beats": len(parsed) - len(focus_beats),
+            "frames": frames_total,
+            "duration_s": round(total, 6),
+            "capture_fps": capture,
+            "required_fps": required,
+            "capture_fps_ok": bool(capture >= required),
+            "capture_fps_deficit": round(
+                max(required - capture, 0.0), 6),
+            "caption_coverage": round(
+                captioned / total, 6) if total else 0.0,
+            "min_containment": min(
+                (b["containment"] for b in focus_beats),
+                default=1.0),
+            "zoom_max": max(b["zoom"] for b in parsed),
+            "camera_travel_px": round(travel, 3),
+            "camera_speed_max_px_s": max(
+                b["camera_speed_px_s"] for b in parsed),
+            "focus_outside": [
+                b["id"] for b in parsed
+                if not b["focus_inside"]],
+            "not_contained": [
+                b["id"] for b in focus_beats
+                if not b["fully_contained"]],
+            "unlabelled_beats": [
+                b["id"] for b in parsed if not b["label"]],
+            "silent_beats": [
+                b["id"] for b in parsed
+                if not b["caption"]],
+            "tiny_focus": [
+                b["id"] for b in parsed
+                if b["tiny_focus"]],
+            "excessive_zoom": [
+                b["id"] for b in parsed
+                if b["zoom"] > 3.0],
+            "fast_camera": fast_camera,
+            "fast_captions": [
+                b["id"] for b in parsed
+                if b["caption_words_per_s"] > 4.0],
+            "no_focus_beats": not focus_beats}}
+    import hashlib as _hashlib
+    import json as _json
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        out, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return out
+
+
+def focuszone_at(title, beats, time_s, width=1920,
+                 height=1080, source_width=None,
+                 source_height=None, fps=30,
+                 capture_fps=30, required_fps=30,
+                 transition_s=0.6):
+    """Camera at ``time_s``: beat, frame, centre/scale/
+    crop interpolated (smoothstep) from the previous
+    beat during the opening transition, containment
+    at that instant. Out-of-range raises."""
+    req = focuszone_compile(
+        title, beats, width, height, source_width,
+        source_height, fps, capture_fps, required_fps,
+        transition_s)
+    t = _focuszone_num(time_s, "demo time")
+    total = req["stats"]["duration_s"]
+    if t < 0 or t >= total:
+        raise ValueError(
+            "time %ss outside demo 0..%ss" % (t, total))
+    index = next(
+        i for i, b in enumerate(req["beats"])
+        if b["output_start_s"] <= t < b["output_end_s"])
+    beat = req["beats"][index]
+    local = t - beat["output_start_s"]
+    centre, scale, crop, factor = \
+        _focuszone_camera_state(
+            req["beats"], index, local,
+            req["source_width"], req["source_height"])
+    if beat["focus_rect"] is not None:
+        focus = beat["focus_rect"]
+        containment = _focuszone_overlap(
+            crop, focus) / max(focus["w"] * focus["h"],
+                               1e-9)
+    else:
+        containment = 1.0
+    return {
+        "time_s": round(t, 6),
+        "frame": int(round(t * fps)),
+        "beat": beat["id"], "label": beat["label"],
+        "zone": beat["zone"],
+        "local_s": round(local, 6),
+        "camera_centre": centre, "scale": scale,
+        "crop_rect": crop,
+        "focus_rect": beat["focus_rect"],
+        "transition_factor": factor,
+        "containment": round(containment, 6),
+        "caption": beat["caption"]}
+
+
+def focuszone_chapters_text(title, beats, width=1920,
+                            height=1080,
+                            source_width=None,
+                            source_height=None, fps=30,
+                            capture_fps=30,
+                            required_fps=30,
+                            transition_s=0.6):
+    """ffmetadata chapters from labelled beats."""
+    req = focuszone_compile(
+        title, beats, width, height, source_width,
+        source_height, fps, capture_fps, required_fps,
+        transition_s)
+    lines = [";FFMETADATA1", "title=%s" % req["title"]]
+    for beat in req["beats"]:
+        if not beat["label"]:
+            continue
+        lines += [
+            "[CHAPTER]", "TIMEBASE=1/1000",
+            "START=%d" % int(round(
+                beat["output_start_s"] * 1000)),
+            "END=%d" % int(round(
+                beat["output_end_s"] * 1000)),
+            "title=%s" % beat["label"]]
+    return "\n".join(lines) + "\n"
+
+
+def focuszone_manifest_text(title, beats, width=1920,
+                            height=1080,
+                            source_width=None,
+                            source_height=None, fps=30,
+                            capture_fps=30,
+                            required_fps=30,
+                            transition_s=0.6):
+    """Camera manifest: per beat zone/crop/containment
+    and one camera line per second."""
+    req = focuszone_compile(
+        title, beats, width, height, source_width,
+        source_height, fps, capture_fps, required_fps,
+        transition_s)
+    st = req["stats"]
+    lines = ["# focuszone %s %gx%g source %gx%g @%g "
+             "fps capture %g required %g, %.3fs, sha %s"
+             % (req["title"], req["width"], req["height"],
+                req["source_width"], req["source_height"],
+                req["fps"], req["capture_fps"],
+                req["required_fps"], st["duration_s"],
+                req["sha256"][:16])]
+    for beat in req["beats"]:
+        crop = beat["crop_rect"]
+        focus = beat["focus_rect"]
+        focus_text = "focus none" if focus is None else (
+            "focus x=%g y=%g w=%g h=%g"
+            % (focus["x"], focus["y"], focus["w"],
+               focus["h"]))
+        lines.append(
+            "beat %s %s %.3f..%.3f zoom %.2fx crop "
+            "x=%g y=%g w=%g h=%g %s contained %.1f%% "
+            "travel %.0fpx speed %.0fpx/s"
+            % (beat["id"], beat["zone"],
+               beat["output_start_s"],
+               beat["output_end_s"], beat["zoom"],
+               crop["x"], crop["y"], crop["w"],
+               crop["h"], focus_text,
+               100 * beat["containment"],
+               beat["camera_travel_px"],
+               beat["camera_speed_px_s"]))
+    step = max(1, int(round(fps)))
+    for point in req["camera_path"][::step]:
+        crop = point["crop_rect"]
+        lines.append(
+            "t %.3f beat %s %s scale %.2fx crop x=%g "
+            "y=%g contained %.1f%%"
+            % (point["t"], point["beat"], point["zone"],
+               point["scale"], crop["x"], crop["y"],
+               100 * point["containment"]))
+    return "\n".join(lines) + "\n"
+
+
+def focuszone_png_bytes(title, beats, width=1920,
+                        height=1080, source_width=None,
+                        source_height=None, fps=30,
+                        capture_fps=30, required_fps=30,
+                        transition_s=0.6):
+    """Contact sheet: one source/crop card per beat."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = focuszone_compile(
+        title, beats, width, height, source_width,
+        source_height, fps, capture_fps, required_fps,
+        transition_s)
+    cols = min(3, len(req["beats"]))
+    rows = (len(req["beats"]) + cols - 1) // cols
+    cell_w, cell_h = 360, 250
+    img = Image.new("RGB", (cols * cell_w + 20,
+                            rows * cell_h + 130),
+                    (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    fills = [(95, 143, 209), (232, 95, 95),
+             (127, 201, 127), (232, 179, 75),
+             (209, 127, 191), (95, 209, 201)]
+    sx = (cell_w - 60) / req["source_width"]
+    sy = 110.0 / req["source_height"]
+    for pos, beat in enumerate(req["beats"]):
+        ox = 10 + (pos % cols) * cell_w
+        oy = 10 + (pos // cols) * cell_h
+        colour = fills[pos % len(fills)]
+        draw.rectangle([ox, oy, ox + cell_w - 12,
+                        oy + cell_h - 42],
+                       fill=(16, 20, 31), outline=colour,
+                       width=2)
+        draw.text((ox + 12, oy + 10),
+                  "%s %s %.1f..%.1fs %s" % (
+                      beat["id"], beat["zone"],
+                      beat["output_start_s"],
+                      beat["output_end_s"],
+                      beat["label"] or "-"),
+                  fill=(240, 240, 245))
+        base_x, base_y = ox + 30, oy + 40
+
+        def px(rect):
+            return [base_x + rect["x"] * sx,
+                    base_y + rect["y"] * sy,
+                    base_x + (rect["x"] + rect["w"]) * sx,
+                    base_y + (rect["y"] + rect["h"]) * sy]
+
+        draw.rectangle(
+            px({"x": 0, "y": 0,
+                "w": req["source_width"],
+                "h": req["source_height"]}),
+            fill=(38, 44, 66), outline=colour, width=2)
+        draw.rectangle(px(beat["crop_rect"]),
+                       outline=(95, 209, 201), width=2)
+        if beat["focus_rect"] is not None:
+            draw.rectangle(px(beat["focus_rect"]),
+                           fill=(232, 179, 75),
+                           outline=(240, 240, 245),
+                           width=1)
+        draw.text((ox + 12, oy + 160),
+                  "zoom %.2fx  contained %.0f%%  "
+                  "travel %.0fpx"
+                  % (beat["zoom"],
+                     100 * beat["containment"],
+                     beat["camera_travel_px"]),
+                  fill=(180, 240, 200))
+        draw.text((ox + 12, oy + cell_h - 34),
+                  beat["caption"][:48],
+                  fill=(180, 180, 195))
+    st = req["stats"]
+    lines = [
+        "focuszone %s: %d beats, %.1fs, %d frames @%g"
+        % (req["title"], st["beats"], st["duration_s"],
+           st["frames"], req["fps"]),
+        "focus %d wide %d  zoom max %.2fx  travel "
+        "%.0fpx  contained %.0f%%"
+        % (st["focus_beats"], st["wide_beats"],
+           st["zoom_max"], st["camera_travel_px"],
+           100 * st["min_containment"]),
+        "capture %g fps required %g  captions %.0f%%"
+        % (st["capture_fps"], st["required_fps"],
+           100 * st["caption_coverage"]),
+        "focuszone sha %s" % req["sha256"][:16]]
+    y = rows * cell_h + 18
+    for line in lines:
+        draw.text((30, y), line[:110],
+                  fill=(180, 180, 195))
+        y += 24
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def focuszone_svg_text(title, beats, width=1920,
+                       height=1080, source_width=None,
+                       source_height=None, fps=30,
+                       capture_fps=30, required_fps=30,
+                       transition_s=0.6):
+    """Beat/camera timeline as SVG."""
+    req = focuszone_compile(
+        title, beats, width, height, source_width,
+        source_height, fps, capture_fps, required_fps,
+        transition_s)
+    total = max(req["stats"]["duration_s"], 1e-9)
+    parts = ['<svg xmlns="http://www.w3.org/2000/svg" '
+             'width="900" height="420">',
+             '<rect width="100%%" height="100%%" '
+             'fill="#181820"/>']
+    fills = ["#5f8fd1", "#e85f5f", "#7fc97f",
+             "#e8b34b", "#d17fbf", "#5fd1c9"]
+    for pos, beat in enumerate(req["beats"]):
+        y = 40 + pos * 64
+        x = 20 + beat["output_start_s"] / total * 860
+        w = beat["duration_s"] / total * 860
+        parts.append(
+            '<rect x="%.1f" y="%d" width="%.1f" '
+            'height="34" rx="8" fill="#262c42" '
+            'stroke="%s" stroke-width="2"/>'
+            % (x, y, w, fills[pos % len(fills)]))
+        parts.append(
+            '<text x="%.1f" y="%d" fill="#f0f0f5" '
+            'font-size="13">%s %s %s</text>'
+            % (x + 8, y + 21, beat["id"], beat["zone"],
+               beat["label"] or ""))
+        parts.append(
+            '<text x="%.1f" y="%d" fill="#e8b34b" '
+            'font-size="12">zoom %.2fx contained '
+            '%.0f%% travel %.0fpx</text>'
+            % (x, y + 54, beat["zoom"],
+               100 * beat["containment"],
+               beat["camera_travel_px"]))
+    st = req["stats"]
+    parts.append(
+        '<text x="10" y="400" fill="#b4b4c3" '
+        'font-size="13">focuszone %s: %d beats, %.1fs, '
+        'travel %.0fpx, contained %.0f%%, capture '
+        '%g/%g fps</text>'
+        % (req["title"], st["beats"], st["duration_s"],
+           st["camera_travel_px"],
+           100 * st["min_containment"],
+           st["capture_fps"], st["required_fps"]))
+    parts.append("</svg>")
+    return "\n".join(parts) + "\n"
+
+
+def _focuszone_kwargs(d):
+    return {"width": d.get("width", 1920),
+            "height": d.get("height", 1080),
+            "source_width": d.get("source_width"),
+            "source_height": d.get("source_height"),
+            "fps": d.get("fps", 30),
+            "capture_fps": d.get("capture_fps", 30),
+            "required_fps": d.get("required_fps", 30),
+            "transition_s": d.get("transition_s", 0.6)}
+
+
+def _focuszone_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint,
+            guarantee="declared"):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+
+    board = d.get("board") if isinstance(d, dict) else None
+    if not isinstance(board, dict) \
+            or not str(board.get("name") or "").strip():
+        add("focuszone-board-undeclared", "error",
+            "board name not declared",
+            "declare board {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "contract-only":
+        add("focuszone-licence", "error",
+            "licence %r is not contract-only"
+            % (d.get("licence"),),
+            "declare contract-only; the demo-studio "
+            "host stays outside until its licence is "
+            "verified")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = focuszone_compile(
+            d.get("title"), d.get("beats"),
+            **_focuszone_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("focuszone-invalid-input", "error", str(exc),
+            "declare beats the camera can hold",
+            "zoned")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"beats": st["beats"],
+                 "frames": st["frames"],
+                 "duration_s": st["duration_s"],
+                 "focus_beats": st["focus_beats"],
+                 "sha256": proof["sha256"]}
+        if not st["capture_fps_ok"]:
+            add("focuszone-capture-fps", "error",
+                "capture %g fps below required %g fps "
+                "(deficit %g)"
+                % (st["capture_fps"], st["required_fps"],
+                   st["capture_fps_deficit"]),
+                "recapture at or above the required "
+                "fps; this is a hard fail", "captured")
+        if st["focus_outside"]:
+            add("focuszone-focus-outside", "error",
+                "focus rect outside source: %s"
+                % (st["focus_outside"],),
+                "keep focus_rect inside the source",
+                "contained")
+        if st["not_contained"]:
+            add("focuszone-containment", "error",
+                "focus rect not fully contained in "
+                "the camera crop (min %.1f%%): %s"
+                % (100 * st["min_containment"],
+                   st["not_contained"]),
+                "lower the zoom or shrink the focus "
+                "rect until containment is 100%",
+                "contained")
+        if st["caption_coverage"] < 0.5:
+            add("focuszone-caption-coverage", "error",
+                "captions cover only %.0f%% of the demo"
+                % (100 * st["caption_coverage"],),
+                "caption at least half the demo",
+                "captioned")
+        if st["unlabelled_beats"]:
+            add("focuszone-unlabelled-beat", "warning",
+                "beat(s) with no label: %s"
+                % (st["unlabelled_beats"],),
+                "label every beat for chapters",
+                "zoned")
+        if st["silent_beats"]:
+            add("focuszone-silent-beat", "warning",
+                "silent beat(s) with no caption: %s"
+                % (st["silent_beats"],),
+                "caption silent beats or accept them",
+                "captioned")
+        if st["tiny_focus"]:
+            add("focuszone-tiny-focus", "warning",
+                "focus rect under 0.5%% of source: %s"
+                % (st["tiny_focus"],),
+                "enlarge the focus rect; tiny targets "
+                "read as noise", "contained")
+        if st["excessive_zoom"]:
+            add("focuszone-excessive-zoom", "warning",
+                "zoom over 3x: %s"
+                % (st["excessive_zoom"],),
+                "lower the zoom; pixels will show",
+                "contained")
+        if st["fast_camera"]:
+            add("focuszone-fast-camera", "warning",
+                "camera travel over 2500px/s: %s"
+                % (st["fast_camera"],),
+                "lengthen the transition or move the "
+                "focus nearer", "contained")
+        if st["no_focus_beats"]:
+            add("focuszone-no-focus-beats", "warning",
+                "no focus beats; every beat is wide",
+                "add a focus beat or drop the zooms",
+                "zoned")
+        if st["fast_captions"]:
+            add("focuszone-fast-caption", "warning",
+                "caption(s) over 4 words/s: %s"
+                % (st["fast_captions"],),
+                "slow captions to reading speed",
+                "captioned")
+        if complete:
+            if rendered != proof:
+                add("focuszone-rendered-mismatch",
+                    "error",
+                    "rendered camera plan differs from "
+                    "focuszone_compile output",
+                    "ship focuszone_compile(...) "
+                    "verbatim", "rendered")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in FOCUSZONE_STATUSES:
+        add("focuszone-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("focuszone-output-failed", "error",
+            "focuszone marked failed",
+            "recompile the camera plan; do not ship",
+            "declared")
+    return findings, complete, verified, facts
+
+
+def _focuszone_apply_accepted(raw, accepted):
+    final = []
+    known = {f["code"] for f in raw}
+    accepted_codes = set()
+    for entry in accepted or []:
+        if not isinstance(entry, dict) \
+                or not str(entry.get("reason")
+                           or "").strip():
+            final.append({
+                "code": "focuszone-accept-no-reason",
+                "severity": "error",
+                "message": "accepted finding without a "
+                           "reason",
+                "hint": "give a reason for every waiver",
+                "guarantee": "accepted"})
+            continue
+        code = entry.get("code")
+        if code not in known:
+            final.append({
+                "code": "focuszone-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted unknown code %r"
+                           % (code,),
+                "hint": "waive only findings that exist",
+                "guarantee": "accepted"})
+            continue
+        accepted_codes.add(code)
+    waived = sorted(accepted_codes)
+    final.extend(f for f in raw
+                 if f["code"] not in accepted_codes)
+    return final, waived
+
+
+def _focuszone_evaluate(d):
+    raw, complete, verified, facts = \
+        _focuszone_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) \
+        else []
+    final, waived = _focuszone_apply_accepted(
+        raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _focuszone_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("focuszone bundle must be a dict")
+    out = {"board": d.get("board"),
+           "licence": d.get("licence"),
+           "title": d.get("title"),
+           "beats": d.get("beats")}
+    out.update(_focuszone_kwargs(d))
+    out.update({"rendered": d.get("rendered"),
+                "status": d.get("status", "completed"),
+                "accepted": d.get("accepted") or []})
+    return out
+
+
+def focuszone_plan(d):
+    """Plan the beat-script focus-zone gate. ``d`` is
+    {"board": {"name"}, "licence": "contract-only",
+    "title", "beats", "width", "height",
+    "source_width", "source_height", "fps",
+    "capture_fps", "required_fps", "transition_s",
+    "rendered": <focuszone_compile output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification."""
+    return _gate_plan("focuszone",
+                      _focuszone_normalise,
+                      _focuszone_evaluate, d)
+
+
+def focuszone_check(plan):
+    """Validate a :func:`focuszone_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    return _gate_check("focuszone", "a",
+                       _focuszone_evaluate,
+                       focuszone_coverage, plan)
+
+
+def focuszone_report(plan):
+    """Gate result + per-code counts for one job."""
+    return _gate_report(focuszone_check,
+                        focuszone_text, plan)
+
+
+def focuszone_text(plan):
+    """One-line summary + one line per finding."""
+    return _gate_text("focuszone", focuszone_check,
+                      plan)
+
+
+def focuszone_coverage():
+    """The six beat-script focus-zone guarantees, all
+    enforced, plus honest pipeline coverage: the Pen
+    compiles the beat script, focus/wide camera crops
+    with containment and margins, camera travel,
+    capture-fps hard fail, chapters and the camera
+    manifest itself; the demo-studio host that
+    inspired the shape and any recording or MP4
+    render stay outside."""
+    return {"total": len(FOCUSZONE_GUARANTEES),
+            "enforced": len(FOCUSZONE_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in FOCUSZONE_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "board, contract-only licence"},
+                {"stage": "captured", "status": "covered",
+                 "note": "capture fps hard fail"},
+                {"stage": "zoned", "status": "covered",
+                 "note": "focus/wide beats tile output"},
+                {"stage": "contained",
+                 "status": "covered",
+                 "note": "crop containment + margins"},
+                {"stage": "captioned",
+                 "status": "covered",
+                 "note": "coverage, silent beats named"},
+                {"stage": "rendered", "status": "covered",
+                 "note": "deterministic, hashed"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -56174,7 +57101,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      demoreel=None,
                      autokast=None,
                      openscreen=None,
-                     recordly=None):
+                     recordly=None,
+                     focuszone=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -58235,6 +59163,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if focuszone is not None:
+        bundle = focuszone
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "focuszone must be a dict with a plan")
+        for finding in focuszone_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "focuszone", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -58328,7 +59269,8 @@ def check_report(board, layers=(), shot_tests=None,
                   demoreel=None,
                   autokast=None,
                   openscreen=None,
-                  recordly=None) -> dict:
+                  recordly=None,
+                  focuszone=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -58453,7 +59395,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 demoreel=demoreel,
                                 autokast=autokast,
                                 openscreen=openscreen,
-                                recordly=recordly)
+                                recordly=recordly,
+                                focuszone=focuszone)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

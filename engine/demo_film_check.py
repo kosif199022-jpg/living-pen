@@ -741,6 +741,17 @@ from film_check import (
     recordly_report,
     recordly_text,
     RECORDLY_GUARANTEES,
+    focuszone_compile,
+    focuszone_at,
+    focuszone_png_bytes,
+    focuszone_svg_text,
+    focuszone_chapters_text,
+    focuszone_manifest_text,
+    focuszone_plan,
+    focuszone_check,
+    focuszone_report,
+    focuszone_text,
+    FOCUSZONE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -17306,6 +17317,88 @@ def _draw_recordly_sheet(good):
     return img
 
 
+def _focuszone_beats_demo():
+    return [
+        {"id": "intro", "label": "Intro",
+         "duration_s": 3.0, "zone": "wide",
+         "caption": "welcome to the dawn demo"},
+        {"id": "build", "label": "Build",
+         "duration_s": 4.0, "zone": "focus",
+         "focus_rect": {"x": 600, "y": 300,
+                        "w": 480, "h": 270},
+         "zoom": 2.0,
+         "caption": "build the focus zone here"},
+        {"id": "detail", "label": "Detail",
+         "duration_s": 4.0, "zone": "focus",
+         "focus_rect": {"x": 1100, "y": 350,
+                        "w": 400, "h": 240},
+         "zoom": 2.2,
+         "caption": "check the detail closely now"},
+        {"id": "ship", "label": "Ship",
+         "duration_s": 3.0, "zone": "wide",
+         "caption": "ship the finished demo"}]
+
+
+def _focuszone_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "beats": _focuszone_beats_demo(),
+              "width": 1920, "height": 1080,
+              "source_width": 1920,
+              "source_height": 1080, "fps": 30,
+              "capture_fps": 30, "required_fps": 30,
+              "transition_s": 0.6,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = focuszone_compile(
+            bundle["title"], bundle["beats"],
+            bundle["width"], bundle["height"],
+            bundle["source_width"],
+            bundle["source_height"], bundle["fps"],
+            bundle["capture_fps"],
+            bundle["required_fps"],
+            bundle["transition_s"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_focuszone():
+    return {"plan": focuszone_plan(_focuszone_bundle())}
+
+
+def bad_focuszone():
+    return {"plan": focuszone_plan(_focuszone_bundle(
+        licence="GPL-3.0", capture_fps=15))}
+
+
+def warn_focuszone():
+    beats = _focuszone_beats_demo()
+    beats[0]["label"] = ""
+    beats[0]["caption"] = ""
+    return {"plan": focuszone_plan(
+        _focuszone_bundle(beats=beats))}
+
+
+def _draw_focuszone_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(focuszone_png_bytes(
+        "dawn-demo", _focuszone_beats_demo())))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in FOCUSZONE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -24660,7 +24753,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 95
+    assert _fc_src.count("return _gate_report(") == 96
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -24920,7 +25013,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 86
+    assert _gt_src.count("return _gate_text(") == 87
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -25208,7 +25301,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 74
+    assert _gp_src.count("return _gate_plan(") == 75
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -25610,7 +25703,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 74
+    assert _gc_src.count("return _gate_check(") == 75
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -25656,7 +25749,7 @@ def main():
         OUT_DIR, "film_gate_check_audit_report.json")
     with open(gc_audit_path, "w", encoding="utf-8") as fh:
         json.dump(dict({
-            "delegates": 74,
+            "delegates": 75,
             "check_implementations": 1,
             "lines_before": 59294,
             "lines_after": _gc_src.count("\n"),
@@ -25732,6 +25825,74 @@ def main():
         OUT_DIR, "film_recordly_sheet.png")
     rc_sheet_img.save(rc_sheet_path)
     print("recordly sheet:", rc_sheet_path)
+    # 133. Beat-script focus-zone gate: focus/wide zooms.
+    fz_good = good_focuszone()
+    fz_bad = bad_focuszone()
+    fz_warn = warn_focuszone()
+    for label, bundle in (("good", fz_good),
+                          ("bad", fz_bad),
+                          ("warn", fz_warn)):
+        print("focuszone", label,
+              focuszone_text(bundle["plan"]).splitlines()[0])
+    assert focuszone_check(fz_good["plan"])["ok"]
+    assert focuszone_check(fz_good["plan"])["warnings"] == 0
+    assert focuszone_check(fz_bad["plan"])["errors"] == 2
+    assert focuszone_check(fz_warn["plan"])["ok"]
+    fz_rendered = fz_good["plan"]["rendered"]
+    assert fz_rendered["stats"]["beats"] == 4
+    assert fz_rendered["stats"]["focus_beats"] == 2
+    assert fz_rendered["stats"]["frames"] == 420
+    assert fz_rendered["stats"]["min_containment"] == 1.0
+    assert fz_rendered["stats"]["caption_coverage"] == 1.0
+    fz_at = focuszone_at(
+        "dawn-demo", _focuszone_beats_demo(), 3.3)
+    assert fz_at["frame"] == 99
+    assert fz_at["beat"] == "build"
+    assert fz_at["transition_factor"] == 0.5
+    assert fz_at["scale"] == 1.5
+    fz_reports = {
+        "good": focuszone_report(fz_good["plan"]),
+        "bad": focuszone_report(fz_bad["plan"]),
+        "warn": focuszone_report(fz_warn["plan"]),
+        "at_3_3": fz_at,
+    }
+    fz_report_path = os.path.join(
+        OUT_DIR, "film_focuszone_report.json")
+    with open(fz_report_path, "w", encoding="utf-8") as fh:
+        json.dump(fz_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("focuszone report:", fz_report_path)
+    fz_demo_path = os.path.join(
+        OUT_DIR, "film_focuszone_demo.json")
+    with open(fz_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(fz_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("focuszone demo:", fz_demo_path)
+    fz_svg_path = os.path.join(
+        OUT_DIR, "film_focuszone_dawn.svg")
+    with open(fz_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(focuszone_svg_text(
+            "dawn-demo", _focuszone_beats_demo()))
+    print("focuszone svg:", fz_svg_path)
+    fz_chapters_path = os.path.join(
+        OUT_DIR, "film_focuszone_chapters.txt")
+    with open(fz_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(focuszone_chapters_text(
+            "dawn-demo", _focuszone_beats_demo()))
+    print("focuszone chapters:", fz_chapters_path)
+    fz_manifest_path = os.path.join(
+        OUT_DIR, "film_focuszone_manifest.txt")
+    with open(fz_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(focuszone_manifest_text(
+            "dawn-demo", _focuszone_beats_demo()))
+    print("focuszone manifest:", fz_manifest_path)
+    fz_sheet_img = _draw_focuszone_sheet(fz_good)
+    fz_sheet_path = os.path.join(
+        OUT_DIR, "film_focuszone_sheet.png")
+    fz_sheet_img.save(fz_sheet_path)
+    print("focuszone sheet:", fz_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
