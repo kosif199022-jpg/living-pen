@@ -599,6 +599,14 @@ from film_check import (
     particles_report,
     particles_text,
     PARTICLES_GUARANTEES,
+    snaplook_compile,
+    snaplook_png_bytes,
+    snaplook_svg_text,
+    snaplook_plan,
+    snaplook_check,
+    snaplook_report,
+    snaplook_text,
+    SNAPLOOK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -15849,6 +15857,77 @@ def _draw_particles_sheet(good):
     return img
 
 
+def _snaplook_looks_demo():
+    return [
+        {"id": "sun", "after_step": 1,
+         "crop": [0, 0, 24, 12], "zoom": 3,
+         "purpose": "sun arc shape"},
+        {"id": "glow", "after_step": 3,
+         "crop": [7, 1, 11, 11], "zoom": 4,
+         "purpose": "glow centre"},
+        {"id": "final", "after_step": 6,
+         "crop": [0, 0, 24, 18], "zoom": 2,
+         "purpose": "whole dawn, bad stroke gone"}]
+
+
+def _snaplook_bundle(**over):
+    bundle = {"film": {"name": "dawn-paint"},
+              "licence": "contract-only",
+              "canvas": _paintback_canvas(),
+              "steps": _paintback_steps(),
+              "looks": _snaplook_looks_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = snaplook_compile(
+            bundle["canvas"], bundle["steps"],
+            bundle["looks"],
+            bundle.get("min_zoom", 2.0))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_snaplook():
+    """Looked at sun, glow and final: ships clean."""
+    return {"plan": snaplook_plan(_snaplook_bundle())}
+
+
+def bad_snaplook():
+    """GPL + one blank corner look, final unseen: blocks."""
+    return {"plan": snaplook_plan(_snaplook_bundle(
+        licence="GPL-3.0",
+        looks=[{"id": "corner", "after_step": 0,
+                "crop": [0, 12, 4, 4], "zoom": 3,
+                "purpose": "corner"}]))}
+
+
+def warn_snaplook():
+    """One low-zoom look: warns, still ships."""
+    looks = _snaplook_looks_demo()
+    looks[0]["zoom"] = 1
+    return {"plan": snaplook_plan(
+        _snaplook_bundle(looks=looks))}
+
+
+def _draw_snaplook_sheet(good):
+    """Snapshot-look sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(snaplook_png_bytes(
+        _paintback_canvas(), _paintback_steps(),
+        _snaplook_looks_demo())))
+    width, height = 960, 760
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 560
+    for name, text in SNAPLOOK_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -23203,7 +23282,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 80
+    assert _fc_src.count("return _gate_report(") == 81
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -23270,6 +23349,53 @@ def main():
         OUT_DIR, "film_particles_sheet.png")
     pt_sheet_img.save(pt_sheet_path)
     print("particles sheet:", pt_sheet_path)
+    # 115. Snapshot-look gate: looked at actual pixels.
+    sl_good = good_snaplook()
+    sl_bad = bad_snaplook()
+    sl_warn = warn_snaplook()
+    for label, bundle in (("good", sl_good),
+                          ("bad", sl_bad),
+                          ("warn", sl_warn)):
+        print("snaplook", label,
+              snaplook_text(bundle["plan"]).splitlines()[0])
+    assert snaplook_check(sl_good["plan"])["ok"]
+    assert snaplook_check(sl_good["plan"])["warnings"] == 0
+    assert snaplook_check(sl_bad["plan"])["errors"] == 4
+    assert snaplook_check(sl_warn["plan"])["ok"]
+    sl_rendered = sl_good["plan"]["rendered"]
+    assert sl_rendered["stats"]["looks"] == 3
+    assert sl_rendered["stats"]["final_looked"] is True
+    assert sl_rendered["stats"]["mean_change_coverage"] == 1.0
+    assert sl_rendered["stats"]["uncovered_change_steps"] == []
+    sl_reports = {
+        "good": snaplook_report(sl_good["plan"]),
+        "bad": snaplook_report(sl_bad["plan"]),
+        "warn": snaplook_report(sl_warn["plan"]),
+    }
+    sl_report_path = os.path.join(
+        OUT_DIR, "film_snaplook_report.json")
+    with open(sl_report_path, "w", encoding="utf-8") as fh:
+        json.dump(sl_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("snaplook report:", sl_report_path)
+    sl_looks_path = os.path.join(
+        OUT_DIR, "film_snaplook_looks.json")
+    with open(sl_looks_path, "w", encoding="utf-8") as fh:
+        json.dump(sl_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("snaplook looks:", sl_looks_path)
+    sl_svg_path = os.path.join(
+        OUT_DIR, "film_snaplook_dawn.svg")
+    with open(sl_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(snaplook_svg_text(
+            _paintback_canvas(), _paintback_steps(),
+            _snaplook_looks_demo()))
+    print("snaplook svg:", sl_svg_path)
+    sl_sheet_img = _draw_snaplook_sheet(sl_good)
+    sl_sheet_path = os.path.join(
+        OUT_DIR, "film_snaplook_sheet.png")
+    sl_sheet_img.save(sl_sheet_path)
+    print("snaplook sheet:", sl_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

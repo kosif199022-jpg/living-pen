@@ -19681,7 +19681,7 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 80
+    assert src.count("return _gate_report(") == 81
     assert src.count('by_code[f["code"]]') == 1
     assert src.count("\n") < 52000
 
@@ -19865,6 +19865,223 @@ def test_particles_wired_check_report():
             "particles must be a dict with a plan",
             check_report, _rel_board(),
             particles={"text": "x"})
+
+
+
+# --- snapshot-look gate (dev-10min run 74) -------------------------
+from film_check import (snaplook_compile,
+                        snaplook_png_bytes,
+                        snaplook_svg_text,
+                        snaplook_plan,
+                        snaplook_check,
+                        snaplook_report,
+                        snaplook_text)
+
+
+def _snaplook_canvas_t():
+    return {"width": 24, "height": 18,
+            "background": "#101018",
+            "layers": [
+                {"name": "human-sketch",
+                 "author": "human", "locked": True},
+                {"name": "paint", "author": "agent"}]}
+
+
+def _snaplook_steps_t():
+    return [
+        {"tool": "fill", "name": "sky", "layer": "paint",
+         "rect": [0, 0, 24, 10], "colour": "#2A4A7F"},
+        {"tool": "brush", "name": "sun arc",
+         "layer": "paint", "colour": "#F2C14E",
+         "radius": 1.6,
+         "points": [[4, 8, 0.5], [8, 4, 0.9],
+                    [12, 3, 1.0], [16, 4, 0.9],
+                    [20, 8, 0.5]]},
+        {"tool": "add_layer", "name": "glow"},
+        {"tool": "brush", "name": "glow stroke",
+         "layer": "glow", "colour": "#E4572E",
+         "radius": 2.2,
+         "points": [[12, 5, 0.4], [12, 7, 0.6]]},
+        {"tool": "filter", "name": "soften glow",
+         "layer": "glow", "kind": "blur"},
+        {"tool": "brush", "name": "bad stroke",
+         "layer": "paint", "colour": "#000000",
+         "radius": 3.0,
+         "points": [[2, 16, 1.0], [22, 16, 1.0]]},
+        {"tool": "undo", "name": "undo bad stroke"}]
+
+
+def _snaplook_looks_t():
+    return [
+        {"id": "sun", "after_step": 1,
+         "crop": [0, 0, 24, 12], "zoom": 3,
+         "purpose": "sun arc shape"},
+        {"id": "glow", "after_step": 3,
+         "crop": [7, 1, 11, 11], "zoom": 4,
+         "purpose": "glow centre"},
+        {"id": "final", "after_step": 6,
+         "crop": [0, 0, 24, 18], "zoom": 2,
+         "purpose": "whole dawn, bad stroke gone"}]
+
+
+def _snaplook_good_t(**over):
+    bundle = {"film": {"name": "dawn-paint"},
+              "licence": "contract-only",
+              "canvas": _snaplook_canvas_t(),
+              "steps": _snaplook_steps_t(),
+              "looks": _snaplook_looks_t()}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = snaplook_compile(
+            bundle["canvas"], bundle["steps"],
+            bundle["looks"],
+            bundle.get("min_zoom", 2.0))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_snaplook_compile_measured_looks():
+    req = snaplook_compile(_snaplook_canvas_t(),
+                           _snaplook_steps_t(),
+                           _snaplook_looks_t())
+    st = req["stats"]
+    assert st["looks"] == 3 and st["steps"] == 7
+    assert st["final_looked"] is True
+    assert st["mean_change_coverage"] == 1.0
+    assert st["uncovered_change_steps"] == []
+    assert st["blank_looks"] == 0
+    assert st["distinct_crops"] == 3
+    assert req["looks"][0]["dominant_colour"] == "#2A4A7F"
+    assert req["sha256"] == snaplook_compile(
+        _snaplook_canvas_t(), _snaplook_steps_t(),
+        _snaplook_looks_t())["sha256"]
+
+
+def test_snaplook_crop_hash_is_actual_pixels():
+    a = snaplook_compile(_snaplook_canvas_t(),
+                         _snaplook_steps_t(),
+                         _snaplook_looks_t())
+    looks = _snaplook_looks_t()
+    looks[2]["crop"] = [0, 0, 24, 17]
+    b = snaplook_compile(_snaplook_canvas_t(),
+                         _snaplook_steps_t(), looks)
+    assert a["looks"][2]["crop_sha256"] != \
+        b["looks"][2]["crop_sha256"]
+    assert a["final_picture_sha256"] == \
+        b["final_picture_sha256"]
+
+
+def test_snaplook_blank_corner_measured():
+    looks = [{"id": "corner", "after_step": 0,
+              "crop": [0, 12, 4, 4], "zoom": 3,
+              "purpose": "corner"}]
+    req = snaplook_compile(_snaplook_canvas_t(),
+                           _snaplook_steps_t(), looks)
+    assert req["looks"][0]["blank"] is True
+    assert req["looks"][0]["ink_coverage"] == 0.0
+    assert req["looks"][0]["change_coverage"] == 0.0
+    assert req["stats"]["final_looked"] is False
+
+
+def test_snaplook_zoom_display_size():
+    req = snaplook_compile(_snaplook_canvas_t(),
+                           _snaplook_steps_t(),
+                           _snaplook_looks_t())
+    assert req["looks"][1]["display_px"] == [44, 44]
+    assert req["stats"]["min_zoom_seen"] == 2.0
+    assert req["stats"]["low_zoom_looks"] == 0
+
+
+def test_snaplook_invalid_inputs_raise():
+    for bad in (
+            [{"id": "x", "after_step": 99,
+              "crop": [0, 0, 4, 4], "zoom": 2}],
+            [{"id": "x", "after_step": 0,
+              "crop": [20, 0, 9, 4], "zoom": 2}],
+            [{"id": "x", "after_step": 0,
+              "crop": [0, 0, 4, 4], "zoom": 99}],
+            []):
+        _raises(ValueError, "", snaplook_compile,
+                _snaplook_canvas_t(),
+                _snaplook_steps_t(), bad)
+
+
+def test_snaplook_svg_and_png():
+    svg = snaplook_svg_text(_snaplook_canvas_t(),
+                            _snaplook_steps_t(),
+                            _snaplook_looks_t())
+    assert svg.count("<rect") == 24 * 18 + 3
+    assert "sun" in svg and "final" in svg
+    png = snaplook_png_bytes(_snaplook_canvas_t(),
+                             _snaplook_steps_t(),
+                             _snaplook_looks_t())
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 2000
+    assert png == snaplook_png_bytes(
+        _snaplook_canvas_t(), _snaplook_steps_t(),
+        _snaplook_looks_t())
+
+
+def test_snaplook_good_ships_bad_blocks_warn():
+    good = snaplook_check(snaplook_plan(
+        _snaplook_good_t()))
+    assert good["ok"] and good["warnings"] == 0
+    assert good["snaplook_ready"] is True
+    assert good["coverage"]["total"] == 6
+    bad = snaplook_check(snaplook_plan(
+        _snaplook_good_t(
+            licence="GPL-3.0",
+            looks=[{"id": "corner", "after_step": 0,
+                    "crop": [0, 12, 4, 4], "zoom": 3,
+                    "purpose": "corner"}])))
+    assert bad["errors"] == 4
+    assert bad["snaplook_ready"] is False
+    looks = _snaplook_looks_t()
+    looks[0]["zoom"] = 1
+    warn = snaplook_check(snaplook_plan(
+        _snaplook_good_t(looks=looks)))
+    assert warn["ok"]
+    assert {f["code"] for f in warn["findings"]} == \
+        {"snaplook-low-zoom"}
+
+
+def test_snaplook_final_not_looked_blocks():
+    looks = _snaplook_looks_t()[:2]
+    result = snaplook_check(snaplook_plan(
+        _snaplook_good_t(looks=looks)))
+    assert not result["ok"]
+    assert "snaplook-final-not-looked" in \
+        {f["code"] for f in result["findings"]}
+
+
+def test_snaplook_tampered_rendered_blocks():
+    bundle = _snaplook_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                              width=99)
+    result = snaplook_check(snaplook_plan(bundle))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "snaplook-rendered-mismatch"
+
+
+def test_snaplook_wired_check_report():
+    good = {"plan": snaplook_plan(_snaplook_good_t())}
+    wired = check_report(_rel_board(), snaplook=good)
+    assert wired["passed"] and wired["errors"] == 0
+    bad = {"plan": snaplook_plan(
+        _snaplook_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), snaplook=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "snaplook"
+               for f in wired["findings"])
+    assert snaplook_report(good["plan"])["by_code"] == {}
+    assert "SHIPS" in snaplook_text(good["plan"])
+    _raises(ValueError,
+            "snaplook must be a dict with a plan",
+            check_report, _rel_board(),
+            snaplook={"text": "x"})
+
 
 
 
