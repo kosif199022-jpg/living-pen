@@ -708,6 +708,16 @@ __all__ = [
     "TEXT_PATH_GUARANTEES",
     "TEXT_PATH_STATUSES",
     "TEXT_PATH_ANGLE_MAX_DEG",
+    # Kinetic-text gate (2026-12-10).
+    "kinetic_text_sample",
+    "kinetic_text_plan",
+    "kinetic_text_check",
+    "kinetic_text_report",
+    "kinetic_text_text",
+    "kinetic_text_coverage",
+    "KINETIC_TEXT_GUARANTEES",
+    "KINETIC_TEXT_STATUSES",
+    "KINETIC_TEXT_DY_JUMP_MAX_PX",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -21857,6 +21867,420 @@ def text_path_coverage():
                  "note": "rotated word sprites downstream"}]}
 
 
+# --- Kinetic-text gate (kinetic_text lead model) ---
+# arabic_kinetic_plan validates word timings but nothing
+# sampled the actual animation. kinetic_text_sample turns
+# timed whole words into per-frame transforms (opacity,
+# rise, active-word scale) with the shaped-once invariant:
+# the word string is byte-identical in every frame, never
+# split per letter (which would break Arabic joining), and
+# frame-to-frame jumps are measured so motion cannot pop.
+# Model only, no code copied.
+KINETIC_TEXT_GUARANTEES = (
+    ("declared", "film and timing source declared"),
+    ("timing", "words ordered, durations sane, fps sane"),
+    ("shaped", "whole words verbatim in every frame"),
+    ("motion", "frame jumps bounded, no popping"),
+    ("emphasis", "active word emphasised, then settles"),
+    ("output", "sampling completed, sha256 pinned"),
+)
+KINETIC_TEXT_STATUSES = ("completed", "failed")
+KINETIC_TEXT_DY_JUMP_WARN_PX = 10.0
+KINETIC_TEXT_DY_JUMP_MAX_PX = 18.0
+KINETIC_TEXT_OPACITY_JUMP_WARN = 0.35
+KINETIC_TEXT_OPACITY_JUMP_MAX = 0.50
+KINETIC_TEXT_SCALE_MIN = 1.05
+KINETIC_TEXT_SCALE_MAX = 1.25
+
+
+def _kinetic_ease_out_cubic(u):
+    u = min(1.0, max(0.0, u))
+    return 1.0 - (1.0 - u) ** 3
+
+
+def kinetic_text_sample(words, fps=30, enter_s=0.32,
+                        exit_s=0.25, rise_px=28.0,
+                        highlight_scale=1.12):
+    """Sample whole-word kinetic animation frame by frame.
+
+    ``words`` is [{word, start_s, end_s}, ...] (transcript
+    timings, never an even split). Each word rises+fades in
+    over ``enter_s``, carries ``highlight_scale`` while it is
+    the active (spoken) word, settles back to 1.0 after its
+    end, stays on the line, and the whole line fades over
+    ``exit_s`` after the last word. Returns frames with
+    per-word transforms + measured jump/shaped facts,
+    sha256-pinned."""
+    import hashlib as _hashlib
+    import json as _json
+    rows = []
+    for w in words or []:
+        if isinstance(w, dict):
+            rows.append((str(w.get("word", "")),
+                         float(w.get("start_s", 0.0)),
+                         float(w.get("end_s", 0.0))))
+        else:
+            rows.append((str(w[0]), float(w[1]), float(w[2])))
+    fps = int(fps)
+    empty_sha = _hashlib.sha256(b"[]").hexdigest()
+    if not rows or fps <= 0 or enter_s <= 0 or exit_s < 0:
+        return {"status": "failed", "word_count": len(rows),
+                "fps": fps, "frame_count": 0, "duration_s": 0.0,
+                "words": [], "frames": [], "shaped_once": False,
+                "max_dy_jump_px": 0.0, "max_opacity_jump": 0.0,
+                "max_scale_jump": 0.0, "max_scale": 1.0,
+                "active_frames": 0, "sha256": empty_sha}
+    duration = max(end for _w, _s, end in rows) + float(exit_s)
+    frame_count = int(round(duration * fps)) + 1
+    frames = []
+    for i in range(frame_count):
+        t = i / fps
+        exit_fade = 1.0
+        fade_start = duration - float(exit_s)
+        if exit_s > 0 and t > fade_start:
+            exit_fade = max(0.0, 1.0 - (t - fade_start)
+                            / float(exit_s))
+        states = []
+        for idx, (word, start, end) in enumerate(rows):
+            if t < start:
+                states.append({"word": word, "index": idx,
+                               "visible": False, "active": False,
+                               "opacity": 0.0,
+                               "dy_px": round(float(rise_px), 3),
+                               "scale": 1.0})
+                continue
+            enter_p = _kinetic_ease_out_cubic(
+                (t - start) / float(enter_s))
+            active = start <= t < end
+            if active:
+                scale_p = _kinetic_ease_out_cubic(
+                    (t - start) / float(enter_s))
+            elif t >= end:
+                scale_p = 1.0 - _kinetic_ease_out_cubic(
+                    (t - end) / 0.18)
+            else:
+                scale_p = 0.0
+            scale = 1.0 + (float(highlight_scale) - 1.0) \
+                * min(1.0, max(0.0, scale_p))
+            states.append({
+                "word": word, "index": idx, "visible": True,
+                "active": bool(active),
+                "opacity": round(enter_p * exit_fade, 4),
+                "dy_px": round(float(rise_px)
+                               * (1.0 - enter_p), 3),
+                "scale": round(scale, 4)})
+        frames.append({"frame": i, "t": round(t, 4),
+                       "words": states})
+    declared = [w for w, _s, _e in rows]
+    shaped_once = all(
+        [st["word"] for st in fr["words"]] == declared
+        for fr in frames)
+    max_dy = max_op = max_sc = 0.0
+    for a, b in zip(frames, frames[1:]):
+        for sa, sb in zip(a["words"], b["words"]):
+            if sa["visible"] and sb["visible"]:
+                max_dy = max(max_dy,
+                             abs(sb["dy_px"] - sa["dy_px"]))
+                max_op = max(max_op, abs(
+                    sb["opacity"] - sa["opacity"]))
+                max_sc = max(max_sc,
+                             abs(sb["scale"] - sa["scale"]))
+    canonical = _json.dumps(frames, sort_keys=True,
+                            separators=(",", ":"),
+                            ensure_ascii=False)
+    return {"status": "completed", "word_count": len(rows),
+            "fps": fps, "frame_count": frame_count,
+            "duration_s": round(duration, 4),
+            "enter_s": float(enter_s), "exit_s": float(exit_s),
+            "rise_px": float(rise_px),
+            "highlight_scale": float(highlight_scale),
+            "words": [{"word": w, "start_s": st, "end_s": en}
+                      for w, st, en in rows],
+            "frames": frames, "shaped_once": shaped_once,
+            "max_dy_jump_px": round(max_dy, 3),
+            "max_opacity_jump": round(max_op, 4),
+            "max_scale_jump": round(max_sc, 4),
+            "max_scale": round(max(
+                st["scale"] for fr in frames
+                for st in fr["words"]), 4),
+            "active_frames": sum(
+                1 for fr in frames
+                if any(st["active"] for st in fr["words"])),
+            "sha256": _hashlib.sha256(
+                canonical.encode("utf-8")).hexdigest()}
+
+
+def _kinetic_text_raw_findings(d):
+    import hashlib as _hashlib
+    import json as _json
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    facts = {k: measured.get(k) for k in (
+        "word_count", "fps", "frame_count", "duration_s",
+        "shaped_once", "max_dy_jump_px", "max_opacity_jump",
+        "max_scale", "active_frames", "sha256")}
+    complete = True
+    if not str(film.get("name", "") or "").strip():
+        add("kinetic-text-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(source.get("timings", "") or "").strip():
+        add("kinetic-text-timings-undeclared", "error",
+            "timing source not declared",
+            "declare source.timings", "declared")
+        complete = False
+    declared = source.get("words")
+    declared = declared if isinstance(declared, list) else []
+    if len(declared) < 3:
+        add("kinetic-text-words-undeclared", "error",
+            "declared words missing or under 3",
+            "declare source.words (at least 3)", "declared")
+        complete = False
+    words = measured.get("words")
+    words = words if isinstance(words, list) else []
+    ordered = all(
+        isinstance(w, dict)
+        and isinstance(w.get("start_s"), (int, float))
+        and isinstance(w.get("end_s"), (int, float))
+        and w["end_s"] - w["start_s"] >= 0.12
+        for w in words) and all(
+        words[i + 1]["start_s"] >= words[i]["end_s"] - 0.001
+        for i in range(len(words) - 1)
+        if isinstance(words[i], dict)
+        and isinstance(words[i + 1], dict))
+    fps = measured.get("fps")
+    if not ordered or not isinstance(fps, (int, float)) \
+            or not 12 <= fps <= 60:
+        add("kinetic-text-timing-bad", "error",
+            "word timings unordered/short or fps %r insane"
+            % (fps,),
+            "ordered transcript timings, fps 12-60", "timing")
+        complete = False
+    frames = measured.get("frames")
+    frames = frames if isinstance(frames, list) else []
+    frame_words_ok = bool(frames) and all(
+        [st.get("word") for st in fr.get("words", [])
+         if isinstance(st, dict)] == list(declared)
+        for fr in frames if isinstance(fr, dict))
+    if measured.get("shaped_once") is not True \
+            or not frame_words_ok:
+        add("kinetic-text-shaped-broken", "error",
+            "a frame splits or alters a declared word",
+            "animate whole shaped words only", "shaped")
+        complete = False
+    dy = measured.get("max_dy_jump_px")
+    if not isinstance(dy, (int, float)) \
+            or dy > KINETIC_TEXT_DY_JUMP_MAX_PX:
+        add("kinetic-text-dy-pop", "error",
+            "max rise jump %r px/frame pops" % (dy,),
+            "lengthen enter_s or shrink rise_px", "motion")
+    elif dy > KINETIC_TEXT_DY_JUMP_WARN_PX:
+        add("kinetic-text-dy-jump", "warning",
+            "max rise jump %.1f px/frame" % dy,
+            "check the entrance on the sheet", "motion")
+    op = measured.get("max_opacity_jump")
+    if not isinstance(op, (int, float)) \
+            or op > KINETIC_TEXT_OPACITY_JUMP_MAX:
+        add("kinetic-text-opacity-pop", "error",
+            "max opacity jump %r/frame pops" % (op,),
+            "lengthen enter_s", "motion")
+    elif op > KINETIC_TEXT_OPACITY_JUMP_WARN:
+        add("kinetic-text-opacity-jump", "warning",
+            "max opacity jump %.2f/frame" % op,
+            "check the fade on the sheet", "motion")
+    scale = measured.get("max_scale")
+    if not isinstance(scale, (int, float)) \
+            or not KINETIC_TEXT_SCALE_MIN <= scale \
+            <= KINETIC_TEXT_SCALE_MAX \
+            or not measured.get("active_frames"):
+        add("kinetic-text-emphasis-bad", "error",
+            "active scale %r or no active frames" % (scale,),
+            "highlight_scale 1.05-1.25 while spoken",
+            "emphasis")
+    canonical = _json.dumps(frames, sort_keys=True,
+                            separators=(",", ":"),
+                            ensure_ascii=False)
+    if _hashlib.sha256(canonical.encode(
+            "utf-8")).hexdigest() != str(
+            measured.get("sha256", "") or ""):
+        add("kinetic-text-sha-mismatch", "error",
+            "sha256 does not pin the frames",
+            "pin the exact sampling shipped", "output")
+        complete = False
+    status = measured.get("status")
+    if status not in KINETIC_TEXT_STATUSES:
+        add("kinetic-text-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("kinetic-text-output-failed", "error",
+            "the kinetic sampling failed",
+            "fix the sampling before shipping", "output")
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _kinetic_text_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "kinetic-text-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "kinetic-text-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _kinetic_text_evaluate(d):
+    raw, complete, verified, facts = \
+        _kinetic_text_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _kinetic_text_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _kinetic_text_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("kinetic_text bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    measured = dict(d.get("measured") or {})
+    return {"film": {"name": film.get("name")},
+            "source": {"words": source.get("words"),
+                       "timings": source.get("timings")},
+            "measured": measured, "accepted": accepted}
+
+
+def kinetic_text_plan(d):
+    """Plan the kinetic-text gate. ``d`` is {"film": {"name"},
+    "source": {"words": [...], "timings"}, "measured":
+    <kinetic_text_sample output>, "accepted": [...]}."""
+    normalised = _kinetic_text_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _kinetic_text_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "kinetic_text", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "kinetic_text_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "kinetic_text_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def kinetic_text_check(plan):
+    """Validate a :func:`kinetic_text_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "kinetic_text":
+        raise ValueError("not a kinetic_text_plan dict")
+    findings, waived, complete, verified, facts = \
+        _kinetic_text_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "kinetic_text_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "kinetic_text_verified": verified, "facts": facts,
+            "coverage": kinetic_text_coverage()}
+
+
+def kinetic_text_report(plan):
+    """Gate result + per-code counts for one sampling job."""
+    result = kinetic_text_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = kinetic_text_text(plan)
+    return result
+
+
+def kinetic_text_text(plan):
+    """One-line summary + one line per finding."""
+    result = kinetic_text_check(plan)
+    lines = ["kinetic_text: %d error(s), %d warning(s), "
+             "kinetic_text_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["kinetic_text_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def kinetic_text_coverage():
+    """The six kinetic-text guarantees, all enforced."""
+    return {"total": len(KINETIC_TEXT_GUARANTEES),
+            "enforced": len(KINETIC_TEXT_GUARANTEES),
+            "guarantees": [g[0] for g in KINETIC_TEXT_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, words and timings declared"},
+                {"stage": "timing", "status": "covered",
+                 "note": "ordered transcript word timings"},
+                {"stage": "shaped", "status": "covered",
+                 "note": "whole words, joining intact"},
+                {"stage": "motion", "status": "covered",
+                 "note": "per-frame jump bounds measured"},
+                {"stage": "emphasis", "status": "covered",
+                 "note": "active word scale, then settle"},
+                {"stage": "output", "status": "covered",
+                 "note": "frame sampling sha256 pinned"},
+                {"stage": "render", "status": "new",
+                 "note": "word sprites composited downstream"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -21905,7 +22329,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      grade_lut=None, auto_grade=None,
                      word_caption=None, vad=None,
                      lyric_anchor=None,
-                     text_path=None):
+                     text_path=None, kinetic_text=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -23225,6 +23649,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if kinetic_text is not None:
+        bundle = kinetic_text
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "kinetic_text must be a dict with a plan")
+        for finding in kinetic_text_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "kinetic_text", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -23278,7 +23715,7 @@ def check_report(board, layers=(), shot_tests=None,
                      grade_lut=None, auto_grade=None,
                      word_caption=None, vad=None,
                      lyric_anchor=None,
-                     text_path=None) -> dict:
+                     text_path=None, kinetic_text=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -23351,7 +23788,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 word_caption=word_caption,
                                 vad=vad,
                                 lyric_anchor=lyric_anchor,
-                                text_path=text_path)
+                                text_path=text_path,
+                                kinetic_text=kinetic_text)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

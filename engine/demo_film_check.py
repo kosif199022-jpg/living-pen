@@ -308,6 +308,12 @@ from film_check import (
     text_path_report,
     text_path_text,
     TEXT_PATH_GUARANTEES,
+    kinetic_text_sample,
+    kinetic_text_plan,
+    kinetic_text_check,
+    kinetic_text_report,
+    kinetic_text_text,
+    KINETIC_TEXT_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -10223,6 +10229,133 @@ def _draw_text_path_sheet(good, bad):
     return sheet_img
 
 
+def _kinetic_text_words():
+    return [{"word": w, "start_s": round(i * 0.6, 2),
+             "end_s": round(i * 0.6 + 0.55, 2)}
+            for i, w in enumerate(
+                "اللهم اني اسالك العفو والعافية في الدنيا"
+                .split())]
+
+
+def _kinetic_text_bundle(measured=None, film=None,
+                         source=None):
+    words = _kinetic_text_words()
+    if measured is None:
+        measured = kinetic_text_sample(words)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": source or {
+                "words": [w["word"] for w in words],
+                "timings": "whisper-word-timings"},
+            "measured": measured, "accepted": []}
+
+
+def good_kinetic_text():
+    """7 dua words sampled at 30 fps: whole words rise,
+    fade, active word scales 1.12, then settles.
+    0 findings, ready=True."""
+    return {"plan": kinetic_text_plan(_kinetic_text_bundle())}
+
+
+def bad_kinetic_text():
+    """Eight errors: film/timings undeclared, timing bad,
+    shaped broken, dy pop, emphasis bad, sha mismatch,
+    job failed."""
+    measured = {
+        "status": "failed", "word_count": 7, "fps": 120,
+        "frame_count": 10, "duration_s": 4.4,
+        "words": _kinetic_text_words(), "frames": [],
+        "shaped_once": False, "max_dy_jump_px": 30.0,
+        "max_opacity_jump": 0.2, "max_scale": 1.6,
+        "active_frames": 0, "sha256": "0" * 64}
+    return {"plan": kinetic_text_plan(_kinetic_text_bundle(
+        measured=measured, film={"name": ""},
+        source={"words": [w["word"]
+                          for w in _kinetic_text_words()],
+                "timings": ""}))}
+
+
+def warn_kinetic_text():
+    """One warning, still ships: taller rise jumps
+    >10 px/frame, ready=False."""
+    measured = kinetic_text_sample(_kinetic_text_words(),
+                                   rise_px=40.0)
+    return {"plan": kinetic_text_plan(
+        _kinetic_text_bundle(measured=measured))}
+
+
+def _draw_kinetic_text_sheet(good, bad):
+    """Four sampled frames of the dua line + checklist."""
+    panel_w, panel_h = 540, 780
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font = _kinetic_font(34)
+    measured = good["plan"]["measured"]
+    frames = measured["frames"]
+    picks = [frames[int(q * (len(frames) - 1))]
+             for q in (0.08, 0.35, 0.62, 0.9)]
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"), (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        result = kinetic_text_check(bundle["plan"])
+        if i == 0:
+            widths = [font.getlength(w["word"]) + 14
+                      for w in measured["words"]]
+            total = sum(widths)
+            for row, fr in enumerate(picks):
+                y = 84 + row * 74
+                d.text((x0 + 18, y + 8),
+                       "t=%.2fs" % fr["t"], fill=(90, 90, 90))
+                cursor = x0 + panel_w - 24
+                for st, wpx in zip(fr["words"], widths):
+                    cursor -= wpx
+                    if not st["visible"] or st["opacity"] <= 0:
+                        continue
+                    size = max(10, int(34 * st["scale"]))
+                    wfont = _kinetic_font(size)
+                    alpha = int(255 * st["opacity"])
+                    colour = (176, 132, 20) if st["active"] \
+                        else (30, 60, 90)
+                    sprite = Image.new(
+                        "RGBA", (int(wpx) + 24, 76),
+                        (0, 0, 0, 0))
+                    sd = ImageDraw.Draw(sprite)
+                    sd.text((10, 8), st["word"], font=wfont,
+                            fill=colour + (alpha,))
+                    sheet_img.paste(
+                        sprite,
+                        (int(cursor - 10),
+                         int(y + st["dy_px"] * 0.5)),
+                        sprite)
+        y = 410
+        d.text((x0 + 18, y),
+               "frames %s  dy jump %s  scale %s"
+               % (result["facts"]["frame_count"],
+                  result["facts"]["max_dy_jump_px"],
+                  result["facts"]["max_scale"]),
+               fill=(40, 40, 40))
+        y += 36
+        for name, _desc in KINETIC_TEXT_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((x0 + 18, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 24
+        y += 12
+        for f in result["findings"][:8]:
+            d.text((x0 + 18, y), "[%s] %s" % (f["code"],
+                                               f["message"][:52]),
+                   fill=(120, 40, 30))
+            y += 24
+    return sheet_img
+
+
 def _draw_vad_sheet(good, bad):
     """Waveform strip with detected segments + checklist."""
     panel_w, panel_h = 540, 780
@@ -14537,6 +14670,73 @@ def main():
     tp_sheet_path = os.path.join(
         OUT_DIR, "film_text_path_sheet.png")
     tp_sheet_img.save(tp_sheet_path)
+
+    # Section 71: the kinetic-text gate (kinetic_text model)
+    # -- 7 dua words sampled frame by frame, whole shaped
+    # words rise/fade, active word scales, then settles.
+    # Bad plants eight errors; warn rises too tall.
+    kt_good = good_kinetic_text()
+    kt_bad = bad_kinetic_text()
+    kt_warn = warn_kinetic_text()
+    print(kinetic_text_text(kt_good["plan"]))
+    print()
+    print(kinetic_text_text(kt_bad["plan"]))
+    print()
+    print(kinetic_text_text(kt_warn["plan"]))
+    kt_good_result = kinetic_text_check(kt_good["plan"])
+    assert kt_good_result["ok"] is True
+    assert kt_good_result["warnings"] == 0
+    assert kt_good_result["kinetic_text_ready"] is True
+    assert kt_good_result["complete"] is True
+    assert kt_good_result["kinetic_text_verified"] is True
+    assert (kt_good_result["coverage"]["total"],
+            kt_good_result["coverage"]["enforced"]) == (6, 6)
+    kt_measured = kt_good["plan"]["measured"]
+    assert kt_measured["shaped_once"] is True
+    assert kt_measured["frame_count"] == 133
+    assert kt_measured["max_scale"] == 1.12
+    assert kt_measured["max_dy_jump_px"] <= 10.0
+    assert all([st["word"] for st in fr["words"]]
+               == [w["word"] for w in _kinetic_text_words()]
+               for fr in kt_measured["frames"])
+    kt_bad_result = kinetic_text_check(kt_bad["plan"])
+    assert kt_bad_result["errors"] == 8, kt_bad_result
+    assert kt_bad_result["warnings"] == 0
+    assert kt_bad_result["kinetic_text_ready"] is False
+    assert kt_bad_result["complete"] is False
+    kt_warn_result = kinetic_text_check(kt_warn["plan"])
+    assert kt_warn_result["ok"] is True
+    assert kt_warn_result["warnings"] == 1, kt_warn_result
+    assert kt_warn_result["kinetic_text_ready"] is False
+    assert kt_warn_result["complete"] is True
+    assert kt_warn_result["kinetic_text_verified"] is False
+    kt_wired = check_report(board, layers, kinetic_text=kt_good)
+    assert kt_wired["passed"] and kt_wired["errors"] == 0
+    kt_wired_bad = check_report(board, layers,
+                                kinetic_text=kt_bad)
+    assert not kt_wired_bad["passed"] \
+        and kt_wired_bad["errors"] == 8
+    assert all(f["rule"] == "kinetic_text"
+               for f in kt_wired_bad["findings"])
+    kt_reports = {
+        "good": kinetic_text_report(kt_good["plan"]),
+        "bad": kinetic_text_report(kt_bad["plan"]),
+        "warn": kinetic_text_report(kt_warn["plan"]),
+    }
+    kt_report_path = os.path.join(
+        OUT_DIR, "film_kinetic_text_report.json")
+    with open(kt_report_path, "w", encoding="utf-8") as fh:
+        json.dump(kt_reports, fh, indent=2, ensure_ascii=False)
+    print("kinetic text report:", kt_report_path)
+    kt_frames_path = os.path.join(
+        OUT_DIR, "film_kinetic_text_frames.json")
+    with open(kt_frames_path, "w", encoding="utf-8") as fh:
+        json.dump(kt_measured, fh, indent=2, ensure_ascii=False)
+    print("kinetic text frames:", kt_frames_path)
+    kt_sheet_img = _draw_kinetic_text_sheet(kt_good, kt_bad)
+    kt_sheet_path = os.path.join(
+        OUT_DIR, "film_kinetic_text_sheet.png")
+    kt_sheet_img.save(kt_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -14670,7 +14870,10 @@ def main():
                  la_sheet_path,
                  tp_report_path,
                  tp_layout_path,
-                 tp_sheet_path):
+                 tp_sheet_path,
+                 kt_report_path,
+                 kt_frames_path,
+                 kt_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

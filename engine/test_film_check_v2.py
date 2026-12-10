@@ -11316,6 +11316,153 @@ def test_text_path_wired_and_constants():
             text_path={"placements": []})
 
 
+def _kinetic_text_good_t():
+    from film_check import kinetic_text_sample
+    words = [{"word": w, "start_s": round(i * 0.6, 2),
+              "end_s": round(i * 0.6 + 0.55, 2)}
+             for i, w in enumerate(
+                 "اللهم اني اسالك العفو والعافية في الدنيا"
+                 .split())]
+    return {"film": {"name": "dua-reel-v3"},
+            "source": {"words": [w["word"] for w in words],
+                       "timings": "whisper-word-timings"},
+            "measured": kinetic_text_sample(words),
+            "accepted": []}
+
+
+def test_kinetic_text_sample_shaped_once():
+    m = _kinetic_text_good_t()["measured"]
+    assert m["status"] == "completed"
+    assert m["frame_count"] == 133 and m["fps"] == 30
+    assert m["shaped_once"] is True
+    assert m["max_scale"] == 1.12
+    assert m["max_dy_jump_px"] <= 10.0
+    assert m["max_opacity_jump"] <= 0.35
+    declared = _kinetic_text_good_t()["source"]["words"]
+    assert all([st["word"] for st in fr["words"]] == declared
+               for fr in m["frames"])
+    # first word settles: late frame opacity 1-ish, dy 0,
+    # scale back near 1 after its end
+    mid = m["frames"][60]["words"][0]
+    assert mid["dy_px"] == 0.0 and mid["scale"] < 1.02
+    from film_check import kinetic_text_sample
+    assert kinetic_text_sample([])["status"] == "failed"
+    assert kinetic_text_sample(
+        [{"word": "a", "start_s": 0, "end_s": 1}],
+        fps=0)["status"] == "failed"
+
+
+def test_kinetic_text_good_ready():
+    from film_check import kinetic_text_check, kinetic_text_plan
+    result = kinetic_text_check(
+        kinetic_text_plan(_kinetic_text_good_t()))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["kinetic_text_ready"] is True
+    assert result["kinetic_text_verified"] is True
+    assert result["coverage"]["enforced"] == 6
+
+
+def test_kinetic_text_bad_blocked():
+    from film_check import kinetic_text_check, kinetic_text_plan
+    d = _kinetic_text_good_t()
+    d["film"] = {"name": ""}
+    d["source"] = {"words": d["source"]["words"],
+                   "timings": ""}
+    d["measured"] = {
+        "status": "failed", "word_count": 7, "fps": 120,
+        "frame_count": 10, "duration_s": 4.4,
+        "words": d["measured"]["words"], "frames": [],
+        "shaped_once": False, "max_dy_jump_px": 30.0,
+        "max_opacity_jump": 0.2, "max_scale": 1.6,
+        "active_frames": 0, "sha256": "0" * 64}
+    result = kinetic_text_check(kinetic_text_plan(d))
+    assert result["errors"] == 8, result["findings"]
+    assert result["kinetic_text_ready"] is False
+    assert result["complete"] is False
+
+
+def test_kinetic_text_warn_dy_jump():
+    from film_check import (kinetic_text_check,
+                            kinetic_text_plan,
+                            kinetic_text_sample)
+    d = _kinetic_text_good_t()
+    d["measured"] = kinetic_text_sample(
+        d["measured"]["words"], rise_px=40.0)
+    result = kinetic_text_check(kinetic_text_plan(d))
+    assert result["ok"] and result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "kinetic-text-dy-jump"
+    assert result["kinetic_text_ready"] is False
+
+
+def test_kinetic_text_sha_tamper_blocked():
+    from film_check import kinetic_text_check, kinetic_text_plan
+    d = _kinetic_text_good_t()
+    d["measured"] = dict(d["measured"])
+    frames = [dict(fr) for fr in d["measured"]["frames"]]
+    frames[10] = dict(frames[10], t=9.99)
+    d["measured"]["frames"] = frames
+    result = kinetic_text_check(kinetic_text_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "kinetic-text-sha-mismatch"
+
+
+def test_kinetic_text_split_word_blocked():
+    from film_check import kinetic_text_check, kinetic_text_plan
+    d = _kinetic_text_good_t()
+    d["measured"] = dict(d["measured"])
+    frames = []
+    for fr in d["measured"]["frames"]:
+        words = [dict(st) for st in fr["words"]]
+        words[0]["word"] = words[0]["word"][:2]
+        frames.append(dict(fr, words=words))
+    d["measured"]["frames"] = frames
+    result = kinetic_text_check(kinetic_text_plan(d))
+    codes = {f["code"] for f in result["findings"]}
+    assert "kinetic-text-shaped-broken" in codes
+    assert result["ok"] is False
+
+
+def test_kinetic_text_accepted_flow():
+    from film_check import (kinetic_text_check,
+                            kinetic_text_plan,
+                            kinetic_text_sample)
+    d = _kinetic_text_good_t()
+    d["measured"] = kinetic_text_sample(
+        d["measured"]["words"], rise_px=40.0)
+    d["accepted"] = [{"code": "kinetic-text-dy-jump",
+                      "reason": "checked on sheet"}]
+    result = kinetic_text_check(kinetic_text_plan(d))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["waived"] == ["kinetic-text-dy-jump"]
+    d["accepted"] = [{"code": "kinetic-text-dy-jump",
+                      "reason": ""}]
+    result = kinetic_text_check(kinetic_text_plan(d))
+    assert {f["code"] for f in result["findings"]} == {
+        "kinetic-text-dy-jump",
+        "kinetic-text-accept-no-reason"}
+
+
+def test_kinetic_text_wired_and_constants():
+    from film_check import (KINETIC_TEXT_DY_JUMP_MAX_PX,
+                            KINETIC_TEXT_GUARANTEES,
+                            KINETIC_TEXT_STATUSES,
+                            kinetic_text_plan)
+    assert [g[0] for g in KINETIC_TEXT_GUARANTEES] == [
+        "declared", "timing", "shaped", "motion",
+        "emphasis", "output"]
+    assert KINETIC_TEXT_STATUSES == ("completed", "failed")
+    assert KINETIC_TEXT_DY_JUMP_MAX_PX == 18.0
+    good = {"plan": kinetic_text_plan(_kinetic_text_good_t())}
+    report = check_report(_rel_board(), kinetic_text=good)
+    assert report["passed"] and report["errors"] == 0
+    _raises(ValueError, "kinetic_text must be a dict "
+            "with a plan", check_report, _rel_board(),
+            kinetic_text={"frames": []})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
