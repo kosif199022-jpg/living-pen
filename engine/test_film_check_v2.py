@@ -17407,6 +17407,169 @@ def test_cohere_failed_exports_and_wiring():
             cohere={"text": "x"})
 
 
+# --- dead-code audit gate (2026-12-10, audit run) --------------
+from film_check import (dead_code_audit,
+                        deadcode_png_bytes,
+                        deadcode_plan,
+                        deadcode_check,
+                        deadcode_report,
+                        deadcode_text,
+                        DEADCODE_GUARANTEES)
+
+_DEADCODE_CLEAN = (
+    "def _helper(x):\n"
+    "    return x + 1\n"
+    "\n"
+    "def _other(x):\n"
+    "    return _helper(x) * 2\n"
+    "\n"
+    "def public_api(x):\n"
+    "    return _other(x)\n")
+
+_DEADCODE_DIRTY = _DEADCODE_CLEAN + (
+    "\n"
+    "def _orphan(x):\n"
+    "    return x - 1\n"
+    "\n"
+    "def public_api(x):\n"
+    "    return _other(x) + 1\n")
+
+
+def _deadcode_good_t(source=None, rendered=None, **over):
+    source = _DEADCODE_CLEAN if source is None else source
+    bundle = {"film": {"name": "audit-dua"},
+              "module": "sample",
+              "source_text": source,
+              "external_texts": [],
+              "allow": [],
+              "status": "completed",
+              "accepted": []}
+    bundle.update(over)
+    if rendered is None:
+        rendered = dead_code_audit(
+            bundle["source_text"], module=bundle["module"],
+            external_texts=bundle["external_texts"],
+            allow=bundle["allow"])
+    bundle["rendered"] = rendered
+    return bundle
+
+
+def test_deadcode_audit_clean_facts():
+    a = dead_code_audit(_DEADCODE_CLEAN, module="sample")
+    assert a["top_level_defs"] == 3
+    assert a["private_defs"] == 2
+    assert a["dead"] == [] and a["dead_count"] == 0
+    assert a["duplicates"] == []
+    assert len(a["sha256"]) == 64
+
+
+def test_deadcode_audit_finds_dead_and_duplicate():
+    a = dead_code_audit(_DEADCODE_DIRTY, module="sample")
+    assert [e["name"] for e in a["dead"]] == ["_orphan"]
+    assert a["dead_lines"] == 2
+    assert a["duplicate_count"] == 1
+    assert a["duplicates"][0]["name"] == "public_api"
+
+
+def test_deadcode_external_reference_saves():
+    a = dead_code_audit(
+        _DEADCODE_DIRTY, module="sample",
+        external_texts=["from sample import _orphan"])
+    assert a["dead"] == []
+
+
+def test_deadcode_string_mention_is_conservative():
+    src = _DEADCODE_CLEAN + (
+        "\nREGISTRY = {'_orphan': None}\n"
+        "\ndef _orphan(x):\n    return x\n")
+    a = dead_code_audit(src, module="sample")
+    assert a["dead"] == []
+
+
+def test_deadcode_allow_and_stale_allow():
+    a = dead_code_audit(_DEADCODE_DIRTY, module="sample",
+                        allow=["_orphan", "_ghost"])
+    assert a["dead"] == []
+    assert [e["name"] for e in a["allowed_dead"]] \
+        == ["_orphan"]
+    assert a["stale_allow"] == ["_ghost"]
+    result = deadcode_check(deadcode_plan(
+        _deadcode_good_t(source=_DEADCODE_DIRTY,
+                         allow=["_orphan", "_ghost"])))
+    codes = {f["code"] for f in result["findings"]}
+    assert "deadcode-allowed-dead" in codes
+    assert "deadcode-stale-allow" in codes
+    assert "deadcode-duplicate-defs" in codes
+
+
+def test_deadcode_bad_input_raises():
+    _raises(ValueError, "does not parse", dead_code_audit,
+            "def broken(:\n")
+    _raises(ValueError, "non-empty", dead_code_audit, "  ")
+    _raises(ValueError, "module must be declared",
+            dead_code_audit, _DEADCODE_CLEAN, module="")
+
+
+def test_deadcode_good_ships_and_png():
+    result = deadcode_check(deadcode_plan(
+        _deadcode_good_t()))
+    assert result["ok"] is True
+    assert result["errors"] == 0
+    assert result["deadcode_ready"] is True
+    assert result["deadcode_verified"] is True
+    assert result["coverage"]["total"] == 6
+    assert result["coverage"]["enforced"] == 6
+    assert deadcode_png_bytes(
+        _DEADCODE_CLEAN, module="sample")[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    assert "SHIPS" in deadcode_text(
+        deadcode_plan(_deadcode_good_t()))
+
+
+def test_deadcode_dirty_blocks():
+    result = deadcode_check(deadcode_plan(
+        _deadcode_good_t(source=_DEADCODE_DIRTY)))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"deadcode-dead-private",
+                     "deadcode-duplicate-defs"}, codes
+    assert result["deadcode_ready"] is False
+
+
+def test_deadcode_tampered_and_undeclared_block():
+    bundle = _deadcode_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                              dead_count=99)
+    result = deadcode_check(deadcode_plan(bundle))
+    assert {f["code"] for f in result["findings"]} \
+        == {"deadcode-rendered-mismatch"}
+    result = deadcode_check(deadcode_plan(
+        _deadcode_good_t(film={"name": ""})))
+    assert {f["code"] for f in result["findings"]} \
+        == {"deadcode-film-undeclared"}
+    failed = deadcode_check(deadcode_plan(
+        _deadcode_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} \
+        == {"deadcode-output-failed"}
+
+
+def test_deadcode_wired_into_check_report():
+    assert len(DEADCODE_GUARANTEES) == 6
+    good = {"plan": deadcode_plan(_deadcode_good_t())}
+    report = check_report(_rel_board(), deadcode=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": deadcode_plan(
+        _deadcode_good_t(source=_DEADCODE_DIRTY))}
+    wired = check_report(_rel_board(), deadcode=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "deadcode"
+               for f in wired["findings"])
+    assert deadcode_report(good["plan"])["by_code"] == {}
+    _raises(ValueError, "deadcode must be a dict with a plan",
+            check_report, _rel_board(),
+            deadcode={"text": "x"})
+
+
+
 
 if __name__ == "__main__":
     import traceback

@@ -506,6 +506,13 @@ from film_check import (
     cohere_report,
     cohere_text,
     COHERE_GUARANTEES,
+    dead_code_audit,
+    deadcode_png_bytes,
+    deadcode_plan,
+    deadcode_check,
+    deadcode_report,
+    deadcode_text,
+    DEADCODE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -14666,6 +14673,80 @@ def warn_cohere():
                    "واحلل من لساني"))}
 
 
+_DEADCODE_CLEAN = (
+    "def _helper(x):\n"
+    "    return x + 1\n"
+    "\n"
+    "def _other(x):\n"
+    "    return _helper(x) * 2\n"
+    "\n"
+    "def public_api(x):\n"
+    "    return _other(x)\n")
+
+_DEADCODE_DIRTY = _DEADCODE_CLEAN + (
+    "\n"
+    "def _orphan(x):\n"
+    "    return x - 1\n"
+    "\n"
+    "def public_api(x):\n"
+    "    return _other(x) + 1\n")
+
+
+def _deadcode_bundle(source=None, **over):
+    source = _DEADCODE_CLEAN if source is None else source
+    bundle = {"film": {"name": "audit-dua"},
+              "module": "sample",
+              "source_text": source,
+              "external_texts": [],
+              "allow": [],
+              "status": "completed",
+              "accepted": []}
+    bundle.update(over)
+    bundle["rendered"] = dead_code_audit(
+        bundle["source_text"], module=bundle["module"],
+        external_texts=bundle["external_texts"],
+        allow=bundle["allow"])
+    return bundle
+
+
+def good_deadcode():
+    """Clean module: every private helper is called."""
+    return {"plan": deadcode_plan(_deadcode_bundle())}
+
+
+def bad_deadcode():
+    """One orphan private wrapper + one shadowed public
+    definition: both block."""
+    return {"plan": deadcode_plan(
+        _deadcode_bundle(source=_DEADCODE_DIRTY))}
+
+
+def warn_deadcode():
+    """Allowed dead + stale allow entry: warns, ships."""
+    return {"plan": deadcode_plan(_deadcode_bundle(
+        source=_DEADCODE_CLEAN + (
+            "\ndef _orphan(x):\n    return x - 1\n"),
+        allow=["_orphan", "_ghost"]))}
+
+
+def _draw_deadcode_sheet(real_source):
+    """Real audit render of film_check.py itself over the
+    guarantee checklist."""
+    import io
+    strip = Image.open(io.BytesIO(deadcode_png_bytes(
+        real_source, module="film_check")))
+    width, height = 960, 640
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 440
+    for name, text in DEADCODE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def _draw_cohere_sheet(good, bad):
     """Real backend render (word timeline) over facts
     and the guarantee checklist."""
@@ -21243,6 +21324,82 @@ def main():
         OUT_DIR, "film_cohere_sheet.png")
     co_sheet_img.save(co_sheet_path)
     print("cohere sheet:", co_sheet_path)
+    # Section 102: the dead-code audit gate (audit run) --
+    # clean module SHIPS; orphan private wrapper + shadowed
+    # definition BLOCK; allowed/stale allow warns. The real
+    # film_check.py is audited as the proof: after deleting
+    # 18 dead _*_findings wrappers it must read clean.
+    dc_good = good_deadcode()
+    dc_bad = bad_deadcode()
+    dc_warn = warn_deadcode()
+    print(deadcode_text(dc_good["plan"]))
+    print()
+    print(deadcode_text(dc_bad["plan"]))
+    print()
+    print(deadcode_text(dc_warn["plan"]))
+    print()
+    dc_good_result = deadcode_check(dc_good["plan"])
+    assert dc_good_result["ok"] is True
+    assert dc_good_result["warnings"] == 0, dc_good_result
+    assert dc_good_result["deadcode_ready"] is True
+    assert dc_good_result["complete"] is True
+    assert dc_good_result["deadcode_verified"] is True
+    assert (dc_good_result["coverage"]["total"],
+            dc_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    dc_bad_result = deadcode_check(dc_bad["plan"])
+    assert dc_bad_result["errors"] == 2, dc_bad_result
+    assert dc_bad_result["deadcode_ready"] is False
+    dc_warn_result = deadcode_check(dc_warn["plan"])
+    assert dc_warn_result["ok"] is True
+    assert {f["code"] for f in dc_warn_result["findings"]} \
+        == {"deadcode-allowed-dead",
+            "deadcode-stale-allow"}, dc_warn_result
+    dc_wired = check_report(board, layers, deadcode=dc_good)
+    assert dc_wired["passed"] and dc_wired["errors"] == 0
+    dc_wired_bad = check_report(board, layers,
+                                deadcode=dc_bad)
+    assert not dc_wired_bad["passed"] \
+        and dc_wired_bad["errors"] == 2
+    assert all(f["rule"] == "deadcode"
+               for f in dc_wired_bad["findings"])
+    dc_real_path = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "film_check.py")
+    with open(dc_real_path, encoding="utf-8") as fh:
+        dc_real_source = fh.read()
+    dc_real_audit = dead_code_audit(
+        dc_real_source, module="film_check")
+    assert dc_real_audit["dead_count"] == 0, dc_real_audit
+    assert dc_real_audit["duplicate_count"] == 0, \
+        dc_real_audit
+    print("deadcode real film_check: %d defs, %d private, "
+          "0 dead, 0 duplicates"
+          % (dc_real_audit["top_level_defs"],
+             dc_real_audit["private_defs"]))
+    dc_reports = {
+        "good": deadcode_report(dc_good["plan"]),
+        "bad": deadcode_report(dc_bad["plan"]),
+        "warn": deadcode_report(dc_warn["plan"]),
+        "real_film_check": dc_real_audit,
+    }
+    dc_report_path = os.path.join(
+        OUT_DIR, "film_deadcode_report.json")
+    with open(dc_report_path, "w", encoding="utf-8") as fh:
+        json.dump(dc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("deadcode report:", dc_report_path)
+    dc_audit_path = os.path.join(
+        OUT_DIR, "film_deadcode_audit.json")
+    with open(dc_audit_path, "w", encoding="utf-8") as fh:
+        json.dump(dc_real_audit, fh, indent=2,
+                  ensure_ascii=False)
+    print("deadcode audit:", dc_audit_path)
+    dc_sheet_img = _draw_deadcode_sheet(dc_real_source)
+    dc_sheet_path = os.path.join(
+        OUT_DIR, "film_deadcode_sheet.png")
+    dc_sheet_img.save(dc_sheet_path)
+    print("deadcode sheet:", dc_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -21457,7 +21614,10 @@ def main():
                  co_report_path,
                  co_transcript_path,
                  co_vtt_path,
-                 co_sheet_path):
+                 co_sheet_path,
+                 dc_report_path,
+                 dc_audit_path,
+                 dc_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

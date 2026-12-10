@@ -1240,6 +1240,19 @@ __all__ = [
     "COHERE_DELETE_WARN",
     "COHERE_DETECT_CONF_WARN",
     "COHERE_FILLERS",
+    # Dead-code audit gate (2026-12-10, audit run).
+    "dead_code_audit",
+    "deadcode_png_bytes",
+    "deadcode_plan",
+    "deadcode_check",
+    "deadcode_report",
+    "deadcode_text",
+    "deadcode_coverage",
+    "DEADCODE_GUARANTEES",
+    "DEADCODE_STATUSES",
+    "DEADCODE_MIN_DEFS",
+    "DEADCODE_MAX_DEFS",
+    "DEADCODE_MAX_SOURCE_CHARS",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -4904,11 +4917,6 @@ def _ship_gate_evaluate(delivery):
     return final, waived, visual_approved
 
 
-def _ship_gate_findings(delivery):
-    """Final findings for a delivery dict (plan/check shape)."""
-    return _ship_gate_evaluate(delivery)[0]
-
-
 def _ship_gate_normalise(delivery):
     """Normalise a raw delivery dict into the plan's stored shape;
     findings are computed from this shape, never from the raw dict,
@@ -5443,11 +5451,6 @@ def _export_check_evaluate(export):
     return final, waived, sheet_approved
 
 
-def _export_check_findings(export):
-    """Final findings for an export dict (plan/check shape)."""
-    return _export_check_evaluate(export)[0]
-
-
 def _export_check_normalise(export):
     """Normalise a raw export dict into the plan's stored shape;
     findings are computed from this shape, never from the raw dict,
@@ -5961,11 +5964,6 @@ def _two_view_evaluate(motion):
         rms_deg, frames
 
 
-def _two_view_findings(motion):
-    """Final findings for a motion dict (plan/check shape)."""
-    return _two_view_evaluate(motion)[0]
-
-
 def _two_view_normalise(motion):
     """Normalise a raw motion dict into the plan's stored shape;
     findings are computed from this shape, never from the raw
@@ -6475,11 +6473,6 @@ def _style_kit_evaluate(kit):
         measured_count
 
 
-def _style_kit_findings(kit):
-    """Final findings for a kit dict (plan/check shape)."""
-    return _style_kit_evaluate(kit)[0]
-
-
 def _style_kit_normalise(kit):
     """Normalise a raw kit dict into the plan's stored shape;
     findings are computed from this shape, never from the raw
@@ -6961,12 +6954,6 @@ def _determinism_evaluate(d):
         render_hash
 
 
-def _determinism_findings(d):
-    """Final findings for a determinism dict (plan/check
-    shape)."""
-    return _determinism_evaluate(d)[0]
-
-
 def _determinism_normalise(d):
     """Normalise a raw determinism dict into the plan's stored
     shape; findings are computed from this shape, never from the
@@ -7390,12 +7377,6 @@ def _segment_sync_evaluate(d):
     return final, waived, done, audio_s, total_declared
 
 
-def _segment_sync_findings(d):
-    """Final findings for a segment-sync dict (plan/check
-    shape)."""
-    return _segment_sync_evaluate(d)[0]
-
-
 def _segment_sync_normalise(d):
     """Normalise a raw segment-sync dict into the plan's stored
     shape; findings are computed from this shape, never from the
@@ -7793,11 +7774,6 @@ def _two_gate_evaluate(d):
     accepted = accepted if isinstance(accepted, list) else []
     final, waived = _two_gate_apply_accepted(raw, accepted)
     return final, waived, intent_approved, verdict
-
-
-def _two_gate_findings(d):
-    """Final findings for a two-gate dict (plan/check shape)."""
-    return _two_gate_evaluate(d)[0]
 
 
 def _two_gate_normalise(d):
@@ -8288,11 +8264,6 @@ def _seek_t_evaluate(d):
     accepted = accepted if isinstance(accepted, list) else []
     final, waived = _seek_t_apply_accepted(raw, accepted)
     return final, waived, pure_verified, ready
-
-
-def _seek_t_findings(d):
-    """Final findings for a seek(t) dict (plan/check shape)."""
-    return _seek_t_evaluate(d)[0]
 
 
 def _seek_t_normalise(d):
@@ -8831,12 +8802,6 @@ def _cartoon_timing_evaluate(d):
     accepted = accepted if isinstance(accepted, list) else []
     final, waived = _cartoon_timing_apply_accepted(raw, accepted)
     return final, waived, keys_present
-
-
-def _cartoon_timing_findings(d):
-    """Final findings for a cartoon-timing dict (plan/check
-    shape)."""
-    return _cartoon_timing_evaluate(d)[0]
 
 
 def _cartoon_timing_normalise(d):
@@ -9508,11 +9473,6 @@ def _lip_sync_evaluate(d):
     return final, waived, vowels_present, mouth_present
 
 
-def _lip_sync_findings(d):
-    """Final findings for a lip-sync dict (plan/check shape)."""
-    return _lip_sync_evaluate(d)[0]
-
-
 def _lip_sync_normalise(d):
     """Normalise a raw lip-sync dict into the plan's stored
     shape; findings are computed from this shape, never from
@@ -10092,12 +10052,6 @@ def _expression_sheet_evaluate(d):
     return final, waived, complete, used_present
 
 
-def _expression_sheet_findings(d):
-    """Final findings for an expression-sheet dict (plan/check
-    shape)."""
-    return _expression_sheet_evaluate(d)[0]
-
-
 def _expression_sheet_normalise(d):
     """Normalise a raw expression-sheet dict into the plan's
     stored shape; findings are computed from this shape,
@@ -10648,12 +10602,6 @@ def _avatar_package_evaluate(d):
     return final, waived, complete, used_present
 
 
-def _avatar_package_findings(d):
-    """Final findings for an avatar-package dict (plan/check
-    shape)."""
-    return _avatar_package_evaluate(d)[0]
-
-
 def _avatar_package_normalise(d):
     """Normalise a raw avatar-package dict into the plan's
     stored shape; findings are computed from this shape,
@@ -11191,12 +11139,6 @@ def _viseme_track_evaluate(d):
     accepted = accepted if isinstance(accepted, list) else []
     final, waived = _viseme_track_apply_accepted(raw, accepted)
     return final, waived, complete, used_present
-
-
-def _viseme_track_findings(d):
-    """Final findings for a viseme-track dict (plan/check
-    shape)."""
-    return _viseme_track_evaluate(d)[0]
 
 
 def _viseme_track_normalise(d):
@@ -11777,12 +11719,6 @@ def _project_bible_evaluate(d):
     return final, waived, complete, resumable
 
 
-def _project_bible_findings(d):
-    """Final findings for a project-bible dict (plan/check
-    shape)."""
-    return _project_bible_evaluate(d)[0]
-
-
 def _project_bible_normalise(d):
     """Normalise a raw project-bible dict into the plan's
     stored shape; findings are computed from this shape,
@@ -12333,12 +12269,6 @@ def _audio_health_evaluate(d):
     return final, waived, complete, bounce_ok
 
 
-def _audio_health_findings(d):
-    """Final findings for an audio-health dict (plan/check
-    shape)."""
-    return _audio_health_evaluate(d)[0]
-
-
 def _audio_health_normalise(d):
     """Normalise a raw audio-health dict into the plan's stored
     shape; findings are computed from this shape, never from
@@ -12886,12 +12816,6 @@ def _word_alignment_evaluate(d):
     accepted = accepted if isinstance(accepted, list) else []
     final, waived = _word_alignment_apply_accepted(raw, accepted)
     return final, waived, complete, coverage_ok, mean_conf
-
-
-def _word_alignment_findings(d):
-    """Final findings for a word-alignment dict (plan/check
-    shape)."""
-    return _word_alignment_evaluate(d)[0]
 
 
 def _word_alignment_normalise(d):
@@ -13497,10 +13421,6 @@ def _loudnorm_job_evaluate(d):
         predicted
 
 
-def _loudnorm_job_findings(d):
-    return _loudnorm_job_evaluate(d)[0]
-
-
 def _loudnorm_job_normalise(d):
     """Normalise a raw loudnorm-job dict into the plan's
     stored shape; findings are computed from this shape."""
@@ -13971,10 +13891,6 @@ def _tiled_upscale_evaluate(d):
     accepted = accepted if isinstance(accepted, list) else []
     final, waived = _tiled_upscale_apply_accepted(raw, accepted)
     return final, waived, complete, verified, tiles, out
-
-
-def _tiled_upscale_findings(d):
-    return _tiled_upscale_evaluate(d)[0]
 
 
 def _tiled_upscale_normalise(d):
@@ -40633,6 +40549,415 @@ def cohere_coverage():
                          "pinned"}]}
 
 
+# --- dead-code audit gate (audit run, from scratch) -------------
+# Every 6th dev run is an audit/refactor run. This run found 18
+# private ``_*_findings`` wrappers in this module that nothing
+# called (61 lines, left behind when gates moved to calling
+# their ``_*_evaluate`` directly) and deleted them. The gate
+# below makes that class of rot machine-checkable so it cannot
+# silently return: a private top-level function whose name
+# occurs nowhere else in its module (and in no declared
+# external text) is dead; a top-level name defined twice is
+# shadowing. Public functions are API and never counted dead.
+# Conservative by construction: a name mentioned in a string or
+# docstring counts as referenced, so the gate under-reports
+# rather than accusing live code. Model only, no external
+# analyser copied or required.
+DEADCODE_GUARANTEES = (
+    ("declared", "film and module declared; source text "
+     "supplied, never read from disk by the gate"),
+    ("parsed", "source parsed with ast; syntax errors "
+     "surfaced, never guessed around"),
+    ("private", "only private top-level functions judged; "
+     "public API never counted dead"),
+    ("referenced", "a name in any string/docstring/external "
+     "text counts as referenced (conservative)"),
+    ("duplicates", "top-level names defined twice surfaced "
+     "as shadowing"),
+    ("output", "audit re-derived, source sha pinned, done"),
+)
+DEADCODE_STATUSES = ("completed", "failed")
+DEADCODE_MIN_DEFS = 3
+DEADCODE_MAX_DEFS = 5000
+DEADCODE_MAX_SOURCE_CHARS = 4000000
+
+
+def dead_code_audit(source, module="film_check",
+                    external_texts=(), allow=()):
+    """Audit Python *source* text for dead private code.
+
+    Returns facts: top-level/private def counts, dead private
+    functions (name, line span, lines) whose identifier occurs
+    nowhere else in the source or *external_texts*, allowed
+    dead names (declared in *allow*, reported apart), stale
+    allow entries, duplicate top-level definitions, and the
+    source sha256. Raises ValueError on bad input/syntax."""
+    import ast as _ast
+    import hashlib as _hashlib
+    import re as _re
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError("source must be non-empty text")
+    if len(source) > DEADCODE_MAX_SOURCE_CHARS:
+        raise ValueError("source over budget: %d chars"
+                         % len(source))
+    if not isinstance(module, str) or not module.strip():
+        raise ValueError("module must be declared")
+    external_texts = tuple(external_texts or ())
+    allow = tuple(allow or ())
+    for text in external_texts:
+        if not isinstance(text, str):
+            raise ValueError("external_texts must be text")
+    for name in allow:
+        if not isinstance(name, str) or not name:
+            raise ValueError("allow entries must be names")
+    try:
+        tree = _ast.parse(source)
+    except SyntaxError as exc:
+        raise ValueError("source does not parse: %s" % exc)
+    defs = [n for n in tree.body
+            if isinstance(n, (_ast.FunctionDef,
+                              _ast.AsyncFunctionDef))]
+    if len(defs) > DEADCODE_MAX_DEFS:
+        raise ValueError("too many defs: %d" % len(defs))
+    counts = {}
+    for token in _re.findall(r"[A-Za-z_][A-Za-z0-9_]*",
+                             source):
+        counts[token] = counts.get(token, 0) + 1
+    for text in external_texts:
+        for token in _re.findall(r"[A-Za-z_][A-Za-z0-9_]*",
+                                 text):
+            counts[token] = counts.get(token, 0) + 1
+    seen = {}
+    duplicates = []
+    for node in defs:
+        if node.name in seen:
+            duplicates.append(
+                {"name": node.name,
+                 "first_line": seen[node.name],
+                 "line": node.lineno})
+        else:
+            seen[node.name] = node.lineno
+    dead, allowed_dead = [], []
+    private = 0
+    for node in defs:
+        name = node.name
+        if not name.startswith("_") \
+                or name.startswith("__"):
+            continue
+        private += 1
+        if counts.get(name, 0) > 1:
+            continue
+        entry = {"name": name, "line": node.lineno,
+                 "end_line": node.end_lineno,
+                 "lines": node.end_lineno - node.lineno + 1}
+        if name in allow:
+            allowed_dead.append(entry)
+        else:
+            dead.append(entry)
+    dead_names = {e["name"] for e in dead + allowed_dead}
+    stale_allow = sorted(set(allow) - dead_names)
+    return {
+        "module": module,
+        "source_chars": len(source),
+        "source_lines": source.count("\n") + 1,
+        "top_level_defs": len(defs),
+        "private_defs": private,
+        "dead": dead,
+        "dead_count": len(dead),
+        "dead_lines": sum(e["lines"] for e in dead),
+        "allowed_dead": allowed_dead,
+        "stale_allow": stale_allow,
+        "duplicates": duplicates,
+        "duplicate_count": len(duplicates),
+        "sha256": _hashlib.sha256(
+            source.encode("utf-8")).hexdigest(),
+    }
+
+
+def deadcode_png_bytes(source, **kwargs):
+    """Audit sheet: def counts, dead/duplicate verdict."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    audit = dead_code_audit(source, **kwargs)
+    width, height = 960, 420
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((40, 12),
+              "deadcode audit: %s, %d top-level def(s), "
+              "%d private" % (audit["module"],
+                              audit["top_level_defs"],
+                              audit["private_defs"]),
+              fill=(235, 235, 240))
+    clean = audit["dead_count"] == 0 \
+        and audit["duplicate_count"] == 0
+    draw.rectangle([40, 70, width - 40, 130],
+                   fill=(90, 200, 140) if clean
+                   else (220, 90, 90))
+    draw.text((56, 92),
+              "CLEAN - no dead private code, no shadowing"
+              if clean else
+              "DEAD %d (%d lines), DUPLICATES %d"
+              % (audit["dead_count"], audit["dead_lines"],
+                 audit["duplicate_count"]),
+              fill=(16, 16, 20))
+    y = 160
+    for entry in audit["dead"][:8]:
+        draw.text((40, y), "dead %s (line %d, %d lines)"
+                  % (entry["name"], entry["line"],
+                     entry["lines"]),
+                  fill=(230, 180, 80))
+        y += 26
+    draw.text((40, height - 44),
+              "%d source line(s), sha256 %s"
+              % (audit["source_lines"],
+                 audit["sha256"][:16]),
+              fill=(180, 180, 195))
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _deadcode_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint,
+            guarantee="declared"):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else None
+    if not isinstance(film, dict) \
+            or not str(film.get("name") or "").strip():
+        add("deadcode-film-undeclared", "error",
+            "film name not declared",
+            "declare film {name}")
+    module = d.get("module")
+    if not isinstance(module, str) or not module.strip():
+        add("deadcode-module-undeclared", "error",
+            "module not declared", "declare the module name")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = dead_code_audit(
+            d.get("source_text"), module=module or "module",
+            external_texts=d.get("external_texts") or (),
+            allow=d.get("allow") or ())
+    except (ValueError, TypeError) as exc:
+        add("deadcode-invalid-input", "error", str(exc),
+            "supply parseable Python source text")
+        proof = None
+    if proof is not None:
+        facts = {k: proof[k] for k in (
+            "module", "source_lines", "top_level_defs",
+            "private_defs", "dead_count", "dead_lines",
+            "duplicate_count", "sha256")}
+        if proof["top_level_defs"] < DEADCODE_MIN_DEFS:
+            add("deadcode-too-few-defs", "error",
+                "only %d top-level def(s)"
+                % proof["top_level_defs"],
+                "audit a real module, not a fragment")
+        if proof["dead_count"]:
+            add("deadcode-dead-private", "error",
+                "dead private function(s): %s"
+                % ", ".join(e["name"]
+                            for e in proof["dead"][:8]),
+                "delete them or wire them in; declare "
+                "allow only with a reason")
+        if proof["duplicate_count"]:
+            add("deadcode-duplicate-defs", "error",
+                "top-level name(s) defined twice: %s"
+                % ", ".join(e["name"]
+                            for e in proof["duplicates"][:8]),
+                "keep one definition; the later shadows "
+                "the earlier")
+        if proof["allowed_dead"]:
+            add("deadcode-allowed-dead", "warning",
+                "allowed dead function(s): %s"
+                % ", ".join(e["name"]
+                            for e in proof["allowed_dead"]),
+                "delete when the reason expires")
+        if proof["stale_allow"]:
+            add("deadcode-stale-allow", "warning",
+                "allow entr(ies) not dead: %s"
+                % ", ".join(proof["stale_allow"]),
+                "prune the allow list")
+        if complete:
+            if rendered != proof:
+                add("deadcode-rendered-mismatch", "error",
+                    "rendered audit differs from "
+                    "dead_code_audit output",
+                    "ship dead_code_audit(...) verbatim")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in DEADCODE_STATUSES:
+        add("deadcode-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed")
+    elif status == "failed":
+        add("deadcode-output-failed", "error",
+            "audit run marked failed",
+            "re-run the audit; do not ship a failed audit")
+    return findings, complete, verified, facts
+
+
+def _deadcode_apply_accepted(raw, accepted):
+    final, waived = [], []
+    known = {f["code"] for f in raw}
+    accepted_codes = set()
+    for entry in accepted or []:
+        if not isinstance(entry, dict) \
+                or not str(entry.get("reason") or "").strip():
+            final.append({
+                "code": "deadcode-accept-no-reason",
+                "severity": "error",
+                "message": "accepted finding without a "
+                           "reason",
+                "hint": "give a reason for every waiver",
+                "guarantee": "accepted"})
+            continue
+        code = entry.get("code")
+        if code not in known:
+            final.append({
+                "code": "deadcode-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted unknown code %r"
+                           % (code,),
+                "hint": "waive only findings that exist",
+                "guarantee": "accepted"})
+            continue
+        accepted_codes.add(code)
+    waived = sorted(accepted_codes)
+    final.extend(f for f in raw
+                 if f["code"] not in accepted_codes)
+    return final, waived
+
+
+def _deadcode_evaluate(d):
+    raw, complete, verified, facts = \
+        _deadcode_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _deadcode_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _deadcode_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("deadcode bundle must be a dict")
+    return {"film": d.get("film"),
+            "module": d.get("module"),
+            "source_text": d.get("source_text"),
+            "external_texts": list(
+                d.get("external_texts") or ()),
+            "allow": list(d.get("allow") or ()),
+            "rendered": d.get("rendered"),
+            "status": d.get("status", "completed"),
+            "accepted": d.get("accepted") or []}
+
+
+def deadcode_plan(d):
+    """Plan the dead-code audit gate. ``d`` is {"film":
+    {"name"}, "module", "source_text", "external_texts",
+    "allow", "rendered": <dead_code_audit output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification (audit + sha re-derived)."""
+    normalised = _deadcode_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _deadcode_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "deadcode", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "deadcode_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "deadcode_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def deadcode_check(plan):
+    """Validate a :func:`deadcode_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "deadcode":
+        raise ValueError("not a deadcode_plan dict")
+    findings, waived, complete, verified, facts = \
+        _deadcode_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "deadcode_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "deadcode_verified": verified,
+            "facts": facts,
+            "coverage": deadcode_coverage()}
+
+
+def deadcode_report(plan):
+    """Gate result + per-code counts for one job."""
+    result = deadcode_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = deadcode_text(plan)
+    return result
+
+
+def deadcode_text(plan):
+    """One-line summary + one line per finding."""
+    result = deadcode_check(plan)
+    lines = ["deadcode: %d error(s), %d warning(s), "
+             "deadcode_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["deadcode_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def deadcode_coverage():
+    """The six deadcode guarantees, all enforced, plus honest
+    pipeline coverage: dead_code_audit really parses the
+    source and counts references; dynamic dispatch through
+    computed names stays invisible, which is why string and
+    docstring mentions count as references."""
+    return {"total": len(DEADCODE_GUARANTEES),
+            "enforced": len(DEADCODE_GUARANTEES),
+            "guarantees": [g[0] for g in DEADCODE_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, module, source declared"},
+                {"stage": "parsed", "status": "covered",
+                 "note": "ast parse, syntax surfaced"},
+                {"stage": "private", "status": "covered",
+                 "note": "public API never judged"},
+                {"stage": "referenced", "status": "covered",
+                 "note": "strings/externals count, "
+                         "conservative"},
+                {"stage": "duplicates", "status": "covered",
+                 "note": "shadowing surfaced"},
+                {"stage": "output", "status": "covered",
+                 "note": "audit re-derived, sha pinned"}]}
+
+
 
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
@@ -40698,7 +41023,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      snapwords=None, pgrid=None,
                      subalign=None,
                      phonepost=None, g2p=None, ctc=None,
-                     jais=None, cohere=None):
+                     jais=None, cohere=None, deadcode=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -42408,6 +42733,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if deadcode is not None:
+        bundle = deadcode
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "deadcode must be a dict with a plan")
+        for finding in deadcode_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "deadcode", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -42477,7 +42815,8 @@ def check_report(board, layers=(), shot_tests=None,
                  snapwords=None, pgrid=None,
                  subalign=None,
                  phonepost=None, g2p=None, ctc=None,
-                 jais=None, cohere=None) -> dict:
+                 jais=None, cohere=None,
+                 deadcode=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -42575,7 +42914,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 subalign=subalign,
                                 phonepost=phonepost,
                                 g2p=g2p, ctc=ctc, jais=jais,
-                                cohere=cohere)
+                                cohere=cohere,
+                                deadcode=deadcode)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
