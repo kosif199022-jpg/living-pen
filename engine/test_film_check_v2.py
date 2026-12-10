@@ -6377,6 +6377,319 @@ def test_viseme_track_rejects_non_bundle():
             viseme_track={"plan": {"kind": "nope"}})
 
 
+def _project_bible_good():
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "stages": [{"stage": s, "status": st} for s, st in [
+            ("discovery", "done"), ("screenplay", "done"),
+            ("visual_bible", "done"), ("storyboard", "done"),
+            ("sound", "in_progress"), ("setup", "pending"),
+            ("generate", "pending"), ("review", "pending"),
+            ("deliver", "pending")]],
+        "approvals": [{"stage": s, "approved": True, "revision": 1}
+                      for s in ("screenplay", "visual_bible",
+                                "storyboard")],
+        "bible": {
+            "characters": [
+                {"name": "girl",
+                 "anchor": "long brown braid, burgundy coat, "
+                 "red boots"},
+                {"name": "boy",
+                 "anchor": "curly brown hair, black glasses, "
+                 "maroon scarf, grey coat"}],
+            "locations": [
+                {"name": "home",
+                 "anchor": "the girl's room, morning light"},
+                {"name": "mosque",
+                 "anchor": "mosque courtyard at dawn"}],
+            "shots": [
+                {"id": "S01", "character": "girl",
+                 "location": "home"},
+                {"id": "S02", "character": "boy",
+                 "location": "mosque"},
+                {"id": "S03", "character": "girl",
+                 "location": "home"}],
+            "continuity": [
+                {"shot": "S01",
+                 "decision": "the braid stays over the right "
+                 "shoulder in every shot"}],
+            "issues": [
+                {"text": "check the mosque minaret against "
+                 "the reference",
+                 "shot": "S02", "open": True}],
+            "next_step": "approve the sound direction, then "
+            "set up the generator"},
+        "checkpoint": {
+            "text": "dua-reel-v3 — screenplay rev 1, Visual "
+            "Bible rev 1, storyboard rev 1 approved; next: "
+            "sound direction",
+            "copies": True},
+        "accepted": []}
+
+
+def _project_bible_bad():
+    d = _project_bible_good()
+    d["film"] = {"name": ""}
+    stages = [dict(s) for s in d["stages"]
+              if s["stage"] != "sound"]
+    stages[6], stages[7] = stages[7], stages[6]
+    stages.append({"stage": "colour", "status": "done"})
+    stages.append({"stage": "discovery", "status": "done"})
+    d["stages"] = [{"stage": s["stage"], "status": "done"}
+                   for s in stages]
+    d["approvals"] = [a for a in d["approvals"]
+                      if a["stage"] != "screenplay"]
+    d["bible"]["characters"][1]["anchor"] = ""
+    d["bible"]["shots"][2]["character"] = "elder"
+    d["bible"]["shots"].append(
+        {"id": "S02", "character": "boy",
+         "location": "mosque"})
+    d["bible"]["continuity"] = [
+        {"shot": "S09",
+         "decision": "the braid stays over the right "
+         "shoulder"}]
+    d["checkpoint"] = {"text": "", "copies": False}
+    return d
+
+
+def test_project_bible_good_ready():
+    from film_check import (project_bible_check,
+                            project_bible_coverage,
+                            project_bible_plan,
+                            project_bible_report,
+                            project_bible_text)
+    plan = project_bible_plan(_project_bible_good())
+    result = project_bible_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["ok"] is True
+    assert result["project_bible_ready"] is True
+    assert result["complete"] is True
+    assert result["resumable"] is True
+    assert project_bible_coverage()["total"] == 6
+    report = project_bible_report(plan)
+    assert report["project_bible_ready"] is True
+    assert report["by_code"] == {}
+    assert "project_bible_ready=True" in \
+        project_bible_text(plan)
+
+
+def test_project_bible_bad_blocks_twelve_errors():
+    from film_check import (project_bible_check,
+                            project_bible_plan)
+    plan = project_bible_plan(_project_bible_bad())
+    result = project_bible_check(plan)
+    assert result["errors"] == 12
+    assert result["warnings"] == 1
+    assert result["ok"] is False
+    assert result["project_bible_ready"] is False
+    assert result["complete"] is False
+    assert result["resumable"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "project-bible-no-film",
+        "project-bible-missing-stage",
+        "project-bible-stage-order",
+        "project-bible-unknown-stage",
+        "project-bible-duplicate-stage",
+        "project-bible-no-approval",
+        "project-bible-generate-before-approval",
+        "project-bible-anchor-missing",
+        "project-bible-shot-unknown-character",
+        "project-bible-duplicate-shot",
+        "project-bible-continuity-unknown-shot",
+        "project-bible-no-checkpoint",
+        "project-bible-checkpoint-not-copyable"}
+
+
+def test_project_bible_warn_ships_ready():
+    from film_check import (project_bible_check,
+                            project_bible_plan)
+    d = _project_bible_good()
+    d["bible"]["locations"][0]["anchor"] = "at home"
+    d["bible"]["issues"][0]["shot"] = None
+    result = project_bible_check(project_bible_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    assert result["ok"] is True
+    assert result["project_bible_ready"] is True
+    assert [f["code"] for f in result["findings"]] == [
+        "project-bible-anchor-stub",
+        "project-bible-issue-no-shot"]
+
+
+def test_project_bible_missing_stage_blocks():
+    from film_check import (project_bible_check,
+                            project_bible_plan)
+    d = _project_bible_good()
+    d["stages"] = [s for s in d["stages"]
+                   if s["stage"] != "sound"]
+    result = project_bible_check(project_bible_plan(d))
+    assert result["errors"] == 1
+    assert result["project_bible_ready"] is False
+    assert result["complete"] is False
+    assert [f["code"] for f in result["findings"]] == [
+        "project-bible-missing-stage"]
+
+
+def test_project_bible_stage_order_blocks():
+    from film_check import (project_bible_check,
+                            project_bible_plan)
+    d = _project_bible_good()
+    d["stages"][7], d["stages"][8] = \
+        d["stages"][8], d["stages"][7]
+    result = project_bible_check(project_bible_plan(d))
+    assert result["errors"] == 1
+    assert result["project_bible_ready"] is False
+    assert result["complete"] is False
+    assert [f["code"] for f in result["findings"]] == [
+        "project-bible-stage-order"]
+
+
+def test_project_bible_no_approval_blocks():
+    from film_check import (project_bible_check,
+                            project_bible_plan)
+    d = _project_bible_good()
+    d["approvals"] = [a for a in d["approvals"]
+                      if a["stage"] != "screenplay"]
+    result = project_bible_check(project_bible_plan(d))
+    assert result["errors"] == 1
+    assert result["project_bible_ready"] is False
+    assert [f["code"] for f in result["findings"]] == [
+        "project-bible-no-approval"]
+
+
+def test_project_bible_bulk_approval_blocks():
+    from film_check import (project_bible_check,
+                            project_bible_plan)
+    d = _project_bible_good()
+    d["approvals"] = [{"stage": ["screenplay", "visual_bible",
+                                 "storyboard"],
+                       "approved": True, "revision": 1}]
+    result = project_bible_check(project_bible_plan(d))
+    assert result["errors"] == 4
+    assert result["project_bible_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "project-bible-bulk-approval",
+        "project-bible-no-approval"}
+    assert sum(1 for f in result["findings"]
+               if f["code"] == "project-bible-no-approval") == 3
+
+
+def test_project_bible_generate_before_approval_blocks():
+    from film_check import (project_bible_check,
+                            project_bible_plan)
+    d = _project_bible_good()
+    d["approvals"] = [a for a in d["approvals"]
+                      if a["stage"] != "screenplay"]
+    for s in d["stages"]:
+        if s["stage"] == "generate":
+            s["status"] = "done"
+    result = project_bible_check(project_bible_plan(d))
+    assert result["errors"] == 2
+    assert result["project_bible_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "project-bible-no-approval",
+        "project-bible-generate-before-approval"}
+
+
+def test_project_bible_anchor_missing_blocks():
+    from film_check import (project_bible_check,
+                            project_bible_plan)
+    d = _project_bible_good()
+    d["bible"]["characters"][1]["anchor"] = ""
+    result = project_bible_check(project_bible_plan(d))
+    assert result["errors"] == 1
+    assert result["project_bible_ready"] is False
+    assert result["complete"] is True
+    assert [f["code"] for f in result["findings"]] == [
+        "project-bible-anchor-missing"]
+
+
+def test_project_bible_duplicate_shot_blocks():
+    from film_check import (project_bible_check,
+                            project_bible_plan)
+    d = _project_bible_good()
+    d["bible"]["shots"].append(
+        {"id": "S02", "character": "boy",
+         "location": "mosque"})
+    result = project_bible_check(project_bible_plan(d))
+    assert result["errors"] == 1
+    assert result["project_bible_ready"] is False
+    assert [f["code"] for f in result["findings"]] == [
+        "project-bible-duplicate-shot"]
+
+
+def test_project_bible_no_checkpoint_blocks():
+    from film_check import (project_bible_check,
+                            project_bible_plan)
+    d = _project_bible_good()
+    d["checkpoint"] = {"text": "", "copies": False}
+    d["bible"]["next_step"] = ""
+    result = project_bible_check(project_bible_plan(d))
+    assert result["errors"] == 2
+    assert result["warnings"] == 1
+    assert result["project_bible_ready"] is False
+    assert result["complete"] is False
+    assert result["resumable"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "project-bible-no-checkpoint",
+        "project-bible-no-next-step",
+        "project-bible-checkpoint-not-copyable"}
+
+
+def test_project_bible_acceptance_waives_but_completeness_gates_ready():
+    from film_check import (project_bible_check,
+                            project_bible_plan)
+    d = _project_bible_good()
+    d["bible"]["shots"][0]["location"] = "nowhere"
+    d["accepted"] = [{
+        "code": "project-bible-shot-unknown-location",
+        "reason": "S01 is shot on a set the Bible has not "
+        "anchored yet — the location pass is next"}]
+    result = project_bible_check(project_bible_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == [
+        "project-bible-shot-unknown-location"]
+    assert result["project_bible_ready"] is True
+    # Acceptance waives the error but never completeness: a
+    # Bible with no checkpoint text is not ready even with
+    # the finding waived.
+    d = _project_bible_good()
+    d["checkpoint"] = {"text": "", "copies": True}
+    d["accepted"] = [{
+        "code": "project-bible-no-checkpoint",
+        "reason": "the checkpoint is written down in the "
+        "chat, not in the Bible, for this one film"}]
+    result = project_bible_check(project_bible_plan(d))
+    assert result["errors"] == 0
+    assert result["waived"] == ["project-bible-no-checkpoint"]
+    assert result["project_bible_ready"] is False
+    assert result["complete"] is False
+
+
+def test_project_bible_wired_good_passes_bad_blocks():
+    from film_check import project_bible_plan
+    plan = project_bible_plan(_project_bible_good())
+    report = check_report(_rel_board(),
+                          project_bible={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = project_bible_plan(_project_bible_bad())
+    report = check_report(_rel_board(),
+                          project_bible={"plan": bad})
+    assert not report["passed"] and report["errors"] == 12
+    assert all(f["rule"] == "project_bible"
+               for f in report["findings"])
+
+
+def test_project_bible_rejects_non_bundle():
+    _raises(ValueError, "must be a dict with a plan",
+            check_report, _rel_board(),
+            project_bible={"stages": []})
+    _raises(ValueError, "not a project_bible_plan dict",
+            check_report, _rel_board(),
+            project_bible={"plan": {"kind": "nope"}})
+
+
 def _avatar_package_good():
     from film_check import AVATAR_PACKAGE_EXPRESSIONS
     return {
