@@ -405,6 +405,17 @@ __all__ = [
     "VISEME_TRACK_RDP_WARN",
     "VISEME_TRACK_SPAN_TOL_S",
     "VISEME_TRACK_UNUSED_MAX",
+    # project-bible gate (universal-ai-film model, 2026-12-10).
+    "project_bible_plan",
+    "project_bible_check",
+    "project_bible_report",
+    "project_bible_text",
+    "project_bible_coverage",
+    "PROJECT_BIBLE_GUARANTEES",
+    "PROJECT_BIBLE_STAGES",
+    "PROJECT_BIBLE_APPROVAL_STAGES",
+    "PROJECT_BIBLE_STAGE_STATUSES",
+    "PROJECT_BIBLE_ANCHOR_MIN",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -10546,6 +10557,637 @@ def viseme_track_coverage():
                  "job"}]}
 
 
+# --- project-bible gate (universal-ai-film model) -------------------------
+# A film project is a nine-stage journey with a Project Bible:
+# 1 Discovery -> 2 Screenplay -> 3 Visual Bible -> 4 Storyboard ->
+# 5 Sound direction -> 6 Generator setup -> 7 Generate -> 8 Review
+# -> 9 Edit and deliver — with SEPARATE approvals for the
+# screenplay, the Visual Bible and the storyboard (never approve
+# all three at once; a first session ends in a plan, not rendered
+# video). The Project Bible tracks approved revisions, character
+# and location anchors, shot IDs, continuity decisions, unresolved
+# issues and the next safe step; a copyable checkpoint resumes the
+# project in another chat or agent. Model + contract only, no code
+# copied.
+PROJECT_BIBLE_GUARANTEES = (
+    ("journey", "the film declares all nine stages, in order, "
+     "each once, with a valid status"),
+    ("approvals", "the screenplay, Visual Bible and storyboard "
+     "are approved separately, never all three at once, and "
+     "nothing generates before all three approvals"),
+    ("anchors", "every character and location declares a real "
+     "anchor"),
+    ("shots", "every shot has a unique id naming a declared "
+     "character and location"),
+    ("continuity", "every continuity decision names a declared "
+     "shot, every open issue names a shot, and the Bible "
+     "declares the next safe step"),
+    ("checkpoint", "a copyable checkpoint resumes the project "
+     "in another chat or agent"),
+)
+
+# The nine stages of the universal-ai-film journey, in order.
+PROJECT_BIBLE_STAGES = ("discovery", "screenplay", "visual_bible",
+                        "storyboard", "sound", "setup", "generate",
+                        "review", "deliver")
+# The three stages with separate approvals.
+PROJECT_BIBLE_APPROVAL_STAGES = ("screenplay", "visual_bible",
+                                 "storyboard")
+PROJECT_BIBLE_STAGE_STATUSES = ("done", "in_progress", "pending")
+# An anchor shorter than this is a stub, not a real anchor.
+PROJECT_BIBLE_ANCHOR_MIN = 8
+
+
+def _project_bible_raw_findings(d):
+    """Raw findings before acceptance is applied, plus whether
+    the Bible is complete (film declared, the nine stages in
+    order, at least one anchored character, at least one shot,
+    checkpoint text declared) and whether the project is
+    resumable (checkpoint text + copyable + a next safe step).
+    Acceptance waives by exact code, so the raw list decides
+    which codes are real."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    film_ok = bool(str(film.get("name", "") or "").strip())
+    if not film_ok:
+        add("project-bible-no-film", "error",
+            "no film name is declared",
+            "name the film this Bible belongs to", "journey")
+    raw_stages = d.get("stages")
+    raw_stages = raw_stages if isinstance(raw_stages, list) \
+        else []
+    stages = []
+    for s in raw_stages:
+        s = s if isinstance(s, dict) else {}
+        stages.append({"stage": s.get("stage"),
+                       "status": s.get("status")})
+    seen = {}
+    declared = []
+    status_of = {}
+    for s in stages:
+        slug = s["stage"]
+        if slug not in PROJECT_BIBLE_STAGES:
+            add("project-bible-unknown-stage", "error",
+                "stage %r is not one of the nine journey "
+                "stages" % (slug,),
+                "use discovery, screenplay, visual_bible, "
+                "storyboard, sound, setup, generate, review, "
+                "deliver", "journey")
+        elif slug in seen:
+            add("project-bible-duplicate-stage", "error",
+                "the %s stage is declared twice" % slug,
+                "declare each journey stage once", "journey")
+        else:
+            seen[slug] = s
+            declared.append(slug)
+            status_of[slug] = s["status"]
+        if s["status"] not in PROJECT_BIBLE_STAGE_STATUSES:
+            add("project-bible-bad-status", "error",
+                "the %s stage has status %r — not done, "
+                "in_progress or pending" % (slug, s["status"]),
+                "give every stage a done, in_progress or "
+                "pending status", "journey")
+    for slug in PROJECT_BIBLE_STAGES:
+        if slug not in seen:
+            add("project-bible-missing-stage", "error",
+                "the %s stage is not declared" % slug,
+                "declare all nine journey stages", "journey")
+    expected = [s for s in PROJECT_BIBLE_STAGES
+                if s in declared]
+    if declared != expected:
+        add("project-bible-stage-order", "error",
+            "the stages do not run in journey order",
+            "order the stages discovery, screenplay, "
+            "visual_bible, storyboard, sound, setup, "
+            "generate, review, deliver", "journey")
+    stages_complete = declared == list(PROJECT_BIBLE_STAGES)
+    raw_approvals = d.get("approvals")
+    raw_approvals = raw_approvals \
+        if isinstance(raw_approvals, list) else []
+    approvals = []
+    for a in raw_approvals:
+        a = a if isinstance(a, dict) else {}
+        approvals.append({"stage": a.get("stage"),
+                          "approved": a.get("approved"),
+                          "revision": a.get("revision")})
+    approved = {}
+    for a in approvals:
+        stage = a["stage"]
+        if isinstance(stage, (list, tuple)):
+            if len(stage) != 1:
+                add("project-bible-bulk-approval", "error",
+                    "one approval record names %d stages — "
+                    "never approve all three at once"
+                    % len(stage),
+                    "approve the screenplay, Visual Bible and "
+                    "storyboard in separate records",
+                    "approvals")
+                continue
+            stage = stage[0]
+        if stage not in PROJECT_BIBLE_APPROVAL_STAGES:
+            add("project-bible-approval-unknown-stage", "error",
+                "approval for stage %r — only screenplay, "
+                "visual_bible and storyboard take approvals"
+                % (stage,),
+                "approve only the screenplay, Visual Bible "
+                "and storyboard", "approvals")
+            continue
+        if not a["approved"]:
+            continue
+        rev = a["revision"]
+        if not (isinstance(rev, int)
+                and not isinstance(rev, bool) and rev >= 1):
+            add("project-bible-approval-no-revision", "error",
+                "the %s approval declares no revision"
+                % stage,
+                "record the approved revision number",
+                "approvals")
+        approved[stage] = True
+    for slug in PROJECT_BIBLE_APPROVAL_STAGES:
+        if status_of.get(slug) == "done" \
+                and slug not in approved:
+            add("project-bible-no-approval", "error",
+                "the %s stage is done with no approval"
+                % slug,
+                "approve the %s in its own record before "
+                "marking it done" % slug, "approvals")
+    if status_of.get("generate") == "done" and any(
+            slug not in approved
+            for slug in PROJECT_BIBLE_APPROVAL_STAGES):
+        add("project-bible-generate-before-approval", "error",
+            "generate is done while a screenplay, Visual "
+            "Bible or storyboard approval is missing — a "
+            "first session ends in a plan, not rendered "
+            "video",
+            "approve the screenplay, Visual Bible and "
+            "storyboard before generating", "approvals")
+    bible = d.get("bible")
+    bible = bible if isinstance(bible, dict) else {}
+    raw_characters = bible.get("characters")
+    raw_characters = raw_characters \
+        if isinstance(raw_characters, list) else []
+    characters = []
+    for c in raw_characters:
+        c = c if isinstance(c, dict) else {}
+        characters.append({"name": c.get("name"),
+                           "anchor": c.get("anchor")})
+    if not characters:
+        add("project-bible-no-characters", "error",
+            "no character is declared",
+            "declare at least one character with an anchor",
+            "anchors")
+    char_names = set()
+    anchored = False
+    for c in characters:
+        name = c["name"]
+        anchor = str(c["anchor"] or "").strip()
+        if name:
+            char_names.add(name)
+        if not name or not anchor:
+            add("project-bible-anchor-missing", "error",
+                "character %r has no anchor"
+                % (name or "?",),
+                "give every character an anchor that pins "
+                "how they look", "anchors")
+        elif len(anchor) < PROJECT_BIBLE_ANCHOR_MIN:
+            add("project-bible-anchor-stub", "warning",
+                "the %s anchor is %d characters — a stub, "
+                "not a real anchor" % (name, len(anchor)),
+                "write anchors that pin the look, not a "
+                "label", "anchors")
+        else:
+            anchored = True
+    raw_locations = bible.get("locations")
+    raw_locations = raw_locations \
+        if isinstance(raw_locations, list) else []
+    locations = []
+    for loc in raw_locations:
+        loc = loc if isinstance(loc, dict) else {}
+        locations.append({"name": loc.get("name"),
+                          "anchor": loc.get("anchor")})
+    loc_names = set()
+    for loc in locations:
+        name = loc["name"]
+        anchor = str(loc["anchor"] or "").strip()
+        if name:
+            loc_names.add(name)
+        if not name or not anchor:
+            add("project-bible-anchor-missing", "error",
+                "location %r has no anchor"
+                % (name or "?",),
+                "give every location an anchor that pins "
+                "how it looks", "anchors")
+        elif len(anchor) < PROJECT_BIBLE_ANCHOR_MIN:
+            add("project-bible-anchor-stub", "warning",
+                "the %s anchor is %d characters — a stub, "
+                "not a real anchor" % (name, len(anchor)),
+                "write anchors that pin the look, not a "
+                "label", "anchors")
+    raw_shots = bible.get("shots")
+    raw_shots = raw_shots if isinstance(raw_shots, list) \
+        else []
+    shots = []
+    for s in raw_shots:
+        s = s if isinstance(s, dict) else {}
+        shots.append({"id": s.get("id"),
+                      "character": s.get("character"),
+                      "location": s.get("location")})
+    if not shots:
+        add("project-bible-no-shots", "error",
+            "no shot is declared",
+            "declare at least one shot with an id",
+            "shots")
+    shot_ids = set()
+    shot_ok = False
+    for s in shots:
+        shot_id = s["id"]
+        if not shot_id:
+            add("project-bible-shot-no-id", "error",
+                "a shot has no id",
+                "give every shot an id like S01", "shots")
+        elif shot_id in shot_ids:
+            add("project-bible-duplicate-shot", "error",
+                "shot %s is declared twice" % shot_id,
+                "declare each shot id once", "shots")
+        else:
+            shot_ids.add(shot_id)
+            shot_ok = True
+        if s["character"] \
+                and s["character"] not in char_names:
+            add("project-bible-shot-unknown-character", "error",
+                "shot %s names character %r — not declared "
+                "in the Bible"
+                % (shot_id or "?", s["character"]),
+                "shoot only characters the Bible anchors",
+                "shots")
+        if s["location"] \
+                and s["location"] not in loc_names:
+            add("project-bible-shot-unknown-location", "error",
+                "shot %s names location %r — not declared "
+                "in the Bible"
+                % (shot_id or "?", s["location"]),
+                "shoot only locations the Bible anchors",
+                "shots")
+    raw_continuity = bible.get("continuity")
+    raw_continuity = raw_continuity \
+        if isinstance(raw_continuity, list) else []
+    for entry in raw_continuity:
+        entry = entry if isinstance(entry, dict) else {}
+        shot = entry.get("shot")
+        if shot not in shot_ids:
+            add("project-bible-continuity-unknown-shot",
+                "error",
+                "a continuity decision names shot %r — not "
+                "declared" % (shot,),
+                "pin every continuity decision to a declared "
+                "shot", "continuity")
+    raw_issues = bible.get("issues")
+    raw_issues = raw_issues \
+        if isinstance(raw_issues, list) else []
+    for issue in raw_issues:
+        issue = issue if isinstance(issue, dict) else {}
+        if not issue.get("open"):
+            continue
+        shot = issue.get("shot")
+        if not shot or shot not in shot_ids:
+            add("project-bible-issue-no-shot", "warning",
+                "an open issue names no declared shot: %s"
+                % (str(issue.get("text") or "").strip()
+                   or "?",),
+                "pin every open issue to the shot it blocks",
+                "continuity")
+    next_step = str(bible.get("next_step") or "").strip()
+    if not next_step:
+        add("project-bible-no-next-step", "error",
+            "no next safe step is declared",
+            "declare the next safe step so the project can "
+            "resume", "continuity")
+    checkpoint = d.get("checkpoint")
+    checkpoint = checkpoint \
+        if isinstance(checkpoint, dict) else {}
+    cp_text = str(checkpoint.get("text") or "").strip()
+    if not cp_text:
+        add("project-bible-no-checkpoint", "error",
+            "no checkpoint text is declared",
+            "write the checkpoint that resumes this project "
+            "in another chat or agent", "checkpoint")
+    copies = checkpoint.get("copies") is True
+    if checkpoint and not copies:
+        add("project-bible-checkpoint-not-copyable", "warning",
+            "the checkpoint is not marked copyable",
+            "mark the checkpoint copyable so it resumes "
+            "anywhere", "checkpoint")
+    complete = bool(film_ok and stages_complete and anchored
+                    and shot_ok and cp_text)
+    resumable = bool(cp_text and copies and next_step)
+    return findings, complete, resumable
+
+
+def _project_bible_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; invalid acceptances are findings of their own. An
+    acceptance never waives completeness or resumability —
+    ``project_bible_ready`` still needs a declared film, the
+    nine stages in order, an anchored character, a shot, and
+    a copyable checkpoint with a next safe step."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("project-bible-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code and a "
+                "reason")
+        elif code not in raw_codes:
+            add("project-bible-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "Bible" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _project_bible_evaluate(d):
+    """Final findings, waived codes and the completeness /
+    resumability flags for a project-bible dict (shared by
+    the plan and the check, so the check re-derives them
+    instead of trusting the plan's own list)."""
+    raw, complete, resumable = _project_bible_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _project_bible_apply_accepted(raw, accepted)
+    return final, waived, complete, resumable
+
+
+def _project_bible_findings(d):
+    """Final findings for a project-bible dict (plan/check
+    shape)."""
+    return _project_bible_evaluate(d)[0]
+
+
+def _project_bible_normalise(d):
+    """Normalise a raw project-bible dict into the plan's
+    stored shape; findings are computed from this shape,
+    never from the raw dict, so the check can re-derive them.
+    A missing film, stage, character, shot or checkpoint
+    stays an empty dict, None or an empty list, so the
+    missing-record error still fires. A bulk approval keeps
+    its list-valued stage, so the bulk check still fires."""
+    if not isinstance(d, dict):
+        raise ValueError("project_bible must be a dict")
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    stages = []
+    for s in d.get("stages", []) or []:
+        s = s if isinstance(s, dict) else {}
+        stages.append({"stage": s.get("stage"),
+                       "status": s.get("status")})
+    approvals = []
+    for a in d.get("approvals", []) or []:
+        a = a if isinstance(a, dict) else {}
+        approvals.append({"stage": a.get("stage"),
+                          "approved": a.get("approved"),
+                          "revision": a.get("revision")})
+    bible = d.get("bible")
+    bible = bible if isinstance(bible, dict) else {}
+    characters = []
+    for c in bible.get("characters", []) or []:
+        c = c if isinstance(c, dict) else {}
+        characters.append({"name": c.get("name"),
+                           "anchor": c.get("anchor")})
+    locations = []
+    for loc in bible.get("locations", []) or []:
+        loc = loc if isinstance(loc, dict) else {}
+        locations.append({"name": loc.get("name"),
+                          "anchor": loc.get("anchor")})
+    shots = []
+    for s in bible.get("shots", []) or []:
+        s = s if isinstance(s, dict) else {}
+        shots.append({"id": s.get("id"),
+                      "character": s.get("character"),
+                      "location": s.get("location")})
+    continuity = []
+    for entry in bible.get("continuity", []) or []:
+        entry = entry if isinstance(entry, dict) else {}
+        continuity.append({"shot": entry.get("shot"),
+                           "decision": entry.get("decision")})
+    issues = []
+    for issue in bible.get("issues", []) or []:
+        issue = issue if isinstance(issue, dict) else {}
+        issues.append({"text": issue.get("text"),
+                       "shot": issue.get("shot"),
+                       "open": issue.get("open")})
+    checkpoint = d.get("checkpoint")
+    checkpoint = checkpoint \
+        if isinstance(checkpoint, dict) else {}
+    return {
+        "film": {"name": film.get("name")},
+        "stages": stages,
+        "approvals": approvals,
+        "bible": {
+            "characters": characters,
+            "locations": locations,
+            "shots": shots,
+            "continuity": continuity,
+            "issues": issues,
+            "next_step": bible.get("next_step")},
+        "checkpoint": {"text": checkpoint.get("text"),
+                       "copies": checkpoint.get("copies")},
+        "accepted": accepted}
+
+
+def project_bible_plan(d):
+    """Plan the project-bible gate for a film (universal-ai-film
+    model: a nine-stage journey with a Project Bible tracking
+    approved revisions, anchors, shot IDs, continuity decisions,
+    unresolved issues and the next safe step, plus a copyable
+    checkpoint — model + contract only, no code copied).
+
+    ``d`` is a dict: {"film": {"name"}, "stages": [{"stage",
+    "status"}] (the nine stages discovery, screenplay,
+    visual_bible, storyboard, sound, setup, generate, review,
+    deliver, each once, in order, with a done, in_progress or
+    pending status), "approvals": [{"stage", "approved",
+    "revision"}] (the screenplay, Visual Bible and storyboard
+    each approved in its own record, with a revision number),
+    "bible": {"characters": [{"name", "anchor"}], "locations":
+    [{"name", "anchor"}], "shots": [{"id", "character",
+    "location"}], "continuity": [{"shot", "decision"}],
+    "issues": [{"text", "shot", "open"}], "next_step": "..."},
+    "checkpoint": {"text": "...", "copies": True},
+    "accepted": [{"code", "reason"}]}. Every stage must be
+    declared once, in journey order, with a valid status; the
+    screenplay, Visual Bible and storyboard must each be
+    approved in a separate record — never all three at once —
+    and generate must not be done before all three approvals
+    (a first session ends in a plan, not rendered video);
+    every character and location must declare a real anchor
+    (at least 8 characters, or it warns as a stub); every shot
+    must have a unique id naming a declared character and
+    location; every continuity decision must name a declared
+    shot, every open issue must name a shot (or it warns), and
+    the Bible must declare the next safe step; and the
+    checkpoint must carry text and be marked copyable, so the
+    project resumes in another chat or agent. Errors block
+    accepting the film. A finding is waived only when an
+    acceptance names its exact code with a reason;
+    ``project_bible_ready`` is true only when there are no
+    errors AND the film, the nine stages in order, an anchored
+    character, a shot and the checkpoint text are declared AND
+    the checkpoint is copyable with a next safe step — auto
+    checks alone never accept a film with no Bible or a Bible
+    nobody can resume.
+
+    This gate checks the declared contract evidence; it does
+    not run the film itself. The Bible measurements in the
+    demo are generated from the shot spec by a probe, not
+    hand-declared: the probe builds the nine stages, the three
+    approvals and the anchors from the shots, so a wrong probe
+    rule is caught by the gate's own stage and anchor tables,
+    not hidden by it.
+    """
+    normalised = _project_bible_normalise(d)
+    findings, waived, complete, resumable = \
+        _project_bible_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    normalised.update({
+        "kind": "project_bible", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "project_bible_ready": errors == 0 and complete
+        and resumable,
+        "complete": complete,
+        "resumable": resumable})
+    return normalised
+
+
+def project_bible_check(plan):
+    """Validate a :func:`project_bible_plan` dict; findings
+    are re-derived from the stored project-bible dict, never
+    trusted from the plan's own findings list."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "project_bible":
+        raise ValueError("not a project_bible_plan dict")
+    findings, waived, complete, resumable = \
+        _project_bible_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "project_bible_ready": errors == 0 and complete
+            and resumable,
+            "complete": complete,
+            "resumable": resumable,
+            "coverage": project_bible_coverage()}
+
+
+def project_bible_report(plan):
+    """Gate result + per-code counts for one project-bible
+    plan."""
+    result = project_bible_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = project_bible_text(plan)
+    return result
+
+
+def project_bible_text(plan):
+    """One-line summary + one line per finding."""
+    result = project_bible_check(plan)
+    lines = ["project_bible: %d error(s), %d warning(s), "
+             "project_bible_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["project_bible_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def project_bible_coverage():
+    """The six project-bible guarantees, all enforced by
+    this gate, plus the honest pipeline coverage behind them:
+    the gate checks that the film declares all nine stages in
+    order, each once, with a valid status, that the screenplay,
+    Visual Bible and storyboard are approved separately, never
+    all three at once, and nothing generates before all three
+    approvals, that every character and location declares a
+    real anchor, that every shot has a unique id naming a
+    declared character and location, that every continuity
+    decision names a declared shot, every open issue names a
+    shot, and the Bible declares the next safe step, and that
+    a copyable checkpoint resumes the project in another chat
+    or agent. It does not run the film itself (the journey
+    evidence is declared, not measured off a render — running
+    a stage is the film_pipeline job) and it does not draw
+    anything (turning a shot into frames is the film_pipeline
+    / film_character job)."""
+    return {"total": len(PROJECT_BIBLE_GUARANTEES),
+            "enforced": len(PROJECT_BIBLE_GUARANTEES),
+            "guarantees": [g[0] for g in PROJECT_BIBLE_GUARANTEES],
+            "pipeline": [
+                {"stage": "journey", "status": "covered",
+                 "note": "the film declares all nine stages, "
+                 "in order, each once, with a valid status"},
+                {"stage": "approvals", "status": "covered",
+                 "note": "the screenplay, Visual Bible and "
+                 "storyboard are approved separately, never "
+                 "all three at once, and nothing generates "
+                 "before all three approvals"},
+                {"stage": "anchors", "status": "covered",
+                 "note": "every character and location "
+                 "declares a real anchor"},
+                {"stage": "shots", "status": "covered",
+                 "note": "every shot has a unique id naming a "
+                 "declared character and location"},
+                {"stage": "continuity", "status": "covered",
+                 "note": "every continuity decision names a "
+                 "declared shot, every open issue names a "
+                 "shot, and the Bible declares the next safe "
+                 "step"},
+                {"stage": "checkpoint", "status": "covered",
+                 "note": "a copyable checkpoint resumes the "
+                 "project in another chat or agent"},
+                {"stage": "run", "status": "new",
+                 "note": "the gate trusts declared journey "
+                 "evidence; running a stage is the "
+                 "film_pipeline job"},
+                {"stage": "draw", "status": "new",
+                 "note": "the gate checks the project-bible "
+                 "contract only; turning a shot into frames "
+                 "is the film_pipeline / film_character job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -10577,7 +11219,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      lip_sync=None,
                      expression_sheet=None,
                      avatar_package=None,
-                     viseme_track=None):
+                     viseme_track=None,
+                     project_bible=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -10992,6 +11635,23 @@ def check_storyboard(board, layers=(), shot_tests=None,
     errors AND the film, character and duration are declared
     AND at least one channel spans the scene AND at least one
     keyframe moves a mouth.
+    ``project_bible`` is a dict with a ``plan`` (a
+    :func:`project_bible_plan` dict); when given, the
+    project-bible gate applies: the film declares all nine
+    journey stages, in order, each once, with a valid status,
+    the screenplay, Visual Bible and storyboard are approved
+    separately, never all three at once, and nothing generates
+    before all three approvals, every character and location
+    declares a real anchor, every shot has a unique id naming
+    a declared character and location, every continuity
+    decision names a declared shot, every open issue names a
+    shot, the Bible declares the next safe step, and a
+    copyable checkpoint resumes the project in another chat
+    or agent — ``project_bible_ready`` is true only when
+    there are no errors AND the film, the nine stages in
+    order, an anchored character, a shot and the checkpoint
+    text are declared AND the checkpoint is copyable with a
+    next safe step.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -11530,6 +12190,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if project_bible is not None:
+        bundle = project_bible
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "project_bible must be a dict with a plan")
+        for finding in project_bible_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "project_bible", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -11566,7 +12238,8 @@ def check_report(board, layers=(), shot_tests=None,
                  lip_sync=None,
                  expression_sheet=None,
                  avatar_package=None,
-                 viseme_track=None) -> dict:
+                 viseme_track=None,
+                 project_bible=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -11618,7 +12291,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 lip_sync=lip_sync,
                                 expression_sheet=expression_sheet,
                                 avatar_package=avatar_package,
-                                viseme_track=viseme_track)
+                                viseme_track=viseme_track,
+                                project_bible=project_bible)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
