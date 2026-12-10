@@ -217,6 +217,12 @@ from film_check import (
     svg_export_report,
     svg_export_text,
     SVG_EXPORT_GUARANTEES,
+    texture_atlas_check,
+    texture_atlas_pack,
+    texture_atlas_plan,
+    texture_atlas_report,
+    texture_atlas_text,
+    TEXTURE_ATLAS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -8269,6 +8275,164 @@ def _draw_critic_sheet(good, bad):
     return sheet
 
 
+
+def _texture_atlas_sprites():
+    sizes = [(200, 150), (180, 180), (150, 120), (120, 200),
+             (100, 100), (90, 140), (80, 80), (140, 90),
+             (70, 70), (60, 110), (110, 60), (50, 50)]
+    names = ["crescent", "rosette", "arch", "minaret",
+             "star", "lamp", "tile", "dome", "bead",
+             "finial", "band", "dot"]
+    return [{"name": n, "width": w, "height": h}
+            for n, (w, h) in zip(names, sizes)]
+
+
+def _texture_atlas_probe():
+    """Twelve mixed-size ornament sprites packed for real by
+    texture_atlas_pack (MaxRects, padding 4, rotation on)
+    into a 512x512 atlas; occupancy measured off the sprite
+    areas. All twelve place, occupancy over 60%."""
+    sprites = _texture_atlas_sprites()
+    packed = texture_atlas_pack(sprites, 512, 512, padding=4,
+                                allow_rotate=True)
+    assert packed["unplaced"] == []
+    assert packed["occupancy"] > 0.60
+    return {"film": {"name": "dua-reel-v3"},
+            "atlas": {"name": "ornaments", "width": 512,
+                      "height": 512, "padding": 4,
+                      "allow_rotate": True,
+                      "power_of_two": True},
+            "sprites": sprites,
+            "placements": packed["placements"],
+            "measured": {"status": "completed"},
+            "accepted": []}
+
+
+def good_texture_atlas():
+    """Real MaxRects pack, 12/12 placed, occupancy 63.6%.
+    0 findings, texture_atlas_ready=True."""
+    return {"plan": texture_atlas_plan(_texture_atlas_probe())}
+
+
+def bad_texture_atlas():
+    """Seven errors: no atlas name, one sprite unplaced, a
+    size mismatch, out of bounds, an overlap, occupancy
+    mostly air, job failed. BLOCKED."""
+    sprites = [{"name": n, "width": 100, "height": 100}
+               for n in ("a", "b", "c", "d")]
+    d = {"film": {"name": "dua-reel-v3"},
+         "atlas": {"name": "", "width": 512, "height": 512,
+                   "padding": 4, "allow_rotate": False,
+                   "power_of_two": True},
+         "sprites": sprites,
+         "placements": [
+             {"name": "a", "x": 4, "y": 4, "width": 100,
+              "height": 100, "rotated": False},
+             {"name": "b", "x": 50, "y": 50, "width": 100,
+              "height": 100, "rotated": False},
+             {"name": "c", "x": 450, "y": 450, "width": 90,
+              "height": 100, "rotated": False}],
+         "measured": {"status": "failed"}, "accepted": []}
+    return {"plan": texture_atlas_plan(d)}
+
+
+def warn_texture_atlas():
+    """Two warnings, still ships: the good pack declared in
+    a 512x600 atlas — occupancy thins under 60% and the
+    atlas is not power-of-two, so ready=False."""
+    d = _texture_atlas_probe()
+    d["atlas"] = dict(d["atlas"], height=600,
+                      power_of_two=False)
+    return {"plan": texture_atlas_plan(d)}
+
+
+def _draw_texture_atlas_sheet(good, bad):
+    """Atlas rectangles drawn to scale, one checklist row
+    per guarantee, occupancy facts, then findings."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h),
+                      (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    colours = [(46, 134, 171), (242, 193, 78), (190, 90, 60),
+               (46, 160, 67), (120, 90, 180), (200, 120, 160)]
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - real MaxRects pack, SHIPS"),
+             (bad, "BAD - 7 texture-atlas errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = texture_atlas_check(plan)
+        y = 44
+        d.text((ox + 16, y),
+               _replay_clip("film: %s, atlas: %s %sx%s pad %s"
+                            % (plan["film"]["name"]
+                               or "unnamed",
+                               plan["atlas"]["name"]
+                               or "unnamed",
+                               plan["atlas"]["width"],
+                               plan["atlas"]["height"],
+                               plan["atlas"]["padding"]), 62),
+               fill=(40, 40, 40))
+        y += 28
+        scale = 240.0 / max(plan["atlas"]["width"] or 1,
+                            plan["atlas"]["height"] or 1)
+        d.rectangle([ox + 16, y,
+                     ox + 16 + plan["atlas"]["width"] * scale,
+                     y + plan["atlas"]["height"] * scale],
+                    outline=(90, 90, 90), width=2)
+        for k, p in enumerate(plan["placements"]):
+            d.rectangle(
+                [ox + 16 + p["x"] * scale, y + p["y"] * scale,
+                 ox + 16 + (p["x"] + p["width"]) * scale,
+                 y + (p["y"] + p["height"]) * scale],
+                fill=colours[k % len(colours)],
+                outline=(40, 40, 40))
+        y += int(plan["atlas"]["height"] * scale) + 14
+        failed = {f["guarantee"]
+                  for f in result["findings"]}
+        for slug, text in TEXTURE_ATLAS_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        facts = result["facts"]
+        d.text((ox + 16, y),
+               _replay_clip("occupancy %s, sprites %s, "
+                            "placed %s, POT %s"
+                            % (round(facts["occupancy"], 3)
+                               if facts["occupancy"]
+                               is not None else None,
+                               facts["sprite_count"],
+                               facts["placed_count"],
+                               facts["power_of_two"]), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "texture_atlas_ready=%s"
+               % result["texture_atlas_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small,
+                        (190, 40, 40))
+            y += 22
+        y += 4
+        d.text((ox + 16, y),
+               "%d error(s), %d warning(s) -- %s"
+               % (result["errors"], result["warnings"],
+                  "BLOCKED" if result["errors"] else "SHIPS"),
+               fill=(190, 40, 40) if result["errors"]
+               else (46, 160, 67))
+    return sheet
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -11499,6 +11663,64 @@ def main():
     svg_sheet_path = os.path.join(
         OUT_DIR, "film_svg_export_sheet.png")
     svg_sheet.save(svg_sheet_path)
+    # Section 57: the texture atlas gate (PyTexturePacker
+    # model) — twelve mixed-size sprites packed for real by
+    # texture_atlas_pack (MaxRects), occupancy measured.
+    # Bad plants seven errors; warn thins occupancy and
+    # drops power-of-two.
+    atlas_good = good_texture_atlas()
+    atlas_bad = bad_texture_atlas()
+    atlas_warn = warn_texture_atlas()
+    print(texture_atlas_text(atlas_good["plan"]))
+    print()
+    print(texture_atlas_text(atlas_bad["plan"]))
+    print()
+    print(texture_atlas_text(atlas_warn["plan"]))
+    atlas_good_result = texture_atlas_check(atlas_good["plan"])
+    assert atlas_good_result["ok"] is True
+    assert atlas_good_result["warnings"] == 0
+    assert atlas_good_result["texture_atlas_ready"] is True
+    assert atlas_good_result["complete"] is True
+    assert atlas_good_result["texture_atlas_verified"] is True
+    assert (atlas_good_result["coverage"]["total"],
+            atlas_good_result["coverage"]["enforced"]) == (6, 6)
+    assert atlas_good_result["facts"]["placed_count"] == 12
+    assert atlas_good_result["facts"]["occupancy"] > 0.60
+    atlas_bad_result = texture_atlas_check(atlas_bad["plan"])
+    assert atlas_bad_result["errors"] == 7
+    assert atlas_bad_result["warnings"] == 0
+    assert atlas_bad_result["texture_atlas_ready"] is False
+    assert atlas_bad_result["complete"] is False
+    atlas_warn_result = texture_atlas_check(atlas_warn["plan"])
+    assert atlas_warn_result["ok"] is True
+    assert atlas_warn_result["warnings"] == 2
+    assert atlas_warn_result["texture_atlas_ready"] is False
+    assert atlas_warn_result["complete"] is True
+    assert atlas_warn_result["texture_atlas_verified"] is False
+    atlas_wired = check_report(board, layers,
+                               texture_atlas=atlas_good)
+    assert atlas_wired["passed"] and atlas_wired["errors"] == 0
+    atlas_wired_bad = check_report(board, layers,
+                                   texture_atlas=atlas_bad)
+    assert not atlas_wired_bad["passed"] \
+        and atlas_wired_bad["errors"] == 7
+    assert all(f["rule"] == "texture_atlas"
+               for f in atlas_wired_bad["findings"])
+    atlas_reports = {
+        "good": texture_atlas_report(atlas_good["plan"]),
+        "bad": texture_atlas_report(atlas_bad["plan"]),
+        "warn": texture_atlas_report(atlas_warn["plan"]),
+    }
+    atlas_report_path = os.path.join(
+        OUT_DIR, "film_texture_atlas_report.json")
+    with open(atlas_report_path, "w", encoding="utf-8") as fh:
+        json.dump(atlas_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("texture_atlas report:", atlas_report_path)
+    atlas_sheet = _draw_texture_atlas_sheet(atlas_good, atlas_bad)
+    atlas_sheet_path = os.path.join(
+        OUT_DIR, "film_texture_atlas_sheet.png")
+    atlas_sheet.save(atlas_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -11598,7 +11820,9 @@ def main():
                  sti_report_path,
                  sti_sheet_path,
                  svg_report_path,
-                 svg_sheet_path):
+                 svg_sheet_path,
+                 atlas_report_path,
+                 atlas_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

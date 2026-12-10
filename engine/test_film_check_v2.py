@@ -8763,6 +8763,272 @@ def test_svg_export_constants():
     assert SVG_EXPORT_RENDER_DIFF_MAX == 4.0
 
 
+def _texture_atlas_good():
+    from film_check import texture_atlas_pack
+    sizes = [(200, 150), (180, 180), (150, 120), (120, 200),
+             (100, 100), (90, 140), (80, 80), (140, 90),
+             (70, 70), (60, 110), (110, 60), (50, 50)]
+    sprites = [{"name": "s%d" % i, "width": w, "height": h}
+               for i, (w, h) in enumerate(sizes)]
+    packed = texture_atlas_pack(sprites, 512, 512, padding=4,
+                                allow_rotate=True)
+    assert packed["unplaced"] == []
+    return {"film": {"name": "dua-reel-v3"},
+            "atlas": {"name": "ornaments", "width": 512,
+                      "height": 512, "padding": 4,
+                      "allow_rotate": True,
+                      "power_of_two": True},
+            "sprites": sprites,
+            "placements": packed["placements"],
+            "measured": {"status": "completed"},
+            "accepted": []}
+
+
+def _texture_atlas_bad():
+    sprites = [{"name": n, "width": 100, "height": 100}
+               for n in ("a", "b", "c", "d")]
+    return {"film": {"name": "dua-reel-v3"},
+            "atlas": {"name": "", "width": 512, "height": 512,
+                      "padding": 4, "allow_rotate": False,
+                      "power_of_two": True},
+            "sprites": sprites,
+            "placements": [
+                {"name": "a", "x": 4, "y": 4, "width": 100,
+                 "height": 100, "rotated": False},
+                {"name": "b", "x": 50, "y": 50, "width": 100,
+                 "height": 100, "rotated": False},
+                {"name": "c", "x": 450, "y": 450, "width": 90,
+                 "height": 100, "rotated": False}],
+            "measured": {"status": "failed"}, "accepted": []}
+
+
+def _texture_atlas_warn():
+    d = _texture_atlas_good()
+    d["atlas"] = dict(d["atlas"], height=600,
+                      power_of_two=False)
+    return d
+
+
+def test_texture_atlas_good_ready():
+    from film_check import (texture_atlas_check,
+                            texture_atlas_coverage,
+                            texture_atlas_plan,
+                            texture_atlas_report,
+                            texture_atlas_text)
+    plan = texture_atlas_plan(_texture_atlas_good())
+    result = texture_atlas_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["ok"] is True
+    assert result["texture_atlas_ready"] is True
+    assert result["complete"] is True
+    assert result["texture_atlas_verified"] is True
+    assert result["facts"]["placed_count"] == 12
+    assert result["facts"]["occupancy"] > 0.60
+    assert texture_atlas_coverage()["total"] == 6
+    assert texture_atlas_report(plan)["by_code"] == {}
+    assert "texture_atlas_ready=True" in \
+        texture_atlas_text(plan)
+
+
+def test_texture_atlas_bad_blocks():
+    from film_check import texture_atlas_check, \
+        texture_atlas_plan
+    result = texture_atlas_check(
+        texture_atlas_plan(_texture_atlas_bad()))
+    assert result["errors"] == 7
+    assert result["warnings"] == 0
+    assert result["ok"] is False
+    assert result["texture_atlas_ready"] is False
+    assert result["complete"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "texture-atlas-no-name",
+        "texture-atlas-sprite-unplaced",
+        "texture-atlas-size-mismatch",
+        "texture-atlas-out-of-bounds",
+        "texture-atlas-overlap",
+        "texture-atlas-occupancy-low",
+        "texture-atlas-job-failed"}
+
+
+def test_texture_atlas_warn_ships_not_ready():
+    from film_check import texture_atlas_check, \
+        texture_atlas_plan
+    result = texture_atlas_check(
+        texture_atlas_plan(_texture_atlas_warn()))
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    assert result["ok"] is True
+    assert result["texture_atlas_ready"] is False
+    assert result["complete"] is True
+    assert result["texture_atlas_verified"] is False
+    assert [f["code"] for f in result["findings"]] == [
+        "texture-atlas-occupancy-thin",
+        "texture-atlas-not-pot"]
+
+
+def test_texture_atlas_pack_deterministic():
+    from film_check import texture_atlas_pack
+    sprites = _texture_atlas_good()["sprites"]
+    one = texture_atlas_pack(sprites, 512, 512, padding=4,
+                             allow_rotate=True)
+    two = texture_atlas_pack(list(reversed(sprites)), 512, 512,
+                             padding=4, allow_rotate=True)
+    assert one == two
+    assert one["unplaced"] == []
+    assert len(one["placements"]) == 12
+
+
+def test_texture_atlas_pack_unplaced_and_rotation():
+    from film_check import texture_atlas_pack
+    sprites = [{"name": "wide", "width": 200, "height": 60},
+               {"name": "huge", "width": 400, "height": 400}]
+    upright = texture_atlas_pack(sprites, 128, 256, padding=2)
+    assert upright["unplaced"] == ["huge", "wide"] or \
+        set(upright["unplaced"]) == {"wide", "huge"}
+    rotated = texture_atlas_pack(sprites, 128, 256, padding=2,
+                                 allow_rotate=True)
+    placed = {p["name"]: p for p in rotated["placements"]}
+    assert placed["wide"]["rotated"] is True
+    assert (placed["wide"]["width"],
+            placed["wide"]["height"]) == (60, 200)
+    assert rotated["unplaced"] == ["huge"]
+    _raises(ValueError, "unique", texture_atlas_pack,
+            sprites + [dict(sprites[0])], 512, 512)
+
+
+def test_texture_atlas_occupancy_exact():
+    from film_check import texture_atlas_occupancy
+    sprites = [{"width": 100, "height": 100},
+               {"width": 100, "height": 100}]
+    assert texture_atlas_occupancy(sprites, 200, 200) == 0.5
+    _raises(ValueError, "positive", texture_atlas_occupancy,
+            sprites, 0, 200)
+
+
+def test_texture_atlas_padding_violated():
+    from film_check import texture_atlas_check, \
+        texture_atlas_plan
+    d = _texture_atlas_good()
+    p = [dict(x) for x in d["placements"]]
+    # nudge the second placement 1px toward the first if that
+    # only breaks padding; else place two sprites 2px apart
+    # in a fresh minimal atlas with high occupancy.
+    d = {"film": {"name": "f"},
+         "atlas": {"name": "a", "width": 256, "height": 256,
+                   "padding": 8, "allow_rotate": False,
+                   "power_of_two": True},
+         "sprites": [{"name": "x", "width": 120, "height": 240},
+                     {"name": "y", "width": 120,
+                      "height": 240}],
+         "placements": [
+             {"name": "x", "x": 0, "y": 8, "width": 120,
+              "height": 240, "rotated": False},
+             {"name": "y", "x": 122, "y": 8, "width": 120,
+              "height": 240, "rotated": False}],
+         "measured": {"status": "completed"}, "accepted": []}
+    result = texture_atlas_check(texture_atlas_plan(d))
+    assert [f["code"] for f in result["findings"]] == [
+        "texture-atlas-padding-violated"]
+
+
+def test_texture_atlas_rotation_not_allowed():
+    from film_check import texture_atlas_check, \
+        texture_atlas_plan
+    d = _texture_atlas_good()
+    d["atlas"] = dict(d["atlas"], allow_rotate=False)
+    result = texture_atlas_check(texture_atlas_plan(d))
+    codes = [f["code"] for f in result["findings"]]
+    assert codes and all(
+        c == "texture-atlas-rotation-not-allowed"
+        for c in codes)
+
+
+def test_texture_atlas_pot_claim_false():
+    from film_check import texture_atlas_check, \
+        texture_atlas_plan
+    d = _texture_atlas_warn()
+    d["atlas"] = dict(d["atlas"], power_of_two=True)
+    result = texture_atlas_check(texture_atlas_plan(d))
+    assert "texture-atlas-pot-claim-false" in \
+        [f["code"] for f in result["findings"]]
+    assert result["ok"] is False
+
+
+def test_texture_atlas_failed_job_blocks():
+    from film_check import texture_atlas_check, \
+        texture_atlas_plan
+    d = _texture_atlas_good()
+    d["measured"] = {"status": "failed"}
+    result = texture_atlas_check(texture_atlas_plan(d))
+    assert [f["code"] for f in result["findings"]] == [
+        "texture-atlas-job-failed"]
+
+
+def test_texture_atlas_accepted_waiver():
+    from film_check import texture_atlas_check, \
+        texture_atlas_plan
+    d = _texture_atlas_warn()
+    d["accepted"] = [{"code": "texture-atlas-not-pot",
+                      "reason": "target GPU handles NPOT"}]
+    result = texture_atlas_check(texture_atlas_plan(d))
+    assert result["warnings"] == 1
+    assert result["waived"] == ["texture-atlas-not-pot"]
+    assert result["texture_atlas_ready"] is False
+
+
+def test_texture_atlas_accept_unknown_code():
+    from film_check import texture_atlas_check, \
+        texture_atlas_plan
+    d = _texture_atlas_good()
+    d["accepted"] = [{"code": "texture-atlas-nope",
+                      "reason": "because"}]
+    result = texture_atlas_check(texture_atlas_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "texture-atlas-accept-unknown-code"
+
+
+def test_texture_atlas_rejects_non_plan():
+    from film_check import texture_atlas_check, \
+        texture_atlas_plan
+    _raises(ValueError, "texture_atlas must be a dict",
+            texture_atlas_plan, [1, 2])
+    _raises(ValueError, "not a texture_atlas_plan dict",
+            texture_atlas_check, {"kind": "other"})
+
+
+def test_texture_atlas_wired_into_check_report():
+    from film_check import texture_atlas_plan
+    good = {"plan": texture_atlas_plan(_texture_atlas_good())}
+    report = check_report(_rel_board(), texture_atlas=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": texture_atlas_plan(_texture_atlas_bad())}
+    report = check_report(_rel_board(), texture_atlas=bad)
+    assert not report["passed"]
+    assert report["errors"] == 7
+    assert all(f["rule"] == "texture_atlas"
+               for f in report["findings"])
+    _raises(ValueError, "texture_atlas must be a dict "
+            "with a plan", check_report, _rel_board(),
+            texture_atlas={"sprites": []})
+
+
+def test_texture_atlas_constants():
+    from film_check import (TEXTURE_ATLAS_GUARANTEES,
+                            TEXTURE_ATLAS_MAX_SIDE,
+                            TEXTURE_ATLAS_OCCUPANCY_MIN,
+                            TEXTURE_ATLAS_OCCUPANCY_WARN,
+                            TEXTURE_ATLAS_STATUSES)
+    assert [g[0] for g in TEXTURE_ATLAS_GUARANTEES] == [
+        "declared", "placed", "geometry", "separation",
+        "efficiency", "output"]
+    assert TEXTURE_ATLAS_STATUSES == ("completed", "failed")
+    assert TEXTURE_ATLAS_MAX_SIDE == 8192
+    assert TEXTURE_ATLAS_OCCUPANCY_WARN == 0.60
+    assert TEXTURE_ATLAS_OCCUPANCY_MIN == 0.35
+
+
 
 if __name__ == "__main__":
     import traceback

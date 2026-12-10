@@ -539,6 +539,21 @@ __all__ = [
     "SVG_EXPORT_RENDER_DIFF_WARN",
     "SVG_EXPORT_RENDER_DIFF_MAX",
     "SVG_EXPORT_ELEMENT_DROP_WARN",
+    # texture atlas gate (PyTexturePacker model, 2026-12-10).
+    "texture_atlas_pack",
+    "texture_atlas_occupancy",
+    "texture_atlas_plan",
+    "texture_atlas_check",
+    "texture_atlas_report",
+    "texture_atlas_text",
+    "texture_atlas_coverage",
+    "TEXTURE_ATLAS_GUARANTEES",
+    "TEXTURE_ATLAS_STATUSES",
+    "TEXTURE_ATLAS_MAX_SIDE",
+    "TEXTURE_ATLAS_MAX_PADDING",
+    "TEXTURE_ATLAS_MIN_SPRITES",
+    "TEXTURE_ATLAS_OCCUPANCY_WARN",
+    "TEXTURE_ATLAS_OCCUPANCY_MIN",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -14887,6 +14902,550 @@ def svg_export_coverage():
                  "exporter's job"}]}
 
 
+# --- Texture atlas gate (PyTexturePacker model, from scratch) --------
+# A packed sprite atlas is shippable only when it proves itself:
+# film and atlas declared with sane geometry; every sprite named
+# once with positive size and placed exactly once at its declared
+# size (rotated only when rotation is allowed); every placement
+# inside the atlas; no two placements overlap or sit closer than
+# the declared padding (bleed guard); occupancy is real (under
+# 60% warns, under 35% blocks -- a mostly-empty atlas wastes GPU
+# memory); power-of-two claimed only when true (non-POT warns);
+# and the packing job completed. texture_atlas_pack is a real
+# MaxRects best-area-fit packer (deterministic order, optional
+# rotation) so the Pen packs variable-size sprites itself, not
+# just judges a record. wo1fsea/PyTexturePacker's atlas-packing
+# idea as executable code + contract: model only, no code copied
+# (MIT, STUDIED 378). Distinct from pixel_fx.atlas_layout (uniform
+# grid, one row per animation state): this packs mixed sizes.
+TEXTURE_ATLAS_GUARANTEES = (
+    ("declared", "the film and atlas are declared"),
+    ("placed", "every sprite placed exactly once"),
+    ("geometry", "placements match declared sprite sizes"),
+    ("separation", "inside atlas, padding honoured, no overlap"),
+    ("efficiency", "occupancy real, power-of-two honest"),
+    ("output", "the packing job completed"),
+)
+
+TEXTURE_ATLAS_STATUSES = ("completed", "failed")
+TEXTURE_ATLAS_MAX_SIDE = 8192
+TEXTURE_ATLAS_MAX_PADDING = 32
+TEXTURE_ATLAS_MIN_SPRITES = 2
+TEXTURE_ATLAS_OCCUPANCY_WARN = 0.60
+TEXTURE_ATLAS_OCCUPANCY_MIN = 0.35
+
+
+def _texture_atlas_num(value):
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _texture_atlas_is_pot(value):
+    return isinstance(value, int) and value > 0 \
+        and (value & (value - 1)) == 0
+
+
+def texture_atlas_occupancy(sprites, width, height):
+    """Sprite area over atlas area; bad geometry raises."""
+    w = _texture_atlas_num(width)
+    h = _texture_atlas_num(height)
+    if not w or not h or w <= 0 or h <= 0:
+        raise ValueError("atlas width/height positive")
+    area = 0.0
+    for s in sprites or []:
+        s = s if isinstance(s, dict) else {}
+        sw = _texture_atlas_num(s.get("width"))
+        sh = _texture_atlas_num(s.get("height"))
+        if not sw or not sh or sw <= 0 or sh <= 0:
+            raise ValueError("sprite width/height positive")
+        area += sw * sh
+    return area / (w * h)
+
+
+def texture_atlas_pack(sprites, width, height, padding=2,
+                       allow_rotate=False):
+    """Pack variable-size sprites into one atlas (MaxRects
+    best-area-fit, from scratch). Deterministic: sprites are
+    tried largest-first (max side, then area, then name).
+    ``padding`` is reserved around every sprite as a bleed
+    guard. Returns {"placements": [{name,x,y,width,height,
+    rotated}], "unplaced": [names], "occupancy": float}.
+    Duplicate names or bad geometry raise ValueError."""
+    w = _texture_atlas_num(width)
+    h = _texture_atlas_num(height)
+    pad = _texture_atlas_num(padding)
+    if not w or not h or w <= 0 or h <= 0 \
+            or int(w) != w or int(h) != h:
+        raise ValueError("atlas width/height positive ints")
+    if pad is None or pad < 0 or int(pad) != pad:
+        raise ValueError("padding a non-negative int")
+    w, h, pad = int(w), int(h), int(pad)
+    items = []
+    seen = set()
+    for s in sprites or []:
+        s = s if isinstance(s, dict) else {}
+        name = str(s.get("name", "") or "").strip()
+        sw = _texture_atlas_num(s.get("width"))
+        sh = _texture_atlas_num(s.get("height"))
+        if not name or name in seen:
+            raise ValueError("sprite names unique, non-empty")
+        if not sw or not sh or sw <= 0 or sh <= 0 \
+                or int(sw) != sw or int(sh) != sh:
+            raise ValueError("sprite width/height positive ints")
+        seen.add(name)
+        items.append((name, int(sw), int(sh)))
+    items.sort(key=lambda t: (-max(t[1], t[2]),
+                              -(t[1] * t[2]), t[0]))
+    free = [(pad, pad, w - 2 * pad, h - 2 * pad)] \
+        if w > 2 * pad and h > 2 * pad else []
+    placements, unplaced = [], []
+    for name, sw, sh in items:
+        best = None
+        for fi, (fx, fy, fw, fh) in enumerate(free):
+            for rotated in ((False, True) if allow_rotate
+                            and sw != sh else (False,)):
+                pw, ph = (sh, sw) if rotated else (sw, sh)
+                if pw + pad <= fw and ph + pad <= fh:
+                    score = (fw * fh - (pw + pad) * (ph + pad),
+                             min(fw - pw - pad, fh - ph - pad),
+                             fi, rotated)
+                    if best is None or score < best[0]:
+                        best = (score, fi, rotated, pw, ph)
+        if best is None:
+            unplaced.append(name)
+            continue
+        _, fi, rotated, pw, ph = best
+        fx, fy, fw, fh = free[fi]
+        placements.append({"name": name, "x": fx, "y": fy,
+                           "width": pw, "height": ph,
+                           "rotated": bool(rotated)})
+        used = (fx, fy, pw + pad, ph + pad)
+        new_free = []
+        for rect in free:
+            rx, ry, rw, rh = rect
+            if used[0] >= rx + rw or used[0] + used[2] <= rx \
+                    or used[1] >= ry + rh \
+                    or used[1] + used[3] <= ry:
+                new_free.append(rect)
+                continue
+            if used[0] > rx:
+                new_free.append((rx, ry, used[0] - rx, rh))
+            if used[0] + used[2] < rx + rw:
+                new_free.append((used[0] + used[2], ry,
+                                 rx + rw - used[0] - used[2], rh))
+            if used[1] > ry:
+                new_free.append((rx, ry, rw, used[1] - ry))
+            if used[1] + used[3] < ry + rh:
+                new_free.append((rx, used[1] + used[3], rw,
+                                 ry + rh - used[1] - used[3]))
+        free = [r for r in new_free if r[2] > 0 and r[3] > 0]
+        free = [r for i, r in enumerate(free)
+                if not any(i != j and r[0] >= o[0]
+                           and r[1] >= o[1]
+                           and r[0] + r[2] <= o[0] + o[2]
+                           and r[1] + r[3] <= o[1] + o[3]
+                           for j, o in enumerate(free))]
+    placements.sort(key=lambda p: p["name"])
+    return {"placements": placements, "unplaced": unplaced,
+            "occupancy": texture_atlas_occupancy(
+                [{"width": p["width"], "height": p["height"]}
+                 for p in placements], w, h)}
+
+
+def _texture_atlas_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    atlas = d.get("atlas") if isinstance(d.get("atlas"), dict) \
+        else {}
+    measured = d.get("measured") \
+        if isinstance(d.get("measured"), dict) else {}
+    sprites = [s if isinstance(s, dict) else {}
+               for s in (d.get("sprites") or [])] \
+        if isinstance(d.get("sprites"), list) else []
+    placements = [p if isinstance(p, dict) else {}
+                  for p in (d.get("placements") or [])] \
+        if isinstance(d.get("placements"), list) else []
+    film_ok = bool(str(film.get("name", "") or "").strip())
+    if not film_ok:
+        add("texture-atlas-no-film", "error",
+            "no film name is declared",
+            "name the film this atlas belongs to", "declared")
+    name_ok = bool(str(atlas.get("name", "") or "").strip())
+    if not name_ok:
+        add("texture-atlas-no-name", "error",
+            "no atlas name is declared",
+            "name the atlas so shots can cite it", "declared")
+    aw = _texture_atlas_num(atlas.get("width"))
+    ah = _texture_atlas_num(atlas.get("height"))
+    pad = _texture_atlas_num(atlas.get("padding"))
+    geom_ok = bool(aw and ah and 0 < aw <= TEXTURE_ATLAS_MAX_SIDE
+                   and 0 < ah <= TEXTURE_ATLAS_MAX_SIDE
+                   and int(aw) == aw and int(ah) == ah)
+    if not geom_ok:
+        add("texture-atlas-bad-geometry", "error",
+            "atlas size %sx%s is not positive ints up to %d"
+            % (atlas.get("width"), atlas.get("height"),
+               TEXTURE_ATLAS_MAX_SIDE),
+            "declare the real atlas pixel size", "declared")
+    pad_ok = pad is not None and 0 <= pad \
+        <= TEXTURE_ATLAS_MAX_PADDING and int(pad) == pad
+    if not pad_ok:
+        add("texture-atlas-bad-padding", "error",
+            "padding %r is not an int in 0..%d"
+            % (atlas.get("padding"), TEXTURE_ATLAS_MAX_PADDING),
+            "declare the bleed-guard padding in pixels",
+            "declared")
+        pad = 0
+    allow_rotate = bool(atlas.get("allow_rotate"))
+    sprite_by_name = {}
+    sprites_ok = len(sprites) >= TEXTURE_ATLAS_MIN_SPRITES
+    if not sprites_ok:
+        add("texture-atlas-too-few-sprites", "error",
+            "%d sprite(s), under %d: an atlas of one is a file"
+            % (len(sprites), TEXTURE_ATLAS_MIN_SPRITES),
+            "pack at least two sprites or ship the image",
+            "placed")
+    for s in sprites:
+        nm = str(s.get("name", "") or "").strip()
+        sw = _texture_atlas_num(s.get("width"))
+        sh = _texture_atlas_num(s.get("height"))
+        if not nm or nm in sprite_by_name or not sw or not sh \
+                or sw <= 0 or sh <= 0:
+            sprites_ok = False
+            add("texture-atlas-bad-sprite", "error",
+                "sprite %r is unnamed, duplicated or sizeless"
+                % (s.get("name"),),
+                "every sprite named once with positive size",
+                "placed")
+        else:
+            sprite_by_name[nm] = (sw, sh)
+    placed_names = [str(p.get("name", "") or "").strip()
+                    for p in placements]
+    missing = [n for n in sprite_by_name
+               if n not in placed_names]
+    unknown = [n for n in placed_names if n not in sprite_by_name]
+    dupes = sorted({n for n in placed_names
+                    if placed_names.count(n) > 1})
+    placed_ok = not missing and not unknown and not dupes \
+        and bool(placements)
+    if missing:
+        add("texture-atlas-sprite-unplaced", "error",
+            "sprite(s) %s have no placement" % (missing,),
+            "place every sprite or drop it from the atlas",
+            "placed")
+    if unknown or dupes:
+        add("texture-atlas-placement-unknown", "error",
+            "placement(s) unknown %s duplicated %s"
+            % (unknown, dupes),
+            "one placement per declared sprite", "placed")
+    rects = []
+    geometry_ok = True
+    for p in placements:
+        nm = str(p.get("name", "") or "").strip()
+        x = _texture_atlas_num(p.get("x"))
+        y = _texture_atlas_num(p.get("y"))
+        pw = _texture_atlas_num(p.get("width"))
+        ph = _texture_atlas_num(p.get("height"))
+        rotated = bool(p.get("rotated"))
+        if nm in sprite_by_name and pw and ph:
+            sw, sh = sprite_by_name[nm]
+            want = (sh, sw) if rotated else (sw, sh)
+            if (pw, ph) != want:
+                geometry_ok = False
+                add("texture-atlas-size-mismatch", "error",
+                    "sprite %s placed %gx%g, declared %gx%g%s"
+                    % (nm, pw, ph, sw, sh,
+                       " rotated" if rotated else ""),
+                    "placements carry the sprite's real size",
+                    "geometry")
+            if rotated and not allow_rotate:
+                geometry_ok = False
+                add("texture-atlas-rotation-not-allowed", "error",
+                    "sprite %s is rotated but rotation is off"
+                    % nm,
+                    "allow rotation or pack it upright",
+                    "geometry")
+        if x is None or y is None or not pw or not ph \
+                or pw <= 0 or ph <= 0:
+            geometry_ok = False
+            add("texture-atlas-bad-placement", "error",
+                "placement %r has no real rectangle" % (nm,),
+                "x/y/width/height in pixels", "geometry")
+        else:
+            rects.append((nm, x, y, pw, ph))
+    separation_ok = True
+    if geom_ok:
+        for nm, x, y, pw, ph in rects:
+            if x < 0 or y < 0 or x + pw > aw or y + ph > ah:
+                separation_ok = False
+                add("texture-atlas-out-of-bounds", "error",
+                    "sprite %s at %g,%g %gx%g leaves the %gx%g "
+                    "atlas" % (nm, x, y, pw, ph, aw, ah),
+                    "keep every placement inside the atlas",
+                    "separation")
+    overlaps, tight = [], []
+    for i in range(len(rects)):
+        for j in range(i + 1, len(rects)):
+            a, b = rects[i], rects[j]
+            ox = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+            oy = min(a[2] + a[4], b[2] + b[4]) - max(a[2], b[2])
+            if ox > 0 and oy > 0:
+                overlaps.append((a[0], b[0]))
+            elif pad and ox > -pad and oy > -pad:
+                tight.append((a[0], b[0]))
+    if overlaps:
+        separation_ok = False
+        add("texture-atlas-overlap", "error",
+            "placement(s) overlap: %s" % (overlaps,),
+            "sprites must not share pixels", "separation")
+    if tight:
+        separation_ok = False
+        add("texture-atlas-padding-violated", "error",
+            "placement(s) closer than %gpx padding: %s"
+            % (pad, tight),
+            "keep the bleed guard between sprites",
+            "separation")
+    occupancy = None
+    efficiency_ok = False
+    if geom_ok and sprite_by_name:
+        occupancy = texture_atlas_occupancy(
+            [{"width": v[0], "height": v[1]}
+             for v in sprite_by_name.values()], aw, ah)
+        if occupancy < TEXTURE_ATLAS_OCCUPANCY_MIN:
+            add("texture-atlas-occupancy-low", "error",
+                "occupancy %.1f%%, under %.0f%%: mostly air"
+                % (occupancy * 100,
+                   TEXTURE_ATLAS_OCCUPANCY_MIN * 100),
+                "shrink the atlas or pack more sprites",
+                "efficiency")
+        elif occupancy < TEXTURE_ATLAS_OCCUPANCY_WARN:
+            add("texture-atlas-occupancy-thin", "warning",
+                "occupancy %.1f%%, under %.0f%%"
+                % (occupancy * 100,
+                   TEXTURE_ATLAS_OCCUPANCY_WARN * 100),
+                "a tighter pack wastes less GPU memory",
+                "efficiency")
+        else:
+            efficiency_ok = True
+    pot = bool(geom_ok and _texture_atlas_is_pot(int(aw))
+               and _texture_atlas_is_pot(int(ah)))
+    if atlas.get("power_of_two") and geom_ok and not pot:
+        efficiency_ok = False
+        add("texture-atlas-pot-claim-false", "error",
+            "power_of_two claimed for %gx%g" % (aw, ah),
+            "claim POT only when both sides are powers of two",
+            "efficiency")
+    elif geom_ok and not pot:
+        efficiency_ok = False
+        add("texture-atlas-not-pot", "warning",
+            "atlas %gx%g is not power-of-two" % (aw, ah),
+            "POT atlases mip and wrap everywhere",
+            "efficiency")
+    status = measured.get("status")
+    status_ok = status == "completed"
+    if status not in TEXTURE_ATLAS_STATUSES:
+        add("texture-atlas-status-unknown", "error",
+            "job status %r is not one of %s"
+            % (status, TEXTURE_ATLAS_STATUSES),
+            "report completed or failed honestly", "output")
+    elif not status_ok:
+        add("texture-atlas-job-failed", "error",
+            "the packing job failed",
+            "fix the failure before shipping the atlas",
+            "output")
+    complete = bool(film_ok and name_ok and geom_ok and pad_ok
+                    and sprites_ok and placed_ok and status_ok)
+    verified = bool(geometry_ok and separation_ok
+                    and efficiency_ok)
+    facts = {"occupancy": occupancy,
+             "sprite_count": len(sprite_by_name),
+             "placed_count": len(rects),
+             "power_of_two": pot,
+             "overlaps": overlaps, "tight_pairs": tight,
+             "missing": missing}
+    return findings, complete, verified, facts
+
+
+def _texture_atlas_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("texture-atlas-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code "
+                "and a reason")
+        elif code not in raw_codes:
+            add("texture-atlas-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "atlas" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _texture_atlas_evaluate(d):
+    raw, complete, verified, facts = \
+        _texture_atlas_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _texture_atlas_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _texture_atlas_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("texture_atlas must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    atlas = d.get("atlas") if isinstance(d.get("atlas"), dict) \
+        else {}
+    measured = d.get("measured") \
+        if isinstance(d.get("measured"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "atlas": {"name": atlas.get("name"),
+                      "width": atlas.get("width"),
+                      "height": atlas.get("height"),
+                      "padding": atlas.get("padding"),
+                      "allow_rotate": bool(atlas.get(
+                          "allow_rotate")),
+                      "power_of_two": bool(atlas.get(
+                          "power_of_two"))},
+            "sprites": [dict(s) if isinstance(s, dict) else {}
+                        for s in (d.get("sprites") or [])],
+            "placements": [dict(p) if isinstance(p, dict) else {}
+                           for p in (d.get("placements") or [])],
+            "measured": {"status": measured.get("status")},
+            "accepted": accepted}
+
+
+def texture_atlas_plan(d):
+    """Plan the texture-atlas gate for one packed atlas
+    (PyTexturePacker model — model only, no code copied).
+
+    ``d`` is a dict: {"film": {"name"}, "atlas": {"name",
+    "width", "height", "padding", "allow_rotate",
+    "power_of_two"}, "sprites": [{"name","width","height"}],
+    "placements": [{"name","x","y","width","height",
+    "rotated"}], "measured": {"status"}, "accepted": [...]}.
+    Use :func:`texture_atlas_pack` to produce placements.
+    ``texture_atlas_ready`` needs zero errors AND completeness
+    AND verification (sizes honest, separation clean,
+    occupancy at least 60%, power-of-two)."""
+    normalised = _texture_atlas_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _texture_atlas_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "texture_atlas", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "texture_atlas_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "texture_atlas_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def texture_atlas_check(plan):
+    """Validate a :func:`texture_atlas_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "texture_atlas":
+        raise ValueError("not a texture_atlas_plan dict")
+    findings, waived, complete, verified, facts = \
+        _texture_atlas_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "texture_atlas_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "texture_atlas_verified": verified, "facts": facts,
+            "coverage": texture_atlas_coverage()}
+
+
+def texture_atlas_report(plan):
+    """Gate result + per-code counts for one atlas."""
+    result = texture_atlas_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = texture_atlas_text(plan)
+    return result
+
+
+def texture_atlas_text(plan):
+    """One-line summary + one line per finding."""
+    result = texture_atlas_check(plan)
+    lines = ["texture_atlas: %d error(s), %d warning(s), "
+             "texture_atlas_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["texture_atlas_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def texture_atlas_coverage():
+    """The six texture-atlas guarantees, all enforced, plus
+    the honest pipeline coverage: texture_atlas_pack really
+    packs (MaxRects), and the gate judges the result."""
+    return {"total": len(TEXTURE_ATLAS_GUARANTEES),
+            "enforced": len(TEXTURE_ATLAS_GUARANTEES),
+            "guarantees": [g[0] for g in TEXTURE_ATLAS_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, atlas, padding declared"},
+                {"stage": "placed", "status": "covered",
+                 "note": "every sprite exactly once"},
+                {"stage": "geometry", "status": "covered",
+                 "note": "sizes and rotation judged"},
+                {"stage": "separation", "status": "covered",
+                 "note": "bounds, overlap, padding judged"},
+                {"stage": "efficiency", "status": "covered",
+                 "note": "occupancy + POT judged"},
+                {"stage": "output", "status": "covered",
+                 "note": "job status judged"},
+                {"stage": "pack", "status": "covered",
+                 "note": "texture_atlas_pack packs for real"},
+                {"stage": "render", "status": "new",
+                 "note": "blitting pixels is the exporter's "
+                 "job"}]}
+
 
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
@@ -14927,7 +15486,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      tiled_upscale=None,
                      palette=None,
                      stitch=None,
-                     svg_export=None):
+                     svg_export=None,
+                     texture_atlas=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -15429,6 +15989,13 @@ def check_storyboard(board, layers=(), shot_tests=None,
     render difference — ``svg_export_ready`` is true
     only when there are no errors AND the export is
     complete AND verified.
+    ``texture_atlas`` is a dict with a ``plan`` (a
+    :func:`texture_atlas_plan` dict); when given, the
+    texture-atlas gate applies: every sprite placed once
+    at its real size, inside the atlas, padding honoured,
+    occupancy real — ``texture_atlas_ready`` is true only
+    when there are no errors AND the atlas is complete
+    AND verified.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -16063,6 +16630,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if texture_atlas is not None:
+        bundle = texture_atlas
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "texture_atlas must be a dict with a plan")
+        for finding in texture_atlas_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "texture_atlas", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -16107,7 +16686,8 @@ def check_report(board, layers=(), shot_tests=None,
                  tiled_upscale=None,
                  palette=None,
                  stitch=None,
-                 svg_export=None) -> dict:
+                 svg_export=None,
+                 texture_atlas=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -16167,7 +16747,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 tiled_upscale=tiled_upscale,
                                 palette=palette,
                                 stitch=stitch,
-                                svg_export=svg_export)
+                                svg_export=svg_export,
+                                texture_atlas=texture_atlas)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
