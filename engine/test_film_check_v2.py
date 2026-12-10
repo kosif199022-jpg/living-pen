@@ -15075,6 +15075,280 @@ def test_strokeir_failed_exports_and_wiring():
 
 
 
+def _keylib_keys_t():
+    head = [(150, 50), (190, 80), (150, 130), (110, 80),
+            (150, 50)]
+    joints = {"neck": (150, 130), "hip_left": (140, 240),
+              "hip_right": (160, 240)}
+    stand = {"name": "stand", "joints": dict(joints),
+             "parts": {
+                 "head": head,
+                 "torso": [(150, 130), (150, 240)],
+                 "left_arm": [(150, 150), (100, 220)],
+                 "right_arm": [(150, 150), (200, 220)],
+                 "left_leg": [(140, 240), (130, 360)],
+                 "right_leg": [(160, 240), (170, 360)]}}
+    wave = {"name": "wave", "joints": dict(joints),
+            "parts": dict(stand["parts"],
+                          right_arm=[(150, 150), (220, 70)])}
+    step = {"name": "step",
+            "joints": {"neck": (164, 134),
+                       "hip_left": (150, 242),
+                       "hip_right": (162, 242)},
+            "parts": dict(stand["parts"],
+                          left_leg=[(150, 242), (90, 350)]),
+            "swaps": [{"part": "right_arm",
+                       "from_key": "wave"}]}
+    return [stand, wave, step]
+
+
+def _keylib_good_t(**over):
+    from film_check import key_library_build
+    keys = over.pop("keys", None)
+    if keys is None:
+        keys = _keylib_keys_t()
+    sheet = over.pop("sheet", "default")
+    if sheet == "default":
+        sheet = [{"key": "stand", "hold": 6},
+                 {"key": "wave", "hold": 6},
+                 {"key": "step", "hold": 6}]
+    source = over.pop("source", None)
+    if source is None:
+        source = {"engine": "living-pen key-library "
+                            "(own code)",
+                  "licence": "MIT"}
+    rendered = over.pop("rendered", None)
+    if rendered is None:
+        rendered = key_library_build(keys, source=source,
+                                     sheet=sheet)
+    bundle = {"film": {"name": "dua-v1"}, "source": source,
+              "keys": keys, "sheet": sheet, "params": {},
+              "rendered": rendered, "status": "completed",
+              "accepted": []}
+    bundle.update(over)
+    return bundle
+
+
+def test_keylib_build_registers_template():
+    library = _keylib_good_t()["rendered"]
+    assert library["key_count"] == 3
+    assert library["part_count"] == 6
+    assert library["joint_count"] == 3
+    assert library["template"] == {
+        "key": "stand",
+        "parts": ["head", "torso", "left_arm", "right_arm",
+                  "left_leg", "right_leg"],
+        "joints": ["neck", "hip_left", "hip_right"]}
+    assert all(len(pts) == 16
+               for key in library["keys"].values()
+               for pts in key["parts"].values())
+    # Resampling preserves endpoints.
+    arm = library["keys"]["wave"]["parts"]["right_arm"]
+    assert arm[0] == [150.0, 150.0]
+    assert arm[-1] == [220.0, 70.0]
+    # Joint offsets are measured from the template key.
+    assert library["keys"]["stand"]["joint_offsets"][
+        "neck"] == [0.0, 0.0]
+    assert library["keys"]["step"]["joint_offsets"][
+        "neck"] == [14.0, 4.0]
+    assert len(library["sha256"]) == 64
+    assert library["licence_flags"] == []
+
+
+def test_keylib_swap_replaces_part_with_provenance():
+    library = _keylib_good_t()["rendered"]
+    assert library["swaps"] == [
+        {"key": "step", "part": "right_arm",
+         "from_key": "wave"}]
+    assert library["keys"]["step"]["parts"]["right_arm"] == \
+        library["keys"]["wave"]["parts"]["right_arm"]
+    assert library["keys"]["step"]["parts"]["right_arm"] != \
+        library["keys"]["stand"]["parts"]["right_arm"]
+
+
+def test_keylib_inbetween_arc_and_endpoints():
+    from film_check import key_library_inbetween
+    library = _keylib_good_t()["rendered"]
+    start = key_library_inbetween(library, "stand", "wave",
+                                  t=0.0)
+    assert start["parts"] == library["keys"]["stand"]["parts"]
+    assert start["lift"] == 0.0
+    end = key_library_inbetween(library, "stand", "wave",
+                                t=1.0)
+    assert end["parts"] == library["keys"]["wave"]["parts"]
+    mid = key_library_inbetween(library, "stand", "wave",
+                                t=0.5, arc_height=24.0)
+    assert mid["lift"] == 24.0
+    assert mid["max_travel"] > 100.0
+    # The arc lifts the hand off the straight chord.
+    hand = mid["parts"]["right_arm"][-1]
+    assert hand != [210.0, 145.0]
+    _raises(ValueError, "t must be in 0..1",
+            key_library_inbetween, library, "stand", "wave",
+            t=1.5)
+    _raises(ValueError, "must be in the library",
+            key_library_inbetween, library, "stand", "nope")
+
+
+def test_keylib_mirror_swaps_left_right_names():
+    from film_check import key_library_mirror
+    library = _keylib_good_t()["rendered"]
+    mirror = key_library_mirror(library, "wave", 150.0)
+    assert mirror["name"] == "wave-mirror"
+    assert mirror["parts"]["left_arm"] == [
+        [round(300.0 - x, 3), y]
+        for x, y in library["keys"]["wave"]["parts"][
+            "right_arm"]]
+    assert set(mirror["parts"]) == set(
+        library["template"]["parts"])
+    assert mirror["joints"]["hip_left"] == [
+        round(300.0 - 160.0, 3), 240.0]
+
+
+def test_keylib_sequence_expands_exposure_sheet():
+    from film_check import key_library_sequence
+    library = _keylib_good_t()["rendered"]
+    seq = library["sequence"]
+    assert seq["total_frames"] == 18
+    assert seq["duration_s"] == 0.75
+    assert [f["key"] for f in seq["frames"][:3]] == \
+        ["stand"] * 3
+    assert seq["frames"][6] == {"frame": 6, "key": "wave"}
+    assert seq["entries"][1]["start_frame"] == 6
+    _raises(ValueError, "not in the library",
+            key_library_sequence, library,
+            [{"key": "nope", "hold": 2}])
+    _raises(ValueError, "hold",
+            key_library_sequence, library,
+            [{"key": "stand", "hold": 0}])
+
+
+def test_keylib_topology_and_bad_inputs_refuse():
+    from film_check import key_library_build
+    keys = _keylib_keys_t()
+    broken = [keys[0],
+              dict(keys[1], parts={
+                  k: v for k, v in keys[1]["parts"].items()
+                  if k != "left_arm"})]
+    _raises(ValueError, "topology mismatch",
+            key_library_build, broken)
+    _raises(ValueError, "duplicate key name",
+            key_library_build, [keys[0], keys[0]])
+    _raises(ValueError, "need 2..64 keys",
+            key_library_build, [keys[0]])
+    bad_swap = [keys[0],
+                dict(keys[1], swaps=[{"part": "right_arm",
+                                      "from_key": "wave"}])]
+    _raises(ValueError, "swap donor",
+            key_library_build, bad_swap)
+    _raises(ValueError, "points_per_part",
+            key_library_build, keys, points_per_part=2)
+
+
+def test_keylib_png_bytes():
+    from film_check import key_library_png_bytes
+    bundle = _keylib_good_t()
+    png = key_library_png_bytes(bundle["keys"],
+                                source=bundle["source"],
+                                sheet=bundle["sheet"])
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert png == key_library_png_bytes(
+        bundle["keys"], source=bundle["source"],
+        sheet=bundle["sheet"])
+
+
+def test_keylib_good_ships_ready():
+    from film_check import keylib_check, keylib_plan
+    result = keylib_check(keylib_plan(_keylib_good_t()))
+    assert result["ok"] is True
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["keylib_ready"] is True
+    assert result["keylib_verified"] is True
+    assert result["facts"]["key_count"] == 3
+    assert result["facts"]["total_frames"] == 18
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+
+
+def test_keylib_tampered_measured_topology_block():
+    import copy as _copy
+    from film_check import keylib_check, keylib_plan
+    bundle = _keylib_good_t()
+    rendered = _copy.deepcopy(bundle["rendered"])
+    rendered["sha256"] = "0" * 64
+    result = keylib_check(keylib_plan(
+        _keylib_good_t(rendered=rendered)))
+    assert {f["code"] for f in result["findings"]} == \
+        {"keylib-rendered-mismatch"}
+    rendered2 = _copy.deepcopy(bundle["rendered"])
+    rendered2["key_count"] = 99
+    result2 = keylib_check(keylib_plan(
+        _keylib_good_t(rendered=rendered2)))
+    assert {f["code"] for f in result2["findings"]} == \
+        {"keylib-measured-mismatch"}
+    keys = _keylib_keys_t()
+    broken = [keys[0],
+              dict(keys[1], joints={"neck": (150, 130),
+                                    "ankle": (170, 360)})]
+    result3 = keylib_check(keylib_plan(_keylib_good_t(
+        keys=broken, rendered=bundle["rendered"],
+        sheet=None)))
+    assert "keylib-topology-mismatch" in \
+        {f["code"] for f in result3["findings"]}
+    result4 = keylib_check(keylib_plan(_keylib_good_t(
+        film={"name": ""},
+        source={"engine": "borrowed", "licence": "unknown"},
+        rendered=bundle["rendered"])))
+    codes = {f["code"] for f in result4["findings"]}
+    assert "keylib-film-undeclared" in codes
+    assert "keylib-licence-unknown" in codes
+
+
+def test_keylib_no_sheet_warns_and_accepted():
+    from film_check import keylib_check, keylib_plan
+    result = keylib_check(keylib_plan(
+        _keylib_good_t(sheet=None)))
+    assert result["ok"] and result["warnings"] == 1
+    assert {f["code"] for f in result["findings"]} == \
+        {"keylib-no-sheet"}
+    accepted = keylib_check(keylib_plan(_keylib_good_t(
+        sheet=None, accepted=[{
+            "code": "keylib-no-sheet",
+            "reason": "sequence comes next run"}])))
+    assert accepted["warnings"] == 0
+    assert accepted["waived"] == ["keylib-no-sheet"]
+
+
+def test_keylib_failed_exports_and_wiring():
+    from film_check import (KEYLIB_GUARANTEES, KEYLIB_MIN_KEYS,
+                            KEYLIB_STATUSES, keylib_check,
+                            keylib_plan)
+    assert [g[0] for g in KEYLIB_GUARANTEES] == [
+        "declared", "template", "topology", "inbetween",
+        "sequence", "output"]
+    assert KEYLIB_STATUSES == ("completed", "failed")
+    assert KEYLIB_MIN_KEYS == 2
+    failed = keylib_check(keylib_plan(
+        _keylib_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == \
+        {"keylib-output-failed"}
+    good = {"plan": keylib_plan(_keylib_good_t())}
+    report = check_report(_rel_board(), keylib=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": keylib_plan(_keylib_good_t(
+        film={"name": ""}))}
+    wired = check_report(_rel_board(), keylib=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "keylib"
+               for f in wired["findings"])
+    _raises(ValueError, "keylib must be a dict "
+            "with a plan", check_report, _rel_board(),
+            keylib={"text": "x"})
+
+
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

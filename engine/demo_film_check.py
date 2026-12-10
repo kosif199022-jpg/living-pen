@@ -427,6 +427,15 @@ from film_check import (
     strokeir_report,
     strokeir_text,
     STROKEIR_GUARANTEES,
+    key_library_build,
+    key_library_inbetween,
+    key_library_mirror,
+    key_library_png_bytes,
+    keylib_plan,
+    keylib_check,
+    keylib_report,
+    keylib_text,
+    KEYLIB_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -13189,6 +13198,169 @@ def _draw_strokeir_sheet(good, bad):
 
 
 
+def _keylib_keys():
+    """Three hand-authored key drawings of one figure, strokes
+    cut at the joints and named by body part (programmatic demo
+    input): stand, wave (right arm up), step (left leg forward,
+    right arm swapped in from wave)."""
+    head = [(150 + 42 * math.cos(2 * math.pi * i / 12),
+             92 + 42 * math.sin(2 * math.pi * i / 12))
+            for i in range(13)]
+    torso = [(150, 134), (148, 190), (150, 248)]
+    joints = {"neck": (150, 134), "shoulder_left": (146, 152),
+              "shoulder_right": (154, 152),
+              "hip_left": (144, 248), "hip_right": (156, 248)}
+    stand = {
+        "name": "stand",
+        "parts": {
+            "head": head, "torso": torso,
+            "left_arm": [(146, 152), (112, 196), (104, 244)],
+            "right_arm": [(154, 152), (188, 196), (196, 244)],
+            "left_leg": [(144, 248), (132, 312), (128, 376)],
+            "right_leg": [(156, 248), (168, 312), (172, 376)]},
+        "joints": dict(joints)}
+    wave = {
+        "name": "wave",
+        "parts": {
+            "head": head, "torso": torso,
+            "left_arm": [(146, 152), (112, 196), (104, 244)],
+            "right_arm": [(154, 152), (204, 118), (232, 64)],
+            "left_leg": [(144, 248), (132, 312), (128, 376)],
+            "right_leg": [(156, 248), (168, 312), (172, 376)]},
+        "joints": dict(joints)}
+    step = {
+        "name": "step",
+        "parts": {
+            "head": [(x + 14, y + 4) for x, y in head],
+            "torso": [(164, 138), (160, 194), (156, 250)],
+            "left_arm": [(160, 156), (124, 198), (118, 246)],
+            "right_arm": [(168, 156), (196, 200), (202, 246)],
+            "left_leg": [(150, 250), (112, 306), (84, 362)],
+            "right_leg": [(162, 250), (188, 310), (214, 368)]},
+        "joints": {"neck": (164, 138),
+                   "shoulder_left": (160, 156),
+                   "shoulder_right": (168, 156),
+                   "hip_left": (150, 250),
+                   "hip_right": (162, 250)},
+        "swaps": [{"part": "right_arm", "from_key": "wave"}]}
+    return [stand, wave, step]
+
+
+def _keylib_sheet():
+    return [{"key": "stand", "hold": 6},
+            {"key": "wave", "hold": 6},
+            {"key": "step", "hold": 6},
+            {"key": "wave", "hold": 6},
+            {"key": "stand", "hold": 6}]
+
+
+def _keylib_bundle(keys=None, sheet="default", rendered=None,
+                   film=None, source=None):
+    keys = _keylib_keys() if keys is None else keys
+    sheet = _keylib_sheet() if sheet == "default" else sheet
+    source = ({"engine": "living-pen key-library (own code)",
+               "licence": "MIT"}
+              if source is None else source)
+    if rendered is None:
+        rendered = key_library_build(keys, source=source,
+                                     sheet=sheet)
+    return {"film": film or {"name": "dua-v1"},
+            "source": source, "keys": keys, "sheet": sheet,
+            "params": {}, "rendered": rendered,
+            "status": rendered.get("status"),
+            "accepted": []}
+
+
+def good_keylib():
+    """Stand/wave/step register on one template, right arm
+    swapped into step from wave, exposure sheet expands to
+    30 frames. SHIPS."""
+    return {"plan": keylib_plan(_keylib_bundle())}
+
+
+def bad_keylib():
+    """Four errors: film undeclared, licence unknown,
+    tampered library, failed."""
+    rendered = copy.deepcopy(key_library_build(
+        _keylib_keys(),
+        source={"engine": "living-pen key-library (own code)",
+                "licence": "MIT"},
+        sheet=_keylib_sheet()))
+    rendered["sha256"] = "0" * 64
+    rendered["status"] = "failed"
+    bundle = _keylib_bundle(
+        rendered=rendered, film={"name": ""},
+        source={"engine": "borrowed key library",
+                "licence": "unknown"})
+    return {"plan": keylib_plan(bundle)}
+
+
+def warn_keylib():
+    """One warning, still ships: no exposure sheet, so the
+    library carries no sequence yet."""
+    return {"plan": keylib_plan(_keylib_bundle(sheet=None))}
+
+
+def _draw_keylib_sheet(good, bad):
+    """Real contact sheet of the three keys (named parts in
+    colour, joints as dots) over facts and the guarantee
+    checklist, good vs bad."""
+    import io
+    strip = Image.open(io.BytesIO(key_library_png_bytes(
+        good["plan"]["keys"], source=good["plan"]["source"],
+        sheet=good["plan"]["sheet"])))
+    band_h = 300
+    sheet_img = Image.new(
+        "RGB", (strip.size[0], strip.size[1] + band_h),
+        (245, 243, 238))
+    sheet_img.paste(strip, (0, 0))
+    d = ImageDraw.Draw(sheet_img)
+    panel_w = strip.size[0] // 2
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        y0 = strip.size[1]
+        d.rectangle([x0, y0, x0 + panel_w, y0 + 40],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, y0 + 12), title,
+               fill=(255, 255, 255))
+        rendered = bundle["plan"]["rendered"]
+        tx, y = x0 + 40, y0 + 56
+        d.text((tx, y),
+               "keys %d  parts %d  joints %d  swaps %d"
+               % (rendered["key_count"], rendered["part_count"],
+                  rendered["joint_count"],
+                  len(rendered["swaps"])),
+               fill=(40, 40, 40))
+        y += 24
+        seq = rendered["sequence"] or {}
+        d.text((tx, y),
+               "frames %s  duration %ss  max travel %.0f"
+               % (seq.get("total_frames"),
+                  seq.get("duration_s"),
+                  rendered["inbetween_sample"]["max_travel"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "template %s" % (", ".join(
+                   rendered["template"]["parts"]),),
+               fill=(40, 40, 40))
+        y += 34
+        result = keylib_check(bundle["plan"])
+        for name, _desc in KEYLIB_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 20
+    return sheet_img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -18797,6 +18969,101 @@ def main():
         OUT_DIR, "film_strokeir_sheet.png")
     si_sheet_img.save(si_sheet_path)
     print("strokeir sheet:", si_sheet_path)
+    # Section 91: the named key-library gate (keylib model) --
+    # stand/wave/step register on one template topology, the
+    # right arm is swapped into step from wave with provenance,
+    # the exposure sheet expands to 30 frames SHIPS;
+    # undeclared/unknown-licence/tampered/failed blocks; no
+    # sheet ships with a warning.
+    kl_good = good_keylib()
+    kl_bad = bad_keylib()
+    kl_warn = warn_keylib()
+    print(keylib_text(kl_good["plan"]))
+    print()
+    print(keylib_text(kl_bad["plan"]))
+    print()
+    print(keylib_text(kl_warn["plan"]))
+    print()
+    kl_good_result = keylib_check(kl_good["plan"])
+    assert kl_good_result["ok"] is True
+    assert kl_good_result["warnings"] == 0
+    assert kl_good_result["keylib_ready"] is True
+    assert kl_good_result["complete"] is True
+    assert kl_good_result["keylib_verified"] is True
+    assert (kl_good_result["coverage"]["total"],
+            kl_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    kl_rendered = kl_good["plan"]["rendered"]
+    assert kl_rendered["key_count"] == 3
+    assert kl_rendered["part_count"] == 6
+    assert kl_rendered["joint_count"] == 5
+    assert kl_rendered["template"]["key"] == "stand"
+    assert kl_rendered["swaps"] == [
+        {"key": "step", "part": "right_arm",
+         "from_key": "wave"}]
+    assert kl_rendered["keys"]["step"]["parts"]["right_arm"] \
+        == kl_rendered["keys"]["wave"]["parts"]["right_arm"]
+    assert all(len(pts) == 16
+               for key in kl_rendered["keys"].values()
+               for pts in key["parts"].values())
+    assert kl_rendered["sequence"]["total_frames"] == 30
+    assert kl_rendered["sequence"]["duration_s"] == 1.25
+    assert kl_rendered["inbetween_sample"]["lift"] == 24.0
+    kl_mid = key_library_inbetween(kl_rendered, "stand",
+                                   "wave", t=0.0)
+    assert kl_mid["parts"] == \
+        kl_rendered["keys"]["stand"]["parts"]
+    kl_mirror = key_library_mirror(kl_rendered, "wave", 150.0)
+    assert kl_mirror["parts"]["left_arm"] == [
+        [round(300.0 - x, 3), y]
+        for x, y in
+        kl_rendered["keys"]["wave"]["parts"]["right_arm"]]
+    assert key_library_png_bytes(
+        kl_good["plan"]["keys"],
+        source=kl_good["plan"]["source"],
+        sheet=kl_good["plan"]["sheet"])[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    kl_bad_result = keylib_check(kl_bad["plan"])
+    assert kl_bad_result["errors"] == 4, kl_bad_result
+    assert kl_bad_result["keylib_ready"] is False
+    kl_warn_result = keylib_check(kl_warn["plan"])
+    assert kl_warn_result["ok"] is True
+    assert kl_warn_result["warnings"] == 1, kl_warn_result
+    assert {f["code"] for f in kl_warn_result["findings"]} \
+        == {"keylib-no-sheet"}
+    assert kl_warn_result["keylib_ready"] is False
+    kl_wired = check_report(board, layers, keylib=kl_good)
+    assert kl_wired["passed"] and kl_wired["errors"] == 0
+    kl_wired_bad = check_report(board, layers, keylib=kl_bad)
+    assert not kl_wired_bad["passed"] \
+        and kl_wired_bad["errors"] == 4
+    assert all(f["rule"] == "keylib"
+               for f in kl_wired_bad["findings"])
+    kl_reports = {
+        "good": keylib_report(kl_good["plan"]),
+        "bad": keylib_report(kl_bad["plan"]),
+        "warn": keylib_report(kl_warn["plan"]),
+    }
+    kl_report_path = os.path.join(
+        OUT_DIR, "film_keylib_report.json")
+    with open(kl_report_path, "w", encoding="utf-8") as fh:
+        json.dump(kl_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("keylib report:", kl_report_path)
+    kl_library_path = os.path.join(
+        OUT_DIR, "film_keylib_library.json")
+    with open(kl_library_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": kl_rendered,
+                   "mirror_of_wave": kl_mirror,
+                   "warn": kl_warn["plan"]["rendered"],
+                   "bad": kl_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("keylib library:", kl_library_path)
+    kl_sheet_img = _draw_keylib_sheet(kl_good, kl_bad)
+    kl_sheet_path = os.path.join(
+        OUT_DIR, "film_keylib_sheet.png")
+    kl_sheet_img.save(kl_sheet_path)
+    print("keylib sheet:", kl_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
