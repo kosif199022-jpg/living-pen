@@ -620,6 +620,21 @@ __all__ = [
     "CAPTION_QA_CPS_WARN",
     "CAPTION_QA_CPS_MAX",
     "CAPTION_QA_LINE_MAX",
+    # Arabic spelling margin gate (tinyfix-ar model,
+    # 2026-12-10).
+    "arabic_spell_distance",
+    "arabic_spell_candidates",
+    "arabic_spell_fix",
+    "arabic_spell_plan",
+    "arabic_spell_check",
+    "arabic_spell_report",
+    "arabic_spell_text",
+    "arabic_spell_coverage",
+    "ARABIC_SPELL_GUARANTEES",
+    "ARABIC_SPELL_STATUSES",
+    "ARABIC_SPELL_MARGIN",
+    "ARABIC_SPELL_MAX_COST",
+    "ARABIC_SPELL_CHANGED_MAX",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -18590,6 +18605,459 @@ def caption_qa_coverage():
                          "renderer's job"}]}
 
 
+# --- Arabic spelling margin gate (tinyfix-ar model, from scratch) ---
+# Dua/lyric copy typed by hand carries hamza/taa-marbuta/yaa
+# slips, yet a blind corrector is worse than the typo: it can
+# rewrite a dialect word or a name. arabic_spell_fix really
+# corrects text against a declared lexicon with an Arabic-aware
+# weighted edit distance (confusable letters cost less), and
+# swaps a word ONLY when the best candidate beats the runner-up
+# by a calibrated margin; protected (dialect/name) words are
+# never touched, uncertain words stay and are reported.
+# tinyfix-ar (MIT weights/code, STUDIED 462) candidate-margin +
+# dialect-untouched idea as executable code + contract: model
+# only, no code/weights copied.
+ARABIC_SPELL_GUARANTEES = (
+    ("declared", "film, source text and lexicon declared"),
+    ("margin", "every swap beat the runner-up by the margin"),
+    ("protected", "protected dialect/name words untouched"),
+    ("budget", "changed share inside the wrong-change budget"),
+    ("faithful", "corrected text differs only by listed swaps"),
+    ("output", "fix job completed, uncertain words reported"),
+)
+ARABIC_SPELL_STATUSES = ("completed", "failed")
+ARABIC_SPELL_MARGIN = 0.25
+ARABIC_SPELL_MAX_COST = 1.2
+ARABIC_SPELL_MAX_CANDIDATES = 8
+ARABIC_SPELL_CHANGED_WARN = 0.10
+ARABIC_SPELL_CHANGED_MAX = 0.25
+_ARABIC_SPELL_CONFUSE = (
+    frozenset("ةه"), frozenset("يىئ"), frozenset("اأإآ"),
+    frozenset("وؤ"), frozenset("تة"), frozenset("ضظ"),
+    frozenset("دذ"), frozenset("سص"), frozenset("حخ"),
+    frozenset("عغ"), frozenset("قك"),
+)
+_ARABIC_SPELL_TOKEN = None
+
+
+def _arabic_spell_sub_cost(a, b):
+    if a == b:
+        return 0.0
+    for group in _ARABIC_SPELL_CONFUSE:
+        if a in group and b in group:
+            return 0.3
+    return 1.0
+
+
+def arabic_spell_distance(a, b):
+    """Arabic-aware weighted edit distance: confusable-letter
+    substitutions cost 0.3, transposition 0.6, other edits 1."""
+    a, b = str(a), str(b)
+    prev = [float(j) for j in range(len(b) + 1)]
+    prev2 = None
+    for i, ca in enumerate(a, 1):
+        cur = [float(i)] + [0.0] * len(b)
+        for j, cb in enumerate(b, 1):
+            cur[j] = min(prev[j] + 1.0, cur[j - 1] + 1.0,
+                         prev[j - 1]
+                         + _arabic_spell_sub_cost(ca, cb))
+            if prev2 is not None and j > 1 \
+                    and ca == b[j - 2] and a[i - 2] == cb:
+                cur[j] = min(cur[j], prev2[j - 2] + 0.6)
+        prev2, prev = prev, cur
+    return round(prev[len(b)], 3)
+
+
+def arabic_spell_candidates(word, lexicon,
+                            max_candidates=None):
+    """Up to 8 lexicon candidates for *word*, cheapest first,
+    each {word, cost, score}; exact word excluded."""
+    limit = max_candidates or ARABIC_SPELL_MAX_CANDIDATES
+    rows = []
+    for entry in lexicon or []:
+        entry = str(entry).strip()
+        if not entry or entry == word:
+            continue
+        if abs(len(entry) - len(word)) > 2:
+            continue
+        cost = arabic_spell_distance(word, entry)
+        if cost <= ARABIC_SPELL_MAX_COST + 1.0:
+            rows.append({"word": entry, "cost": cost,
+                         "score": round(1.0 / (1.0 + cost), 4)})
+    rows.sort(key=lambda r: (r["cost"], r["word"]))
+    return rows[:limit]
+
+
+def arabic_spell_fix(text, lexicon, protected=(),
+                     margin=None, max_cost=None):
+    """Really correct Arabic *text* against *lexicon*.
+
+    A word is swapped only when its best candidate costs at
+    most max_cost AND beats the runner-up by at least margin
+    (a lone candidate needs no margin). Protected words and
+    in-lexicon words are never touched; uncertain words stay
+    verbatim and are listed. Punctuation/spacing preserved."""
+    import re as _re
+    margin = ARABIC_SPELL_MARGIN if margin is None else margin
+    max_cost = ARABIC_SPELL_MAX_COST \
+        if max_cost is None else max_cost
+    lex = {str(w).strip() for w in (lexicon or [])
+           if str(w).strip()}
+    keep = {str(w).strip() for w in (protected or [])
+            if str(w).strip()}
+    parts = _re.split(r"([^\u0621-\u064A\u066E-\u06D3]+)",
+                      str(text or ""))
+    changes, uncertain = [], []
+    words = protected_kept = 0
+    word_index = -1
+    for i, part in enumerate(parts):
+        if not part or not _re.fullmatch(
+                r"[\u0621-\u064A\u066E-\u06D3]+", part):
+            continue
+        word_index += 1
+        words += 1
+        if part in keep:
+            protected_kept += 1
+            continue
+        if part in lex or len(part) < 3:
+            continue
+        cands = arabic_spell_candidates(part, lex)
+        if not cands or cands[0]["cost"] > max_cost:
+            uncertain.append({"index": word_index,
+                              "word": part,
+                              "candidates": cands[:3],
+                              "reason": "no candidate in budget"})
+            continue
+        gap = (cands[1]["cost"] - cands[0]["cost"]
+               if len(cands) > 1 else None)
+        if gap is not None and gap < margin:
+            uncertain.append({"index": word_index,
+                              "word": part,
+                              "candidates": cands[:3],
+                              "reason": "margin %.2f < %.2f"
+                              % (gap, margin)})
+            continue
+        changes.append({"index": word_index, "from": part,
+                        "to": cands[0]["word"],
+                        "cost": cands[0]["cost"],
+                        "margin": None if gap is None
+                        else round(gap, 3),
+                        "candidates": cands[:3]})
+        parts[i] = cands[0]["word"]
+    return {"status": "completed",
+            "original": str(text or ""),
+            "corrected": "".join(parts),
+            "changes": changes, "uncertain": uncertain,
+            "words": words,
+            "protected_kept": protected_kept,
+            "lexicon_size": len(lex),
+            "margin": margin, "max_cost": max_cost}
+
+
+def _arabic_spell_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    protected = d.get("protected") if isinstance(d, dict) else []
+    protected = [str(p) for p in protected] \
+        if isinstance(protected, list) else []
+    changes = measured.get("changes") \
+        if isinstance(measured.get("changes"), list) else []
+    changes = [c for c in changes if isinstance(c, dict)]
+    uncertain = measured.get("uncertain") \
+        if isinstance(measured.get("uncertain"), list) else []
+    words = measured.get("words")
+    words = int(words) if isinstance(words, int) \
+        and not isinstance(words, bool) else 0
+    margin = measured.get("margin")
+    margin = float(margin) if isinstance(margin, (int, float)) \
+        else ARABIC_SPELL_MARGIN
+    max_cost = measured.get("max_cost")
+    max_cost = float(max_cost) \
+        if isinstance(max_cost, (int, float)) \
+        else ARABIC_SPELL_MAX_COST
+    changed_share = round(len(changes) / words, 4) if words else 0.0
+    costs = [float(c["cost"]) for c in changes
+             if isinstance(c.get("cost"), (int, float))]
+    gaps = [float(c["margin"]) for c in changes
+            if isinstance(c.get("margin"), (int, float))]
+    facts = {"words": words, "changed": len(changes),
+             "uncertain": len(uncertain),
+             "protected_kept": measured.get("protected_kept"),
+             "lexicon_size": measured.get("lexicon_size"),
+             "changed_share": changed_share,
+             "max_cost_used": max(costs) if costs else 0.0,
+             "min_margin": min(gaps) if gaps else None}
+    complete = True
+    if not str(film.get("name", "") or "").strip():
+        add("arabic-spell-film-undeclared", "error",
+            "film name not declared",
+            "declare film.name", "declared")
+        complete = False
+    if not str(source.get("text", "") or "").strip() \
+            or not isinstance(source.get("lexicon_size"), int) \
+            or source.get("lexicon_size", 0) <= 0:
+        add("arabic-spell-source-undeclared", "error",
+            "source text/lexicon size not declared",
+            "declare source.text and source.lexicon_size",
+            "declared")
+        complete = False
+    elif measured.get("original") not in (None, source["text"]):
+        add("arabic-spell-source-mismatch", "error",
+            "measured original differs from declared source",
+            "fix the text you declared", "declared")
+    for c in changes:
+        label = "%s -> %s" % (c.get("from"), c.get("to"))
+        if isinstance(c.get("cost"), (int, float)) \
+                and c["cost"] > max_cost:
+            add("arabic-spell-cost-over-budget", "error",
+                "%s costs %.2f (max %.2f)"
+                % (label, c["cost"], max_cost),
+                "only swap inside the cost budget", "margin")
+        if isinstance(c.get("margin"), (int, float)) \
+                and c["margin"] < margin:
+            add("arabic-spell-margin-too-thin", "error",
+                "%s margin %.2f < %.2f"
+                % (label, c["margin"], margin),
+                "uncertain words stay verbatim", "margin")
+        if str(c.get("from")) in protected:
+            add("arabic-spell-protected-changed", "error",
+                "protected word %r was changed"
+                % c.get("from"),
+                "dialect/name words are never touched",
+                "protected")
+    if words and changed_share > ARABIC_SPELL_CHANGED_MAX:
+        add("arabic-spell-budget-blown", "error",
+            "%.0f%% of words changed (max %.0f%%)"
+            % (changed_share * 100,
+               ARABIC_SPELL_CHANGED_MAX * 100),
+            "a rewrite is not a spelling fix", "budget")
+    elif words and changed_share > ARABIC_SPELL_CHANGED_WARN:
+        add("arabic-spell-budget-high", "warning",
+            "%.0f%% of words changed"
+            % (changed_share * 100),
+            "review every swap by eye", "budget")
+    # Faithful: applying listed swaps to original word tokens
+    # must reproduce corrected exactly.
+    import re as _re
+    original = str(measured.get("original", "") or "")
+    corrected = str(measured.get("corrected", "") or "")
+    if original and corrected:
+        parts = _re.split(r"([^\u0621-\u064A\u066E-\u06D3]+)",
+                          original)
+        by_index = {c.get("index"): c.get("to")
+                    for c in changes}
+        idx = -1
+        rebuilt = []
+        for part in parts:
+            if part and _re.fullmatch(
+                    r"[\u0621-\u064A\u066E-\u06D3]+", part):
+                idx += 1
+                rebuilt.append(str(by_index.get(idx, part)))
+            else:
+                rebuilt.append(part)
+        if "".join(rebuilt) != corrected:
+            add("arabic-spell-unlisted-change", "error",
+                "corrected text differs beyond listed swaps",
+                "every change must be listed", "faithful")
+    elif not corrected:
+        add("arabic-spell-no-output", "error",
+            "no corrected text produced",
+            "run arabic_spell_fix on the source", "faithful")
+        complete = False
+    if uncertain:
+        add("arabic-spell-uncertain-words", "warning",
+            "%d uncertain word(s) kept verbatim: %s"
+            % (len(uncertain), ", ".join(
+                str(u.get("word")) for u in uncertain[:4]
+                if isinstance(u, dict))),
+            "owner decides uncertain words", "output")
+    status = measured.get("status")
+    if status not in ARABIC_SPELL_STATUSES:
+        add("arabic-spell-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("arabic-spell-output-failed", "error",
+            "the spelling fix job failed",
+            "fix the job before shipping", "output")
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _arabic_spell_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "arabic-spell-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "arabic-spell-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _arabic_spell_evaluate(d):
+    raw, complete, verified, facts = \
+        _arabic_spell_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _arabic_spell_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _arabic_spell_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("arabic spell bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": {"text": source.get("text"),
+                       "lexicon_size": source.get("lexicon_size")},
+            "protected": list(d.get("protected") or []),
+            "measured": d.get("measured") or {},
+            "accepted": accepted}
+
+
+def arabic_spell_plan(d):
+    """Plan the Arabic spelling margin gate for one copy text
+    (tinyfix-ar model — model only, no code/weights copied).
+
+    ``d`` is {"film": {"name"}, "source": {"text",
+    "lexicon_size"}, "protected": [dialect/name words],
+    "measured": <arabic_spell_fix output>, "accepted": [...]}.
+    ``arabic_spell_ready`` needs zero errors AND completeness
+    AND verification (margin honoured, protected untouched,
+    budget kept, no unlisted change, nothing uncertain).
+    """
+    normalised = _arabic_spell_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _arabic_spell_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "arabic_spell", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "arabic_spell_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "arabic_spell_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def arabic_spell_check(plan):
+    """Validate an :func:`arabic_spell_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "arabic_spell":
+        raise ValueError("not an arabic_spell_plan dict")
+    findings, waived, complete, verified, facts = \
+        _arabic_spell_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "arabic_spell_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "arabic_spell_verified": verified,
+            "facts": facts,
+            "coverage": arabic_spell_coverage()}
+
+
+def arabic_spell_report(plan):
+    """Gate result + per-code counts for one spelling job."""
+    result = arabic_spell_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = arabic_spell_text(plan)
+    return result
+
+
+def arabic_spell_text(plan):
+    """One-line summary + one line per finding."""
+    result = arabic_spell_check(plan)
+    lines = ["arabic_spell: %d error(s), %d warning(s), "
+             "arabic_spell_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["arabic_spell_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def arabic_spell_coverage():
+    """The six spelling-margin guarantees, all enforced, plus
+    honest pipeline coverage: arabic_spell_fix really corrects
+    against the lexicon, this gate judges every swap."""
+    return {"total": len(ARABIC_SPELL_GUARANTEES),
+            "enforced": len(ARABIC_SPELL_GUARANTEES),
+            "guarantees": [g[0] for g in ARABIC_SPELL_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, text, lexicon declared"},
+                {"stage": "margin", "status": "covered",
+                 "note": "swap only past calibrated margin"},
+                {"stage": "protected", "status": "covered",
+                 "note": "dialect/name words untouched"},
+                {"stage": "budget", "status": "covered",
+                 "note": "changed share bounded"},
+                {"stage": "faithful", "status": "covered",
+                 "note": "no unlisted change in output"},
+                {"stage": "output", "status": "covered",
+                 "note": "uncertain words reported"},
+                {"stage": "correct", "status": "covered",
+                 "note": "arabic_spell_fix weighted edits"},
+                {"stage": "lexicon", "status": "new",
+                 "note": "a full MSA lexicon is data the "
+                         "owner supplies"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -18634,7 +19102,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      arap=None,
                      morph=None, shot_sheet=None,
                      sprite_manifest=None, font_qa=None,
-                     caption_qa=None):
+                     caption_qa=None, arabic_spell=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -19864,6 +20332,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if arabic_spell is not None:
+        bundle = arabic_spell
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "arabic_spell must be a dict with a plan")
+        for finding in arabic_spell_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "arabic_spell", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -19913,7 +20394,7 @@ def check_report(board, layers=(), shot_tests=None,
                  arap=None,
                  morph=None, shot_sheet=None,
                  sprite_manifest=None, font_qa=None,
-                 caption_qa=None) -> dict:
+                 caption_qa=None, arabic_spell=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -19979,7 +20460,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 morph=morph, shot_sheet=shot_sheet,
                                 sprite_manifest=sprite_manifest,
                                 font_qa=font_qa,
-                                caption_qa=caption_qa)
+                                caption_qa=caption_qa,
+                                arabic_spell=arabic_spell)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

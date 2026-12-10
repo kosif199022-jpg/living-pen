@@ -261,6 +261,12 @@ from film_check import (
     caption_qa_report,
     caption_qa_text,
     CAPTION_QA_GUARANTEES,
+    arabic_spell_check,
+    arabic_spell_fix,
+    arabic_spell_plan,
+    arabic_spell_report,
+    arabic_spell_text,
+    ARABIC_SPELL_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -9462,6 +9468,150 @@ def _draw_caption_qa_sheet(good, bad):
     return sheet_img
 
 
+_ARABIC_SPELL_LEXICON = (
+    "اللهم ارزقنا نورا في القلوب يا رب اشرح لي صدري ويسر "
+    "أمري واجعل يومنا وبركة ورحمة وسلاما على أهلنا جميعا"
+).split()
+
+_ARABIC_SPELL_TEXT = (
+    "اللهم ارزقنا نورا في القلوب يا رب اشرح لي صدرى ويسر "
+    "امرى واجعل يومنا نورا وبركة ورحمة وسلاما على أهلنا "
+    "جميعا كده")
+
+
+def _arabic_spell_bundle(text=None, film=None, source=None,
+                         measured=None):
+    """Real fix: arabic_spell_fix corrects the dua copy
+    against the lexicon; protected كده stays dialect."""
+    text = _ARABIC_SPELL_TEXT if text is None else text
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": source or {
+                "text": text,
+                "lexicon_size": len(_ARABIC_SPELL_LEXICON)},
+            "protected": ["كده"],
+            "measured": measured or arabic_spell_fix(
+                text, _ARABIC_SPELL_LEXICON,
+                protected=["كده"]),
+            "accepted": []}
+
+
+def good_arabic_spell():
+    """Real correction: صدرى->صدري, امرى->أمري past the
+    margin, كده protected. 0 findings, ready=True."""
+    return {"plan": arabic_spell_plan(_arabic_spell_bundle())}
+
+
+def bad_arabic_spell():
+    """Eight errors: film/source undeclared, cost over
+    budget, thin margin, protected changed, budget blown,
+    unlisted change, job failed."""
+    measured = {
+        "status": "failed",
+        "original": "كده صدرى امرى نورا",
+        "corrected": "هكذا صدري أمري ضياء",
+        "changes": [
+            {"index": 0, "from": "كده", "to": "هكذا",
+             "cost": 2.0, "margin": 0.1, "candidates": []},
+            {"index": 1, "from": "صدرى", "to": "صدري",
+             "cost": 0.3, "margin": 1.0, "candidates": []}],
+        "uncertain": [], "words": 4, "protected_kept": 0,
+        "lexicon_size": 20, "margin": 0.25, "max_cost": 1.2}
+    return {"plan": arabic_spell_plan(_arabic_spell_bundle(
+        film={"name": ""},
+        source={"text": "", "lexicon_size": 0},
+        measured=measured))}
+
+
+def warn_arabic_spell():
+    """One warning, still ships: زقزقة has no candidate in
+    budget, kept verbatim for the owner, ready=False."""
+    text = _ARABIC_SPELL_TEXT + " زقزقة"
+    return {"plan": arabic_spell_plan(
+        _arabic_spell_bundle(text=text))}
+
+
+def _draw_arabic_spell_sheet(good, bad):
+    """Original/corrected copy, swap rows with cost+margin,
+    one checklist row per guarantee, then findings."""
+    panel_w, panel_h = 540, 780
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - margin swaps only, SHIPS"),
+             (bad, "BAD - 8 spelling errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = arabic_spell_check(plan)
+        facts = result["facts"]
+        measured = plan["measured"]
+        y = 44
+        for label, key in (("original", "original"),
+                           ("corrected", "corrected")):
+            d.text((ox + 16, y), label + ":",
+                   fill=(40, 40, 40))
+            y += 22
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip(
+                            str(measured.get(key, "")), 62),
+                        font_small, (40, 40, 40))
+            y += 28
+        for c in measured.get("changes", []):
+            _draw_mixed(
+                d, ox + 16, y,
+                _replay_clip(
+                    "swap %s -> %s cost %.2f margin %s"
+                    % (c.get("from"), c.get("to"),
+                       c.get("cost", 0),
+                       c.get("margin")), 62),
+                font_small, (90, 20, 40))
+            y += 24
+        y += 6
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "words %s, changed %s (%.1f%%), "
+                   "uncertain %s, protected kept %s"
+                   % (facts["words"], facts["changed"],
+                      facts["changed_share"] * 100,
+                      facts["uncertain"],
+                      facts["protected_kept"]), 62),
+               fill=(40, 40, 40))
+        y += 28
+        failed = {f["guarantee"]
+                  for f in result["findings"]}
+        for slug, text in ARABIC_SPELL_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        d.text((ox + 16, y),
+               "arabic_spell_ready=%s"
+               % result["arabic_spell_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small,
+                        (190, 40, 40))
+            y += 22
+        y += 4
+        d.text((ox + 16, y),
+               "%d error(s), %d warning(s) -- %s"
+               % (result["errors"], result["warnings"],
+                  "BLOCKED" if result["errors"] else "SHIPS"),
+               fill=(190, 40, 40) if result["errors"]
+               else (46, 160, 67))
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -13100,6 +13250,66 @@ def main():
     cq_sheet_path = os.path.join(
         OUT_DIR, "film_caption_qa_sheet.png")
     cq_sheet_img.save(cq_sheet_path)
+    # Section 64: the Arabic spelling margin gate
+    # (tinyfix-ar model) -- arabic_spell_fix really corrects
+    # the dua copy; swaps only past the margin, protected
+    # dialect word كده untouched. Bad plants eight errors;
+    # warn keeps an uncertain word verbatim.
+    as_good = good_arabic_spell()
+    as_bad = bad_arabic_spell()
+    as_warn = warn_arabic_spell()
+    print(arabic_spell_text(as_good["plan"]))
+    print()
+    print(arabic_spell_text(as_bad["plan"]))
+    print()
+    print(arabic_spell_text(as_warn["plan"]))
+    as_good_result = arabic_spell_check(as_good["plan"])
+    assert as_good_result["ok"] is True
+    assert as_good_result["warnings"] == 0
+    assert as_good_result["arabic_spell_ready"] is True
+    assert as_good_result["complete"] is True
+    assert as_good_result["arabic_spell_verified"] is True
+    assert (as_good_result["coverage"]["total"],
+            as_good_result["coverage"]["enforced"]) == (6, 6)
+    assert as_good_result["facts"]["changed"] == 2
+    assert as_good_result["facts"]["protected_kept"] == 1
+    assert as_good["plan"]["measured"]["corrected"].endswith(
+        "كده")
+    as_bad_result = arabic_spell_check(as_bad["plan"])
+    assert as_bad_result["errors"] == 8
+    assert as_bad_result["warnings"] == 0
+    assert as_bad_result["arabic_spell_ready"] is False
+    assert as_bad_result["complete"] is False
+    as_warn_result = arabic_spell_check(as_warn["plan"])
+    assert as_warn_result["ok"] is True
+    assert as_warn_result["warnings"] == 1
+    assert as_warn_result["arabic_spell_ready"] is False
+    assert as_warn_result["complete"] is True
+    assert as_warn_result["arabic_spell_verified"] is False
+    as_wired = check_report(board, layers,
+                            arabic_spell=as_good)
+    assert as_wired["passed"] and as_wired["errors"] == 0
+    as_wired_bad = check_report(board, layers,
+                                arabic_spell=as_bad)
+    assert not as_wired_bad["passed"] \
+        and as_wired_bad["errors"] == 8
+    assert all(f["rule"] == "arabic_spell"
+               for f in as_wired_bad["findings"])
+    as_reports = {
+        "good": arabic_spell_report(as_good["plan"]),
+        "bad": arabic_spell_report(as_bad["plan"]),
+        "warn": arabic_spell_report(as_warn["plan"]),
+    }
+    as_report_path = os.path.join(
+        OUT_DIR, "film_arabic_spell_report.json")
+    with open(as_report_path, "w", encoding="utf-8") as fh:
+        json.dump(as_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("arabic spell report:", as_report_path)
+    as_sheet_img = _draw_arabic_spell_sheet(as_good, as_bad)
+    as_sheet_path = os.path.join(
+        OUT_DIR, "film_arabic_spell_sheet.png")
+    as_sheet_img.save(as_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

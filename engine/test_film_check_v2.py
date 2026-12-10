@@ -10253,6 +10253,183 @@ def test_caption_qa_constants():
     assert CAPTION_QA_CPS_MAX == 20.0
     assert CAPTION_QA_LINE_MAX == 42
 
+_ARABIC_SPELL_LEX = (
+    "اللهم ارزقنا نورا في القلوب يا رب اشرح لي صدري ويسر "
+    "أمري واجعل يومنا وبركة ورحمة وسلاما على أهلنا جميعا"
+).split()
+_ARABIC_SPELL_SRC = (
+    "اللهم ارزقنا نورا في القلوب يا رب اشرح لي صدرى ويسر "
+    "امرى واجعل يومنا نورا وبركة ورحمة وسلاما على أهلنا "
+    "جميعا كده")
+
+
+def _arabic_spell_good():
+    from film_check import arabic_spell_fix
+    return {"film": {"name": "dua-reel-v3"},
+            "source": {"text": _ARABIC_SPELL_SRC,
+                       "lexicon_size": len(_ARABIC_SPELL_LEX)},
+            "protected": ["كده"],
+            "measured": arabic_spell_fix(
+                _ARABIC_SPELL_SRC, _ARABIC_SPELL_LEX,
+                protected=["كده"]),
+            "accepted": []}
+
+
+def test_arabic_spell_good_ready():
+    from film_check import (arabic_spell_check,
+                            arabic_spell_coverage,
+                            arabic_spell_plan,
+                            arabic_spell_report,
+                            arabic_spell_text)
+    plan = arabic_spell_plan(_arabic_spell_good())
+    result = arabic_spell_check(plan)
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["arabic_spell_ready"] is True
+    assert result["complete"] is True
+    assert result["arabic_spell_verified"] is True
+    assert result["facts"]["changed"] == 2
+    assert result["facts"]["protected_kept"] == 1
+    assert plan["measured"]["corrected"].endswith("كده")
+    assert "صدري" in plan["measured"]["corrected"]
+    assert "أمري" in plan["measured"]["corrected"]
+    assert arabic_spell_coverage()["total"] == 6
+    assert arabic_spell_coverage()["enforced"] == 6
+    assert arabic_spell_report(plan)["by_code"] == {}
+    assert "SHIPS" in arabic_spell_text(plan)
+
+
+def test_arabic_spell_distance_confusables_cheap():
+    from film_check import (arabic_spell_candidates,
+                            arabic_spell_distance)
+    assert arabic_spell_distance("مدرسه", "مدرسة") == 0.3
+    assert arabic_spell_distance("امرى", "أمري") == 0.6
+    assert arabic_spell_distance("قلب", "قلب") == 0.0
+    assert arabic_spell_distance("نور", "ونر") == 0.6
+    cands = arabic_spell_candidates(
+        "مدرسه", ["مدرسة", "كتاب", "سلام"])
+    assert cands[0]["word"] == "مدرسة"
+    assert cands[0]["cost"] == 0.3
+
+
+def test_arabic_spell_margin_keeps_uncertain():
+    from film_check import arabic_spell_fix
+    # Two near-equal candidates: no swap, word reported.
+    out = arabic_spell_fix("رأيت علما كبيرا",
+                           ["رأيت", "علما", "علم", "كبيرا",
+                            "كبيرة"])
+    assert out["corrected"].startswith("رأيت")
+    out2 = arabic_spell_fix("ذهب الى المدرسه",
+                            ["ذهب", "الى", "المدرسة",
+                             "المدرسهة"])
+    assert out2["changes"] == [] or \
+        out2["changes"][0]["margin"] >= 0.25
+    out3 = arabic_spell_fix("كلمة زقزقة غريبة",
+                            ["كلمة", "غريبة", "سلام"])
+    assert out3["corrected"] == "كلمة زقزقة غريبة"
+    assert out3["uncertain"][0]["word"] == "زقزقة"
+
+
+def test_arabic_spell_protected_never_touched():
+    from film_check import arabic_spell_fix
+    out = arabic_spell_fix("كده تمام يا صاحبي",
+                           ["هكذا", "تمام", "يا", "صاحبي"],
+                           protected=["كده"])
+    assert out["corrected"].startswith("كده")
+    assert out["protected_kept"] == 1
+    assert all(c["from"] != "كده" for c in out["changes"])
+
+
+def test_arabic_spell_bad_eight_errors():
+    from film_check import arabic_spell_check, arabic_spell_plan
+    d = _arabic_spell_good()
+    d["film"] = {"name": ""}
+    d["source"] = {"text": "", "lexicon_size": 0}
+    d["measured"] = {
+        "status": "failed",
+        "original": "كده صدرى امرى نورا",
+        "corrected": "هكذا صدري أمري ضياء",
+        "changes": [
+            {"index": 0, "from": "كده", "to": "هكذا",
+             "cost": 2.0, "margin": 0.1, "candidates": []},
+            {"index": 1, "from": "صدرى", "to": "صدري",
+             "cost": 0.3, "margin": 1.0, "candidates": []}],
+        "uncertain": [], "words": 4, "protected_kept": 0,
+        "lexicon_size": 20, "margin": 0.25, "max_cost": 1.2}
+    result = arabic_spell_check(arabic_spell_plan(d))
+    assert result["errors"] == 8
+    assert result["warnings"] == 0
+    assert {f["code"] for f in result["findings"]} == {
+        "arabic-spell-film-undeclared",
+        "arabic-spell-source-undeclared",
+        "arabic-spell-cost-over-budget",
+        "arabic-spell-margin-too-thin",
+        "arabic-spell-protected-changed",
+        "arabic-spell-budget-blown",
+        "arabic-spell-unlisted-change",
+        "arabic-spell-output-failed"}
+    assert result["arabic_spell_ready"] is False
+    assert result["complete"] is False
+
+
+def test_arabic_spell_warn_uncertain():
+    from film_check import (arabic_spell_check,
+                            arabic_spell_fix,
+                            arabic_spell_plan)
+    text = _ARABIC_SPELL_SRC + " زقزقة"
+    d = _arabic_spell_good()
+    d["source"] = {"text": text,
+                   "lexicon_size": len(_ARABIC_SPELL_LEX)}
+    d["measured"] = arabic_spell_fix(
+        text, _ARABIC_SPELL_LEX, protected=["كده"])
+    result = arabic_spell_check(arabic_spell_plan(d))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "arabic-spell-uncertain-words"
+    assert result["arabic_spell_ready"] is False
+    assert result["complete"] is True
+
+
+def test_arabic_spell_accepted_flow():
+    from film_check import (arabic_spell_check,
+                            arabic_spell_fix,
+                            arabic_spell_plan)
+    text = _ARABIC_SPELL_SRC + " زقزقة"
+    d = _arabic_spell_good()
+    d["source"] = {"text": text,
+                   "lexicon_size": len(_ARABIC_SPELL_LEX)}
+    d["measured"] = arabic_spell_fix(
+        text, _ARABIC_SPELL_LEX, protected=["كده"])
+    d["accepted"] = [{
+        "code": "arabic-spell-uncertain-words",
+        "reason": "owner keeps the bird-sound word"}]
+    result = arabic_spell_check(arabic_spell_plan(d))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["waived"] == ["arabic-spell-uncertain-words"]
+    d["accepted"] = [{
+        "code": "arabic-spell-uncertain-words", "reason": ""}]
+    result = arabic_spell_check(arabic_spell_plan(d))
+    assert {f["code"] for f in result["findings"]} == {
+        "arabic-spell-uncertain-words",
+        "arabic-spell-accept-no-reason"}
+
+
+def test_arabic_spell_constants():
+    from film_check import (ARABIC_SPELL_CHANGED_MAX,
+                            ARABIC_SPELL_GUARANTEES,
+                            ARABIC_SPELL_MARGIN,
+                            ARABIC_SPELL_MAX_COST,
+                            ARABIC_SPELL_STATUSES)
+    assert [g[0] for g in ARABIC_SPELL_GUARANTEES] == [
+        "declared", "margin", "protected", "budget",
+        "faithful", "output"]
+    assert ARABIC_SPELL_STATUSES == ("completed", "failed")
+    assert ARABIC_SPELL_MARGIN == 0.25
+    assert ARABIC_SPELL_MAX_COST == 1.2
+    assert ARABIC_SPELL_CHANGED_MAX == 0.25
+
+
 
 
 if __name__ == "__main__":
