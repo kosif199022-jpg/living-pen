@@ -19681,9 +19681,9 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 93
+    assert src.count("return _gate_report(") == 94
     assert src.count('by_code[f["code"]]') == 1
-    assert src.count("\n") < 59000  # vertfilm gate growth
+    assert src.count("\n") < 60000  # vertfilm gate growth
 
 
 def test_gate_report_deadcode_clean():
@@ -20719,9 +20719,9 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 84
+    assert src.count("return _gate_text(") == 85
     assert src.count('result[kind + "_ready"]') == 1
-    assert src.count("\n") < 59000  # demostudio gate growth
+    assert src.count("\n") < 60000  # demostudio gate growth
 
 
 def test_gate_text_deadcode_clean():
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 84
+    assert src.count("return _gate_text(") == 85
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,8 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 84
-    assert src.count("return _gate_report(") == 93
+    assert src.count("return _gate_text(") == 85
+    assert src.count("return _gate_report(") == 94
 
 
 from film_check import (liveboard_compile,
@@ -21347,8 +21347,8 @@ def test_liveboard_tamper_and_wiring():
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "liveboard=liveboard" in src
-    assert src.count("return _gate_text(") == 84
-    assert src.count("return _gate_report(") == 93
+    assert src.count("return _gate_text(") == 85
+    assert src.count("return _gate_report(") == 94
 
 
 
@@ -21550,8 +21550,8 @@ def test_vertfilm_tamper_and_wiring():
     assert "vertfilm_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "vertfilm=vertfilm" in src
-    assert src.count("return _gate_text(") == 84
-    assert src.count("return _gate_report(") == 93
+    assert src.count("return _gate_text(") == 85
+    assert src.count("return _gate_report(") == 94
 
 
 
@@ -21767,8 +21767,8 @@ def test_demostudio_tamper_and_wiring():
     assert "demostudio_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demostudio=demostudio" in src
-    assert src.count("return _gate_text(") == 84
-    assert src.count("return _gate_report(") == 93
+    assert src.count("return _gate_text(") == 85
+    assert src.count("return _gate_report(") == 94
 
 
 # --- audit run 84: gate *_plan collapse ---------------------------
@@ -21820,9 +21820,9 @@ def test_gate_plan_demostudio_exact_equivalence():
 def test_gate_plan_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 72
+    assert src.count("return _gate_plan(") == 73
     assert src.count('kind + "_ready":') == 1
-    assert src.count("\n") < 59000
+    assert src.count("\n") < 60000
 
 
 def test_gate_plan_deadcode_clean():
@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1310
+    assert audit["top_level_defs"] == 1328
 
 
 
@@ -22084,9 +22084,9 @@ def test_animatic_tamper_and_wiring():
     assert "animatic_seek" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "animatic=animatic" in src
-    assert src.count("return _gate_text(") == 84
-    assert src.count("return _gate_report(") == 93
-    assert src.count("return _gate_plan(") == 72
+    assert src.count("return _gate_text(") == 85
+    assert src.count("return _gate_report(") == 94
+    assert src.count("return _gate_plan(") == 73
 
 
 from film_check import (aidemo_compile,
@@ -22295,9 +22295,9 @@ def test_aidemo_tamper_and_wiring():
     assert "aidemo_cursor_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "aidemo=aidemo" in src
-    assert src.count("return _gate_text(") == 84
-    assert src.count("return _gate_report(") == 93
-    assert src.count("return _gate_plan(") == 72
+    assert src.count("return _gate_text(") == 85
+    assert src.count("return _gate_report(") == 94
+    assert src.count("return _gate_plan(") == 73
 
 
 
@@ -22524,9 +22524,9 @@ def test_demoreel_tamper_and_wiring():
     assert "demoreel_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demoreel=demoreel" in src
-    assert src.count("return _gate_text(") == 84
-    assert src.count("return _gate_report(") == 93
-    assert src.count("return _gate_plan(") == 72
+    assert src.count("return _gate_text(") == 85
+    assert src.count("return _gate_report(") == 94
+    assert src.count("return _gate_plan(") == 73
 
 
 from film_check import (autokast_compile,
@@ -22727,9 +22727,251 @@ def test_autokast_tamper_and_wiring():
     assert "autokast_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "autokast=autokast" in src
-    assert src.count("return _gate_text(") == 84
-    assert src.count("return _gate_report(") == 93
-    assert src.count("return _gate_plan(") == 72
+    assert src.count("return _gate_text(") == 85
+    assert src.count("return _gate_report(") == 94
+    assert src.count("return _gate_plan(") == 73
+
+
+from film_check import (openscreen_compile,
+                        openscreen_at,
+                        openscreen_png_bytes,
+                        openscreen_svg_text,
+                        openscreen_chapters_text,
+                        openscreen_manifest_text,
+                        openscreen_plan,
+                        openscreen_check,
+                        openscreen_report,
+                        openscreen_text)
+
+
+def _openscreen_clips_t():
+    return [
+        {"id": "search", "label": "Search",
+         "source_start": 2.0, "source_end": 8.0,
+         "speed": 1.0,
+         "crop": {"x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8},
+         "zoom_regions": [
+             {"start": 1.0, "end": 3.0, "scale": 1.8,
+              "cx": 0.7, "cy": 0.3, "label": "Search"}],
+         "cursor": [
+             {"t": 0.0, "x": 0.5, "y": 0.5},
+             {"t": 1.0, "x": 0.7, "y": 0.3},
+             {"t": 2.0, "x": 0.72, "y": 0.32},
+             {"t": 4.0, "x": 0.5, "y": 0.6}],
+         "caption": "search the dawn board"},
+        {"id": "publish", "label": "Publish",
+         "source_start": 10.0, "source_end": 14.0,
+         "speed": 1.0,
+         "crop": {"x": 0.05, "y": 0.05,
+                  "w": 0.9, "h": 0.9},
+         "zoom_regions": [
+             {"start": 0.5, "end": 2.5, "scale": 1.5,
+              "cx": 0.5, "cy": 0.5, "label": "Publish"}],
+         "cursor": [
+             {"t": 0.0, "x": 0.4, "y": 0.5},
+             {"t": 1.0, "x": 0.5, "y": 0.5},
+             {"t": 2.0, "x": 0.6, "y": 0.55}],
+         "caption": "publish the finished edit"}]
+
+
+def _openscreen_good_t(**over):
+    bundle = {"board": {"name": "dawn-edit"},
+              "licence": "MIT",
+              "title": "dawn-edit",
+              "clips": _openscreen_clips_t(),
+              "width": 1280, "height": 720, "fps": 30,
+              "padding": 48, "corner_radius": 24,
+              "background": "#141824",
+              "cursor_smoothing": 0.35,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = openscreen_compile(
+            bundle["title"], bundle["clips"],
+            bundle["width"], bundle["height"],
+            bundle["fps"], bundle["padding"],
+            bundle["corner_radius"], bundle["background"],
+            bundle["cursor_smoothing"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_openscreen_compile_trims_and_zooms():
+    req = openscreen_compile("dawn-edit",
+                             _openscreen_clips_t(),
+                             1280, 720, 30, 48, 24,
+                             "#141824", 0.35)
+    st = req["stats"]
+    assert st["clips"] == 2 and st["zoom_regions"] == 2
+    assert st["frames"] == 300
+    assert st["duration_s"] == 10.0
+    assert st["max_scale"] == 1.8
+    assert st["caption_coverage"] == 1.0
+    assert st["cursor_smooth_travel_px"] < \
+        st["cursor_raw_travel_px"]
+    assert req["content_rect"]["w"] == 1184
+    for point in req["zoom_path"]:
+        crop = point["effective_crop"]
+        assert 0.0 <= crop["x"]
+        assert crop["x"] + crop["w"] <= 1.0 + 1e-6
+        assert crop["y"] + crop["h"] <= 1.0 + 1e-6
+    again = openscreen_compile("dawn-edit",
+                               _openscreen_clips_t(),
+                               1280, 720, 30, 48, 24,
+                               "#141824", 0.35)
+    assert again["sha256"] == req["sha256"]
+
+
+def test_openscreen_at_zoom_and_cursor():
+    hit = openscreen_at("dawn-edit",
+                        _openscreen_clips_t(),
+                        2.0, 1280, 720, 30, 48, 24,
+                        "#141824", 0.35)
+    assert hit["frame"] == 60
+    assert hit["clip"] == "search"
+    assert hit["source_t"] == 4.0
+    assert hit["scale"] == 1.8
+    assert hit["zoom_label"] == "Search"
+    assert hit["cursor"] is not None
+    easing = openscreen_at("dawn-edit",
+                           _openscreen_clips_t(),
+                           1.2, 1280, 720, 30, 48, 24,
+                           "#141824", 0.35)
+    assert 1.0 < easing["scale"] < 1.8
+    for bad_t in (-1.0, 10.0, 99.0):
+        try:
+            openscreen_at("dawn-edit",
+                          _openscreen_clips_t(), bad_t,
+                          1280, 720, 30, 48, 24,
+                          "#141824", 0.35)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("out-of-range accepted")
+
+
+def test_openscreen_padding_and_radius_measured():
+    req = openscreen_compile("dawn-edit",
+                             _openscreen_clips_t(),
+                             1280, 720, 30, 96, 32,
+                             "#202030", 0.35)
+    assert req["content_rect"]["x"] == 96
+    assert req["content_rect"]["corner_radius"] == 32
+    assert req["stats"]["padding_area_fraction"] > 0.2
+    assert req["background_luminance"] > 0
+
+
+def test_openscreen_invalid_inputs_raise():
+    clips = _openscreen_clips_t()
+    bad_calls = [
+        ("", clips, 1280, 720, 30, 48, 24,
+         "#141824", 0.35),
+        ("x", [], 1280, 720, 30, 48, 24,
+         "#141824", 0.35),
+        ("x", clips, 0, 720, 30, 48, 24,
+         "#141824", 0.35),
+        ("x", clips, 1280, 720, 30, 400, 24,
+         "#141824", 0.35),
+        ("x", clips, 1280, 720, 30, 48, 24,
+         "red", 0.35),
+    ]
+    for bad in bad_calls:
+        try:
+            openscreen_compile(*bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("bad input accepted %r"
+                                 % (bad,))
+
+
+def test_openscreen_png_svg_chapters_manifest():
+    png = openscreen_png_bytes("dawn-edit",
+                               _openscreen_clips_t(),
+                               1280, 720, 30, 48, 24,
+                               "#141824", 0.35)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = openscreen_svg_text("dawn-edit",
+                              _openscreen_clips_t(),
+                              1280, 720, 30, 48, 24,
+                              "#141824", 0.35)
+    assert "openscreen dawn-edit" in svg
+    assert "Search" in svg
+    chapters = openscreen_chapters_text(
+        "dawn-edit", _openscreen_clips_t(),
+        1280, 720, 30, 48, 24, "#141824", 0.35)
+    assert "title=Publish" in chapters
+    manifest = openscreen_manifest_text(
+        "dawn-edit", _openscreen_clips_t(),
+        1280, 720, 30, 48, 24, "#141824", 0.35)
+    assert "clip search trim" in manifest
+    assert "zoom publish" in manifest
+
+
+def test_openscreen_good_plan_ships():
+    check = openscreen_check(
+        openscreen_plan(_openscreen_good_t()))
+    assert check["ok"] and check["warnings"] == 0
+    assert check["openscreen_ready"]
+    assert check["coverage"]["enforced"] == 6
+
+
+def test_openscreen_bad_blocks_two():
+    clips = [dict(c, zoom_regions=[])
+             for c in _openscreen_clips_t()]
+    check = openscreen_check(openscreen_plan(
+        _openscreen_good_t(licence="GPL-3.0",
+                           clips=clips)))
+    assert not check["ok"]
+    codes = {f["code"] for f in check["findings"]
+             if f["severity"] == "error"}
+    assert codes == {"openscreen-licence",
+                     "openscreen-no-zooms"}
+
+
+def test_openscreen_warn_unlabelled_ships():
+    clips = _openscreen_clips_t()
+    clips[0]["zoom_regions"][0]["label"] = ""
+    check = openscreen_check(openscreen_plan(
+        _openscreen_good_t(clips=clips)))
+    assert check["ok"]
+    assert any(f["code"] == "openscreen-unlabelled-zoom"
+               for f in check["findings"])
+
+
+def test_openscreen_crop_outside_blocks():
+    clips = _openscreen_clips_t()
+    clips[0]["crop"] = {"x": 0.5, "y": 0.1,
+                        "w": 0.8, "h": 0.8}
+    check = openscreen_check(openscreen_plan(
+        _openscreen_good_t(clips=clips)))
+    assert not check["ok"]
+    codes = {f["code"] for f in check["findings"]}
+    assert "openscreen-crop-outside" in codes
+
+
+def test_openscreen_tamper_and_wiring():
+    tampered = _openscreen_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = openscreen_check(openscreen_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "openscreen-rendered-mismatch")
+    report = openscreen_report(
+        openscreen_plan(_openscreen_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("openscreen:")
+    import film_check as fc
+    assert "openscreen_compile" in fc.__all__
+    assert "openscreen_at" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "openscreen=openscreen" in src
+    assert src.count("return _gate_text(") == 85
+    assert src.count("return _gate_report(") == 94
+    assert src.count("return _gate_plan(") == 73
+
 
 
 

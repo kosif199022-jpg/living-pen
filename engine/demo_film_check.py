@@ -719,6 +719,17 @@ from film_check import (
     autokast_report,
     autokast_text,
     AUTOKAST_GUARANTEES,
+    openscreen_compile,
+    openscreen_at,
+    openscreen_png_bytes,
+    openscreen_svg_text,
+    openscreen_chapters_text,
+    openscreen_manifest_text,
+    openscreen_plan,
+    openscreen_check,
+    openscreen_report,
+    openscreen_text,
+    OPENSCREEN_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -17105,6 +17116,95 @@ def _draw_autokast_sheet(good):
     return img
 
 
+def _openscreen_clips_demo():
+    return [
+        {"id": "search", "label": "Search",
+         "source_start": 2.0, "source_end": 8.0,
+         "speed": 1.0,
+         "crop": {"x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8},
+         "zoom_regions": [
+             {"start": 1.0, "end": 3.0, "scale": 1.8,
+              "cx": 0.7, "cy": 0.3, "label": "Search"}],
+         "cursor": [
+             {"t": 0.0, "x": 0.5, "y": 0.5},
+             {"t": 1.0, "x": 0.7, "y": 0.3},
+             {"t": 2.0, "x": 0.72, "y": 0.32},
+             {"t": 4.0, "x": 0.5, "y": 0.6}],
+         "caption": "search the dawn board"},
+        {"id": "publish", "label": "Publish",
+         "source_start": 10.0, "source_end": 14.0,
+         "speed": 1.0,
+         "crop": {"x": 0.05, "y": 0.05,
+                  "w": 0.9, "h": 0.9},
+         "zoom_regions": [
+             {"start": 0.5, "end": 2.5, "scale": 1.5,
+              "cx": 0.5, "cy": 0.5, "label": "Publish"}],
+         "cursor": [
+             {"t": 0.0, "x": 0.4, "y": 0.5},
+             {"t": 1.0, "x": 0.5, "y": 0.5},
+             {"t": 2.0, "x": 0.6, "y": 0.55}],
+         "caption": "publish the finished edit"}]
+
+
+def _openscreen_bundle(**over):
+    bundle = {"board": {"name": "dawn-edit"},
+              "licence": "MIT",
+              "title": "dawn-edit",
+              "clips": _openscreen_clips_demo(),
+              "width": 1280, "height": 720, "fps": 30,
+              "padding": 48, "corner_radius": 24,
+              "background": "#141824",
+              "cursor_smoothing": 0.35,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = openscreen_compile(
+            bundle["title"], bundle["clips"],
+            bundle["width"], bundle["height"],
+            bundle["fps"], bundle["padding"],
+            bundle["corner_radius"], bundle["background"],
+            bundle["cursor_smoothing"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_openscreen():
+    return {"plan": openscreen_plan(_openscreen_bundle())}
+
+
+def bad_openscreen():
+    clips = [dict(c, zoom_regions=[])
+             for c in _openscreen_clips_demo()]
+    return {"plan": openscreen_plan(_openscreen_bundle(
+        licence="GPL-3.0", clips=clips))}
+
+
+def warn_openscreen():
+    clips = _openscreen_clips_demo()
+    clips[0]["zoom_regions"][0]["label"] = ""
+    return {"plan": openscreen_plan(
+        _openscreen_bundle(clips=clips))}
+
+
+def _draw_openscreen_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(openscreen_png_bytes(
+        "dawn-edit", _openscreen_clips_demo(),
+        1280, 720, 30, 48, 24, "#141824", 0.35)))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in OPENSCREEN_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -24459,7 +24559,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 93
+    assert _fc_src.count("return _gate_report(") == 94
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -24719,7 +24819,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 84
+    assert _gt_src.count("return _gate_text(") == 85
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -25007,7 +25107,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 72
+    assert _gp_src.count("return _gate_plan(") == 73
     assert _gp_src.count('kind + "_ready":') == 1
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -25332,6 +25432,75 @@ def main():
         OUT_DIR, "film_autokast_sheet.png")
     ak_sheet_img.save(ak_sheet_path)
     print("autokast sheet:", ak_sheet_path)
+    # 130. Project-edit gate: clips to framed edit.
+    os_good = good_openscreen()
+    os_bad = bad_openscreen()
+    os_warn = warn_openscreen()
+    for label, bundle in (("good", os_good),
+                          ("bad", os_bad),
+                          ("warn", os_warn)):
+        print("openscreen", label,
+              openscreen_text(bundle["plan"]).splitlines()[0])
+    assert openscreen_check(os_good["plan"])["ok"]
+    assert openscreen_check(os_good["plan"])["warnings"] == 0
+    assert openscreen_check(os_bad["plan"])["errors"] == 2
+    assert openscreen_check(os_warn["plan"])["ok"]
+    os_rendered = os_good["plan"]["rendered"]
+    assert os_rendered["stats"]["clips"] == 2
+    assert os_rendered["stats"]["zoom_regions"] == 2
+    assert os_rendered["stats"]["frames"] == 300
+    assert os_rendered["stats"]["max_scale"] == 1.8
+    os_at = openscreen_at(
+        "dawn-edit", _openscreen_clips_demo(), 2.0,
+        1280, 720, 30, 48, 24, "#141824", 0.35)
+    assert os_at["frame"] == 60
+    assert os_at["zoom_label"] == "Search"
+    os_reports = {
+        "good": openscreen_report(os_good["plan"]),
+        "bad": openscreen_report(os_bad["plan"]),
+        "warn": openscreen_report(os_warn["plan"]),
+        "at_2_0": os_at,
+    }
+    os_report_path = os.path.join(
+        OUT_DIR, "film_openscreen_report.json")
+    with open(os_report_path, "w", encoding="utf-8") as fh:
+        json.dump(os_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("openscreen report:", os_report_path)
+    os_edit_path = os.path.join(
+        OUT_DIR, "film_openscreen_edit.json")
+    with open(os_edit_path, "w", encoding="utf-8") as fh:
+        json.dump(os_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("openscreen edit:", os_edit_path)
+    os_svg_path = os.path.join(
+        OUT_DIR, "film_openscreen_dawn.svg")
+    with open(os_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(openscreen_svg_text(
+            "dawn-edit", _openscreen_clips_demo(),
+            1280, 720, 30, 48, 24, "#141824", 0.35))
+    print("openscreen svg:", os_svg_path)
+    os_chapters_path = os.path.join(
+        OUT_DIR, "film_openscreen_chapters.txt")
+    with open(os_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(openscreen_chapters_text(
+            "dawn-edit", _openscreen_clips_demo(),
+            1280, 720, 30, 48, 24, "#141824", 0.35))
+    print("openscreen chapters:", os_chapters_path)
+    os_manifest_path = os.path.join(
+        OUT_DIR, "film_openscreen_manifest.txt")
+    with open(os_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(openscreen_manifest_text(
+            "dawn-edit", _openscreen_clips_demo(),
+            1280, 720, 30, 48, 24, "#141824", 0.35))
+    print("openscreen manifest:", os_manifest_path)
+    os_sheet_img = _draw_openscreen_sheet(os_good)
+    os_sheet_path = os.path.join(
+        OUT_DIR, "film_openscreen_sheet.png")
+    os_sheet_img.save(os_sheet_path)
+    print("openscreen sheet:", os_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
