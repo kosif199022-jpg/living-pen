@@ -3476,4 +3476,13 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Sync:** 3 engine + 3 proof + SKILL (247 was 246) + api (264 was 263) + repo-log.
 - **Lessons:** main 615/24,022/6,153, combined 629/24,530/6,293, gap 0; teaching stalled, 0 new.
 - **(g) sweep:** STUDIED 670-679 (8 MODEL contract-only; Voxtral-Arabic licence conflict + darija-asr-benchmark research-only RECORD ONLY); new leads grep-verified absent (Lmaana 2.4, Cohere Transcribe 2.0, arabic-msa-25k synthetic-Azure RECORD ONLY expected).
+- **Upload:** web UI (14:22-14:27, HEAD 90189f7 held 1,814; no 2SV; no API writes): engine 36653d2+proof 9bafe84+root SKILL 0928921+skill SKILL eff83e6+docs api c6b12bf+skill refs 50a4f67; HEAD 50a4f67, 1,820 commits, ls-remote verified; av_sync_measure verified live on main. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+
+### Dev run 43 — 2026-12-10 ~14:28-14:45 +03 — (b) skill + (g) sweep — folded-key dedupe gate
+- **Slice (shamy-huruf MIT-listing STUDIED 669 — model only):** searched first — arabic_fold folded one text, no corpus dedupe existed: film_check.py gains arabic_fold_key + arabic_dedupe_index (exact folded-key groups, first occurrence represents; Jaccard near pairs surfaced never auto-merged; display byte-identical; sha256) + FOLDKEY_GUARANTEES (6) + foldkey_plan/check/report/text/coverage — blocks undeclared/invalid/<2 items/threshold<0.70/measured/display-mutated/sha; warns threshold<0.80/near pairs/duplicate share>40%. Wired opt-in foldkey + demo section 85 (8 duas -> 6 unique, 2 duplicates, 25% SHIPS; bad 7 BLOCKED; warn near pair + 0.75; sheet visually checked; demo hash loop fixed to cover avsync+foldkey proofs).
+- **Proof:** film_foldkey_report.json sha256 4715addb… + film_foldkey_index.json e306b2c4… + film_foldkey_sheet.png e2208f85… byte-identical build==skill==program.
+- **Tests:** check_v2 736/736 (was 726, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
+- **Sync:** 3 engine + 3 proof + SKILL (248 was 247) + api (265 was 264) + repo-log.
+- **Lessons:** main 615/24,022/6,153, combined 629/24,530/6,293, gap 0; teaching stalled, 0 new.
+- **(g) sweep:** STUDIED 680-689 (8 MODEL contract-only; Lmaana 2.4 licence-unverified + pageink AGPL-3.0 RECORD ONLY; standing queue cleared); 9 new leads grep-verified absent (doodla HIGH, NetsuFont, forced-aligner-metrics).
 - **Upload:** @@UPLOAD@@
