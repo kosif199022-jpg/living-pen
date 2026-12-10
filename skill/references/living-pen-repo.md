@@ -3626,3 +3626,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 2 new leads grep-verified absent (paint-mcp, drawing-mcp). Discovery log 6,527→6,529.
 - **Upload:** @@UPLOAD@@
+- **Dev-10min run 65 — 2026-12-10 ~18:15 +03 (rotation (b) skill + (g) sweep):**
+- **Slice (cosprite, MIT per listing, STUDIED 738 — contract only, editor host outside):** searched first — inklayer/pgrid none journal agent writes into a sprite project: `cosprite_compile` (palette/layers/frames/tags read, named ops set_pixels/add_frame/add_layer/set_tag/set_duration, human/locked layers refuse, journal sha chain + exact inverses, human preserved, ratio, live-review flag, Ctrl+Z receipt) + `cosprite_undo`/`cosprite_rollback` + `cosprite_png_bytes` + `COSPRITE_GUARANTEES` (6) + `cosprite_plan/check/report/text/coverage`; wired opt-in `cosprite`, demo section 107 (lantern outline + flame/flicker 5 ops SHIPS; bad 2 BLOCKED; warn no-live-review; sheet visually checked).
+- **Proof:** `film_cosprite_report.json` sha256 `c97502bc…` + `film_cosprite_journal.json` `224bd6d1…` + `film_cosprite_sheet.png` `638f135a…` byte-identical build==skill==program.
+- **Tests:** check_v2 **956/956** (was 946, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 2 new leads grep-verified absent (NajdiKit, pixelpad-mcp). Discovery log 6,529→6,531.
+- **Upload:** @@UPLOAD@@
