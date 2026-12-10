@@ -730,6 +730,17 @@ from film_check import (
     openscreen_report,
     openscreen_text,
     OPENSCREEN_GUARANTEES,
+    recordly_compile,
+    recordly_at,
+    recordly_png_bytes,
+    recordly_svg_text,
+    recordly_chapters_text,
+    recordly_manifest_text,
+    recordly_plan,
+    recordly_check,
+    recordly_report,
+    recordly_text,
+    RECORDLY_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -17205,6 +17216,96 @@ def _draw_openscreen_sheet(good):
     return img
 
 
+def _recordly_scenes_demo():
+    return [
+        {"id": "intro", "label": "Intro",
+         "duration_s": 4.0,
+         "focus": {"x": 0.06, "y": 0.15,
+                   "w": 0.5, "h": 0.55},
+         "webcam": {"corner": "top-right",
+                    "size_frac": 0.18,
+                    "shape": "circle"},
+         "caption": "welcome to the dawn board"},
+        {"id": "build", "label": "Build",
+         "duration_s": 4.0,
+         "focus": {"x": 0.35, "y": 0.15,
+                   "w": 0.55, "h": 0.55},
+         "webcam": {"corner": "top-left",
+                    "size_frac": 0.2,
+                    "shape": "rounded"},
+         "caption": "build the framed project layout"},
+        {"id": "ship", "label": "Ship",
+         "duration_s": 4.0,
+         "focus": {"x": 0.08, "y": 0.1,
+                   "w": 0.6, "h": 0.6},
+         "webcam": {"corner": "top-right",
+                    "size_frac": 0.18, "shape": "rect"},
+         "caption": "ship the finished frame"}]
+
+
+def _recordly_bundle(**over):
+    bundle = {"board": {"name": "dawn-frame"},
+              "licence": "contract-only",
+              "title": "dawn-frame",
+              "scenes": _recordly_scenes_demo(),
+              "width": 1920, "height": 1080, "fps": 30,
+              "padding": 64, "corner_radius": 32,
+              "background": "#10141f",
+              "webcam_margin": 24,
+              "transition_s": 0.6,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = recordly_compile(
+            bundle["title"], bundle["scenes"],
+            bundle["width"], bundle["height"],
+            bundle["fps"], bundle["padding"],
+            bundle["corner_radius"], bundle["background"],
+            bundle["webcam_margin"],
+            bundle["transition_s"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_recordly():
+    return {"plan": recordly_plan(_recordly_bundle())}
+
+
+def bad_recordly():
+    scenes = _recordly_scenes_demo()
+    for scene in scenes:
+        scene["webcam"] = {"x": 0.1, "y": 0.15,
+                           "size_frac": 0.35,
+                           "shape": "rect"}
+    return {"plan": recordly_plan(_recordly_bundle(
+        licence="GPL-3.0", scenes=scenes))}
+
+
+def warn_recordly():
+    scenes = _recordly_scenes_demo()
+    scenes[0]["label"] = ""
+    return {"plan": recordly_plan(
+        _recordly_bundle(scenes=scenes))}
+
+
+def _draw_recordly_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(recordly_png_bytes(
+        "dawn-frame", _recordly_scenes_demo())))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in RECORDLY_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -24559,7 +24660,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 94
+    assert _fc_src.count("return _gate_report(") == 95
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -24819,7 +24920,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 85
+    assert _gt_src.count("return _gate_text(") == 86
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -25107,7 +25208,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 73
+    assert _gp_src.count("return _gate_plan(") == 74
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -25509,7 +25610,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 73
+    assert _gc_src.count("return _gate_check(") == 74
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -25555,7 +25656,7 @@ def main():
         OUT_DIR, "film_gate_check_audit_report.json")
     with open(gc_audit_path, "w", encoding="utf-8") as fh:
         json.dump(dict({
-            "delegates": 73,
+            "delegates": 74,
             "check_implementations": 1,
             "lines_before": 59294,
             "lines_after": _gc_src.count("\n"),
@@ -25564,6 +25665,73 @@ def main():
             "top_level_defs": _gc_audit["top_level_defs"],
         }, **_gc_hashes), fh, indent=2, ensure_ascii=False)
     print("gate check audit:", gc_audit_path)
+    # 132. Project-frame gate: canvas/padding/webcam PiP.
+    rc_good = good_recordly()
+    rc_bad = bad_recordly()
+    rc_warn = warn_recordly()
+    for label, bundle in (("good", rc_good),
+                          ("bad", rc_bad),
+                          ("warn", rc_warn)):
+        print("recordly", label,
+              recordly_text(bundle["plan"]).splitlines()[0])
+    assert recordly_check(rc_good["plan"])["ok"]
+    assert recordly_check(rc_good["plan"])["warnings"] == 0
+    assert recordly_check(rc_bad["plan"])["errors"] == 2
+    assert recordly_check(rc_warn["plan"])["ok"]
+    rc_rendered = rc_good["plan"]["rendered"]
+    assert rc_rendered["stats"]["scenes"] == 3
+    assert rc_rendered["stats"]["webcam_scenes"] == 3
+    assert rc_rendered["stats"]["frames"] == 360
+    assert rc_rendered["stats"]["max_focus_occlusion"] == 0.0
+    assert rc_rendered["stats"]["caption_coverage"] == 1.0
+    rc_at = recordly_at(
+        "dawn-frame", _recordly_scenes_demo(), 4.3)
+    assert rc_at["frame"] == 129
+    assert rc_at["scene"] == "build"
+    assert rc_at["transition_factor"] == 0.5
+    rc_reports = {
+        "good": recordly_report(rc_good["plan"]),
+        "bad": recordly_report(rc_bad["plan"]),
+        "warn": recordly_report(rc_warn["plan"]),
+        "at_4_3": rc_at,
+    }
+    rc_report_path = os.path.join(
+        OUT_DIR, "film_recordly_report.json")
+    with open(rc_report_path, "w", encoding="utf-8") as fh:
+        json.dump(rc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("recordly report:", rc_report_path)
+    rc_frame_path = os.path.join(
+        OUT_DIR, "film_recordly_frame.json")
+    with open(rc_frame_path, "w", encoding="utf-8") as fh:
+        json.dump(rc_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("recordly frame:", rc_frame_path)
+    rc_svg_path = os.path.join(
+        OUT_DIR, "film_recordly_dawn.svg")
+    with open(rc_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(recordly_svg_text(
+            "dawn-frame", _recordly_scenes_demo()))
+    print("recordly svg:", rc_svg_path)
+    rc_chapters_path = os.path.join(
+        OUT_DIR, "film_recordly_chapters.txt")
+    with open(rc_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(recordly_chapters_text(
+            "dawn-frame", _recordly_scenes_demo()))
+    print("recordly chapters:", rc_chapters_path)
+    rc_manifest_path = os.path.join(
+        OUT_DIR, "film_recordly_manifest.txt")
+    with open(rc_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(recordly_manifest_text(
+            "dawn-frame", _recordly_scenes_demo()))
+    print("recordly manifest:", rc_manifest_path)
+    rc_sheet_img = _draw_recordly_sheet(rc_good)
+    rc_sheet_path = os.path.join(
+        OUT_DIR, "film_recordly_sheet.png")
+    rc_sheet_img.save(rc_sheet_path)
+    print("recordly sheet:", rc_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

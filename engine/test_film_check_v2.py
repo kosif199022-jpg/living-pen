@@ -19681,7 +19681,7 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 94
+    assert src.count("return _gate_report(") == 95
     assert src.count('by_code[f["code"]]') == 1
     assert src.count("\n") < 60000  # vertfilm gate growth
 
@@ -20719,7 +20719,7 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 85
+    assert src.count("return _gate_text(") == 86
     assert src.count('result[kind + "_ready"]') == 1
     assert src.count("\n") < 60000  # demostudio gate growth
 
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 85
+    assert src.count("return _gate_text(") == 86
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,8 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 85
-    assert src.count("return _gate_report(") == 94
+    assert src.count("return _gate_text(") == 86
+    assert src.count("return _gate_report(") == 95
 
 
 from film_check import (liveboard_compile,
@@ -21347,8 +21347,8 @@ def test_liveboard_tamper_and_wiring():
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "liveboard=liveboard" in src
-    assert src.count("return _gate_text(") == 85
-    assert src.count("return _gate_report(") == 94
+    assert src.count("return _gate_text(") == 86
+    assert src.count("return _gate_report(") == 95
 
 
 
@@ -21550,8 +21550,8 @@ def test_vertfilm_tamper_and_wiring():
     assert "vertfilm_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "vertfilm=vertfilm" in src
-    assert src.count("return _gate_text(") == 85
-    assert src.count("return _gate_report(") == 94
+    assert src.count("return _gate_text(") == 86
+    assert src.count("return _gate_report(") == 95
 
 
 
@@ -21767,8 +21767,8 @@ def test_demostudio_tamper_and_wiring():
     assert "demostudio_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demostudio=demostudio" in src
-    assert src.count("return _gate_text(") == 85
-    assert src.count("return _gate_report(") == 94
+    assert src.count("return _gate_text(") == 86
+    assert src.count("return _gate_report(") == 95
 
 
 # --- audit run 84: gate *_plan collapse ---------------------------
@@ -21820,7 +21820,7 @@ def test_gate_plan_demostudio_exact_equivalence():
 def test_gate_plan_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 73
+    assert src.count("return _gate_plan(") == 74
     assert src.count('kind + "_ready":') == 2
     assert src.count("\n") < 60000
 
@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1329
+    assert audit["top_level_defs"] == 1348
 
 
 
@@ -22084,9 +22084,9 @@ def test_animatic_tamper_and_wiring():
     assert "animatic_seek" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "animatic=animatic" in src
-    assert src.count("return _gate_text(") == 85
-    assert src.count("return _gate_report(") == 94
-    assert src.count("return _gate_plan(") == 73
+    assert src.count("return _gate_text(") == 86
+    assert src.count("return _gate_report(") == 95
+    assert src.count("return _gate_plan(") == 74
 
 
 from film_check import (aidemo_compile,
@@ -22295,9 +22295,9 @@ def test_aidemo_tamper_and_wiring():
     assert "aidemo_cursor_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "aidemo=aidemo" in src
-    assert src.count("return _gate_text(") == 85
-    assert src.count("return _gate_report(") == 94
-    assert src.count("return _gate_plan(") == 73
+    assert src.count("return _gate_text(") == 86
+    assert src.count("return _gate_report(") == 95
+    assert src.count("return _gate_plan(") == 74
 
 
 
@@ -22524,9 +22524,9 @@ def test_demoreel_tamper_and_wiring():
     assert "demoreel_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demoreel=demoreel" in src
-    assert src.count("return _gate_text(") == 85
-    assert src.count("return _gate_report(") == 94
-    assert src.count("return _gate_plan(") == 73
+    assert src.count("return _gate_text(") == 86
+    assert src.count("return _gate_report(") == 95
+    assert src.count("return _gate_plan(") == 74
 
 
 from film_check import (autokast_compile,
@@ -22727,9 +22727,9 @@ def test_autokast_tamper_and_wiring():
     assert "autokast_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "autokast=autokast" in src
-    assert src.count("return _gate_text(") == 85
-    assert src.count("return _gate_report(") == 94
-    assert src.count("return _gate_plan(") == 73
+    assert src.count("return _gate_text(") == 86
+    assert src.count("return _gate_report(") == 95
+    assert src.count("return _gate_plan(") == 74
 
 
 from film_check import (openscreen_compile,
@@ -22968,9 +22968,245 @@ def test_openscreen_tamper_and_wiring():
     assert "openscreen_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "openscreen=openscreen" in src
-    assert src.count("return _gate_text(") == 85
-    assert src.count("return _gate_report(") == 94
-    assert src.count("return _gate_plan(") == 73
+    assert src.count("return _gate_text(") == 86
+    assert src.count("return _gate_report(") == 95
+    assert src.count("return _gate_plan(") == 74
+
+
+
+from film_check import (recordly_compile,
+                        recordly_at,
+                        recordly_png_bytes,
+                        recordly_svg_text,
+                        recordly_chapters_text,
+                        recordly_manifest_text,
+                        recordly_plan,
+                        recordly_check,
+                        recordly_report,
+                        recordly_text)
+
+
+def _recordly_scenes_t():
+    return [
+        {"id": "intro", "label": "Intro",
+         "duration_s": 4.0,
+         "focus": {"x": 0.06, "y": 0.15,
+                   "w": 0.5, "h": 0.55},
+         "webcam": {"corner": "top-right",
+                    "size_frac": 0.18,
+                    "shape": "circle"},
+         "caption": "welcome to the dawn board"},
+        {"id": "build", "label": "Build",
+         "duration_s": 4.0,
+         "focus": {"x": 0.35, "y": 0.15,
+                   "w": 0.55, "h": 0.55},
+         "webcam": {"corner": "top-left",
+                    "size_frac": 0.2,
+                    "shape": "rounded"},
+         "caption": "build the framed project layout"},
+        {"id": "ship", "label": "Ship",
+         "duration_s": 4.0,
+         "focus": {"x": 0.08, "y": 0.1,
+                   "w": 0.6, "h": 0.6},
+         "webcam": {"corner": "top-right",
+                    "size_frac": 0.18, "shape": "rect"},
+         "caption": "ship the finished frame"}]
+
+
+def _recordly_good_t(**over):
+    bundle = {"board": {"name": "dawn-frame"},
+              "licence": "contract-only",
+              "title": "dawn-frame",
+              "scenes": _recordly_scenes_t(),
+              "width": 1920, "height": 1080, "fps": 30,
+              "padding": 64, "corner_radius": 32,
+              "background": "#10141f",
+              "webcam_margin": 24,
+              "transition_s": 0.6,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = recordly_compile(
+            bundle["title"], bundle["scenes"],
+            bundle["width"], bundle["height"],
+            bundle["fps"], bundle["padding"],
+            bundle["corner_radius"], bundle["background"],
+            bundle["webcam_margin"],
+            bundle["transition_s"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_recordly_compile_frame_and_webcam():
+    req = recordly_compile("dawn-frame",
+                           _recordly_scenes_t())
+    st = req["stats"]
+    assert st["scenes"] == 3
+    assert st["webcam_scenes"] == 3
+    assert st["frames"] == 360
+    assert st["duration_s"] == 12.0
+    assert st["caption_coverage"] == 1.0
+    assert st["max_focus_occlusion"] == 0.0
+    assert st["webcam_travel_px"] > 2800
+    assert req["content_rect"]["w"] == 1792
+    assert req["content_rect"]["h"] == 952
+    assert req["scenes"][0]["webcam_rect"]["x"] > 1500
+    assert req["scenes"][1]["webcam_rect"]["x"] == 88
+    again = recordly_compile("dawn-frame",
+                             _recordly_scenes_t())
+    assert again["sha256"] == req["sha256"]
+
+
+def test_recordly_at_transition_and_refusal():
+    hit = recordly_at("dawn-frame",
+                      _recordly_scenes_t(), 2.0)
+    assert hit["frame"] == 60
+    assert hit["scene"] == "intro"
+    assert hit["webcam_shape"] == "circle"
+    assert hit["focus_occlusion"] == 0.0
+    easing = recordly_at("dawn-frame",
+                         _recordly_scenes_t(), 4.3)
+    assert easing["scene"] == "build"
+    assert easing["transition_factor"] == 0.5
+    assert 88 < easing["webcam_rect"]["x"] < 1509.44
+    for bad_t in (-1.0, 12.0, 99.0):
+        try:
+            recordly_at("dawn-frame",
+                        _recordly_scenes_t(), bad_t)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("out-of-range accepted")
+
+
+def test_recordly_occlusion_and_padding_measured():
+    scenes = _recordly_scenes_t()
+    scenes[0]["webcam"] = {"x": 0.1, "y": 0.15,
+                           "size_frac": 0.35,
+                           "shape": "rect"}
+    req = recordly_compile("dawn-frame", scenes,
+                           1920, 1080, 30, 96, 32,
+                           "#202030", 24, 0.6)
+    assert req["content_rect"]["x"] == 96
+    assert req["content_rect"]["corner_radius"] == 32
+    assert req["stats"]["padding_area_fraction"] > 0.2
+    assert req["stats"]["max_focus_occlusion"] > 0.25
+    assert req["background_luminance"] > 0
+
+
+def test_recordly_invalid_inputs_raise():
+    scenes = _recordly_scenes_t()
+    bad_calls = [
+        ("", scenes),
+        ("x", []),
+        ("x", scenes, 0),
+        ("x", scenes, 1920, 1080, 30, 600),
+        ("x", scenes, 1920, 1080, 30, 64, 32, "red"),
+        ("x", [dict(scenes[0], duration_s=0)]),
+        ("x", [dict(scenes[0], webcam={
+            "corner": "middle", "size_frac": 0.2,
+            "shape": "circle"})]),
+        ("x", [dict(scenes[0], webcam={
+            "corner": "top-left", "size_frac": 0.9,
+            "shape": "circle"})]),
+        ("x", [dict(scenes[0], webcam={
+            "corner": "top-left", "size_frac": 0.2,
+            "shape": "hexagon"})]),
+    ]
+    for bad in bad_calls:
+        try:
+            recordly_compile(*bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("bad input accepted %r"
+                                 % (bad,))
+
+
+def test_recordly_png_svg_chapters_manifest():
+    png = recordly_png_bytes("dawn-frame",
+                             _recordly_scenes_t())
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = recordly_svg_text("dawn-frame",
+                            _recordly_scenes_t())
+    assert "recordly dawn-frame" in svg
+    assert "Intro" in svg
+    chapters = recordly_chapters_text(
+        "dawn-frame", _recordly_scenes_t())
+    assert "title=Ship" in chapters
+    manifest = recordly_manifest_text(
+        "dawn-frame", _recordly_scenes_t())
+    assert "scene intro" in manifest
+    assert "caption-zone" in manifest
+
+
+def test_recordly_good_plan_ships():
+    check = recordly_check(
+        recordly_plan(_recordly_good_t()))
+    assert check["ok"] and check["warnings"] == 0
+    assert check["recordly_ready"]
+    assert check["coverage"]["enforced"] == 6
+
+
+def test_recordly_bad_blocks_two():
+    scenes = _recordly_scenes_t()
+    for scene in scenes:
+        scene["webcam"] = {"x": 0.1, "y": 0.15,
+                           "size_frac": 0.35,
+                           "shape": "rect"}
+    check = recordly_check(recordly_plan(
+        _recordly_good_t(licence="GPL-3.0",
+                         scenes=scenes)))
+    assert not check["ok"]
+    codes = {f["code"] for f in check["findings"]
+             if f["severity"] == "error"}
+    assert codes == {"recordly-licence",
+                     "recordly-webcam-occludes-focus"}
+
+
+def test_recordly_warn_unlabelled_ships():
+    scenes = _recordly_scenes_t()
+    scenes[0]["label"] = ""
+    check = recordly_check(recordly_plan(
+        _recordly_good_t(scenes=scenes)))
+    assert check["ok"]
+    assert any(f["code"] == "recordly-unlabelled-scene"
+               for f in check["findings"])
+
+
+def test_recordly_focus_outside_blocks():
+    scenes = _recordly_scenes_t()
+    scenes[0]["focus"] = {"x": 0.6, "y": 0.1,
+                          "w": 0.6, "h": 0.6}
+    check = recordly_check(recordly_plan(
+        _recordly_good_t(scenes=scenes)))
+    assert not check["ok"]
+    codes = {f["code"] for f in check["findings"]}
+    assert "recordly-focus-outside" in codes
+
+
+def test_recordly_tamper_and_wiring():
+    tampered = _recordly_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = recordly_check(recordly_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "recordly-rendered-mismatch")
+    report = recordly_report(
+        recordly_plan(_recordly_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("recordly:")
+    import film_check as fc
+    assert "recordly_compile" in fc.__all__
+    assert "recordly_at" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "recordly=recordly" in src
+    assert src.count("return _gate_text(") == 86
+    assert src.count("return _gate_report(") == 95
+    assert src.count("return _gate_plan(") == 74
+    assert src.count("return _gate_check(") == 74
 
 
 
@@ -23028,7 +23264,7 @@ def test_gate_check_exact_error_messages():
 def test_gate_check_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_check(") == 73
+    assert src.count("return _gate_check(") == 74
     assert src.count('kind + "_verified":') == 2
     assert src.count("\n") < 60000
 
@@ -23040,7 +23276,7 @@ def test_gate_check_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1329
+    assert audit["top_level_defs"] == 1348
 
 
 
