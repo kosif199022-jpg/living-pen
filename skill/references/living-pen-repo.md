@@ -3794,4 +3794,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1167/1167** (was 1157, 10 new; gate-plan 71→72, gate-report 92→93, gate-text 83→84), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 3 new leads grep-verified absent (getopenscreen/openscreen MIT-per-listing LOW-MEDIUM; JHamidun/screencast-desktop licence-to-verify LOW; bestboystudio/grip AGPL-3.0 record-only LOW).
+- **Upload:** main web UI 22:14-22:18, HEAD 7a32bde held 2,090; no 2SV; no API writes: engine cbe4285+proof b0c1403+root SKILL 41ef68a+skill SKILL d29f2e0+docs api 8a79b89+skill refs a190d15; HEAD a190d15, 2,096 commits, ls-remote verified; autokast_compile verified live on main raw. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+## Run 89 — project-edit gate (2026-12-10 ~22:25 +03)
+- **Slice:** getopenscreen/openscreen MIT-per-listing run-88 lead, contract only (editor host outside). `openscreen_compile` + `openscreen_at` + png/svg/chapters/manifest + `OPENSCREEN_GUARANTEES` (6) + plan/check/report/text/coverage; wired opt-in `openscreen`, demo section 130 (dawn edit 2 clips 10.0s 300 frames 2 zooms max scale 1.80x SHIPS 0/0; bad GPL+no-zooms 2 BLOCKED; warn unlabelled).
+- **Proof:** `film_openscreen_report.json` sha256 `ccc0fe00…` + edit `93275e2c…` + svg `9b321bc6…` + chapters `12bc9816…` + manifest `eac493d9…` + sheet `877ba897…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1177/1177** (was 1167, 10 new; gate-plan 72→73, gate-report 93→94, gate-text 84→85; line budget 59000→60000), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 2 new leads grep-verified absent (webadderall/Recordly licence-to-verify LOW-MEDIUM; editin-labs/editin-record MIT-per-listing LOW-MEDIUM).
 - **Upload:** @@UPLOAD@@
