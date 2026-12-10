@@ -243,6 +243,12 @@ from film_check import (
     shot_sheet_schedule,
     shot_sheet_text,
     SHOT_SHEET_GUARANTEES,
+    sprite_manifest_check,
+    sprite_manifest_compile,
+    sprite_manifest_plan,
+    sprite_manifest_report,
+    sprite_manifest_text,
+    SPRITE_MANIFEST_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -8947,6 +8953,184 @@ def _draw_shot_sheet_sheet(good, bad):
     return sheet_img
 
 
+
+def _sprite_manifest_probe(spare=False):
+    """Real pack + compile: texture_atlas_pack packs 8 frames
+    into 1024x512, sprite_manifest_compile builds timelines."""
+    sprites = [{"name": "braid_sway_0%d" % i,
+                "width": 120 + i * 4, "height": 180}
+               for i in range(4)] + [
+              {"name": "scarf_wave_0%d" % i, "width": 140,
+               "height": 160 + i * 6} for i in range(4)]
+    if spare:
+        sprites.append({"name": "spare_00", "width": 60,
+                        "height": 60})
+    packed = texture_atlas_pack(sprites, 1024, 512, padding=4)
+    assert packed["unplaced"] == []
+    frames = [{"name": q["name"], "x": q["x"], "y": q["y"],
+               "width": q["width"], "height": q["height"],
+               "pivot": [0.5, 0.92]}
+              for q in packed["placements"]]
+    manifest = sprite_manifest_compile(
+        "dua_atlas.png", 1024, 512, frames, [
+            {"name": "braid_sway", "fps": 12, "loop": True,
+             "frames": ["braid_sway_0%d" % i
+                        for i in range(4)]},
+            {"name": "scarf_wave", "fps": 8, "loop": True,
+             "frames": [{"frame": "scarf_wave_0%d" % i,
+                         "hold": 2} for i in range(4)]}])
+    measured = {"status": "completed",
+                "image_size": [1024, 512],
+                "frames_present": sorted(manifest["frames"])}
+    return {"film": {"name": "dua-reel-v3"},
+            "manifest": manifest, "measured": measured,
+            "accepted": []}
+
+
+def good_sprite_manifest():
+    """8 packed frames, 2 animations, steady pivots. 0
+    findings, sprite_manifest_ready=True."""
+    return {"plan": sprite_manifest_plan(
+        _sprite_manifest_probe())}
+
+
+def bad_sprite_manifest():
+    """Seven errors: film unnamed, rect outside, rect overlap,
+    pivot outside, fps invalid, missing frame ref, job failed."""
+    manifest = {
+        "version": 1,
+        "meta": {"image": "bad_atlas.png", "size": [512, 512]},
+        "frames": {
+            "a": {"rect": [0, 0, 100, 100],
+                  "pivot": [0.5, 0.9]},
+            "b": {"rect": [50, 50, 100, 100],
+                  "pivot": [0.5, 0.9]},
+            "c": {"rect": [480, 0, 100, 100],
+                  "pivot": [0.5, 0.9]},
+            "d": {"rect": [300, 300, 80, 80],
+                  "pivot": [1.4, 0.5]}},
+        "animations": {"walk": {
+            "fps": 0, "loop": True, "total_seconds": 0.4,
+            "timeline": [
+                {"frame": n, "start": i * 0.1,
+                 "duration": 0.1}
+                for i, n in enumerate(
+                    ["a", "b", "c", "d", "missing"])]}}}
+    measured = {"status": "failed", "image_size": [512, 512],
+                "frames_present": ["a", "b", "c", "d"]}
+    return {"plan": sprite_manifest_plan(
+        {"film": {"name": ""}, "manifest": manifest,
+         "measured": measured, "accepted": []})}
+
+
+def warn_sprite_manifest():
+    """One warning, still ships: a packed frame never
+    animated, ready=False."""
+    return {"plan": sprite_manifest_plan(
+        _sprite_manifest_probe(spare=True))}
+
+
+def _draw_sprite_manifest_sheet(good, bad):
+    """Atlas rects to scale, one checklist row per guarantee,
+    measured facts, then findings."""
+    panel_w, panel_h = 540, 780
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font_small = _kinetic_font(16)
+    colours = [(46, 134, 171), (242, 193, 78), (190, 40, 40),
+               (46, 160, 67), (120, 80, 160), (230, 126, 34),
+               (26, 188, 156), (90, 90, 90), (200, 100, 150)]
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - manifest honest, SHIPS"),
+             (bad, "BAD - 7 manifest errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = sprite_manifest_check(plan)
+        man = plan["manifest"]
+        size = man["meta"]["size"]
+        y = 44
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "film: %s, image %s %sx%s, %d frames, "
+                   "%d animations"
+                   % (plan["film"]["name"] or "unnamed",
+                      man["meta"]["image"], size[0], size[1],
+                      len(man["frames"]),
+                      len(man["animations"])), 62),
+               fill=(40, 40, 40))
+        y += 28
+        scale = min(508 / size[0], 254 / size[1])
+        d.rectangle([ox + 16, y,
+                     ox + 16 + int(size[0] * scale),
+                     y + int(size[1] * scale)],
+                    outline=(90, 90, 90), width=2)
+        for j, (name, f) in enumerate(
+                sorted(man["frames"].items())):
+            x, yy, w, h = f["rect"]
+            d.rectangle(
+                [ox + 16 + int(x * scale), y + int(yy * scale),
+                 ox + 16 + int((x + w) * scale),
+                 y + int((yy + h) * scale)],
+                fill=colours[j % len(colours)],
+                outline=(30, 30, 30))
+            d.text((ox + 20 + int(x * scale),
+                    y + 4 + int(yy * scale)),
+                   _replay_clip(name, 14), fill=(255, 255, 255))
+        y += int(size[1] * scale) + 14
+        for aname, a in sorted(man["animations"].items()):
+            d.text((ox + 16, y),
+                   _replay_clip(
+                       "%s: %s fps, loop=%s, total %ss, %d "
+                       "entries" % (aname, a["fps"], a["loop"],
+                                    a["total_seconds"],
+                                    len(a["timeline"])), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        y += 6
+        failed = {f["guarantee"]
+                  for f in result["findings"]}
+        for slug, text in SPRITE_MANIFEST_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        facts = result["facts"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "unused %s, max pivot drift %s, totals %s"
+                   % (facts["unused_frames"],
+                      facts["max_pivot_drift"],
+                      facts["totals"]), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "sprite_manifest_ready=%s"
+               % result["sprite_manifest_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small,
+                        (190, 40, 40))
+            y += 22
+        y += 4
+        d.text((ox + 16, y),
+               "%d error(s), %d warning(s) -- %s"
+               % (result["errors"], result["warnings"],
+                  "BLOCKED" if result["errors"] else "SHIPS"),
+               fill=(190, 40, 40) if result["errors"]
+               else (46, 160, 67))
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -12411,6 +12595,65 @@ def main():
     ss_sheet_path = os.path.join(
         OUT_DIR, "film_shot_sheet_sheet.png")
     ss_sheet_img.save(ss_sheet_path)
+
+    # Section 61: the sprite manifest gate (sprite-gen model)
+    # -- texture_atlas_pack packs 8 frames, the compiler builds
+    # 2 animation timelines. Bad plants seven errors; warn
+    # packs a frame nothing animates.
+    sm_good = good_sprite_manifest()
+    sm_bad = bad_sprite_manifest()
+    sm_warn = warn_sprite_manifest()
+    print(sprite_manifest_text(sm_good["plan"]))
+    print()
+    print(sprite_manifest_text(sm_bad["plan"]))
+    print()
+    print(sprite_manifest_text(sm_warn["plan"]))
+    sm_good_result = sprite_manifest_check(sm_good["plan"])
+    assert sm_good_result["ok"] is True
+    assert sm_good_result["warnings"] == 0
+    assert sm_good_result["sprite_manifest_ready"] is True
+    assert sm_good_result["complete"] is True
+    assert sm_good_result["sprite_manifest_verified"] is True
+    assert (sm_good_result["coverage"]["total"],
+            sm_good_result["coverage"]["enforced"]) == (6, 6)
+    assert sm_good_result["facts"]["frames"] == 8
+    assert sm_good_result["facts"]["max_pivot_drift"] == 0.0
+    sm_bad_result = sprite_manifest_check(sm_bad["plan"])
+    assert sm_bad_result["errors"] == 7
+    assert sm_bad_result["warnings"] == 0
+    assert sm_bad_result["sprite_manifest_ready"] is False
+    assert sm_bad_result["complete"] is False
+    sm_warn_result = sprite_manifest_check(sm_warn["plan"])
+    assert sm_warn_result["ok"] is True
+    assert sm_warn_result["warnings"] == 1
+    assert sm_warn_result["sprite_manifest_ready"] is False
+    assert sm_warn_result["complete"] is True
+    assert sm_warn_result["sprite_manifest_verified"] is False
+    sm_wired = check_report(board, layers,
+                            sprite_manifest=sm_good)
+    assert sm_wired["passed"] and sm_wired["errors"] == 0
+    sm_wired_bad = check_report(board, layers,
+                                sprite_manifest=sm_bad)
+    assert not sm_wired_bad["passed"] \
+        and sm_wired_bad["errors"] == 7
+    assert all(f["rule"] == "sprite_manifest"
+               for f in sm_wired_bad["findings"])
+    sm_reports = {
+        "good": sprite_manifest_report(sm_good["plan"]),
+        "bad": sprite_manifest_report(sm_bad["plan"]),
+        "warn": sprite_manifest_report(sm_warn["plan"]),
+        "manifest": sm_good["plan"]["manifest"],
+    }
+    sm_report_path = os.path.join(
+        OUT_DIR, "film_sprite_manifest_report.json")
+    with open(sm_report_path, "w", encoding="utf-8") as fh:
+        json.dump(sm_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("sprite manifest report:", sm_report_path)
+    sm_sheet_img = _draw_sprite_manifest_sheet(sm_good, sm_bad)
+    sm_sheet_path = os.path.join(
+        OUT_DIR, "film_sprite_manifest_sheet.png")
+    sm_sheet_img.save(sm_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -12518,7 +12761,9 @@ def main():
                  morph_report_path,
                  morph_sheet_path,
                  ss_report_path,
-                 ss_sheet_path):
+                 ss_sheet_path,
+                 sm_report_path,
+                 sm_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

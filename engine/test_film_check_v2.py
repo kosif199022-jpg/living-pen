@@ -9717,6 +9717,214 @@ def test_shot_sheet_constants():
     assert SHOT_SHEET_TOTALS == (8.0, 12.0, 20.0)
     assert SHOT_SHEET_MAX_DRAWINGS == 3
 
+
+def _sprite_manifest_good(spare=False):
+    from film_check import (sprite_manifest_compile,
+                            texture_atlas_pack)
+    sprites = [{"name": "braid_sway_0%d" % i,
+                "width": 120 + i * 4, "height": 180}
+               for i in range(4)] + [
+              {"name": "scarf_wave_0%d" % i, "width": 140,
+               "height": 160 + i * 6} for i in range(4)]
+    if spare:
+        sprites.append({"name": "spare_00", "width": 60,
+                        "height": 60})
+    packed = texture_atlas_pack(sprites, 1024, 512, padding=4)
+    assert packed["unplaced"] == []
+    frames = [{"name": q["name"], "x": q["x"], "y": q["y"],
+               "width": q["width"], "height": q["height"],
+               "pivot": [0.5, 0.92]}
+              for q in packed["placements"]]
+    manifest = sprite_manifest_compile(
+        "dua_atlas.png", 1024, 512, frames, [
+            {"name": "braid_sway", "fps": 12, "loop": True,
+             "frames": ["braid_sway_0%d" % i
+                        for i in range(4)]},
+            {"name": "scarf_wave", "fps": 8, "loop": True,
+             "frames": [{"frame": "scarf_wave_0%d" % i,
+                         "hold": 2} for i in range(4)]}])
+    return {"film": {"name": "dua-reel-v3"},
+            "manifest": manifest,
+            "measured": {"status": "completed",
+                         "image_size": [1024, 512],
+                         "frames_present":
+                             sorted(manifest["frames"])},
+            "accepted": []}
+
+
+def _sprite_manifest_bad():
+    manifest = {
+        "version": 1,
+        "meta": {"image": "bad_atlas.png", "size": [512, 512]},
+        "frames": {
+            "a": {"rect": [0, 0, 100, 100],
+                  "pivot": [0.5, 0.9]},
+            "b": {"rect": [50, 50, 100, 100],
+                  "pivot": [0.5, 0.9]},
+            "c": {"rect": [480, 0, 100, 100],
+                  "pivot": [0.5, 0.9]},
+            "d": {"rect": [300, 300, 80, 80],
+                  "pivot": [1.4, 0.5]}},
+        "animations": {"walk": {
+            "fps": 0, "loop": True, "total_seconds": 0.4,
+            "timeline": [
+                {"frame": n, "start": i * 0.1,
+                 "duration": 0.1}
+                for i, n in enumerate(
+                    ["a", "b", "c", "d", "missing"])]}}}
+    return {"film": {"name": ""}, "manifest": manifest,
+            "measured": {"status": "failed",
+                         "image_size": [512, 512],
+                         "frames_present":
+                             ["a", "b", "c", "d"]},
+            "accepted": []}
+
+
+def test_sprite_manifest_good_ready():
+    from film_check import (sprite_manifest_check,
+                            sprite_manifest_coverage,
+                            sprite_manifest_plan,
+                            sprite_manifest_report,
+                            sprite_manifest_text)
+    plan = sprite_manifest_plan(_sprite_manifest_good())
+    result = sprite_manifest_check(plan)
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["sprite_manifest_ready"] is True
+    assert result["complete"] is True
+    assert result["sprite_manifest_verified"] is True
+    assert result["facts"]["frames"] == 8
+    assert result["facts"]["animations"] == 2
+    assert result["facts"]["max_pivot_drift"] == 0.0
+    assert result["facts"]["unused_frames"] == []
+    assert sprite_manifest_coverage()["total"] == 6
+    assert sprite_manifest_coverage()["enforced"] == 6
+    assert "SHIPS" in sprite_manifest_text(plan)
+    assert sprite_manifest_report(plan)["by_code"] == {}
+    good = {"plan": sprite_manifest_plan(
+        _sprite_manifest_good())}
+    report = check_report(_rel_board(), sprite_manifest=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": sprite_manifest_plan(
+        _sprite_manifest_bad())}
+    report = check_report(_rel_board(), sprite_manifest=bad)
+    assert not report["passed"] and report["errors"] == 7
+    assert all(f["rule"] == "sprite_manifest"
+               for f in report["findings"])
+    _raises(ValueError, "sprite_manifest must be a dict "
+            "with a plan", check_report, _rel_board(),
+            sprite_manifest={"frames": []})
+
+
+def test_sprite_manifest_compile_timelines():
+    d = _sprite_manifest_good()
+    anims = d["manifest"]["animations"]
+    braid = anims["braid_sway"]
+    assert braid["total_seconds"] == round(4 / 12, 6)
+    assert [e["start"] for e in braid["timeline"]] == [
+        0.0, round(1 / 12, 6), round(2 / 12, 6), 0.25]
+    scarf = anims["scarf_wave"]
+    assert scarf["total_seconds"] == 1.0
+    assert all(e["duration"] == 0.25
+               for e in scarf["timeline"])
+    from film_check import sprite_manifest_compile
+    _raises(ValueError, "unknown/bad hold",
+            sprite_manifest_compile, "x.png", 64, 64,
+            [{"name": "a", "x": 0, "y": 0, "width": 8,
+              "height": 8}],
+            [{"name": "w", "fps": 12, "frames": ["nope"]}])
+
+
+def test_sprite_manifest_bad_seven_errors():
+    from film_check import (sprite_manifest_check,
+                            sprite_manifest_plan)
+    result = sprite_manifest_check(
+        sprite_manifest_plan(_sprite_manifest_bad()))
+    assert result["errors"] == 7
+    assert result["warnings"] == 0
+    assert result["sprite_manifest_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "sprite-manifest-film-unnamed",
+        "sprite-manifest-rect-outside",
+        "sprite-manifest-rect-overlap",
+        "sprite-manifest-pivot-outside",
+        "sprite-manifest-fps-invalid",
+        "sprite-manifest-frame-ref-missing",
+        "sprite-manifest-output-failed"}
+
+
+def test_sprite_manifest_warn_unused_frame():
+    from film_check import (sprite_manifest_check,
+                            sprite_manifest_plan)
+    result = sprite_manifest_check(sprite_manifest_plan(
+        _sprite_manifest_good(spare=True)))
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "sprite-manifest-frames-unused"
+    assert result["sprite_manifest_ready"] is False
+    assert result["complete"] is True
+
+
+def test_sprite_manifest_pivot_drift_judged():
+    from film_check import (sprite_manifest_check,
+                            sprite_manifest_plan)
+    d = _sprite_manifest_good()
+    d["manifest"]["frames"]["braid_sway_01"]["pivot"] = \
+        [0.5, 0.70]
+    result = sprite_manifest_check(sprite_manifest_plan(d))
+    assert result["ok"] and result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "sprite-manifest-pivot-drift"
+    d["manifest"]["frames"]["braid_sway_01"]["pivot"] = \
+        [0.05, 0.45]
+    result = sprite_manifest_check(sprite_manifest_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["severity"] == "error"
+
+
+def test_sprite_manifest_total_and_measured_judged():
+    from film_check import (sprite_manifest_check,
+                            sprite_manifest_plan)
+    d = _sprite_manifest_good()
+    d["manifest"]["animations"]["braid_sway"][
+        "total_seconds"] = 9.9
+    d["measured"]["image_size"] = [512, 512]
+    result = sprite_manifest_check(sprite_manifest_plan(d))
+    assert result["errors"] == 2
+    assert {f["code"] for f in result["findings"]} == {
+        "sprite-manifest-total-mismatch",
+        "sprite-manifest-measured-size"}
+
+
+def test_sprite_manifest_accepted_waiver():
+    from film_check import (sprite_manifest_check,
+                            sprite_manifest_plan)
+    d = _sprite_manifest_good(spare=True)
+    d["accepted"] = [{
+        "code": "sprite-manifest-frames-unused",
+        "reason": "spare kept for the next shot"}]
+    result = sprite_manifest_check(sprite_manifest_plan(d))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["waived"] == [
+        "sprite-manifest-frames-unused"]
+    d["accepted"] = [{"code": "sprite-manifest-npot",
+                      "reason": "not raised"}]
+    result = sprite_manifest_check(sprite_manifest_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][-1]["code"] == \
+        "sprite-manifest-accept-unknown-code"
+
+
+def test_sprite_manifest_constants():
+    from film_check import (SPRITE_MANIFEST_GUARANTEES,
+                            SPRITE_MANIFEST_STATUSES)
+    assert [g[0] for g in SPRITE_MANIFEST_GUARANTEES] == [
+        "declared", "frames", "animations", "timing",
+        "pivot", "output"]
+    assert SPRITE_MANIFEST_STATUSES == ("completed", "failed")
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

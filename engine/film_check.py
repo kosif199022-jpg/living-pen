@@ -584,6 +584,14 @@ __all__ = [
     "shot_sheet_report",
     "shot_sheet_schedule",
     "shot_sheet_text",
+    "sprite_manifest_check",
+    "sprite_manifest_compile",
+    "sprite_manifest_coverage",
+    "sprite_manifest_plan",
+    "sprite_manifest_report",
+    "sprite_manifest_text",
+    "SPRITE_MANIFEST_GUARANTEES",
+    "SPRITE_MANIFEST_STATUSES",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -17071,6 +17079,509 @@ def shot_sheet_coverage():
                  "renderer's job"}]}
 
 
+
+# --- sprite manifest gate (sprite-gen model, from scratch) ----------
+# texture_atlas_pack already packs the atlas image. What was missing
+# is the manifest a player actually consumes -- frame rects, pivots
+# and named animations with timing -- and proof it is honest:
+# sprite_manifest_compile really builds that manifest (per-animation
+# timelines with start/duration per frame), and this gate judges a
+# manifest + measured output: film/image declared, frame rects
+# inside the atlas and non-overlapping, pivots in range and steady
+# inside each animation (a wandering pivot is visible jitter),
+# animation frame refs real, fps sane, declared totals equal the
+# summed durations, every frame used, measured image/frames match.
+# sprite-gen's atlas+manifest.json idea as executable code +
+# contract: model only, no code copied (Apache-2.0, STUDIED 421).
+SPRITE_MANIFEST_GUARANTEES = (
+    ("declared", "the film and atlas image are declared"),
+    ("frames", "frame rects inside the atlas, non-overlapping"),
+    ("animations", "named animations reference real frames"),
+    ("timing", "fps sane and totals equal summed durations"),
+    ("pivot", "pivots in range and steady per animation"),
+    ("output", "measured image/frames match, job completed"),
+)
+
+SPRITE_MANIFEST_STATUSES = ("completed", "failed")
+SPRITE_MANIFEST_MIN_FRAMES = 2
+SPRITE_MANIFEST_FPS_MAX = 60.0
+SPRITE_MANIFEST_PIVOT_WARN = 0.15
+SPRITE_MANIFEST_PIVOT_MAX = 0.35
+SPRITE_MANIFEST_TIME_TOL = 0.01
+
+
+def _sprite_num(value):
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def sprite_manifest_compile(image, width, height, frames,
+                            animations):
+    """Compile an atlas manifest a player can consume.
+
+    ``frames`` is [{name,x,y,width,height,pivot:[px,py]}];
+    ``animations`` is [{name,fps,loop,frames:[name or
+    {frame,hold}]}] where hold counts fps ticks (default 1).
+    Returns {"version":1,"meta":{image,size},"frames":{name:
+    {rect,pivot}},"animations":{name:{fps,loop,total_seconds,
+    timeline:[{frame,start,duration}]}}}. Bad input raises
+    ValueError; geometry honesty is the gate's job."""
+    if not str(image or "").strip():
+        raise ValueError("image name required")
+    w, h = _sprite_num(width), _sprite_num(height)
+    if not w or not h or w <= 0 or h <= 0 \
+            or int(w) != w or int(h) != h:
+        raise ValueError("atlas width/height positive ints")
+    if not isinstance(frames, list) or not frames:
+        raise ValueError("frames required")
+    out_frames = {}
+    for f in frames:
+        f = f if isinstance(f, dict) else {}
+        name = str(f.get("name", "") or "").strip()
+        rect = [_sprite_num(f.get(k))
+                for k in ("x", "y", "width", "height")]
+        if not name or name in out_frames \
+                or None in rect or rect[2] <= 0 \
+                or rect[3] <= 0:
+            raise ValueError("frame needs unique name + rect")
+        pivot = f.get("pivot") or [0.5, 0.5]
+        if not isinstance(pivot, (list, tuple)) \
+                or len(pivot) != 2 \
+                or None in [_sprite_num(v) for v in pivot]:
+            raise ValueError("pivot must be [px, py]")
+        out_frames[name] = {
+            "rect": [int(v) if float(v).is_integer() else v
+                     for v in rect],
+            "pivot": [float(pivot[0]), float(pivot[1])]}
+    if not isinstance(animations, list) or not animations:
+        raise ValueError("animations required")
+    out_anims = {}
+    for a in animations:
+        a = a if isinstance(a, dict) else {}
+        name = str(a.get("name", "") or "").strip()
+        fps = _sprite_num(a.get("fps"))
+        refs = a.get("frames")
+        if not name or name in out_anims or not fps \
+                or fps <= 0 or not isinstance(refs, list) \
+                or not refs:
+            raise ValueError("animation needs name/fps/frames")
+        timeline, clock = [], 0.0
+        for ref in refs:
+            if isinstance(ref, dict):
+                fname = str(ref.get("frame", "") or "").strip()
+                hold = _sprite_num(ref.get("hold", 1))
+            else:
+                fname, hold = str(ref or "").strip(), 1.0
+            if fname not in out_frames or not hold \
+                    or hold <= 0:
+                raise ValueError(
+                    "animation frame %r unknown/bad hold"
+                    % (fname,))
+            dur = hold / fps
+            timeline.append({"frame": fname,
+                             "start": round(clock, 6),
+                             "duration": round(dur, 6)})
+            clock += dur
+        out_anims[name] = {
+            "fps": fps, "loop": bool(a.get("loop")),
+            "total_seconds": round(clock, 6),
+            "timeline": timeline}
+    return {"version": 1,
+            "meta": {"image": str(image).strip(),
+                     "size": [int(w), int(h)]},
+            "frames": out_frames, "animations": out_anims}
+
+
+def _sprite_manifest_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    man = d.get("manifest") if isinstance(d, dict) else {}
+    man = man if isinstance(man, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    meta = man.get("meta") if isinstance(man.get("meta"), dict) \
+        else {}
+    size = meta.get("size") if isinstance(meta.get("size"),
+                                          (list, tuple)) else []
+    aw = _sprite_num(size[0]) if len(size) == 2 else None
+    ah = _sprite_num(size[1]) if len(size) == 2 else None
+    frames = man.get("frames") if isinstance(man.get("frames"),
+                                             dict) else {}
+    anims = man.get("animations") \
+        if isinstance(man.get("animations"), dict) else {}
+    facts = {"frames": len(frames), "animations": len(anims),
+             "atlas_size": [aw, ah], "unused_frames": [],
+             "max_pivot_drift": None, "totals": {}}
+    complete = True
+
+    if not str(film.get("name", "") or "").strip():
+        add("sprite-manifest-film-unnamed", "error",
+            "the film is not named", "declare film.name",
+            "declared")
+        complete = False
+    if not str(meta.get("image", "") or "").strip() \
+            or not aw or not ah or aw <= 0 or ah <= 0:
+        add("sprite-manifest-image-undeclared", "error",
+            "atlas image/size not declared",
+            "declare meta.image and meta.size", "declared")
+        complete = False
+    elif any(int(v) & (int(v) - 1) for v in (aw, ah)):
+        add("sprite-manifest-npot", "warning",
+            "atlas %sx%s is not power-of-two" % (aw, ah),
+            "POT atlases upload everywhere", "declared")
+    if len(frames) < SPRITE_MANIFEST_MIN_FRAMES:
+        add("sprite-manifest-too-few-frames", "error",
+            "%d frame(s): a manifest of one is a file"
+            % len(frames), "pack at least two frames", "frames")
+        complete = False
+    if not anims:
+        add("sprite-manifest-no-animations", "error",
+            "no animations declared",
+            "a manifest without motion is a picture",
+            "animations")
+        complete = False
+
+    rects = {}
+    for name, f in frames.items():
+        f = f if isinstance(f, dict) else {}
+        rect = f.get("rect") if isinstance(f.get("rect"),
+                                           (list, tuple)) else []
+        vals = [_sprite_num(v) for v in rect] \
+            if len(rect) == 4 else [None]
+        if None in vals or vals[2] <= 0 or vals[3] <= 0:
+            add("sprite-manifest-bad-rect", "error",
+                "frame %r has no honest rect" % (name,),
+                "every frame declares x/y/width/height",
+                "frames")
+            complete = False
+            continue
+        rects[name] = vals
+        if aw and ah and (vals[0] < 0 or vals[1] < 0
+                          or vals[0] + vals[2] > aw
+                          or vals[1] + vals[3] > ah):
+            add("sprite-manifest-rect-outside", "error",
+                "frame %r rect %s escapes the %sx%s atlas"
+                % (name, vals, aw, ah),
+                "repack or grow the atlas", "frames")
+        pivot = f.get("pivot") if isinstance(f.get("pivot"),
+                                             (list, tuple)) \
+            else []
+        pv = [_sprite_num(v) for v in pivot] \
+            if len(pivot) == 2 else [None]
+        if None in pv or not all(0.0 <= v <= 1.0 for v in pv):
+            add("sprite-manifest-pivot-outside", "error",
+                "frame %r pivot %s outside 0..1"
+                % (name, pivot),
+                "pivot is normalised inside the frame",
+                "pivot")
+    names = sorted(rects)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            ra, rb = rects[a], rects[b]
+            if ra[0] < rb[0] + rb[2] and rb[0] < ra[0] + ra[2] \
+                    and ra[1] < rb[1] + rb[3] \
+                    and rb[1] < ra[1] + ra[3]:
+                add("sprite-manifest-rect-overlap", "error",
+                    "frames %r and %r overlap in the atlas"
+                    % (a, b), "repack with padding", "frames")
+
+    used, drifts = set(), []
+    for aname, a in anims.items():
+        a = a if isinstance(a, dict) else {}
+        fps = _sprite_num(a.get("fps"))
+        if not fps or fps <= 0 or fps > SPRITE_MANIFEST_FPS_MAX:
+            add("sprite-manifest-fps-invalid", "error",
+                "animation %r fps %r outside 1..%s"
+                % (aname, a.get("fps"),
+                   SPRITE_MANIFEST_FPS_MAX),
+                "declare a playable fps", "timing")
+        timeline = a.get("timeline") \
+            if isinstance(a.get("timeline"), list) else []
+        if len(timeline) < 2:
+            add("sprite-manifest-anim-too-short", "warning",
+                "animation %r has %d timeline entr(ies)"
+                % (aname, len(timeline)),
+                "one frame is a still, not an animation",
+                "animations")
+        total, clock, pivots = 0.0, 0.0, []
+        for entry in timeline:
+            entry = entry if isinstance(entry, dict) else {}
+            fname = entry.get("frame")
+            if fname not in frames:
+                add("sprite-manifest-frame-ref-missing",
+                    "error",
+                    "animation %r references missing frame %r"
+                    % (aname, fname),
+                    "reference packed frames only",
+                    "animations")
+                continue
+            used.add(fname)
+            dur = _sprite_num(entry.get("duration"))
+            start = _sprite_num(entry.get("start"))
+            if not dur or dur <= 0 or start is None \
+                    or abs(start - clock) \
+                    > SPRITE_MANIFEST_TIME_TOL:
+                add("sprite-manifest-timeline-broken",
+                    "error",
+                    "animation %r entry %r start/duration "
+                    "breaks the timeline" % (aname, fname),
+                    "compile the timeline, do not hand-time",
+                    "timing")
+                if dur and dur > 0:
+                    clock += dur
+                    total += dur
+                continue
+            clock += dur
+            total += dur
+            pv = (frames[fname] or {}).get("pivot") or []
+            if len(pv) == 2 and all(
+                    _sprite_num(v) is not None
+                    and 0.0 <= _sprite_num(v) <= 1.0
+                    for v in pv):
+                pivots.append((float(pv[0]), float(pv[1])))
+        facts["totals"][aname] = round(total, 6)
+        declared = _sprite_num(a.get("total_seconds"))
+        if declared is None or abs(declared - total) \
+                > SPRITE_MANIFEST_TIME_TOL:
+            add("sprite-manifest-total-mismatch", "error",
+                "animation %r declares %ss, timeline sums "
+                "%.3fs" % (aname, declared, total),
+                "declared total must equal summed durations",
+                "timing")
+        if len(pivots) >= 2:
+            drift = max(
+                ((x - pivots[0][0]) ** 2
+                 + (y - pivots[0][1]) ** 2) ** 0.5
+                for x, y in pivots)
+            drifts.append(drift)
+            if drift > SPRITE_MANIFEST_PIVOT_MAX:
+                add("sprite-manifest-pivot-drift", "error",
+                    "animation %r pivot wanders %.2f: "
+                    "visible jitter" % (aname, drift),
+                    "anchor every frame on the same pivot",
+                    "pivot")
+            elif drift > SPRITE_MANIFEST_PIVOT_WARN:
+                add("sprite-manifest-pivot-drift", "warning",
+                    "animation %r pivot drifts %.2f"
+                    % (aname, drift),
+                    "steady the pivot before shipping",
+                    "pivot")
+    facts["max_pivot_drift"] = round(max(drifts), 6) \
+        if drifts else None
+    unused = sorted(set(frames) - used)
+    facts["unused_frames"] = unused
+    if unused and anims:
+        add("sprite-manifest-frames-unused", "warning",
+            "packed frame(s) never animated: %s"
+            % ", ".join(unused),
+            "animate them or drop them from the atlas",
+            "animations")
+
+    msize = measured.get("image_size") \
+        if isinstance(measured.get("image_size"),
+                      (list, tuple)) else []
+    if aw and ah and ([_sprite_num(v) for v in msize]
+                       != [aw, ah]):
+        add("sprite-manifest-measured-size", "error",
+            "measured image %s != manifest %sx%s"
+            % (msize, aw, ah),
+            "ship the image the manifest describes", "output")
+        complete = False
+    present = measured.get("frames_present")
+    if not isinstance(present, list) \
+            or sorted(map(str, present)) != sorted(frames):
+        add("sprite-manifest-measured-frames", "error",
+            "measured frames do not match the manifest",
+            "measure every manifest frame, nothing extra",
+            "output")
+        complete = False
+    status = measured.get("status")
+    if status not in SPRITE_MANIFEST_STATUSES:
+        add("sprite-manifest-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("sprite-manifest-output-failed", "error",
+            "the atlas job failed",
+            "fix the pack before shipping", "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _sprite_manifest_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "sprite-manifest-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "sprite-manifest-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _sprite_manifest_evaluate(d):
+    raw, complete, verified, facts = \
+        _sprite_manifest_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _sprite_manifest_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _sprite_manifest_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("sprite manifest bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "manifest": d.get("manifest") or {},
+            "measured": d.get("measured") or {},
+            "accepted": accepted}
+
+
+def sprite_manifest_plan(d):
+    """Plan the sprite-manifest gate for one atlas
+    (sprite-gen model — model only, no code copied).
+
+    ``d`` is {"film": {"name"}, "manifest": <compiled by
+    sprite_manifest_compile>, "measured": {"status",
+    "image_size": [w, h], "frames_present": [names]},
+    "accepted": [...]}. ``sprite_manifest_ready`` needs zero
+    errors AND completeness AND verification (rects inside and
+    non-overlapping, refs real, timing honest, pivots steady,
+    measured output matching)."""
+    normalised = _sprite_manifest_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _sprite_manifest_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "sprite_manifest", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "sprite_manifest_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "sprite_manifest_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def sprite_manifest_check(plan):
+    """Validate a :func:`sprite_manifest_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "sprite_manifest":
+        raise ValueError("not a sprite_manifest_plan dict")
+    findings, waived, complete, verified, facts = \
+        _sprite_manifest_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "sprite_manifest_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "sprite_manifest_verified": verified,
+            "facts": facts,
+            "coverage": sprite_manifest_coverage()}
+
+
+def sprite_manifest_report(plan):
+    """Gate result + per-code counts for one manifest."""
+    result = sprite_manifest_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = sprite_manifest_text(plan)
+    return result
+
+
+def sprite_manifest_text(plan):
+    """One-line summary + one line per finding."""
+    result = sprite_manifest_check(plan)
+    lines = ["sprite_manifest: %d error(s), %d warning(s), "
+             "sprite_manifest_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["sprite_manifest_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def sprite_manifest_coverage():
+    """The six sprite-manifest guarantees, all enforced, plus
+    honest pipeline coverage: texture_atlas_pack packs,
+    sprite_manifest_compile builds the player manifest, this
+    gate judges it against the measured atlas."""
+    return {"total": len(SPRITE_MANIFEST_GUARANTEES),
+            "enforced": len(SPRITE_MANIFEST_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in SPRITE_MANIFEST_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and atlas image declared"},
+                {"stage": "frames", "status": "covered",
+                 "note": "rects inside, non-overlapping"},
+                {"stage": "animations", "status": "covered",
+                 "note": "refs real, frames used"},
+                {"stage": "timing", "status": "covered",
+                 "note": "fps and totals honest"},
+                {"stage": "pivot", "status": "covered",
+                 "note": "pivot drift measured per animation"},
+                {"stage": "output", "status": "covered",
+                 "note": "measured image/frames match"},
+                {"stage": "compile", "status": "covered",
+                 "note": "sprite_manifest_compile timelines"},
+                {"stage": "render", "status": "new",
+                 "note": "playing the atlas is the "
+                         "player's job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -17113,7 +17624,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      svg_export=None,
                      texture_atlas=None,
                      arap=None,
-                     morph=None, shot_sheet=None):
+                     morph=None, shot_sheet=None,
+                     sprite_manifest=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -18304,6 +18816,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if sprite_manifest is not None:
+        bundle = sprite_manifest
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "sprite_manifest must be a dict with a plan")
+        for finding in sprite_manifest_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "sprite_manifest", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -18351,7 +18876,8 @@ def check_report(board, layers=(), shot_tests=None,
                  svg_export=None,
                  texture_atlas=None,
                  arap=None,
-                 morph=None, shot_sheet=None) -> dict:
+                 morph=None, shot_sheet=None,
+                 sprite_manifest=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -18414,7 +18940,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 svg_export=svg_export,
                                 texture_atlas=texture_atlas,
                                 arap=arap,
-                                morph=morph, shot_sheet=shot_sheet)
+                                morph=morph, shot_sheet=shot_sheet,
+                                sprite_manifest=sprite_manifest)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
