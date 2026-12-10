@@ -3438,3 +3438,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 676/676 (was 667, 9 new), exports 2/2, py_compile clean, demo exit 0 (full suite not re-run).
 - **Lessons:** main 615/24,022/6,153, combined 629/24,530/6,293, gap 0; teaching stalled, 0 new.
 - **Upload:** @@UPLOAD@@
+## 2026-12-10 ~13:45 +03 — dev-10min run 38 (a) engine: codeswitch span gate
+- **Slice (tiny-voca-neural-egyptian, Apache-2.0 per HF card, GPL espeak excluded, STUDIED 620 — model/contract only, no code/weights copied):** searched first — no code-switch segmentation existed: `film_check.py` gains real `codeswitch_spans` (verbatim-tiling arabic/latin/digits spans, offsets tile [0,len), lang tags ar-EG/ar/en/num, Arabic via `arabic_phoneme_timing`, Latin syllables 0.22 s, digits 0.32 s, switch points, shares, sha256) + `CODESWITCH_GUARANTEES` (6) + `codeswitch_plan/check/report/text/coverage`; wired opt-in `codeswitch` + demo section 80 (3 spans, 2 switches, 3.786 s, Latin 12.5% SHIPS; bad 9 BLOCKED; warn 5 switches/Latin 40%; sheet visually checked).
+- **Proof:** `film_codeswitch_report.json` sha256 `cc5e0b4d…` + `film_codeswitch_spans.json` sha256 `f750ee66…` + `film_codeswitch_sheet.png` sha256 `9565a3f7…` byte-identical build==skill==program.
+- **Tests:** check_v2 686/686 (was 676, 10 new), exports 2/2, py_compile clean, demo exit 0 all three trees (full suite not re-run).
+- **Lessons:** main 615/24,022/6,153, combined 629/24,530/6,293, gap 0; teaching stalled, 0 new.
+- **(g) sweep:** STUDIED 630-639 (3 MODEL: longhand own-code MIT/Apache weights excluded, wakephonehubert Apache-2.0-card, vibecap Apache-2.0-listing hosted excluded; 7 RECORD ONLY: sawalign paid/hosted, dialect-router-v0.2 not located live, NileTTS-XTTS parent CPML-NC, anis-transcribe/scriptconv-nonfree/f5-tts-egyptian CC-BY-NC, burncaps hosted commercial); 14 new leads grep-verified absent (NAMAA-Egyptian-TTS, subcap MEDIUM-HIGH). Discovery log 5,771→5,831 (+60).
+- **Upload:** @@UPLOAD@@
