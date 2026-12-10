@@ -187,6 +187,12 @@ from film_check import (
     word_alignment_report,
     word_alignment_text,
     WORD_ALIGNMENT_GUARANTEES,
+    loudnorm_job_check,
+    loudnorm_job_coverage,
+    loudnorm_job_plan,
+    loudnorm_job_report,
+    loudnorm_job_text,
+    LOUDNORM_JOB_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -3381,6 +3387,104 @@ def warn_word_alignment():
         d["audio"]["duration_s"] + shift, 3)
     d["tokens"][1]["confidence"] = 0.45
     plan = word_alignment_plan(d)
+    return {"plan": plan}
+
+
+def _loudnorm_job_probe():
+    """A quiet dua-reel-v3 mix, measured and normalised by a
+    probe: a 4 s stereo tone with a slow swell at 48 kHz,
+    loudness from RMS with the +0.7 dB K-weighting offset
+    (the audio-health probe's estimate, not a full BS.1770
+    meter), loudness range from 400 ms segment loudness,
+    then the linear gain applied to the samples and the
+    output re-measured. Every number in the job record
+    comes from the samples."""
+    sr = 48000
+    n = 4 * sr
+    t = np.arange(n) / sr
+    env = 0.75 + 0.25 * np.sin(2 * np.pi * 0.25 * t)
+    mono = 0.12 * env * np.sin(2 * np.pi * 220 * t)
+    x = np.stack([mono, 0.92 * mono], axis=1)
+
+    def measure(samples):
+        rms = float(np.sqrt((samples ** 2).mean()))
+        loud = 20 * np.log10(rms) + 0.7
+        peak = 20 * np.log10(float(np.abs(samples).max()))
+        seg = sr * 2 // 5
+        count = len(samples) // seg
+        seg_loud = []
+        for i in range(count):
+            part = samples[i * seg:(i + 1) * seg]
+            seg_loud.append(
+                20 * np.log10(float(np.sqrt(
+                    (part ** 2).mean()))) + 0.7)
+        lra = float(np.percentile(seg_loud, 95)
+                    - np.percentile(seg_loud, 10))
+        return loud, peak, lra
+
+    input_i, input_tp, input_lra = measure(x)
+    target_lufs, target_tp = -14.0, -1.5
+    gain = round(target_lufs - input_i, 2)
+    y = x * (10 ** (gain / 20))
+    out_lufs, out_tp, _ = measure(y)
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "source": {"name": "dua_mix.wav", "duration_s": 4.0,
+                   "sample_rate": sr, "channels": 2},
+        "target": {"lufs": target_lufs,
+                   "true_peak_db": target_tp, "lra": 11.0},
+        "measured": {"input_i": round(input_i, 2),
+                     "input_tp": round(input_tp, 2),
+                     "input_lra": round(input_lra, 2),
+                     "input_thresh": round(input_i - 10, 2)},
+        "decision": {"mode": "linear", "gain_db": gain,
+                     "reason": ""},
+        "output": {"name": "dua_mix_norm.wav",
+                   "measured_lufs": round(out_lufs, 2),
+                   "true_peak_db": round(out_tp, 2)},
+        "status": "normalized",
+        "accepted": []}
+
+
+def good_loudnorm_job():
+    """A measured linear job: quiet mix measured by the
+    probe, linear gain to -14 LUFS, output re-measured on
+    target. 0 findings, loudnorm_job_ready=True, SHIPS."""
+    plan = loudnorm_job_plan(_loudnorm_job_probe())
+    return {"plan": plan}
+
+
+def bad_loudnorm_job():
+    """Seven errors: an 8000 Hz six-channel source, a
+    -0.5 dBTP ceiling with no codec headroom, a skip
+    claimed for an input nowhere near target, a 3 dB
+    gain on that skip, a shipped output that is not the
+    input, and a status that says normalized. BLOCKED."""
+    d = _loudnorm_job_probe()
+    d["source"]["sample_rate"] = 8000
+    d["source"]["channels"] = 6
+    d["target"]["true_peak_db"] = -0.5
+    d["decision"] = {"mode": "skip", "gain_db": 3.0,
+                     "reason": ""}
+    d["output"] = {"name": "dua_mix_norm.wav",
+                   "measured_lufs": -10.0,
+                   "true_peak_db": -1.0}
+    plan = loudnorm_job_plan(d)
+    return {"plan": plan}
+
+
+def warn_loudnorm_job():
+    """Two warnings, still ships: dynamic mode although
+    linear keeps the peak in bounds, and an output 0.7 LU
+    off target — past the 0.5 verified line, so
+    loudnorm_job_ready=False."""
+    d = _loudnorm_job_probe()
+    d["decision"] = {"mode": "dynamic",
+                     "gain_db": d["decision"]["gain_db"],
+                     "reason": "operator habit"}
+    d["output"]["measured_lufs"] = round(
+        d["target"]["lufs"] - 0.7, 2)
+    plan = loudnorm_job_plan(d)
     return {"plan": plan}
 
 
@@ -6591,6 +6695,107 @@ def _draw_word_alignment_sheet(good, bad):
         else:
             d.text((ox + 16, y),
                    "No findings: every word on its time.",
+                   fill=(46, 160, 67))
+    return sheet
+
+
+def _draw_loudnorm_job_sheet(good, bad):
+    """One checklist row per guarantee (green dot = no
+    finding on that guarantee, red dot = blocked), then the
+    film, source, target, measured, decision, output and
+    readiness lines, then the findings. The good job is
+    measured off synthesised samples by the probe; the bad
+    panel plants seven errors. Panel height 780 fits all
+    seven findings plus the summary line."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h),
+                      (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - measured, linear, verified, SHIPS"),
+             (bad, "BAD - 7 loudnorm-job errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = loudnorm_job_check(plan)
+        coverage = result["coverage"]
+        y = 44
+        d.text((ox + 16, y),
+               "guarantees: %d/%d enforced"
+               % (coverage["enforced"], coverage["total"]),
+               fill=(40, 40, 40))
+        y += 26
+        d.text((ox + 16, y),
+               _replay_clip("film: %s, source: %s"
+                            % (plan["film"]["name"]
+                               or "unnamed",
+                               plan["source"]["name"]
+                               or "unnamed"), 62),
+               fill=(40, 40, 40))
+        y += 26
+        failed = {f["guarantee"] for f in result["findings"]}
+        for slug, text in LOUDNORM_JOB_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        m = plan["measured"]
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "measured: input_i %s LUFS, input_tp %s "
+                   "dBTP, lra %s, thresh %s"
+                   % (m["input_i"], m["input_tp"],
+                      m["input_lra"], m["input_thresh"]), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "target: %s LUFS, ceiling %s dBTP, "
+                   "mode %s, gain %s dB, status %s"
+                   % (plan["target"]["lufs"],
+                      plan["target"]["true_peak_db"],
+                      plan["decision"]["mode"],
+                      plan["decision"]["gain_db"],
+                      plan["status"]), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip(
+                   "output: %s LUFS, %s dBTP, verified=%s"
+                   % (plan["output"]["measured_lufs"],
+                      plan["output"]["true_peak_db"],
+                      result["output_verified"]), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "loudnorm_job_ready=%s"
+               % result["loudnorm_job_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small,
+                        (190, 40, 40))
+            y += 22
+        y += 4
+        if result["findings"]:
+            d.text((ox + 16, y),
+                   "%d error(s), %d warning(s) -- %s"
+                   % (result["errors"], result["warnings"],
+                      "BLOCKED" if result["errors"]
+                      else "SHIPS"),
+                   fill=(190, 40, 40) if result["errors"]
+                   else (180, 140, 20))
+        else:
+            d.text((ox + 16, y),
+                   "No findings: measured, gained, verified.",
                    fill=(46, 160, 67))
     return sheet
 
@@ -10152,6 +10357,80 @@ def main():
     wa_sheet_path = os.path.join(
         OUT_DIR, "film_word_alignment_sheet.png")
     wa_sheet.save(wa_sheet_path)
+    # Section 52: the loudnorm-job gate (ffmpeg-normalize
+    # model) — the film, source and EBU R128 target are
+    # declared, the first pass measured the input,
+    # skip/linear/dynamic is the honest decision, the gain
+    # is target minus measured, the shipped output was
+    # re-measured on target, and the status matches the
+    # mode. The good job is measured off synthesised
+    # samples by the probe; the bad one plants seven
+    # errors; a third case ships with two warnings —
+    # needless dynamic and a 0.7 LU output drift.
+    ln_good = good_loudnorm_job()
+    ln_bad = bad_loudnorm_job()
+    ln_warn = warn_loudnorm_job()
+    print(loudnorm_job_text(ln_good["plan"]))
+    print()
+    print(loudnorm_job_text(ln_bad["plan"]))
+    print()
+    print(loudnorm_job_text(ln_warn["plan"]))
+    ln_good_result = loudnorm_job_check(ln_good["plan"])
+    assert ln_good_result["ok"] is True
+    assert ln_good_result["warnings"] == 0
+    assert ln_good_result["loudnorm_job_ready"] is True
+    assert ln_good_result["complete"] is True
+    assert ln_good_result["output_verified"] is True
+    assert (ln_good_result["coverage"]["total"],
+            ln_good_result["coverage"]["enforced"]) == (6, 6)
+    ln_bad_result = loudnorm_job_check(ln_bad["plan"])
+    assert ln_bad_result["errors"] == 7
+    assert ln_bad_result["warnings"] == 0
+    assert ln_bad_result["loudnorm_job_ready"] is False
+    assert ln_bad_result["complete"] is False
+    assert ln_bad_result["output_verified"] is False
+    assert {f["code"] for f in ln_bad_result["findings"]} == {
+        "loudnorm-job-bad-sample-rate",
+        "loudnorm-job-bad-true-peak",
+        "loudnorm-job-bad-channels",
+        "loudnorm-job-skip-not-at-target",
+        "loudnorm-job-gain-math",
+        "loudnorm-job-skip-changed",
+        "loudnorm-job-status-mismatch"}
+    ln_warn_result = loudnorm_job_check(ln_warn["plan"])
+    assert ln_warn_result["ok"] is True
+    assert ln_warn_result["warnings"] == 2
+    assert ln_warn_result["loudnorm_job_ready"] is False
+    assert ln_warn_result["complete"] is True
+    assert ln_warn_result["output_verified"] is False
+    assert ln_warn_result["waived"] == []
+    assert [f["code"] for f in ln_warn_result["findings"]] == [
+        "loudnorm-job-dynamic-needless",
+        "loudnorm-job-output-drift"]
+    ln_wired = check_report(board, layers,
+                            loudnorm_job=ln_good)
+    assert ln_wired["passed"] and ln_wired["errors"] == 0
+    ln_wired_bad = check_report(board, layers,
+                                loudnorm_job=ln_bad)
+    assert not ln_wired_bad["passed"] \
+        and ln_wired_bad["errors"] == 7
+    assert all(f["rule"] == "loudnorm_job"
+               for f in ln_wired_bad["findings"])
+    ln_reports = {
+        "good": loudnorm_job_report(ln_good["plan"]),
+        "bad": loudnorm_job_report(ln_bad["plan"]),
+        "warn": loudnorm_job_report(ln_warn["plan"]),
+    }
+    ln_report_path = os.path.join(
+        OUT_DIR, "film_loudnorm_job_report.json")
+    with open(ln_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ln_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("loudnorm_job report:", ln_report_path)
+    ln_sheet = _draw_loudnorm_job_sheet(ln_good, ln_bad)
+    ln_sheet_path = os.path.join(
+        OUT_DIR, "film_loudnorm_job_sheet.png")
+    ln_sheet.save(ln_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -10239,7 +10518,11 @@ def main():
                  bible_report_path,
                  bible_sheet_path,
                  health_report_path,
-                 health_sheet_path):
+                 health_sheet_path,
+                 wa_report_path,
+                 wa_sheet_path,
+                 ln_report_path,
+                 ln_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

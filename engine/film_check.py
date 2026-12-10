@@ -449,6 +449,26 @@ __all__ = [
     "WORD_ALIGNMENT_EDGE_WARN_S",
     "WORD_ALIGNMENT_SPAN_MIN",
     "WORD_ALIGNMENT_END_TOL_S",
+    # loudnorm-job gate (ffmpeg-normalize model, 2026-12-10).
+    "loudnorm_job_plan",
+    "loudnorm_job_check",
+    "loudnorm_job_report",
+    "loudnorm_job_text",
+    "loudnorm_job_coverage",
+    "LOUDNORM_JOB_GUARANTEES",
+    "LOUDNORM_JOB_MODES",
+    "LOUDNORM_JOB_STATUSES",
+    "LOUDNORM_JOB_SAMPLE_RATES",
+    "LOUDNORM_JOB_TARGET_LUFS",
+    "LOUDNORM_JOB_PUBLISH_LUFS",
+    "LOUDNORM_JOB_TRUE_PEAK_MAX_DB",
+    "LOUDNORM_JOB_LRA",
+    "LOUDNORM_JOB_SKIP_TOL_LU",
+    "LOUDNORM_JOB_OUTPUT_TOL_LU",
+    "LOUDNORM_JOB_OUTPUT_WARN_LU",
+    "LOUDNORM_JOB_GAIN_TOL_DB",
+    "LOUDNORM_JOB_GAIN_WARN_DB",
+    "LOUDNORM_JOB_PEAK_TOL_DB",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -12290,6 +12310,592 @@ def word_alignment_coverage():
                  "frames is the film_typography job"}]}
 
 
+# --- loudnorm-job gate (ffmpeg-normalize model, from scratch) --------
+# A loudness-normalisation job is shippable only when it proves
+# itself: the film, source and EBU R128 target are declared; the
+# first pass actually measured the input (integrated loudness,
+# true peak, loudness range, gating threshold — the loudnorm
+# measured_* values); the decision is honest — skip only when the
+# input already sits at the target, linear only when the gain
+# keeps the true peak in bounds, dynamic only when linear would
+# clip (dynamic changes the dynamics, so using it needlessly
+# warns); the declared gain is the target-minus-measured
+# arithmetic, not a guess; the output that ships was re-measured
+# and lands on target with its peak in bounds (a skipped job
+# ships the input unchanged); and the reported status matches
+# what was actually done. ffmpeg-normalize's two-pass EBU R128
+# + skip-if-at-target + status-report idea, as a contract:
+# model + contract only, no code copied. Distinct from
+# audio_health (is this mix healthy?) and from
+# film_audio.loudnorm_*_command / audio_v25.loudness_normalise
+# (the commands that run loudnorm): this gate judges the job
+# record — measured, decided, gained, verified — before the
+# normalised file is trusted.
+LOUDNORM_JOB_GUARANTEES = (
+    ("declared", "the film, source and loudness target are "
+     "declared"),
+    ("measured", "the first pass measured integrated loudness, "
+     "true peak, range and threshold"),
+    ("decision", "skip, linear or dynamic is the honest choice "
+     "for the measured input"),
+    ("gain", "the declared gain is target minus measured, and "
+     "the predicted peak stays in bounds"),
+    ("output", "the shipped output was re-measured on target, "
+     "or a skip shipped the input unchanged"),
+    ("status", "the reported status matches what was done"),
+)
+
+LOUDNORM_JOB_MODES = ("skip", "linear", "dynamic")
+LOUDNORM_JOB_STATUSES = ("skipped", "normalized", "failed")
+LOUDNORM_JOB_SAMPLE_RATES = (44100, 48000, 96000)
+# EBU R128 targets live in this band (-23 broadcast to -9 loud
+# social); the publish band the Pen ships in warns outside it.
+LOUDNORM_JOB_TARGET_LUFS = (-23.0, -9.0)
+LOUDNORM_JOB_PUBLISH_LUFS = (-16.0, -14.0)
+# A true-peak ceiling above this leaves no codec headroom.
+LOUDNORM_JOB_TRUE_PEAK_MAX_DB = -1.0
+LOUDNORM_JOB_LRA = (1.0, 20.0)
+# Skip only this close to target (ffmpeg-normalize's
+# skip-if-at-target idea); output must land this close to
+# count as verified, warns to the wider line, blocks past it.
+LOUDNORM_JOB_SKIP_TOL_LU = 0.5
+LOUDNORM_JOB_OUTPUT_TOL_LU = 0.5
+LOUDNORM_JOB_OUTPUT_WARN_LU = 1.0
+# Declared gain may differ from target-minus-measured by this
+# much (loudnorm's own target_offset rounding).
+LOUDNORM_JOB_GAIN_TOL_DB = 0.5
+# A gain past this usually means the source was broken, not
+# merely quiet: it warns.
+LOUDNORM_JOB_GAIN_WARN_DB = 24.0
+# Predicted/output true peak may exceed the ceiling by this
+# much (meter rounding) before it blocks.
+LOUDNORM_JOB_PEAK_TOL_DB = 0.1
+
+
+def _loudnorm_job_num(value):
+    """A JSON number as a float, or None for anything else."""
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _loudnorm_job_raw_findings(d):
+    """Raw findings before acceptance, plus completeness,
+    whether the output is verified on target (or a proven
+    skip), the expected gain and the predicted peak."""
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film")
+    film = film if isinstance(film, dict) else {}
+    film_ok = bool(str(film.get("name", "") or "").strip())
+    if not film_ok:
+        add("loudnorm-job-no-film", "error",
+            "no film name is declared",
+            "name the film this normalisation belongs to",
+            "declared")
+    source = d.get("source")
+    source = source if isinstance(source, dict) else {}
+    source_ok = bool(str(source.get("name", "") or "").strip())
+    if not source_ok:
+        add("loudnorm-job-no-source", "error",
+            "no source file is declared",
+            "name the audio file that was measured",
+            "declared")
+    duration = _loudnorm_job_num(source.get("duration_s"))
+    duration_ok = duration is not None and duration > 0
+    if not duration_ok:
+        add("loudnorm-job-no-duration", "error",
+            "no source duration is declared",
+            "declare the source duration in seconds",
+            "declared")
+    rate = source.get("sample_rate")
+    rate_ok = rate in LOUDNORM_JOB_SAMPLE_RATES
+    if not rate_ok:
+        add("loudnorm-job-bad-sample-rate", "error",
+            "source sample rate %r is not 44100, 48000 or 96000"
+            % (rate,),
+            "normalise at 44100, 48000 or 96000 Hz", "declared")
+    channels = source.get("channels")
+    channels_ok = channels in (1, 2)
+    if not channels_ok:
+        add("loudnorm-job-bad-channels", "error",
+            "source channels %r is not 1 or 2" % (channels,),
+            "declare mono or stereo", "declared")
+    target = d.get("target")
+    target = target if isinstance(target, dict) else {}
+    target_lufs = _loudnorm_job_num(target.get("lufs"))
+    lo, hi = LOUDNORM_JOB_TARGET_LUFS
+    target_ok = target_lufs is not None and lo <= target_lufs <= hi
+    if not target_ok:
+        add("loudnorm-job-bad-target", "error",
+            "target loudness %r is not in %.0f..%.0f LUFS"
+            % (target.get("lufs"), lo, hi),
+            "declare an EBU R128 target in -23..-9 LUFS",
+            "declared")
+    elif not (LOUDNORM_JOB_PUBLISH_LUFS[0] <= target_lufs
+              <= LOUDNORM_JOB_PUBLISH_LUFS[1]):
+        add("loudnorm-job-target-off-band", "warning",
+            "target %.1f LUFS is outside the -16..-14 publish "
+            "band" % target_lufs,
+            "ship dua/lyric reels at -16..-14 LUFS unless a "
+            "platform asks otherwise", "declared")
+    target_tp = _loudnorm_job_num(target.get("true_peak_db"))
+    tp_ok = target_tp is not None \
+        and target_tp <= LOUDNORM_JOB_TRUE_PEAK_MAX_DB
+    if not tp_ok:
+        add("loudnorm-job-bad-true-peak", "error",
+            "true-peak ceiling %r is above %.1f dBTP"
+            % (target.get("true_peak_db"),
+               LOUDNORM_JOB_TRUE_PEAK_MAX_DB),
+            "leave codec headroom: ceiling at or below "
+            "-1.0 dBTP", "declared")
+    target_lra = _loudnorm_job_num(target.get("lra"))
+    lra_ok = target_lra is not None \
+        and LOUDNORM_JOB_LRA[0] <= target_lra \
+        <= LOUDNORM_JOB_LRA[1]
+    if not lra_ok:
+        add("loudnorm-job-bad-lra", "error",
+            "target loudness range %r is not in %.0f..%.0f LU"
+            % (target.get("lra"), LOUDNORM_JOB_LRA[0],
+               LOUDNORM_JOB_LRA[1]),
+            "declare a loudness range in 1..20 LU", "declared")
+    measured = d.get("measured")
+    measured = measured if isinstance(measured, dict) else {}
+    input_i = _loudnorm_job_num(measured.get("input_i"))
+    input_tp = _loudnorm_job_num(measured.get("input_tp"))
+    input_lra = _loudnorm_job_num(measured.get("input_lra"))
+    input_thresh = _loudnorm_job_num(
+        measured.get("input_thresh"))
+    measured_ok = True
+    for key, value, low, high in (
+            ("input_i", input_i, -70.0, 0.0),
+            ("input_tp", input_tp, -70.0, 3.0),
+            ("input_lra", input_lra, 0.0, 30.0),
+            ("input_thresh", input_thresh, -70.0, 0.0)):
+        if value is None or not (low <= value <= high):
+            measured_ok = False
+            add("loudnorm-job-bad-measured", "error",
+                "measured %s %r is missing or outside "
+                "%.0f..%.0f" % (key, measured.get(key),
+                                low, high),
+                "run the first loudnorm pass and record its "
+                "measured_* values", "measured")
+    if input_tp is not None and input_tp > 0:
+        add("loudnorm-job-input-over", "warning",
+            "input true peak %.2f dBTP is over full scale"
+            % input_tp,
+            "the source already clips between samples; "
+            "normalising cannot un-clip it", "measured")
+    decision = d.get("decision")
+    decision = decision if isinstance(decision, dict) else {}
+    mode = decision.get("mode")
+    mode_ok = mode in LOUDNORM_JOB_MODES
+    if not mode_ok:
+        add("loudnorm-job-bad-mode", "error",
+            "decision mode %r is not skip, linear or dynamic"
+            % (mode,),
+            "decide from the measurement: skip, linear or "
+            "dynamic", "decision")
+    gain = _loudnorm_job_num(decision.get("gain_db"))
+    expected_gain = None
+    if target_ok and input_i is not None:
+        expected_gain = target_lufs - input_i
+    predicted_peak = None
+    if input_tp is not None and gain is not None:
+        predicted_peak = input_tp + gain
+    at_target = bool(
+        target_ok and tp_ok and input_i is not None
+        and input_tp is not None
+        and abs(input_i - target_lufs)
+        <= LOUDNORM_JOB_SKIP_TOL_LU
+        and input_tp <= target_tp + LOUDNORM_JOB_PEAK_TOL_DB)
+    linear_possible = bool(
+        tp_ok and input_tp is not None
+        and expected_gain is not None
+        and input_tp + expected_gain
+        <= target_tp + LOUDNORM_JOB_PEAK_TOL_DB)
+    if mode_ok and measured_ok and target_ok:
+        if mode == "skip" and not at_target:
+            add("loudnorm-job-skip-not-at-target", "error",
+                "skipped, but input %.2f LUFS / %.2f dBTP is "
+                "not at the %.1f LUFS / %.1f dBTP target"
+                % (input_i, input_tp, target_lufs, target_tp),
+                "skip only an input already at target; "
+                "otherwise normalise it", "decision")
+        if mode != "skip" and at_target:
+            add("loudnorm-job-needless-normalize", "warning",
+                "input is already at target but mode is %s"
+                % mode,
+                "skip an at-target input instead of "
+                "re-encoding it", "decision")
+        if mode == "linear" and not linear_possible:
+            add("loudnorm-job-linear-clips", "error",
+                "linear gain %.2f dB puts the true peak at "
+                "%.2f dBTP, past the %.1f ceiling"
+                % (expected_gain, input_tp + expected_gain,
+                   target_tp),
+                "linear cannot reach this target without "
+                "clipping: use dynamic, or lower the target",
+                "decision")
+        if mode == "dynamic" and linear_possible:
+            add("loudnorm-job-dynamic-needless", "warning",
+                "dynamic mode used although linear gain "
+                "%.2f dB keeps the peak in bounds"
+                % expected_gain,
+                "prefer linear: dynamic changes the dynamics "
+                "of the mix", "decision")
+        if mode == "dynamic" and not str(
+                decision.get("reason", "") or "").strip():
+            add("loudnorm-job-dynamic-no-reason", "warning",
+                "dynamic mode with no reason recorded",
+                "record why linear was not possible",
+                "decision")
+    if mode_ok:
+        if gain is None:
+            add("loudnorm-job-no-gain", "error",
+                "no gain is declared",
+                "declare the gain the second pass applied "
+                "(0 for a skip)", "gain")
+        else:
+            want = 0.0 if mode == "skip" else expected_gain
+            if want is not None and abs(gain - want) \
+                    > LOUDNORM_JOB_GAIN_TOL_DB:
+                add("loudnorm-job-gain-math", "error",
+                    "declared gain %.2f dB is not target "
+                    "minus measured (%.2f dB)"
+                    % (gain, want),
+                    "the gain is arithmetic, not a guess: "
+                    "target - input_i", "gain")
+            if abs(gain) > LOUDNORM_JOB_GAIN_WARN_DB:
+                add("loudnorm-job-huge-gain", "warning",
+                    "gain %.1f dB is past the %.0f dB line"
+                    % (gain, LOUDNORM_JOB_GAIN_WARN_DB),
+                    "check the source was merely quiet, not "
+                    "broken", "gain")
+            if mode == "linear" and tp_ok \
+                    and predicted_peak is not None \
+                    and predicted_peak > target_tp \
+                    + LOUDNORM_JOB_PEAK_TOL_DB:
+                add("loudnorm-job-predicted-peak", "error",
+                    "predicted output peak %.2f dBTP is past "
+                    "the %.1f ceiling"
+                    % (predicted_peak, target_tp),
+                    "lower the gain or the target so the "
+                    "peak stays in bounds", "gain")
+    output = d.get("output")
+    output = output if isinstance(output, dict) else {}
+    out_lufs = _loudnorm_job_num(output.get("measured_lufs"))
+    out_tp = _loudnorm_job_num(output.get("true_peak_db"))
+    output_verified = False
+    if mode_ok and mode == "skip":
+        output_verified = at_target
+        if out_lufs is not None and input_i is not None \
+                and abs(out_lufs - input_i) \
+                > LOUDNORM_JOB_SKIP_TOL_LU:
+            add("loudnorm-job-skip-changed", "error",
+                "skipped job ships %.2f LUFS, not the "
+                "measured input %.2f LUFS"
+                % (out_lufs, input_i),
+                "a skip ships the input unchanged",
+                "output")
+            output_verified = False
+    elif mode_ok:
+        if not str(output.get("name", "") or "").strip() \
+                or out_lufs is None or out_tp is None:
+            add("loudnorm-job-no-output", "error",
+                "no re-measured output is declared",
+                "re-measure the normalised file and record "
+                "its loudness and true peak", "output")
+        elif target_ok and tp_ok:
+            off = abs(out_lufs - target_lufs)
+            if off > LOUDNORM_JOB_OUTPUT_WARN_LU:
+                add("loudnorm-job-output-off-target", "error",
+                    "output measures %.2f LUFS, %.2f LU off "
+                    "the %.1f target"
+                    % (out_lufs, off, target_lufs),
+                    "the second pass missed: re-run it with "
+                    "the measured values", "output")
+            elif off > LOUDNORM_JOB_OUTPUT_TOL_LU:
+                add("loudnorm-job-output-drift", "warning",
+                    "output measures %.2f LUFS, %.2f LU off "
+                    "the %.1f target"
+                    % (out_lufs, off, target_lufs),
+                    "close, but not on target: check the "
+                    "measured values fed to pass two",
+                    "output")
+            else:
+                output_verified = True
+            if out_tp > target_tp + LOUDNORM_JOB_PEAK_TOL_DB:
+                add("loudnorm-job-output-peak", "error",
+                    "output true peak %.2f dBTP is past the "
+                    "%.1f ceiling" % (out_tp, target_tp),
+                    "the shipped file clips: lower the "
+                    "ceiling or the gain", "output")
+                output_verified = False
+    status = d.get("status")
+    status_ok = status in LOUDNORM_JOB_STATUSES
+    if not status_ok:
+        add("loudnorm-job-bad-status", "error",
+            "status %r is not skipped, normalized or failed"
+            % (status,),
+            "report the job status honestly", "status")
+    elif status == "failed":
+        add("loudnorm-job-failed", "error",
+            "the normalisation job failed",
+            "fix the failure and re-run; never ship a "
+            "failed job's output", "status")
+    elif mode_ok:
+        want_status = "skipped" if mode == "skip" \
+            else "normalized"
+        if status != want_status:
+            add("loudnorm-job-status-mismatch", "error",
+                "status %r does not match mode %r (want %r)"
+                % (status, mode, want_status),
+                "the status must say what was actually done",
+                "status")
+    complete = bool(film_ok and source_ok and duration_ok
+                    and rate_ok and channels_ok and target_ok
+                    and tp_ok and lra_ok and measured_ok
+                    and mode_ok and gain is not None
+                    and status_ok)
+    return findings, complete, output_verified, \
+        expected_gain, predicted_peak
+
+
+def _loudnorm_job_apply_accepted(raw, accepted):
+    """Waive raw findings whose exact code is accepted with a
+    reason; acceptance never waives completeness or the
+    verified-output line."""
+    raw_codes = {f["code"] for f in raw}
+    waived = []
+    extra = []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("loudnorm-job-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code "
+                "and a reason")
+        elif code not in raw_codes:
+            add("loudnorm-job-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "job" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _loudnorm_job_evaluate(d):
+    raw, complete, verified, expected, predicted = \
+        _loudnorm_job_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _loudnorm_job_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, expected, \
+        predicted
+
+
+def _loudnorm_job_findings(d):
+    return _loudnorm_job_evaluate(d)[0]
+
+
+def _loudnorm_job_normalise(d):
+    """Normalise a raw loudnorm-job dict into the plan's
+    stored shape; findings are computed from this shape."""
+    if not isinstance(d, dict):
+        raise ValueError("loudnorm_job must be a dict")
+
+    def sub(key, fields):
+        value = d.get(key)
+        value = value if isinstance(value, dict) else {}
+        return {f: value.get(f) for f in fields}
+
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {
+        "film": sub("film", ("name",)),
+        "source": sub("source", ("name", "duration_s",
+                                 "sample_rate", "channels")),
+        "target": sub("target", ("lufs", "true_peak_db",
+                                 "lra")),
+        "measured": sub("measured", ("input_i", "input_tp",
+                                     "input_lra",
+                                     "input_thresh")),
+        "decision": sub("decision", ("mode", "gain_db",
+                                     "reason")),
+        "output": sub("output", ("name", "measured_lufs",
+                                 "true_peak_db")),
+        "status": d.get("status"),
+        "accepted": accepted}
+
+
+def loudnorm_job_plan(d):
+    """Plan the loudnorm-job gate for one normalisation job
+    (ffmpeg-normalize model: two-pass EBU R128, skip if at
+    target, honest status — model + contract only, no code
+    copied).
+
+    ``d`` is a dict: {"film": {"name"}, "source": {"name",
+    "duration_s", "sample_rate", "channels"}, "target":
+    {"lufs", "true_peak_db", "lra"}, "measured": {"input_i",
+    "input_tp", "input_lra", "input_thresh"}, "decision":
+    {"mode": "skip"|"linear"|"dynamic", "gain_db", "reason"},
+    "output": {"name", "measured_lufs", "true_peak_db"},
+    "status": "skipped"|"normalized"|"failed", "accepted":
+    [{"code", "reason"}]}. The target must sit in -23..-9
+    LUFS (outside the -16..-14 publish band warns) with a
+    true-peak ceiling at or below -1.0 dBTP; the first pass
+    must have measured the input; skip is honest only at
+    target, linear only when the gain keeps the peak in
+    bounds, dynamic needlessly warns; the gain must be
+    target minus measured; the shipped output must be
+    re-measured within 0.5 LU of target (warns to 1.0 LU,
+    blocks past it) with its peak in bounds, or a skip must
+    ship the input unchanged; and the status must match the
+    mode. ``loudnorm_job_ready`` needs zero errors AND
+    completeness AND a verified output (or proven skip).
+
+    This gate checks the declared job record; it does not
+    run loudnorm itself (film_audio.loudnorm_*_command and
+    audio_v25.loudness_normalise do that). The demo job is
+    measured off synthesised samples by a probe — RMS-based
+    loudness with the +0.7 dB K-weighting offset, segment
+    loudness range, gain applied to the samples and the
+    output re-measured — not a full BS.1770 meter.
+    """
+    normalised = _loudnorm_job_normalise(d)
+    findings, waived, complete, verified, expected, \
+        predicted = _loudnorm_job_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "loudnorm_job", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "loudnorm_job_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "output_verified": verified,
+        "expected_gain_db": (round(expected, 4)
+                             if expected is not None
+                             else None),
+        "predicted_peak_db": (round(predicted, 4)
+                              if predicted is not None
+                              else None)})
+    return normalised
+
+
+def loudnorm_job_check(plan):
+    """Validate a :func:`loudnorm_job_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "loudnorm_job":
+        raise ValueError("not a loudnorm_job_plan dict")
+    findings, waived, complete, verified, expected, \
+        predicted = _loudnorm_job_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "loudnorm_job_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "output_verified": verified,
+            "expected_gain_db": (round(expected, 4)
+                                 if expected is not None
+                                 else None),
+            "predicted_peak_db": (round(predicted, 4)
+                                  if predicted is not None
+                                  else None),
+            "coverage": loudnorm_job_coverage()}
+
+
+def loudnorm_job_report(plan):
+    """Gate result + per-code counts for one loudnorm job."""
+    result = loudnorm_job_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = loudnorm_job_text(plan)
+    return result
+
+
+def loudnorm_job_text(plan):
+    """One-line summary + one line per finding."""
+    result = loudnorm_job_check(plan)
+    lines = ["loudnorm_job: %d error(s), %d warning(s), "
+             "loudnorm_job_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["loudnorm_job_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def loudnorm_job_coverage():
+    """The six loudnorm-job guarantees, all enforced, plus
+    the honest pipeline coverage behind them: the gate
+    checks the declared target, the first-pass measurement,
+    the skip/linear/dynamic decision, the gain arithmetic,
+    the re-measured output and the status. It does not run
+    loudnorm (film_audio / audio_v25 do) and it does not
+    judge mix health (audio_health does)."""
+    return {"total": len(LOUDNORM_JOB_GUARANTEES),
+            "enforced": len(LOUDNORM_JOB_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in LOUDNORM_JOB_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, source and EBU R128 target "
+                 "declared"},
+                {"stage": "measured", "status": "covered",
+                 "note": "first-pass input_i/tp/lra/thresh "
+                 "recorded"},
+                {"stage": "decision", "status": "covered",
+                 "note": "skip only at target, linear only "
+                 "when the peak stays in bounds"},
+                {"stage": "gain", "status": "covered",
+                 "note": "gain is target minus measured"},
+                {"stage": "output", "status": "covered",
+                 "note": "shipped output re-measured on "
+                 "target, or a proven skip"},
+                {"stage": "status", "status": "covered",
+                 "note": "status matches the mode"},
+                {"stage": "run", "status": "new",
+                 "note": "the gate trusts the job record; "
+                 "running loudnorm is film_audio / "
+                 "audio_v25"},
+                {"stage": "health", "status": "new",
+                 "note": "mix health (clipping, DC, "
+                 "silence, balance) is audio_health"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -12324,7 +12930,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      viseme_track=None,
                      project_bible=None,
                      audio_health=None,
-                     word_alignment=None):
+                     word_alignment=None,
+                     loudnorm_job=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -12782,6 +13389,17 @@ def check_storyboard(board, layers=(), shot_tests=None,
     only when there are no errors AND the alignment is
     complete AND coverage is exact AND the mean confidence
     clears 0.90.
+    ``loudnorm_job`` is a dict with a ``plan`` (a
+    :func:`loudnorm_job_plan` dict); when given, the
+    loudnorm-job gate applies: the film, source and EBU
+    R128 target are declared, the first pass measured the
+    input, skip/linear/dynamic is the honest decision for
+    that measurement, the gain is target minus measured,
+    the shipped output was re-measured on target (or a
+    skip shipped the input unchanged), and the status
+    matches the mode — ``loudnorm_job_ready`` is true only
+    when there are no errors AND the job is complete AND
+    the output is verified.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -13356,6 +13974,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if loudnorm_job is not None:
+        bundle = loudnorm_job
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "loudnorm_job must be a dict with a plan")
+        for finding in loudnorm_job_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "loudnorm_job", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -13395,7 +14025,8 @@ def check_report(board, layers=(), shot_tests=None,
                  viseme_track=None,
                  project_bible=None,
                  audio_health=None,
-                 word_alignment=None) -> dict:
+                 word_alignment=None,
+                 loudnorm_job=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -13450,7 +14081,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 viseme_track=viseme_track,
                                 project_bible=project_bible,
                                 audio_health=audio_health,
-                                word_alignment=word_alignment)
+                                word_alignment=word_alignment,
+                                loudnorm_job=loudnorm_job)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

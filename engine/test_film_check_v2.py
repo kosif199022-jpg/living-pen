@@ -7598,6 +7598,281 @@ def test_word_alignment_constants():
     assert WORD_ALIGNMENT_CONF_READY == 0.90
     assert WORD_ALIGNMENT_GAP_MAX_S == 5.0
 
+def _loudnorm_job_good():
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "source": {"name": "dua_mix.wav", "duration_s": 30.0,
+                   "sample_rate": 48000, "channels": 2},
+        "target": {"lufs": -14.0, "true_peak_db": -1.5,
+                   "lra": 11.0},
+        "measured": {"input_i": -23.34, "input_tp": -18.42,
+                     "input_lra": 5.02,
+                     "input_thresh": -33.34},
+        "decision": {"mode": "linear", "gain_db": 9.34,
+                     "reason": ""},
+        "output": {"name": "dua_mix_norm.wav",
+                   "measured_lufs": -14.0,
+                   "true_peak_db": -9.08},
+        "status": "normalized", "accepted": []}
+
+
+def _loudnorm_job_bad():
+    d = _loudnorm_job_good()
+    d["source"] = dict(d["source"], sample_rate=8000,
+                       channels=6)
+    d["target"] = dict(d["target"], true_peak_db=-0.5)
+    d["decision"] = {"mode": "skip", "gain_db": 3.0,
+                     "reason": ""}
+    d["output"] = {"name": "dua_mix_norm.wav",
+                   "measured_lufs": -10.0,
+                   "true_peak_db": -1.0}
+    return d
+
+
+def _loudnorm_job_warn():
+    d = _loudnorm_job_good()
+    d["decision"] = {"mode": "dynamic", "gain_db": 9.34,
+                     "reason": "operator habit"}
+    d["output"] = dict(d["output"], measured_lufs=-14.7)
+    return d
+
+
+def test_loudnorm_job_good_ready():
+    from film_check import (loudnorm_job_check,
+                            loudnorm_job_coverage,
+                            loudnorm_job_plan,
+                            loudnorm_job_report,
+                            loudnorm_job_text)
+    plan = loudnorm_job_plan(_loudnorm_job_good())
+    result = loudnorm_job_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["ok"] is True
+    assert result["loudnorm_job_ready"] is True
+    assert result["complete"] is True
+    assert result["output_verified"] is True
+    assert result["expected_gain_db"] == 9.34
+    assert loudnorm_job_coverage()["total"] == 6
+    report = loudnorm_job_report(plan)
+    assert report["loudnorm_job_ready"] is True
+    assert report["by_code"] == {}
+    assert "loudnorm_job_ready=True" in \
+        loudnorm_job_text(plan)
+
+
+def test_loudnorm_job_bad_blocks():
+    from film_check import (loudnorm_job_check,
+                            loudnorm_job_plan)
+    plan = loudnorm_job_plan(_loudnorm_job_bad())
+    result = loudnorm_job_check(plan)
+    assert result["errors"] == 7
+    assert result["warnings"] == 0
+    assert result["ok"] is False
+    assert result["loudnorm_job_ready"] is False
+    assert result["complete"] is False
+    assert result["output_verified"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "loudnorm-job-bad-sample-rate",
+        "loudnorm-job-bad-channels",
+        "loudnorm-job-bad-true-peak",
+        "loudnorm-job-skip-not-at-target",
+        "loudnorm-job-gain-math",
+        "loudnorm-job-skip-changed",
+        "loudnorm-job-status-mismatch"}
+
+
+def test_loudnorm_job_warn_ships_not_ready():
+    from film_check import (loudnorm_job_check,
+                            loudnorm_job_plan)
+    plan = loudnorm_job_plan(_loudnorm_job_warn())
+    result = loudnorm_job_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    assert result["ok"] is True
+    assert result["loudnorm_job_ready"] is False
+    assert result["complete"] is True
+    assert result["output_verified"] is False
+    assert [f["code"] for f in result["findings"]] == [
+        "loudnorm-job-dynamic-needless",
+        "loudnorm-job-output-drift"]
+
+
+def test_loudnorm_job_skip_at_target_ready():
+    from film_check import (loudnorm_job_check,
+                            loudnorm_job_plan)
+    d = _loudnorm_job_good()
+    d["measured"] = {"input_i": -14.2, "input_tp": -3.0,
+                     "input_lra": 4.0, "input_thresh": -24.2}
+    d["decision"] = {"mode": "skip", "gain_db": 0.0,
+                     "reason": ""}
+    d["output"] = {}
+    d["status"] = "skipped"
+    result = loudnorm_job_check(loudnorm_job_plan(d))
+    assert result["errors"] == 0
+    assert result["loudnorm_job_ready"] is True
+    assert result["output_verified"] is True
+
+
+def test_loudnorm_job_linear_clips_blocks():
+    from film_check import (loudnorm_job_check,
+                            loudnorm_job_plan)
+    d = _loudnorm_job_good()
+    d["measured"] = dict(d["measured"], input_i=-20.0,
+                         input_tp=-2.0)
+    d["decision"] = {"mode": "linear", "gain_db": 6.0,
+                     "reason": ""}
+    result = loudnorm_job_check(loudnorm_job_plan(d))
+    assert result["loudnorm_job_ready"] is False
+    assert "loudnorm-job-linear-clips" in {
+        f["code"] for f in result["findings"]}
+    assert "loudnorm-job-predicted-peak" in {
+        f["code"] for f in result["findings"]}
+
+
+def test_loudnorm_job_dynamic_when_needed_ready():
+    from film_check import (loudnorm_job_check,
+                            loudnorm_job_plan)
+    d = _loudnorm_job_good()
+    d["measured"] = dict(d["measured"], input_i=-20.0,
+                         input_tp=-2.0)
+    d["decision"] = {"mode": "dynamic", "gain_db": 6.0,
+                     "reason": "linear peak 4.0 dBTP"}
+    d["output"] = {"name": "dua_mix_norm.wav",
+                   "measured_lufs": -14.1,
+                   "true_peak_db": -1.6}
+    result = loudnorm_job_check(loudnorm_job_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["loudnorm_job_ready"] is True
+
+
+def test_loudnorm_job_gain_math_blocks():
+    from film_check import (loudnorm_job_check,
+                            loudnorm_job_plan)
+    d = _loudnorm_job_good()
+    d["decision"] = dict(d["decision"], gain_db=5.0)
+    result = loudnorm_job_check(loudnorm_job_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "loudnorm-job-gain-math"
+
+
+def test_loudnorm_job_output_off_target_blocks():
+    from film_check import (loudnorm_job_check,
+                            loudnorm_job_plan)
+    d = _loudnorm_job_good()
+    d["output"] = dict(d["output"], measured_lufs=-16.5)
+    result = loudnorm_job_check(loudnorm_job_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "loudnorm-job-output-off-target"
+    assert result["output_verified"] is False
+
+
+def test_loudnorm_job_output_peak_blocks():
+    from film_check import (loudnorm_job_check,
+                            loudnorm_job_plan)
+    d = _loudnorm_job_good()
+    d["output"] = dict(d["output"], true_peak_db=-0.2)
+    result = loudnorm_job_check(loudnorm_job_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "loudnorm-job-output-peak"
+
+
+def test_loudnorm_job_missing_measured_blocks():
+    from film_check import (loudnorm_job_check,
+                            loudnorm_job_plan)
+    d = _loudnorm_job_good()
+    d["measured"] = dict(d["measured"], input_thresh=None)
+    result = loudnorm_job_check(loudnorm_job_plan(d))
+    assert result["complete"] is False
+    assert "loudnorm-job-bad-measured" in {
+        f["code"] for f in result["findings"]}
+
+
+def test_loudnorm_job_failed_status_blocks():
+    from film_check import (loudnorm_job_check,
+                            loudnorm_job_plan)
+    d = _loudnorm_job_good()
+    d["status"] = "failed"
+    result = loudnorm_job_check(loudnorm_job_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "loudnorm-job-failed"
+
+
+def test_loudnorm_job_accepted_waives_by_code():
+    from film_check import (loudnorm_job_check,
+                            loudnorm_job_plan)
+    d = _loudnorm_job_warn()
+    d["accepted"] = [
+        {"code": "loudnorm-job-dynamic-needless",
+         "reason": "reference dynamics must stay"},
+        {"code": "loudnorm-job-output-drift",
+         "reason": "platform re-normalises anyway"}]
+    result = loudnorm_job_check(loudnorm_job_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert sorted(result["waived"]) == [
+        "loudnorm-job-dynamic-needless",
+        "loudnorm-job-output-drift"]
+    # Waiving warnings never verifies the output.
+    assert result["loudnorm_job_ready"] is False
+
+
+def test_loudnorm_job_accept_unknown_code_blocks():
+    from film_check import (loudnorm_job_check,
+                            loudnorm_job_plan)
+    d = _loudnorm_job_good()
+    d["accepted"] = [{"code": "loudnorm-job-output-drift",
+                      "reason": "no drift here"}]
+    result = loudnorm_job_check(loudnorm_job_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "loudnorm-job-accept-unknown-code"
+
+
+def test_loudnorm_job_check_rejects_foreign_plan():
+    from film_check import loudnorm_job_check
+    _raises(ValueError, "not a loudnorm_job_plan dict",
+            loudnorm_job_check, {"kind": "nope"})
+    _raises(ValueError, "loudnorm_job must be a dict",
+            __import__("film_check").loudnorm_job_plan, [])
+
+
+def test_loudnorm_job_wired_into_check_report():
+    from film_check import check_report, loudnorm_job_plan
+    good = {"plan": loudnorm_job_plan(_loudnorm_job_good())}
+    report = check_report(_rel_board(), loudnorm_job=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": loudnorm_job_plan(_loudnorm_job_bad())}
+    report = check_report(_rel_board(), loudnorm_job=bad)
+    assert not report["passed"]
+    assert all(f["rule"] == "loudnorm_job"
+               for f in report["findings"])
+    _raises(ValueError, "loudnorm_job must be a dict "
+            "with a plan", check_report, _rel_board(),
+            loudnorm_job={"tokens": []})
+
+
+def test_loudnorm_job_constants():
+    from film_check import (LOUDNORM_JOB_GUARANTEES,
+                            LOUDNORM_JOB_MODES,
+                            LOUDNORM_JOB_PUBLISH_LUFS,
+                            LOUDNORM_JOB_SKIP_TOL_LU,
+                            LOUDNORM_JOB_STATUSES)
+    assert [g[0] for g in LOUDNORM_JOB_GUARANTEES] == [
+        "declared", "measured", "decision", "gain",
+        "output", "status"]
+    assert LOUDNORM_JOB_MODES == ("skip", "linear", "dynamic")
+    assert LOUDNORM_JOB_STATUSES == (
+        "skipped", "normalized", "failed")
+    assert LOUDNORM_JOB_PUBLISH_LUFS == (-16.0, -14.0)
+    assert LOUDNORM_JOB_SKIP_TOL_LU == 0.5
+
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]
