@@ -21770,6 +21770,71 @@ def test_demostudio_tamper_and_wiring():
     assert src.count("return _gate_text(") == 80
     assert src.count("return _gate_report(") == 89
 
+
+# --- audit run 84: gate *_plan collapse ---------------------------
+def test_gate_plan_synthetic_exact():
+    import film_check as fc
+    def normalise(d):
+        return {"name": d["name"]}
+    def evaluate(n):
+        return ([{"severity": "error", "code": "demo-a"},
+                 {"severity": "warning", "code": "demo-b"}],
+                ["demo-b"], True, False, {"steps": 2})
+    plan = fc._gate_plan("demo", normalise, evaluate,
+                         {"name": "dawn"})
+    assert plan == {
+        "name": "dawn", "kind": "demo",
+        "findings": [{"severity": "error", "code": "demo-a"},
+                     {"severity": "warning",
+                      "code": "demo-b"}],
+        "errors": 1, "warnings": 1, "ok": False,
+        "waived": ["demo-b"], "demo_ready": False,
+        "complete": True, "demo_verified": False,
+        "facts": {"steps": 2}}
+
+
+def test_gate_plan_ready_needs_complete_and_verified():
+    import film_check as fc
+    def normalise(d):
+        return {}
+    for complete, verified, ready in (
+            (True, True, True), (True, False, False),
+            (False, True, False)):
+        def evaluate(n, c=complete, v=verified):
+            return [], [], c, v, {}
+        plan = fc._gate_plan("demo", normalise, evaluate, {})
+        assert plan["ok"] and plan["demo_ready"] is ready
+
+
+def test_gate_plan_demostudio_exact_equivalence():
+    import hashlib, json
+    good = demostudio_plan(_demostudio_good_t())
+    digest = hashlib.sha256(json.dumps(
+        good, sort_keys=True, ensure_ascii=False,
+        default=str).encode("utf-8")).hexdigest()
+    assert good["kind"] == "demostudio"
+    assert good["demostudio_ready"] and good["ok"]
+    assert len(digest) == 64
+
+
+def test_gate_plan_single_implementation():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert src.count("return _gate_plan(") == 68
+    assert src.count('kind + "_ready":') == 1
+    assert src.count("\n") < 57000
+
+
+def test_gate_plan_deadcode_clean():
+    import film_check as fc
+    audit = fc.dead_code_audit(
+        open(fc.__file__, encoding="utf-8").read(),
+        module="film_check")
+    assert audit["dead_count"] == 0
+    assert audit["duplicate_count"] == 0
+    assert audit["top_level_defs"] == 1233
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

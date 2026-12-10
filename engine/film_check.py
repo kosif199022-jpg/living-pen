@@ -4062,6 +4062,32 @@ def checkin_check(plan):
             "keyframes": len(keys)}
 
 
+def _gate_plan(kind, normalise, evaluate, d):
+    """Shared body of the 68 templated gate ``*_plan`` builders
+    (audit run 84): normalise the declaration, evaluate it, count
+    error/warning findings, and stamp kind/findings/ok/waived/
+    ``<kind>_ready``/complete/``<kind>_verified``/facts onto the
+    normalised dict.  Each public plan keeps its own name/docstring
+    and delegates here, so the plan wiring exists exactly once;
+    gates with a different plan shape keep their own bodies."""
+    normalised = normalise(d)
+    findings, waived, complete, verified, facts = evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": kind, "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        kind + "_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        kind + "_verified": verified,
+        "facts": facts})
+    return normalised
+
+
 def _gate_report(check, text, plan):
     """Shared body of every gate ``*_report``: the check result
     plus per-code finding counts and the one-line text.  Each
@@ -14397,20 +14423,8 @@ def palette_plan(d):
     hex values; the demo's measured shares are counted off
     a synthesised frame pixel by pixel.
     """
-    normalised = _palette_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _palette_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "palette", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "palette_ready": errors == 0 and complete and verified,
-        "complete": complete, "palette_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("palette", _palette_normalise,
+                      _palette_evaluate, d)
 
 
 def palette_check(plan):
@@ -14895,20 +14909,8 @@ def stitch_plan(d):
     The demo's seam difference is measured off a real
     blend of overlapping crops of a synthesised plate.
     """
-    normalised = _stitch_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _stitch_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "stitch", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "stitch_ready": errors == 0 and complete and verified,
-        "complete": complete, "stitch_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("stitch", _stitch_normalise,
+                      _stitch_evaluate, d)
 
 
 def stitch_check(plan):
@@ -15350,22 +15352,8 @@ def svg_export_plan(d):
     metadata and whitespace stripped) and measures bytes,
     ids, texts and viewBox off both versions.
     """
-    normalised = _svg_export_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _svg_export_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "svg_export", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "svg_export_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "svg_export_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("svg_export", _svg_export_normalise,
+                      _svg_export_evaluate, d)
 
 
 def svg_export_check(plan):
@@ -15878,22 +15866,8 @@ def texture_atlas_plan(d):
     ``texture_atlas_ready`` needs zero errors AND completeness
     AND verification (sizes honest, separation clean,
     occupancy at least 60%, power-of-two)."""
-    normalised = _texture_atlas_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _texture_atlas_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "texture_atlas", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "texture_atlas_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "texture_atlas_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("texture_atlas", _texture_atlas_normalise,
+                      _texture_atlas_evaluate, d)
 
 
 def texture_atlas_check(plan):
@@ -16466,21 +16440,8 @@ def arap_plan(d):
     ``arap_ready`` needs zero errors AND completeness AND
     verification (handles honoured, strain bounded, no flips,
     area sane, converged)."""
-    normalised = _arap_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _arap_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "arap", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "arap_ready": errors == 0 and complete and verified,
-        "complete": complete,
-        "arap_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("arap", _arap_normalise,
+                      _arap_evaluate, d)
 
 
 def arap_check(plan):
@@ -16957,21 +16918,8 @@ def morph_plan(d):
     the frames. ``morph_ready`` needs zero errors AND
     completeness AND verification (endpoints landed, no
     self-intersection or collapse, travel bounded)."""
-    normalised = _morph_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _morph_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "morph", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "morph_ready": errors == 0 and complete and verified,
-        "complete": complete,
-        "morph_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("morph", _morph_normalise,
+                      _morph_evaluate, d)
 
 
 def morph_check(plan):
@@ -17393,23 +17341,8 @@ def shot_sheet_plan(d):
     ``shot_sheet_ready`` needs zero errors AND completeness AND
     verification (allowed total, one hero, closed palette in the
     render, drawing budget kept, dialogue verbatim)."""
-    normalised = _shot_sheet_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _shot_sheet_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "shot_sheet", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "shot_sheet_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "shot_sheet_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("shot_sheet", _shot_sheet_normalise,
+                      _shot_sheet_evaluate, d)
 
 
 def shot_sheet_check(plan):
@@ -17873,23 +17806,8 @@ def sprite_manifest_plan(d):
     errors AND completeness AND verification (rects inside and
     non-overlapping, refs real, timing honest, pivots steady,
     measured output matching)."""
-    normalised = _sprite_manifest_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _sprite_manifest_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "sprite_manifest", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "sprite_manifest_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "sprite_manifest_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("sprite_manifest", _sprite_manifest_normalise,
+                      _sprite_manifest_evaluate, d)
 
 
 def sprite_manifest_check(plan):
@@ -18387,22 +18305,8 @@ def font_qa_plan(d):
     "accepted": [...]}. ``font_qa_ready`` needs zero errors
     AND completeness AND verification (full coverage, shaping
     + mark features, sane metrics, family matching)."""
-    normalised = _font_qa_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _font_qa_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "font_qa", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "font_qa_ready": errors == 0 and complete and verified,
-        "complete": complete,
-        "font_qa_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("font_qa", _font_qa_normalise,
+                      _font_qa_evaluate, d)
 
 
 def font_qa_check(plan):
@@ -18830,21 +18734,8 @@ def caption_qa_plan(d):
     ``caption_qa_ready`` needs zero errors AND completeness
     AND verification (verbatim, humane reading, clean parse).
     """
-    normalised = _caption_qa_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _caption_qa_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "caption_qa", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "caption_qa_ready": errors == 0 and complete and verified,
-        "complete": complete,
-        "caption_qa_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("caption_qa", _caption_qa_normalise,
+                      _caption_qa_evaluate, d)
 
 
 def caption_qa_check(plan):
@@ -19268,22 +19159,8 @@ def arabic_spell_plan(d):
     AND verification (margin honoured, protected untouched,
     budget kept, no unlisted change, nothing uncertain).
     """
-    normalised = _arabic_spell_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _arabic_spell_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "arabic_spell", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "arabic_spell_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "arabic_spell_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("arabic_spell", _arabic_spell_normalise,
+                      _arabic_spell_evaluate, d)
 
 
 def arabic_spell_check(plan):
@@ -19806,22 +19683,8 @@ def grade_lut_plan(d):
     LUT reproduces the grade on the still, little clipping,
     monotonic greys, hash pinned).
     """
-    normalised = _grade_lut_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _grade_lut_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "grade_lut", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "grade_lut_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "grade_lut_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("grade_lut", _grade_lut_normalise,
+                      _grade_lut_evaluate, d)
 
 
 def grade_lut_check(plan):
@@ -20269,22 +20132,8 @@ def auto_grade_plan(d):
     median on target, little clipping, recipe in range and
     hash-pinned, ready to bake via grade_lut_compile).
     """
-    normalised = _auto_grade_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _auto_grade_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "auto_grade", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "auto_grade_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "auto_grade_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("auto_grade", _auto_grade_normalise,
+                      _auto_grade_evaluate, d)
 
 
 def auto_grade_check(plan):
@@ -20675,22 +20524,8 @@ def word_caption_plan(d):
     "source": {"timings"}, "measured": <word_caption_compile
     output>, "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification (round-trip faithful)."""
-    normalised = _word_caption_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _word_caption_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "word_caption", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "word_caption_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "word_caption_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("word_caption", _word_caption_normalise,
+                      _word_caption_evaluate, d)
 
 
 def word_caption_check(plan):
@@ -21067,21 +20902,8 @@ def vad_plan(d):
     "source": {"audio"}, "measured": <vad_segment output>,
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification."""
-    normalised = _vad_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _vad_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "vad", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "vad_ready": errors == 0 and complete and verified,
-        "complete": complete,
-        "vad_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("vad", _vad_normalise,
+                      _vad_evaluate, d)
 
 
 def vad_check(plan):
@@ -21543,22 +21365,8 @@ def lyric_anchor_plan(d):
     "source": {"words": [...], "audio"}, "measured":
     <lyric_anchor_align output>, "accepted": [...]}. Ready
     needs zero errors AND completeness AND verification."""
-    normalised = _lyric_anchor_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _lyric_anchor_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "lyric_anchor", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "lyric_anchor_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "lyric_anchor_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("lyric_anchor", _lyric_anchor_normalise,
+                      _lyric_anchor_evaluate, d)
 
 
 def lyric_anchor_check(plan):
@@ -21918,20 +21726,8 @@ def text_path_plan(d):
     """Plan the text-on-path gate. ``d`` is {"film": {"name"},
     "source": {"words": [...], "path"}, "measured":
     <text_on_path_layout output>, "accepted": [...]}."""
-    normalised = _text_path_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _text_path_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "text_path", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "text_path_ready": errors == 0 and complete and verified,
-        "complete": complete, "text_path_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("text_path", _text_path_normalise,
+                      _text_path_evaluate, d)
 
 
 def text_path_check(plan):
@@ -22316,22 +22112,8 @@ def kinetic_text_plan(d):
     """Plan the kinetic-text gate. ``d`` is {"film": {"name"},
     "source": {"words": [...], "timings"}, "measured":
     <kinetic_text_sample output>, "accepted": [...]}."""
-    normalised = _kinetic_text_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _kinetic_text_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "kinetic_text", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "kinetic_text_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "kinetic_text_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("kinetic_text", _kinetic_text_normalise,
+                      _kinetic_text_evaluate, d)
 
 
 def kinetic_text_check(plan):
@@ -22790,22 +22572,8 @@ def arabic_fold_plan(d):
     "source": {"text", "query", "rules", "display"},
     "measured": <arabic_fold output + "matches" from
     arabic_fold_search>, "accepted": [...]}."""
-    normalised = _arabic_fold_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _arabic_fold_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "arabic_fold", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "arabic_fold_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "arabic_fold_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("arabic_fold", _arabic_fold_normalise,
+                      _arabic_fold_evaluate, d)
 
 
 def arabic_fold_check(plan):
@@ -23420,23 +23188,8 @@ def penfill_plan(d):
     "source": {"polygon", "spacing", "angle_deg",
     "stroke_width", optional "holes"/"passes"},
     "measured": <penfill_hatch output>, "accepted": [...]}."""
-    normalised = _penfill_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _penfill_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "penfill", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "penfill_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "penfill_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("penfill", _penfill_normalise,
+                      _penfill_evaluate, d)
 
 
 def penfill_check(plan):
@@ -23942,21 +23695,8 @@ def wordcaps_plan(d):
     "measured": <caption_doc_render output>, "accepted":
     [...]}. Ready needs zero errors AND completeness AND
     verification (document/audit/coverage/VTT re-derived)."""
-    normalised = _wordcaps_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _wordcaps_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "wordcaps", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "wordcaps_ready": errors == 0 and complete and verified,
-        "complete": complete,
-        "wordcaps_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("wordcaps", _wordcaps_normalise,
+                      _wordcaps_evaluate, d)
 
 
 def wordcaps_check(plan):
@@ -24451,21 +24191,8 @@ def rawi_plan(d):
     <speech_runtime_compile output>, "accepted": [...]}.
     Ready needs zero errors AND completeness AND verification
     (manifest/requests/sha re-derived)."""
-    normalised = _rawi_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _rawi_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "rawi", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "rawi_ready": errors == 0 and complete and verified,
-        "complete": complete,
-        "rawi_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("rawi", _rawi_normalise,
+                      _rawi_evaluate, d)
 
 
 def rawi_check(plan):
@@ -24951,23 +24678,8 @@ def fontstack_plan(d):
     needs zero errors AND completeness AND verification
     (zero tofu, clusters whole, shaping kept, fallback
     bounded, resolution re-derived)."""
-    normalised = _fontstack_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _fontstack_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "fontstack", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "fontstack_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "fontstack_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("fontstack", _fontstack_normalise,
+                      _fontstack_evaluate, d)
 
 
 def fontstack_check(plan):
@@ -25649,23 +25361,8 @@ def phoneme_plan(d):
     <arabic_phoneme_timing output>, "accepted": [...]}.
     Ready needs zero errors AND completeness AND
     verification (vocalised, converted, timed, re-derived)."""
-    normalised = _phoneme_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _phoneme_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "phoneme", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "phoneme_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "phoneme_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("phoneme", _phoneme_normalise,
+                      _phoneme_evaluate, d)
 
 
 def phoneme_check(plan):
@@ -26303,23 +26000,8 @@ def handtime_plan(d):
     Ready needs zero errors AND completeness AND
     verification (hand blocks, audit, edges, conflicts
     and sha re-derived)."""
-    normalised = _handtime_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _handtime_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "handtime", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "handtime_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "handtime_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("handtime", _handtime_normalise,
+                      _handtime_evaluate, d)
 
 
 def handtime_check(plan):
@@ -26972,23 +26654,8 @@ def codeswitch_plan(d):
     in a source dict). Ready needs zero errors AND
     completeness AND verification (verbatim tiling,
     timing, density, balance and sha re-derived)."""
-    normalised = _codeswitch_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _codeswitch_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "codeswitch", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "codeswitch_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "codeswitch_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("codeswitch", _codeswitch_normalise,
+                      _codeswitch_evaluate, d)
 
 
 def codeswitch_check(plan):
@@ -27564,23 +27231,8 @@ def notation_plan(d):
     [...]}. Ready needs zero errors AND completeness AND
     verification (conversion, unknowns, fidelity,
     round-trip and sha re-derived)."""
-    normalised = _notation_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _notation_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "notation", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "notation_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "notation_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("notation", _notation_normalise,
+                      _notation_evaluate, d)
 
 
 def notation_check(plan):
@@ -28210,23 +27862,8 @@ def cueseg_plan(d):
     errors AND completeness AND verification (cut,
     readability, timing, verbatim tiling and sha
     re-derived)."""
-    normalised = _cueseg_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _cueseg_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "cueseg", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "cueseg_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "cueseg_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("cueseg", _cueseg_normalise,
+                      _cueseg_evaluate, d)
 
 
 def cueseg_check(plan):
@@ -28778,23 +28415,8 @@ def diactag_plan(d):
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification (gating, hand words,
     letters, abstention and sha re-derived)."""
-    normalised = _diactag_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _diactag_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "diactag", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "diactag_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "diactag_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("diactag", _diactag_normalise,
+                      _diactag_evaluate, d)
 
 
 def diactag_check(plan):
@@ -29340,23 +28962,8 @@ def avsync_plan(d):
     [...]}. Ready needs zero errors AND completeness
     AND verification (pairs, offset, drift, unmatched
     and sha re-derived)."""
-    normalised = _avsync_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _avsync_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "avsync", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "avsync_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "avsync_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("avsync", _avsync_normalise,
+                      _avsync_evaluate, d)
 
 
 def avsync_check(plan):
@@ -29842,23 +29449,8 @@ def foldkey_plan(d):
     [...]}. Ready needs zero errors AND completeness
     AND verification (keys, groups, near pairs, display
     and sha re-derived)."""
-    normalised = _foldkey_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _foldkey_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "foldkey", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "foldkey_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "foldkey_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("foldkey", _foldkey_normalise,
+                      _foldkey_evaluate, d)
 
 
 def foldkey_check(plan):
@@ -30463,23 +30055,8 @@ def shapeoracle_plan(d):
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification (structure, coverage,
     measure, diffs and sha re-derived)."""
-    normalised = _shapeoracle_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _shapeoracle_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "shapeoracle", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "shapeoracle_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "shapeoracle_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("shapeoracle", _shapeoracle_normalise,
+                      _shapeoracle_evaluate, d)
 
 
 def shapeoracle_check(plan):
@@ -31041,23 +30618,8 @@ def doodla_plan(d):
     <sketch_proof output>, "status", "accepted": [...]}.
     Ready needs zero errors AND completeness AND
     verification (pixels, scale and sha re-derived)."""
-    normalised = _doodla_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _doodla_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "doodla", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "doodla_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "doodla_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("doodla", _doodla_normalise,
+                      _doodla_evaluate, d)
 
 
 def doodla_check(plan):
@@ -31617,23 +31179,8 @@ def retake_plan(d):
     <retake_splice output>, "status", "accepted": [...]}.
     Ready needs zero errors AND completeness AND
     verification (splice, joins and sha re-derived)."""
-    normalised = _retake_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _retake_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "retake", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "retake_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "retake_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("retake", _retake_normalise,
+                      _retake_evaluate, d)
 
 
 def retake_check(plan):
@@ -32293,23 +31840,8 @@ def glyphmorph_plan(d):
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification (frames, endpoint IoU and
     sha re-derived)."""
-    normalised = _glyphmorph_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _glyphmorph_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "glyphmorph", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "glyphmorph_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "glyphmorph_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("glyphmorph", _glyphmorph_normalise,
+                      _glyphmorph_evaluate, d)
 
 
 def glyphmorph_check(plan):
@@ -32977,23 +32509,8 @@ def strokeir_plan(d):
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification (IR, timing, width mode and
     sha re-derived)."""
-    normalised = _strokeir_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _strokeir_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "strokeir", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "strokeir_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "strokeir_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("strokeir", _strokeir_normalise,
+                      _strokeir_evaluate, d)
 
 
 def strokeir_check(plan):
@@ -33657,23 +33174,8 @@ def keylib_plan(d):
     "status", "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification (template topology, arc
     inbetween, exposure sequence and sha re-derived)."""
-    normalised = _keylib_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _keylib_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "keylib", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "keylib_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "keylib_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("keylib", _keylib_normalise,
+                      _keylib_evaluate, d)
 
 
 def keylib_check(plan):
@@ -34238,23 +33740,8 @@ def fusealign_plan(d):
     completeness AND verification (placed/unplaced split,
     estimated windows, placed-only captions and sha
     re-derived)."""
-    normalised = _fusealign_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _fusealign_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "fusealign", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "fusealign_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "fusealign_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("fusealign", _fusealign_normalise,
+                      _fusealign_evaluate, d)
 
 
 def fusealign_check(plan):
@@ -34805,23 +34292,8 @@ def darija_plan(d):
     completeness AND verification (language per word, routing,
     script preservation, verbatim captions and sha
     re-derived)."""
-    normalised = _darija_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _darija_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "darija", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "darija_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "darija_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("darija", _darija_normalise,
+                      _darija_evaluate, d)
 
 
 def darija_check(plan):
@@ -35354,23 +34826,8 @@ def snapwords_plan(d):
     AND completeness AND verification (whole words, pause
     margins, verbatim rebased captions and sha
     re-derived)."""
-    normalised = _snapwords_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _snapwords_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "snapwords", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "snapwords_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "snapwords_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("snapwords", _snapwords_normalise,
+                      _snapwords_evaluate, d)
 
 
 def snapwords_check(plan):
@@ -35883,23 +35340,8 @@ def pgrid_plan(d):
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification (locked palette, orphan
     lint, measured facts and sha re-derived)."""
-    normalised = _pgrid_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _pgrid_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "pgrid", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "pgrid_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "pgrid_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("pgrid", _pgrid_normalise,
+                      _pgrid_evaluate, d)
 
 
 def pgrid_check(plan):
@@ -36566,23 +36008,8 @@ def subalign_plan(d):
     [...]}. Ready needs zero errors AND completeness AND
     verification (match share, per-cue shifts, estimated
     honesty and sha re-derived)."""
-    normalised = _subalign_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _subalign_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "subalign", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "subalign_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "subalign_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("subalign", _subalign_normalise,
+                      _subalign_evaluate, d)
 
 
 def subalign_check(plan):
@@ -37224,23 +36651,8 @@ def phonepost_plan(d):
     "status", "accepted": [...]}. Ready needs zero errors
     AND completeness AND verification (segments, phone
     runs, uncertainty and sha re-derived)."""
-    normalised = _phonepost_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _phonepost_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "phonepost", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "phonepost_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "phonepost_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("phonepost", _phonepost_normalise,
+                      _phonepost_evaluate, d)
 
 
 def phonepost_check(plan):
@@ -37787,22 +37199,8 @@ def g2p_plan(d):
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification (lattice, ambiguity
     and sha re-derived)."""
-    normalised = _g2p_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _g2p_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "g2p", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "g2p_ready": errors == 0 and complete and verified,
-        "complete": complete,
-        "g2p_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("g2p", _g2p_normalise,
+                      _g2p_evaluate, d)
 
 
 def g2p_check(plan):
@@ -38378,21 +37776,8 @@ def ctc_plan(d):
     <ctc_decode_compile output>, "status", "accepted": [...]}.
     Ready needs zero errors AND completeness AND verification
     (decode, timings and sha re-derived)."""
-    normalised = _ctc_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _ctc_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "ctc", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "ctc_ready": errors == 0 and complete and verified,
-        "complete": complete,
-        "ctc_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("ctc", _ctc_normalise,
+                      _ctc_evaluate, d)
 
 
 def ctc_check(plan):
@@ -39040,21 +38425,8 @@ def jais_plan(d):
     <jais_asr_compile output>, "status", "accepted": [...]}.
     Ready needs zero errors AND completeness AND verification
     (transcript, coverage and sha re-derived)."""
-    normalised = _jais_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _jais_evaluate(normalised)
-    errors = sum(1 for f in findings if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "jais", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "jais_ready": errors == 0 and complete and verified,
-        "complete": complete,
-        "jais_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("jais", _jais_normalise,
+                      _jais_evaluate, d)
 
 
 def jais_check(plan):
@@ -39698,22 +39070,8 @@ def cohere_plan(d):
     "status", "accepted": [...]}. Ready needs zero errors
     AND completeness AND verification (diff, grid and sha
     re-derived)."""
-    normalised = _cohere_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _cohere_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "cohere", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "cohere_ready": errors == 0 and complete and verified,
-        "complete": complete,
-        "cohere_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("cohere", _cohere_normalise,
+                      _cohere_evaluate, d)
 
 
 def cohere_check(plan):
@@ -40095,23 +39453,8 @@ def deadcode_plan(d):
     "allow", "rendered": <dead_code_audit output>, "status",
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification (audit + sha re-derived)."""
-    normalised = _deadcode_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _deadcode_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "deadcode", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "deadcode_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "deadcode_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("deadcode", _deadcode_normalise,
+                      _deadcode_evaluate, d)
 
 
 def deadcode_check(plan):
@@ -40608,23 +39951,8 @@ def tinyvoca_plan(d):
     <tinyvoca_compile output>, "status", "accepted": [...]}.
     Ready needs zero errors AND completeness AND
     verification (request + sha re-derived)."""
-    normalised = _tinyvoca_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _tinyvoca_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "tinyvoca", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "tinyvoca_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "tinyvoca_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("tinyvoca", _tinyvoca_normalise,
+                      _tinyvoca_evaluate, d)
 
 
 def tinyvoca_check(plan):
@@ -41248,23 +40576,8 @@ def metro_plan(d):
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification (decode + sha
     re-derived)."""
-    normalised = _metro_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _metro_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "metro", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "metro_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "metro_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("metro", _metro_normalise,
+                      _metro_evaluate, d)
 
 
 def metro_check(plan):
@@ -41964,23 +41277,8 @@ def egwhisper_plan(d):
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification (compile + sha
     re-derived)."""
-    normalised = _egwhisper_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _egwhisper_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "egwhisper", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "egwhisper_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "egwhisper_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("egwhisper", _egwhisper_normalise,
+                      _egwhisper_evaluate, d)
 
 
 def egwhisper_check(plan):
@@ -42510,23 +41808,8 @@ def inklayer_plan(d):
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification (compile + sha
     re-derived)."""
-    normalised = _inklayer_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _inklayer_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "inklayer", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "inklayer_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "inklayer_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("inklayer", _inklayer_normalise,
+                      _inklayer_evaluate, d)
 
 
 def inklayer_check(plan):
@@ -43254,23 +42537,8 @@ def cosprite_plan(d):
     "live_review", "rendered": <cosprite_compile output>,
     "status", "accepted": [...]}. Ready needs zero errors
     AND completeness AND verification."""
-    normalised = _cosprite_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _cosprite_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "cosprite", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "cosprite_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "cosprite_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("cosprite", _cosprite_normalise,
+                      _cosprite_evaluate, d)
 
 
 def cosprite_check(plan):
@@ -43922,23 +43190,8 @@ def paintback_plan(d):
     "live_view", "rendered": <paintback_compile output>,
     "status", "accepted": [...]}. Ready needs zero errors
     AND completeness AND verification."""
-    normalised = _paintback_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _paintback_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "paintback", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "paintback_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "paintback_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("paintback", _paintback_normalise,
+                      _paintback_evaluate, d)
 
 
 def paintback_check(plan):
@@ -44809,23 +44062,8 @@ def brushstudio_plan(d):
     <brushstudio_compile output>, "status",
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification."""
-    normalised = _brushstudio_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _brushstudio_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "brushstudio", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "brushstudio_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "brushstudio_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("brushstudio", _brushstudio_normalise,
+                      _brushstudio_evaluate, d)
 
 
 def brushstudio_check(plan):
@@ -45485,23 +44723,8 @@ def poseguide_plan(d):
     <poseguide_compile output>, "status",
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification."""
-    normalised = _poseguide_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _poseguide_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "poseguide", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "poseguide_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "poseguide_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("poseguide", _poseguide_normalise,
+                      _poseguide_evaluate, d)
 
 
 def poseguide_check(plan):
@@ -46301,23 +45524,8 @@ def scatter_plan(d):
     <scatter_compile output>, "status",
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification."""
-    normalised = _scatter_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _scatter_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "scatter", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "scatter_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "scatter_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("scatter", _scatter_normalise,
+                      _scatter_evaluate, d)
 
 
 def scatter_check(plan):
@@ -46900,23 +46108,8 @@ def feedback_plan(d):
     <feedback_compile output>, "status",
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification."""
-    normalised = _feedback_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _feedback_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "feedback", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "feedback_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "feedback_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("feedback", _feedback_normalise,
+                      _feedback_evaluate, d)
 
 
 def feedback_check(plan):
@@ -47500,23 +46693,8 @@ def particles_plan(d):
     "rendered": <particles_compile output>, "status",
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification."""
-    normalised = _particles_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _particles_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "particles", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "particles_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "particles_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("particles", _particles_normalise,
+                      _particles_evaluate, d)
 
 
 def particles_check(plan):
@@ -48057,23 +47235,8 @@ def snaplook_plan(d):
     "rendered": <snaplook_compile output>, "status",
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification."""
-    normalised = _snaplook_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _snaplook_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "snaplook", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "snaplook_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "snaplook_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("snaplook", _snaplook_normalise,
+                      _snaplook_evaluate, d)
 
 
 def snaplook_check(plan):
@@ -48743,23 +47906,8 @@ def readback_plan(d):
     "rendered": <readback_compile output>, "status",
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification."""
-    normalised = _readback_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _readback_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "readback", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "readback_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "readback_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("readback", _readback_normalise,
+                      _readback_evaluate, d)
 
 
 def readback_check(plan):
@@ -49426,23 +48574,8 @@ def gridinspect_plan(d):
     "patches", "rendered": <gridinspect_compile output>,
     "status", "accepted": [...]}. Ready needs zero errors
     AND completeness AND verification."""
-    normalised = _gridinspect_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _gridinspect_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "gridinspect", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "gridinspect_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "gridinspect_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("gridinspect", _gridinspect_normalise,
+                      _gridinspect_evaluate, d)
 
 
 def gridinspect_check(plan):
@@ -50037,23 +49170,8 @@ def flowdesc_plan(d):
     "rendered": <flowdesc_compile output>, "status",
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification."""
-    normalised = _flowdesc_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _flowdesc_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "flowdesc", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "flowdesc_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "flowdesc_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("flowdesc", _flowdesc_normalise,
+                      _flowdesc_evaluate, d)
 
 
 def flowdesc_check(plan):
@@ -50713,23 +49831,8 @@ def coordgrid_plan(d):
     "rendered": <coordgrid_compile output>, "status",
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification."""
-    normalised = _coordgrid_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _coordgrid_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "coordgrid", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "coordgrid_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "coordgrid_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("coordgrid", _coordgrid_normalise,
+                      _coordgrid_evaluate, d)
 
 
 def coordgrid_check(plan):
@@ -51247,23 +50350,8 @@ def algostory_plan(d):
     "rendered": <algostory_compile output>, "status",
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification."""
-    normalised = _algostory_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _algostory_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "algostory", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "algostory_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "algostory_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("algostory", _algostory_normalise,
+                      _algostory_evaluate, d)
 
 
 def algostory_check(plan):
@@ -51828,23 +50916,8 @@ def liveboard_plan(d):
     "rendered": <liveboard_compile output>, "status",
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification."""
-    normalised = _liveboard_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _liveboard_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "liveboard", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "liveboard_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "liveboard_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("liveboard", _liveboard_normalise,
+                      _liveboard_evaluate, d)
 
 
 def liveboard_check(plan):
@@ -52503,23 +51576,8 @@ def vertfilm_plan(d):
     "rendered": <vertfilm_compile output>, "status",
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification."""
-    normalised = _vertfilm_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _vertfilm_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "vertfilm", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "vertfilm_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "vertfilm_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("vertfilm", _vertfilm_normalise,
+                      _vertfilm_evaluate, d)
 
 
 def vertfilm_check(plan):
@@ -53214,23 +52272,8 @@ def demostudio_plan(d):
     "rendered": <demostudio_compile output>, "status",
     "accepted": [...]}. Ready needs zero errors AND
     completeness AND verification."""
-    normalised = _demostudio_normalise(d)
-    findings, waived, complete, verified, facts = \
-        _demostudio_evaluate(normalised)
-    errors = sum(1 for f in findings
-                 if f["severity"] == "error")
-    warnings = sum(1 for f in findings
-                   if f["severity"] == "warning")
-    normalised.update({
-        "kind": "demostudio", "findings": findings,
-        "errors": errors, "warnings": warnings,
-        "ok": errors == 0, "waived": waived,
-        "demostudio_ready": errors == 0 and complete
-        and verified,
-        "complete": complete,
-        "demostudio_verified": verified,
-        "facts": facts})
-    return normalised
+    return _gate_plan("demostudio", _demostudio_normalise,
+                      _demostudio_evaluate, d)
 
 
 def demostudio_check(plan):

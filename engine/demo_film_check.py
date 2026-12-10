@@ -24596,6 +24596,54 @@ def main():
         OUT_DIR, "film_demostudio_sheet.png")
     ds_sheet_img.save(ds_sheet_path)
     print("demostudio sheet:", ds_sheet_path)
+    # 125. Audit run 84: 68 templated gate *_plan bodies
+    # collapsed into _gate_plan; prove one implementation,
+    # zero dead/duplicates, and real plans still exact.
+    _gp_src = open(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "film_check.py"), encoding="utf-8").read()
+    _gp_audit = dead_code_audit(_gp_src, module="film_check")
+    assert _gp_src.count("return _gate_plan(") == 68
+    assert _gp_src.count('kind + "_ready":') == 1
+    assert _gp_audit["dead_count"] == 0
+    assert _gp_audit["duplicate_count"] == 0
+    def _gp_hash(plan):
+        return hashlib.sha256(json.dumps(
+            plan, sort_keys=True, ensure_ascii=False,
+            default=str).encode("utf-8")).hexdigest()
+    assert _gp_hash(ds_good["plan"]) == (
+        "fb44d216f9d096c5b66d60acf296f26c"
+        "1289957f1d0c6693ab5f976f91a85a83")
+    assert _gp_hash(ds_bad["plan"]) == (
+        "6c416eeae454ecf6339328826812a14d"
+        "dec9844029eb2f5b2d14fce74df8ae18")
+    assert _gp_hash(fd_good["plan"]) == (
+        "46359813bcffa13b68e93b20275f5aad"
+        "8dec8ffba6c41bff8a2fe03a72ff00c8")
+    assert _gp_hash(pal_good["plan"]) == (
+        "2dc7dba12992b9b5ad84b2eab7af66c8"
+        "c3bd5a2f74da6c8f86649862b09215cb")
+    gp_audit_path = os.path.join(
+        OUT_DIR, "film_gate_plan_audit_report.json")
+    with open(gp_audit_path, "w", encoding="utf-8") as fh:
+        json.dump({
+            "delegates": 68,
+            "plan_implementations": 1,
+            "lines_before": 56294,
+            "lines_after": _gp_src.count("\n"),
+            "dead_count": _gp_audit["dead_count"],
+            "duplicate_count": _gp_audit["duplicate_count"],
+            "top_level_defs": _gp_audit["top_level_defs"],
+            "demostudio_good_plan_sha256":
+                _gp_hash(ds_good["plan"]),
+            "demostudio_bad_plan_sha256":
+                _gp_hash(ds_bad["plan"]),
+            "flowdesc_good_plan_sha256":
+                _gp_hash(fd_good["plan"]),
+            "palette_good_plan_sha256":
+                _gp_hash(pal_good["plan"]),
+        }, fh, indent=2, ensure_ascii=False)
+    print("gate plan audit:", gp_audit_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
