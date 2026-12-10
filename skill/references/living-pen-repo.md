@@ -3640,3 +3640,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 1 new lead grep-verified absent (aseprite-claude-connector). Discovery log 6,531→6,533.
 - **Upload:** @@UPLOAD@@
+- **Dev-10min run 67 — 2026-12-10 ~18:35 +03 (rotation (b) skill + (g) sweep):**
+- **Slice (paint-mcp, MIT per listing, run-64 lead — contract only, paint host outside):** searched first — inklayer/cosprite none return the picture after every paint call: `paintback_compile` (layered RGBA canvas, pressure brush/fill/invert-grayscale-blur/add_layer/exact undo rasterised; every step returns picture sha + changed pixels + bbox + ink coverage; seen_sha chain — stale refuses, missing = blind; human/locked refuse; live view localhost-only) + `paintback_png_bytes` contact sheet + `PAINTBACK_GUARANTEES` (6) + `paintback_plan/check/report/text/coverage`; wired opt-in `paintback`, demo section 108 (dawn 7 steps blind=0 undo exact SHIPS; bad blind+GPL 2 BLOCKED; warn no-live-view; sheet visually checked).
+- **Proof:** `film_paintback_report.json` sha256 `20ec1c33…` + `film_paintback_journal.json` `e68450be…` + `film_paintback_sheet.png` `7d7d1bb1…` byte-identical build==skill==program.
+- **Tests:** check_v2 **972/972** (was 962, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Discovery:** 2 new leads grep-verified absent (agent-paint, next-ai-drawio). Discovery log 6,533→6,535.
+- **Upload:** @@UPLOAD@@
