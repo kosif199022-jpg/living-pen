@@ -102,6 +102,11 @@ Rules (all pure Python, no rendering needed)
                       not isolated, restricted/unknown licence,
                       dialect/task mismatch, or synthetic voice
                       without disclosure.
+``fontstack``       an ordered font-fallback stack breaks the
+                      contract: a codepoint no font covers (tofu),
+                      a base+mark cluster split across fonts, an
+                      Arabic run in a font without shaping/mark
+                      features, or fallback carrying the text.
 ``shot_frame_contract`` a shot's ``frame(t)`` breaks its contract:
                       a probe frame is not a uint8 RGB array, is not
                       the shot's declared geometry, or draws a
@@ -785,6 +790,16 @@ __all__ = [
     "RAWI_GUARANTEES",
     "RAWI_STATUSES",
     "RAWI_DIALECTS",
+    "font_stack_resolve",
+    "fontstack_plan",
+    "fontstack_check",
+    "fontstack_report",
+    "fontstack_text",
+    "fontstack_coverage",
+    "FONTSTACK_GUARANTEES",
+    "FONTSTACK_STATUSES",
+    "FONTSTACK_FALLBACK_WARN",
+    "FONTSTACK_FALLBACK_MAX",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -24542,6 +24557,522 @@ def rawi_coverage():
                  "note": "requests re-derived, sha pinned"}]}
 
 
+
+# --- Fontstack fallback-coverage gate (fontstack model) ----
+# font_qa proves ONE font covers the exact texts; real dua/
+# lyric lines mix Arabic with stars, moons, digits and Latin
+# the display font lacks, so setting falls back per character
+# -- and a naive per-character fallback splits a base letter
+# from its tashkeel, breaking shaping. font_stack_resolve
+# really resolves an ordered stack against the exact texts:
+# base+mark clusters stay in one font (first font covering
+# the WHOLE cluster), runs are merged, tofu (no font covers
+# a cluster), per-font load and the fallback share are
+# measured, sha256-pinned. This gate judges declared stack +
+# texts + measured resolution: film/stack declared, zero
+# tofu, no cluster split, any font carrying Arabic has
+# init/medi/fina (mark/mkmk when it carries tashkeel),
+# fallback share bounded (the display font must carry the
+# words), unused fonts warned, output re-derived. fontstack
+# (MIT per PyPI listing, STUDIED 586) per-character fallback
+# idea as executable code + contract: model only, no code
+# copied, and deliberately NOT its arabic-reshaper route --
+# logical-order text, shaping stays with the renderer.
+FONTSTACK_GUARANTEES = (
+    ("declared", "the film and ordered font stack declared"),
+    ("coverage", "every cluster covered, zero tofu"),
+    ("clusters", "base+mark clusters never split fonts"),
+    ("shaping", "Arabic runs keep shaping/mark features"),
+    ("budget", "fallback share bounded, no dead fonts"),
+    ("output", "resolution re-derived, sha pinned, done"),
+)
+
+FONTSTACK_STATUSES = ("completed", "failed")
+FONTSTACK_FALLBACK_WARN = 0.10
+FONTSTACK_FALLBACK_MAX = 0.25
+FONTSTACK_MAX_FONTS_WARN = 4
+
+
+def _fontstack_is_mark(cp):
+    return (0x064B <= cp <= 0x065F or cp == 0x0670
+            or 0x06D6 <= cp <= 0x06ED
+            or 0x0300 <= cp <= 0x036F
+            or cp in (0x200C, 0x200D))
+
+
+def _fontstack_clusters(text):
+    """Split *text* into base+mark clusters (logical order)."""
+    clusters = []
+    for ch in text:
+        if clusters and _fontstack_is_mark(ord(ch)):
+            clusters[-1] += ch
+        else:
+            clusters.append(ch)
+    return clusters
+
+
+def _fontstack_is_arabic(cp):
+    return (0x0600 <= cp <= 0x06FF or 0x0750 <= cp <= 0x077F
+            or 0x08A0 <= cp <= 0x08FF)
+
+
+def font_stack_resolve(fonts, texts):
+    """Resolve an ordered font stack against exact texts.
+
+    ``fonts`` is [{family, present: [codepoint...],
+    features: [...]}, ...] in fallback order (``present`` is
+    the font_qa_probe measured set for these texts, or a full
+    cmap list); ``texts`` the exact lines to set. Each
+    base+mark cluster goes to the first font covering every
+    codepoint of the cluster; a cluster no font fully covers
+    is tofu. Returns runs per text, per-font load, tofu,
+    fallback share and a sha256 pin. Bad input raises."""
+    import hashlib as _hashlib
+    import json as _json
+    if not isinstance(fonts, list) or not fonts:
+        raise ValueError("fonts must be a non-empty list")
+    if not isinstance(texts, list) or not texts:
+        raise ValueError("texts must be a non-empty list")
+    stack = []
+    for font in fonts:
+        if not isinstance(font, dict):
+            raise ValueError("each font must be a dict")
+        family = str(font.get("family", "") or "").strip()
+        if not family:
+            raise ValueError("each font needs a family")
+        present = font.get("present")
+        if not isinstance(present, (list, tuple, set)):
+            raise ValueError(
+                "font %r needs a present codepoint list"
+                % family)
+        cps = set()
+        for cp in present:
+            if isinstance(cp, bool) or not isinstance(cp, int) \
+                    or cp < 0 or cp > 0x10FFFF:
+                raise ValueError(
+                    "font %r present has bad codepoint %r"
+                    % (family, cp))
+            cps.add(cp)
+        features = font.get("features") or []
+        stack.append({"family": family, "present": cps,
+                      "features": sorted(
+                          {str(f) for f in features})})
+    lines = []
+    tofu = set()
+    per_font = [{"family": f["family"], "clusters": 0,
+                 "chars": 0, "codepoints": set(),
+                 "arabic_clusters": 0, "mark_clusters": 0}
+                for f in stack]
+    total_clusters = 0
+    total_chars = 0
+    fallback_chars = 0
+    for text in texts:
+        if not isinstance(text, str):
+            raise ValueError("each text must be a string")
+        runs = []
+        for cluster in _fontstack_clusters(text):
+            if all(ord(c) < 0x20 for c in cluster):
+                continue
+            total_clusters += 1
+            total_chars += len(cluster)
+            cps = [ord(c) for c in cluster]
+            chosen = None
+            for idx, font in enumerate(stack):
+                if all(cp in font["present"] for cp in cps):
+                    chosen = idx
+                    break
+            if chosen is None:
+                tofu.update(cps)
+                chosen = -1
+            else:
+                load = per_font[chosen]
+                load["clusters"] += 1
+                load["chars"] += len(cluster)
+                load["codepoints"].update(cps)
+                if any(_fontstack_is_arabic(cp) for cp in cps):
+                    load["arabic_clusters"] += 1
+                if any(_fontstack_is_mark(cp) for cp in cps):
+                    load["mark_clusters"] += 1
+                if chosen > 0:
+                    fallback_chars += len(cluster)
+            if runs and runs[-1]["font"] == chosen:
+                runs[-1]["text"] += cluster
+                runs[-1]["clusters"] += 1
+            else:
+                runs.append({"font": chosen, "text": cluster,
+                             "clusters": 1})
+        lines.append({"text": text, "runs": runs})
+    required = font_qa_required(texts)
+    covered = [cp for cp in required if cp not in tofu]
+    measured = {
+        "status": "completed",
+        "families": [f["family"] for f in stack],
+        "lines": lines,
+        "required": len(required),
+        "covered": len(covered),
+        "tofu": ["U+%04X" % cp for cp in sorted(tofu)],
+        "total_clusters": total_clusters,
+        "total_chars": total_chars,
+        "fallback_chars": fallback_chars,
+        "fallback_ratio": round(
+            fallback_chars / total_chars, 6)
+        if total_chars else 0.0,
+        "max_runs": max((len(l["runs"]) for l in lines),
+                        default=0),
+        "per_font": [{
+            "family": load["family"],
+            "clusters": load["clusters"],
+            "chars": load["chars"],
+            "codepoints": sorted(load["codepoints"]),
+            "arabic_clusters": load["arabic_clusters"],
+            "mark_clusters": load["mark_clusters"],
+        } for load in per_font],
+        "unused_fonts": [load["family"] for load in per_font
+                         if load["clusters"] == 0],
+    }
+    canonical = _json.dumps(
+        {k: measured[k] for k in
+         ("families", "lines", "tofu", "per_font")},
+        ensure_ascii=False, sort_keys=True)
+    measured["sha256"] = _hashlib.sha256(
+        canonical.encode("utf-8")).hexdigest()
+    return measured
+
+
+def _fontstack_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    fonts = source.get("fonts")
+    fonts = fonts if isinstance(fonts, list) else []
+    texts = source.get("texts")
+    texts = texts if isinstance(texts, list) else []
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    complete = True
+    derived = None
+    try:
+        derived = font_stack_resolve(fonts, texts)
+    except (ValueError, TypeError):
+        derived = None
+    facts = {
+        "families": derived["families"] if derived else [],
+        "required": derived["required"] if derived else 0,
+        "covered": derived["covered"] if derived else 0,
+        "tofu": derived["tofu"] if derived else [],
+        "fallback_ratio": derived["fallback_ratio"]
+        if derived else None,
+        "fallback_chars": derived["fallback_chars"]
+        if derived else 0,
+        "total_chars": derived["total_chars"]
+        if derived else 0,
+        "max_runs": derived["max_runs"] if derived else 0,
+        "unused_fonts": derived["unused_fonts"]
+        if derived else [],
+        "per_font": [{
+            "family": load["family"],
+            "clusters": load["clusters"],
+            "chars": load["chars"],
+        } for load in derived["per_font"]] if derived else [],
+    }
+    if not str(film.get("name", "") or "").strip():
+        add("fontstack-film-unnamed", "error",
+            "the film is not named", "declare film.name",
+            "declared")
+        complete = False
+    if not fonts:
+        add("fontstack-stack-undeclared", "error",
+            "no ordered font stack declared",
+            "declare source.fonts in fallback order",
+            "declared")
+        complete = False
+    if not texts or not font_qa_required(texts):
+        add("fontstack-no-texts", "error",
+            "no texts declared to set",
+            "declare the exact dua/lyric texts", "declared")
+        complete = False
+    if fonts and texts and derived is None:
+        add("fontstack-stack-invalid", "error",
+            "the declared stack does not resolve",
+            "each font needs family + present codepoints",
+            "declared")
+        complete = False
+    if derived is not None:
+        if derived["tofu"]:
+            add("fontstack-tofu", "error",
+                "%d codepoint(s) no font covers: %s"
+                % (len(derived["tofu"]),
+                   ", ".join(derived["tofu"][:8])),
+                "add a fallback font covering them, or "
+                "change the words", "coverage")
+        # Cluster integrity is structural in the resolver;
+        # judge the shipped runs too, so a hand-edited
+        # measured block cannot smuggle a split cluster.
+        shipped = measured.get("lines")
+        split = 0
+        if isinstance(shipped, list):
+            for line in shipped:
+                if not isinstance(line, dict):
+                    continue
+                for run in line.get("runs") or []:
+                    if not isinstance(run, dict):
+                        continue
+                    text = str(run.get("text", "") or "")
+                    if text and _fontstack_is_mark(ord(text[0])):
+                        split += 1
+        if split:
+            add("fontstack-cluster-split", "error",
+                "%d shipped run(s) start with a mark: a "
+                "base+mark cluster was split across fonts"
+                % split,
+                "resolve clusters whole, never per character",
+                "clusters")
+        for font, load in zip(fonts, derived["per_font"]):
+            if not load["arabic_clusters"]:
+                continue
+            features = {str(f) for f in
+                        (font.get("features") or [])} \
+                if isinstance(font, dict) else set()
+            missing = [f for f in FONT_QA_SHAPING_FEATURES
+                       if f not in features]
+            if missing:
+                add("fontstack-shaping-missing", "error",
+                    "font %r carries %d Arabic cluster(s) "
+                    "without %s: joins will break"
+                    % (load["family"],
+                       load["arabic_clusters"],
+                       ", ".join(missing)),
+                    "Arabic runs need init/medi/fina",
+                    "shaping")
+            if load["mark_clusters"]:
+                mark_missing = [
+                    f for f in FONT_QA_MARK_FEATURES
+                    if f not in features]
+                if mark_missing:
+                    add("fontstack-marks-missing", "error",
+                        "font %r carries tashkeel without %s"
+                        % (load["family"],
+                           ", ".join(mark_missing)),
+                        "tashkeel needs mark/mkmk", "shaping")
+        ratio = derived["fallback_ratio"]
+        if ratio > FONTSTACK_FALLBACK_MAX:
+            add("fontstack-fallback-heavy", "error",
+                "fallback fonts carry %.1f%% of characters "
+                "(max %.0f%%): the display font is not "
+                "carrying the words"
+                % (ratio * 100, FONTSTACK_FALLBACK_MAX * 100),
+                "pick a primary font covering the text",
+                "budget")
+        elif ratio > FONTSTACK_FALLBACK_WARN:
+            add("fontstack-fallback-noticeable", "warning",
+                "fallback fonts carry %.1f%% of characters"
+                % (ratio * 100),
+                "check the mixed setting still reads as one "
+                "voice", "budget")
+        if derived["unused_fonts"]:
+            add("fontstack-unused-font", "warning",
+                "font(s) never used: %s"
+                % ", ".join(derived["unused_fonts"]),
+                "drop dead fonts from the stack", "budget")
+        if len(fonts) > FONTSTACK_MAX_FONTS_WARN:
+            add("fontstack-stack-deep", "warning",
+                "stack is %d fonts deep" % len(fonts),
+                "deep stacks hide coverage gaps", "budget")
+        if measured.get("lines") != derived["lines"] \
+                or measured.get("per_font") != \
+                derived["per_font"] \
+                or measured.get("tofu") != derived["tofu"]:
+            add("fontstack-measured-mismatch", "error",
+                "shipped resolution is not the declared "
+                "stack+texts resolution",
+                "ship font_stack_resolve output verbatim",
+                "output")
+        if measured.get("sha256") != derived["sha256"]:
+            add("fontstack-sha-mismatch", "error",
+                "resolution sha256 does not match the "
+                "re-derived resolution",
+                "pin the resolver sha256", "output")
+    status = measured.get("status")
+    if status not in FONTSTACK_STATUSES:
+        add("fontstack-status-unknown", "error",
+            "job status %r is not completed/failed" % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("fontstack-output-failed", "error",
+            "the font-stack resolve failed",
+            "fix the resolve before shipping", "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _fontstack_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "fontstack-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "fontstack-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no finding"
+                           % (code,),
+                "hint": "accept only a finding actually raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _fontstack_evaluate(d):
+    raw, complete, verified, facts = \
+        _fontstack_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _fontstack_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _fontstack_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("fontstack bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": {"fonts": source.get("fonts"),
+                       "texts": source.get("texts")},
+            "measured": dict(d.get("measured") or {}),
+            "accepted": accepted}
+
+
+def fontstack_plan(d):
+    """Plan the fontstack gate (fontstack model -- model
+    only, no code copied). ``d`` is {"film": {"name"},
+    "source": {"fonts": [...], "texts": [...]}, "measured":
+    <font_stack_resolve output>, "accepted": [...]}. Ready
+    needs zero errors AND completeness AND verification
+    (zero tofu, clusters whole, shaping kept, fallback
+    bounded, resolution re-derived)."""
+    normalised = _fontstack_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _fontstack_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "fontstack", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "fontstack_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "fontstack_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def fontstack_check(plan):
+    """Validate a :func:`fontstack_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "fontstack":
+        raise ValueError("not a fontstack_plan dict")
+    findings, waived, complete, verified, facts = \
+        _fontstack_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "fontstack_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "fontstack_verified": verified,
+            "facts": facts,
+            "coverage": fontstack_coverage()}
+
+
+def fontstack_report(plan):
+    """Gate result + per-code counts for one stack resolve."""
+    result = fontstack_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = fontstack_text(plan)
+    return result
+
+
+def fontstack_text(plan):
+    """One-line summary + one line per finding."""
+    result = fontstack_check(plan)
+    lines = ["fontstack: %d error(s), %d warning(s), "
+             "fontstack_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["fontstack_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def fontstack_coverage():
+    """The six fontstack guarantees, all enforced, plus
+    honest pipeline coverage: font_qa_probe measures each
+    font, font_stack_resolve assigns clusters, this gate
+    judges tofu/clusters/shaping/budget; shaping and
+    rendering the runs stays with the renderer."""
+    return {"total": len(FONTSTACK_GUARANTEES),
+            "enforced": len(FONTSTACK_GUARANTEES),
+            "guarantees": [g[0] for g in FONTSTACK_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and ordered stack declared"},
+                {"stage": "coverage", "status": "covered",
+                 "note": "every cluster covered, zero tofu"},
+                {"stage": "clusters", "status": "covered",
+                 "note": "base+mark never split fonts"},
+                {"stage": "shaping", "status": "covered",
+                 "note": "Arabic runs keep init/medi/fina"},
+                {"stage": "budget", "status": "covered",
+                 "note": "fallback share bounded"},
+                {"stage": "output", "status": "covered",
+                 "note": "resolution re-derived, sha pinned"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -24592,7 +25123,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      lyric_anchor=None,
                      text_path=None, kinetic_text=None,
                      arabic_fold=None, penfill=None, wordcaps=None,
-                     rawi=None):
+                     rawi=None, fontstack=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -25977,6 +26508,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if fontstack is not None:
+        bundle = fontstack
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "fontstack must be a dict with a plan")
+        for finding in fontstack_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "fontstack", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -26032,7 +26576,7 @@ def check_report(board, layers=(), shot_tests=None,
                      lyric_anchor=None,
                      text_path=None, kinetic_text=None,
                      arabic_fold=None, penfill=None, wordcaps=None,
-                     rawi=None) -> dict:
+                     rawi=None, fontstack=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -26109,7 +26653,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 kinetic_text=kinetic_text,
                                 arabic_fold=arabic_fold,
                                 penfill=penfill, wordcaps=wordcaps,
-                                rawi=rawi)
+                                rawi=rawi,
+                                fontstack=fontstack)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

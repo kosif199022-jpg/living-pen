@@ -12262,6 +12262,208 @@ def test_rawi_wired_and_constants():
             rawi={"doc": {}})
 
 
+
+def _fontstack_fonts_t(extra=()):
+    from film_check import font_qa_probe
+    texts = _fontstack_texts_t()
+    probe = font_qa_probe(
+        os.path.join(os.path.dirname(
+            os.path.abspath(__file__)),
+            "fonts", "Amiri-Bold.ttf"), texts)
+    return [
+        {"family": probe["family"],
+         "present": probe["present"],
+         "features": probe["features"]},
+        {"family": "Symbols",
+         "present": [ord(c) for c in "★☾♥ "],
+         "features": []}] + list(extra)
+
+
+def _fontstack_texts_t():
+    return ["اللَّهُمَّ اشْرَحْ لِي صَدْرِي ★",
+            "وَيَسِّرْ لِي أَمْرِي ☾ ♥"]
+
+
+def _fontstack_good_t(fonts=None, texts=None, measured=None,
+                      film=None):
+    from film_check import font_stack_resolve
+    fonts = _fontstack_fonts_t() if fonts is None else fonts
+    texts = _fontstack_texts_t() if texts is None else texts
+    if measured is None:
+        measured = font_stack_resolve(fonts, texts)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": {"fonts": fonts, "texts": texts},
+            "measured": measured, "accepted": []}
+
+
+def test_fontstack_resolve_real_amiri():
+    from film_check import font_stack_resolve
+    m = font_stack_resolve(_fontstack_fonts_t(),
+                           _fontstack_texts_t())
+    assert m["required"] == 22 and m["covered"] == 22
+    assert m["tofu"] == []
+    assert m["fallback_chars"] == 3
+    assert m["fallback_ratio"] == 0.052632
+    assert m["per_font"][0]["chars"] == 54
+    assert m["per_font"][1]["chars"] == 3
+    assert m["max_runs"] == 4
+    assert len(m["sha256"]) == 64
+
+
+def test_fontstack_clusters_never_split():
+    from film_check import font_stack_resolve
+    # Primary covers the base but not its fatha; fallback
+    # covers both: the whole cluster must move, the mark
+    # must never be left behind in another font.
+    fonts = [
+        {"family": "BaseOnly",
+         "present": [ord("ب"), ord(" ")], "features": []},
+        {"family": "Full",
+         "present": [ord("ب"), 0x064E, ord(" ")],
+         "features": ["init", "medi", "fina",
+                      "mark", "mkmk"]}]
+    m = font_stack_resolve(fonts, ["بَ ب"])
+    runs = m["lines"][0]["runs"]
+    assert runs[0] == {"font": 1, "text": "بَ",
+                       "clusters": 1}
+    assert runs[1] == {"font": 0, "text": " ب",
+                       "clusters": 2}
+    assert m["tofu"] == []
+
+
+def test_fontstack_tofu_when_no_font_covers_cluster():
+    from film_check import font_stack_resolve
+    fonts = [{"family": "A", "present": [ord("ب")],
+              "features": []},
+             {"family": "B", "present": [0x064E],
+              "features": []}]
+    m = font_stack_resolve(fonts, ["بَ"])
+    # Split coverage is still tofu: no single font can set
+    # the cluster whole.
+    assert m["tofu"] == ["U+0628", "U+064E"]
+    assert m["lines"][0]["runs"][0]["font"] == -1
+
+
+def test_fontstack_resolve_rejects_bad_input():
+    from film_check import font_stack_resolve
+    _raises(ValueError, "non-empty list",
+            font_stack_resolve, [], ["x"])
+    _raises(ValueError, "non-empty list",
+            font_stack_resolve,
+            [{"family": "A", "present": [65]}], [])
+    _raises(ValueError, "needs a family",
+            font_stack_resolve,
+            [{"family": "", "present": [65]}], ["A"])
+    _raises(ValueError, "bad codepoint",
+            font_stack_resolve,
+            [{"family": "A", "present": [True]}], ["A"])
+
+
+def test_fontstack_good_plan_ready():
+    from film_check import fontstack_check, fontstack_plan
+    plan = fontstack_plan(_fontstack_good_t())
+    result = fontstack_check(plan)
+    assert result["ok"] and result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["fontstack_ready"] is True
+    assert result["complete"] is True
+    assert result["fontstack_verified"] is True
+    assert result["facts"]["covered"] == 22
+    assert result["coverage"]["enforced"] == 6
+
+
+def test_fontstack_bad_codes():
+    import copy as _copy
+    from film_check import (font_qa_probe as _probe,
+                            font_stack_resolve,
+                            fontstack_check, fontstack_plan)
+    texts = ["اللَّهُمَّ ★★★★★★ 🕌"]
+    probe = _probe(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "fonts", "Amiri-Bold.ttf"), texts)
+    fonts = [{"family": "Fake Arabic",
+              "present": probe["present"], "features": []},
+             {"family": "Symbols",
+              "present": [ord(c) for c in "★ "],
+              "features": []}]
+    measured = _copy.deepcopy(
+        font_stack_resolve(fonts, texts))
+    measured["lines"][0]["runs"].insert(
+        0, {"font": 1, "text": "\u064e", "clusters": 1})
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    plan = fontstack_plan(_fontstack_good_t(
+        fonts=fonts, texts=texts, measured=measured,
+        film={"name": ""}))
+    result = fontstack_check(plan)
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {
+        "fontstack-film-unnamed", "fontstack-tofu",
+        "fontstack-cluster-split",
+        "fontstack-shaping-missing",
+        "fontstack-marks-missing",
+        "fontstack-fallback-heavy",
+        "fontstack-measured-mismatch",
+        "fontstack-sha-mismatch",
+        "fontstack-output-failed"}, codes
+    assert result["errors"] == 9
+    assert result["fontstack_ready"] is False
+
+
+def test_fontstack_warn_unused_and_heavy_budget():
+    from film_check import fontstack_check, fontstack_plan
+    extra = [{"family": "Latin Display",
+              "present": [ord(c) for c in "ABC "],
+              "features": []}]
+    plan = fontstack_plan(_fontstack_good_t(
+        fonts=_fontstack_fonts_t(extra=extra)))
+    result = fontstack_check(plan)
+    assert result["ok"] and result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "fontstack-unused-font"
+    assert result["fontstack_ready"] is False
+
+
+def test_fontstack_tamper_and_accepted():
+    import copy as _copy
+    from film_check import fontstack_check, fontstack_plan
+    bundle = _fontstack_good_t()
+    bundle["measured"] = _copy.deepcopy(bundle["measured"])
+    bundle["measured"]["sha256"] = "0" * 64
+    result = fontstack_check(fontstack_plan(bundle))
+    assert {f["code"] for f in result["findings"]} == {
+        "fontstack-sha-mismatch"}
+    bundle["accepted"] = [{
+        "code": "fontstack-sha-mismatch",
+        "reason": "pin refreshed next run"}]
+    waived = fontstack_check(fontstack_plan(bundle))
+    assert waived["ok"] and waived["waived"] == [
+        "fontstack-sha-mismatch"]
+    bundle["accepted"] = [{"code": "nope", "reason": "x"}]
+    bad = fontstack_check(fontstack_plan(bundle))
+    assert "fontstack-accept-unknown-code" in {
+        f["code"] for f in bad["findings"]}
+
+
+def test_fontstack_wired_and_constants():
+    from film_check import (FONTSTACK_FALLBACK_MAX,
+                            FONTSTACK_FALLBACK_WARN,
+                            FONTSTACK_GUARANTEES,
+                            FONTSTACK_STATUSES,
+                            fontstack_plan)
+    assert [g[0] for g in FONTSTACK_GUARANTEES] == [
+        "declared", "coverage", "clusters", "shaping",
+        "budget", "output"]
+    assert FONTSTACK_STATUSES == ("completed", "failed")
+    assert FONTSTACK_FALLBACK_WARN < FONTSTACK_FALLBACK_MAX
+    good = {"plan": fontstack_plan(_fontstack_good_t())}
+    report = check_report(_rel_board(), fontstack=good)
+    assert report["passed"] and report["errors"] == 0
+    _raises(ValueError, "fontstack must be a dict "
+            "with a plan", check_report, _rel_board(),
+            fontstack={"doc": {}})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

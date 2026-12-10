@@ -338,6 +338,12 @@ from film_check import (
     rawi_report,
     rawi_text,
     RAWI_GUARANTEES,
+    font_stack_resolve,
+    fontstack_plan,
+    fontstack_check,
+    fontstack_report,
+    fontstack_text,
+    FONTSTACK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -10982,6 +10988,156 @@ def _draw_rawi_sheet(good, bad):
             y += 24
     return sheet_img
 
+
+_FONTSTACK_TEXTS = [
+    "اللَّهُمَّ اشْرَحْ لِي صَدْرِي ★",
+    "وَيَسِّرْ لِي أَمْرِي ☾ ♥",
+]
+
+
+def _fontstack_fonts(extra=(), primary_features=None):
+    """Real primary: font_qa_probe reads bundled Amiri-Bold
+    against the exact texts (it really lacks ★/☾/♥, so the
+    symbol fallback really carries them)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(here, "fonts", "Amiri-Bold.ttf")
+    probe = font_qa_probe(path, _FONTSTACK_TEXTS)
+    assert probe["missing"] == [0x2605, 0x263E, 0x2665]
+    return [
+        {"family": probe["family"],
+         "present": probe["present"],
+         "features": (probe["features"]
+                      if primary_features is None
+                      else primary_features)},
+        {"family": "Symbols",
+         "present": [ord(c) for c in "★☾♥ "],
+         "features": []},
+    ] + list(extra)
+
+
+def _fontstack_bundle(film=None, fonts=None, texts=None,
+                      measured=None):
+    fonts = _fontstack_fonts() if fonts is None else fonts
+    texts = list(_FONTSTACK_TEXTS) if texts is None else texts
+    if measured is None:
+        measured = font_stack_resolve(fonts, texts)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": {"fonts": fonts, "texts": texts},
+            "measured": measured, "accepted": []}
+
+
+def good_fontstack():
+    """Amiri (really probed) carries the vocalised dua,
+    Symbols carries ★/☾/♥ Amiri lacks: 22/22 covered,
+    fallback 5.3%, clusters whole. SHIPS."""
+    return {"plan": fontstack_plan(_fontstack_bundle())}
+
+
+def bad_fontstack():
+    """Nine errors: film unnamed, tofu mosque, shipped run
+    starting with a mark (split cluster), Arabic font
+    without shaping or mark features, fallback-heavy,
+    measured mismatch, sha mismatch, job failed."""
+    import copy as _copy
+    texts = ["اللَّهُمَّ ★★★★★★ 🕌"]
+    here = os.path.dirname(os.path.abspath(__file__))
+    probe = font_qa_probe(
+        os.path.join(here, "fonts", "Amiri-Bold.ttf"), texts)
+    fonts = [
+        {"family": "Fake Arabic",
+         "present": probe["present"], "features": []},
+        {"family": "Symbols",
+         "present": [ord(c) for c in "★ "], "features": []}]
+    measured = _copy.deepcopy(
+        font_stack_resolve(fonts, texts))
+    measured["lines"][0]["runs"].insert(
+        0, {"font": 1, "text": "\u064e", "clusters": 1})
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    return {"plan": fontstack_plan(_fontstack_bundle(
+        film={"name": ""}, fonts=fonts, texts=texts,
+        measured=measured))}
+
+
+def warn_fontstack():
+    """One warning, still ships: a third font pinned in the
+    stack but never used, ready=False."""
+    extra = [{"family": "Latin Display",
+              "present": [ord(c) for c in "ABC "],
+              "features": []}]
+    return {"plan": fontstack_plan(_fontstack_bundle(
+        fonts=_fontstack_fonts(extra=extra)))}
+
+
+def _draw_fontstack_sheet(good, bad):
+    """Per-font load bars + runs + checklist, good vs bad."""
+    panel_w, panel_h = 540, 760
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font_ar = _kinetic_font(20)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"), (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        plan = bundle["plan"]
+        tx = x0 + 30
+        y = 84
+        d.text((tx, y), "font stack load (chars)",
+               fill=(40, 40, 40))
+        y += 28
+        total = max(1, plan["measured"]["total_chars"])
+        for load in plan["measured"]["per_font"]:
+            bar = int((panel_w - 60) * load["chars"] / total)
+            d.rectangle([tx, y, tx + max(bar, 4), y + 22],
+                        fill=(70, 90, 130))
+            d.text((tx + max(bar, 4) + 8, y + 4),
+                   "%s %d chars" % (load["family"],
+                                     load["chars"]),
+                   fill=(40, 40, 40))
+            y += 32
+        y += 8
+        for line in plan["measured"]["lines"]:
+            if font_ar is not None:
+                d.text((tx, y), line["text"], font=font_ar,
+                       fill=(40, 40, 40))
+            y += 30
+            d.text((tx, y), "runs (font:clusters): "
+                   + " | ".join(
+                       "%s:%s" % (r["font"], r["clusters"])
+                       for r in line["runs"]),
+                   fill=(90, 90, 90))
+            y += 28
+        result = fontstack_check(plan)
+        y += 8
+        d.text((tx, y),
+               "covered %s/%s  tofu %s  fallback %.1f%%"
+               % (result["facts"]["covered"],
+                  result["facts"]["required"],
+                  len(result["facts"]["tofu"]),
+                  (result["facts"]["fallback_ratio"] or 0)
+                  * 100), fill=(40, 40, 40))
+        y += 34
+        for name, _desc in FONTSTACK_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 24
+        y += 10
+        for f in result["findings"][:9]:
+            d.text((tx, y), "[%s] %s" % (f["code"],
+                                          f["message"][:46]),
+                   fill=(120, 40, 30))
+            y += 24
+    return sheet_img
+
+
 def _draw_vad_sheet(good, bad):
     """Waveform strip with detected segments + checklist."""
     panel_w, panel_h = 540, 780
@@ -15680,6 +15836,84 @@ def main():
         OUT_DIR, "film_rawi_sheet.png")
     rw_sheet_img.save(rw_sheet_path)
     print("rawi sheet:", rw_sheet_path)
+
+    # Section 76: the fontstack fallback-coverage gate
+    # (fontstack model) -- Amiri really probed carries the
+    # vocalised dua, Symbols carries the star/moon/heart
+    # Amiri lacks, clusters never split. Bad plants nine
+    # errors; warn pins an unused third font.
+    fs_good = good_fontstack()
+    fs_bad = bad_fontstack()
+    fs_warn = warn_fontstack()
+    print(fontstack_text(fs_good["plan"]))
+    print()
+    print(fontstack_text(fs_bad["plan"]))
+    print()
+    print(fontstack_text(fs_warn["plan"]))
+    print()
+    fs_good_result = fontstack_check(fs_good["plan"])
+    assert fs_good_result["ok"] is True
+    assert fs_good_result["warnings"] == 0
+    assert fs_good_result["fontstack_ready"] is True
+    assert fs_good_result["complete"] is True
+    assert fs_good_result["fontstack_verified"] is True
+    assert (fs_good_result["coverage"]["total"],
+            fs_good_result["coverage"]["enforced"]) == (6, 6)
+    fs_measured = fs_good["plan"]["measured"]
+    assert fs_measured["required"] == 22
+    assert fs_measured["covered"] == 22
+    assert fs_measured["tofu"] == []
+    assert fs_measured["fallback_chars"] == 3
+    assert fs_measured["fallback_ratio"] == 0.052632
+    assert fs_measured["per_font"][0]["family"] == "Amiri"
+    assert fs_measured["per_font"][0]["chars"] == 54
+    assert fs_measured["per_font"][1]["chars"] == 3
+    assert fs_measured["max_runs"] == 4
+    fs_bad_result = fontstack_check(fs_bad["plan"])
+    assert fs_bad_result["errors"] == 9, fs_bad_result
+    assert fs_bad_result["warnings"] == 0
+    assert fs_bad_result["fontstack_ready"] is False
+    fs_warn_result = fontstack_check(fs_warn["plan"])
+    assert fs_warn_result["ok"] is True
+    assert fs_warn_result["warnings"] == 1, fs_warn_result
+    assert fs_warn_result["fontstack_ready"] is False
+    assert fs_warn_result["facts"]["unused_fonts"] == [
+        "Latin Display"]
+    fs_wired = check_report(board, layers, fontstack=fs_good)
+    assert fs_wired["passed"] and fs_wired["errors"] == 0
+    fs_wired_bad = check_report(board, layers,
+                                fontstack=fs_bad)
+    assert not fs_wired_bad["passed"] \
+        and fs_wired_bad["errors"] == 9
+    assert all(f["rule"] == "fontstack"
+               for f in fs_wired_bad["findings"])
+    fs_reports = {
+        "good": fontstack_report(fs_good["plan"]),
+        "bad": fontstack_report(fs_bad["plan"]),
+        "warn": fontstack_report(fs_warn["plan"]),
+    }
+    fs_report_path = os.path.join(
+        OUT_DIR, "film_fontstack_report.json")
+    with open(fs_report_path, "w", encoding="utf-8") as fh:
+        json.dump(fs_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("fontstack report:", fs_report_path)
+    fs_runs_path = os.path.join(
+        OUT_DIR, "film_fontstack_runs.json")
+    with open(fs_runs_path, "w", encoding="utf-8") as fh:
+        json.dump({"families": fs_measured["families"],
+                   "lines": fs_measured["lines"],
+                   "per_font": fs_measured["per_font"],
+                   "fallback_ratio":
+                       fs_measured["fallback_ratio"],
+                   "sha256": fs_measured["sha256"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("fontstack runs:", fs_runs_path)
+    fs_sheet_img = _draw_fontstack_sheet(fs_good, fs_bad)
+    fs_sheet_path = os.path.join(
+        OUT_DIR, "film_fontstack_sheet.png")
+    fs_sheet_img.save(fs_sheet_path)
+    print("fontstack sheet:", fs_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
