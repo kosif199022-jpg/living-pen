@@ -8315,6 +8315,230 @@ def test_palette_constants():
     assert PALETTE_MEASURED_MAX == 0.06
 
 
+def _stitch_good():
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "panorama": {"name": "rooftop-plate",
+                     "width": 1200, "height": 400},
+        "sources": [
+            {"name": "left", "x": 0, "y": 0,
+             "width": 600, "height": 400},
+            {"name": "mid", "x": 300, "y": 0,
+             "width": 600, "height": 400},
+            {"name": "right", "x": 600, "y": 0,
+             "width": 600, "height": 400}],
+        "seams": [
+            {"between": ["left", "mid"],
+             "reproj_error_px": 0.4, "seam_diff": 1.2,
+             "blend_width_px": 64},
+            {"between": ["mid", "right"],
+             "reproj_error_px": 0.6, "seam_diff": 2.0,
+             "blend_width_px": 64}],
+        "measured": {"status": "completed"},
+        "accepted": []}
+
+
+def _stitch_bad():
+    return {
+        "film": {"name": "dua-reel-v3"},
+        "panorama": {"name": "", "width": 1000,
+                     "height": 400},
+        "sources": [
+            {"name": "left", "x": 0, "y": 0,
+             "width": 600, "height": 400},
+            {"name": "right", "x": 520, "y": 0,
+             "width": 600, "height": 400}],
+        "seams": [{"between": ["left", "right"],
+                   "reproj_error_px": 5.0,
+                   "seam_diff": 20.0,
+                   "blend_width_px": 2}],
+        "measured": {"status": "failed"},
+        "accepted": []}
+
+
+def _stitch_warn():
+    d = _stitch_good()
+    d["sources"] = [
+        {"name": "left", "x": 0, "y": 0,
+         "width": 700, "height": 400},
+        {"name": "right", "x": 560, "y": 0,
+         "width": 640, "height": 400}]
+    d["seams"] = [{"between": ["left", "right"],
+                   "reproj_error_px": 0.5,
+                   "seam_diff": 6.0,
+                   "blend_width_px": 64}]
+    return d
+
+
+def test_stitch_good_ready():
+    from film_check import (stitch_check, stitch_coverage,
+                            stitch_plan, stitch_report,
+                            stitch_text)
+    plan = stitch_plan(_stitch_good())
+    result = stitch_check(plan)
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["ok"] is True
+    assert result["stitch_ready"] is True
+    assert result["complete"] is True
+    assert result["stitch_verified"] is True
+    assert result["facts"]["coverage"] == 1.0
+    assert result["facts"]["min_overlap"][0] == 0.5
+    assert stitch_coverage()["total"] == 6
+    assert stitch_report(plan)["by_code"] == {}
+    assert "stitch_ready=True" in stitch_text(plan)
+
+
+def test_stitch_bad_blocks():
+    from film_check import stitch_check, stitch_plan
+    result = stitch_check(stitch_plan(_stitch_bad()))
+    assert result["errors"] == 7
+    assert result["warnings"] == 0
+    assert result["ok"] is False
+    assert result["stitch_ready"] is False
+    assert result["complete"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "stitch-no-name", "stitch-source-outside",
+        "stitch-overlap-too-small", "stitch-reproj-high",
+        "stitch-seam-visible", "stitch-blend-too-narrow",
+        "stitch-job-failed"}
+
+
+def test_stitch_warn_ships_not_ready():
+    from film_check import stitch_check, stitch_plan
+    result = stitch_check(stitch_plan(_stitch_warn()))
+    assert result["errors"] == 0
+    assert result["warnings"] == 2
+    assert result["ok"] is True
+    assert result["stitch_ready"] is False
+    assert result["complete"] is True
+    assert result["stitch_verified"] is False
+    assert [f["code"] for f in result["findings"]] == [
+        "stitch-overlap-thin", "stitch-seam-soft"]
+
+
+def test_stitch_coverage_fraction_exact():
+    from film_check import stitch_coverage_fraction
+    half = [{"x": 0, "y": 0, "width": 500, "height": 400}]
+    assert stitch_coverage_fraction(half, 1000, 400) == 0.5
+    overlap = half + [{"x": 250, "y": 0, "width": 500,
+                       "height": 400}]
+    assert stitch_coverage_fraction(
+        overlap, 1000, 400) == 0.75
+    assert stitch_coverage_fraction([], 1000, 400) == 0.0
+    _raises(ValueError, "positive",
+            stitch_coverage_fraction, half, 0, 400)
+
+
+def test_stitch_uncovered_blocks():
+    from film_check import stitch_check, stitch_plan
+    d = _stitch_good()
+    d["sources"] = d["sources"][:2]
+    d["seams"] = d["seams"][:1]
+    result = stitch_check(stitch_plan(d))
+    assert [f["code"] for f in result["findings"]] == [
+        "stitch-uncovered"]
+    assert result["facts"]["coverage"] == 0.75
+
+
+def test_stitch_missing_seam_blocks():
+    from film_check import stitch_check, stitch_plan
+    d = _stitch_good()
+    d["seams"] = d["seams"][:1]
+    result = stitch_check(stitch_plan(d))
+    assert "stitch-seams-missing" in {
+        f["code"] for f in result["findings"]}
+    assert result["ok"] is False
+    assert result["complete"] is False
+
+
+def test_stitch_unmeasured_seam_blocks():
+    from film_check import stitch_check, stitch_plan
+    d = _stitch_good()
+    d["seams"][0] = dict(d["seams"][0], seam_diff=None,
+                         reproj_error_px=None)
+    result = stitch_check(stitch_plan(d))
+    assert {f["code"] for f in result["findings"]} == {
+        "stitch-reproj-unmeasured",
+        "stitch-seam-unmeasured"}
+
+
+def test_stitch_single_source_blocks():
+    from film_check import stitch_check, stitch_plan
+    d = _stitch_good()
+    d["sources"] = [{"name": "only", "x": 0, "y": 0,
+                     "width": 1200, "height": 400}]
+    d["seams"] = []
+    result = stitch_check(stitch_plan(d))
+    assert "stitch-source-count" in {
+        f["code"] for f in result["findings"]}
+    assert result["ok"] is False
+
+
+def test_stitch_accepted_waiver():
+    from film_check import stitch_check, stitch_plan
+    d = _stitch_warn()
+    d["accepted"] = [{"code": "stitch-seam-soft",
+                      "reason": "caption band covers seam"}]
+    result = stitch_check(stitch_plan(d))
+    assert result["warnings"] == 1
+    assert result["waived"] == ["stitch-seam-soft"]
+    assert result["stitch_ready"] is False
+
+
+def test_stitch_accept_unknown_code():
+    from film_check import stitch_check, stitch_plan
+    d = _stitch_good()
+    d["accepted"] = [{"code": "stitch-nope",
+                      "reason": "because"}]
+    result = stitch_check(stitch_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "stitch-accept-unknown-code"
+
+
+def test_stitch_rejects_non_plan():
+    from film_check import stitch_check, stitch_plan
+    _raises(ValueError, "stitch must be a dict",
+            stitch_plan, [1, 2])
+    _raises(ValueError, "not a stitch_plan dict",
+            stitch_check, {"kind": "other"})
+
+
+def test_stitch_wired_into_check_report():
+    from film_check import stitch_plan
+    good = {"plan": stitch_plan(_stitch_good())}
+    report = check_report(_rel_board(), stitch=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": stitch_plan(_stitch_bad())}
+    report = check_report(_rel_board(), stitch=bad)
+    assert not report["passed"]
+    assert report["errors"] == 7
+    assert all(f["rule"] == "stitch"
+               for f in report["findings"])
+    _raises(ValueError, "stitch must be a dict "
+            "with a plan", check_report, _rel_board(),
+            stitch={"sources": []})
+
+
+def test_stitch_constants():
+    from film_check import (STITCH_BLEND_MIN_PX,
+                            STITCH_GUARANTEES,
+                            STITCH_OVERLAP_MIN,
+                            STITCH_REPROJ_MAX_PX,
+                            STITCH_SEAM_DIFF_MAX,
+                            STITCH_STATUSES)
+    assert [g[0] for g in STITCH_GUARANTEES] == [
+        "declared", "sources", "overlap", "alignment",
+        "seams", "output"]
+    assert STITCH_STATUSES == ("completed", "failed")
+    assert STITCH_OVERLAP_MIN == 0.15
+    assert STITCH_REPROJ_MAX_PX == 3.0
+    assert STITCH_SEAM_DIFF_MAX == 12.0
+    assert STITCH_BLEND_MIN_PX == 4
+
+
+
 
 if __name__ == "__main__":
     import traceback

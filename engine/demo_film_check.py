@@ -205,6 +205,12 @@ from film_check import (
     palette_report,
     palette_text,
     PALETTE_GUARANTEES,
+    stitch_check,
+    stitch_coverage,
+    stitch_plan,
+    stitch_report,
+    stitch_text,
+    STITCH_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -3749,6 +3755,210 @@ def _draw_palette_sheet(good, bad):
         y += 22
         d.text((ox + 16, y),
                "palette_ready=%s" % result["palette_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small,
+                        (190, 40, 40))
+            y += 22
+        y += 4
+        d.text((ox + 16, y),
+               "%d error(s), %d warning(s) -- %s"
+               % (result["errors"], result["warnings"],
+                  "BLOCKED" if result["errors"] else "SHIPS"),
+               fill=(190, 40, 40) if result["errors"]
+               else (46, 160, 67))
+    return sheet
+
+
+def _stitch_probe():
+    """A rooftop plate stitched from three overlapping
+    crops of a synthesised 1200x400 panorama: each source
+    is a 600px crop, consecutive crops overlap 300px
+    (50%), the plate is rebuilt by linear blending across
+    each overlap, and the seam difference is measured
+    pixel by pixel against the original plate."""
+    width, height = 1200, 400
+    img = Image.new("RGB", (width, height))
+    draw = ImageDraw.Draw(img)
+    for x in range(width):
+        t = x / width
+        draw.line([(x, 0), (x, height)],
+                  fill=(int(16 + 60 * t), int(24 + 40 * t),
+                        int(40 + 90 * (1 - t))))
+    draw.ellipse([180, 60, 300, 180], fill=(230, 126, 34))
+    draw.rectangle([520, 220, 760, 360], fill=(245, 239, 224))
+    draw.ellipse([900, 80, 1060, 240], fill=(46, 134, 171))
+    original = np.asarray(img).astype(float)
+    places = [("left", 0), ("mid", 300), ("right", 600)]
+    canvas = np.zeros_like(original)
+    weight = np.zeros((height, width))
+    for name, x0 in places:
+        crop = original[:, x0:x0 + 600]
+        ramp = np.ones(600)
+        ramp[:64] = np.linspace(0, 1, 64)
+        ramp[-64:] = np.linspace(1, 0, 64)
+        if x0 == 0:
+            ramp[:64] = 1
+        if x0 == 600:
+            ramp[-64:] = 1
+        canvas[:, x0:x0 + 600] += crop * ramp[None, :, None]
+        weight[:, x0:x0 + 600] += ramp[None, :]
+    canvas = canvas / np.maximum(weight, 1e-9)[:, :, None]
+    seams = []
+    for (n1, x1), (n2, x2) in zip(places, places[1:]):
+        band = slice(x2, x1 + 600)
+        diff = float(np.abs(canvas[:, band]
+                            - original[:, band]).mean())
+        seams.append({"between": [n1, n2],
+                      "reproj_error_px": 0.0,
+                      "seam_diff": diff,
+                      "blend_width_px": 64})
+    return {"film": {"name": "dua-reel-v3"},
+            "panorama": {"name": "rooftop-plate",
+                         "width": width, "height": height},
+            "sources": [{"name": name, "x": x0, "y": 0,
+                         "width": 600, "height": height}
+                        for name, x0 in places],
+            "seams": seams,
+            "measured": {"status": "completed"},
+            "accepted": []}
+
+
+def good_stitch():
+    """Three crops, 50% overlap, seam difference measured
+    off the real blend (~0), coverage 100%.
+    0 findings, stitch_ready=True."""
+    return {"plan": stitch_plan(_stitch_probe())}
+
+
+def bad_stitch():
+    """Seven errors: no panorama name, a source leaving
+    the plate, 13.3% overlap, 5 px reprojection error,
+    seam difference 20, 2 px blend, failed job. BLOCKED."""
+    d = {"film": {"name": "dua-reel-v3"},
+         "panorama": {"name": "", "width": 1000,
+                      "height": 400},
+         "sources": [
+             {"name": "left", "x": 0, "y": 0,
+              "width": 600, "height": 400},
+             {"name": "right", "x": 520, "y": 0,
+              "width": 600, "height": 400}],
+         "seams": [{"between": ["left", "right"],
+                    "reproj_error_px": 5.0,
+                    "seam_diff": 20.0,
+                    "blend_width_px": 2}],
+         "measured": {"status": "failed"},
+         "accepted": []}
+    return {"plan": stitch_plan(d)}
+
+
+def warn_stitch():
+    """Two warnings, still ships: 21.9% overlap and a
+    seam difference of 6 — past the invisible lines, so
+    stitch_ready=False."""
+    d = _stitch_probe()
+    d["sources"] = [
+        {"name": "left", "x": 0, "y": 0,
+         "width": 700, "height": 400},
+        {"name": "right", "x": 560, "y": 0,
+         "width": 640, "height": 400}]
+    d["seams"] = [{"between": ["left", "right"],
+                   "reproj_error_px": 0.5,
+                   "seam_diff": 6.0,
+                   "blend_width_px": 64}]
+    return {"plan": stitch_plan(d)}
+
+
+def _draw_stitch_sheet(good, bad):
+    """Source placements on the plate, one checklist row
+    per guarantee, the coverage/overlap/seam facts, then
+    findings."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h),
+                      (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - measured seams, SHIPS"),
+             (bad, "BAD - 7 stitch errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = stitch_check(plan)
+        y = 44
+        pano = plan["panorama"]
+        d.text((ox + 16, y),
+               _replay_clip("film: %s, panorama: %s %sx%s"
+                            % (plan["film"]["name"]
+                               or "unnamed",
+                               pano["name"] or "unnamed",
+                               pano["width"], pano["height"]),
+                            62),
+               fill=(40, 40, 40))
+        y += 28
+        scale = (panel_w - 32) / max(pano["width"] or 1, 1)
+        plate_h = max(40, int((pano["height"] or 0) * scale))
+        d.rectangle([ox + 16, y, ox + panel_w - 16,
+                     y + plate_h], outline=(90, 90, 90))
+        colours = [(230, 126, 34), (46, 134, 171),
+                   (46, 160, 67), (190, 40, 40)]
+        for j, s in enumerate(plan["sources"]):
+            x0 = ox + 16 + int((s["x"] or 0) * scale)
+            x1 = ox + 16 + int(((s["x"] or 0)
+                                + (s["width"] or 0)) * scale)
+            d.rectangle([x0, y + 4 + j * 14,
+                         min(x1, ox + panel_w - 16),
+                         y + 16 + j * 14],
+                        fill=colours[j % len(colours)])
+            d.text((x0 + 4, y + 5 + j * 14),
+                   str(s["name"]), fill=(255, 255, 255))
+        y += plate_h + 12
+        for s in plan["seams"]:
+            d.text((ox + 16, y),
+                   _replay_clip(
+                       "seam %s reproj %s diff %s blend %s"
+                       % ("/".join(s["between"]),
+                          s["reproj_error_px"],
+                          round(s["seam_diff"], 3)
+                          if isinstance(s["seam_diff"],
+                                        (int, float))
+                          else s["seam_diff"],
+                          s["blend_width_px"]), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        y += 6
+        failed = {f["guarantee"]
+                  for f in result["findings"]}
+        for slug, text in STITCH_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        facts = result["facts"]
+        d.text((ox + 16, y),
+               _replay_clip("coverage %s, min overlap %s"
+                            % (facts["coverage"],
+                               facts["min_overlap"]), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               _replay_clip("worst reproj %s, worst seam "
+                            "diff %s, min blend %s"
+                            % (facts["worst_reproj_px"],
+                               facts["worst_seam_diff"],
+                               facts["min_blend_px"]), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "stitch_ready=%s" % result["stitch_ready"],
                fill=(40, 40, 40))
         y += 28
         for f in result["findings"]:
@@ -10948,6 +11158,64 @@ def main():
     pal_sheet_path = os.path.join(
         OUT_DIR, "film_palette_sheet.png")
     pal_sheet.save(pal_sheet_path)
+
+    # Section 55: the panorama stitch gate (stitching
+    # model) — three overlapping crops blended back into
+    # the plate, seam difference measured pixel by pixel,
+    # exact union coverage computed by the gate. Bad
+    # plants seven errors; warn thins the overlap and
+    # softens the seam.
+    sti_good = good_stitch()
+    sti_bad = bad_stitch()
+    sti_warn = warn_stitch()
+    print(stitch_text(sti_good["plan"]))
+    print()
+    print(stitch_text(sti_bad["plan"]))
+    print()
+    print(stitch_text(sti_warn["plan"]))
+    sti_good_result = stitch_check(sti_good["plan"])
+    assert sti_good_result["ok"] is True
+    assert sti_good_result["warnings"] == 0
+    assert sti_good_result["stitch_ready"] is True
+    assert sti_good_result["complete"] is True
+    assert sti_good_result["stitch_verified"] is True
+    assert (sti_good_result["coverage"]["total"],
+            sti_good_result["coverage"]["enforced"]) == (6, 6)
+    assert sti_good_result["facts"]["coverage"] == 1.0
+    sti_bad_result = stitch_check(sti_bad["plan"])
+    assert sti_bad_result["errors"] == 7
+    assert sti_bad_result["warnings"] == 0
+    assert sti_bad_result["stitch_ready"] is False
+    assert sti_bad_result["complete"] is False
+    sti_warn_result = stitch_check(sti_warn["plan"])
+    assert sti_warn_result["ok"] is True
+    assert sti_warn_result["warnings"] == 2
+    assert sti_warn_result["stitch_ready"] is False
+    assert sti_warn_result["complete"] is True
+    assert sti_warn_result["stitch_verified"] is False
+    sti_wired = check_report(board, layers, stitch=sti_good)
+    assert sti_wired["passed"] and sti_wired["errors"] == 0
+    sti_wired_bad = check_report(board, layers,
+                                 stitch=sti_bad)
+    assert not sti_wired_bad["passed"] \
+        and sti_wired_bad["errors"] == 7
+    assert all(f["rule"] == "stitch"
+               for f in sti_wired_bad["findings"])
+    sti_reports = {
+        "good": stitch_report(sti_good["plan"]),
+        "bad": stitch_report(sti_bad["plan"]),
+        "warn": stitch_report(sti_warn["plan"]),
+    }
+    sti_report_path = os.path.join(
+        OUT_DIR, "film_stitch_report.json")
+    with open(sti_report_path, "w", encoding="utf-8") as fh:
+        json.dump(sti_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("stitch report:", sti_report_path)
+    sti_sheet = _draw_stitch_sheet(sti_good, sti_bad)
+    sti_sheet_path = os.path.join(
+        OUT_DIR, "film_stitch_sheet.png")
+    sti_sheet.save(sti_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

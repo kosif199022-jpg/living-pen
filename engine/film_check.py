@@ -505,6 +505,25 @@ __all__ = [
     "PALETTE_SPREAD_WARN",
     "PALETTE_MEASURED_WARN",
     "PALETTE_MEASURED_MAX",
+    # panorama stitch gate (stitching model, 2026-12-10).
+    "stitch_plan",
+    "stitch_check",
+    "stitch_report",
+    "stitch_text",
+    "stitch_coverage",
+    "stitch_coverage_fraction",
+    "STITCH_GUARANTEES",
+    "STITCH_STATUSES",
+    "STITCH_MIN_SOURCES",
+    "STITCH_OVERLAP_MIN",
+    "STITCH_OVERLAP_WARN",
+    "STITCH_REPROJ_WARN_PX",
+    "STITCH_REPROJ_MAX_PX",
+    "STITCH_SEAM_DIFF_WARN",
+    "STITCH_SEAM_DIFF_MAX",
+    "STITCH_BLEND_MIN_PX",
+    "STITCH_BLEND_WARN_PX",
+    "STITCH_COVERAGE_MIN",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -13859,6 +13878,522 @@ def palette_coverage():
                  "/ critic call"}]}
 
 
+# --- panorama stitch gate (stitching model, from scratch) -------
+# A stitched panorama plate is shippable only when it proves
+# itself: film and panorama declared with real geometry; at
+# least two uniquely named sources placed inside the plate;
+# consecutive sources overlap enough to align (under 15% of
+# the narrower source blocks, under 25% warns); every seam
+# carries a measured reprojection error (past 1 px warns,
+# past 3 px blocks) and a measured seam difference (past 4
+# warns, past 12 blocks) with a real blend width (under 4 px
+# blocks, under 16 px warns); the placed sources actually
+# cover the plate (union area computed by the gate itself,
+# uncovered pixels block); and the job completed.
+# OpenStitching/stitching's panorama + seam-QA idea, as a
+# contract: model + contract only, no code copied (Apache-2.0,
+# STUDIED 372). Distinct from the tiled-upscale gate (tiles of
+# one frame) and film_camera moves: this gate judges several
+# source frames placed into one plate and the seams between
+# them.
+STITCH_GUARANTEES = (
+    ("declared", "the film and panorama are declared"),
+    ("sources", "2+ named sources placed inside the plate"),
+    ("overlap", "consecutive sources overlap enough to align"),
+    ("alignment", "seam reprojection error is measured, small"),
+    ("seams", "seam difference measured, blend width real"),
+    ("output", "sources cover the plate, job completed"),
+)
+
+STITCH_STATUSES = ("completed", "failed")
+STITCH_MIN_SOURCES = 2
+STITCH_OVERLAP_MIN = 0.15
+STITCH_OVERLAP_WARN = 0.25
+STITCH_REPROJ_WARN_PX = 1.0
+STITCH_REPROJ_MAX_PX = 3.0
+STITCH_SEAM_DIFF_WARN = 4.0
+STITCH_SEAM_DIFF_MAX = 12.0
+STITCH_BLEND_MIN_PX = 4
+STITCH_BLEND_WARN_PX = 16
+STITCH_COVERAGE_MIN = 0.999
+
+
+def _stitch_num(value):
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _stitch_sources(d):
+    sources = d.get("sources") if isinstance(d, dict) else None
+    if not isinstance(sources, list):
+        return []
+    return [s if isinstance(s, dict) else {} for s in sources]
+
+
+def _stitch_seams(d):
+    seams = d.get("seams") if isinstance(d, dict) else None
+    if not isinstance(seams, list):
+        return []
+    return [s if isinstance(s, dict) else {} for s in seams]
+
+
+def stitch_coverage_fraction(sources, width, height):
+    """Exact union-area fraction of placed source rectangles
+    clipped to a ``width`` x ``height`` plate, by coordinate
+    compression. Raises ValueError on a bad plate size."""
+    if not width or not height or width <= 0 or height <= 0:
+        raise ValueError("plate width/height must be positive")
+    rects = []
+    for s in sources or []:
+        if not isinstance(s, dict):
+            continue
+        vals = [_stitch_num(s.get(k))
+                for k in ("x", "y", "width", "height")]
+        if any(v is None for v in vals):
+            continue
+        x, y, w, h = vals
+        x0, y0 = max(0.0, x), max(0.0, y)
+        x1 = min(float(width), x + w)
+        y1 = min(float(height), y + h)
+        if x1 > x0 and y1 > y0:
+            rects.append((x0, y0, x1, y1))
+    if not rects:
+        return 0.0
+    xs = sorted({r[0] for r in rects} | {r[2] for r in rects})
+    covered = 0.0
+    for i in range(len(xs) - 1):
+        spans = sorted((r[1], r[3]) for r in rects
+                       if r[0] <= xs[i] and r[2] >= xs[i + 1])
+        merged, cur0, cur1 = 0.0, None, None
+        for y0, y1 in spans:
+            if cur0 is None:
+                cur0, cur1 = y0, y1
+            elif y0 <= cur1:
+                cur1 = max(cur1, y1)
+            else:
+                merged += cur1 - cur0
+                cur0, cur1 = y0, y1
+        if cur0 is not None:
+            merged += cur1 - cur0
+        covered += (xs[i + 1] - xs[i]) * merged
+    return covered / (float(width) * float(height))
+
+
+def _stitch_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    pano = d.get("panorama") \
+        if isinstance(d.get("panorama"), dict) else {}
+    measured = d.get("measured") \
+        if isinstance(d.get("measured"), dict) else {}
+    film_ok = bool(str(film.get("name", "") or "").strip())
+    if not film_ok:
+        add("stitch-no-film", "error",
+            "no film name is declared",
+            "name the film this plate belongs to", "declared")
+    name_ok = bool(str(pano.get("name", "") or "").strip())
+    if not name_ok:
+        add("stitch-no-name", "error",
+            "no panorama name is declared",
+            "name the plate so shots can cite it", "declared")
+    pw = _stitch_num(pano.get("width"))
+    ph = _stitch_num(pano.get("height"))
+    geom_ok = bool(pw and ph and pw > 0 and ph > 0)
+    if not geom_ok:
+        add("stitch-bad-geometry", "error",
+            "panorama geometry %sx%s is not positive"
+            % (pano.get("width"), pano.get("height")),
+            "declare the plate width and height in pixels",
+            "declared")
+    sources = _stitch_sources(d)
+    names = [str(s.get("name", "") or "").strip()
+             for s in sources]
+    count_ok = len(sources) >= STITCH_MIN_SOURCES
+    if not count_ok:
+        add("stitch-source-count", "error",
+            "%d source(s), a stitch needs at least %d"
+            % (len(sources), STITCH_MIN_SOURCES),
+            "place at least two source frames", "sources")
+    names_ok = bool(sources) and all(names) \
+        and len(set(names)) == len(names)
+    if sources and not names_ok:
+        add("stitch-source-names", "error",
+            "source names are missing or duplicated: %s"
+            % (names,),
+            "give every source one unique name", "sources")
+    placed = []
+    inside_ok = bool(sources)
+    for s, name in zip(sources, names):
+        vals = [_stitch_num(s.get(k))
+                for k in ("x", "y", "width", "height")]
+        if any(v is None for v in vals) \
+                or vals[2] <= 0 or vals[3] <= 0:
+            inside_ok = False
+            add("stitch-source-geometry", "error",
+                "source %s has no positive placed geometry"
+                % (name or "?",),
+                "declare x, y, width, height per source",
+                "sources")
+            continue
+        placed.append((name, vals))
+        if geom_ok and (vals[0] < 0 or vals[1] < 0
+                        or vals[0] + vals[2] > pw
+                        or vals[1] + vals[3] > ph):
+            inside_ok = False
+            add("stitch-source-outside", "error",
+                "source %s at (%g,%g) %gx%g leaves the "
+                "%gx%g plate" % (name, vals[0], vals[1],
+                                 vals[2], vals[3], pw, ph),
+                "crop or re-place it inside the plate",
+                "sources")
+    ordered = sorted(placed, key=lambda item: item[1][0])
+    overlaps = []
+    overlap_ok = len(ordered) >= 2
+    for (n1, a), (n2, b) in zip(ordered, ordered[1:]):
+        ow = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+        oh = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+        frac = (ow / min(a[2], b[2])) if ow > 0 and oh > 0 \
+            else 0.0
+        overlaps.append((frac, n1, n2))
+        if frac < STITCH_OVERLAP_MIN:
+            overlap_ok = False
+            add("stitch-overlap-too-small", "error",
+                "%s/%s overlap %.1f%% of the narrower "
+                "source, under %.0f%%: nothing to align on"
+                % (n1, n2, frac * 100,
+                   STITCH_OVERLAP_MIN * 100),
+                "shoot or place with more overlap", "overlap")
+        elif frac < STITCH_OVERLAP_WARN:
+            overlap_ok = False
+            add("stitch-overlap-thin", "warning",
+                "%s/%s overlap only %.1f%%"
+                % (n1, n2, frac * 100),
+                "%.0f%% or more aligns reliably"
+                % (STITCH_OVERLAP_WARN * 100,), "overlap")
+    seams = _stitch_seams(d)
+    seam_pairs = [tuple(s.get("between") or ())
+                  for s in seams]
+    expected = [(a[0], b[0])
+                for a, b in zip(ordered, ordered[1:])]
+    seams_declared = bool(expected) and all(
+        pair in seam_pairs or pair[::-1] in seam_pairs
+        for pair in expected)
+    if expected and not seams_declared:
+        add("stitch-seams-missing", "error",
+            "seams %s do not cover consecutive pairs %s"
+            % (seam_pairs, expected),
+            "measure every consecutive seam", "alignment")
+    worst_reproj = None
+    worst_diff = None
+    min_blend = None
+    align_ok = seams_declared
+    seam_ok = seams_declared
+    for s in seams:
+        pair = "/".join(str(p) for p in (s.get("between")
+                                         or ("?", "?")))
+        reproj = _stitch_num(s.get("reproj_error_px"))
+        diff = _stitch_num(s.get("seam_diff"))
+        blend = _stitch_num(s.get("blend_width_px"))
+        if reproj is None or reproj < 0:
+            align_ok = False
+            add("stitch-reproj-unmeasured", "error",
+                "seam %s has no measured reprojection error"
+                % pair,
+                "measure alignment, do not assume it",
+                "alignment")
+        else:
+            worst_reproj = reproj if worst_reproj is None \
+                else max(worst_reproj, reproj)
+            if reproj > STITCH_REPROJ_MAX_PX:
+                align_ok = False
+                add("stitch-reproj-high", "error",
+                    "seam %s reprojection error %.2f px, "
+                    "past %.1f: doubled edges"
+                    % (pair, reproj, STITCH_REPROJ_MAX_PX),
+                    "re-align this pair", "alignment")
+            elif reproj > STITCH_REPROJ_WARN_PX:
+                align_ok = False
+                add("stitch-reproj-soft", "warning",
+                    "seam %s reprojection error %.2f px"
+                    % (pair, reproj),
+                    "%.1f px or less reads as one frame"
+                    % STITCH_REPROJ_WARN_PX, "alignment")
+        if diff is None or diff < 0:
+            seam_ok = False
+            add("stitch-seam-unmeasured", "error",
+                "seam %s has no measured seam difference"
+                % pair,
+                "measure the blend band against the sources",
+                "seams")
+        else:
+            worst_diff = diff if worst_diff is None \
+                else max(worst_diff, diff)
+            if diff > STITCH_SEAM_DIFF_MAX:
+                seam_ok = False
+                add("stitch-seam-visible", "error",
+                    "seam %s difference %.1f, past %.0f: "
+                    "the join shows" % (pair, diff,
+                                        STITCH_SEAM_DIFF_MAX),
+                    "match exposure or widen the blend",
+                    "seams")
+            elif diff > STITCH_SEAM_DIFF_WARN:
+                seam_ok = False
+                add("stitch-seam-soft", "warning",
+                    "seam %s difference %.1f" % (pair, diff),
+                    "%.0f or less disappears"
+                    % STITCH_SEAM_DIFF_WARN, "seams")
+        if blend is None or blend < STITCH_BLEND_MIN_PX:
+            seam_ok = False
+            add("stitch-blend-too-narrow", "error",
+                "seam %s blend width %s px, under %d: a "
+                "hard cut" % (pair, s.get("blend_width_px"),
+                              STITCH_BLEND_MIN_PX),
+                "blend across at least %d px"
+                % STITCH_BLEND_WARN_PX, "seams")
+        else:
+            min_blend = blend if min_blend is None \
+                else min(min_blend, blend)
+            if blend < STITCH_BLEND_WARN_PX:
+                seam_ok = False
+                add("stitch-blend-narrow", "warning",
+                    "seam %s blend width %g px"
+                    % (pair, blend),
+                    "%d px or more hides the join"
+                    % STITCH_BLEND_WARN_PX, "seams")
+    coverage = None
+    coverage_ok = False
+    if geom_ok and placed:
+        coverage = stitch_coverage_fraction(sources, pw, ph)
+        coverage_ok = coverage >= STITCH_COVERAGE_MIN
+        if not coverage_ok:
+            add("stitch-uncovered", "error",
+                "sources cover %.2f%% of the plate: %d "
+                "uncovered pixel(s)"
+                % (coverage * 100,
+                   round((1 - coverage) * pw * ph)),
+                "place sources over the whole plate",
+                "output")
+    status = measured.get("status")
+    status_ok = status == "completed"
+    if status not in STITCH_STATUSES:
+        add("stitch-status-unknown", "error",
+            "job status %r is not one of %s"
+            % (status, STITCH_STATUSES),
+            "report completed or failed honestly", "output")
+    elif not status_ok:
+        add("stitch-job-failed", "error",
+            "the stitch job failed",
+            "fix the failure before shipping the plate",
+            "output")
+    complete = bool(film_ok and name_ok and geom_ok
+                    and count_ok and names_ok and inside_ok
+                    and seams_declared and status_ok)
+    verified = bool(overlap_ok and align_ok and seam_ok
+                    and coverage_ok)
+    facts = {"coverage": coverage,
+             "min_overlap": min(overlaps) if overlaps else None,
+             "worst_reproj_px": worst_reproj,
+             "worst_seam_diff": worst_diff,
+             "min_blend_px": min_blend}
+    return findings, complete, verified, facts
+
+
+def _stitch_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("stitch-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code "
+                "and a reason")
+        elif code not in raw_codes:
+            add("stitch-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "stitch" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _stitch_evaluate(d):
+    raw, complete, verified, facts = _stitch_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _stitch_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _stitch_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("stitch must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    pano = d.get("panorama") \
+        if isinstance(d.get("panorama"), dict) else {}
+    measured = d.get("measured") \
+        if isinstance(d.get("measured"), dict) else {}
+    sources = [{"name": s.get("name"), "x": s.get("x"),
+                "y": s.get("y"), "width": s.get("width"),
+                "height": s.get("height")}
+               for s in _stitch_sources(d)]
+    seams = [{"between": list(s.get("between") or ()),
+              "reproj_error_px": s.get("reproj_error_px"),
+              "seam_diff": s.get("seam_diff"),
+              "blend_width_px": s.get("blend_width_px")}
+             for s in _stitch_seams(d)]
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "panorama": {"name": pano.get("name"),
+                         "width": pano.get("width"),
+                         "height": pano.get("height")},
+            "sources": sources, "seams": seams,
+            "measured": {"status": measured.get("status")},
+            "accepted": accepted}
+
+
+def stitch_plan(d):
+    """Plan the panorama stitch gate for one plate
+    (stitching model: panorama + seam QA — model + contract
+    only, no code copied).
+
+    ``d`` is a dict: {"film": {"name"}, "panorama": {"name",
+    "width", "height"}, "sources": [{"name", "x", "y",
+    "width", "height"}], "seams": [{"between": [a, b],
+    "reproj_error_px", "seam_diff", "blend_width_px"}],
+    "measured": {"status"}, "accepted": [{"code",
+    "reason"}]}. Consecutive sources (sorted by x) must
+    overlap at least 15% of the narrower source (under 25%
+    warns); every consecutive pair needs a measured seam:
+    reprojection error at most 3 px (past 1 warns), seam
+    difference at most 12 (past 4 warns), blend at least
+    4 px (under 16 warns). The gate computes the exact
+    union coverage of the placed sources itself; uncovered
+    plate blocks. ``stitch_ready`` needs zero errors AND
+    completeness AND verification (overlap, alignment,
+    seams and coverage all past their warn lines).
+
+    The demo's seam difference is measured off a real
+    blend of overlapping crops of a synthesised plate.
+    """
+    normalised = _stitch_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _stitch_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "stitch", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "stitch_ready": errors == 0 and complete and verified,
+        "complete": complete, "stitch_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def stitch_check(plan):
+    """Validate a :func:`stitch_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "stitch":
+        raise ValueError("not a stitch_plan dict")
+    findings, waived, complete, verified, facts = \
+        _stitch_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "stitch_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "stitch_verified": verified, "facts": facts,
+            "coverage": stitch_coverage()}
+
+
+def stitch_report(plan):
+    """Gate result + per-code counts for one stitch."""
+    result = stitch_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = stitch_text(plan)
+    return result
+
+
+def stitch_text(plan):
+    """One-line summary + one line per finding."""
+    result = stitch_check(plan)
+    lines = ["stitch: %d error(s), %d warning(s), "
+             "stitch_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["stitch_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def stitch_coverage():
+    """The six stitch guarantees, all enforced, plus the
+    honest pipeline coverage behind them: the gate computes
+    overlap and exact union coverage from the placed
+    geometry itself and judges the measured seam errors.
+    It does not detect features, estimate homographies or
+    blend pixels — that is the stitcher's job."""
+    return {"total": len(STITCH_GUARANTEES),
+            "enforced": len(STITCH_GUARANTEES),
+            "guarantees": [g[0] for g in STITCH_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and panorama declared"},
+                {"stage": "sources", "status": "covered",
+                 "note": "2+ named sources inside the plate"},
+                {"stage": "overlap", "status": "covered",
+                 "note": "consecutive overlap computed"},
+                {"stage": "alignment", "status": "covered",
+                 "note": "reprojection error judged"},
+                {"stage": "seams", "status": "covered",
+                 "note": "seam difference + blend width judged"},
+                {"stage": "output", "status": "covered",
+                 "note": "exact union coverage + job status"},
+                {"stage": "align", "status": "new",
+                 "note": "feature matching / homography is "
+                 "the stitcher's job"},
+                {"stage": "blend", "status": "new",
+                 "note": "pixel blending is the stitcher's "
+                 "job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -13896,7 +14431,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      word_alignment=None,
                      loudnorm_job=None,
                      tiled_upscale=None,
-                     palette=None):
+                     palette=None,
+                     stitch=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -14384,6 +14920,13 @@ def check_storyboard(board, layers=(), shot_tests=None,
     and measured frame shares match the declared palette
     — ``palette_ready`` is true only when there are no
     errors AND the palette is complete AND verified.
+    ``stitch`` is a dict with a ``plan`` (a
+    :func:`stitch_plan` dict); when given, the panorama
+    stitch gate applies: sources placed inside the plate
+    with real overlap, measured seam reprojection and
+    difference, exact union coverage — ``stitch_ready``
+    is true only when there are no errors AND the stitch
+    is complete AND verified.
     Returns a list of :class:`Finding`.
     """
     times = _shot_times(board)
@@ -14994,6 +15537,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if stitch is not None:
+        bundle = stitch
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "stitch must be a dict with a plan")
+        for finding in stitch_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "stitch", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -15036,7 +15591,8 @@ def check_report(board, layers=(), shot_tests=None,
                  word_alignment=None,
                  loudnorm_job=None,
                  tiled_upscale=None,
-                 palette=None) -> dict:
+                 palette=None,
+                 stitch=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -15094,7 +15650,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 word_alignment=word_alignment,
                                 loudnorm_job=loudnorm_job,
                                 tiled_upscale=tiled_upscale,
-                                palette=palette)
+                                palette=palette,
+                                stitch=stitch)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
