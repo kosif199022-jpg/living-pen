@@ -113,6 +113,11 @@ Rules (all pure Python, no rendering needed)
                       a converter passed off as the wrong
                       dialect (MSA/Egyptian), or a word
                       rate/duration off target.
+``handtime``         a retime merge breaks the never-
+                      overwrite contract: a hand-timed word
+                      changed, auto timing applied to a hand
+                      word, overlap/order broken, or an auto
+                      word squeezed by a hand block.
 ``shot_frame_contract`` a shot's ``frame(t)`` breaks its contract:
                       a probe frame is not a uint8 RGB array, is not
                       the shot's declared geometry, or draws a
@@ -817,6 +822,18 @@ __all__ = [
     "PHONEME_DIALECTS",
     "PHONEME_VOCAL_MIN",
     "PHONEME_VOCAL_WARN",
+    # Handtime never-overwrite gate (2026-12-10).
+    "caption_doc_retime",
+    "handtime_plan",
+    "handtime_check",
+    "handtime_report",
+    "handtime_text",
+    "handtime_coverage",
+    "HANDTIME_GUARANTEES",
+    "HANDTIME_STATUSES",
+    "HANDTIME_MIN_DURATION_S",
+    "HANDTIME_HAND_SHARE_WARN",
+    "HANDTIME_TRIMS_WARN",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -25803,6 +25820,676 @@ def phoneme_coverage():
                  "note": "track re-derived, sha pinned"}]}
 
 
+# --- Handtime never-overwrite gate (lyricseditor model) ---
+# Re-running ASR/alignment on a dua/lyric caption document
+# must never destroy the words a human already timed by
+# hand: caption_doc_retime merges fresh auto timings into a
+# caption_doc where hand words (declared hand_ids, and/or
+# words stamped "hand": True in the document) keep their
+# text/start/end byte-identical -- the auto timing for a
+# hand word is recorded in the audit as ignored, never
+# applied. Auto timings apply only to non-hand words,
+# matched by stable id (dicts with "id"; partial coverage
+# allowed, untouched words keep their timing) or by order
+# (tuples/id-less dicts, exactly one per word); mixing the
+# two, unknown ids and duplicate ids raise. Overlap at a
+# hand/auto boundary is resolved by trimming ONLY the auto
+# edge; an auto word squeezed below the minimum duration
+# (or swallowed whole by a hand block) is a reported
+# conflict that keeps its original timing -- never silently
+# mangled, never moving a hand block -- and the gate blocks
+# shipping until a human resolves it. Timing-only merge:
+# caption text is the author's and is never rewritten by
+# the auto pass (a differing auto word is audited).
+# lyricseditor (MIT per listing, STUDIED 617)
+# never-overwrite-hand-timing contract as executable code:
+# model only, no code copied, written from scratch.
+HANDTIME_GUARANTEES = (
+    ("declared", "film, auto source, hand words declared"),
+    ("hand_kept", "hand text/start/end byte-identical"),
+    ("retimed", "auto timings applied to non-hand only"),
+    ("edges", "auto edges trimmed, order/overlap clean"),
+    ("conflicts", "no auto word squeezed or swallowed"),
+    ("output", "merge re-derived, sha256 pinned, done"),
+)
+HANDTIME_STATUSES = ("completed", "failed")
+HANDTIME_MIN_DURATION_S = 0.10
+HANDTIME_HAND_SHARE_WARN = 0.50
+HANDTIME_TRIMS_WARN = 4
+
+
+def caption_doc_retime(doc, auto_timings, hand_ids=(),
+                       min_duration_s=
+                       HANDTIME_MIN_DURATION_S):
+    """Merge fresh auto timings, never overwriting hand words.
+
+    *doc* is a caption_doc (see caption_doc_build);
+    *auto_timings* is either dicts with stable ``id`` (plus
+    ``start_s``/``end_s``, optional ``word``) matched by id,
+    or ``(word, start_s, end_s)`` tuples / id-less dicts
+    matched by order (exactly one per word). Hand words are
+    *hand_ids* plus any word stamped ``"hand": True`` in
+    the document; the merged document stamps them so the
+    next retime protects them without redeclaring. Returns
+    ``{"status", "doc", "audit", "conflicts", "hand_ids",
+    counts..., "sha256", "hand_sha256"}``; the audit names
+    every word kept-hand / retimed / trimmed-edge /
+    unchanged / conflict with before/auto/after timings.
+    The input document is never mutated."""
+    import copy as _copy
+    import hashlib as _hashlib
+    import json as _json
+    if not isinstance(doc, dict) \
+            or doc.get("kind") != "caption_doc":
+        raise ValueError("not a caption_doc document")
+    words = doc.get("words")
+    if not isinstance(words, list) or not words:
+        raise ValueError("caption document needs >=1 word")
+    min_duration_s = float(min_duration_s)
+    if not 0 < min_duration_s <= 1.0:
+        raise ValueError(
+            "min_duration_s must be within (0, 1.0]")
+    ids = []
+    for w in words:
+        if not isinstance(w, dict) or not w.get("id") \
+                or not str(w.get("word", "") or "").strip():
+            raise ValueError(
+                "every word needs an id and text")
+        start = float(w["start_s"])
+        end = float(w["end_s"])
+        if start < 0 or end <= start:
+            raise ValueError(
+                "word %r has bad timing" % (w["id"],))
+        if ids and start < float(words[len(ids) - 1]
+                                 ["end_s"]):
+            raise ValueError(
+                "document words must be ordered, "
+                "non-overlapping")
+        ids.append(w["id"])
+    if len(set(ids)) != len(ids):
+        raise ValueError("duplicate word ids in document")
+    declared = list(hand_ids or ())
+    if len(set(declared)) != len(declared):
+        raise ValueError("duplicate hand word id")
+    for wid in declared:
+        if wid not in ids:
+            raise ValueError(
+                "unknown hand word id %r" % (wid,))
+    hand = {w["id"] for w in words if w.get("hand") is True}
+    hand.update(declared)
+    hand_ids_out = [wid for wid in ids if wid in hand]
+    items = list(auto_timings or [])
+    parsed = []
+    for item in items:
+        if isinstance(item, dict):
+            parsed.append({
+                "id": item.get("id"),
+                "word": (str(item["word"]).strip()
+                         if item.get("word") else None),
+                "start_s": float(item["start_s"]),
+                "end_s": float(item["end_s"])})
+        else:
+            word, start, end = item
+            parsed.append({
+                "id": None,
+                "word": str(word).strip() or None,
+                "start_s": float(start),
+                "end_s": float(end)})
+    for p in parsed:
+        if p["start_s"] < 0 or p["end_s"] <= p["start_s"]:
+            raise ValueError(
+                "auto timings need 0<=start<end")
+        p["start_s"] = _wordcaps_round(p["start_s"])
+        p["end_s"] = _wordcaps_round(p["end_s"])
+    with_id = [p for p in parsed if p["id"] is not None]
+    if with_id and len(with_id) != len(parsed):
+        raise ValueError(
+            "auto timings mix id and order matching")
+    auto = {}
+    if with_id:
+        for p in parsed:
+            if p["id"] not in ids:
+                raise ValueError(
+                    "unknown auto word id %r" % (p["id"],))
+            if p["id"] in auto:
+                raise ValueError(
+                    "duplicate auto timing for %r"
+                    % (p["id"],))
+            auto[p["id"]] = p
+    elif parsed:
+        if len(parsed) != len(words):
+            raise ValueError(
+                "order-matched auto timings need exactly "
+                "one per word (%d given, %d words)"
+                % (len(parsed), len(words)))
+        auto = {w["id"]: p
+                for w, p in zip(words, parsed)}
+    # Resolve: hand words (and, as they are found, conflict
+    # words keeping their original timing) are anchors; auto
+    # words are clamped between neighbouring anchors, edge
+    # only. A word clamped below the minimum becomes a
+    # conflict anchor and resolution restarts, so the merged
+    # document stays ordered and overlap-free.
+    original = {w["id"]: (float(w["start_s"]),
+                           float(w["end_s"]))
+                for w in words}
+    anchors = set(hand)
+    anchors.update(w["id"] for w in words
+                   if w["id"] not in auto
+                   and w["id"] not in hand)
+    conflicts = []
+    final = {}
+    trimmed = set()
+    while True:
+        final = {}
+        trimmed = set()
+        prev_end = 0.0
+        squeezed = None
+        for i, w in enumerate(words):
+            wid = w["id"]
+            if wid in anchors:
+                final[wid] = original[wid]
+                prev_end = original[wid][1]
+                continue
+            upper = None
+            for later in words[i + 1:]:
+                if later["id"] in anchors:
+                    upper = original[later["id"]][0]
+                    break
+            cand = auto[wid]
+            start = max(cand["start_s"], prev_end)
+            end = cand["end_s"] if upper is None \
+                else min(cand["end_s"], upper)
+            start = _wordcaps_round(start)
+            end = _wordcaps_round(end)
+            if end - start < min_duration_s - 1e-9:
+                squeezed = wid
+                break
+            if (start, end) != (cand["start_s"],
+                                cand["end_s"]):
+                trimmed.add(wid)
+            final[wid] = (start, end)
+            prev_end = end
+        if squeezed is None:
+            break
+        cand = auto[squeezed]
+        conflicts.append({
+            "id": squeezed,
+            "auto_start_s": cand["start_s"],
+            "auto_end_s": cand["end_s"],
+            "kept_start_s": original[squeezed][0],
+            "kept_end_s": original[squeezed][1],
+            "min_duration_s": min_duration_s,
+            "reason": "auto timing squeezed below %.2fs "
+                      "by neighbouring hand/kept words; "
+                      "original timing kept"
+                      % min_duration_s})
+        anchors.add(squeezed)
+    conflict_ids = {c["id"] for c in conflicts}
+    new = _copy.deepcopy(doc)
+    audit = []
+    counts = {"kept_hand": 0, "retimed": 0, "trimmed": 0,
+              "unchanged": 0, "conflicts": len(conflicts)}
+    for w in new["words"]:
+        wid = w["id"]
+        before = {"start_s": original[wid][0],
+                  "end_s": original[wid][1]}
+        cand = auto.get(wid)
+        auto_view = ({"start_s": cand["start_s"],
+                      "end_s": cand["end_s"]}
+                     if cand else None)
+        start, end = final[wid]
+        if wid in hand:
+            action = "kept-hand"
+            counts["kept_hand"] += 1
+            w["hand"] = True
+        elif wid in conflict_ids:
+            action = "conflict"
+        elif wid in trimmed:
+            action = "trimmed-edge"
+            counts["trimmed"] += 1
+        elif cand is not None and (start, end) != (
+                original[wid][0], original[wid][1]):
+            action = "retimed"
+            counts["retimed"] += 1
+        else:
+            action = "unchanged"
+            counts["unchanged"] += 1
+        w["start_s"] = _wordcaps_round(start)
+        w["end_s"] = _wordcaps_round(end)
+        entry = {"id": wid, "action": action,
+                 "hand": wid in hand,
+                 "before": before, "auto": auto_view,
+                 "after": {"start_s": w["start_s"],
+                           "end_s": w["end_s"]},
+                 "trimmed_s": _wordcaps_round(
+                     (cand["end_s"] - cand["start_s"])
+                     - (end - start))
+                 if wid in trimmed else 0.0}
+        if cand is not None and cand["word"] \
+                and cand["word"] != w["word"]:
+            entry["auto_word"] = cand["word"]
+            entry["text_kept"] = w["word"]
+        if wid in hand and cand is not None and (
+                cand["start_s"], cand["end_s"]) != (
+                original[wid][0], original[wid][1]):
+            entry["auto_ignored"] = True
+        audit.append(entry)
+    hand_blocks = [{"id": w["id"], "word": w["word"],
+                    "start_s": w["start_s"],
+                    "end_s": w["end_s"]}
+                   for w in new["words"]
+                   if w["id"] in hand]
+    canonical = _json.dumps(
+        {"doc": new, "audit": audit,
+         "conflicts": conflicts,
+         "hand_ids": hand_ids_out},
+        ensure_ascii=False, sort_keys=True)
+    return {"status": "completed",
+            "doc": new, "audit": audit,
+            "conflicts": conflicts,
+            "hand_ids": hand_ids_out,
+            "word_count": len(words),
+            "hand_count": len(hand_ids_out),
+            "hand_share": round(
+                len(hand_ids_out) / len(words), 6),
+            "kept_hand_count": counts["kept_hand"],
+            "retimed_count": counts["retimed"],
+            "trimmed_count": counts["trimmed"],
+            "unchanged_count": counts["unchanged"],
+            "conflict_count": counts["conflicts"],
+            "min_duration_s": min_duration_s,
+            "hand_sha256": _hashlib.sha256(_json.dumps(
+                hand_blocks, ensure_ascii=False,
+                sort_keys=True).encode("utf-8")).hexdigest(),
+            "sha256": _hashlib.sha256(
+                canonical.encode("utf-8")).hexdigest()}
+
+
+def _handtime_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else {}
+    source = source if isinstance(source, dict) else {}
+    measured = d.get("measured") if isinstance(d, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    doc = source.get("doc")
+    doc = doc if isinstance(doc, dict) else {}
+    declared_hand = source.get("hand_ids") or []
+    marked_hand = [w.get("id") for w in doc.get("words", [])
+                   if isinstance(w, dict)
+                   and w.get("hand") is True]
+    complete = True
+    if not str(film.get("name", "") or "").strip():
+        add("handtime-film-undeclared", "error",
+            "film name not declared", "declare film.name",
+            "declared")
+        complete = False
+    if not str(source.get("timings", "") or "").strip():
+        add("handtime-source-undeclared", "error",
+            "auto timing source not declared",
+            "declare source.timings", "declared")
+        complete = False
+    if not declared_hand and not marked_hand:
+        add("handtime-no-hand-words", "error",
+            "no hand-timed words declared or stamped",
+            "declare source.hand_ids", "declared")
+        complete = False
+    expected = None
+    try:
+        expected = caption_doc_retime(
+            doc, source.get("auto_timings") or [],
+            hand_ids=declared_hand,
+            min_duration_s=source.get(
+                "min_duration_s", HANDTIME_MIN_DURATION_S))
+    except (ValueError, TypeError, KeyError) as exc:
+        add("handtime-merge-bad", "error",
+            "declared document/auto timings do not merge: "
+            "%s" % (exc,),
+            "declare a valid doc and auto timings",
+            "declared")
+        complete = False
+    facts = {
+        "word_count": expected["word_count"]
+        if expected else 0,
+        "hand_ids": expected["hand_ids"] if expected else [],
+        "hand_count": expected["hand_count"]
+        if expected else 0,
+        "hand_share": expected["hand_share"]
+        if expected else None,
+        "retimed_count": expected["retimed_count"]
+        if expected else 0,
+        "trimmed_count": expected["trimmed_count"]
+        if expected else 0,
+        "conflict_count": expected["conflict_count"]
+        if expected else 0,
+        "sha256": measured.get("sha256")}
+    if expected is not None:
+        hand = set(expected["hand_ids"])
+        before = {w["id"]: w for w in doc.get("words", [])
+                  if isinstance(w, dict)}
+        shipped_doc = measured.get("doc")
+        shipped_doc = shipped_doc if isinstance(
+            shipped_doc, dict) else {}
+        shipped = shipped_doc.get("words")
+        shipped = shipped if isinstance(shipped, list) \
+            else []
+        changed_hand = []
+        for w in shipped:
+            if not isinstance(w, dict) \
+                    or w.get("id") not in hand:
+                continue
+            orig = before.get(w["id"], {})
+            if (w.get("word"), w.get("start_s"),
+                    w.get("end_s")) != (
+                    orig.get("word"), orig.get("start_s"),
+                    orig.get("end_s")):
+                changed_hand.append(w["id"])
+        shipped_ids = [w.get("id") for w in shipped
+                       if isinstance(w, dict)]
+        if hand - set(shipped_ids):
+            changed_hand.extend(
+                sorted(hand - set(shipped_ids)))
+        if changed_hand:
+            add("handtime-hand-changed", "error",
+                "hand word(s) %s changed text/start/end"
+                % ", ".join(changed_hand),
+                "hand timing is never overwritten",
+                "hand_kept")
+        audit = measured.get("audit")
+        audit = audit if isinstance(audit, list) else []
+        retimed_hand = [a.get("id") for a in audit
+                        if isinstance(a, dict)
+                        and a.get("id") in hand
+                        and (a.get("action") != "kept-hand"
+                             or a.get("after")
+                             != a.get("before"))]
+        if retimed_hand:
+            add("handtime-hand-retimed", "error",
+                "auto timing applied to hand word(s) %s"
+                % ", ".join(retimed_hand),
+                "audit hand words as kept-hand only",
+                "hand_kept")
+        if audit != expected["audit"]:
+            add("handtime-audit-bad", "error",
+                "audit is not the re-derived merge audit",
+                "ship caption_doc_retime(...) verbatim",
+                "retimed")
+        if shipped_ids != [w["id"]
+                           for w in doc.get("words", [])]:
+            add("handtime-order-broken", "error",
+                "shipped word order/ids differ from the "
+                "declared document",
+                "retiming never reorders words", "edges")
+        overlap = 0
+        prev_end = None
+        for w in shipped:
+            if not isinstance(w, dict):
+                overlap += 1
+                continue
+            try:
+                start = float(w["start_s"])
+                end = float(w["end_s"])
+            except (KeyError, TypeError, ValueError):
+                overlap += 1
+                continue
+            if end <= start or (prev_end is not None
+                                and start < prev_end - 1e-9):
+                overlap += 1
+            prev_end = end
+        if overlap:
+            add("handtime-overlap", "error",
+                "%d shipped word(s) overlap or run "
+                "zero-length" % overlap,
+                "trim auto edges, never hand blocks",
+                "edges")
+        if expected["conflicts"] \
+                or measured.get("conflicts"):
+            ids = [c.get("id") for c in
+                   expected["conflicts"]]
+            add("handtime-conflicts", "error",
+                "%d auto word(s) squeezed/swallowed by "
+                "hand blocks: %s"
+                % (len(expected["conflicts"]),
+                   ", ".join(ids)),
+                "resolve by hand, then retime again",
+                "conflicts")
+        if expected["hand_share"] \
+                > HANDTIME_HAND_SHARE_WARN:
+            add("handtime-many-hand", "warning",
+                "%d of %d words hand-timed (%.0f%%)"
+                % (expected["hand_count"],
+                   expected["word_count"],
+                   100 * expected["hand_share"]),
+                "mostly hand timing means fix the aligner",
+                "hand_kept")
+        if expected["trimmed_count"] >= HANDTIME_TRIMS_WARN:
+            add("handtime-many-edge-trims", "warning",
+                "%d auto word(s) edge-trimmed against "
+                "hand blocks" % expected["trimmed_count"],
+                "auto pass disagrees with hand timing "
+                "often", "edges")
+        text_diffs = [a["id"] for a in expected["audit"]
+                      if "auto_word" in a]
+        if text_diffs:
+            add("handtime-auto-text-differs", "warning",
+                "auto text differs on %s; caption text "
+                "kept" % ", ".join(text_diffs),
+                "check the ASR hearing, edit by hand",
+                "retimed")
+        if measured.get("doc") != expected["doc"] \
+                or measured.get("hand_ids") \
+                != expected["hand_ids"]:
+            add("handtime-measured-mismatch", "error",
+                "shipped merged document is not the "
+                "re-derived merge",
+                "ship caption_doc_retime(...) verbatim",
+                "output")
+        if measured.get("sha256") != expected["sha256"]:
+            add("handtime-sha-mismatch", "error",
+                "sha256 does not pin doc+audit+conflicts",
+                "pin the exact shipped bundle", "output")
+            complete = False
+        if measured.get("hand_sha256") \
+                != expected["hand_sha256"]:
+            add("handtime-hand-sha-mismatch", "error",
+                "hand_sha256 does not pin the hand blocks",
+                "pin the hand words as kept", "output")
+            complete = False
+    status = measured.get("status")
+    if status not in HANDTIME_STATUSES:
+        add("handtime-status-unknown", "error",
+            "job status %r is not completed/failed"
+            % (status,),
+            "report the job status honestly", "output")
+        complete = False
+    elif status == "failed":
+        add("handtime-output-failed", "error",
+            "the retime merge failed",
+            "fix the merge before shipping", "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _handtime_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "handtime-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with no "
+                           "reason" % (code,),
+                "hint": "accept only with exact code + "
+                        "reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "handtime-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no "
+                           "finding" % (code,),
+                "hint": "accept only a finding actually "
+                        "raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _handtime_evaluate(d):
+    raw, complete, verified, facts = \
+        _handtime_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) \
+        else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _handtime_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _handtime_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("handtime bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    source = d.get("source") \
+        if isinstance(d.get("source"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": {
+                "timings": source.get("timings"),
+                "doc": source.get("doc"),
+                "auto_timings": source.get("auto_timings"),
+                "hand_ids": source.get("hand_ids"),
+                "min_duration_s": source.get(
+                    "min_duration_s",
+                    HANDTIME_MIN_DURATION_S)},
+            "measured": dict(d.get("measured") or {}),
+            "accepted": accepted}
+
+
+def handtime_plan(d):
+    """Plan the handtime gate (lyricseditor model -- model
+    only, no code copied). ``d`` is {"film": {"name"},
+    "source": {"timings", "doc", "auto_timings",
+    "hand_ids", "min_duration_s"}, "measured":
+    <caption_doc_retime output>, "accepted": [...]}.
+    Ready needs zero errors AND completeness AND
+    verification (hand blocks, audit, edges, conflicts
+    and sha re-derived)."""
+    normalised = _handtime_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _handtime_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "handtime", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "handtime_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "handtime_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def handtime_check(plan):
+    """Validate a :func:`handtime_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "handtime":
+        raise ValueError("not a handtime_plan dict")
+    findings, waived, complete, verified, facts = \
+        _handtime_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "handtime_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "handtime_verified": verified,
+            "facts": facts,
+            "coverage": handtime_coverage()}
+
+
+def handtime_report(plan):
+    """Gate result + per-code counts for one retime merge."""
+    result = handtime_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = handtime_text(plan)
+    return result
+
+
+def handtime_text(plan):
+    """One-line summary + one line per finding."""
+    result = handtime_check(plan)
+    lines = ["handtime: %d error(s), %d warning(s), "
+             "handtime_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["handtime_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def handtime_coverage():
+    """The six handtime guarantees, all enforced, plus
+    honest pipeline coverage: caption_doc_build/apply make
+    and hand-edit the document, caption_doc_retime merges
+    fresh auto timings around the hand blocks, this gate
+    judges hand fidelity/edges/conflicts; resolving a
+    conflict stays a human edit."""
+    return {"total": len(HANDTIME_GUARANTEES),
+            "enforced": len(HANDTIME_GUARANTEES),
+            "guarantees": [g[0] for g in HANDTIME_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, auto source, hand declared"},
+                {"stage": "hand_kept", "status": "covered",
+                 "note": "hand text/start/end identical"},
+                {"stage": "retimed", "status": "covered",
+                 "note": "auto applied to non-hand only"},
+                {"stage": "edges", "status": "covered",
+                 "note": "auto-edge trims, order clean"},
+                {"stage": "conflicts", "status": "covered",
+                 "note": "squeezed auto words reported"},
+                {"stage": "output", "status": "covered",
+                 "note": "merge re-derived, sha pinned"},
+                {"stage": "resolve", "status": "new",
+                 "note": "conflict resolution stays human"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -25854,7 +26541,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      text_path=None, kinetic_text=None,
                      arabic_fold=None, penfill=None, wordcaps=None,
                      rawi=None, fontstack=None,
-                     phoneme=None):
+                     phoneme=None, handtime=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -27265,6 +27952,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if handtime is not None:
+        bundle = handtime
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "handtime must be a dict with a plan")
+        for finding in handtime_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "handtime", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -27321,7 +28021,7 @@ def check_report(board, layers=(), shot_tests=None,
                      text_path=None, kinetic_text=None,
                      arabic_fold=None, penfill=None, wordcaps=None,
                      rawi=None, fontstack=None,
-                 phoneme=None) -> dict:
+                 phoneme=None, handtime=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -27400,7 +28100,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 penfill=penfill, wordcaps=wordcaps,
                                 rawi=rawi,
                                 fontstack=fontstack,
-                                phoneme=phoneme)
+                                phoneme=phoneme,
+                                handtime=handtime)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

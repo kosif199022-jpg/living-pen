@@ -12733,6 +12733,235 @@ def test_phoneme_egyptian_wired_and_constants():
     assert report["passed"] and report["errors"] == 0
 
 
+def _handtime_doc_t():
+    from film_check import caption_doc_build
+    return caption_doc_build([
+        ("اللهم", 0.00, 0.45), ("اشرح", 0.50, 0.95),
+        ("لي", 1.00, 1.45), ("صدري", 1.50, 1.95),
+        ("ويسر", 2.00, 2.45), ("لي", 2.50, 2.95),
+        ("أمري", 3.00, 3.45)])
+
+
+def _handtime_auto_t(w0006=(2.45, 3.12)):
+    return [
+        {"id": "w0001", "word": "اللهم",
+         "start_s": 0.02, "end_s": 0.47},
+        {"id": "w0002", "word": "اشرح",
+         "start_s": 0.52, "end_s": 0.97},
+        {"id": "w0003", "word": "لي",
+         "start_s": 0.95, "end_s": 1.62},
+        {"id": "w0004", "word": "صدري",
+         "start_s": 1.35, "end_s": 2.10},
+        {"id": "w0005", "word": "ويسر",
+         "start_s": 1.85, "end_s": 2.42},
+        {"id": "w0006", "word": "لي",
+         "start_s": w0006[0], "end_s": w0006[1]},
+        {"id": "w0007", "word": "أمري",
+         "start_s": 2.85, "end_s": 3.60}]
+
+
+def _handtime_good_t(auto=None, hand=("w0004", "w0007"),
+                     measured=None, film=None, label=None):
+    from film_check import caption_doc_retime
+    doc = _handtime_doc_t()
+    auto = _handtime_auto_t() if auto is None else auto
+    if measured is None:
+        measured = caption_doc_retime(
+            doc, auto, hand_ids=hand)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": {
+                "timings": ("faster-whisper re-align"
+                            if label is None else label),
+                "doc": doc, "auto_timings": auto,
+                "hand_ids": list(hand)},
+            "measured": measured, "accepted": []}
+
+
+def test_handtime_keeps_hand_and_trims_auto_edges():
+    import copy as _copy
+    from film_check import caption_doc_retime
+    doc = _handtime_doc_t()
+    snapshot = _copy.deepcopy(doc)
+    out = caption_doc_retime(
+        doc, _handtime_auto_t(),
+        hand_ids=("w0004", "w0007"))
+    assert doc == snapshot  # input never mutated
+    words = {w["id"]: w for w in out["doc"]["words"]}
+    assert (words["w0004"]["word"],
+            words["w0004"]["start_s"],
+            words["w0004"]["end_s"]) == ("صدري", 1.5, 1.95)
+    assert (words["w0007"]["start_s"],
+            words["w0007"]["end_s"]) == (3.0, 3.45)
+    assert words["w0004"]["hand"] is True
+    audit = {a["id"]: a for a in out["audit"]}
+    assert audit["w0004"]["action"] == "kept-hand"
+    assert audit["w0004"]["auto_ignored"] is True
+    assert audit["w0003"]["action"] == "trimmed-edge"
+    assert audit["w0003"]["after"]["end_s"] == 1.5
+    assert audit["w0005"]["after"]["start_s"] == 1.95
+    assert audit["w0006"]["after"]["end_s"] == 3.0
+    assert out["retimed_count"] == 2
+    assert out["trimmed_count"] == 3
+    assert out["conflicts"] == []
+    assert len(out["sha256"]) == 64
+    assert len(out["hand_sha256"]) == 64
+
+
+def test_handtime_order_match_and_stamped_hand():
+    from film_check import caption_doc_retime
+    doc = _handtime_doc_t()
+    doc["words"][3]["hand"] = True  # stamped, not declared
+    auto = [("اللهم", 0.02, 0.47), ("اشرح", 0.52, 0.97),
+            ("لي", 1.02, 1.47), ("صدري", 1.20, 2.20),
+            ("ويسر", 2.02, 2.47), ("لي", 2.52, 2.97),
+            ("أمري", 3.02, 3.47)]
+    out = caption_doc_retime(doc, auto)
+    assert out["hand_ids"] == ["w0004"]
+    words = {w["id"]: w for w in out["doc"]["words"]}
+    assert (words["w0004"]["start_s"],
+            words["w0004"]["end_s"]) == (1.5, 1.95)
+    # Partial id coverage: untouched words keep timing.
+    partial = caption_doc_retime(
+        _handtime_doc_t(),
+        [{"id": "w0001", "start_s": 0.05, "end_s": 0.48}],
+        hand_ids=("w0004",))
+    audit = {a["id"]: a for a in partial["audit"]}
+    assert audit["w0002"]["action"] == "unchanged"
+    assert audit["w0001"]["action"] == "retimed"
+
+
+def test_handtime_bad_inputs_raise():
+    from film_check import caption_doc_retime
+    doc = _handtime_doc_t()
+    _raises(ValueError, "unknown hand", caption_doc_retime,
+            doc, [], hand_ids=("w9999",))
+    _raises(ValueError, "duplicate hand",
+            caption_doc_retime, doc, [],
+            hand_ids=("w0004", "w0004"))
+    _raises(ValueError, "unknown auto", caption_doc_retime,
+            doc, [{"id": "w9999", "start_s": 0.0,
+                   "end_s": 0.4}])
+    _raises(ValueError, "duplicate auto",
+            caption_doc_retime, doc,
+            [{"id": "w0001", "start_s": 0.0, "end_s": 0.4},
+             {"id": "w0001", "start_s": 0.1, "end_s": 0.5}])
+    _raises(ValueError, "mix id and order",
+            caption_doc_retime, doc,
+            [{"id": "w0001", "start_s": 0.0, "end_s": 0.4},
+             ("اشرح", 0.5, 0.9)])
+    _raises(ValueError, "exactly one per word",
+            caption_doc_retime, doc, [("اللهم", 0.0, 0.4)])
+    _raises(ValueError, "not a caption_doc",
+            caption_doc_retime, {"kind": "nope"}, [])
+
+
+def test_handtime_conflict_reported_not_mangled():
+    from film_check import caption_doc_retime
+    out = caption_doc_retime(
+        _handtime_doc_t(),
+        _handtime_auto_t(w0006=(2.95, 3.40)),
+        hand_ids=("w0004", "w0007"))
+    assert out["conflict_count"] == 1
+    assert out["conflicts"][0]["id"] == "w0006"
+    words = {w["id"]: w for w in out["doc"]["words"]}
+    # Original timing kept; merged doc stays ordered.
+    assert (words["w0006"]["start_s"],
+            words["w0006"]["end_s"]) == (2.5, 2.95)
+    starts = [(w["start_s"], w["end_s"])
+              for w in out["doc"]["words"]]
+    assert all(b[0] >= a[1]
+               for a, b in zip(starts, starts[1:]))
+
+
+def test_handtime_good_ships():
+    from film_check import handtime_check, handtime_plan
+    result = handtime_check(handtime_plan(
+        _handtime_good_t()))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["handtime_ready"] is True
+    assert result["complete"] is True
+    assert result["handtime_verified"] is True
+    assert result["facts"]["hand_ids"] == ["w0004", "w0007"]
+    assert result["facts"]["trimmed_count"] == 3
+    assert (result["coverage"]["total"],
+            result["coverage"]["enforced"]) == (6, 6)
+
+
+def test_handtime_bad_eight_errors():
+    import copy as _copy
+    from film_check import (caption_doc_retime,
+                            handtime_check, handtime_plan)
+    auto = _handtime_auto_t(w0006=(2.95, 3.40))
+    measured = _copy.deepcopy(caption_doc_retime(
+        _handtime_doc_t(), auto,
+        hand_ids=("w0004", "w0007")))
+    measured["doc"]["words"][3]["start_s"] = 1.42
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    result = handtime_check(handtime_plan(
+        _handtime_good_t(auto=auto, measured=measured,
+                         film={"name": ""}, label="")))
+    assert result["errors"] == 8, result
+    assert result["warnings"] == 0
+    assert result["handtime_ready"] is False
+    codes = {f["code"] for f in result["findings"]}
+    assert "handtime-hand-changed" in codes
+    assert "handtime-conflicts" in codes
+    assert "handtime-overlap" in codes
+
+
+def test_handtime_warn_many_hand():
+    from film_check import handtime_check, handtime_plan
+    result = handtime_check(handtime_plan(
+        _handtime_good_t(
+            hand=("w0001", "w0004", "w0005", "w0007"))))
+    assert result["ok"] and result["warnings"] == 1
+    assert result["findings"][0]["code"] == \
+        "handtime-many-hand"
+    assert result["handtime_ready"] is False
+
+
+def test_handtime_tamper_and_accepted():
+    import copy as _copy
+    from film_check import handtime_check, handtime_plan
+    bundle = _handtime_good_t()
+    bundle["measured"] = _copy.deepcopy(bundle["measured"])
+    bundle["measured"]["sha256"] = "0" * 64
+    result = handtime_check(handtime_plan(bundle))
+    assert {f["code"] for f in result["findings"]} == {
+        "handtime-sha-mismatch"}
+    bundle["accepted"] = [{
+        "code": "handtime-sha-mismatch",
+        "reason": "pin refreshed next run"}]
+    waived = handtime_check(handtime_plan(bundle))
+    assert waived["ok"] and waived["waived"] == [
+        "handtime-sha-mismatch"]
+    assert waived["handtime_ready"] is False
+    bundle["accepted"] = [{"code": "nope", "reason": "x"}]
+    bad = handtime_check(handtime_plan(bundle))
+    assert "handtime-accept-unknown-code" in {
+        f["code"] for f in bad["findings"]}
+
+
+def test_handtime_wired_and_constants():
+    from film_check import (HANDTIME_GUARANTEES,
+                            HANDTIME_MIN_DURATION_S,
+                            HANDTIME_STATUSES,
+                            handtime_plan)
+    assert [g[0] for g in HANDTIME_GUARANTEES] == [
+        "declared", "hand_kept", "retimed", "edges",
+        "conflicts", "output"]
+    assert HANDTIME_STATUSES == ("completed", "failed")
+    assert HANDTIME_MIN_DURATION_S == 0.10
+    good = {"plan": handtime_plan(_handtime_good_t())}
+    report = check_report(_rel_board(), handtime=good)
+    assert report["passed"] and report["errors"] == 0
+    _raises(ValueError, "handtime must be a dict "
+            "with a plan", check_report, _rel_board(),
+            handtime={"doc": {}})
+
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

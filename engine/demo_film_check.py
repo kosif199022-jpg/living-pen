@@ -350,6 +350,13 @@ from film_check import (
     phoneme_report,
     phoneme_text,
     PHONEME_GUARANTEES,
+    caption_doc_build,
+    caption_doc_retime,
+    handtime_plan,
+    handtime_check,
+    handtime_report,
+    handtime_text,
+    HANDTIME_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -11519,6 +11526,156 @@ def _draw_phoneme_sheet(good, bad):
     return sheet_img
 
 
+def _handtime_doc():
+    return caption_doc_build([
+        ("اللهم", 0.00, 0.45), ("اشرح", 0.50, 0.95),
+        ("لي", 1.00, 1.45), ("صدري", 1.50, 1.95),
+        ("ويسر", 2.00, 2.45), ("لي", 2.50, 2.95),
+        ("أمري", 3.00, 3.45)])
+
+
+def _handtime_auto(w0006=(2.45, 3.12)):
+    # Fresh ASR pass: it tries to move both hand words
+    # (w0004 صدري, w0007 أمري) and overlaps them from
+    # both sides -- the merge must ignore/trim, never move.
+    return [
+        {"id": "w0001", "word": "اللهم",
+         "start_s": 0.02, "end_s": 0.47},
+        {"id": "w0002", "word": "اشرح",
+         "start_s": 0.52, "end_s": 0.97},
+        {"id": "w0003", "word": "لي",
+         "start_s": 0.95, "end_s": 1.62},
+        {"id": "w0004", "word": "صدري",
+         "start_s": 1.35, "end_s": 2.10},
+        {"id": "w0005", "word": "ويسر",
+         "start_s": 1.85, "end_s": 2.42},
+        {"id": "w0006", "word": "لي",
+         "start_s": w0006[0], "end_s": w0006[1]},
+        {"id": "w0007", "word": "أمري",
+         "start_s": 2.85, "end_s": 3.60}]
+
+
+def _handtime_bundle(auto=None, hand=("w0004", "w0007"),
+                     measured=None, film=None, label=None):
+    doc = _handtime_doc()
+    auto = _handtime_auto() if auto is None else auto
+    if measured is None:
+        measured = caption_doc_retime(
+            doc, auto, hand_ids=hand)
+    return {"film": film or {"name": "dua-reel-v3"},
+            "source": {
+                "timings": ("faster-whisper re-align"
+                            if label is None else label),
+                "doc": doc, "auto_timings": auto,
+                "hand_ids": list(hand)},
+            "measured": measured, "accepted": []}
+
+
+def good_handtime():
+    """Auto re-align tries to move hand صدري/أمري; they stay
+    byte-identical, 3 auto edges trimmed against them,
+    2 words retimed. SHIPS."""
+    return {"plan": handtime_plan(_handtime_bundle())}
+
+
+def bad_handtime():
+    """Eight errors: film/source undeclared, hand w0004
+    tampered (overlap), w0006 squeezed into hand أمري
+    (conflict), measured mismatch, sha mismatch, failed."""
+    import copy as _copy
+    auto = _handtime_auto(w0006=(2.95, 3.40))
+    measured = _copy.deepcopy(caption_doc_retime(
+        _handtime_doc(), auto,
+        hand_ids=("w0004", "w0007")))
+    measured["doc"]["words"][3]["start_s"] = 1.42
+    measured["sha256"] = "0" * 64
+    measured["status"] = "failed"
+    return {"plan": handtime_plan(_handtime_bundle(
+        auto=auto, measured=measured,
+        film={"name": ""}, label=""))}
+
+
+def warn_handtime():
+    """One warning, still ships: 4 of 7 words hand-timed
+    (57%), ready=False."""
+    return {"plan": handtime_plan(_handtime_bundle(
+        hand=("w0001", "w0004", "w0005", "w0007")))}
+
+
+def _draw_handtime_sheet(good, bad):
+    """Merged word timeline (hand gold, trimmed orange,
+    conflict red) + checklist, good vs bad."""
+    panel_w, panel_h = 540, 760
+    sheet_img = Image.new("RGB", (panel_w * 2, panel_h),
+                          (245, 243, 238))
+    d = ImageDraw.Draw(sheet_img)
+    font_ar = _kinetic_font(14)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"), (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        d.rectangle([x0, 0, x0 + panel_w, 54],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, 16), title, fill=(255, 255, 255))
+        plan = bundle["plan"]
+        tx = x0 + 30
+        y = 84
+        d.text((tx, y),
+               "merged words (gold=hand, orange=trimmed)",
+               fill=(40, 40, 40))
+        y += 30
+        audit = {a["id"]: a
+                 for a in plan["measured"]["audit"]}
+        fills = {"kept-hand": (196, 150, 40),
+                 "trimmed-edge": (220, 130, 50),
+                 "conflict": (200, 60, 50),
+                 "retimed": (70, 90, 130),
+                 "unchanged": (130, 140, 150)}
+        for w in plan["measured"]["doc"]["words"]:
+            a = audit[w["id"]]
+            bx = tx + int(300 * w["start_s"] / 3.6)
+            bw = max(int(300 * (w["end_s"] - w["start_s"])
+                         / 3.6), 6)
+            d.rectangle([bx, y, bx + bw, y + 20],
+                        fill=fills[a["action"]])
+            label = "%s %.2f-%.2f %s" % (
+                w["id"], w["start_s"], w["end_s"],
+                a["action"])
+            d.text((tx + 318, y + 3), label,
+                   fill=(40, 40, 40))
+            if font_ar is not None:
+                d.text((bx + 3, y + 1), w["word"],
+                       font=font_ar, fill=(255, 255, 255))
+            y += 30
+        y += 8
+        result = handtime_check(plan)
+        facts = result["facts"]
+        d.text((tx, y),
+               "hand %s/%s  retimed %s  trimmed %s  "
+               "conflicts %s"
+               % (facts["hand_count"], facts["word_count"],
+                  facts["retimed_count"],
+                  facts["trimmed_count"],
+                  facts["conflict_count"]),
+               fill=(40, 40, 40))
+        y += 34
+        for name, _desc in HANDTIME_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 24
+        y += 10
+        for f in result["findings"][:9]:
+            d.text((tx, y), "[%s] %s" % (f["code"],
+                                          f["message"][:72]),
+                   fill=(120, 40, 30))
+            y += 24
+    return sheet_img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -16209,6 +16366,85 @@ def main():
         OUT_DIR, "film_phoneme_egyptian_sheet.png")
     eg_sheet_img.save(eg_sheet_path)
     print("phoneme egyptian sheet:", eg_sheet_path)
+
+    # Section 79: the handtime never-overwrite gate
+    # (lyricseditor model) -- a fresh auto re-align tries
+    # to move hand-timed صدري/أمري; they stay identical,
+    # auto edges trim against them, a squeezed word is a
+    # reported conflict, never a silent mangle.
+    ht_good = good_handtime()
+    ht_bad = bad_handtime()
+    ht_warn = warn_handtime()
+    print(handtime_text(ht_good["plan"]))
+    print()
+    print(handtime_text(ht_bad["plan"]))
+    print()
+    print(handtime_text(ht_warn["plan"]))
+    print()
+    ht_good_result = handtime_check(ht_good["plan"])
+    assert ht_good_result["ok"] is True
+    assert ht_good_result["warnings"] == 0
+    assert ht_good_result["handtime_ready"] is True
+    assert ht_good_result["complete"] is True
+    assert ht_good_result["handtime_verified"] is True
+    assert (ht_good_result["coverage"]["total"],
+            ht_good_result["coverage"]["enforced"]) == (6, 6)
+    ht_measured = ht_good["plan"]["measured"]
+    assert ht_measured["hand_ids"] == ["w0004", "w0007"]
+    assert ht_measured["retimed_count"] == 2
+    assert ht_measured["trimmed_count"] == 3
+    assert ht_measured["conflict_count"] == 0
+    ht_words = {w["id"]: w
+                for w in ht_measured["doc"]["words"]}
+    assert (ht_words["w0004"]["word"],
+            ht_words["w0004"]["start_s"],
+            ht_words["w0004"]["end_s"]) == ("صدري", 1.5, 1.95)
+    assert (ht_words["w0007"]["start_s"],
+            ht_words["w0007"]["end_s"]) == (3.0, 3.45)
+    ht_bad_result = handtime_check(ht_bad["plan"])
+    assert ht_bad_result["errors"] == 8, ht_bad_result
+    assert ht_bad_result["warnings"] == 0
+    assert ht_bad_result["handtime_ready"] is False
+    ht_warn_result = handtime_check(ht_warn["plan"])
+    assert ht_warn_result["ok"] is True
+    assert ht_warn_result["warnings"] == 1, ht_warn_result
+    assert ht_warn_result["handtime_ready"] is False
+    ht_wired = check_report(board, layers, handtime=ht_good)
+    assert ht_wired["passed"] and ht_wired["errors"] == 0
+    ht_wired_bad = check_report(board, layers,
+                                handtime=ht_bad)
+    assert not ht_wired_bad["passed"] \
+        and ht_wired_bad["errors"] == 8
+    assert all(f["rule"] == "handtime"
+               for f in ht_wired_bad["findings"])
+    ht_reports = {
+        "good": handtime_report(ht_good["plan"]),
+        "bad": handtime_report(ht_bad["plan"]),
+        "warn": handtime_report(ht_warn["plan"]),
+    }
+    ht_report_path = os.path.join(
+        OUT_DIR, "film_handtime_report.json")
+    with open(ht_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ht_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("handtime report:", ht_report_path)
+    ht_doc_path = os.path.join(
+        OUT_DIR, "film_handtime_doc.json")
+    with open(ht_doc_path, "w", encoding="utf-8") as fh:
+        json.dump({"doc": ht_measured["doc"],
+                   "audit": ht_measured["audit"],
+                   "conflicts": ht_measured["conflicts"],
+                   "hand_ids": ht_measured["hand_ids"],
+                   "hand_sha256":
+                       ht_measured["hand_sha256"],
+                   "sha256": ht_measured["sha256"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("handtime doc:", ht_doc_path)
+    ht_sheet_img = _draw_handtime_sheet(ht_good, ht_bad)
+    ht_sheet_path = os.path.join(
+        OUT_DIR, "film_handtime_sheet.png")
+    ht_sheet_img.save(ht_sheet_path)
+    print("handtime sheet:", ht_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -16359,7 +16595,10 @@ def main():
                  fs_sheet_path,
                  ph_report_path,
                  ph_track_path,
-                 ph_sheet_path):
+                 ph_sheet_path,
+                 ht_report_path,
+                 ht_doc_path,
+                 ht_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
