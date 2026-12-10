@@ -3597,4 +3597,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **906/906** (was 896, 10 new), exports 2/2, py_compile clean, demo exit 0 (full suite not re-run). Sync: 3 engine + 3 proof + SKILL (265 was 264) + api (282 was 281) + repo-log.
 - **Lessons:** not re-counted; last audited main **615/24,022/6,153**, combined 629/24,530/6,293, gap **0**; teaching stalled.
 - **Discovery:** 7 new leads grep-verified absent (vulture MEDIUM; code-quality-mcp/Stanlee/epapanita-gguf LOW-MEDIUM; dead-code-detector/Ara-nemotron/Moho-MCP LOW). Discovery log 6,513→6,518 (+5).
+- **Upload:** web UI (17:24-17:29, HEAD 56e6b90 held 1,922; no 2SV; no API writes): engine **cefc19c**+proof **3126a59**+root SKILL **520f321**+skill SKILL **1140193**+docs api **0edb96a**+skill refs **71e3173**; HEAD 71e3173, **1,928 commits**, ls-remote verified; dead_code_audit verified live on main.
+- **Tiny-voca MSA TTS backend gate 2026-12-10 ~17:40 +03 (dev-10min run 61):** `tinyvoca_compile` + `tinyvoca_png_bytes` + `TINYVOCA_GUARANTEES` (6) + `tinyvoca_plan/check/report/text/coverage`, wired opt-in `tinyvoca`, demo section 103 (dua 55 phonemes/5.85s/140352 samples SHIPS; bad 3 BLOCKED; warn numbers-expanded+WER-undeclared).
+- **Proof:** `film_tinyvoca_report.json` sha256 `ab2be52d…` + `film_tinyvoca_request.json` `bd62c242…` + `film_tinyvoca_sheet.png` `1655a96d…` byte-identical build==skill==program.
+- **Tests:** check_v2 **916/916** (was 906, 10 new), exports 2/2, py_compile clean, demo exit 0 (full suite not re-run). Sync: 3 engine + 3 proof + SKILL (266 was 265) + api (283 was 282) + repo-log.
+- **Lessons:** not re-counted; last audited main **615/24,022/6,153**, combined 629/24,530/6,293, gap **0**; teaching stalled.
+- **Discovery:** 6 new leads grep-verified absent (nano/pico/femto/atto-voca-arabic LOW-MEDIUM; manimgx-mcp-server, Mashkul LOW). Discovery log 6,518→6,523.
 - **Upload:** @@UPLOAD@@
