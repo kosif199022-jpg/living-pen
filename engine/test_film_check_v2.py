@@ -16785,6 +16785,194 @@ def test_g2p_failed_exports_and_wiring():
             g2p={"text": "x"})
 
 
+from film_check import (ctc_decode_compile,
+                        ctc_png_bytes,
+                        ctc_plan,
+                        ctc_check,
+                        ctc_report,
+                        ctc_text)
+
+_CTC_WORDS_T = ["اللهم", "اشرح", "لي", "صدري",
+                "ويسر", "لي", "أمري"]
+
+
+def _ctc_frames_t(words=None, prob=0.9):
+    frames = []
+    for word in (words or _CTC_WORDS_T):
+        for _k in range(3):
+            frames.append({word: prob, "<blank>": 0.05})
+        frames.append({"<blank>": 0.8, word: 0.1})
+    return frames
+
+
+def _ctc_source_t(**over):
+    source = {"engine": "pen-ctc-head",
+              "licence": "Apache-2.0",
+              "wer_percent": 14.7,
+              "fallback_share": 0.0}
+    source.update(over)
+    return source
+
+
+def _ctc_good_t(frames=None, rendered=None, source=None,
+                film=None, status="completed",
+                decoder_words=None):
+    frames = _ctc_frames_t() if frames is None else frames
+    source = _ctc_source_t() if source is None else source
+    if decoder_words is None:
+        decoder_words = [{"word": w, "prob": 0.95}
+                         for w in _CTC_WORDS_T]
+    if rendered is None:
+        rendered = ctc_decode_compile(
+            frames, decoder_words=decoder_words,
+            source=source)
+    return {"film": {"name": "dua"} if film is None else film,
+            "source": source, "frames": frames,
+            "frame_seconds": 0.08, "blank": "<blank>",
+            "token_kind": "word",
+            "decoder_words": decoder_words,
+            "rendered": rendered, "status": status}
+
+
+def test_ctc_decode_collapse_and_timing():
+    c = ctc_decode_compile(
+        _ctc_frames_t(),
+        decoder_words=[{"word": w, "prob": 0.95}
+                       for w in _CTC_WORDS_T],
+        source=_ctc_source_t())
+    assert c["word_count"] == 7
+    assert c["text"] == "اللهم اشرح لي صدري ويسر لي أمري"
+    assert c["blank_share"] == 0.25
+    assert c["mean_ctc_score"] == 0.9
+    assert c["decoder_agreement"] == 1.0
+    assert c["words"][0]["start_s"] == 0.0
+    assert c["words"][0]["end_s"] == 0.24
+    assert c["words"][-1]["end_s"] == 2.16
+    assert c["words"][0]["decoder_prob"] == 0.95
+    assert len(c["sha256"]) == 64
+
+
+def test_ctc_repeat_across_blank_emits_twice():
+    frames = [{"لي": 0.9}, {"لي": 0.9},
+              {"<blank>": 0.9}, {"لي": 0.9}]
+    assert ctc_decode_compile(frames)["text"] == "لي لي"
+    sub = [{"▁ال": 0.9}, {"لهم": 0.9}, {"<blank>": 0.9},
+           {"▁نور": 0.9}]
+    c = ctc_decode_compile(sub, token_kind="subword")
+    assert c["text"] == "اللهم نور"
+    assert c["words"][0]["token_count"] == 2
+
+
+def test_ctc_invalid_inputs_raise():
+    _raises(ValueError, "non-empty",
+            ctc_decode_compile, [])
+    _raises(ValueError, "mass",
+            ctc_decode_compile, [{"a": 0.7, "b": 0.7}])
+    _raises(ValueError, "outside 0..1",
+            ctc_decode_compile, [{"a": 1.5}])
+    _raises(ValueError, "frame_seconds",
+            ctc_decode_compile, [{"a": 0.9}],
+            frame_seconds=5)
+    _raises(ValueError, "budget",
+            ctc_decode_compile,
+            [{"<blank>": 0.9}] * 8000)
+
+
+def test_ctc_png_sheet():
+    png = ctc_png_bytes(_ctc_frames_t())
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 1000
+
+
+def test_ctc_good_ships():
+    result = ctc_check(ctc_plan(_ctc_good_t()))
+    assert result["ok"] is True
+    assert result["warnings"] == 0
+    assert result["ctc_ready"] is True
+    assert result["ctc_verified"] is True
+    assert "SHIPS" in ctc_text(ctc_plan(_ctc_good_t()))
+
+
+def test_ctc_wer_high_and_tampered_block():
+    rendered = dict(ctc_decode_compile(
+        _ctc_frames_t(),
+        decoder_words=[{"word": w, "prob": 0.95}
+                       for w in _CTC_WORDS_T],
+        source=_ctc_source_t(wer_percent=38.0)))
+    rendered["sha256"] = "0" * 64
+    result = ctc_check(ctc_plan(_ctc_good_t(
+        rendered=rendered,
+        source=_ctc_source_t(wer_percent=38.0,
+                             licence="unknown"),
+        film={"name": ""})))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"ctc-film-undeclared",
+                     "ctc-licence-unknown",
+                     "ctc-wer-high",
+                     "ctc-rendered-mismatch"}
+    assert result["ctc_ready"] is False
+
+
+def test_ctc_decoder_disagreement_blocks():
+    bundle = _ctc_good_t(decoder_words=[
+        {"word": w, "prob": 0.9} for w in
+        ["قلب", "جميل", "نور", "سلام", "حب", "أمل", "فرح"]])
+    result = ctc_check(ctc_plan(bundle))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"ctc-decoder-disagrees"}
+
+
+def test_ctc_low_confidence_blocks():
+    frames = _ctc_frames_t(prob=0.4)
+    # blank must not win: lower blank prob in token frames
+    frames = [{k: (0.4 if k != "<blank>" else 0.05)
+               for k in f} if max(f, key=f.get) != "<blank>"
+              else f for f in frames]
+    bundle = _ctc_good_t(frames=frames)
+    result = ctc_check(ctc_plan(bundle))
+    codes = {f["code"] for f in result["findings"]}
+    assert "ctc-low-confidence-high" in codes
+    assert result["ctc_ready"] is False
+
+
+def test_ctc_warn_wer_and_fallback():
+    result = ctc_check(ctc_plan(_ctc_good_t(
+        source=_ctc_source_t(wer_percent=24.0,
+                             fallback_share=0.10))))
+    codes = {f["code"] for f in result["findings"]}
+    assert codes == {"ctc-wer-elevated", "ctc-fallback-used"}
+    assert result["ok"] is True
+    assert result["ctc_ready"] is False
+
+
+def test_ctc_failed_exports_and_wiring():
+    from film_check import (CTC_GUARANTEES, CTC_MIN_WORDS,
+                            CTC_MAX_FRAMES)
+    assert [g[0] for g in CTC_GUARANTEES] == [
+        "declared", "decode", "timing", "confidence",
+        "honesty", "output"]
+    assert CTC_MIN_WORDS == 3
+    assert CTC_MAX_FRAMES == 7500
+    failed = ctc_check(ctc_plan(
+        _ctc_good_t(status="failed")))
+    assert {f["code"] for f in failed["findings"]} == {
+        "ctc-output-failed"}
+    assert ctc_report(ctc_plan(
+        _ctc_good_t()))["by_code"] == {}
+    good = {"plan": ctc_plan(_ctc_good_t())}
+    report = check_report(_rel_board(), ctc=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": ctc_plan(_ctc_good_t(
+        film={"name": ""}))}
+    wired = check_report(_rel_board(), ctc=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "ctc"
+               for f in wired["findings"])
+    _raises(ValueError, "ctc must be a dict with a plan",
+            check_report, _rel_board(),
+            ctc={"text": "x"})
+
+
 if __name__ == "__main__":
     import traceback
     names = [n for n in sorted(dir()) if n.startswith("test_")]

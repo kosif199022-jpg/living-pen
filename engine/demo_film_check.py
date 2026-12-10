@@ -485,6 +485,13 @@ from film_check import (
     g2p_report,
     g2p_text,
     G2P_GUARANTEES,
+    ctc_decode_compile,
+    ctc_png_bytes,
+    ctc_plan,
+    ctc_check,
+    ctc_report,
+    ctc_text,
+    CTC_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -14294,6 +14301,134 @@ def _draw_g2p_sheet(good, bad):
             y += 20
     return sheet_img
 
+_CTC_WORDS = ["اللهم", "اشرح", "لي", "صدري",
+              "ويسر", "لي", "أمري"]
+
+
+def _ctc_frames(words=None, prob=0.9):
+    frames = []
+    for word in (words or _CTC_WORDS):
+        for _k in range(3):
+            frames.append({word: prob, "<blank>": 0.05})
+        frames.append({"<blank>": 0.8, word: 0.1})
+    return frames
+
+
+def _ctc_bundle(rendered=None, film=None, source=None,
+                frames=None, decoder_words=None):
+    source = ({"engine": "pen-ctc-head",
+               "licence": "Apache-2.0",
+               "wer_percent": 14.7,
+               "fallback_share": 0.0}
+              if source is None else source)
+    frames = _ctc_frames() if frames is None else frames
+    if decoder_words is None:
+        decoder_words = [{"word": w, "prob": 0.95}
+                         for w in _CTC_WORDS]
+    if rendered is None:
+        rendered = ctc_decode_compile(
+            frames, decoder_words=decoder_words,
+            source=source)
+    return {"film": film or {"name": "dua-thursday-v1"},
+            "source": source, "frames": frames,
+            "frame_seconds": 0.08, "blank": "<blank>",
+            "token_kind": "word",
+            "decoder_words": decoder_words,
+            "rendered": rendered,
+            "status": rendered.get("status"),
+            "accepted": []}
+
+
+def good_ctc():
+    """7 dua words from 28 frames x 80ms, decoder agrees
+    100%, WER 14.7 declared. SHIPS."""
+    return {"plan": ctc_plan(_ctc_bundle())}
+
+
+def bad_ctc():
+    """Four errors: film undeclared, licence unknown,
+    WER 38 over ceiling, tampered decode."""
+    rendered = copy.deepcopy(ctc_decode_compile(
+        _ctc_frames(),
+        decoder_words=[{"word": w, "prob": 0.95}
+                       for w in _CTC_WORDS],
+        source={"engine": "pen-ctc-head",
+                "licence": "Apache-2.0",
+                "wer_percent": 38.0,
+                "fallback_share": 0.0}))
+    rendered["sha256"] = "0" * 64
+    bundle = _ctc_bundle(
+        rendered=rendered, film={"name": ""},
+        source={"engine": "borrowed ctc",
+                "licence": "unknown",
+                "wer_percent": 38.0,
+                "fallback_share": 0.0})
+    return {"plan": ctc_plan(bundle)}
+
+
+def warn_ctc():
+    """Warnings, still ships: elevated WER 24% and 10%
+    proportional-time fallback declared."""
+    return {"plan": ctc_plan(_ctc_bundle(
+        source={"engine": "pen-ctc-head",
+                "licence": "Apache-2.0",
+                "wer_percent": 24.0,
+                "fallback_share": 0.10}))}
+
+
+def _draw_ctc_sheet(good, bad):
+    """Real decode render (frame argmax strip) over facts
+    and the guarantee checklist."""
+    import io
+    strip = Image.open(io.BytesIO(ctc_png_bytes(
+        good["plan"]["frames"],
+        decoder_words=good["plan"]["decoder_words"])))
+    width = 900
+    top_h = strip.size[1] + 16
+    band_h = 300
+    sheet_img = Image.new(
+        "RGB", (width, top_h + band_h), (245, 243, 238))
+    sheet_img.paste(strip, ((width - strip.size[0]) // 2, 8))
+    d = ImageDraw.Draw(sheet_img)
+    panel_w = width // 2
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        y0 = top_h
+        d.rectangle([x0, y0, x0 + panel_w, y0 + 40],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, y0 + 12), title,
+               fill=(255, 255, 255))
+        rendered = bundle["plan"]["rendered"]
+        tx, y = x0 + 40, y0 + 56
+        d.text((tx, y),
+               "words %d  blank %.0f%%  score %.2f"
+               % (rendered["word_count"],
+                  100 * rendered["blank_share"],
+                  rendered["mean_ctc_score"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "decoder agreement %s  duration %.2fs"
+               % (rendered["decoder_agreement"],
+                  rendered["duration_s"]),
+               fill=(40, 40, 40))
+        y += 24
+        result = ctc_check(bundle["plan"])
+        for name in CTC_GUARANTEES:
+            name = name[0]
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 20
+    return sheet_img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -20586,6 +20721,78 @@ def main():
         OUT_DIR, "film_g2p_sheet.png")
     g2_sheet_img.save(g2_sheet_path)
     print("g2p sheet:", g2_sheet_path)
+    # Section 99: the single-pass CTC decode gate (rumblex
+    # model) -- 7 dua words greedy-decoded from 28 frames
+    # SHIPS; undeclared/unknown-licence/WER-high/tampered
+    # blocks; elevated WER + fallback warns.
+    ct_good = good_ctc()
+    ct_bad = bad_ctc()
+    ct_warn = warn_ctc()
+    print(ctc_text(ct_good["plan"]))
+    print()
+    print(ctc_text(ct_bad["plan"]))
+    print()
+    print(ctc_text(ct_warn["plan"]))
+    print()
+    ct_good_result = ctc_check(ct_good["plan"])
+    assert ct_good_result["ok"] is True
+    assert ct_good_result["warnings"] == 0
+    assert ct_good_result["ctc_ready"] is True
+    assert ct_good_result["complete"] is True
+    assert ct_good_result["ctc_verified"] is True
+    assert (ct_good_result["coverage"]["total"],
+            ct_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    ct_rendered = ct_good["plan"]["rendered"]
+    assert ct_rendered["word_count"] == 7
+    assert ct_rendered["text"] == (
+        "اللهم اشرح لي صدري ويسر لي أمري")
+    assert ct_rendered["blank_share"] == 0.25
+    assert ct_rendered["decoder_agreement"] == 1.0
+    assert ct_rendered["words"][0]["start_s"] == 0.0
+    assert ct_rendered["words"][-1]["end_s"] == 2.16
+    assert ctc_png_bytes(
+        ct_good["plan"]["frames"])[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    ct_bad_result = ctc_check(ct_bad["plan"])
+    assert ct_bad_result["errors"] == 4, ct_bad_result
+    assert ct_bad_result["ctc_ready"] is False
+    ct_warn_result = ctc_check(ct_warn["plan"])
+    assert ct_warn_result["ok"] is True
+    assert {f["code"] for f in ct_warn_result["findings"]} \
+        == {"ctc-wer-elevated", "ctc-fallback-used"}
+    assert ct_warn_result["ctc_ready"] is False
+    ct_wired = check_report(board, layers, ctc=ct_good)
+    assert ct_wired["passed"] and ct_wired["errors"] == 0
+    ct_wired_bad = check_report(board, layers, ctc=ct_bad)
+    assert not ct_wired_bad["passed"] \
+        and ct_wired_bad["errors"] == 4
+    assert all(f["rule"] == "ctc"
+               for f in ct_wired_bad["findings"])
+    ct_reports = {
+        "good": ctc_report(ct_good["plan"]),
+        "bad": ctc_report(ct_bad["plan"]),
+        "warn": ctc_report(ct_warn["plan"]),
+    }
+    ct_report_path = os.path.join(
+        OUT_DIR, "film_ctc_report.json")
+    with open(ct_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ct_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("ctc report:", ct_report_path)
+    ct_decode_path = os.path.join(
+        OUT_DIR, "film_ctc_decode.json")
+    with open(ct_decode_path, "w", encoding="utf-8") as fh:
+        json.dump({"good": ct_rendered,
+                   "warn": ct_warn["plan"]["rendered"],
+                   "bad": ct_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("ctc decode:", ct_decode_path)
+    ct_sheet_img = _draw_ctc_sheet(ct_good, ct_bad)
+    ct_sheet_path = os.path.join(
+        OUT_DIR, "film_ctc_sheet.png")
+    ct_sheet_img.save(ct_sheet_path)
+    print("ctc sheet:", ct_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
