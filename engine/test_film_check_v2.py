@@ -19643,6 +19643,58 @@ def test_feedback_wired_check_report():
             feedback={"text": "x"})
 
 
+def test_gate_report_counts_and_text_synthetic():
+    import film_check as fc
+    def check(plan):
+        return {"ok": False, "errors": 2, "warnings": 1,
+                "findings": [{"code": "a"}, {"code": "a"},
+                             {"code": "b"}]}
+    out = fc._gate_report(check, lambda plan: "txt:" + plan,
+                          "dawn")
+    assert out["by_code"] == {"a": 2, "b": 1}
+    assert out["text"] == "txt:dawn" and out["errors"] == 2
+
+
+def test_gate_report_checkin_exact_equivalence():
+    from film_check import checkin_plan, checkin_report
+    plan = checkin_plan(
+        [{"beat": 1, "title": "dawn", "facts": ["sun"]}],
+        approved_facts=["sun"],
+        look_frames=[{"frame": "f1", "approved": True}],
+        keyframes=[{"beat": 1, "sound": "birds",
+                    "transition": "cut"}],
+        decisions={"story": "approved", "look": "approved",
+                   "storyboard": "approved"})
+    rep = checkin_report(plan)
+    assert rep["by_code"] == {"checkin-too-few-frames": 1}
+    assert rep["errors"] == 1 and rep["approved_gates"] == 3
+    assert rep["text"].endswith(
+        "look [checkin-too-few-frames] look gate approved "
+        "with 1 style frame(s) — at least 2")
+
+
+def test_gate_report_feedback_delegate():
+    assert feedback_report(
+        feedback_plan(_feedback_good_t()))["by_code"] == {}
+
+
+def test_gate_report_single_implementation():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert src.count("return _gate_report(") == 79
+    assert src.count('by_code[f["code"]]') == 1
+    assert src.count("\n") < 50724
+
+
+def test_gate_report_deadcode_clean():
+    import film_check as fc
+    audit = fc.dead_code_audit(
+        open(fc.__file__, encoding="utf-8").read(),
+        module="film_check")
+    assert audit["dead_count"] == 0
+    assert audit["duplicate_count"] == 0
+
+
 
 if __name__ == "__main__":
     import traceback

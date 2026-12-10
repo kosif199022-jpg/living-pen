@@ -23113,6 +23113,42 @@ def main():
         OUT_DIR, "film_feedback_sheet.png")
     fb_sheet_img.save(fb_sheet_path)
     print("feedback sheet:", fb_sheet_path)
+    # 113. Audit run 72: 79 duplicated gate *_report bodies
+    # collapsed into _gate_report; prove one implementation,
+    # zero dead/duplicates, and a real report still exact.
+    _fc_src = open(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "film_check.py"), encoding="utf-8").read()
+    _fc_audit = dead_code_audit(_fc_src, module="film_check")
+    _gr_plan = checkin_plan(
+        [{"beat": 1, "title": "dawn", "facts": ["sun"]}],
+        approved_facts=["sun"],
+        look_frames=[{"frame": "f1", "approved": True}],
+        keyframes=[{"beat": 1, "sound": "birds",
+                    "transition": "cut"}],
+        decisions={"story": "approved", "look": "approved",
+                   "storyboard": "approved"})
+    _gr_rep = checkin_report(_gr_plan)
+    assert _fc_src.count("return _gate_report(") == 79
+    assert _fc_src.count('by_code[f["code"]]') == 1
+    assert _fc_audit["dead_count"] == 0
+    assert _fc_audit["duplicate_count"] == 0
+    assert _gr_rep["by_code"] == {"checkin-too-few-frames": 1}
+    gr_audit_path = os.path.join(
+        OUT_DIR, "film_gate_report_audit_report.json")
+    with open(gr_audit_path, "w", encoding="utf-8") as fh:
+        json.dump({
+            "delegates": 79,
+            "by_code_implementations": 1,
+            "lines_before": 50724,
+            "lines_after": _fc_src.count("\n"),
+            "dead_count": _fc_audit["dead_count"],
+            "duplicate_count": _fc_audit["duplicate_count"],
+            "top_level_defs": _fc_audit["top_level_defs"],
+            "checkin_by_code": _gr_rep["by_code"],
+            "checkin_text": _gr_rep["text"],
+        }, fh, indent=2, ensure_ascii=False)
+    print("gate report audit:", gr_audit_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -23348,7 +23384,8 @@ def main():
                  sc_report_path,
                  sc_placements_path,
                  sc_svg_path,
-                 sc_sheet_path):
+                 sc_sheet_path,
+                 gr_audit_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

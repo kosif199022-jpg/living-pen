@@ -3965,15 +3965,23 @@ def checkin_check(plan):
             "keyframes": len(keys)}
 
 
-def checkin_report(plan):
-    """Gate result + per-code counts for one check-in plan."""
-    result = checkin_check(plan)
+def _gate_report(check, text, plan):
+    """Shared body of every gate ``*_report``: the check result
+    plus per-code finding counts and the one-line text.  Each
+    public report keeps its own name/docstring and delegates
+    here, so the counts/text wiring exists exactly once."""
+    result = check(plan)
     by_code = {}
     for f in result["findings"]:
         by_code[f["code"]] = by_code.get(f["code"], 0) + 1
     result["by_code"] = by_code
-    result["text"] = checkin_text(plan)
+    result["text"] = text(plan)
     return result
+
+
+def checkin_report(plan):
+    """Gate result + per-code counts for one check-in plan."""
+    return _gate_report(checkin_check, checkin_text, plan)
 
 
 def checkin_text(plan):
@@ -4377,13 +4385,7 @@ def film_publish_gate_check(plan):
 
 def film_publish_gate_report(plan):
     """Gate result + per-code counts for one publish-gate plan."""
-    result = film_publish_gate_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = film_publish_gate_text(plan)
-    return result
+    return _gate_report(film_publish_gate_check, film_publish_gate_text, plan)
 
 
 def film_publish_gate_text(plan):
@@ -4771,13 +4773,7 @@ def motif_review_check(plan):
 
 def motif_review_report(plan):
     """Gate result + per-code counts for one motif-review plan."""
-    result = motif_review_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = motif_review_text(plan)
-    return result
+    return _gate_report(motif_review_check, motif_review_text, plan)
 
 
 def motif_review_text(plan):
@@ -5200,13 +5196,7 @@ def ship_gate_check(plan):
 
 def ship_gate_report(plan):
     """Gate result + per-code counts for one ship-gate plan."""
-    result = ship_gate_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = ship_gate_text(plan)
-    return result
+    return _gate_report(ship_gate_check, ship_gate_text, plan)
 
 
 def ship_gate_text(plan):
@@ -5758,13 +5748,7 @@ def export_check_check(plan):
 
 def export_check_report(plan):
     """Gate result + per-code counts for one export-check plan."""
-    result = export_check_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = export_check_text(plan)
-    return result
+    return _gate_report(export_check_check, export_check_text, plan)
 
 
 def export_check_text(plan):
@@ -6212,13 +6196,8 @@ def two_view_agreement_check(plan):
 
 def two_view_agreement_report(plan):
     """Gate result + per-code counts for one two-view plan."""
-    result = two_view_agreement_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = two_view_agreement_text(plan)
-    return result
+    return _gate_report(two_view_agreement_check,
+                        two_view_agreement_text, plan)
 
 
 def two_view_agreement_text(plan):
@@ -6766,13 +6745,7 @@ def style_kit_review_check(plan):
 
 def style_kit_review_report(plan):
     """Gate result + per-code counts for one style-kit plan."""
-    result = style_kit_review_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = style_kit_review_text(plan)
-    return result
+    return _gate_report(style_kit_review_check, style_kit_review_text, plan)
 
 
 def style_kit_review_text(plan):
@@ -7201,13 +7174,7 @@ def determinism_check(plan):
 
 def determinism_report(plan):
     """Gate result + per-code counts for one determinism plan."""
-    result = determinism_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = determinism_text(plan)
-    return result
+    return _gate_report(determinism_check, determinism_text, plan)
 
 
 def determinism_text(plan):
@@ -7591,13 +7558,7 @@ def segment_sync_check(plan):
 
 def segment_sync_report(plan):
     """Gate result + per-code counts for one segment-sync plan."""
-    result = segment_sync_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = segment_sync_text(plan)
-    return result
+    return _gate_report(segment_sync_check, segment_sync_text, plan)
 
 
 def segment_sync_text(plan):
@@ -8005,13 +7966,7 @@ def two_gate_approval_check(plan):
 
 def two_gate_approval_report(plan):
     """Gate result + per-code counts for one two-gate plan."""
-    result = two_gate_approval_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = two_gate_approval_text(plan)
-    return result
+    return _gate_report(two_gate_approval_check, two_gate_approval_text, plan)
 
 
 def two_gate_approval_text(plan):
@@ -8510,13 +8465,7 @@ def seek_t_contract_check(plan):
 
 def seek_t_contract_report(plan):
     """Gate result + per-code counts for one seek(t) plan."""
-    result = seek_t_contract_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = seek_t_contract_text(plan)
-    return result
+    return _gate_report(seek_t_contract_check, seek_t_contract_text, plan)
 
 
 def seek_t_contract_text(plan):
@@ -9050,13 +8999,7 @@ def cartoon_timing_check(plan):
 def cartoon_timing_report(plan):
     """Gate result + per-code counts for one cartoon-timing
     plan."""
-    result = cartoon_timing_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = cartoon_timing_text(plan)
-    return result
+    return _gate_report(cartoon_timing_check, cartoon_timing_text, plan)
 
 
 def cartoon_timing_text(plan):
@@ -9721,13 +9664,7 @@ def lip_sync_check(plan):
 
 def lip_sync_report(plan):
     """Gate result + per-code counts for one lip-sync plan."""
-    result = lip_sync_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = lip_sync_text(plan)
-    return result
+    return _gate_report(lip_sync_check, lip_sync_text, plan)
 
 
 def lip_sync_text(plan):
@@ -10283,13 +10220,7 @@ def expression_sheet_check(plan):
 def expression_sheet_report(plan):
     """Gate result + per-code counts for one expression-sheet
     plan."""
-    result = expression_sheet_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = expression_sheet_text(plan)
-    return result
+    return _gate_report(expression_sheet_check, expression_sheet_text, plan)
 
 
 def expression_sheet_text(plan):
@@ -10872,13 +10803,7 @@ def avatar_package_check(plan):
 def avatar_package_report(plan):
     """Gate result + per-code counts for one avatar-package
     plan."""
-    result = avatar_package_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = avatar_package_text(plan)
-    return result
+    return _gate_report(avatar_package_check, avatar_package_text, plan)
 
 
 def avatar_package_text(plan):
@@ -11362,13 +11287,7 @@ def viseme_track_check(plan):
 def viseme_track_report(plan):
     """Gate result + per-code counts for one viseme-track
     plan."""
-    result = viseme_track_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = viseme_track_text(plan)
-    return result
+    return _gate_report(viseme_track_check, viseme_track_text, plan)
 
 
 def viseme_track_text(plan):
@@ -11985,13 +11904,7 @@ def project_bible_check(plan):
 def project_bible_report(plan):
     """Gate result + per-code counts for one project-bible
     plan."""
-    result = project_bible_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = project_bible_text(plan)
-    return result
+    return _gate_report(project_bible_check, project_bible_text, plan)
 
 
 def project_bible_text(plan):
@@ -12489,13 +12402,7 @@ def audio_health_check(plan):
 def audio_health_report(plan):
     """Gate result + per-code counts for one audio-health
     plan."""
-    result = audio_health_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = audio_health_text(plan)
-    return result
+    return _gate_report(audio_health_check, audio_health_text, plan)
 
 
 def audio_health_text(plan):
@@ -13028,13 +12935,7 @@ def word_alignment_check(plan):
 def word_alignment_report(plan):
     """Gate result + per-code counts for one word-alignment
     plan."""
-    result = word_alignment_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = word_alignment_text(plan)
-    return result
+    return _gate_report(word_alignment_check, word_alignment_text, plan)
 
 
 def word_alignment_text(plan):
@@ -13615,13 +13516,7 @@ def loudnorm_job_check(plan):
 
 def loudnorm_job_report(plan):
     """Gate result + per-code counts for one loudnorm job."""
-    result = loudnorm_job_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = loudnorm_job_text(plan)
-    return result
+    return _gate_report(loudnorm_job_check, loudnorm_job_text, plan)
 
 
 def loudnorm_job_text(plan):
@@ -14062,13 +13957,7 @@ def tiled_upscale_check(plan):
 
 def tiled_upscale_report(plan):
     """Gate result + per-code counts for one upscale job."""
-    result = tiled_upscale_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = tiled_upscale_text(plan)
-    return result
+    return _gate_report(tiled_upscale_check, tiled_upscale_text, plan)
 
 
 def tiled_upscale_text(plan):
@@ -14527,13 +14416,7 @@ def palette_check(plan):
 
 def palette_report(plan):
     """Gate result + per-code counts for one palette."""
-    result = palette_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = palette_text(plan)
-    return result
+    return _gate_report(palette_check, palette_text, plan)
 
 
 def palette_text(plan):
@@ -15039,13 +14922,7 @@ def stitch_check(plan):
 
 def stitch_report(plan):
     """Gate result + per-code counts for one stitch."""
-    result = stitch_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = stitch_text(plan)
-    return result
+    return _gate_report(stitch_check, stitch_text, plan)
 
 
 def stitch_text(plan):
@@ -15510,13 +15387,7 @@ def svg_export_check(plan):
 
 def svg_export_report(plan):
     """Gate result + per-code counts for one export."""
-    result = svg_export_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = svg_export_text(plan)
-    return result
+    return _gate_report(svg_export_check, svg_export_text, plan)
 
 
 def svg_export_text(plan):
@@ -16052,13 +15923,7 @@ def texture_atlas_check(plan):
 
 def texture_atlas_report(plan):
     """Gate result + per-code counts for one atlas."""
-    result = texture_atlas_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = texture_atlas_text(plan)
-    return result
+    return _gate_report(texture_atlas_check, texture_atlas_text, plan)
 
 
 def texture_atlas_text(plan):
@@ -16651,13 +16516,7 @@ def arap_check(plan):
 
 def arap_report(plan):
     """Gate result + per-code counts for one deformation."""
-    result = arap_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = arap_text(plan)
-    return result
+    return _gate_report(arap_check, arap_text, plan)
 
 
 def arap_text(plan):
@@ -17156,13 +17015,7 @@ def morph_check(plan):
 
 def morph_report(plan):
     """Gate result + per-code counts for one morph."""
-    result = morph_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = morph_text(plan)
-    return result
+    return _gate_report(morph_check, morph_text, plan)
 
 
 def morph_text(plan):
@@ -17611,13 +17464,7 @@ def shot_sheet_check(plan):
 
 def shot_sheet_report(plan):
     """Gate result + per-code counts for one shot sheet."""
-    result = shot_sheet_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = shot_sheet_text(plan)
-    return result
+    return _gate_report(shot_sheet_check, shot_sheet_text, plan)
 
 
 def shot_sheet_text(plan):
@@ -18106,13 +17953,7 @@ def sprite_manifest_check(plan):
 
 def sprite_manifest_report(plan):
     """Gate result + per-code counts for one manifest."""
-    result = sprite_manifest_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = sprite_manifest_text(plan)
-    return result
+    return _gate_report(sprite_manifest_check, sprite_manifest_text, plan)
 
 
 def sprite_manifest_text(plan):
@@ -18633,13 +18474,7 @@ def font_qa_check(plan):
 
 def font_qa_report(plan):
     """Gate result + per-code counts for one font QA job."""
-    result = font_qa_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = font_qa_text(plan)
-    return result
+    return _gate_report(font_qa_check, font_qa_text, plan)
 
 
 def font_qa_text(plan):
@@ -19088,13 +18923,7 @@ def caption_qa_check(plan):
 
 def caption_qa_report(plan):
     """Gate result + per-code counts for one caption QA job."""
-    result = caption_qa_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = caption_qa_text(plan)
-    return result
+    return _gate_report(caption_qa_check, caption_qa_text, plan)
 
 
 def caption_qa_text(plan):
@@ -19541,13 +19370,7 @@ def arabic_spell_check(plan):
 
 def arabic_spell_report(plan):
     """Gate result + per-code counts for one spelling job."""
-    result = arabic_spell_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = arabic_spell_text(plan)
-    return result
+    return _gate_report(arabic_spell_check, arabic_spell_text, plan)
 
 
 def arabic_spell_text(plan):
@@ -20093,13 +19916,7 @@ def grade_lut_check(plan):
 
 def grade_lut_report(plan):
     """Gate result + per-code counts for one LUT job."""
-    result = grade_lut_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = grade_lut_text(plan)
-    return result
+    return _gate_report(grade_lut_check, grade_lut_text, plan)
 
 
 def grade_lut_text(plan):
@@ -20570,13 +20387,7 @@ def auto_grade_check(plan):
 
 def auto_grade_report(plan):
     """Gate result + per-code counts for one correction job."""
-    result = auto_grade_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = auto_grade_text(plan)
-    return result
+    return _gate_report(auto_grade_check, auto_grade_text, plan)
 
 
 def auto_grade_text(plan):
@@ -20990,13 +20801,7 @@ def word_caption_check(plan):
 
 def word_caption_report(plan):
     """Gate result + per-code counts for one compile job."""
-    result = word_caption_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = word_caption_text(plan)
-    return result
+    return _gate_report(word_caption_check, word_caption_text, plan)
 
 
 def word_caption_text(plan):
@@ -21393,13 +21198,7 @@ def vad_check(plan):
 
 def vad_report(plan):
     """Gate result + per-code counts for one VAD job."""
-    result = vad_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = vad_text(plan)
-    return result
+    return _gate_report(vad_check, vad_text, plan)
 
 
 def vad_text(plan):
@@ -21886,13 +21685,7 @@ def lyric_anchor_check(plan):
 
 def lyric_anchor_report(plan):
     """Gate result + per-code counts for one alignment job."""
-    result = lyric_anchor_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = lyric_anchor_text(plan)
-    return result
+    return _gate_report(lyric_anchor_check, lyric_anchor_text, plan)
 
 
 def lyric_anchor_text(plan):
@@ -22272,13 +22065,7 @@ def text_path_check(plan):
 
 def text_path_report(plan):
     """Gate result + per-code counts for one layout job."""
-    result = text_path_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = text_path_text(plan)
-    return result
+    return _gate_report(text_path_check, text_path_text, plan)
 
 
 def text_path_text(plan):
@@ -22686,13 +22473,7 @@ def kinetic_text_check(plan):
 
 def kinetic_text_report(plan):
     """Gate result + per-code counts for one sampling job."""
-    result = kinetic_text_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = kinetic_text_text(plan)
-    return result
+    return _gate_report(kinetic_text_check, kinetic_text_text, plan)
 
 
 def kinetic_text_text(plan):
@@ -23174,13 +22955,7 @@ def arabic_fold_check(plan):
 
 def arabic_fold_report(plan):
     """Gate result + per-code counts for one fold/search job."""
-    result = arabic_fold_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = arabic_fold_text(plan)
-    return result
+    return _gate_report(arabic_fold_check, arabic_fold_text, plan)
 
 
 def arabic_fold_text(plan):
@@ -23820,13 +23595,7 @@ def penfill_check(plan):
 
 def penfill_report(plan):
     """Gate result + per-code counts for one hatch job."""
-    result = penfill_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = penfill_text(plan)
-    return result
+    return _gate_report(penfill_check, penfill_text, plan)
 
 
 def penfill_text(plan):
@@ -24354,13 +24123,7 @@ def wordcaps_check(plan):
 
 def wordcaps_report(plan):
     """Gate result + per-code counts for one caption job."""
-    result = wordcaps_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = wordcaps_text(plan)
-    return result
+    return _gate_report(wordcaps_check, wordcaps_text, plan)
 
 
 def wordcaps_text(plan):
@@ -24877,13 +24640,7 @@ def rawi_check(plan):
 
 def rawi_report(plan):
     """Gate result + per-code counts for one speech job set."""
-    result = rawi_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = rawi_text(plan)
-    return result
+    return _gate_report(rawi_check, rawi_text, plan)
 
 
 def rawi_text(plan):
@@ -25394,13 +25151,7 @@ def fontstack_check(plan):
 
 def fontstack_report(plan):
     """Gate result + per-code counts for one stack resolve."""
-    result = fontstack_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = fontstack_text(plan)
-    return result
+    return _gate_report(fontstack_check, fontstack_text, plan)
 
 
 def fontstack_text(plan):
@@ -26106,13 +25857,7 @@ def phoneme_check(plan):
 
 def phoneme_report(plan):
     """Gate result + per-code counts for one phoneme track."""
-    result = phoneme_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = phoneme_text(plan)
-    return result
+    return _gate_report(phoneme_check, phoneme_text, plan)
 
 
 def phoneme_text(plan):
@@ -26774,13 +26519,7 @@ def handtime_check(plan):
 
 def handtime_report(plan):
     """Gate result + per-code counts for one retime merge."""
-    result = handtime_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = handtime_text(plan)
-    return result
+    return _gate_report(handtime_check, handtime_text, plan)
 
 
 def handtime_text(plan):
@@ -27457,13 +27196,7 @@ def codeswitch_check(plan):
 
 def codeswitch_report(plan):
     """Gate result + per-code counts for one mixed line."""
-    result = codeswitch_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = codeswitch_text(plan)
-    return result
+    return _gate_report(codeswitch_check, codeswitch_text, plan)
 
 
 def codeswitch_text(plan):
@@ -28063,13 +27796,7 @@ def notation_check(plan):
 
 def notation_report(plan):
     """Gate result + per-code counts for one conversion."""
-    result = notation_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = notation_text(plan)
-    return result
+    return _gate_report(notation_check, notation_text, plan)
 
 
 def notation_text(plan):
@@ -28723,13 +28450,7 @@ def cueseg_check(plan):
 
 def cueseg_report(plan):
     """Gate result + per-code counts for one cut."""
-    result = cueseg_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = cueseg_text(plan)
-    return result
+    return _gate_report(cueseg_check, cueseg_text, plan)
 
 
 def cueseg_text(plan):
@@ -29305,13 +29026,7 @@ def diactag_check(plan):
 
 def diactag_report(plan):
     """Gate result + per-code counts for one job."""
-    result = diactag_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = diactag_text(plan)
-    return result
+    return _gate_report(diactag_check, diactag_text, plan)
 
 
 def diactag_text(plan):
@@ -29881,13 +29596,7 @@ def avsync_check(plan):
 
 def avsync_report(plan):
     """Gate result + per-code counts for one job."""
-    result = avsync_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = avsync_text(plan)
-    return result
+    return _gate_report(avsync_check, avsync_text, plan)
 
 
 def avsync_text(plan):
@@ -30397,13 +30106,7 @@ def foldkey_check(plan):
 
 def foldkey_report(plan):
     """Gate result + per-code counts for one job."""
-    result = foldkey_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = foldkey_text(plan)
-    return result
+    return _gate_report(foldkey_check, foldkey_text, plan)
 
 
 def foldkey_text(plan):
@@ -31032,13 +30735,7 @@ def shapeoracle_check(plan):
 
 def shapeoracle_report(plan):
     """Gate result + per-code counts for one job."""
-    result = shapeoracle_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = shapeoracle_text(plan)
-    return result
+    return _gate_report(shapeoracle_check, shapeoracle_text, plan)
 
 
 def shapeoracle_text(plan):
@@ -31624,13 +31321,7 @@ def doodla_check(plan):
 
 def doodla_report(plan):
     """Gate result + per-code counts for one job."""
-    result = doodla_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = doodla_text(plan)
-    return result
+    return _gate_report(doodla_check, doodla_text, plan)
 
 
 def doodla_text(plan):
@@ -32214,13 +31905,7 @@ def retake_check(plan):
 
 def retake_report(plan):
     """Gate result + per-code counts for one job."""
-    result = retake_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = retake_text(plan)
-    return result
+    return _gate_report(retake_check, retake_text, plan)
 
 
 def retake_text(plan):
@@ -32904,13 +32589,7 @@ def glyphmorph_check(plan):
 
 def glyphmorph_report(plan):
     """Gate result + per-code counts for one job."""
-    result = glyphmorph_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = glyphmorph_text(plan)
-    return result
+    return _gate_report(glyphmorph_check, glyphmorph_text, plan)
 
 
 def glyphmorph_text(plan):
@@ -33602,13 +33281,7 @@ def strokeir_check(plan):
 
 def strokeir_report(plan):
     """Gate result + per-code counts for one job."""
-    result = strokeir_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = strokeir_text(plan)
-    return result
+    return _gate_report(strokeir_check, strokeir_text, plan)
 
 
 def strokeir_text(plan):
@@ -34296,13 +33969,7 @@ def keylib_check(plan):
 
 def keylib_report(plan):
     """Gate result + per-code counts for one job."""
-    result = keylib_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = keylib_text(plan)
-    return result
+    return _gate_report(keylib_check, keylib_text, plan)
 
 
 def keylib_text(plan):
@@ -34891,13 +34558,7 @@ def fusealign_check(plan):
 
 def fusealign_report(plan):
     """Gate result + per-code counts for one job."""
-    result = fusealign_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = fusealign_text(plan)
-    return result
+    return _gate_report(fusealign_check, fusealign_text, plan)
 
 
 def fusealign_text(plan):
@@ -35472,13 +35133,7 @@ def darija_check(plan):
 
 def darija_report(plan):
     """Gate result + per-code counts for one job."""
-    result = darija_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = darija_text(plan)
-    return result
+    return _gate_report(darija_check, darija_text, plan)
 
 
 def darija_text(plan):
@@ -36035,13 +35690,7 @@ def snapwords_check(plan):
 
 def snapwords_report(plan):
     """Gate result + per-code counts for one job."""
-    result = snapwords_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = snapwords_text(plan)
-    return result
+    return _gate_report(snapwords_check, snapwords_text, plan)
 
 
 def snapwords_text(plan):
@@ -36578,13 +36227,7 @@ def pgrid_check(plan):
 
 def pgrid_report(plan):
     """Gate result + per-code counts for one job."""
-    result = pgrid_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = pgrid_text(plan)
-    return result
+    return _gate_report(pgrid_check, pgrid_text, plan)
 
 
 def pgrid_text(plan):
@@ -37275,13 +36918,7 @@ def subalign_check(plan):
 
 def subalign_report(plan):
     """Gate result + per-code counts for one job."""
-    result = subalign_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = subalign_text(plan)
-    return result
+    return _gate_report(subalign_check, subalign_text, plan)
 
 
 def subalign_text(plan):
@@ -37947,13 +37584,7 @@ def phonepost_check(plan):
 
 def phonepost_report(plan):
     """Gate result + per-code counts for one job."""
-    result = phonepost_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = phonepost_text(plan)
-    return result
+    return _gate_report(phonepost_check, phonepost_text, plan)
 
 
 def phonepost_text(plan):
@@ -38523,13 +38154,7 @@ def g2p_check(plan):
 
 def g2p_report(plan):
     """Gate result + per-code counts for one job."""
-    result = g2p_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = g2p_text(plan)
-    return result
+    return _gate_report(g2p_check, g2p_text, plan)
 
 
 def g2p_text(plan):
@@ -39124,13 +38749,7 @@ def ctc_check(plan):
 
 def ctc_report(plan):
     """Gate result + per-code counts for one job."""
-    result = ctc_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = ctc_text(plan)
-    return result
+    return _gate_report(ctc_check, ctc_text, plan)
 
 
 def ctc_text(plan):
@@ -39800,13 +39419,7 @@ def jais_check(plan):
 
 def jais_report(plan):
     """Gate result + per-code counts for one job."""
-    result = jais_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = jais_text(plan)
-    return result
+    return _gate_report(jais_check, jais_text, plan)
 
 
 def jais_text(plan):
@@ -40476,13 +40089,7 @@ def cohere_check(plan):
 
 def cohere_report(plan):
     """Gate result + per-code counts for one job."""
-    result = cohere_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = cohere_text(plan)
-    return result
+    return _gate_report(cohere_check, cohere_text, plan)
 
 
 def cohere_text(plan):
@@ -40888,13 +40495,7 @@ def deadcode_check(plan):
 
 def deadcode_report(plan):
     """Gate result + per-code counts for one job."""
-    result = deadcode_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = deadcode_text(plan)
-    return result
+    return _gate_report(deadcode_check, deadcode_text, plan)
 
 
 def deadcode_text(plan):
@@ -41415,13 +41016,7 @@ def tinyvoca_check(plan):
 
 def tinyvoca_report(plan):
     """Gate result + per-code counts for one job."""
-    result = tinyvoca_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = tinyvoca_text(plan)
-    return result
+    return _gate_report(tinyvoca_check, tinyvoca_text, plan)
 
 
 def tinyvoca_text(plan):
@@ -42069,13 +41664,7 @@ def metro_check(plan):
 
 def metro_report(plan):
     """Gate result + per-code counts for one job."""
-    result = metro_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = metro_text(plan)
-    return result
+    return _gate_report(metro_check, metro_text, plan)
 
 
 def metro_text(plan):
@@ -42799,13 +42388,7 @@ def egwhisper_check(plan):
 
 def egwhisper_report(plan):
     """Gate result + per-code counts for one job."""
-    result = egwhisper_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = egwhisper_text(plan)
-    return result
+    return _gate_report(egwhisper_check, egwhisper_text, plan)
 
 
 def egwhisper_text(plan):
@@ -43359,13 +42942,7 @@ def inklayer_check(plan):
 
 def inklayer_report(plan):
     """Gate result + per-code counts for one job."""
-    result = inklayer_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = inklayer_text(plan)
-    return result
+    return _gate_report(inklayer_check, inklayer_text, plan)
 
 
 def inklayer_text(plan):
@@ -44117,13 +43694,7 @@ def cosprite_check(plan):
 
 def cosprite_report(plan):
     """Gate result + per-code counts for one job."""
-    result = cosprite_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = cosprite_text(plan)
-    return result
+    return _gate_report(cosprite_check, cosprite_text, plan)
 
 
 def cosprite_text(plan):
@@ -44799,13 +44370,7 @@ def paintback_check(plan):
 
 def paintback_report(plan):
     """Gate result + per-code counts for one job."""
-    result = paintback_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = paintback_text(plan)
-    return result
+    return _gate_report(paintback_check, paintback_text, plan)
 
 
 def paintback_text(plan):
@@ -45700,13 +45265,7 @@ def brushstudio_check(plan):
 
 def brushstudio_report(plan):
     """Gate result + per-code counts for one job."""
-    result = brushstudio_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = brushstudio_text(plan)
-    return result
+    return _gate_report(brushstudio_check, brushstudio_text, plan)
 
 
 def brushstudio_text(plan):
@@ -46390,13 +45949,7 @@ def poseguide_check(plan):
 
 def poseguide_report(plan):
     """Gate result + per-code counts for one job."""
-    result = poseguide_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = poseguide_text(plan)
-    return result
+    return _gate_report(poseguide_check, poseguide_text, plan)
 
 
 def poseguide_text(plan):
@@ -47220,13 +46773,7 @@ def scatter_check(plan):
 
 def scatter_report(plan):
     """Gate result + per-code counts for one job."""
-    result = scatter_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = scatter_text(plan)
-    return result
+    return _gate_report(scatter_check, scatter_text, plan)
 
 
 def scatter_text(plan):
@@ -47833,13 +47380,7 @@ def feedback_check(plan):
 
 def feedback_report(plan):
     """Gate result + per-code counts for one job."""
-    result = feedback_check(plan)
-    by_code = {}
-    for f in result["findings"]:
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
-    result["by_code"] = by_code
-    result["text"] = feedback_text(plan)
-    return result
+    return _gate_report(feedback_check, feedback_text, plan)
 
 
 def feedback_text(plan):
