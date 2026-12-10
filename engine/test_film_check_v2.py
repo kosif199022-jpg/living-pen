@@ -9268,6 +9268,217 @@ def test_arap_constants():
     assert ARAP_AREA_MAX == (0.55, 1.80)
 
 
+def _morph_circle_pts():
+    import math
+    return [[160 + 110 * math.cos(2 * math.pi * i / 48),
+             160 + 110 * math.sin(2 * math.pi * i / 48)]
+            for i in range(48)]
+
+
+def _morph_star_pts(inner=70.0):
+    import math
+    return [[160 + (130 if i % 2 == 0 else inner)
+             * math.cos(-math.pi / 2 + i * math.pi / 5),
+             160 + (130 if i % 2 == 0 else inner)
+             * math.sin(-math.pi / 2 + i * math.pi / 5)]
+            for i in range(10)]
+
+
+def _morph_good(inner=70.0):
+    from film_check import morph_shapes
+    sol = morph_shapes(_morph_circle_pts(),
+                       _morph_star_pts(inner),
+                       points=64, frames=9)
+    return {"film": {"name": "dua-reel-v3"},
+            "morph": {"name": "moon-to-star",
+                      "from": _morph_circle_pts(),
+                      "to": _morph_star_pts(inner)},
+            "frames": sol["frames"],
+            "measured": {"status": "completed"},
+            "accepted": []}
+
+
+def _morph_bad():
+    import math
+    from film_check import morph_resample
+    tiny = [[160 + 8 * math.cos(2 * math.pi * i / 32),
+             160 + 8 * math.sin(2 * math.pi * i / 32)]
+            for i in range(32)]
+    pts = morph_resample(_morph_star_pts(), 32)
+    mid = pts[::2] + pts[1::2]
+    return {"film": {"name": "dua-reel-v3"},
+            "morph": {"name": "", "from": _morph_circle_pts(),
+                      "to": _morph_star_pts()},
+            "frames": [tiny, tiny, mid, tiny, tiny],
+            "measured": {"status": "failed"},
+            "accepted": []}
+
+
+def test_morph_good_ready():
+    from film_check import (morph_check, morph_coverage,
+                            morph_plan, morph_report,
+                            morph_text)
+    plan = morph_plan(_morph_good())
+    result = morph_check(plan)
+    assert result["ok"] is True
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["morph_ready"] is True
+    assert result["complete"] is True
+    assert result["morph_verified"] is True
+    assert result["facts"]["self_intersections"] == 0
+    assert result["facts"]["endpoint_error"] == 0.0
+    assert morph_coverage()["total"] == 6
+    assert morph_report(plan)["by_code"] == {}
+    assert "morph_ready=True" in morph_text(plan)
+
+
+def test_morph_bad_blocks():
+    from film_check import morph_check, morph_plan
+    result = morph_check(morph_plan(_morph_bad()))
+    assert result["ok"] is False
+    assert result["errors"] == 6
+    assert result["warnings"] == 0
+    assert result["morph_ready"] is False
+    assert {f["code"] for f in result["findings"]} == {
+        "morph-no-name", "morph-endpoint-miss",
+        "morph-self-intersecting", "morph-area-collapse",
+        "morph-step-jump", "morph-job-failed"}
+
+
+def test_morph_warn_ships_not_ready():
+    from film_check import morph_check, morph_plan
+    result = morph_check(morph_plan(_morph_good(inner=45.0)))
+    assert result["ok"] is True
+    assert result["warnings"] == 1
+    assert result["morph_ready"] is False
+    assert result["morph_verified"] is False
+    assert [f["code"] for f in result["findings"]] == [
+        "morph-area-thin"]
+
+
+def test_morph_shapes_deterministic():
+    from film_check import morph_shapes
+    one = morph_shapes(_morph_circle_pts(), _morph_star_pts(),
+                       points=32, frames=5)
+    two = morph_shapes(_morph_circle_pts(), _morph_star_pts(),
+                       points=32, frames=5)
+    assert one["frames"] == two["frames"]
+    assert len(one["frames"]) == 5
+    assert all(len(f) == 32 for f in one["frames"])
+
+
+def test_morph_shapes_endpoints_exact():
+    from film_check import morph_shapes
+    sol = morph_shapes(_morph_circle_pts(), _morph_star_pts(),
+                       points=32, frames=5)
+    assert sol["frames"][0] == sol["source"]
+    assert sol["frames"][-1] == sol["target"]
+
+
+def test_morph_resample_even_spacing():
+    from film_check import morph_resample
+    square = [[0, 0], [100, 0], [100, 100], [0, 100]]
+    pts = morph_resample(square, 8)
+    assert len(pts) == 8
+    assert pts[0] == [0.0, 0.0]
+    assert pts[2] == [100.0, 0.0]
+    assert pts[4] == [100.0, 100.0]
+
+
+def test_morph_winding_flip_aligned():
+    from film_check import morph_shapes
+    sol = morph_shapes(_morph_circle_pts(),
+                       list(reversed(_morph_star_pts())),
+                       points=32, frames=5)
+    assert sol["facts"]["self_intersections"] == 0
+    assert sol["facts"]["area_ratio_min"] > 0.55
+
+
+def test_morph_bad_shape_blocks():
+    from film_check import morph_check, morph_plan
+    d = _morph_good()
+    d["morph"]["from"] = [[0, 0], [100, 100], [100, 0],
+                          [0, 100]]
+    result = morph_check(morph_plan(d))
+    assert result["ok"] is False
+    assert "morph-bad-from-shape" in {
+        f["code"] for f in result["findings"]}
+
+
+def test_morph_bad_frames_block():
+    from film_check import morph_check, morph_plan
+    d = _morph_good()
+    d["frames"] = d["frames"][:2]
+    result = morph_check(morph_plan(d))
+    assert result["ok"] is False
+    assert "morph-bad-frames" in {
+        f["code"] for f in result["findings"]}
+
+
+def test_morph_accepted_finding_waived():
+    from film_check import morph_check, morph_plan
+    d = _morph_good(inner=45.0)
+    d["accepted"] = [
+        {"code": "morph-area-thin",
+         "reason": "sharp star pinch reads as sparkle"}]
+    result = morph_check(morph_plan(d))
+    assert result["errors"] == 0
+    assert result["warnings"] == 0
+    assert result["waived"] == ["morph-area-thin"]
+
+
+def test_morph_accept_unknown_code_errors():
+    from film_check import morph_check, morph_plan
+    d = _morph_good()
+    d["accepted"] = [{"code": "morph-area-thin",
+                      "reason": "not raised here"}]
+    result = morph_check(morph_plan(d))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "morph-accept-unknown-code"
+
+
+def test_morph_rejects_non_plan():
+    from film_check import morph_check, morph_plan, morph_shapes
+    _raises(ValueError, "morph must be a dict",
+            morph_plan, [1, 2])
+    _raises(ValueError, "not a morph_plan dict",
+            morph_check, {"kind": "other"})
+    _raises(ValueError, "frames int",
+            morph_shapes, _morph_circle_pts(),
+            _morph_star_pts(), 32, 2)
+
+
+def test_morph_wired_into_check_report():
+    from film_check import morph_plan
+    good = {"plan": morph_plan(_morph_good())}
+    report = check_report(_rel_board(), morph=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": morph_plan(_morph_bad())}
+    report = check_report(_rel_board(), morph=bad)
+    assert not report["passed"]
+    assert report["errors"] == 6
+    assert all(f["rule"] == "morph"
+               for f in report["findings"])
+    _raises(ValueError, "morph must be a dict "
+            "with a plan", check_report, _rel_board(),
+            morph={"frames": []})
+
+
+def test_morph_constants():
+    from film_check import (MORPH_AREA_MIN, MORPH_GUARANTEES,
+                            MORPH_STATUSES, MORPH_STEP_MAX,
+                            MORPH_STEP_WARN)
+    assert [g[0] for g in MORPH_GUARANTEES] == [
+        "declared", "shapes", "frames", "endpoints",
+        "topology", "output"]
+    assert MORPH_STATUSES == ("completed", "failed")
+    assert MORPH_AREA_MIN == 0.35
+    assert MORPH_STEP_WARN == 0.12
+    assert MORPH_STEP_MAX == 0.30
+
+
 
 
 if __name__ == "__main__":

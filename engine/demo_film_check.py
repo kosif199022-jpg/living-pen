@@ -230,6 +230,13 @@ from film_check import (
     arap_report,
     arap_text,
     ARAP_GUARANTEES,
+    morph_check,
+    morph_plan,
+    morph_report,
+    morph_resample,
+    morph_shapes,
+    morph_text,
+    MORPH_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
     EXPRESSION_SHEET_VOWEL_BOXES,
@@ -8601,6 +8608,157 @@ def _draw_arap_sheet(good, bad):
     return sheet
 
 
+def _morph_circle():
+    return [[160 + 110 * math.cos(2 * math.pi * i / 48),
+             160 + 110 * math.sin(2 * math.pi * i / 48)]
+            for i in range(48)]
+
+
+def _morph_star(inner=70.0):
+    return [[160 + (130 if i % 2 == 0 else inner)
+             * math.cos(-math.pi / 2 + i * math.pi / 5),
+             160 + (130 if i % 2 == 0 else inner)
+             * math.sin(-math.pi / 2 + i * math.pi / 5)]
+            for i in range(10)]
+
+
+def _morph_probe(inner=70.0):
+    """A circle morphed into a star for real by morph_shapes
+    (arc-length resample + start alignment + eased frames);
+    crossings/area/travel measured off the frames."""
+    sol = morph_shapes(_morph_circle(), _morph_star(inner),
+                       points=64, frames=9)
+    assert sol["facts"]["self_intersections"] == 0
+    assert sol["facts"]["endpoint_error"] == 0.0
+    return {"film": {"name": "dua-reel-v3"},
+            "morph": {"name": "moon-to-star",
+                      "from": _morph_circle(),
+                      "to": _morph_star(inner)},
+            "frames": sol["frames"],
+            "measured": {"status": "completed"},
+            "accepted": []}
+
+
+def good_morph():
+    """Real circle-to-star morph, thinnest frame 71% area,
+    no crossings. 0 findings, morph_ready=True."""
+    return {"plan": morph_plan(_morph_probe())}
+
+
+def bad_morph():
+    """Six errors: no morph name, endpoint miss, frame
+    self-intersecting, area collapse, step jump, job failed."""
+    tiny = [[160 + 8 * math.cos(2 * math.pi * i / 32),
+             160 + 8 * math.sin(2 * math.pi * i / 32)]
+            for i in range(32)]
+    pts = morph_resample(_morph_star(), 32)
+    mid = pts[::2] + pts[1::2]
+    d = {"film": {"name": "dua-reel-v3"},
+         "morph": {"name": "", "from": _morph_circle(),
+                   "to": _morph_star()},
+         "frames": [tiny, tiny, mid, tiny, tiny],
+         "measured": {"status": "failed"},
+         "accepted": []}
+    return {"plan": morph_plan(d)}
+
+
+def warn_morph():
+    """One warning, still ships: a sharper star pinches the
+    thinnest frame to 46% of endpoint area, ready=False."""
+    return {"plan": morph_plan(_morph_probe(inner=45.0))}
+
+
+def _draw_morph_sheet(good, bad):
+    """Morph frames as outlines, one checklist row per
+    guarantee, measured facts, then findings."""
+    panel_w, panel_h = 540, 780
+    sheet = Image.new("RGB", (panel_w * 2, panel_h),
+                      (245, 243, 238))
+    d = ImageDraw.Draw(sheet)
+    font_small = _kinetic_font(16)
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - real circle-to-star morph, SHIPS"),
+             (bad, "BAD - 6 morph errors, BLOCKED"))):
+        ox = i * panel_w
+        d.text((ox + 16, 12), title, fill=(30, 30, 30))
+        plan = bundle["plan"]
+        result = morph_check(plan)
+        y = 44
+        d.text((ox + 16, y),
+               _replay_clip("film: %s, morph: %s, %d frames x "
+                            "%d points"
+                            % (plan["film"]["name"] or "unnamed",
+                               plan["morph"]["name"]
+                               or "unnamed",
+                               len(plan["frames"]),
+                               len(plan["frames"][0])
+                               if plan["frames"] else 0), 62),
+               fill=(40, 40, 40))
+        y += 28
+        frames = plan["frames"]
+        picks = [frames[0], frames[len(frames) // 2],
+                 frames[-1]] if frames else []
+        all_pts = [p for f in frames for p in f]
+        min_x = min(p[0] for p in all_pts)
+        min_y = min(p[1] for p in all_pts)
+        span = max(max(p[0] for p in all_pts) - min_x,
+                   max(p[1] for p in all_pts) - min_y, 1.0)
+        scale = 300.0 / span
+        colours = [(180, 180, 180), (190, 120, 40),
+                   (46, 134, 171)]
+        for frame, colour in zip(picks, colours):
+            d.polygon([(ox + 16 + (p[0] - min_x) * scale,
+                        y + (p[1] - min_y) * scale)
+                       for p in frame], outline=colour)
+        y += 316
+        failed = {f["guarantee"]
+                  for f in result["findings"]}
+        for slug, text in MORPH_GUARANTEES:
+            dot = (190, 40, 40) if slug in failed \
+                else (46, 160, 67)
+            d.ellipse([ox + 16, y + 5, ox + 26, y + 15],
+                      fill=dot)
+            d.text((ox + 34, y),
+                   _replay_clip("%s: %s" % (slug, text), 62),
+                   fill=(40, 40, 40))
+            y += 22
+        facts = result["facts"]
+        d.text((ox + 16, y),
+               _replay_clip("endpoint err %s, area min %s, "
+                            "crossings %s, step %s"
+                            % (round(facts["endpoint_error"], 4)
+                               if facts["endpoint_error"]
+                               is not None else None,
+                               round(facts["area_ratio_min"], 3)
+                               if facts["area_ratio_min"]
+                               is not None else None,
+                               facts["self_intersections"],
+                               round(facts["step_max"], 3)
+                               if facts["step_max"]
+                               is not None else None), 62),
+               fill=(40, 40, 40))
+        y += 22
+        d.text((ox + 16, y),
+               "morph_ready=%s" % result["morph_ready"],
+               fill=(40, 40, 40))
+        y += 28
+        for f in result["findings"]:
+            _draw_mixed(d, ox + 16, y,
+                        _replay_clip("[%s] %s" % (f["code"],
+                                                  f["message"]),
+                                     72), font_small,
+                        (190, 40, 40))
+            y += 22
+        y += 4
+        d.text((ox + 16, y),
+               "%d error(s), %d warning(s) -- %s"
+               % (result["errors"], result["warnings"],
+                  "BLOCKED" if result["errors"] else "SHIPS"),
+               fill=(190, 40, 40) if result["errors"]
+               else (46, 160, 67))
+    return sheet
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -11947,6 +12105,65 @@ def main():
     arap_sheet_path = os.path.join(
         OUT_DIR, "film_arap_sheet.png")
     arap_sheet.save(arap_sheet_path)
+
+    # Section 59: the shape morph gate (flubber model) — a
+    # circle morphed into a star for real by morph_shapes
+    # (arc-length resample + start alignment + eased frames),
+    # crossings/area/travel measured off the frames. Bad
+    # plants six errors; warn pinches a sharper star.
+    morph_good = good_morph()
+    morph_bad = bad_morph()
+    morph_warn = warn_morph()
+    print(morph_text(morph_good["plan"]))
+    print()
+    print(morph_text(morph_bad["plan"]))
+    print()
+    print(morph_text(morph_warn["plan"]))
+    morph_good_result = morph_check(morph_good["plan"])
+    assert morph_good_result["ok"] is True
+    assert morph_good_result["warnings"] == 0
+    assert morph_good_result["morph_ready"] is True
+    assert morph_good_result["complete"] is True
+    assert morph_good_result["morph_verified"] is True
+    assert (morph_good_result["coverage"]["total"],
+            morph_good_result["coverage"]["enforced"]) == (6, 6)
+    assert morph_good_result["facts"]["self_intersections"] == 0
+    assert morph_good_result["facts"]["endpoint_error"] == 0.0
+    morph_bad_result = morph_check(morph_bad["plan"])
+    assert morph_bad_result["errors"] == 6
+    assert morph_bad_result["warnings"] == 0
+    assert morph_bad_result["morph_ready"] is False
+    assert morph_bad_result["complete"] is False
+    morph_warn_result = morph_check(morph_warn["plan"])
+    assert morph_warn_result["ok"] is True
+    assert morph_warn_result["warnings"] == 1
+    assert morph_warn_result["morph_ready"] is False
+    assert morph_warn_result["complete"] is True
+    assert morph_warn_result["morph_verified"] is False
+    morph_wired = check_report(board, layers,
+                               morph=morph_good)
+    assert morph_wired["passed"] and morph_wired["errors"] == 0
+    morph_wired_bad = check_report(board, layers,
+                                   morph=morph_bad)
+    assert not morph_wired_bad["passed"] \
+        and morph_wired_bad["errors"] == 6
+    assert all(f["rule"] == "morph"
+               for f in morph_wired_bad["findings"])
+    morph_reports = {
+        "good": morph_report(morph_good["plan"]),
+        "bad": morph_report(morph_bad["plan"]),
+        "warn": morph_report(morph_warn["plan"]),
+    }
+    morph_report_path = os.path.join(
+        OUT_DIR, "film_morph_report.json")
+    with open(morph_report_path, "w", encoding="utf-8") as fh:
+        json.dump(morph_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("morph report:", morph_report_path)
+    morph_sheet = _draw_morph_sheet(morph_good, morph_bad)
+    morph_sheet_path = os.path.join(
+        OUT_DIR, "film_morph_sheet.png")
+    morph_sheet.save(morph_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -12050,7 +12267,9 @@ def main():
                  atlas_report_path,
                  atlas_sheet_path,
                  arap_report_path,
-                 arap_sheet_path):
+                 arap_sheet_path,
+                 morph_report_path,
+                 morph_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

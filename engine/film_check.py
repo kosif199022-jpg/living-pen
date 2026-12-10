@@ -573,6 +573,24 @@ __all__ = [
     "ARAP_MEAN_STRAIN_MAX",
     "ARAP_AREA_WARN",
     "ARAP_AREA_MAX",
+    # shape morph gate (flubber model, 2026-12-10).
+    "morph_resample",
+    "morph_shapes",
+    "morph_plan",
+    "morph_check",
+    "morph_report",
+    "morph_text",
+    "morph_coverage",
+    "MORPH_GUARANTEES",
+    "MORPH_STATUSES",
+    "MORPH_MIN_POINTS",
+    "MORPH_MIN_FRAMES",
+    "MORPH_ENDPOINT_TOL",
+    "MORPH_ENDPOINT_WARN",
+    "MORPH_AREA_MIN",
+    "MORPH_AREA_WARN",
+    "MORPH_STEP_WARN",
+    "MORPH_STEP_MAX",
 ]
 
 # Rule catalogue: rule name -> (severity, one-line description).
@@ -16072,6 +16090,518 @@ def arap_coverage():
                  "renderer's job"}]}
 
 
+# --- shape morph gate (flubber model, from scratch) ------------------
+# A shape morph is shippable only when it proves itself: film and
+# morph declared; both endpoint polygons real (closed, nonzero area,
+# no self-intersection); at least three frames sharing one point
+# count; first/last frames actually landing on the resampled,
+# start-aligned endpoints; no frame self-intersecting or collapsing
+# in area; per-step point travel bounded so the eye can follow; and
+# the morph job completed. morph_shapes is a real solver (arc-length
+# resampling of both polygons, orientation fix, start-point rotation
+# chosen for least total travel, eased interpolation, measured
+# facts) so the Pen morphs a moon into a star itself, not just
+# judges a record. flubber's idea as executable code + contract:
+# model only, no code copied (MIT, STUDIED 408). Distinct from
+# graphics_v27.shape_morph (preset SVG rendering) and
+# motion_tracks.morph_bridge (transform dicts): this morphs
+# arbitrary polygons with a measured quality gate.
+MORPH_GUARANTEES = (
+    ("declared", "the film and morph are declared"),
+    ("shapes", "both endpoint polygons are real and simple"),
+    ("frames", "at least three frames, one shared point count"),
+    ("endpoints", "first/last frames land on the endpoints"),
+    ("topology", "no frame self-intersects or collapses"),
+    ("output", "travel bounded and the job completed"),
+)
+
+MORPH_STATUSES = ("completed", "failed")
+MORPH_MIN_POINTS = 8
+MORPH_MIN_FRAMES = 3
+MORPH_ENDPOINT_TOL = 0.02
+MORPH_ENDPOINT_WARN = 0.005
+MORPH_AREA_MIN = 0.35
+MORPH_AREA_WARN = 0.55
+MORPH_STEP_WARN = 0.12
+MORPH_STEP_MAX = 0.30
+
+
+def _morph_num(value):
+    if isinstance(value, bool) \
+            or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _morph_point(value):
+    if isinstance(value, (list, tuple)) and len(value) == 2:
+        x = _morph_num(value[0])
+        y = _morph_num(value[1])
+        if x is not None and y is not None:
+            return (x, y)
+    return None
+
+
+def _morph_polygon(value):
+    if not isinstance(value, (list, tuple)):
+        return None
+    pts = [_morph_point(p) for p in value]
+    if len(pts) < 3 or None in pts:
+        return None
+    if pts[0] == pts[-1] and len(pts) > 3:
+        pts = pts[:-1]
+    return pts
+
+
+def _morph_signed_area(pts):
+    total = 0.0
+    for i in range(len(pts)):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % len(pts)]
+        total += x1 * y2 - x2 * y1
+    return total / 2.0
+
+
+def _morph_cross(o, a, b):
+    return ((a[0] - o[0]) * (b[1] - o[1])
+            - (a[1] - o[1]) * (b[0] - o[0]))
+
+
+def _morph_self_intersections(pts):
+    n = len(pts)
+    count = 0
+    for i in range(n):
+        a, b = pts[i], pts[(i + 1) % n]
+        for j in range(i + 1, n):
+            if j == i + 1 or (i == 0 and j == n - 1):
+                continue
+            c, d = pts[j], pts[(j + 1) % n]
+            d1 = _morph_cross(c, d, a)
+            d2 = _morph_cross(c, d, b)
+            d3 = _morph_cross(a, b, c)
+            d4 = _morph_cross(a, b, d)
+            if ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)) \
+                    and d1 and d2 and d3 and d4:
+                count += 1
+    return count
+
+
+def morph_resample(pts, points):
+    """Resample a closed polygon to ``points`` arc-length-even
+    points, starting at the first vertex. Bad input raises."""
+    poly = _morph_polygon(pts)
+    if poly is None or not isinstance(points, int) \
+            or isinstance(points, bool) or points < 3:
+        raise ValueError("polygon and points >= 3 required")
+    segs = []
+    total = 0.0
+    for i in range(len(poly)):
+        a, b = poly[i], poly[(i + 1) % len(poly)]
+        length = ((b[0] - a[0]) ** 2
+                  + (b[1] - a[1]) ** 2) ** 0.5
+        segs.append((a, b, length))
+        total += length
+    if total <= 0:
+        raise ValueError("polygon has zero perimeter")
+    out = []
+    step = total / points
+    target = 0.0
+    walked = 0.0
+    idx = 0
+    for _ in range(points):
+        while idx < len(segs) - 1 \
+                and walked + segs[idx][2] < target:
+            walked += segs[idx][2]
+            idx += 1
+        a, b, length = segs[idx]
+        frac = 0.0 if length == 0 else (target - walked) / length
+        frac = min(1.0, max(0.0, frac))
+        out.append([a[0] + (b[0] - a[0]) * frac,
+                    a[1] + (b[1] - a[1]) * frac])
+        target += step
+    return out
+
+
+def _morph_align(source, target):
+    """Rotate target's start point for least total travel;
+    flip its winding first if it opposes the source."""
+    src = [tuple(p) for p in source]
+    tgt = [tuple(p) for p in target]
+    if (_morph_signed_area(src) > 0) \
+            != (_morph_signed_area(tgt) > 0):
+        tgt = [tgt[0]] + list(reversed(tgt[1:]))
+    n = len(src)
+    best, best_cost = tgt, None
+    for shift in range(n):
+        cost = 0.0
+        for i in range(n):
+            dx = src[i][0] - tgt[(i + shift) % n][0]
+            dy = src[i][1] - tgt[(i + shift) % n][1]
+            cost += dx * dx + dy * dy
+        if best_cost is None or cost < best_cost:
+            best_cost = cost
+            best = [tgt[(i + shift) % n] for i in range(n)]
+    return [list(p) for p in best]
+
+
+def _morph_measure(frames, source, target):
+    diag = 1.0
+    all_pts = [p for frame in frames for p in frame]
+    if all_pts:
+        xs = [p[0] for p in all_pts]
+        ys = [p[1] for p in all_pts]
+        diag = max(((max(xs) - min(xs)) ** 2
+                    + (max(ys) - min(ys)) ** 2) ** 0.5, 1e-9)
+    areas = [abs(_morph_signed_area([tuple(p) for p in f]))
+             for f in frames]
+    base = max(abs(_morph_signed_area(
+        [tuple(p) for p in source])),
+        abs(_morph_signed_area(
+            [tuple(p) for p in target])), 1e-9)
+    step_max = 0.0
+    for a, b in zip(frames, frames[1:]):
+        for p, q in zip(a, b):
+            step_max = max(step_max, ((q[0] - p[0]) ** 2
+                                      + (q[1] - p[1]) ** 2) ** 0.5)
+    endpoint = 0.0
+    if frames and source and target:
+        for frame, ref in ((frames[0], source),
+                           (frames[-1], target)):
+            for p, q in zip(frame, ref):
+                endpoint = max(endpoint, ((p[0] - q[0]) ** 2
+                                          + (p[1] - q[1]) ** 2)
+                               ** 0.5)
+    return {"frame_count": len(frames),
+            "point_count": len(frames[0]) if frames else 0,
+            "diag": diag,
+            "endpoint_error": endpoint / diag,
+            "area_ratio_min": (min(areas) / base) if areas else None,
+            "self_intersections": sum(
+                _morph_self_intersections(
+                    [tuple(p) for p in f]) for f in frames),
+            "step_max": step_max / diag}
+
+
+def morph_shapes(from_pts, to_pts, points=64, frames=9):
+    """Morph one closed polygon into another (flubber model,
+    from scratch): arc-length resample both, align winding and
+    start point for least travel, ease-interpolate ``frames``
+    frames. Returns frames plus measured facts. Bad input
+    raises ValueError."""
+    if not isinstance(frames, int) or isinstance(frames, bool) \
+            or frames < MORPH_MIN_FRAMES:
+        raise ValueError("frames int >= %d" % MORPH_MIN_FRAMES)
+    if not isinstance(points, int) or isinstance(points, bool) \
+            or points < MORPH_MIN_POINTS:
+        raise ValueError("points int >= %d" % MORPH_MIN_POINTS)
+    source = morph_resample(from_pts, points)
+    target = _morph_align(source, morph_resample(to_pts, points))
+    out = []
+    for k in range(frames):
+        t = k / (frames - 1)
+        eased = t * t * (3 - 2 * t)
+        out.append([[a[0] + (b[0] - a[0]) * eased,
+                     a[1] + (b[1] - a[1]) * eased]
+                    for a, b in zip(source, target)])
+    facts = _morph_measure(out, source, target)
+    return {"frames": out, "source": source, "target": target,
+            "facts": facts}
+
+
+def _morph_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code, "severity": severity,
+                         "message": message, "hint": hint,
+                         "guarantee": guarantee})
+
+    d = d if isinstance(d, dict) else {}
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    morph = d.get("morph") if isinstance(d.get("morph"), dict) else {}
+    measured = d.get("measured") \
+        if isinstance(d.get("measured"), dict) else {}
+    film_ok = bool(str(film.get("name", "") or "").strip())
+    if not film_ok:
+        add("morph-no-film", "error",
+            "no film name is declared",
+            "name the film this morph belongs to", "declared")
+    name_ok = bool(str(morph.get("name", "") or "").strip())
+    if not name_ok:
+        add("morph-no-name", "error",
+            "no morph name is declared",
+            "name the morph so shots can cite it", "declared")
+    source = _morph_polygon(morph.get("from"))
+    target = _morph_polygon(morph.get("to"))
+    shapes_ok = True
+    for label, poly in (("from", source), ("to", target)):
+        if poly is None or abs(_morph_signed_area(poly)) <= 0 \
+                or _morph_self_intersections(poly):
+            shapes_ok = False
+            add("morph-bad-%s-shape" % label, "error",
+                "the %s polygon is missing, degenerate or "
+                "self-intersecting" % label,
+                "declare a simple closed polygon with real area",
+                "shapes")
+    raw_frames = d.get("frames") \
+        if isinstance(d.get("frames"), list) else []
+    frames = []
+    frames_ok = len(raw_frames) >= MORPH_MIN_FRAMES
+    counts = set()
+    for raw in raw_frames:
+        poly = _morph_polygon(raw)
+        if poly is None:
+            frames_ok = False
+            continue
+        frames.append([list(p) for p in poly])
+        counts.add(len(poly))
+    if len(counts) != 1 or (counts and min(counts)
+                            < MORPH_MIN_POINTS):
+        frames_ok = False
+    if not frames_ok:
+        add("morph-bad-frames", "error",
+            "need >= %d frames sharing one point count >= %d, "
+            "got %d frame(s), counts %s"
+            % (MORPH_MIN_FRAMES, MORPH_MIN_POINTS,
+               len(raw_frames), sorted(counts)),
+            "ship morph_shapes frames, one count throughout",
+            "frames")
+    facts = {"frame_count": len(frames), "point_count": 0,
+             "diag": None, "endpoint_error": None,
+             "area_ratio_min": None, "self_intersections": None,
+             "step_max": None}
+    endpoints_ok = topology_ok = travel_ok = False
+    if shapes_ok and frames_ok:
+        count = len(frames[0])
+        ref_source = morph_resample(source, count)
+        ref_target = _morph_align(
+            ref_source, morph_resample(target, count))
+        facts = _morph_measure(frames, ref_source, ref_target)
+        endpoints_ok = True
+        if facts["endpoint_error"] > MORPH_ENDPOINT_TOL:
+            endpoints_ok = False
+            add("morph-endpoint-miss", "error",
+                "first/last frame sits %.1f%% of the diagonal "
+                "from its endpoint shape"
+                % (facts["endpoint_error"] * 100),
+                "the morph must start and land on its shapes",
+                "endpoints")
+        elif facts["endpoint_error"] > MORPH_ENDPOINT_WARN:
+            endpoints_ok = False
+            add("morph-endpoint-thin", "warning",
+                "endpoint landing is %.2f%% off"
+                % (facts["endpoint_error"] * 100),
+                "land exactly on the endpoint shapes",
+                "endpoints")
+        topology_ok = True
+        if facts["self_intersections"]:
+            topology_ok = False
+            add("morph-self-intersecting", "error",
+                "%d frame edge crossing(s): the shape folds "
+                "through itself" % facts["self_intersections"],
+                "realign the start point or add frames",
+                "topology")
+        if facts["area_ratio_min"] < MORPH_AREA_MIN:
+            topology_ok = False
+            add("morph-area-collapse", "error",
+                "a frame keeps only %.0f%% of the endpoint area"
+                % (facts["area_ratio_min"] * 100),
+                "the shape must not collapse mid-morph",
+                "topology")
+        elif facts["area_ratio_min"] < MORPH_AREA_WARN:
+            topology_ok = False
+            add("morph-area-thin", "warning",
+                "thinnest frame keeps %.0f%% of endpoint area"
+                % (facts["area_ratio_min"] * 100),
+                "watch the pinch at the thinnest frame",
+                "topology")
+        travel_ok = True
+        if facts["step_max"] > MORPH_STEP_MAX:
+            travel_ok = False
+            add("morph-step-jump", "error",
+                "a point jumps %.0f%% of the diagonal in one "
+                "frame" % (facts["step_max"] * 100),
+                "add frames so the eye can follow", "output")
+        elif facts["step_max"] > MORPH_STEP_WARN:
+            travel_ok = False
+            add("morph-step-thin", "warning",
+                "largest per-frame jump is %.0f%% of diagonal"
+                % (facts["step_max"] * 100),
+                "more frames would smooth the travel", "output")
+    status = measured.get("status")
+    status_ok = status == "completed"
+    if status not in MORPH_STATUSES:
+        add("morph-status-unknown", "error",
+            "morph status %r is not one of %s"
+            % (status, MORPH_STATUSES),
+            "report completed or failed honestly", "output")
+    elif not status_ok:
+        add("morph-job-failed", "error",
+            "the morph job failed",
+            "fix the failure before shipping the morph", "output")
+    complete = bool(film_ok and name_ok and shapes_ok
+                    and frames_ok and status_ok)
+    verified = bool(endpoints_ok and topology_ok and travel_ok)
+    return findings, complete, verified, facts
+
+
+def _morph_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+
+    def add(code, message, hint):
+        extra.append({"code": code, "severity": "error",
+                      "message": message, "hint": hint,
+                      "guarantee": "accepted"})
+
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            add("morph-accept-no-reason",
+                "finding %r is accepted with no reason" % (code,),
+                "accept a finding only with its exact code "
+                "and a reason")
+        elif code not in raw_codes:
+            add("morph-accept-unknown-code",
+                "accepted code %r matches no finding on this "
+                "morph" % (code,),
+                "accept only a finding this gate actually "
+                "raised, with its exact code")
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _morph_evaluate(d):
+    raw, complete, verified, facts = _morph_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) else []
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _morph_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _morph_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("morph must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) else {}
+    morph = d.get("morph") if isinstance(d.get("morph"), dict) else {}
+    measured = d.get("measured") \
+        if isinstance(d.get("measured"), dict) else {}
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "morph": {"name": morph.get("name"),
+                      "from": morph.get("from"),
+                      "to": morph.get("to")},
+            "frames": d.get("frames") or [],
+            "measured": {"status": measured.get("status")},
+            "accepted": accepted}
+
+
+def morph_plan(d):
+    """Plan the shape morph gate for one morph (flubber model
+    — model only, no code copied).
+
+    ``d`` is a dict: {"film": {"name"}, "morph": {"name",
+    "from": [[x, y], ...], "to": [[x, y], ...]}, "frames":
+    [[[x, y], ...], ...], "measured": {"status"},
+    "accepted": [...]}. Use :func:`morph_shapes` to produce
+    the frames. ``morph_ready`` needs zero errors AND
+    completeness AND verification (endpoints landed, no
+    self-intersection or collapse, travel bounded)."""
+    normalised = _morph_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _morph_evaluate(normalised)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "morph", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "morph_ready": errors == 0 and complete and verified,
+        "complete": complete,
+        "morph_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def morph_check(plan):
+    """Validate a :func:`morph_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) or plan.get("kind") != "morph":
+        raise ValueError("not a morph_plan dict")
+    findings, waived, complete, verified, facts = \
+        _morph_evaluate(plan)
+    errors = sum(1 for f in findings if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "morph_ready": errors == 0 and complete and verified,
+            "complete": complete,
+            "morph_verified": verified, "facts": facts,
+            "coverage": morph_coverage()}
+
+
+def morph_report(plan):
+    """Gate result + per-code counts for one morph."""
+    result = morph_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = morph_text(plan)
+    return result
+
+
+def morph_text(plan):
+    """One-line summary + one line per finding."""
+    result = morph_check(plan)
+    lines = ["morph: %d error(s), %d warning(s), "
+             "morph_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["morph_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def morph_coverage():
+    """The six morph guarantees, all enforced, plus the honest
+    pipeline coverage: morph_shapes really morphs (resample +
+    align + ease), and the gate judges the frames."""
+    return {"total": len(MORPH_GUARANTEES),
+            "enforced": len(MORPH_GUARANTEES),
+            "guarantees": [g[0] for g in MORPH_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and morph declared"},
+                {"stage": "shapes", "status": "covered",
+                 "note": "endpoint polygons judged"},
+                {"stage": "frames", "status": "covered",
+                 "note": "frame set judged"},
+                {"stage": "endpoints", "status": "covered",
+                 "note": "landing measured vs resampled shapes"},
+                {"stage": "topology", "status": "covered",
+                 "note": "crossings and area judged"},
+                {"stage": "output", "status": "covered",
+                 "note": "travel and status judged"},
+                {"stage": "morph", "status": "covered",
+                 "note": "morph_shapes morphs for real"},
+                {"stage": "render", "status": "new",
+                 "note": "filling the outline is the "
+                 "renderer's job"}]}
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -16113,7 +16643,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      stitch=None,
                      svg_export=None,
                      texture_atlas=None,
-                     arap=None):
+                     arap=None,
+                     morph=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -17280,6 +17811,18 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 0.0, "",
                 "[%s]: %s" % (finding["code"], finding["message"]),
                 finding["hint"]))
+    if morph is not None:
+        bundle = morph
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "morph must be a dict with a plan")
+        for finding in morph_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "morph", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"], finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -17326,7 +17869,8 @@ def check_report(board, layers=(), shot_tests=None,
                  stitch=None,
                  svg_export=None,
                  texture_atlas=None,
-                 arap=None) -> dict:
+                 arap=None,
+                 morph=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -17388,7 +17932,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 stitch=stitch,
                                 svg_export=svg_export,
                                 texture_atlas=texture_atlas,
-                                arap=arap)
+                                arap=arap,
+                                morph=morph)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
