@@ -413,6 +413,13 @@ from film_check import (
     retake_report,
     retake_text,
     RETAKE_GUARANTEES,
+    glyphmorph_frames,
+    glyphmorph_png_bytes,
+    glyphmorph_plan,
+    glyphmorph_check,
+    glyphmorph_report,
+    glyphmorph_text,
+    GLYPHMORPH_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -12937,6 +12944,105 @@ def _draw_retake_sheet(good, bad):
 
 
 
+def _glyphmorph_bundle(words=None, rendered=None, film=None,
+                       source=None):
+    words = ["الرحمن", "الرحيم"] if words is None else words
+    if rendered is None:
+        rendered = glyphmorph_frames(words)
+    return {"film": film or {"name": "dua-v1"},
+            "source": ("basmala words 2026-12-10"
+                       if source is None else source),
+            "words": words, "points": 64, "size": 160,
+            "ks": [0.0, 0.25, 0.5, 0.75, 1.0],
+            "rendered": rendered,
+            "status": rendered.get("status"),
+            "accepted": []}
+
+
+def good_glyphmorph():
+    """الرحمن morphs into الرحيم as whole shaped words:
+    contours paired, endpoints land (IoU > 0.95). SHIPS."""
+    return {"plan": glyphmorph_plan(_glyphmorph_bundle())}
+
+
+def bad_glyphmorph():
+    """Four errors: film/source undeclared, tampered frames
+    (re-derived mismatch), failed."""
+    rendered = copy.deepcopy(glyphmorph_frames(
+        ["الرحمن", "الرحيم"]))
+    rendered["sha256"] = "0" * 64
+    rendered["status"] = "failed"
+    bundle = _glyphmorph_bundle(
+        rendered=rendered, film={"name": ""}, source="")
+    return {"plan": glyphmorph_plan(bundle)}
+
+
+def warn_glyphmorph():
+    """One warning, still ships: نور into الرحمن more than
+    doubles the ink, so the thinnest frame keeps <55%."""
+    return {"plan": glyphmorph_plan(_glyphmorph_bundle(
+        words=["نور", "الرحمن"]))}
+
+
+def _draw_glyphmorph_sheet(good, bad):
+    """Real morph frame strip (k=0..1) over facts and the
+    guarantee checklist, good vs bad."""
+    import io
+    strip = Image.open(io.BytesIO(glyphmorph_png_bytes(
+        good["plan"]["words"])))
+    band_h = 250
+    sheet_img = Image.new(
+        "RGB", (strip.size[0], strip.size[1] + band_h),
+        (245, 243, 238))
+    sheet_img.paste(strip, (0, 0))
+    d = ImageDraw.Draw(sheet_img)
+    panel_w = strip.size[0] // 2
+    for i, (bundle, title) in enumerate(
+            ((good, "GOOD - SHIPS"),
+             (bad, "BAD - BLOCKED"))):
+        x0 = i * panel_w
+        y0 = strip.size[1]
+        d.rectangle([x0, y0, x0 + panel_w, y0 + 40],
+                    fill=(46, 160, 67) if i == 0
+                    else (180, 60, 50))
+        d.text((x0 + 18, y0 + 12), title,
+               fill=(255, 255, 255))
+        plan = bundle["plan"]
+        rendered = plan["rendered"]
+        tx, y = x0 + 40, y0 + 56
+        d.text((tx, y),
+               "contours %s -> %s  paired %d unpaired %d"
+               % (rendered["contours_from"],
+                  rendered["contours_to"],
+                  rendered["paired"],
+                  rendered["unpaired"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "endpoint IoU %s  ink %s"
+               % (rendered["endpoint_iou"],
+                  rendered["ink_areas"]),
+               fill=(40, 40, 40))
+        y += 24
+        d.text((tx, y),
+               "max travel %.3f  centroid travel %.3f"
+               % (rendered["max_point_travel"],
+                  rendered["centroid_travel"]),
+               fill=(40, 40, 40))
+        y += 34
+        result = glyphmorph_check(plan)
+        for name, _desc in GLYPHMORPH_GUARANTEES:
+            bad_codes = [f for f in result["findings"]
+                         if f["guarantee"] == name]
+            mark = "OK " if not bad_codes else "XX "
+            d.text((tx, y), mark + name,
+                   fill=(46, 160, 67) if not bad_codes
+                   else (180, 60, 50))
+            y += 20
+    return sheet_img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -18386,6 +18492,81 @@ def main():
         OUT_DIR, "film_retake_sheet.png")
     rt_sheet_img.save(rt_sheet_path)
     print("retake sheet:", rt_sheet_path)
+    # Section 89: the glyph word-morph gate
+    # (text-glyph-morph model) -- الرحمن morphs into
+    # الرحيم as whole shaped words, endpoints measured
+    # SHIPS; undeclared/tampered/failed blocks; ink-area
+    # swing ships with a warning.
+    gm_good = good_glyphmorph()
+    gm_bad = bad_glyphmorph()
+    gm_warn = warn_glyphmorph()
+    print(glyphmorph_text(gm_good["plan"]))
+    print()
+    print(glyphmorph_text(gm_bad["plan"]))
+    print()
+    print(glyphmorph_text(gm_warn["plan"]))
+    print()
+    gm_good_result = glyphmorph_check(gm_good["plan"])
+    assert gm_good_result["ok"] is True
+    assert gm_good_result["warnings"] == 0
+    assert gm_good_result["glyphmorph_ready"] is True
+    assert gm_good_result["complete"] is True
+    assert gm_good_result["glyphmorph_verified"] is True
+    assert (gm_good_result["coverage"]["total"],
+            gm_good_result["coverage"]["enforced"]) \
+        == (6, 6)
+    gm_rendered = gm_good["plan"]["rendered"]
+    assert gm_rendered["paired"] == 4
+    assert gm_rendered["unpaired"] == 1
+    assert min(gm_rendered["endpoint_iou"]) >= 0.90
+    assert len(gm_rendered["frames"]) == 5
+    assert len(gm_rendered["ink_areas"]) == 5
+    assert glyphmorph_png_bytes(
+        gm_good["plan"]["words"])[:8] \
+        == b"\x89PNG\r\n\x1a\n"
+    gm_bad_result = glyphmorph_check(gm_bad["plan"])
+    assert gm_bad_result["errors"] == 4, gm_bad_result
+    assert gm_bad_result["glyphmorph_ready"] is False
+    gm_warn_result = glyphmorph_check(gm_warn["plan"])
+    assert gm_warn_result["ok"] is True
+    assert gm_warn_result["warnings"] == 1, gm_warn_result
+    assert {f["code"] for f in gm_warn_result["findings"]} \
+        == {"glyphmorph-area-swing"}
+    assert gm_warn_result["glyphmorph_ready"] is False
+    gm_wired = check_report(board, layers,
+                            glyphmorph=gm_good)
+    assert gm_wired["passed"] and gm_wired["errors"] == 0
+    gm_wired_bad = check_report(board, layers,
+                                glyphmorph=gm_bad)
+    assert not gm_wired_bad["passed"] \
+        and gm_wired_bad["errors"] == 4
+    assert all(f["rule"] == "glyphmorph"
+               for f in gm_wired_bad["findings"])
+    gm_reports = {
+        "good": glyphmorph_report(gm_good["plan"]),
+        "bad": glyphmorph_report(gm_bad["plan"]),
+        "warn": glyphmorph_report(gm_warn["plan"]),
+    }
+    gm_report_path = os.path.join(
+        OUT_DIR, "film_glyphmorph_report.json")
+    with open(gm_report_path, "w", encoding="utf-8") as fh:
+        json.dump(gm_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("glyphmorph report:", gm_report_path)
+    gm_frames_path = os.path.join(
+        OUT_DIR, "film_glyphmorph_frames.json")
+    with open(gm_frames_path, "w", encoding="utf-8") as fh:
+        json.dump({"words": gm_good["plan"]["words"],
+                   "good": gm_rendered,
+                   "warn": gm_warn["plan"]["rendered"],
+                   "bad": gm_bad["plan"]["rendered"]},
+                  fh, indent=2, ensure_ascii=False)
+    print("glyphmorph frames:", gm_frames_path)
+    gm_sheet_img = _draw_glyphmorph_sheet(gm_good, gm_bad)
+    gm_sheet_path = os.path.join(
+        OUT_DIR, "film_glyphmorph_sheet.png")
+    gm_sheet_img.save(gm_sheet_path)
+    print("glyphmorph sheet:", gm_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -18567,7 +18748,10 @@ def main():
                  rt_report_path,
                  rt_splice_path,
                  rt_wav_path,
-                 rt_sheet_path):
+                 rt_sheet_path,
+                 gm_report_path,
+                 gm_frames_path,
+                 gm_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

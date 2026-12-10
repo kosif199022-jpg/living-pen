@@ -14678,6 +14678,182 @@ def test_retake_exports_and_wiring():
 
 
 
+def _glyphmorph_good_t(**over):
+    from film_check import glyphmorph_frames
+    words = over.pop("words", ["الرحمن", "الرحيم"])
+    rendered = over.pop("rendered", None)
+    if rendered is None:
+        rendered = glyphmorph_frames(words)
+    bundle = {"film": {"name": "dua-v1"},
+              "source": "basmala words 2026-12-10",
+              "words": words, "points": 64, "size": 160,
+              "ks": [0.0, 0.25, 0.5, 0.75, 1.0],
+              "rendered": rendered,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    return bundle
+
+
+def test_glyphmorph_endpoints_land_on_words():
+    from film_check import glyphmorph_frames
+    facts = glyphmorph_frames(["الرحمن", "الرحيم"])
+    assert min(facts["endpoint_iou"]) >= 0.90
+    assert facts["paired"] == 4
+    assert facts["unpaired"] == 1
+    assert facts["contours_from"] == {"outer": 4,
+                                      "hole": 1}
+    assert [f["k"] for f in facts["frames"]] == [
+        0.0, 0.25, 0.5, 0.75, 1.0]
+    assert len(facts["ink_areas"]) == 5
+    assert facts["max_point_travel"] <= 0.30
+
+
+def test_glyphmorph_deterministic_and_png():
+    from film_check import (glyphmorph_frames,
+                            glyphmorph_png_bytes)
+    a = glyphmorph_frames(["نور", "هدى"])
+    b = glyphmorph_frames(["نور", "هدى"])
+    assert a["sha256"] == b["sha256"]
+    assert a["frames"] == b["frames"]
+    png = glyphmorph_png_bytes(["نور", "هدى"])
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 1000
+
+
+def test_glyphmorph_hole_pairing_and_unpaired_grow():
+    from film_check import glyphmorph_frames
+    facts = glyphmorph_frames(["نور", "هدى"])
+    kinds = [(c["kind"], c["paired"])
+             for c in facts["frames"][0]["contours"]]
+    assert ("hole", True) in kinds
+    assert facts["unpaired"] == 2
+    # An unpaired contour starts as one repeated point.
+    grown = [c for c in facts["frames"][0]["contours"]
+             if not c["paired"]
+             and len({tuple(p) for p in c["points"]}) == 1]
+    assert grown
+
+
+def test_glyphmorph_bad_words_and_budgets_refuse():
+    from film_check import glyphmorph_frames
+    _raises(ValueError, "differ", glyphmorph_frames,
+            ["نور", "نور"])
+    _raises(ValueError, "no whitespace",
+            glyphmorph_frames, ["يا رب", "نور"])
+    _raises(ValueError, "words must be",
+            glyphmorph_frames, ["نور"])
+    _raises(ValueError, "points", glyphmorph_frames,
+            ["نور", "هدى"], points=8)
+    _raises(ValueError, "ks", glyphmorph_frames,
+            ["نور", "هدى"], ks=(0.0, 0.5))
+
+
+def test_glyphmorph_good_ships_ready():
+    from film_check import (glyphmorph_check,
+                            glyphmorph_plan)
+    result = glyphmorph_check(
+        glyphmorph_plan(_glyphmorph_good_t()))
+    assert result["ok"] and result["warnings"] == 0
+    assert result["glyphmorph_ready"] is True
+    assert result["complete"] is True
+    assert result["glyphmorph_verified"] is True
+    assert result["facts"]["paired"] == 4
+
+
+def test_glyphmorph_tampered_frames_block():
+    import copy as _copy
+    from film_check import (glyphmorph_check,
+                            glyphmorph_plan)
+    bundle = _glyphmorph_good_t()
+    bundle["rendered"] = _copy.deepcopy(bundle["rendered"])
+    bundle["rendered"]["sha256"] = "0" * 64
+    result = glyphmorph_check(glyphmorph_plan(bundle))
+    assert not result["ok"]
+    assert {f["code"] for f in result["findings"]} \
+        == {"glyphmorph-rendered-mismatch"}
+
+
+def test_glyphmorph_undeclared_and_same_word_block():
+    from film_check import (glyphmorph_check,
+                            glyphmorph_plan)
+    result = glyphmorph_check(glyphmorph_plan(
+        _glyphmorph_good_t(film={"name": ""}, source="")))
+    assert {f["code"] for f in result["findings"]} == {
+        "glyphmorph-film-undeclared",
+        "glyphmorph-source-undeclared"}
+    same = glyphmorph_check(glyphmorph_plan(
+        _glyphmorph_good_t(words=["نور", "نور"],
+                           rendered={}, status="completed")))
+    assert {f["code"] for f in same["findings"]} \
+        == {"glyphmorph-same-word"}
+    one = glyphmorph_check(glyphmorph_plan(
+        _glyphmorph_good_t(words=["نور"], rendered={},
+                           status="completed")))
+    assert {f["code"] for f in one["findings"]} \
+        == {"glyphmorph-words-undeclared"}
+
+
+def test_glyphmorph_area_swing_warns_and_accepted():
+    from film_check import (glyphmorph_check,
+                            glyphmorph_frames,
+                            glyphmorph_plan)
+    words = ["نور", "الرحمن"]
+    rendered = glyphmorph_frames(words)
+    result = glyphmorph_check(glyphmorph_plan(
+        _glyphmorph_good_t(words=words,
+                           rendered=rendered)))
+    assert result["ok"] and result["warnings"] == 1
+    assert {f["code"] for f in result["findings"]} \
+        == {"glyphmorph-area-swing"}
+    accepted = glyphmorph_check(glyphmorph_plan(
+        _glyphmorph_good_t(
+            words=words, rendered=rendered, accepted=[{
+                "code": "glyphmorph-area-swing",
+                "reason": "ink growth is the point here"}])))
+    assert accepted["warnings"] == 0
+    assert accepted["waived"] == ["glyphmorph-area-swing"]
+    no_reason = glyphmorph_check(glyphmorph_plan(
+        _glyphmorph_good_t(
+            words=words, rendered=rendered, accepted=[{
+                "code": "glyphmorph-area-swing",
+                "reason": ""}])))
+    assert not no_reason["ok"]
+
+
+def test_glyphmorph_failed_status_blocks():
+    from film_check import (glyphmorph_check,
+                            glyphmorph_plan)
+    result = glyphmorph_check(glyphmorph_plan(
+        _glyphmorph_good_t(status="failed")))
+    assert {f["code"] for f in result["findings"]} \
+        == {"glyphmorph-output-failed"}
+
+
+def test_glyphmorph_exports_and_wiring():
+    from film_check import (GLYPHMORPH_GUARANTEES,
+                            GLYPHMORPH_IOU_FLOOR,
+                            GLYPHMORPH_STATUSES,
+                            glyphmorph_plan)
+    assert [g[0] for g in GLYPHMORPH_GUARANTEES] == [
+        "declared", "words", "contours", "endpoints",
+        "motion", "output"]
+    assert GLYPHMORPH_STATUSES == ("completed", "failed")
+    assert GLYPHMORPH_IOU_FLOOR == 0.80
+    good = {"plan": glyphmorph_plan(_glyphmorph_good_t())}
+    report = check_report(_rel_board(), glyphmorph=good)
+    assert report["passed"] and report["errors"] == 0
+    bad = {"plan": glyphmorph_plan(_glyphmorph_good_t(
+        film={"name": ""}, source=""))}
+    wired = check_report(_rel_board(), glyphmorph=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "glyphmorph"
+               for f in wired["findings"])
+    _raises(ValueError, "glyphmorph must be a dict "
+            "with a plan", check_report, _rel_board(),
+            glyphmorph={"text": "x"})
+
+
+
 
 if __name__ == "__main__":
     import traceback

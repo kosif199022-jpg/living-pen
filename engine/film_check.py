@@ -989,6 +989,25 @@ __all__ = [
     "RETAKE_JOIN_JUMP_WARN",
     "RETAKE_PEAK_MAX",
     "RETAKE_GAIN_MAX",
+    # Glyph word-morph gate (2026-12-10).
+    "glyphmorph_frames",
+    "glyphmorph_png_bytes",
+    "glyphmorph_plan",
+    "glyphmorph_check",
+    "glyphmorph_report",
+    "glyphmorph_text",
+    "glyphmorph_coverage",
+    "GLYPHMORPH_GUARANTEES",
+    "GLYPHMORPH_STATUSES",
+    "GLYPHMORPH_MAX_CHARS",
+    "GLYPHMORPH_MIN_POINTS",
+    "GLYPHMORPH_MAX_POINTS",
+    "GLYPHMORPH_MIN_SIZE",
+    "GLYPHMORPH_MAX_SIZE",
+    "GLYPHMORPH_IOU_FLOOR",
+    "GLYPHMORPH_IOU_WARN",
+    "GLYPHMORPH_TRAVEL_WARN",
+    "GLYPHMORPH_AREA_MIN",
     "morph_report",
     "morph_text",
     "morph_coverage",
@@ -32083,6 +32102,698 @@ def retake_coverage():
 
 
 
+# --- glyph word-morph gate (text-glyph-morph model, from scratch) -------
+# Kinetic typography: one WHOLE shaped Arabic word morphs into
+# another. Each word is rendered shaped (Pillow + RAQM, bundled
+# Amiri-Bold; never per-letter, joining intact), its ink mask's
+# contours extracted (outer + holes, pixel-edge tracing), every
+# contour resampled by arc length to a fixed point count
+# (morph_resample, reused), outer paired to outer and hole to
+# hole by nearest centroid, an unpaired contour grows from /
+# shrinks to a point, and the in-between at k is a pure
+# deterministic function of k. Endpoint fidelity is measured
+# (IoU of the rendered k=0/k=1 frames vs the source masks),
+# with ink-area curve, centroid travel and max point travel.
+# text-glyph-morph (STUDIED 664, MIT per listing) contour-morph
+# idea as executable code + contract: model only, no code
+# copied. Distinct from morph_shapes (one arbitrary polygon
+# into another): this morphs whole shaped words, many contours
+# with holes, and proves the endpoints still read as the words.
+GLYPHMORPH_GUARANTEES = (
+    ("declared", "film and source declared"),
+    ("words", "two different whole words, shaped intact"),
+    ("contours", "outer/hole contours paired by centroid"),
+    ("endpoints", "k=0/k=1 frames land on the source words"),
+    ("motion", "travel and ink-area swing measured"),
+    ("output", "frames re-derived, sha pinned, done"),
+)
+GLYPHMORPH_STATUSES = ("completed", "failed")
+GLYPHMORPH_MAX_CHARS = 24
+GLYPHMORPH_MIN_POINTS = 16
+GLYPHMORPH_MAX_POINTS = 256
+GLYPHMORPH_MIN_SIZE = 48
+GLYPHMORPH_MAX_SIZE = 320
+GLYPHMORPH_IOU_FLOOR = 0.80
+GLYPHMORPH_IOU_WARN = 0.90
+GLYPHMORPH_TRAVEL_WARN = 0.30
+GLYPHMORPH_AREA_MIN = 0.55
+
+
+def _glyphmorph_words(words):
+    """Validate the word pair; raises ValueError. Whole words
+    only: whitespace inside a word would break the shaped
+    run, so it is refused, never split per letter."""
+    if not isinstance(words, (list, tuple)) \
+            or len(words) != 2:
+        raise ValueError("words must be [from_word, to_word]")
+    out = []
+    for word in words:
+        word = str(word or "").strip()
+        if not word or len(word) > GLYPHMORPH_MAX_CHARS \
+                or any(ch.isspace() for ch in word):
+            raise ValueError(
+                "each word: 1..%d chars, no whitespace"
+                % GLYPHMORPH_MAX_CHARS)
+        out.append(word)
+    if out[0] == out[1]:
+        raise ValueError("words must differ to morph")
+    return out
+
+
+def _glyphmorph_mask(word, size):
+    """Ink mask of one whole shaped word (Amiri-Bold + RAQM),
+    cropped to its ink bbox. Returns a PIL 'L' image."""
+    import os as _os
+    from PIL import Image, ImageDraw, ImageFont
+    here = _os.path.dirname(_os.path.abspath(__file__))
+    path = _os.path.join(here, "fonts", "Amiri-Bold.ttf")
+    if not _os.path.exists(path):
+        raise ValueError("bundled Amiri-Bold.ttf not found")
+    try:
+        font = ImageFont.truetype(
+            path, size, layout_engine=ImageFont.Layout.RAQM)
+    except (OSError, AttributeError) as exc:
+        raise ValueError("RAQM shaping unavailable: %s" % exc)
+    img = Image.new("L", (size * 8, size * 3), 0)
+    ImageDraw.Draw(img).text(
+        (size // 2, size // 2), word, font=font, fill=255)
+    bbox = img.getbbox()
+    if bbox is None:
+        raise ValueError("word %r renders no ink" % word)
+    return img.crop(bbox)
+
+
+def _glyphmorph_contours(mask, ox, oy):
+    """Pixel-edge contours of an ink mask: [{kind, points}]
+    with kind outer/hole by winding sign, collinear points
+    dropped, offset by (ox, oy) into the shared canvas."""
+    width, height = mask.size
+    px = mask.load()
+
+    def ink(x, y):
+        return 0 <= x < width and 0 <= y < height \
+            and px[x, y] > 127
+
+    edges = {}
+
+    def add(a, b):
+        edges.setdefault(a, []).append(b)
+
+    for y in range(height):
+        for x in range(width):
+            if not ink(x, y):
+                continue
+            if not ink(x, y - 1):
+                add((x, y), (x + 1, y))
+            if not ink(x + 1, y):
+                add((x + 1, y), (x + 1, y + 1))
+            if not ink(x, y + 1):
+                add((x + 1, y + 1), (x, y + 1))
+            if not ink(x - 1, y):
+                add((x, y + 1), (x, y))
+    out = []
+    while edges:
+        start = next(iter(edges))
+        pts, cur = [start], start
+        while True:
+            nxts = edges.get(cur)
+            if not nxts:
+                break
+            nxt = nxts.pop()
+            if not nxts:
+                del edges[cur]
+            if nxt == start:
+                break
+            pts.append(nxt)
+            cur = nxt
+        if len(pts) < 4:
+            continue
+        simp = []
+        for i, p in enumerate(pts):
+            a = pts[i - 1]
+            b = pts[(i + 1) % len(pts)]
+            if (p[0] - a[0], p[1] - a[1]) \
+                    != (b[0] - p[0], b[1] - p[1]):
+                simp.append([p[0] + ox, p[1] + oy])
+        if len(simp) >= 3:
+            area = _morph_signed_area(
+                [tuple(p) for p in simp])
+            out.append({
+                "kind": "outer" if area > 0 else "hole",
+                "points": simp})
+    out.sort(key=lambda c: (c["kind"] != "outer",
+                            -abs(_morph_signed_area(
+                                [tuple(p)
+                                 for p in c["points"]]))))
+    return out
+
+
+def _glyphmorph_raster(contours, width, height):
+    """Even-odd scanline fill at pixel centres -> bytearray
+    ink map (holes fall out of the even-odd rule)."""
+    import math as _math
+    ink = bytearray(width * height)
+    rows = [[] for _ in range(height)]
+    for contour in contours:
+        pts = contour["points"]
+        for i in range(len(pts)):
+            x1, y1 = pts[i]
+            x2, y2 = pts[(i + 1) % len(pts)]
+            if y1 == y2:
+                continue
+            lo, hi = min(y1, y2), max(y1, y2)
+            for row in range(max(0, int(_math.floor(lo))),
+                             min(height,
+                                 int(_math.ceil(hi)))):
+                yc = row + 0.5
+                if lo <= yc < hi:
+                    rows[row].append(
+                        x1 + (x2 - x1) * (yc - y1)
+                        / (y2 - y1))
+    for row, hits in enumerate(rows):
+        hits.sort()
+        for a, b in zip(hits[0::2], hits[1::2]):
+            start = max(0, int(_math.ceil(a - 0.5)))
+            stop = min(width, int(_math.ceil(b - 0.5)))
+            for x in range(start, stop):
+                ink[row * width + x] = 1
+    return ink
+
+
+def _glyphmorph_iou(a, b):
+    inter = sum(1 for x, y in zip(a, b) if x and y)
+    union = sum(1 for x, y in zip(a, b) if x or y)
+    return inter / union if union else 0.0
+
+
+def _glyphmorph_centroid(pts):
+    return [sum(p[0] for p in pts) / len(pts),
+            sum(p[1] for p in pts) / len(pts)]
+
+
+def glyphmorph_frames(words, points=64, size=160,
+                      ks=(0.0, 0.25, 0.5, 0.75, 1.0)):
+    """Morph one whole shaped Arabic word into another:
+    contours resampled by arc length, outer<->outer and
+    hole<->hole paired by nearest centroid, unpaired contours
+    grow from / shrink to a point, in-between at k a pure
+    function. Returns frames (contours per k) plus measured
+    facts: endpoint IoU vs the source masks, ink-area curve,
+    centroid travel, max point travel, sha256. Bad input
+    raises ValueError; budgets refuse, never truncate."""
+    import hashlib as _hashlib
+    import json as _json
+    import math as _math
+    words = _glyphmorph_words(words)
+    if not isinstance(points, int) \
+            or isinstance(points, bool) \
+            or not GLYPHMORPH_MIN_POINTS <= points \
+            <= GLYPHMORPH_MAX_POINTS:
+        raise ValueError("points int %d..%d"
+                         % (GLYPHMORPH_MIN_POINTS,
+                            GLYPHMORPH_MAX_POINTS))
+    if not isinstance(size, int) or isinstance(size, bool) \
+            or not GLYPHMORPH_MIN_SIZE <= size \
+            <= GLYPHMORPH_MAX_SIZE:
+        raise ValueError("size int %d..%d"
+                         % (GLYPHMORPH_MIN_SIZE,
+                            GLYPHMORPH_MAX_SIZE))
+    try:
+        ks = [float(k) for k in ks]
+    except (TypeError, ValueError):
+        raise ValueError("ks must be numbers in [0, 1]")
+    if not 2 <= len(ks) <= 21 or ks[0] != 0.0 \
+            or ks[-1] != 1.0 \
+            or any(b <= a for a, b in zip(ks, ks[1:])):
+        raise ValueError(
+            "ks: 2..21 increasing values from 0.0 to 1.0")
+    masks = [_glyphmorph_mask(w, size) for w in words]
+    width = max(m.size[0] for m in masks) + 40
+    height = max(m.size[1] for m in masks) + 40
+    sides, placed = [], []
+    for mask in masks:
+        ox = (width - mask.size[0]) // 2
+        oy = (height - mask.size[1]) // 2
+        sides.append(_glyphmorph_contours(mask, ox, oy))
+        canvas = bytearray(width * height)
+        px = mask.load()
+        for y in range(mask.size[1]):
+            for x in range(mask.size[0]):
+                if px[x, y] > 127:
+                    canvas[(y + oy) * width + x + ox] = 1
+        placed.append(canvas)
+    # Resample every contour; pair within kind, greedy by
+    # nearest centroid (globally smallest distance first).
+    resampled = [[{"kind": c["kind"],
+                   "points": morph_resample(
+                       c["points"], points)}
+                  for c in side] for side in sides]
+    for side in resampled:
+        for contour in side:
+            contour["centroid"] = _glyphmorph_centroid(
+                contour["points"])
+    pairs, used_a, used_b = [], set(), set()
+    cands = []
+    for i, a in enumerate(resampled[0]):
+        for j, b in enumerate(resampled[1]):
+            if a["kind"] != b["kind"]:
+                continue
+            dist = _math.hypot(
+                a["centroid"][0] - b["centroid"][0],
+                a["centroid"][1] - b["centroid"][1])
+            cands.append((dist, i, j))
+    for _dist, i, j in sorted(cands):
+        if i not in used_a and j not in used_b:
+            used_a.add(i)
+            used_b.add(j)
+            pairs.append((i, j))
+    tracks = []
+    for i, j in sorted(pairs):
+        a = resampled[0][i]
+        b = resampled[1][j]
+        tracks.append({
+            "kind": a["kind"], "paired": True,
+            "from": a["points"],
+            "to": _morph_align(a["points"], b["points"])})
+    for i, a in enumerate(resampled[0]):
+        if i not in used_a:
+            tracks.append({
+                "kind": a["kind"], "paired": False,
+                "from": a["points"],
+                "to": [list(a["centroid"])] * points})
+    for j, b in enumerate(resampled[1]):
+        if j not in used_b:
+            tracks.append({
+                "kind": b["kind"], "paired": False,
+                "from": [list(b["centroid"])] * points,
+                "to": b["points"]})
+    frames, ink_areas, centroids = [], [], []
+    for k in ks:
+        eased = k * k * (3 - 2 * k)
+        contours = []
+        for track in tracks:
+            pts = [[round(a[0] + (b[0] - a[0]) * eased, 2),
+                    round(a[1] + (b[1] - a[1]) * eased, 2)]
+                   for a, b in zip(track["from"],
+                                   track["to"])]
+            contours.append({"kind": track["kind"],
+                             "paired": track["paired"],
+                             "points": pts})
+        ink = _glyphmorph_raster(contours, width, height)
+        area = sum(ink)
+        ink_areas.append(area)
+        if area:
+            cx = sum(i % width for i, v in enumerate(ink)
+                     if v) / area
+            cy = sum(i // width for i, v in enumerate(ink)
+                     if v) / area
+        else:
+            cx, cy = width / 2.0, height / 2.0
+        centroids.append([round(cx, 2), round(cy, 2)])
+        frames.append({"k": k, "contours": contours,
+                       "ink_area": area,
+                       "centroid": centroids[-1]})
+    diag = _math.hypot(width, height)
+    endpoint_iou = [
+        round(_glyphmorph_iou(
+            _glyphmorph_raster(frames[0]["contours"],
+                               width, height), placed[0]), 4),
+        round(_glyphmorph_iou(
+            _glyphmorph_raster(frames[-1]["contours"],
+                               width, height), placed[1]), 4)]
+    max_travel = max(
+        (_math.hypot(b[0] - a[0], b[1] - a[1])
+         for track in tracks
+         for a, b in zip(track["from"], track["to"])),
+        default=0.0)
+    facts = {
+        "words": words, "points": points, "size": size,
+        "ks": ks, "canvas": [width, height],
+        "contours_from": {
+            kind: sum(1 for c in sides[0]
+                      if c["kind"] == kind)
+            for kind in ("outer", "hole")},
+        "contours_to": {
+            kind: sum(1 for c in sides[1]
+                      if c["kind"] == kind)
+            for kind in ("outer", "hole")},
+        "paired": len(pairs),
+        "unpaired": len(tracks) - len(pairs),
+        "frames": frames,
+        "ink_areas": ink_areas,
+        "area_ratio_min": round(
+            min(ink_areas)
+            / max(ink_areas[0], ink_areas[-1], 1), 4),
+        "endpoint_iou": endpoint_iou,
+        "centroid_travel": round(_math.hypot(
+            centroids[-1][0] - centroids[0][0],
+            centroids[-1][1] - centroids[0][1]) / diag, 4),
+        "max_point_travel": round(max_travel / diag, 4),
+        "status": "completed"}
+    canon = {"words": words, "points": points,
+             "size": size, "ks": ks,
+             "frames": [[c["points"]
+                         for c in f["contours"]]
+                        for f in frames]}
+    facts["sha256"] = _hashlib.sha256(_json.dumps(
+        canon, ensure_ascii=False,
+        sort_keys=True).encode("utf-8")).hexdigest()
+    return facts
+
+
+def glyphmorph_png_bytes(words, points=64, size=160,
+                         ks=(0.0, 0.25, 0.5, 0.75, 1.0)):
+    """PNG strip of the morph frames (ink on paper, k under
+    each frame); its frames hash to glyphmorph_frames(...)
+    ["sha256"] for the same inputs."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    facts = glyphmorph_frames(words, points, size, ks)
+    width, height = facts["canvas"]
+    strip = Image.new(
+        "RGB", (width * len(facts["frames"]), height + 28),
+        (245, 243, 238))
+    draw = ImageDraw.Draw(strip)
+    for i, frame in enumerate(facts["frames"]):
+        ink = _glyphmorph_raster(frame["contours"],
+                                 width, height)
+        tile = Image.new("RGB", (width, height),
+                         (255, 255, 255))
+        tile_px = tile.load()
+        for pos, value in enumerate(ink):
+            if value:
+                tile_px[pos % width, pos // width] = \
+                    (90, 30, 60)
+        strip.paste(tile, (i * width, 0))
+        draw.text((i * width + 12, height + 8),
+                  "k=%.2f" % frame["k"], fill=(40, 40, 40))
+    buffer = _io.BytesIO()
+    strip.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _glyphmorph_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else {}
+    film = film if isinstance(film, dict) else {}
+    source = d.get("source") if isinstance(d, dict) else None
+    words = d.get("words") if isinstance(d, dict) else None
+    rendered = d.get("rendered") if isinstance(d, dict) else {}
+    rendered = rendered if isinstance(rendered, dict) else {}
+    points = d.get("points", 64) if isinstance(d, dict) else 64
+    size = d.get("size", 160) if isinstance(d, dict) else 160
+    ks = d.get("ks", (0.0, 0.25, 0.5, 0.75, 1.0)) \
+        if isinstance(d, dict) else (0.0, 1.0)
+    complete = True
+    facts = {"words": words,
+             "endpoint_iou": rendered.get("endpoint_iou"),
+             "ink_areas": rendered.get("ink_areas"),
+             "max_point_travel":
+                 rendered.get("max_point_travel"),
+             "centroid_travel":
+                 rendered.get("centroid_travel"),
+             "paired": rendered.get("paired"),
+             "unpaired": rendered.get("unpaired"),
+             "sha256": rendered.get("sha256")}
+    if not str(film.get("name", "") or "").strip():
+        add("glyphmorph-film-undeclared", "error",
+            "film not declared", "declare film.name",
+            "declared")
+        complete = False
+    label = source.get("label") or source.get("name") \
+        if isinstance(source, dict) else source
+    if not str(label or "").strip():
+        add("glyphmorph-source-undeclared", "error",
+            "word source not declared",
+            "declare source (line the words come from)",
+            "declared")
+        complete = False
+    words_ok = True
+    if not isinstance(words, (list, tuple)) or len(words) < 2:
+        add("glyphmorph-words-undeclared", "error",
+            "need two words to morph between",
+            "declare words [from_word, to_word]", "words")
+        complete = False
+        words_ok = False
+    else:
+        try:
+            _glyphmorph_words(words)
+        except ValueError as exc:
+            code = ("glyphmorph-same-word"
+                    if "differ" in str(exc)
+                    else "glyphmorph-word-invalid")
+            add(code, "error", str(exc),
+                "two different whole words, no whitespace",
+                "words")
+            complete = False
+            words_ok = False
+    if words_ok:
+        try:
+            proof = glyphmorph_frames(words, points, size, ks)
+        except (ValueError, TypeError) as exc:
+            proof = None
+            add("glyphmorph-invalid-input", "error",
+                "words/points/size/ks invalid: %s" % exc,
+                "fix inputs inside budgets", "contours")
+            complete = False
+        if proof is not None:
+            if rendered.get("sha256") != proof["sha256"]:
+                add("glyphmorph-rendered-mismatch", "error",
+                    "shipped frames are not the re-derived "
+                    "word morph",
+                    "ship glyphmorph_frames(...) verbatim",
+                    "output")
+                complete = False
+            worst_iou = min(proof["endpoint_iou"])
+            if worst_iou < GLYPHMORPH_IOU_FLOOR:
+                add("glyphmorph-endpoint-iou-low", "error",
+                    "endpoint frame IoU %.3f vs its source "
+                    "word; the word no longer reads"
+                    % worst_iou,
+                    "raise points or size so k=0/k=1 land "
+                    "on the words", "endpoints")
+            elif worst_iou < GLYPHMORPH_IOU_WARN:
+                add("glyphmorph-endpoint-iou-thin", "warning",
+                    "endpoint IoU %.3f is thin" % worst_iou,
+                    "more points would land closer",
+                    "endpoints")
+            if proof["max_point_travel"] \
+                    > GLYPHMORPH_TRAVEL_WARN:
+                add("glyphmorph-travel-large", "warning",
+                    "a contour point travels %.0f%% of the "
+                    "canvas diagonal"
+                    % (proof["max_point_travel"] * 100),
+                    "words far apart in shape; check the "
+                    "in-betweens read", "motion")
+            if proof["area_ratio_min"] < GLYPHMORPH_AREA_MIN:
+                add("glyphmorph-area-swing", "warning",
+                    "thinnest frame keeps %.0f%% of the "
+                    "endpoint ink" % (
+                        proof["area_ratio_min"] * 100),
+                    "ink collapses mid-morph; check k=0.5",
+                    "motion")
+    statuses = []
+    for status in (d.get("status") if isinstance(d, dict)
+                   else None, rendered.get("status")):
+        if status is not None and status not in statuses:
+            statuses.append(status)
+    if not statuses:
+        statuses = [None]
+    for status in statuses:
+        if status not in GLYPHMORPH_STATUSES:
+            add("glyphmorph-status-unknown", "error",
+                "job status %r is not completed/failed"
+                % (status,),
+                "report the job status honestly", "output")
+            complete = False
+        elif status == "failed":
+            add("glyphmorph-output-failed", "error",
+                "the glyph-morph job failed",
+                "fix the job before shipping", "output")
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    verified = complete and errors == 0 and warnings == 0
+    return findings, complete, verified, facts
+
+
+def _glyphmorph_apply_accepted(raw, accepted):
+    raw_codes = {f["code"] for f in raw}
+    waived, extra = [], []
+    for entry in accepted or []:
+        entry = entry if isinstance(entry, dict) else {}
+        code = entry.get("code")
+        reason = str(entry.get("reason", "") or "").strip()
+        if not reason:
+            extra.append({
+                "code": "glyphmorph-accept-no-reason",
+                "severity": "error",
+                "message": "finding %r is accepted with "
+                           "no reason" % (code,),
+                "hint": "accept only with exact code + "
+                        "reason",
+                "guarantee": "accepted"})
+        elif code not in raw_codes:
+            extra.append({
+                "code": "glyphmorph-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted code %r matches no "
+                           "finding" % (code,),
+                "hint": "accept only a finding actually "
+                        "raised",
+                "guarantee": "accepted"})
+        elif code not in waived:
+            waived.append(code)
+    final = [f for f in raw if f["code"] not in waived]
+    return final + extra, waived
+
+
+def _glyphmorph_evaluate(d):
+    raw, complete, verified, facts = \
+        _glyphmorph_raw_findings(d)
+    accepted = d.get("accepted") if isinstance(d, dict) \
+        else []
+    accepted = accepted if isinstance(accepted, list) \
+        else []
+    final, waived = _glyphmorph_apply_accepted(
+        raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _glyphmorph_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("glyphmorph bundle must be a dict")
+    film = d.get("film") if isinstance(d.get("film"), dict) \
+        else {}
+    rendered = dict(d.get("rendered") or {})
+    accepted = []
+    for a in d.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return {"film": {"name": film.get("name")},
+            "source": d.get("source"),
+            "words": d.get("words"),
+            "points": d.get("points", 64),
+            "size": d.get("size", 160),
+            "ks": d.get("ks", (0.0, 0.25, 0.5, 0.75, 1.0)),
+            "rendered": rendered,
+            "status": d.get("status",
+                            rendered.get("status")),
+            "accepted": accepted}
+
+
+def glyphmorph_plan(d):
+    """Plan the glyph word-morph gate (text-glyph-morph
+    model -- model only, no code copied). ``d`` is {"film":
+    {"name"}, "source": <label>, "words": [from, to],
+    "points", "size", "ks", "rendered":
+    <glyphmorph_frames output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification (frames, endpoint IoU and
+    sha re-derived)."""
+    normalised = _glyphmorph_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _glyphmorph_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "glyphmorph", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "glyphmorph_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "glyphmorph_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def glyphmorph_check(plan):
+    """Validate a :func:`glyphmorph_plan` dict; findings are
+    re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "glyphmorph":
+        raise ValueError("not a glyphmorph_plan dict")
+    findings, waived, complete, verified, facts = \
+        _glyphmorph_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "glyphmorph_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "glyphmorph_verified": verified,
+            "facts": facts,
+            "coverage": glyphmorph_coverage()}
+
+
+def glyphmorph_report(plan):
+    """Gate result + per-code counts for one job."""
+    result = glyphmorph_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = glyphmorph_text(plan)
+    return result
+
+
+def glyphmorph_text(plan):
+    """One-line summary + one line per finding."""
+    result = glyphmorph_check(plan)
+    lines = ["glyphmorph: %d error(s), %d warning(s), "
+             "glyphmorph_ready=%s \u2014 %s"
+             % (result["errors"], result["warnings"],
+                result["glyphmorph_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def glyphmorph_coverage():
+    """The six glyphmorph guarantees, all enforced, plus
+    honest pipeline coverage: glyphmorph_frames/png_bytes
+    shape, trace, pair and interpolate the real contours;
+    whether the in-betweens read as calligraphy stays human
+    work."""
+    return {"total": len(GLYPHMORPH_GUARANTEES),
+            "enforced": len(GLYPHMORPH_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in GLYPHMORPH_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film and source declared"},
+                {"stage": "words", "status": "covered",
+                 "note": "whole shaped words, never "
+                         "per-letter"},
+                {"stage": "contours", "status": "covered",
+                 "note": "outer/hole pairing by centroid"},
+                {"stage": "endpoints", "status": "covered",
+                 "note": "endpoint IoU vs source masks"},
+                {"stage": "motion", "status": "covered",
+                 "note": "travel + ink-area curve"},
+                {"stage": "output", "status": "covered",
+                 "note": "frames re-derived, sha"}]}
+
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -32140,7 +32851,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      avsync=None, foldkey=None,
                      shapeoracle=None,
                      doodla=None,
-                     retake=None):
+                     retake=None,
+                     glyphmorph=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -33681,6 +34393,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if glyphmorph is not None:
+        bundle = glyphmorph
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "glyphmorph must be a dict with a plan")
+        for finding in glyphmorph_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "glyphmorph", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -33743,7 +34468,8 @@ def check_report(board, layers=(), shot_tests=None,
                      avsync=None, foldkey=None,
                      shapeoracle=None,
                      doodla=None,
-                     retake=None) -> dict:
+                     retake=None,
+                     glyphmorph=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -33831,7 +34557,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 foldkey=foldkey,
                                 shapeoracle=shapeoracle,
                                 doodla=doodla,
-                                retake=retake)
+                                retake=retake,
+                                glyphmorph=glyphmorph)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
